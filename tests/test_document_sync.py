@@ -76,12 +76,13 @@ class _FakeRaw:
         self.steps.append(text)
         return None  # success checkers degrade None -> no error output
 
-    def step_chunk_report(self, text, budget_ms, probe_state):
+    def step_chunk_report(self, text, budget_ms, probe_state, probe_budget_ms):
         self.step_probe_states.append(probe_state)
         return _OK_REPORT
 
-    def sync_document(self, text, budget_ms, probe_state):
+    def sync_document(self, text, budget_ms, probe_state, probe_budget_ms):
         self.sync_calls.append((text, budget_ms, probe_state))
+        self.sync_probe_budgets = getattr(self, "sync_probe_budgets", []) + [probe_budget_ms]
         return self.sync_reply
 
 

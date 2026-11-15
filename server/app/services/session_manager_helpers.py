@@ -15,12 +15,14 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
+from server.app.services.backend_waits import effective_read_timeout_s
 from server.repl.src.python.repl_backend_gateway import ReplBackendGatewayProcess
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
 from server.app.errors import GatewayUnavailable, SessionError
 from server.app.services.session import SessionStatus, _Isabelle_Session
+from server.app.services import kept_runs
 from server.app.services.session_memory import expiry_fields, memory_fields
 
 # Single global lock guarding gateway (re)creation across all manager operations.
@@ -28,14 +30,39 @@ _gateway_lock = threading.Lock()
 logger = get_logger(__name__)
 
 
+def _factory_call(gw, loaded_theories, session_dirs, field: str, tag: Optional[str] = None):
+    java_list = gw.gateway.jvm.java.util.ArrayList()
+    for thy in loaded_theories:
+        java_list.add(thy)
+    java_dirs = gw.gateway.jvm.java.util.ArrayList()
+    for d in session_dirs or []:
+        java_dirs.add(d)
+    if tag is not None:  # registered in the JVM before the prover starts (backend_reaper.py)
+        return gw.get_repl_backend_tagged(
+            tag, Server.SHOW_STATES, Server.ENABLE_CACHE, Server.MAX_CACHE_SIZE,
+            java_list, field, java_dirs,
+        )
+    return gw.get_repl_backend_with_initial_theories(
+        show_states=Server.SHOW_STATES,
+        enable_cache=Server.ENABLE_CACHE,
+        max_cache_size=Server.MAX_CACHE_SIZE,
+        initial_thys=java_list,
+        field=field,
+        session_dirs=java_dirs,
+    )
+
+
 class SessionManagerHelpersMixin:
     # Created in SessionManager.__init__ / provided by MemoryPolicyMixin; declared
     # here for the memory-aware listing and sweep code (mypy strict).
     idle_timeout: float
     max_lease_age: float
+    _lock: threading.Lock  # SessionManager.__init__
+    _lru: Dict[uuid.UUID, Any]
     rss_totals: Callable[..., Dict[str, float]]
     sample_sessions_rss: Callable[..., Dict[str, int]]
     pick_evictable_locked: Callable[..., Any]
+    reap_orphan_backends: Callable[[], List[str]]  # BackendReaperMixin
     cleanup_interval: float
 
     # ----- gateway lifecycle / recovery -----------------------------------
@@ -57,11 +84,19 @@ class SessionManagerHelpersMixin:
                     self._recover_gateway_locked()
                 if self.gateway is None:
                     logger.info("starting REPL gateway")
-                    self.gateway = ReplBackendGatewayProcess()
+                    self.gateway = ReplBackendGatewayProcess(read_timeout=effective_read_timeout_s())
                     logger.info("REPL gateway started")
         except Exception as e:
             logger.exception("failed to start REPL gateway")
             raise GatewayUnavailable(f"{where}: failed to start REPL gateway: {e}") from e
+
+    def create_raw_backend(self, loaded_theories, session_dirs, field: str, tag: Optional[str] = None):
+        """The Py4J factory call that starts one session backend (a worker thread),
+        tagged when ``tag`` is given (backend_reaper.py). Sessions start one at a time:
+        the whole call holds the gateway lock. (The fork's parallel creation, its #1,
+        is a merge decision and is not part of this pick.)"""
+        with _gateway_lock:
+            return _factory_call(self.gateway, loaded_theories, session_dirs, field, tag)
 
     #: Seconds a functional liveness result is cached, so health probes don't
     #: pay a Py4J round-trip per request.
@@ -236,6 +271,7 @@ class SessionManagerHelpersMixin:
                     "leased": session.leased,
                     "label": session.label,
                     "task_group": session.task_group,
+                    "background_since": getattr(session, "background_since", None),  # SRV-23
                 }
                 # Expiry + memory (plan §2.B): when the reaper would act, and
                 # what the session's ML process holds. Never the pid or lease.
@@ -308,6 +344,16 @@ class SessionManagerHelpersMixin:
             except Exception:
                 logger.exception("failed to close idle session session_id=%s", sid)
 
+        # Runs kept by an incremental document load: past the bound and idle, reset (SRV-23).
+        with self._lock:
+            overdue = [s for s in self._lru.values()
+                       if s.status != SessionStatus.CLOSED and kept_runs.overdue(s, now)]
+        for session in overdue:
+            try:
+                await asyncio.to_thread(kept_runs.stop_kept_run, session)
+            except Exception:  # the sweep must never die
+                logger.exception("stopping a kept run failed session_id=%s", session.session_id)
+
         # Attribution + prover-death detection: one /proc scan for every session
         # with a known ML pid (no backend call); a vanished pid is discarded.
         try:
@@ -329,6 +375,12 @@ class SessionManagerHelpersMixin:
                 await asyncio.to_thread(self._ensure_gateway)
             except Exception:
                 logger.exception("background gateway recovery failed")
+        elif self.gateway is not None:
+            # Backstop, only on a gateway that just answered the liveness probe
+            # (the reaper's own calls are time-bounded too): stop every JVM backend
+            # (and its prover) that no registered session or creation in flight
+            # owns (backend_reaper.py).
+            await asyncio.to_thread(self.reap_orphan_backends)
         return closed
 
     def start_cleanup_task(self) -> None:

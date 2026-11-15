@@ -108,13 +108,16 @@ class SessionResponse(BaseModel):
 
 class CommandRequest(BaseModel):
     command: str
-    timeout: Optional[float] = Timeouts.COMMAND_DEFAULT
+    timeout: Optional[float] = Field(default=Timeouts.COMMAND_DEFAULT, le=Timeouts.REQUEST_CAP_S)
 
     @field_validator("command")
     @classmethod
     def _no_code_execution(cls, v: str) -> str:
         # ML / setup / file-IO commands are rejected (422) unless
-        # ISABELLE_ALLOW_ML_COMMANDS=true — see core.input_guards.
+        # ISABELLE_ALLOW_ML_COMMANDS=true — see core.input_guards. A blank command is a
+        # 422 too, as for verify_chunk (D9-empty).
+        if not v.strip():
+            raise ValueError("command must not be blank")
         return reject_code_execution(v, what="command")
 
 
@@ -146,14 +149,16 @@ class DocumentLoadRequest(BaseModel):
                     "as enter_theory) and text is the body after 'begin'. If omitted, "
                     "text must contain the header itself (the file-sync case).",
     )
-    timeout: Optional[float] = Timeouts.COMMAND_DEFAULT
+    timeout: Optional[float] = Field(default=Timeouts.COMMAND_DEFAULT, le=Timeouts.REQUEST_CAP_S)
     report: bool = Field(
         default=False,
         description="If True, produce a per-command status report (same shape as "
                     "verify_chunk's) stored as the session's last_chunk_report, "
                     "WITHOUT rolling back ordinary failures (LSP-style: broken "
-                    "state stays for inspection). On budget timeout the edit is "
-                    "still discarded to cancel runaway commands.",
+                    "state stays for inspection). On budget timeout a fresh load "
+                    "discards its edit; an incremental re-load (sync) keeps the "
+                    "running command, shown as background_since, until a settled "
+                    "load or ISABELLE_KEEP_MAX_S, when a sweep resets the document.",
     )
 
     check_imports = field_validator("imports")(classmethod(_opt_imports))
@@ -178,7 +183,8 @@ class DocumentLoadResponse(BaseModel):
     error: str | None = None
     error_kind: str | None = Field(
         default=None,
-        description="'memory' | 'prover_died' | None (see CommandResponse).",
+        description="'memory' | 'prover_died' | 'probe_failed' (the report's proof_open / "
+        "pending_qed are null: a post-report probe failed) | None (see CommandResponse).",
     )
     execution_time: float
     report: Optional[Dict[str, Any]] = None
@@ -199,6 +205,8 @@ class CommandResponse(BaseModel):
     execution_time: float
     mode: str | None = None
     theory_verified: bool = False
+    messages: List["CommandMessage"] = Field(
+        default_factory=list, description="The step's own errors and warnings, each with its severity (D9).")
 
 
 class ProofStateResponse(BaseModel):
@@ -278,6 +286,7 @@ class SledgehammerResponse(BaseModel):
     outcome: Optional[str] = Field(
         default=None, description="proved | none | timeout | error"
     )
+    preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out (REPL-29)
     method: Optional[str] = Field(
         default=None, description="The first 'Try this:' method text, timing cut."
     )
@@ -290,7 +299,7 @@ class DiagnosticRequest(BaseModel):
         "transiently (it does NOT alter the proof script). Code-executing / IO commands (ML, "
         "setup, *_file, ...) are rejected with HTTP 422.",
     )
-    timeout: Optional[float] = Timeouts.COMMAND_DEFAULT
+    timeout: Optional[float] = Field(default=Timeouts.COMMAND_DEFAULT, le=Timeouts.REQUEST_CAP_S)
 
     @field_validator("command")
     @classmethod
@@ -314,6 +323,9 @@ class DiagnosticResponse(BaseModel):
 class CommandMessage(BaseModel):
     sev: str = Field(description="Message severity: 'error' or 'warning'.")
     text: str
+
+
+CommandResponse.model_rebuild()  # its `messages` field names CommandMessage, defined here
 
 
 class Position(BaseModel):
@@ -421,6 +433,7 @@ class SledgehammerAtResponse(BaseModel):
     outcome: Optional[str] = Field(
         default=None, description="proved | none | timeout | error"
     )
+    preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out (REPL-29)
     method: Optional[str] = Field(
         default=None, description="The first 'Try this:' method text, timing cut."
     )
@@ -430,6 +443,7 @@ class ChunkVerifyRequest(BaseModel):
     chunk: str = Field(description="A whole proof chunk (one or more Isar commands).")
     timeout: float = Field(
         default=Timeouts.COMMAND_DEFAULT,
+        le=Timeouts.REQUEST_CAP_S,
         description="Single overall wall budget (seconds) for checking the chunk. "
                     "On expiry the report is partial; no per-command timeouts are raised.",
     )
@@ -487,7 +501,9 @@ class ChunkVerifyResponse(BaseModel):
         default=None,
         description="'memory' when a command failed because the ML runtime ran out of "
         "memory, 'prover_died' when the session's ML process is gone (session "
-        "discarded), None for ordinary proof errors / success.",
+        "discarded), 'probe_failed' when a post-report probe failed and the chunk was "
+        "rolled back (retry it), 'session_poisoned' when that rollback failed too (state "
+        "unknown; session discarded), None for ordinary proof errors / success.",
     )
 
 # ---------------------------------------------------------------------------

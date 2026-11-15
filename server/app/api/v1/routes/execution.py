@@ -9,7 +9,13 @@ from server.app.core.config import Logging
 from server.app.errors import ImportsNotCovered, SessionError, SessionNotFound
 from server.app.core.input_guards import validate_import_name
 from server.app.core.logging import get_logger, logging_context
+from server.app.services.backend_waits import (
+    ERROR_KIND_PROBE_FAILED,
+    ERROR_KIND_SESSION_POISONED,
+    discard_state_unknown,
+)
 from server.app.services.import_coverage import as_header_failed, uncovered_imports
+from server.app.services.success_checker import ERROR_KIND_PROVER_DIED
 from server.app.services.theory_parsing import parse_theory_header, suggested_field
 
 from ..deps import LeasedSession, SessionManagerDep
@@ -17,6 +23,7 @@ from ..memory_hooks import (
     PROVER_DIED_TEXT,
     first_error_text,
     kind_for,
+    override_error,
     run_with_memory_hooks,
 )
 from ..schemas.API_models import (
@@ -63,7 +70,7 @@ async def execute_command(
         float(getattr(result, "execution_time", 0.0) or 0.0),
     )
     success = bool(getattr(result, "success", False)) and override is None
-    error = PROVER_DIED_TEXT if override else getattr(result, "error", None)
+    error = override_error(override, getattr(result, "error", None))
     return CommandResponse(
         success=success,
         output=getattr(result, "output", None),
@@ -72,6 +79,7 @@ async def execute_command(
         subgoal_error=getattr(result, "subgoal_error", None),
         subgoals=getattr(result, "subgoals", []) or [],
         execution_time=float(getattr(result, "execution_time", 0.0) or 0.0),
+        messages=getattr(result, "messages", []) or [],
     )
 
 
@@ -111,9 +119,18 @@ async def verify_chunk(
     pending_qed = bool(report.get("pending_qed", False))
     used_sorry = bool(report.get("used_sorry", False))
     stuck_line = next((c.line for c in commands if c.status == "running"), None)
-    success = (not timed_out) and len(commands) > 0 and all(c.status == "ok" for c in commands)
+    # A report `error` fails the chunk even when every command is ok: a post-report probe
+    # failed and the chunk was rolled back (REPL-11). Without this a discarded chunk read
+    # as proved.
+    success = ((not timed_out) and len(commands) > 0 and all(c.status == "ok" for c in commands)
+               and not report.get("error") and bool(report.get("success", True)))
     error_text = report.get("error") or first_error_text(report.get("commands"))
-    if override:
+    if report.get("state_unknown") and not override:  # rollback failed too: discard (D1)
+        await asyncio.to_thread(discard_state_unknown, session, session_manager, "verify_chunk")
+        override = ERROR_KIND_SESSION_POISONED
+    elif report.get("probe_error") and not override:
+        override = ERROR_KIND_PROBE_FAILED
+    if override == ERROR_KIND_PROVER_DIED:
         success, error_text = False, PROVER_DIED_TEXT
     error_kind = kind_for(
         error_text, session_manager, timed_out=timed_out, override=override
@@ -131,7 +148,7 @@ async def verify_chunk(
         stuck_line=stuck_line,
         commands=commands,
         execution_time=float((result or {}).get("execution_time", 0.0) or 0.0),
-        error=PROVER_DIED_TEXT if override else report.get("error"),
+        error=override_error(override, report.get("error")),
         error_kind=error_kind,
     )
 
@@ -171,7 +188,10 @@ async def load_document(
         float(getattr(result, "execution_time", 0.0) or 0.0),
     )
     success = bool(getattr(result, "success", False)) and override is None
-    error = PROVER_DIED_TEXT if override else getattr(result, "error", None)
+    error = override_error(override, getattr(result, "error", None))
+    last = (session.last_chunk_report or {}).get("report") or {}
+    if not override and last.get("probe_error"):  # proof_open unknown (null), REPL-11
+        override = ERROR_KIND_PROBE_FAILED
     return DocumentLoadResponse(
         success=success,
         theory=session.entered_thy,

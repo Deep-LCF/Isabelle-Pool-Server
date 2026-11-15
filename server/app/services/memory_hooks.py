@@ -18,10 +18,15 @@ Error texts are labelled with ``classify_error_kind`` so a client can tell
 from __future__ import annotations
 
 import contextlib
-from typing import Any, Callable, Optional, Tuple
+from typing import Any, Callable, Optional, Tuple, TypeVar
 
 from server.app.core.logging import get_logger
-from server.app.errors import SessionNotFound
+from server.app.errors import SessionNotFound, SessionPoisoned
+from server.app.services.backend_waits import (
+    ERROR_KIND_SESSION_POISONED,
+    POISONED_TEXT,
+    discard_state_unknown,
+)
 from server.app.services.session_memory import (
     check_prover_dead,
     probe_memory,
@@ -33,6 +38,8 @@ from server.app.services.success_checker import (
 )
 
 logger = get_logger(__name__)
+
+T = TypeVar("T")
 
 PROVER_DIED_TEXT = (
     "prover process died (the session's ML process is gone — out of memory "
@@ -49,8 +56,8 @@ def _discard(session: Any, session_manager: Any) -> None:
 
 
 def run_with_memory_hooks(
-    fn: Callable[[], Any], session: Any, session_manager: Any
-) -> Tuple[Any, Optional[str]]:
+    fn: Callable[[], T], session: Any, session_manager: Any
+) -> Tuple[Optional[T], Optional[str]]:
     """Run ``fn`` (a blocking backend call) bracketed by the hooks. Returns
     ``(result, override)`` where ``override`` is ``"prover_died"`` or None
     (``result`` is None when the call was skipped). Call via ``asyncio.to_thread``.
@@ -67,6 +74,9 @@ def run_with_memory_hooks(
         return None, ERROR_KIND_PROVER_DIED
     try:
         result = fn()
+    except SessionPoisoned:  # a Py4J network error: state unknown, discard now (REPL-23)
+        discard_state_unknown(session, session_manager, "Py4J network error")
+        return None, ERROR_KIND_SESSION_POISONED
     except Exception:
         if check_prover_dead(session):
             _discard(session, session_manager)
@@ -80,6 +90,16 @@ def run_with_memory_hooks(
     except Exception:  # pylint: disable=broad-exception-caught
         logger.exception("memory hook failed (ignored)")
     return result, None
+
+
+def override_error(override: Optional[str], fallback: Optional[str]) -> Optional[str]:
+    """The error text for a hook override: the prover-died text, or the poisoned text
+    when nothing more specific was reported; otherwise ``fallback``."""
+    if override == ERROR_KIND_PROVER_DIED:
+        return PROVER_DIED_TEXT
+    if override == ERROR_KIND_SESSION_POISONED:
+        return fallback or POISONED_TEXT
+    return fallback
 
 
 def track_atps(session_manager: Any, session: Any) -> Any:

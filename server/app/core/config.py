@@ -103,6 +103,10 @@ class Heap:
     MAX_CONCURRENT_BUILDS: Final = int(os.getenv("ISABELLE_MAX_CONCURRENT_BUILDS", "1"))
     BUILD_TIMEOUT_S: Final = float(_heap_env("BUILD_TIMEOUT_S", "3600"))
     DEFAULT_TASK_GROUP: Final = "default"
+    # The Isabelle tool every server-run build uses (big-step, the heap pool): our
+    # component's `ips_build`, Isabelle's `build` without the user's preferences file
+    # (server/repl/src/main/scala/repl/ips_build.scala; REPL-33). Same name there.
+    BUILD_TOOL: Final = "ips_build"
     # Remove the on-disk heap image + build logs when a heap record is deleted
     # and no other pool entry references the same session name.
     GC_IMAGES: Final = _heap_env("GC_IMAGES", "true").lower() == "true"
@@ -128,7 +132,9 @@ class Repl:
     GATEWAY_POLL_TIMEOUT: Final     = float(os.getenv("ISABELLE_REPL_GATEWAY_POLL_TIMEOUT", "20.0"))
     GATEWAY_TERMINATE_WAIT: Final   = float(os.getenv("ISABELLE_REPL_GATEWAY_TERMINATE_WAIT", "3.0"))
 
-    BACKEND_EXIT_TIMEOUT: Final     = float(os.getenv("ISABELLE_BACKEND_EXIT_TIMEOUT", "60.0"))
+    # >= the JVM's shutdown bound (ISABELLE_REPL_SHUTDOWN_WAIT, 120 s): a second shutdown
+    # call waits that long, and the teardown's bounded steps can take longer than 60 s (D12).
+    BACKEND_EXIT_TIMEOUT: Final     = float(os.getenv("ISABELLE_BACKEND_EXIT_TIMEOUT", "120.0"))
     BACKEND_JOIN_TIMEOUT: Final     = float(os.getenv("ISABELLE_BACKEND_JOIN_TIMEOUT", "5.0"))
     BACKEND_QUEUE_POLL: Final       = float(os.getenv("ISABELLE_BACKEND_QUEUE_POLL", "0.1"))
 
@@ -218,6 +224,12 @@ class Memory:
 
 class Timeouts:
     COMMAND_DEFAULT: Final      = float(os.getenv("ISABELLE_TIMEOUT_COMMAND", "30.0"))
+    # The largest request `timeout` any request model accepts (422 above it; REPL-23, D11).
+    # The derived Py4J read timeout is built from it (server/app/services/backend_waits.py).
+    REQUEST_CAP_S: Final        = float(os.getenv("ISABELLE_REQUEST_TIMEOUT_CAP", "3600.0"))
+    # How long a run kept by an incremental document load may go on before the sweep resets
+    # the document (SRV-23, B-23 C2). 0 means the default, the request cap (REVIEW_V3 R6).
+    KEEP_MAX_S: Final           = float(os.getenv("ISABELLE_KEEP_MAX_S", "0")) or REQUEST_CAP_S
     # Added ABOVE a JVM-enforced wall budget (step / diagnostic) for the Python-side
     # future timeout, so the backend's own timeout result always arrives first.
     BACKEND_GRACE_S: Final      = float(os.getenv("ISABELLE_TIMEOUT_BACKEND_GRACE", "10.0"))

@@ -89,8 +89,8 @@ The REPL backend bridges Python ↔ Scala ↔ Isabelle/ML. It uses **Py4J** for 
 - server/repl/src/main/scala/repl/backend_probes.scala - Read-only state queries (subgoals, in-proof, facts, sledgehammer, proof state) run as PIDE OVERLAY queries on the document's last command via Document_Utils.overlay_query — no document edits, no ML→Scala channels (since 2026-09-30); probe_transient (POST /diagnostic) is the one insertion-based probe left
 - server/repl/src/ml/REPL.ML - ML-side Query_Operation registrations (isabelle_pool_server_goals / in_proof / local_facts / global_facts / state / sledgehammer / sledgehammer_fill (isar flag) / fill_probe: try0, goal shape and `intro` leaf count, nitpick) plus the extraction functions they call (NOTE: path is src/ml/, not src/main/ml/)
 - server/repl/src/main/scala/repl/thy_*.scala - Theory parsing, status tracking, and checkpoint utilities
-- server/repl/src/python/repl_backend_gateway.py - Python wrapper (ReplBackendGatewayProcess) that spawns the Scala gateway as a subprocess and manages the Py4J bridge
-- server/repl/etc/build.props - Isabelle component build description: `isabelle scala_build` compiles the backend into server/repl/lib/repl.jar (run automatically by `isabelle scala` at gateway start; the Dockerfile and native_setup.sh run it eagerly). server/repl/build.gradle is IDE-only.
+- server/repl/src/python/repl_backend_gateway.py - Python wrapper (ReplBackendGatewayProcess) that spawns the Scala gateway as a subprocess and manages the Py4J bridge; the bridge is authenticated by a per-start token in the child's environment only (`IPS_GATEWAY_TOKEN`; never argv, logs or the server's own environment)
+- server/repl/etc/build.props - Isabelle component build description: `isabelle scala_build` compiles the backend into server/repl/lib/repl.jar (run automatically by `isabelle scala` at gateway start; the Dockerfile and native_setup.sh run it eagerly) and registers `isabelle ips_build`, Isabelle's `build` tool without the user's preferences file, which every server-run build uses (big-step, the heap pool; `Heap.BUILD_TOOL`). server/repl/build.gradle is IDE-only.
 
 **Build process:** Isabelle builds the component itself:
 ```bash
@@ -199,8 +199,12 @@ pytest tests/test_mcp_lsp_server.py -q
 ```
 Two of them are repository gates, not feature tests: `tests/test_dependency_rules.py`
 (package import direction) and `tests/test_source_limits.py` (600-line cap on source
-files, with a ratcheting allow-list). Live/integration smoke scripts against a running
-server live under `claude-work/<task>/` and are not collected.
+files, with a ratcheting allow-list). The opt-in live layer `tests/live/` runs against the
+container's server (`docker exec isabelle-pool-server bash -lc 'cd /app && ISABELLE_LIVE_TESTS=1 python -m pytest tests/live -q'`);
+normal runs skip it. It shares the main server's cgroup (a second server or own gateway starts
+its own JVM and provers), so run it on an idle local container only. Seeds for pending fixes
+are `xfail(strict=True)` until their fix lands. One-off smoke scripts still live under
+`claude-work/<task>/` and are not collected.
 
 ### Running the Server Locally
 
@@ -256,19 +260,35 @@ ISABELLE_FILL_SAMPLE_S=2           # ATP memory attribution sample interval (s) 
 ISABELLE_PARALLEL_PROOFS=2         # Isabelle parallel_proofs per session (default 2): 0=sequential,
                                    # 1=fork top-level proofs, 2=also fork nested have/show bodies.
                                    # VERIFIED effective: ~8x on independent structured proofs.
-ISABELLE_SESSION_THREADS=4         # Isabelle `threads` per session (default 4). NOTE: currently a
-                                   # no-op -- the poly prover farm is sized from hardware at process
-                                   # launch, not from this session option (farm stays ~cores). To
-                                   # actually cap per-session threads it must be set at the gateway/
-                                   # prover launch layer (details in the internal working notes).
+ISABELLE_SESSION_THREADS=4         # Isabelle `threads` per session (default 4). Effective: Isabelle2026
+                                   # routes it to the ML scheduler. Measured 2026-11-15 (one HOL
+                                   # session each): threads=2 -> 4 workers, 9 ML threads; threads=8
+                                   # -> 16 workers, 21 ML threads (the earlier "no-op" note was wrong).
 
 # Prover wait budgets (Scala side; every wait on the prover is wall-bounded — ISSUES.md Bug 15)
 ISABELLE_REPL_SETTLE_TIMEOUT=60    # Settle budget (s) for waits with no request timeout (rollback, vector_step)
-ISABELLE_REPL_SUBGOALS_TIMEOUT=20  # Overlay query budgets (s): subgoals/in_proof/state; also
+ISABELLE_REPL_SUBGOALS_TIMEOUT=20  # Overlay query budgets (s): subgoals/in_proof/state; also the
+                                   # post-report probe budget Python passes to the report calls
+                                   # (verify_chunk, step/sync report: probe_budget_ms; REPL-11)
 ISABELLE_REPL_LOCAL_FACTS_TIMEOUT=20        #   LOCAL_FACTS, GLOBAL_FACTS_TIMEOUT_MINUTES (5)
 ISABELLE_REPL_MEM_TIMEOUT=5        # Per-session memory probe budget (pid + Poly/ML heap stats)
-ISABELLE_TIMEOUT_BACKEND_GRACE=10  # Python-side future timeout = request timeout + this grace,
-                                   # so the JVM's own timeout result (with rollback) arrives first
+ISABELLE_TIMEOUT_BACKEND_GRACE=10  # Python waits: one rule, each call's JVM budget + this grace
+                                   # (server/app/services/backend_waits.py: a report call waits
+                                   # request timeout + 2 x probe budget + grace; a reset, a session
+                                   # start). A job whose wait expires before it starts is cancelled
+                                   # (never run, retry safe); one that was running leaves the state
+                                   # unknown (504, the session stays usable)
+ISABELLE_BACKEND_EXIT_TIMEOUT=120  # close() waits this long for the JVM teardown (>= its 120 s
+                                   # shutdown bound)
+ISABELLE_REQUEST_TIMEOUT_CAP=3600  # the largest request `timeout` (422 above); the Py4J read
+                                   # timeout is derived from it and the other budgets (~4250 s),
+                                   # ISABELLE_PY4J_READ_TIMEOUT below that is raised with a warning.
+                                   # A Py4J network error poisons the session: discarded,
+                                   # error_kind session_poisoned, the next call 404 (REPL-23)
+ISABELLE_KEEP_MAX_S=0              # bound on a run kept by an incremental PUT …/document (a timed-out
+                                   # sync keeps its command; shown as background_since): past it the
+                                   # sweep resets that session's document, leased or not. 0 = the
+                                   # request cap (SRV-23)
 
 # Caching and memory
 ISABELLE_ENABLE_CACHE=false        # Enable session caching (default false)
@@ -333,11 +353,11 @@ The server exposes Prometheus metrics and k8s-style health probes (no extra flag
   (`used_mb`, `limit_mb`, `available_mb`, `pressure_pct`, `source`), `builds_in_flight`,
   `evictable`/`leased` session rows (capped, by RSS) and every session's expiry
   (`idle_expires_at`, `lease_expires_at`, `expires_in_s`) and attributed memory (`rss_mb` of its
-  ML process + children, `heap_mb` = Poly/ML `size_heap`). Never lease ids, never advice: the MCP
+  ML process + children, `heap_mb` = Poly/ML `size_heap`), plus `background_since` (a kept document run, SRV-23). Never lease ids, never advice: the MCP
   words the advice. Every response also carries the `X-Memory-State` header (cached tier, no I/O),
   every 503 body carries `error` (`memory_pressure` with the same facts, `pool_full`,
   `gateway_unavailable`) plus `Retry-After`, and step/chunk/document results carry `error_kind`
-  (`memory` | `prover_died` | null). Leased sessions are never evicted (owner decision).
+  (`memory` | `prover_died` | `probe_failed` (a post-report probe failed: verify_chunk rolled the chunk back, a document report has `proof_open: null`) | `session_poisoned` (the rollback failed too; the session was discarded) | null). Leased sessions are never evicted (owner decision), with one exception (decision B-22, 2026-11-14): a gateway that runs out of memory is replaced (`ISABELLE_GATEWAY_FATAL_ON_OOM`, default on), and every session on it ends, leased ones included. A second exception (B-23, 2026-11-15): a run kept by an incremental `PUT …/document` that outlives `ISABELLE_KEEP_MAX_S` is stopped by a reset of that session's document, leased or not (the session stays; the next load says why it starts fresh).
 - `GET /healthz` — liveness (always 200 if the process serves).
 - `GET /readyz` — readiness: 200 when the gateway is alive, else 503.
 - `GET /` — human-readable health summary (sessions, memory, `gateway_alive`).
@@ -421,7 +441,7 @@ Sessions support multiple "leases" (client holds identified by X-Lease-Id header
 The server maintains a pool of warm Isabelle sessions. Idle sessions (older than IDLE_TIMEOUT_SECONDS) are automatically cleaned up by a background task. When the pool is exhausted, new sessions are created on-demand up to POOL_SIZE, then LRU eviction occurs.
 
 ### Small-step vs Big-step Verification
-- **Small-step** (execute_command): Interactive, maintains session state, allows checkpoints and rollback. Used for step-by-step proof development. The request `timeout` is a JVM wall budget: a command still running when it expires is ROLLED BACK and reported as `success=false` with a timeout error (retry with a larger timeout) — it never keeps running in the background (ISSUES.md Bug 15).
+- **Small-step** (execute_command): Interactive, maintains session state, allows checkpoints and rollback. Used for step-by-step proof development. The request `timeout` is a JVM wall budget: a command still running when it expires is ROLLED BACK and reported as `success=false` with a timeout error (retry with a larger timeout) — it never keeps running in the background (ISSUES.md Bug 15). The one exception, a timed-out incremental `PUT …/document`, keeps its command, shows it as `background_since` and is bounded by `ISABELLE_KEEP_MAX_S` (SRV-23).
 - **Big-step** (verify_bigstep_text): Batch verification via isabelle build, no session reuse, good for whole-theory checking and parallelization.
 
 ### Sledgehammer Integration

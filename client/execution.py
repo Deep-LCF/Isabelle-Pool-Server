@@ -9,6 +9,14 @@ import httpx
 
 from ._base import BASE_URL, ClientBase, extract_theory_name
 
+# How long the client waits beyond the request budget of verify_chunk. It must cover the
+# server's worst case past the budget, or the client gives up first on a call the server
+# finishes (CLI-2; REPL-11): two post-report probes (2 x 20 s at the default
+# ISABELLE_REPL_SUBGOALS_TIMEOUT), the server's grace (10 s), the request hooks (the death
+# check's session_phase up to 5 s, the memory probe up to 15 s), plus a margin. The client
+# imports nothing from the server; tests/test_client_verify_chunk_grace.py checks the sum.
+VERIFY_CHUNK_GRACE_S = 90.0
+
 
 class ExecutionMixin(ClientBase):
     async def execute_command(
@@ -84,8 +92,8 @@ class ExecutionMixin(ClientBase):
             f"{BASE_URL}/{session_id}/verify_chunk",
             json_body={"chunk": chunk, "timeout": budget},
             headers=self._lease_headers(lease_id),
-            # client waits a bit beyond the server's wall budget (server bounds the work)
-            timeout=(budget + 60.0) if budget is not None else None,
+            # the server's worst case past the budget, plus a margin (VERIFY_CHUNK_GRACE_S)
+            timeout=(budget + VERIFY_CHUNK_GRACE_S) if budget is not None else None,
         )
         response.raise_for_status()
         return response.json()

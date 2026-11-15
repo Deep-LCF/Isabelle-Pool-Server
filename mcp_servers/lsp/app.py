@@ -44,7 +44,7 @@ async def isabelle_open(
     task_group: heap-pool group (default 'default'). heap_session: name of a
     READY heap (build one first with isabelle_build_heap) whose theories the
     file imports qualified (e.g. `imports "MySession.Bar"`). The file is synced
-    immediately; the response carries the initial report summary.
+    immediately; the response carries the initial report summary. proof_open null: the report is complete but a post-report probe failed (error_kind probe_failed), so whether a proof is still open is unknown.
     """
     binding = await pool.get_binding(file_path, task_group, heap_session, label)
     reloaded = await pool.sync(binding)
@@ -77,7 +77,7 @@ async def isabelle_close(file_path: str, destroy: bool = False) -> str:
 async def isabelle_sync(file_path: str) -> str:
     """Force a disk → session re-sync check. Normally implicit: every file-scoped
     tool syncs before answering. Returns whether a reload happened and the
-    resulting report summary."""
+    resulting report summary. proof_open null: the report is complete but a post-report probe failed (error_kind probe_failed), so whether a proof is still open is unknown."""
     binding = await pool.get_binding(file_path)
     reloaded = await pool.sync(binding)
     rep = binding.last_report or {}
@@ -99,7 +99,7 @@ async def isabelle_diagnostic_messages(file_path: str, severity: Optional[str] =
     command with an error/warning message — its line, column range, kind,
     status (ok/failed/running/unprocessed), severity, and text.
 
-    severity: 'error' | 'warning' | None (both). """
+    severity: 'error' | 'warning' | None (both). proof_open null: the report is complete but a post-report probe failed (error_kind probe_failed), so whether a proof is still open is unknown."""
     binding, _ = await _bound_synced(file_path)
     rep = binding.last_report or {}
     out = []

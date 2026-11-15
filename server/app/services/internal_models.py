@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -16,6 +16,8 @@ class SmallStepExecuteResult(BaseModel):
     subgoal_error: Optional[str] = None
     subgoals: List[str]
     execution_time: float
+    # The step's errors and warnings with their severity (REPL-25, D9)
+    messages: List[Dict[str, str]] = Field(default_factory=list)
 
 
 class BigStepExecuteResult(BaseModel):

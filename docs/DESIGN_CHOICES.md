@@ -155,7 +155,13 @@ the cgroup stays the truth for the total; on top of it:
   servers word the advice (§2.10).
 - *Leased sessions are never evicted (D3):* the server reclaims idle *unleased* sessions
   (largest first when sized) and reminds clients; the MCPs let their own go (scratch TTL,
-  `release_idle`).
+  `release_idle`). **Exception (B-22, 2026-11-14):** a gateway that runs out of memory is
+  replaced (`ISABELLE_GATEWAY_FATAL_ON_OOM`, default on, from fork PR #6), and every
+  session on it ends, leased ones included. **Second exception (B-23, 2026-11-15):** a run
+  kept by an incremental `PUT …/document` that outlives `ISABELLE_KEEP_MAX_S` (default the
+  request cap) is stopped by a reset of that session's document, leased or not; the session
+  stays, shows the run as `background_since` until then, and its next load says why it
+  starts fresh (SRV-23).
 - *Budget admission:* a create or build is admitted only if used + reserved in-flight work + a
   static per-field estimate stays under the threshold; the reservation is taken at the admission
   decision (atomic on the event loop) — the live runs showed concurrent creates all passing a
@@ -249,9 +255,11 @@ overridable per deployment (`ISABELLE_PARALLEL_PROOFS`, `ISABELLE_SESSION_THREAD
 heap (a Bug 6 contributor). The cap trades single-session latency for pool stability. For
 single-agent workloads (the MCP comparison), the right tuning inverts: one session, all
 cores (`threads=8`) — which is why it's config, not a constant.
-**Correction (audit REPL-8):** `ISABELLE_SESSION_THREADS` is currently a no-op — it is passed
-as a session option, but the poly thread farm is sized at process launch (`ML_OPTIONS`, see
-the ML heap cap in `container_entrypoint.sh`), so only `parallel_proofs` is effective today.
+**Correction (audit REPL-8), itself corrected 2026-11-15:** the audit called
+`ISABELLE_SESSION_THREADS` a no-op. It is not: Isabelle2026 routes the session's `threads`
+option to the ML scheduler (`isabelle_process.ML:190-199`, `future.ML:314-321`). Measured
+2026-11-15 in one HOL session each (M2, the live layer's own gateways): `threads=2` gives
+4 scheduler workers and 9 ML threads; `threads=8` gives 16 workers and 21 ML threads.
 
 ### 1.12 Container is the unit of deployment — and must be native-arch
 

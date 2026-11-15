@@ -56,7 +56,7 @@ def test_sledgehammer_waits_outlast_the_scala_budget():
 
 def test_call_backend_timeout_is_a_session_error_and_a_timeout_error():
     fut = concurrent.futures.Future()                                 # never resolved
-    fake = SimpleNamespace(backend=SimpleNamespace(submit=lambda fn: fut))
+    fake = SimpleNamespace(backend=SimpleNamespace(submit=lambda fn: fut), session_id="s")
     with pytest.raises(BackendTimeout) as ei:
         Session._call_backend(fake, lambda: None, timeout=0.01)
     assert isinstance(ei.value, SessionError) and isinstance(ei.value, TimeoutError)

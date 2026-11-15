@@ -21,7 +21,7 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
    *  is reported, not waited for. */
   def rollback(): Repl_Result = build_result {
     repl_session.rollback_last_text_edit()
-    if (!repl_session.output_current_node_results(Repl_Session.SETTLE_BUDGET_MS))
+    if (!repl_session.settle_current_node(Repl_Session.SETTLE_BUDGET_MS))  // no other command's output (D9)
       Repl_Output.add_error(
         s"Node still processing ${Repl_Session.SETTLE_BUDGET_MS} ms after rollback (a command is still running); output is partial")
   }
@@ -36,8 +36,15 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
    *  The result then carries an error naming the timeout and `success=false`; the
    *  caller may retry with a larger timeout. Only an edit this call actually inserted
    *  is discarded (send_edit can reject the text before inserting, e.g. a header whose
-   *  name does not match the entered theory). */
+   *  name does not match the entered theory). After a trailing `end` nothing is inserted
+   *  (REPL-30, A-13): the command would fail outside a theory and stay in the document. */
   def step(isar_string: String, wall_budget_ms: Long): Repl_Result = build_result {
+    if (repl_session.current_thy_ended)
+      Repl_Output.add_error(Backend_Chunk_Ops.THEORY_ENDED)
+    else step_inserting(isar_string, wall_budget_ms)
+  }
+
+  private def step_inserting(isar_string: String, wall_budget_ms: Long): Unit = {
     val before = repl_session.last_text_edit
     repl_session.send_edit(isar_string)
     val inserted = repl_session.last_text_edit.exists(e => !before.exists(_ eq e))
@@ -78,20 +85,52 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
    * also carries `pending_qed`=true so the caller knows the only missing step is `qed`
    * (vs. real remaining goals, which need proof work). For a rolled-back (failed) chunk
    * both are false (nothing was kept).
+   *
+   * The probes after a successful report run with `probe_budget_ms` (Python's budget,
+   * REPL-11 D1 R2). When one fails, the chunk is discarded and the call fails:
+   * `success` false, the commands kept, an `error` that names the probe and says the
+   * chunk was rolled back and can be retried, and `probe_error`. When the discard fails
+   * too, the session state is unknown: the `error` says so and `state_unknown` is true,
+   * and Python discards the session (error_kind `session_poisoned`).
    */
-  def verify_chunk(isar_string: String, wall_budget_ms: Long): String = {
+  def verify_chunk(isar_string: String, wall_budget_ms: Long, probe_budget_ms: Long): String = {
     Repl_Output.reset()
     if (!repl_session.current_thy_begun)
       Json_Reports.failed_chunk_report("theory not begun")
+    else if (repl_session.current_thy_ended)  // REPL-30 (A-13): nothing to verify against
+      Json_Reports.failed_chunk_report(Backend_Chunk_Ops.THEORY_ENDED)
     else {
       repl_session.send_edit(isar_string)
-      val report = repl_session.chunk_status_report(wall_budget_ms)
-      val proof_open =
-        if (!report.success) { repl_session.discard_last_edit(); false }
-        else in_proof()  // kept chunk: block still open (goals pending OR qed pending)
-      val pending_qed =
-        report.success && proof_open && open_subgoals().isEmpty  // discharged, needs only qed
-      JSON.Format(report.fields + ("proof_open" -> proof_open) + ("pending_qed" -> pending_qed))
+      val report =
+        try repl_session.chunk_status_report(wall_budget_ms)
+        catch {
+          case exn: Throwable =>  // before the keep decision: drop the chunk (REPL-31)
+            try repl_session.discard_last_edit() catch { case ERROR(_) => }
+            throw exn
+        }
+      if (!report.success) {
+        repl_session.discard_last_edit()
+        JSON.Format(Json_Reports.with_header_error(
+          report.fields + ("proof_open" -> false) + ("pending_qed" -> false)))
+      }
+      else post_report_probes(probe_budget_ms) match {
+        case Right((proof_open, pending_qed)) =>  // kept chunk; qed may be all that is missing
+          JSON.Format(report.fields + ("proof_open" -> proof_open) + ("pending_qed" -> pending_qed))
+        case Left(probe) =>
+          val rolled_back =
+            try { repl_session.discard_last_edit(); true }
+            catch { case ERROR(_) => false }
+          val error =
+            if (rolled_back)
+              "post-report probe failed: " + probe +
+                "; the chunk was rolled back and can be retried"
+            else
+              "post-report probe failed: " + probe +
+                "; rolling the chunk back failed too, so the session state is unknown"
+          JSON.Format(report.fields + ("success" -> false) + ("proof_open" -> false) +
+            ("pending_qed" -> false) + ("error" -> error) + ("probe_error" -> probe) +
+            ("state_unknown" -> !rolled_back))
+      }
     }
   }
 
@@ -119,4 +158,10 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
       Repl_Output.add_error(
         s"vector_step: node still processing after ${Repl_Session.SETTLE_BUDGET_MS} ms; output is partial")
   }
+}
+
+object Backend_Chunk_Ops {
+  /** The answer of `step` / `verify_chunk` after a trailing theory `end` (REPL-30). */
+  val THEORY_ENDED: String =
+    "theory already ended: the document ends with `end`; nothing was inserted"
 }

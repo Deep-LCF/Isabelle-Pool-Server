@@ -59,6 +59,27 @@ struct
    strings (every query applies this before handing lines to Scala). *)
 fun clean_string s = XML.content_of (YXML.parse_body s);
 
+(* The sendback (pasteable) texts of a markup string, in order. Sledgehammer marks the
+   method of a "Try this:" line with it (sledgehammer_proof_methods.ML:252), so the text
+   never carries the preplay suffix such as "(> 1.0 s, timed out)" (REPL-29). *)
+fun sendback_texts s =
+  let
+    fun collect (XML.Elem ((name, _), body)) acc =
+          if name = Markup.sendbackN then XML.content_of body :: acc else fold collect body acc
+      | collect (XML.Text _) acc = acc
+  in rev (fold collect (YXML.parse_body s) []) end;
+
+(* Sledgehammer's own outcome and the first method, as "key=value" lines after the
+   printed lines (REPL-29, I-4 part b): "outcome=some|none|timeout|unknown|resources_out",
+   "method=<sendback text>", and "preplay=timed_out" when the found proof's preplay
+   timed out (the server still counts it as found, owner 2026-11-15 O4). *)
+fun outcome_lines outcome methods printed =
+  ["outcome=" ^ Sledgehammer.short_string_of_sledgehammer_outcome outcome] @
+  (case methods of m :: _ => ["method=" ^ m] | [] => []) @
+  (if exists (fn l => String.isSubstring "Try this:" l andalso
+                      String.isSubstring "timed out)" l) printed
+   then ["preplay=timed_out"] else []);
+
 (* === Open subgoals === *)
 
 fun open_subgoals state =
@@ -105,13 +126,19 @@ fun global_facts state limit =
       val thy = Proof_Context.theory_of ctxt;
       val global_facts = Global_Theory.facts_of thy;
 
+      (* A-17 (REPL-32): the theory's OWN facts first (those not in its parents' fact
+         tables), then ancestors up to the limit. A plain fold met ancestors first, so a
+         small limit could leave out every fact of the current theory. *)
+      val own =
+        Facts.dest_static false (map Global_Theory.facts_of (Theory.parents_of thy)) global_facts;
+      val own_names = Symtab.make_set (map #1 own);
+
       fun collect_facts (name, thms) (count, acc) =
-        if count >= limit then (count, acc)
+        if count >= limit orelse Symtab.defined own_names name then (count, acc)
         else (count + 1, (name, thms) :: acc);
 
-      val (_, limited_facts) =
-        Facts.fold_static collect_facts global_facts (0, [])
-        |> (fn (count, facts) => (count, sort_by #1 facts));
+      val (_, ancestors) = Facts.fold_static collect_facts global_facts (length own, []);
+      val limited_facts = take limit own @ sort_by #1 ancestors;
     in
       limited_facts
       |> map (Proof_Context.pretty_fact ctxt)
@@ -152,12 +179,15 @@ fun sledgehammer_results timeout_s i state =
         val params = Sledgehammer_Commands.default_params thy
           [("timeout", string_of_int timeout_s)];
         val collected = Unsynchronized.ref ([] : string list);
-        fun on_output s = collected := ! collected @ [clean_string s];
-        val (_, (_, message)) =
+        val methods = Unsynchronized.ref ([] : string list);
+        fun on_output s =
+          (collected := ! collected @ [clean_string s]; methods := ! methods @ sendback_texts s);
+        val (_, (outcome, message)) =
           Sledgehammer.run_sledgehammer params Sledgehammer_Prover.Normal
             (SOME on_output) i Sledgehammer_Fact.no_fact_override bwd_state;
         val extra = if message = "" then [] else [clean_string message];
-      in ! collected @ extra end);
+        val printed = ! collected @ extra;
+      in printed @ outcome_lines outcome (! methods) printed end);
 
 (* === Sledgehammer for the server-side `fill_sorries` job (plan 2026-10-18 §1.1):
    like sledgehammer_results, hosted on the command BEFORE a `sorry`, but with
@@ -193,12 +223,15 @@ fun sledgehammer_fill timeout_s i max_proofs provers isar state =
               (if isar then [("isar_proofs", "true"), ("compress", "10")] else []);
             val params = Sledgehammer_Commands.default_params thy extra;
             val collected = Unsynchronized.ref ([] : string list);
-            fun on_output s = collected := ! collected @ [clean_string s];
-            val (_, (_, message)) =
+            val methods = Unsynchronized.ref ([] : string list);
+            fun on_output s =
+              (collected := ! collected @ [clean_string s]; methods := ! methods @ sendback_texts s);
+            val (_, (outcome, message)) =
               Sledgehammer.run_sledgehammer params Sledgehammer_Prover.Normal
                 (SOME on_output) i Sledgehammer_Fact.no_fact_override bwd_state;
             val extra_lines = if message = "" then [] else [clean_string message];
-          in ("subgoals=" ^ string_of_int n) :: (! collected @ extra_lines) end
+            val printed = ! collected @ extra_lines;
+          in ("subgoals=" ^ string_of_int n) :: (printed @ outcome_lines outcome (! methods) printed) end
       end);
 
 (* === Probe before the hammer, for the fill job (2026-11-10): one "key=value"

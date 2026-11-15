@@ -22,19 +22,33 @@ Field semantics (plan-review 501a1ba S1/S2):
 
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import time
-from typing import Any, Callable, Dict, Mapping, Optional
+from typing import Any, Callable, Dict, Mapping, Optional, Protocol
 
 from server.app.core.config import Memory, Repl, Timeouts
 from server.app.core.logging import get_logger
 from server.app.services.internal_models import SessionStatus
 from server.app.services.memory_monitor import proc_matches, read_starttime
 from server.app.services.session import _Isabelle_Session
-from server.app.services.threaded_backend import ThreadedBackend
+from server.app.services.threaded_backend import T, ThreadedBackend
 from server.app.services import sledgehammer_budget
+from server.repl.src.python import process_tree
 
 logger = get_logger(__name__)
+
+
+class _CallBackend(Protocol):  # pylint: disable=too-few-public-methods
+    """The type of ``_Isabelle_Session._call_backend``: the result type of ``fn``. A class
+    annotation, never a stub ``def``: a stub would shadow the real method in the MRO."""
+
+    def __call__(self, fn: Callable[[], T], timeout: Optional[float] = None) -> T: ...
+
+
+# Death checks read Isabelle's session phase on their own Py4J connection, off the
+# session's worker (a field read, instant even on a corpse), bounded by this pool's future.
+_PHASE_READS = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="phase-read")
 
 HEAP_KEY = "size_heap"
 _MB = 1024.0 * 1024.0
@@ -51,7 +65,7 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
     session_id: Any
     status: Any
     backend: ThreadedBackend
-    _call_backend: Callable[..., Any]
+    _call_backend: _CallBackend
 
     ml_pid: Optional[int]
     ml_starttime: Optional[int]  # /proc start time of ml_pid: guards against pid reuse
@@ -202,10 +216,8 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         alive = self.prover_alive()
         if alive is not None:
             return not alive
-        try:
-            phase = str(
-                self._call_backend(self.backend.raw.session_phase, timeout=timeout)
-            )
+        try:  # off the worker: the check must not wait behind the call it checks (D12)
+            phase = str(_PHASE_READS.submit(self.backend.raw.session_phase).result(timeout=timeout))
         except Exception:  # pylint: disable=broad-exception-caught
             return False
         self.ml_phase = phase
@@ -234,7 +246,7 @@ class SessionFillMixin:  # pylint: disable=too-few-public-methods
     busy/activity accounting and worker timeout as ``sledgehammer_at``."""
 
     backend: ThreadedBackend
-    _call_backend: Callable[..., Any]
+    _call_backend: _CallBackend
     _acquire_request: Callable[[], None]
     _release_request: Callable[[], None]
     update_activity: Callable[[], None]
@@ -328,6 +340,27 @@ class MemoryAwareSession(SessionMemoryMixin, SessionFillMixin, _Isabelle_Session
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._init_memory()
+
+    def close(self) -> None:
+        """Close the backend (the JVM stops the prover); then, when the ML pid
+        is known and THAT process still runs (the JVM-side stop failed or timed
+        out), end its process tree from here: the whole ``bash -> poly`` group
+        that ``bash_process`` started, SIGTERM then SIGKILL."""
+        pid, starttime = self.ml_pid, self.ml_starttime
+        try:
+            super().close()
+        finally:
+            # running(): a zombie (ended, not yet collected by its parent) is
+            # still listed in /proc but is not a prover left running.
+            # Only with a known start time: a bare pid may have been reused by an
+            # unrelated process since the prover ended.
+            if (pid is not None and starttime is not None and proc_matches(pid, starttime)
+                    and process_tree.running(pid)):
+                ended = process_tree.kill_trees([process_tree.tree_root(pid)])
+                logger.error(
+                    "prover pid=%s still ran after the backend closed; ended %d process(es)",
+                    pid, len(ended),
+                )
 
 
 def probe_memory(session: Any, now: Optional[float] = None) -> bool:

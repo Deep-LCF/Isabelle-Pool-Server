@@ -2,8 +2,9 @@
 classifier for small-step / bigstep results; formerly server_gym/, moved into
 the server package 2026-09-27 so the server has no dependency outside itself).
 """
+import json
 import re
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from server.app.core.config import Memory
 from server.repl.src.python.repl_backend_gateway import ReplResult
@@ -20,6 +21,24 @@ SH_ERROR = "error"
 _TRY_THIS_RE = re.compile(r"Try this:\s*(.+?)\s*(?:\(\s*[\d.]+\s*(?:ms|s)\s*\))?\s*$")
 
 
+_SH_FIELDS = ("outcome=", "method=", "preplay=")
+
+
+def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str, str]]:
+    """Split a sledgehammer answer into the printed lines (what clients see) and the
+    structured ``key=value`` lines REPL.ML appends (REPL-29): outcome, method, preplay."""
+    shown: List[str] = []
+    fields: Dict[str, str] = {}
+    for line in lines or []:
+        text = str(line).strip()
+        key = next((k for k in _SH_FIELDS if text.startswith(k)), None)
+        if key is None:
+            shown.append(line)
+        else:
+            fields.setdefault(key[:-1], text[len(key):].strip())
+    return shown, fields
+
+
 def classify_sledgehammer(
     lines: Optional[List[str]], error: Optional[str] = None
 ) -> Tuple[str, Optional[str]]:
@@ -32,7 +51,21 @@ def classify_sledgehammer(
     Note: a false goal prints BOTH "No proof found" and "Timed out" — that is
     ``none`` (sledgehammer's own verdict), not ``timeout``.
     """
-    rows = [str(l).strip() for l in (lines or []) if str(l).strip()]
+    shown, fields = sledgehammer_fields(lines)
+    rows = [str(l).strip() for l in shown if str(l).strip()]
+    outcome = fields.get("outcome")
+    if outcome is not None:  # Sledgehammer's own verdict (REPL-29); the text is a fallback
+        if outcome == "some":
+            method = fields.get("method")
+            if not method:
+                found = next((m for m in map(_TRY_THIS_RE.search, rows) if m), None)
+                method = found.group(1).strip() if found else None
+            return SH_PROVED, method
+        if outcome == "timeout":
+            return SH_TIMEOUT, None
+        if outcome == "resources_out":
+            return SH_ERROR, None
+        return SH_NONE, None  # "none", "unknown"
     if error and not rows:
         # a backend-level error (plan review d1fc90e S2): the overlay budget
         # expiring is a timeout, anything else an error
@@ -159,17 +192,39 @@ def split_error_and_warning_output(result: ReplResult) -> Tuple[str, str]:
     return "\n".join(error_lines).strip(), "\n".join(warning_lines).strip()
 
 
-def has_error_output(result: ReplResult) -> bool:
-    """Check whether ReplResult has real error output (warnings do not count)."""
+def result_messages(result: Optional[ReplResult]) -> List[Dict[str, str]]:
+    """The call's errors and warnings with their severity (REPL-25, D9):
+    ``[{"sev": "error" | "warning", "text": ...}]``; [] for no result."""
+    if result is None:
+        return []
     try:
-        error_output, _warning_output = split_error_and_warning_output(result)
-        return len(error_output) > 0
-    except Exception:
-        return True
+        msgs = json.loads(str(result.messages_json()))
+    except Exception:  # pylint: disable=broad-exception-caught
+        raw = get_raw_error_output(result)  # a result without severities: errors only
+        return [{"sev": "error", "text": raw}] if raw else []
+    return [m for m in msgs if isinstance(m, dict)]
 
 
-def is_syntax_successful(result: ReplResult) -> bool:
-    """Check if syntax execution is successful."""
+def result_statuses(result: Optional[ReplResult]) -> List[str]:
+    """The PIDE status of each of the call's own commands ([] when unknown)."""
+    if result is None:
+        return []
+    try:
+        return [str(s) for s in json.loads(str(result.statuses_json()))]
+    except Exception:  # pylint: disable=broad-exception-caught
+        return []
+
+
+def has_error_output(result: Optional[ReplResult]) -> bool:
+    """A step fails on an error-severity message among its own commands, or an own
+    command whose PIDE status is ``failed`` (D9 with I-4 (d)); warnings never fail it.
+    The text heuristics (``split_error_and_warning_output``) are off this path."""
+    return (any(m.get("sev") == "error" for m in result_messages(result))
+            or "failed" in result_statuses(result))
+
+
+def is_syntax_successful(result: Optional[ReplResult]) -> bool:
+    """Check if syntax execution is successful (no error, no failed own command)."""
     return not has_error_output(result)
 
 
@@ -187,22 +242,21 @@ def is_proof_progress(before_subgoals: List[str], after_subgoals: List[str]) -> 
     return False
 
 
-def get_error_message(result: ReplResult) -> str:
-    """Get error message from ReplResult, excluding warning-only diagnostics."""
-    try:
-        error_output, _warning_output = split_error_and_warning_output(result)
-        return error_output
-    except Exception:
-        return "Unknown error occurred"
+def get_error_message(result: Optional[ReplResult]) -> str:
+    """The step's error messages (severity error), or a note when an own command failed
+    with no error message (D9 with I-4 (d))."""
+    errors = [m.get("text", "") for m in result_messages(result) if m.get("sev") == "error"]
+    if errors:
+        return "\n".join(errors).strip()
+    if "failed" in result_statuses(result):
+        return "a command of this step failed (PIDE status failed) without an error message"
+    return ""
 
 
-def get_warning_message(result: ReplResult) -> str:
-    """Get warning message from ReplResult."""
-    try:
-        _error_output, warning_output = split_error_and_warning_output(result)
-        return warning_output
-    except Exception:
-        return ""
+def get_warning_message(result: Optional[ReplResult]) -> str:
+    """The step's warning messages (severity warning)."""
+    return "\n".join(m.get("text", "") for m in result_messages(result)
+                     if m.get("sev") == "warning").strip()
 
 
 def get_output_message(result: ReplResult) -> str:

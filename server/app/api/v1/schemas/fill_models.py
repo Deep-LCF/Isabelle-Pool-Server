@@ -5,7 +5,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-from server.app.core.config import Memory
+from server.app.core.config import Memory, Timeouts
 from server.app.core.input_guards import reject_code_execution
 
 
@@ -16,10 +16,10 @@ class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
     text: str = Field(
         description="The proof text; every `sorry` command becomes a target."
     )
-    mode: Literal["document", "chunk"] = Field(
+    mode: Literal["document"] = Field(
         default="document",
-        description="document: load the text as the whole document (file-sync clients); "
-        "chunk: append it as a chunk (verify_chunk semantics).",
+        description="document: load the text as the whole document. Chunk mode was removed "
+        "(D5, FILL-1): it started a job on a chunk verify_chunk had discarded.",
     )
     timeout_s: int = Field(
         default=Memory.FILL_TIMEOUT_S,
@@ -34,7 +34,8 @@ class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
         description="Wall bound of the whole job, including time parked.",
     )
     load_timeout: float = Field(
-        default=120.0, ge=1.0, description="Budget for loading/verifying the text."
+        default=120.0, ge=1.0, le=Timeouts.REQUEST_CAP_S,
+        description="Budget for loading/verifying the text (capped like every request budget, D11)."
     )
     provers: Optional[str] = Field(
         default=None,

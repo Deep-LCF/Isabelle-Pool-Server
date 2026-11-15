@@ -51,6 +51,7 @@ def session_facts_row(session: Any, now: float) -> Dict[str, Any]:
         "sledgehammer_shared_with": int(
             getattr(session, "sledgehammer_shared_with", 0) or 0
         ),
+        "background_since": getattr(session, "background_since", None),  # SRV-23 (C4)
     }
 
 

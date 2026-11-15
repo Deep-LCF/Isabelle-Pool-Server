@@ -21,7 +21,7 @@ def _target(index=3, host=2, line=2, host_kind="have"):
 
 def _job(**kw):
     text = kw.pop("text", 'lemma a: "P"\n  sorry\n')
-    j = fs.FillJob(session_id="s", text=text, mode="document", timeout_s=30, max_total_s=600.0,
+    j = fs.FillJob(session_id="s", text=text, timeout_s=30, max_total_s=600.0,
                    provers="", targets=[_target()], **kw)
     return j
 

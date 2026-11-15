@@ -216,6 +216,7 @@ async def get_session_info(session: LeasedSession):
         "active_requests": session.active_request_count,
         "label": session.label,
         "task_group": session.task_group,
+        "background_since": getattr(session, "background_since", None),  # SRV-23 (C4)
     }
 
 

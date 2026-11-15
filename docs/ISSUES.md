@@ -43,6 +43,17 @@ in `DESIGN_CHOICES.md`, not here.
 - [Bug 25: `enter_theory` Accepted Imports Outside the Session's Context — RESOLVED](#bug-25-enter_theory-accepted-imports-outside-the-sessions-context--resolved)
 - [Bug 26: A Session Sorted Its Imports, So a Short Name Could Mean Another Constant — RESOLVED](#bug-26-a-session-sorted-its-imports-so-a-short-name-could-mean-another-constant--resolved)
 - [Bug 27: The ReplBackend Protocol Missed Two Methods, and Four Call Paths Were Untyped — RESOLVED](#bug-27-the-replbackend-protocol-missed-two-methods-and-four-call-paths-were-untyped--resolved)
+- [Bug 28: Provers Outlived Their Sessions — Close, Abandoned Creations, Stop Order, Process Groups — RESOLVED](#bug-28-provers-outlived-their-sessions--close-abandoned-creations-stop-order-process-groups--resolved)
+- [Bug 29: Any Local Account Could Call the Py4J Gateway — RESOLVED (token half)](#bug-29-any-local-account-could-call-the-py4j-gateway--resolved-token-half)
+- [Bug 30: The Server Account's Isabelle Preferences Reached Every Session and Build — RESOLVED](#bug-30-the-server-accounts-isabelle-preferences-reached-every-session-and-build--resolved)
+- [Bug 31: A Chunk Was Kept While Its Report Said Error — RESOLVED](#bug-31-a-chunk-was-kept-while-its-report-said-error--resolved)
+- [Bug 32: Waits Outlived Their Budgets, and a Reset Session Was Taken for Dead — RESOLVED](#bug-32-waits-outlived-their-budgets-and-a-reset-session-was-taken-for-dead--resolved)
+- [Bug 33: A Warning Failed Every Later Step, and Steps Printed Other Commands' Output — RESOLVED](#bug-33-a-warning-failed-every-later-step-and-steps-printed-other-commands-output--resolved)
+- [Bug 34: Sledgehammer's Own Outcome Was Discarded — RESOLVED](#bug-34-sledgehammers-own-outcome-was-discarded--resolved)
+- [Bug 35: Reports and Queries Left Out What They Knew — RESOLVED](#bug-35-reports-and-queries-left-out-what-they-knew--resolved)
+- [Bug 36: Document Loads Emptied the Session Before They Validated — RESOLVED](#bug-36-document-loads-emptied-the-session-before-they-validated--resolved)
+- [Bug 37: Two Fill Jobs Ran on One Session — RESOLVED](#bug-37-two-fill-jobs-ran-on-one-session--resolved)
+- [Bug 38: A Run Kept by an Incremental Document Load Had No Bound — RESOLVED](#bug-38-a-run-kept-by-an-incremental-document-load-had-no-bound--resolved)
 - [Open Findings Tracker](#open-findings-tracker)
 - [Summary of Changes](#summary-of-changes) (Bugs 1–6)
 - [Agent Work Log (dated)](#agent-work-log-dated)
@@ -284,6 +295,10 @@ sledgehammer-interrupt closes reap cleanly. The only remaining gap is a last-res
 **force-kill fallback** in `stop_server`/`shutdown` that `kill -9`s the tracked Isabelle
 server PID (and orphaned ATP children) if graceful `Server.exit` does not return within a
 timeout — to cover a genuinely wedged ML process. Low priority; not the OOM symptom.
+
+**See also (2026-11-15):** REPL-17 (a close that never runs `exit()`) and REPL-21 (provers
+in their own process groups outlive a killed JVM) are present-day paths that leave provers
+running; the fork's reaping (decision D8) addresses both.
 
 ---
 
@@ -583,6 +598,27 @@ Server-side probe `ML_val` inserts (`Backend_Probes`) never pass through the req
 and are unaffected. Legacy documents carrying a leaked probe `ML_val` (REPL-1 in the audit)
 will now be rejected by bigstep instead of silently stripped — fix REPL-1 to stop the leak.
 
+#### Correction (2026-11-15, SRV-24)
+
+"Resolved" covered ML *commands* only. A live probe and then a census of Isabelle2026
+found four more routes from submitted text into ML, all open on every text endpoint
+(each confirmed live with a harmless marker):
+- the proof methods `tactic` and `raw_tactic`, whose argument is ML text;
+- `code_printing`, whose target text `value [code]` (or `eval`, `quickcheck`,
+  `code_reflect`) compiles and runs;
+- ML-evaluating document antiquotations (`@{ML …}`, `@{ML_type …}`, `@{define_ML …}`,
+  `\<^ML>‹…›`, …) inside `text` and formal comments, in small-step and in big-step builds;
+  Isabelle also accepts the name quoted, with decimal escapes, after a comment, and `@{`
+  written as `\064{` in `text "…"`;
+- a command hidden from the guard itself: comments were stripped in a pass before
+  literals, so a `"(*"` string swallowed a real `ML` command up to a later `"*)"`.
+
+Fixed by SRV-24 (2026-11-15 plan S3e): the three keywords join the denylist, comments
+and literals are read in one pass, and `diagnostic_guard.find_ml_antiquotation` scans the
+raw text (escapes decoded, non-identifier antiquotation names refused); `/diagnostic`
+applies it too. Census table: `tests/test_ml_guard_census.py`; live:
+`tests/live/test_ml_guard_live.py`.
+
 ### Bug 13: Heap-Pool Path Traversal and Unauthenticated Destructive Heap Endpoints — RESOLVED
 
 **Files:** `server/app/services/heap_pool.py`, `server/app/api/v1/router.py`,
@@ -690,12 +726,16 @@ queued behind it, and the session was dead until the reaper closed it.
   running in the background — it is rolled back and can be retried with a larger timeout.
   `sync_document` keeps its documented "leave it running" semantics, but nothing blocks
   behind the runaway any more (the LSP reads return what exists; `isabelle_sync` is the barrier).
+  This is the one named exception, and since 2026-11-15 it is bounded (SRV-23, B-23): the
+  session shows the kept run as `background_since`, and past `ISABELLE_KEEP_MAX_S` (default
+  the request cap) the sweep resets that session's document, leased or not.
 
 **Verified (in-container, RC2 image):** `smoke_step_timeout.py` 12/12 — a 40 s spinning ML
 command with `timeout: 3` returns at 3.2 s, rolled back, document unchanged, next command
 runs in 0.2 s, diagnostic bounded on both paths; the Bug 14 smokes re-run green (27/27 +
 bounded-wait); unit suite 281 passed / 1 skipped. Remaining related items: REPL-3 (no
-cancellation beyond edit removal), SRV-3 (timeout clock starts at enqueue).
+cancellation beyond edit removal), SRV-3 (timeout clock starts at enqueue), REPL-24
+(the wall budgets are soft: snapshot waits and mailbox round trips inside the budgeted loops; 2026-11-15).
 
 ---
 
@@ -1032,7 +1072,6 @@ keeps the header order too.
 `[B, A]` the old server read `foo` as `B.foo`, the fixed one as `A.foo` (with `[A, B]` both read
 `B.foo`); a plain `isabelle build` of the same theories agrees with the fixed server.
 
-
 ---
 
 ### Bug 27: The ReplBackend Protocol Missed Two Methods, and Four Call Paths Were Untyped — RESOLVED
@@ -1071,6 +1110,309 @@ nothing new (internal notes, 2026-11-13 impl).
 
 ---
 
+### Bug 28: Provers Outlived Their Sessions — Close, Abandoned Creations, Stop Order, Process Groups — RESOLVED
+
+**Severity:** High (each path leaves a Poly/ML process running with no owner)
+**Status:** ✅ Resolved 2026-11-15 (tracker REPL-17, REPL-18, REPL-19, REPL-20, REPL-21,
+SRV-14; owner decision D8 (b)). Commits `e27159d` (fork PR #5 with #6, picked from the
+ZhichengHui fork as `f9b8bd4`, author Zhicheng Hui) and `c37ad09` (REPL-18 (c)).
+
+**Symptom:** provers kept running after their session was gone (live: leaked provers after a
+failed creation), and while a blocking close ran on the event loop the whole server stopped
+answering for up to 65 s. See Bug 5, whose residual "no OS-level reaping" this closes.
+
+**Cause:** six paths. (i) `ThreadedBackend.close` queued `exit()` behind the running call,
+waited 60 s and stopped the worker without running it (REPL-17). (ii) Creation registered and
+started the session, then called `use_theories`; a throw left the prover with no owner, and a
+load that returned `ok = false` was never checked (REPL-18). (iii) A creation abandoned by
+`wait_for` after 600 s was never stopped (REPL-19). (iv) `stop_session` unregistered before it
+stopped, so a session whose manager thread had died could not be reached (REPL-20). (v)
+Provers run in their own process groups (`setsid`) and outlive a killed JVM (REPL-21). (vi)
+`_create_session` ran blocking closes on the event loop (SRV-14).
+
+**Fix:** `exit()` runs on its own thread (`threaded_backend._run_exit`); tagged backends and a
+reaper (`backend_reaper.py`); `Session_Stop` before `remove_session` (`session_teardown.scala`);
+marker-based reaping of every child of the gateway (`process_tree.py`, `GATEWAY_MARK_KEY` in
+each child's environment); blocking closes leave the event loop. S3a: `use_theories` returning
+`ok = false` fails the creation with the theory and its first error.
+
+**Verified:** the fork's `tests/test_prover_reaping.py` in the container (22 passed); a live
+leak probe over six scenarios (`stop_fail`, `prover_killed`, `abandon`, …) leaves no poly; an
+abandoned creation returns 2.75 s later and leaves no poly; live
+`tests/live/test_seeds_main_server.py::test_repl18_failed_creation_leaves_no_prover` and
+`tests/live/test_creation_load_live.py` (a failing proof in the initial theory: the creation
+fails, no poly left).
+
+---
+
+### Bug 29: Any Local Account Could Call the Py4J Gateway — RESOLVED (token half)
+
+**Severity:** Medium on a multi-user native host; Low in the container
+**Status:** ✅ Token half resolved 2026-11-15 (tracker REPL-28, decision D16), commit
+`ef3c633`. The surface half (Scala `protected` members compile to public JVM methods) is
+deferred.
+
+**Symptom:** any account on the host could reach the gateway on `127.0.0.1` and, through
+Py4J's reflection, run code as the server's account (on the shared Ubuntu server, `guest`).
+
+**Cause:** the gateway started with no authentication (`repl_backend_gateway.scala:55-61`,
+`repl_backend_gateway.py:140-166`).
+
+**Fix:** a fresh `secrets.token_urlsafe(32)` per start, passed in the child's environment only
+(`IPS_GATEWAY_TOKEN`; never in argv, logs or the server's own environment), and required by
+`GatewayServerBuilder.authToken`; the JVM refuses to start without it.
+
+**Verified:** live, no token gives `Py4JError`, a wrong token `Py4JAuthenticationError`, and the
+token appears in no process's argv. What it does not cover: anyone running as the server's own
+account can read the token from the gateway's environment, so on the shared server, whose users
+share `guest`, it keeps out other accounts only. A host gains it only after it pulls and
+restarts.
+
+---
+
+### Bug 30: The Server Account's Isabelle Preferences Reached Every Session and Build — RESOLVED
+
+**Severity:** Medium on a native host (where someone may have run jEdit as the server
+account); Low in the container
+**Status:** ✅ Resolved 2026-11-15 (tracker REPL-33), commits `31e01c3` (sessions) and
+`f46ca79` (builds).
+
+**Symptom:** a `skip_proofs`, `quick_and_dirty` or auto-tool setting in
+`$ISABELLE_HOME_USER/etc/preferences` changed verdicts and output in every session and every
+`isabelle build` the server ran, and made heap-pool images disagree with session starts.
+
+**Cause:** sessions started with the account's preferences (`server_utils.scala:64-65`), and
+big-step and the heap pool ran Isabelle's `build`, which reads the same file.
+
+**Fix:** sessions start with `Session_Build.Args(preferences = "")`; the server's own builds
+run `isabelle ips_build`, our component tool that is Isabelle's `build` with `prefs = ""`
+(`Heap.BUILD_TOOL`).
+
+**Verified:** live `tests/live/test_preferences_live.py` (with `skip_proofs = "true"` in the
+file the false lemma still fails, and no image changes) and `tests/live/test_ips_build_live.py`
+(with `quick_and_dirty = "true"` in the file big-step still refuses `sorry`; an image built
+with the file present is current for `ips_build -n`; the option lists of `build -?` and
+`ips_build -?` match). A deliberate run-time option is planned after the round.
+
+---
+
+### Bug 31: A Chunk Was Kept While Its Report Said Error — RESOLVED
+
+**Severity:** Medium
+**Status:** ✅ Resolved 2026-11-15 (tracker REPL-11 with D1 and D12, REPL-30, REPL-31),
+commits `00f19f2`, `e4cff38` (D12 widened), `a69f508` (REPL-30), `5047afb` (REPL-31). REPL-31
+stays at `fixed`: its exception paths have no live trigger.
+
+**Symptom:** `verify_chunk` could keep a chunk in the document and still answer with an
+error, so the retry failed with "Duplicate fact declaration". The document reports lost their
+report the same way. After a trailing `end`, `step` inserted the command anyway; it failed with
+"missing theory context" and stayed in the document.
+
+**Cause:** after a successful report, `verify_chunk`, `step_chunk_report` and `sync_document`
+ran `in_proof` (and `open_subgoals` when a proof was open) with no guard, and Python waited
+`timeout + 30 s` while the JVM's probes could take 20 s + 20 s. A probe that raised, or a
+Python wait that ended first, gave an error while the chunk stayed (REPL-11). `step` had no
+check for a theory that had ended (REPL-30), and the insert-then-discard of `probe_transient`
+and `verify_chunk` had no `finally` (REPL-31).
+
+**Fix:** one Scala helper runs the post-report probes on a budget Python passes
+(`probe_budget_ms`); `verify_chunk` rolls the chunk back and fails with `error_kind`
+`probe_failed`, and a failed rollback discards the session (`session_poisoned`); the document
+reports keep the report with `proof_open: null`. Python's waits follow one rule
+(`backend_waits.py`: each call's JVM budget, two probes and a grace); a job whose wait expires
+before it starts is cancelled and never runs. `step` and `verify_chunk` answer "theory
+already ended" at once; the transient inserts are removed in a `finally`.
+
+**Verified:** live `tests/live/test_seeds_second_server.py::test_repl11_budget0_verify_chunk_discards_the_chunk`,
+`tests/live/test_report_probes_live.py`, `tests/live/test_backend_waits_live.py` and
+`tests/live/test_after_end_live.py` (both calls answer within 3 s, the source is unchanged).
+
+---
+
+### Bug 32: Waits Outlived Their Budgets, and a Reset Session Was Taken for Dead — RESOLVED
+
+**Severity:** High
+**Status:** ✅ Resolved 2026-11-15 (tracker REPL-23 with D11 and A4, REPL-24 with A-14,
+REPL-22), commits `25ae633`, `6fb9488`, `a240c4a`.
+
+**Symptom:** a Py4J read timeout (900 s, while request timeouts had no cap) freed the session's
+worker while the JVM call went on, so the next call ran beside it. Budgeted waits could
+overrun their budget. A healthy session was discarded as "prover died" after a reset-path
+load whose header failed.
+
+**Cause:** the read timeout was a fixed 900 s, below the largest request budget (REPL-23).
+`await_stable_snapshot` looped with no deadline, and status reads paired one snapshot's
+version with a later `get_state()` (REPL-24, A-14). The cached ML pid survived `reset()`
+(REPL-22).
+
+**Fix:** a Py4J network error poisons the session: it is refused, discarded with `error_kind`
+`session_poisoned`, and the next call is a 404. Request timeouts are capped at
+`ISABELLE_REQUEST_TIMEOUT_CAP` (3600 s), and the read timeout is derived from the configured
+budgets (about 4250 s); a lower setting is raised with a warning. Budgeted waits poll
+`snapshot.is_outdated` against their deadline and check `session.is_ready` on every poll;
+status comes from `snapshot.state`. `reset()` forgets the cached pid. The residual is stated in
+the Scaladoc: a mailbox round trip stays unbounded while the manager thread is wedged, with
+B-22 and D11 as the backstops.
+
+**Verified:** live `tests/live/test_repl23_live.py` (with a 5 s read timeout configured, the
+setting is raised and a 15 s call keeps its session; before, it answered 500 at 5 s and a second
+call ran beside it), `tests/live/test_repl24_live.py` (a killed prover ends a 60 s step after
+5 s; the session is discarded), and the seed `test_a4_reset_path_keeps_the_session`; unit
+`tests/test_repl23_poison_and_cap.py`.
+
+---
+
+### Bug 33: A Warning Failed Every Later Step, and Steps Printed Other Commands' Output — RESOLVED
+
+**Severity:** High (a correct proof was reported as failed)
+**Status:** ✅ Resolved 2026-11-15 (tracker REPL-25 with D9, D9-empty and I-4 (d); REPL-27
+with D10 (a)), commits `057379c`, `dbffe7b`.
+
+**Symptom:** after a command that warned, every later step failed (live). Every step
+re-printed every command's messages, and auto-tool text appeared in later step output.
+
+**Cause:** warnings went into the error buffer, and Python recognised a warning only by a
+leading phrase; `output_node_results` printed the whole node (REPL-25). `overlay_query` sent
+`Text.Perspective.full`, which made every command visible, so the auto tools ran on every
+lemma (REPL-27).
+
+**Fix:** `Repl_Result` keeps warnings out of the error buffer and carries each message's
+severity and each own command's PIDE status; a step prints only its own commands; the
+verdict is no error message and no `failed` own command; the response has `messages`; a blank
+command is a 422. Overlay queries send an empty perspective. What (a) leaves, by Isabelle's
+design: a query hosted on a `lemma` runs the enabled auto tools on that lemma only.
+
+**Verified:** live `tests/live/test_repl25_live.py` (a warning then an error fails; a
+diagnostic after a warning succeeds), the A-6 seed and the D10 phase B seed (3 of 3); every
+query operation answers (M3); the drift test covers `Repl_Result`.
+
+---
+
+### Bug 34: Sledgehammer's Own Outcome Was Discarded — RESOLVED
+
+**Severity:** Medium
+**Status:** ✅ Resolved 2026-11-15 (tracker REPL-29, I-4 part b), commit `c1c2ec4`.
+
+**Symptom:** when preplay timed out, the answer was `proved` with method text ending
+"(> 1.0 s, timed out)", which does not paste as a proof.
+
+**Cause:** `REPL.ML` dropped what `run_sledgehammer` returns, and the classifier read the
+printed line, which it did not strip of the preplay suffix.
+
+**Fix:** `REPL.ML` appends Sledgehammer's own `outcome=`, the first `method=` (its sendback
+text, read before cleaning, so never with a preplay suffix) and `preplay=timed_out`;
+`classify_sledgehammer` reads them, with the regex as a fallback; both responses carry
+`preplay`. A preplay-timed-out proof counts as found, and its clean method is patchable (owner
+O4).
+
+**Verified:** unit `tests/test_repl29_sledgehammer_outcome.py`; live
+`tests/live/test_repl29_live.py` (a found proof's method pastes; no proof gives `none`). A live
+preplay timeout was not produced.
+
+---
+
+### Bug 35: Reports and Queries Left Out What They Knew — RESOLVED
+
+**Severity:** Medium
+**Status:** ✅ Resolved 2026-11-15 (tracker REPL-5 with D4a, REPL-26, REPL-32 with A-17),
+commits `76c97a4` (a port of the `replace_document` hunk of fork `1532f42`), `0e23b26`,
+`a7cabd2`.
+
+**Symptom:** an incremental sync reported only the re-processed tail, so the LSP MCP lost the
+diagnostics above an edit and a fill job missed a `sorry` above it (REPL-5, also A-15). A
+theory-name mismatch on the report paths answered `success=false` with no error and no
+commands (REPL-26). `global_facts` returned an arbitrary subset of ancestor facts (REPL-32).
+
+**Cause:** the sync report started at the edit; a report that ended before any command
+dropped the header's errors; `global_facts` did not separate the theory's own facts from its
+parents'.
+
+**Fix:** the sync report covers the whole node (`since_line = 1`), so `success` and
+`used_sorry` cover the whole file; a report with no commands carries the header-processing
+errors, and the mismatch error names both theories; `global_facts` lists the theory's own facts
+first (`Facts.dest_static` against the parents' tables), then ancestors up to the limit.
+
+**Verified:** live the D4a part A seed and
+`test_d4a_a_fill_job_finds_a_sorry_above_an_edit`; the seed
+`test_a7_name_mismatch_carries_an_error` and unit `tests/test_repl26_header_error.py`;
+`tests/live/test_global_facts_live.py` (limit 5: before `exE, exI, ext, mp, sym`, after
+`my_fact` first).
+
+---
+
+### Bug 36: Document Loads Emptied the Session Before They Validated — RESOLVED
+
+**Severity:** Low–Medium (the caller's theory was emptied with no warning)
+**Status:** ✅ Resolved 2026-11-15 (tracker SRV-13 with D6, SRV-22, FILL-1 with D5 and B-23
+C3), commits `dc06efe`, `7b1e341`, `d4ec9c2` and `bd53a51`.
+
+**Symptom:** a `PUT …/document` with no theory header and no `thy_name`, or with
+`"timeout": null`, emptied the session and then failed (the second with a 500). The fill job's
+chunk mode started on a chunk `verify_chunk` had discarded, and its split pass reloaded the
+chunk through `load_document`, which emptied the caller's primary session.
+
+**Cause:** `load_document` reset the backend before it derived the theory name or resolved the
+timeout; fill chunk mode had no document of its own to load.
+
+**Fix:** one helper derives the theory name (from `thy_name`, else the header by the canonical
+parse) before any backend call, and a null timeout means the default; fill chunk mode is
+removed (`mode` is `Literal["document"]`, "chunk" is a 422), and a timed-out load starts no
+job.
+
+**Verified:** unit `tests/test_load_document_name.py` (no reset, the previous document intact;
+the null timeout) and `tests/test_fill_d5.py`.
+
+---
+
+### Bug 37: Two Fill Jobs Ran on One Session — RESOLVED
+
+**Severity:** Medium (a false lemma was patched with another text's proof)
+**Status:** ✅ Resolved 2026-11-15 (tracker FILL-3), commits `2d3539d` and `3d72070`.
+
+**Symptom:** two `fill_sorries` POSTs on one session both started; the first job reported the
+second text's goal as `proved` and patched it into its own false lemma (live, second
+isabelle-pide-ai audit K-3).
+
+**Cause:** the route checked for a job, awaited the document load, and registered the job only
+afterwards.
+
+**Fix:** the route marks the session as loading in the same event-loop step as the job check,
+refuses a second POST with 409 `fill_in_flight` before its load, and clears the mark in a
+`finally`.
+
+**Verified:** unit `tests/test_fill3_guard.py`; live, the R4 race: the second POST is refused in
+0.02 s with no load, and the first job's row is `false` (genuine nitpick) on its own goal. A
+`PUT …/document` during the load remains FILL-2.
+
+---
+
+### Bug 38: A Run Kept by an Incremental Document Load Had No Bound — RESOLVED
+
+**Severity:** Medium (one core per kept run, on the shared server taken from every user)
+**Status:** ✅ Resolved 2026-11-15 (tracker SRV-23, owner decision B-23 (B), C2 and C4),
+commit `a4e369b`.
+
+**Symptom:** after a timed-out incremental `PUT …/document`, the kept command went on using a
+core after the request returned, and nothing showed it (live). It stopped only when its line
+was edited, the file was reset or closed, or the session was reaped. Any client reaches this
+with two calls.
+
+**Cause:** the sync path keeps a timed-out command by design (Bug 15's named exception: a
+replace has no single insert to discard), and nothing bounded or recorded it.
+
+**Fix:** the session records `background_since` after a timed-out sync (cleared by the next
+settled load; shown in `GET /sessions`, `GET /sessions/{id}` and `GET /memory`). The cleanup
+sweep resets the document of a session whose kept run is older than `ISABELLE_KEEP_MAX_S`
+(default the request cap) and that has no call in flight, leased or not; the session stays,
+and its next load says why it starts fresh. This is B-23's exception to "leased sessions are
+never evicted". Left open (PENDING): a request that arrives during that reset runs beside it.
+
+**Verified:** live `tests/live/test_seeds_second_server.py::test_srv23_a_kept_run_is_stopped_by_the_bound`
+(a 20 s bound: the looping run gains no CPU over 4 s after it, the field clears, the next load
+names the bound); unit `tests/test_kept_runs.py` (8).
+
+---
+
 ### [To-do]Issue 1: How Isabelle do parallel
 When have parallel "have x" statements, can we do this in step. And how do we retrive information when one line is stucked in loop. That is, we need error retrieval for a proof chunk, the server should not just return a timeout error, it should tell, when we build the MCP server, the agent what part of that proof chunk just went wrong.
 
@@ -1101,17 +1443,54 @@ Status vocabulary: `open` · `in progress` · `fixed` · `verified` · `deferred
 | SEC-1 | Crit | `/admin` inlines the admin token into an unauthenticated page | `server/app/main.py` | deferred (owner, 2026-09-22; keep the port firewalled) | | | |
 | RC2-1 | — | Isabelle2026-RC2 image: in-container unit suite, route smoke, MCP stdio smoke not yet run on the new image | `deploy/Dockerfile` | open — PARTIAL 2026-09-30: unit suite runs green on the RC2 image with no flags (376/2 skipped) and the MCP servers are smoke-tested in-process (TEST-1); still not done: a route smoke on the image itself and spawning each MCP over stdio | | | internal notes |
 | RC2-2 | — | Retire `deploy/Dockerfile.rc0`, `build_rc0_image.sh`; make `Dockerfile.export` a heap-baking stage; rewrite `RC0-image-instructions.md` for the 2026 image | `deploy/` | open (after RC2-1; RC0 image itself is kept until the Isabelle2026 release) | | | |
-| ENV-1 | Low | `ISABELLE_REPL_*_TIMEOUT` (now overlay budgets) set on the `python -m server.app.main` command line did not reach the gateway JVM in the RC2 dev container (budget stayed at the 20 s default); Python's own `Timeouts` read the same names, so the two sides can disagree. Check how `repl_backend_gateway.py` spawns `isabelle scala` (env inheritance / Isabelle settings scrubbing) | `server/repl/src/python/repl_backend_gateway.py:120` | open (noted 2026-09-30; owner: not important now) | | | internal notes |
+| ENV-1 | Low | `ISABELLE_REPL_*_TIMEOUT` (now overlay budgets) set on the `python -m server.app.main` command line did not reach the gateway JVM in the RC2 dev container (budget stayed at the 20 s default); Python's own `Timeouts` read the same names, so the two sides can disagree. Check how `repl_backend_gateway.py` spawns `isabelle scala` (env inheritance / Isabelle settings scrubbing). **Correction 2026-11-15:** the gateway JVM does receive the container environment (about 180 `ISABELLE_*` variables in its `/proc/<pid>/environ`, 2026-11-14 audit spot check), so the framing "did not reach the JVM" is wrong; what remains is whether the budget variables were set in that process at all | `server/repl/src/python/repl_backend_gateway.py:120` | open (noted 2026-09-30; owner: not important now) | | | internal notes |
 | SYNC-1 | **Crit** | Incremental sync CORRUPTS the document: the 2nd+ `load_document` on a session (sync path: spliff diff → replace edits) lands edits at wrong offsets — `by (induct xs) auto`→`by simp` yields `imp  by s`, `by (simp)`→`by auto` yields `  byaut o` (found 2026-09-30 while verifying MCP-1: every REUSED scratch session in `multi_attempt` verifies garbage; LSP `isabelle_sync` re-syncs affected too). Fresh sessions load the same texts fine. Suspect `Edit_Utils.text_diff_edits` offset bookkeeping across multiple hunks | `server/repl/src/main/scala/repl/edit_utils.scala` (`text_diff_edits`), `repl_session.scala` (`replace_document`) | fixed + verified 2026-09-30 — `Edit_Utils.diff_edits` maps spliff ops to sequential PIDE edits correctly (inserts inside a deleted range collapse to its start); shared by `text_diff_edits` and `Thy_Status.difference_edits`; see Bug 18 | 76bb9db00fa48e11bcd02df318729596647f529f | Scala round-trip property check (10,003 cases), `repro_sync_diff_corruption.py`, `smoke_checkpoint_restore.py` (live) | internal notes (Part 5) |
-| REPL-11 | Med | `verify_chunk` can keep a chunk and still report an error: after a successful report it runs `in_proof` (and `open_subgoals` when a proof is open) unguarded; a probe that raises, or a Python wait (`timeout + 30 s`) shorter than the JVM's probe time (up to 20 s + 20 s), returns an error while the chunk stays in the node — the retry then hits "Duplicate fact declaration". Same unguarded probes in `step_chunk_report` / `sync_document` (report lost) | `backend_chunk_ops.scala:88-93`, `backend_file_ops.scala:61-66,98-103`, `backend_probes.scala:82-83`, `session.py:422,451,772` | open — owner decisions D1 / D1-C / D1-R2 pending (2026-11-13) | | | internal notes (2026-11-13 plan) |
-| REPL-12 | Low | The `ReplBackend` Protocol lacks `sledgehammer_at_command_isar` and `fill_probe_at_command`; four call paths reach the backend with its type erased (`backend: Any` in `SessionMemoryMixin` / `SessionFillMixin`, an untyped `session` in `import_coverage.uncovered_imports`, `factory(*args)` returning Any), so mypy checks none of their calls | `server/repl/src/python/repl_backend_gateway.py:54-110,226`, `session_memory.py:52,235`, `import_coverage.py:29` | fixed + verified 2026-11-13 (D3: registered, drift-tested, type checked); see Bug 27 | b316ad7 | `tests/test_backend_protocol_drift.py` (6; against the `4b1af9c` Protocol it reports exactly the two missing methods); mypy rename proof | internal notes (2026-11-13 plan, impl) |
+| REPL-11 | Med | `verify_chunk` can keep a chunk and still report an error: after a successful report it runs `in_proof` (and `open_subgoals` when a proof is open) unguarded; a probe that raises, or a Python wait (`timeout + 30 s`) shorter than the JVM's probe time (up to 20 s + 20 s), returns an error while the chunk stays in the node — the retry then hits "Duplicate fact declaration". Same unguarded probes in `step_chunk_report` / `sync_document` (report lost) | `backend_chunk_ops.scala:88-93`, `backend_file_ops.scala:61-66,98-103`, `backend_probes.scala:82-83`, `session.py:422,451,772` | fixed + verified 2026-11-15 (D1 with D12 narrow, plan S7; D12 widened, S9): one Scala helper runs the post-report probes with a budget Python passes (`probe_budget_ms`, Repl.SUBGOALS_TIMEOUT_S); verify_chunk rolls the chunk back and fails (`probe_failed`), a failed rollback discards the session (`session_poisoned`); the document reports keep the report with `proof_open: null`; Python's waits are budget + 2 probes + grace (`backend_waits.py`); the route needs no report `error` for success. Live: `tests/live/test_seeds_second_server.py::test_repl11_budget0_verify_chunk_discards_the_chunk`, `tests/live/test_report_probes_live.py`. Widened commit (D12, S9): one wait rule for every call (`backend_waits.WAITS`, `JVM_BUDGETS_S`; the header-import site marked "no JVM budget"); a job whose wait expires before it starts is cancelled and never runs; the reset waits like a session start; the import check fails open on its timeout; the death check reads the phase off the worker; `ISABELLE_BACKEND_EXIT_TIMEOUT` 60 → 120 s; live `tests/live/test_backend_waits_live.py`. Was: open — decided 2026-11-15: D1 = A (discard the chunk and fail; a failed discard reports the session state unknown and discards the session; new `error_kind` `probe_failed`; stepwise `verify_batch` copies `error`, `proof_open`, `used_sorry`), D1-R2 = Python passes the probe budget, D1-C later; D12 widens the scope to one wait helper, split in two commits (narrow with D1, 2026-11-15 plan S7; widened after the pick, S9); the header-import site is deferred and marked "no JVM budget" See Bug 31. | | | internal notes (2026-11-13 plan) |
+| REPL-12 | Low | The `ReplBackend` Protocol lacks `sledgehammer_at_command_isar` and `fill_probe_at_command`; four call paths reach the backend with its type erased (`backend: Any` in `SessionMemoryMixin` / `SessionFillMixin`, an untyped `session` in `import_coverage.uncovered_imports`, `factory(*args)` returning Any), so mypy checks none of their calls | `server/repl/src/python/repl_backend_gateway.py:54-110,226`, `session_memory.py:52,235`, `import_coverage.py:29` | fixed + verified 2026-11-13 (D3: registered, drift-tested, type checked); see Bug 27; 2026-11-15: the drift test also compares parameter names and refuses Protocol defaults, keyword-only arguments, *args and decorators (P1), and the results of backend calls are typed (P2 stage 1) | b316ad7 | `tests/test_backend_protocol_drift.py` (6; against the `4b1af9c` Protocol it reports exactly the two missing methods); mypy rename proof | internal notes (2026-11-13 plan, impl) |
 | REPL-13 | Low | The interactive REPL client (`isabelle_client.py` / `isabelle_repl.py`) calls `step` with the pre-2026-09-30 arity; it is the only user of the vector ops, five of six gateway factories and the shared `Session_Manager` | `server/repl/src/python/isabelle_client.py:104` | open — D2 pending (recommended: after the fork merge) | | | internal notes (2026-11-13 plan) |
 | REPL-14 | Low | Vectorised environments cannot work: `Vector_Env` never enters, `send_edit` uses the original theory's bookkeeping, `Thy_Info.duplicate` copies the initial status, `scalarise`'s result is dropped, `vector_step` prints the original node | `vector_env.scala`, `repl_session.scala:437-442,524-531`, `thy_info.scala:104`, `backend_chunk_ops.scala:118` | open — D2 pending (recommended: after the fork merge) | | | internal notes (2026-11-13 plan) |
-| REPL-15 | Low | Comments that predate the overlay migration ("channel probes … hang", "UNBOUNDED" barrier, stacked Scaladoc, `REPL.ML` header table, "Python reads the same variables") | `backend_file_ops.scala`, `document_utils.scala:182-183,344`, `REPL.ML:17-28`, `backend_probes.scala:41-42` | fixed 2026-11-13 (comments only; no regression test applies) — `isabelle scala_build` clean, a new session loads the changed `REPL.ML` and its operations answer (live smoke) | 64279ff | live smoke `smoke_phase1_repl_ml.py` | internal notes (2026-11-13 plan, impl) |
-| REPL-16 | Info | `overlay_query` replaces the node's whole overlay set and resets its perspective; correct only while calls on a session are serialised and nothing else sets that perspective — undocumented | `document_utils.scala:609-613,642-646` | fixed 2026-11-13 (Scaladoc only; the fork merge must name `exit()` as the exception) | 7931485 | — | internal notes (2026-11-13 plan, impl) |
-| FILL-1 | Low–Med | `fill_sorries` chunk mode: the job starts on a chunk `verify_chunk` discarded (indices past the node), and the split pass reloads the chunk through `load_document`, which resets the PRIMARY session before failing on the missing header — the caller's theory is silently emptied; siblings are all dropped | `routes/fill.py:44-49,61,77`, `fill_stages.py:326-337,366-375` | open — D5 pending (recommended: remove chunk mode, keep `mode: Literal["document"]`) | | | internal notes (2026-11-13 plan) |
-| SRV-13 | Low | `load_document` resets the backend before it looks for a theory name: a text with no header and no `thy_name` / `imports` empties the session, then fails | `server/app/services/session.py:543` vs `:547-557` | open — D6 pending | | | internal notes (2026-11-13 plan) |
+| REPL-15 | Low | Comments that predate the overlay migration ("channel probes … hang", "UNBOUNDED" barrier, stacked Scaladoc, `REPL.ML` header table, "Python reads the same variables") | `backend_file_ops.scala`, `document_utils.scala:182-183,344`, `REPL.ML:17-28`, `backend_probes.scala:41-42` | verified 2026-11-15 — comments only, so no regression test applies; the owner accepted the build and live-smoke evidence instead (`isabelle scala_build` clean; a new session loads the changed `REPL.ML` and its operations answer; smoke re-run on `main` after the Phase 1 merge: PASS) | 64279ff | live smoke `smoke_phase1_repl_ml.py` | internal notes (2026-11-13 plan, impl) |
+| REPL-16 | Info | `overlay_query` replaces the node's whole overlay set and resets its perspective; correct only while calls on a session are serialised and nothing else sets that perspective — undocumented | `document_utils.scala:609-613,642-646` | verified 2026-11-15 — Scaladoc only, so no regression test applies; the owner accepted the clean build instead (the fork merge must still name `exit()` as the exception). Note 2026-11-15: REPL-23 is a present-day path that breaks the invariant too (a Py4J read timeout frees the worker while the JVM call runs), not only the fork's #5 | 7931485 | — | internal notes (2026-11-13 plan, impl) |
+| FILL-1 | Low–Med | `fill_sorries` chunk mode: the job starts on a chunk `verify_chunk` discarded (indices past the node), and the split pass reloads the chunk through `load_document`, which resets the PRIMARY session before failing on the missing header — the caller's theory is silently emptied; siblings are all dropped | `routes/fill.py:44-49,61,77`, `fill_stages.py:326-337,366-375` | fixed + verified 2026-11-15 (D5, B-23 C3; plan S15): chunk mode removed (`mode` is `Literal["document"]`, "chunk" is a 422; `FillJob.mode` and `start_fill(mode=)` gone); a timed-out document load starts no job (the early body with `load_error`); the status reports the parallelism that actually ran. Unit `tests/test_fill_d5.py` See Bug 36. | | | internal notes (2026-11-13 plan) |
+| SRV-13 | Low | `load_document` resets the backend before it looks for a theory name: a text with no header and no `thy_name` / `imports` empties the session, then fails | `server/app/services/session.py:543` vs `:547-557` | fixed + verified 2026-11-15 (D6, plan S8): one helper derives the theory name (thy_name, else the header by the canonical parse), shared with `_sync_candidate`; `load_document` refuses a nameless text before any backend call; unit `tests/test_load_document_name.py` (no reset, the previous document intact) See Bug 36. | | | internal notes (2026-11-13 plan) |
 | REPL-9 (main line) | Low | `etc/build.props` names `repl.GatewayApp` as the component jar's main class; the object is `repl.Gateway_App` (harmless today: the gateway starts from the source file). The audit's other REPL-9 parts (Gradle) stay in its FINDINGS.md | `server/repl/etc/build.props:23` | fixed + verified 2026-11-13 — the rebuilt `lib/repl.jar` has `Main-Class: repl.Gateway_App` and the class is in the jar | 3d99a44 | manifest check after `isabelle scala_build` | internal notes (2026-11-13 plan, impl) |
+| SRV-15 | Low–Med | Between a gateway death and its detection (up to `ISABELLE_CLEANUP_INTERVAL`, 60 s), session calls answer 500 instead of 503: `/commands`, `/verify_chunk` and `/document` wrap the Py4J error in `SessionError`, the probe routes reach the generic handler; the MCP advice then says `http_500`, not `server_recovering` | `session_manager_helpers.py:45-64,324-331`, `session.py:571-577,633-641,775-783`, `main.py:241-266`, `mcp_servers/common/memory_advice.py:223-230,257-260` | open — triaged 2026-11-15: fix after this round | | | internal notes (2026-11-14 consolidation study, `INV_IPS_CORE.md` §6.2 P-1) |
+| CLI-2 | Low | The client SDK's HTTP timeouts sit below the server's worst case on `/commands` (budget + 30 s against step + `open_subgoals` + hooks), `/verify_chunk` (budget + 60 s against budget + `ISABELLE_TIMEOUT_COMMAND` + hooks) and `/sledgehammer` (above `timeout_s` ≈ 170-210 s); the client abandons a call that keeps its session busy, and its next call queues behind it (SRV-3). Overlaps D1's client-grace refinement | `client/execution.py:30,88,197`, `session.py:184-185,652`, `session_memory.py:142-146,197-207`, `sledgehammer_budget.py:26-27` | open — triaged 2026-11-15: fix after this round | | | internal notes (2026-11-14 consolidation study, `INV_IPS_CORE.md` §6.2 P-2) |
+| SRV-16 | Low | A generic 500 carries neither `X-Memory-State` nor `X-Request-ID`: Starlette runs the `Exception` handler in `ServerErrorMiddleware`, outside the logging middleware | `main.py:102-113,263-266` | open — triaged 2026-11-15: fix after this round | | | internal notes (2026-11-14 consolidation study, `INV_IPS_CORE.md` §6.2 P-3) |
+| SRV-17 | Low | A malformed session id is a 500: `_normalize_session_id` raises a plain `SessionError` | `session_manager_helpers.py:122-130`, `main.py:241-251` | open — triaged 2026-11-15: fix after this round | | | internal notes (2026-11-14 consolidation study, `INV_IPS_CORE.md` §6.2 P-4) |
+| SRV-18 | Low–Med | A client mistake at creation (an unknown theory) is a 500, and through `acquire` (both MCPs) it becomes "Internal server error" with no detail and no memory header, so neither the client nor the MCP advice can tell a bad import from a server fault (REPL-18 is the prover leak on the same path) | `session_manager.py:283-285,424-426,513-517`, `main.py:161-164,263-266` | open — triaged 2026-11-15: fix after this round | | | internal notes (2026-11-14 consolidation study, `INV_IPS_CORE.md` §6.2 P-5) |
+| MCP-8 | Low | The MCP layer reads every 409 as "the session is still running a previous command", while the server uses 409 for four conditions | `mcp_servers/common/memory_advice.py:241-248` | open — triaged 2026-11-15: fix after this round | | | internal notes (2026-11-14 consolidation study, `INV_IPS_CORE.md` §6.2 P-6) |
+| SRV-19 | Low | Task groups do not partition pooling without a heap: `dependency_extra` is set only with `heap_session` / `project`, so a session created for group A can be leased by group B; it keeps `task_group` A while the acquire response says B (listings and attribution only; groups are not a security boundary) | `routes/sessions.py:59-68,167`, `session_manager.py:438-445`, `session.py:76`, `session_manager_helpers.py:149-150` | open — triaged 2026-11-15: fix after this round | | | internal notes (2026-11-14 consolidation study, `INV_IPS_CORE.md` §6.2 P-7) |
+| MCP-9 | Low–Med | Both MCPs send `/diagnostic` a 600 s budget: `PoolAsyncClient.diagnostic` defaults the budget to the client timeout, which the MCP pools set to `HTTP_TIMEOUT` = 600 s, and neither tool passes one; a looping query holds the session past most MCP clients' tool timeouts | `client/execution.py:54`, `mcp_servers/stepwise/config.py:33`, `mcp_servers/lsp/config.py:28`, `stepwise/app.py:195`, `lsp/app.py:183` | open — triaged 2026-11-15: fix after this round | | | internal notes (2026-11-14 consolidation study, `INV_IPS_CORE.md` §6.2 P-8) |
+| SRV-20 | Low | With the code default `ISABELLE_INITIAL_SESSIONS=3`, pre-warmed sessions (`field=HOL`, no theories) match neither MCP's acquire key and hold about 0.9 GB each until the idle reap; `.env.example` sets 0, so shipped configurations avoid it | `config.py:18`, `session_manager.py:106-109,175-184`, `stepwise/app.py:114`, `lsp/pool.py:166-169` | open — triaged 2026-11-15: fix after this round | | | internal notes (2026-11-14 consolidation study, `INV_IPS_CORE.md` §6.2 P-9) |
+| SRV-21 | Info | Dead code in the core: `SessionManager.create_session` and `find_session` have no caller in `server/`; the `sledgehammer_sem` fallback is unreachable because `slots` is always set (the Python "semaphore" wording goes with it) | `session_manager.py:393-404,460-485`, `deps.py:65,90-105`, `routes/automation.py:1-2`, `routes/positional.py:96-97` | open — triaged 2026-11-15: fix after this round | | | internal notes (2026-11-14 consolidation study, `INV_IPS_CORE.md` §6.2 P-10) |
+| SRV-22 | Low | `PUT /document` with `"report": true, "timeout": null` resets the session and clears its bookkeeping, then fails on `max(0.0, None)` with a 500: the SRV-13 shape (reset before validation) through another input; natural to fix with D6 | `API_models.py:149`, `session.py:415,543-544,571-577` | fixed + verified 2026-11-15 (folded into D6, plan S8): `load_document` resolves a null timeout to the default before any backend call; unit `tests/test_load_document_name.py::test_a_null_timeout_means_the_default_budget_srv22` See Bug 36. | | | internal notes (2026-11-14 consolidation study, `INV_IPS_CORE.md` §6.2 P-11) |
+| DOC-4 | Low | `CLAUDE.md` and two other records drift from the code: "multiple leases" (a session holds exactly one, `session.py:83-151`); "~380" tests (894 at `82e9115`); two eval scripts that do not exist (`eval_smallstep_isabelle-pool-server`, `eval_smallstep_qisabelle.py`); the Monitoring note says the compose service runs `bash` (the entrypoint starts the server); the client is now mixins; the file tree omits several services; the `ISABELLE_PARALLEL_PROOFS` wording (in PIDE sessions 1 and 2 behave alike); `mypy server …` stops on the duplicate `memory_hooks` module (use `mypy -p server`); the `REPL.ML` line lacks `mem`. Also `config.py:57-60` ("about half the cores" for a formula that gives an eighth) and DESIGN_CHOICES §1.5 (sorted imports, changed by Bug 26). The records Phase 2 found wrong (its `PART2_FIX_AND_IMPROVE.md` §9) are corrected with the first commit that touches each | `CLAUDE.md:105,418` and passim, `server/app/core/config.py:57-63`, `docs/DESIGN_CHOICES.md` §1.5 | open — triaged 2026-11-15: fix after this round | | | internal notes (2026-11-14 consolidation study P-10; 2026-11-13 round PENDING §6) |
+| REPL-17 | High | `ThreadedBackend.close` queues `exit()` behind the running call, waits 60 s, then stops the worker without running it; reached by ordinary paths (a Python wait expiring releases `in_use` while the JVM is busy; read routes never mark a session busy). See Bug 5: this is a path that leaves provers running | `threaded_backend.py:59,94-101` | fixed + verified 2026-11-15 — fork PR #5 with #6, picked as `f9b8bd4` (2026-11-15 plan S3): `exit()` runs on its own thread (`threaded_backend._run_exit`); fork `tests/test_prover_reaping.py` (Linux, container: 22 passed); live leak probe, all six scenarios leave no poly See Bug 28. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-18 | High | Creation registers and starts the headless session, then calls `use_theories`; a throw leaves the prover with no owner (live: leaked prover). Separately, a load that returns `ok = false` is never checked | `session_manager.scala:220-225` | throw path fixed + verified 2026-11-15 — fork PR #5 (`f9b8bd4`, S3): live seed `tests/live/test_seeds_main_server.py::test_repl18_failed_creation_leaves_no_prover` passes (no poly 90 s after the failed creation); (c), the unchecked `ok`, fixed + verified 2026-11-15 (S3a): `use_theories` returning `ok = false` fails the creation with the theory and its first error; live `tests/live/test_creation_load_live.py` (a failing proof in the initial theory; no poly left) See Bug 28. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-19 | Med | A creation abandoned by `wait_for` after 600 s is never stopped | `session_manager.py:262-279` | fixed + verified 2026-11-15 — fork PR #5 with #6, picked as `f9b8bd4` (2026-11-15 plan S3): tagged backends and a reaper (`backend_reaper.py`); live: a creation abandoned mid-start by `close_backend` returns 2.75 s later with "Session manager was shut down while session … started" and leaves no poly See Bug 28. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-20 | Med | `stop_session` unregisters before it stops; after the manager thread dies, the session cannot be reached and its state stays live | `server_utils.scala:98-99` | fixed + verified 2026-11-15 — fork PR #5 with #6, picked as `f9b8bd4` (2026-11-15 plan S3): `Session_Stop` before `remove_session` (`server_utils.scala`), `session_teardown.scala`; live leak probe `stop_fail` exits cleanly See Bug 28. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-21 | Med | Provers run in their own process groups (`setsid`) and outlive a killed JVM. See Bug 5 (its residual "no OS-level reaping") | prover launch; `repl_backend_gateway.py:335-339` (wrong comment) | fixed + verified 2026-11-15 — fork PR #5 with #6, picked as `f9b8bd4` (2026-11-15 plan S3): marker-based reaping (`process_tree.py`, `GATEWAY_MARK_KEY` in every child's environment); live leak probe `prover_killed`, `abandon`: no poly left See Bug 28. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| SRV-14 | Med | `_create_session` runs blocking closes on the event loop, on LRU eviction and on three error paths; the whole server stops answering for up to 65 s | `session_manager.py:305,341,352,359` | fixed + verified 2026-11-15 — fork PR #5 with #6, picked as `f9b8bd4` (2026-11-15 plan S3): blocking closes leave the event loop (fork tests in `test_gateway_resilience.py`, `test_memory_batch3.py`) See Bug 28. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-22 | Med | The cached ML pid survives `reset()`; after a reset-path load whose header fails, the healthy session is discarded as "prover died" (live) | `backend_probes.scala:94` | Scala half fixed + verified 2026-11-15 (S3b): `reset()` forgets the cached ML pid (`Backend_Probes.forget_ml_pid`); live seed `test_a4_reset_path_keeps_the_session` passes (a `verify_chunk` 10 s after a failed-import reset load answers, the session stays). Python ordering with fork #3 at the merge See Bug 32. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-23 | High | A Py4J read timeout (900 s; request timeouts unbounded) frees the session's worker while the JVM call continues; the next call runs beside it | `repl_backend_gateway.py` (Py4J `read_timeout`), `API_models.py:111,149,293,431` | fixed + verified 2026-11-15 (D11 + A4, plan S10): a Py4J network error poisons the session (refused, discarded, `error_kind` `session_poisoned`, next call 404); request timeouts capped at `ISABELLE_REQUEST_TIMEOUT_CAP` (3600 s; fill `load_timeout` too); the read timeout is derived from the configured budgets (~4250 s) and a lower setting is raised with a warning. Live: before, with a 5 s read timeout a 15 s call answered 500 at 5 s and a second call ran beside it; after, the setting is raised and the call keeps its session (`tests/live/test_repl23_live.py`); unit `tests/test_repl23_poison_and_cap.py` See Bug 32. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-24 | Med | The wall budgets are soft: `await_stable_snapshot` loops with no deadline, and `get_state` / `update` are mailbox round trips inside every budgeted loop. A-14 rides on this row: status reads pair a snapshot's version with a later `get_state()` (`document_utils.scala:53-58,240-241`) | `document_utils.scala:43-70,233-238,626-637` | fixed + verified 2026-11-15 (D8 (b), plan S10a): budgeted waits poll `snapshot.is_outdated` against their deadline and check `session.is_ready` on every poll (`bounded_stable_snapshot`); status comes from `snapshot.state` (A-14). Residual stated in the Scaladoc: each mailbox round trip (`session.snapshot()`/`get_state()`, `session.update`) stays unbounded while the manager thread is wedged; B-22 and D11 are the backstops. Live `tests/live/test_repl24_live.py` (a killed prover ends a 60 s step after 5 s; the session is discarded) See Bug 32. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-25 | High | Warnings land in the error buffer, and Python recognises warnings only by a leading phrase, so a warning fails every later step (live); `output_node_results` re-prints every command's messages on every step | `document_utils.scala:92-93,113-122` | fixed + verified 2026-11-15 (D9, D9-empty, I-4 (d); plan S12): `Repl_Result` keeps warnings out of the error buffer and carries each message's severity (`messages_json`) and each own command's PIDE status (`statuses_json`); a step prints only its own commands (rollback none, the diagnostic its own); verdict = no error message and no `failed` own command; the step response has `messages`; a blank command is a 422. Drift test covers `Repl_Result` / `Outputs`. Live: the A-6 seed passes; `tests/live/test_repl25_live.py` (warning then error fails; a diagnostic after a warning succeeds; rollback 409) See Bug 33. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-26 | Med | A theory-name mismatch on the report paths returns `success=false` with no error and no commands (live) | `backend_file_ops.scala:52-68` | fixed + verified 2026-11-15 (D8 (b), plan S8a): a report that ends with no commands carries the header-processing errors as its `error` (`Json_Reports.with_header_error`, all three report calls); the mismatch error names both theories; live seed `test_a7_name_mismatch_carries_an_error` passes; unit `tests/test_repl26_header_error.py` See Bug 35. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-27 | Med | `overlay_query` sends `Text.Perspective.full`: every command becomes visible, so the auto tools run on every lemma and their text appears in later step output (live) | `document_utils.scala:622-624` | fixed + verified 2026-11-15 (D10 (a), plan S11): overlay queries send an empty perspective. Left by (a), by Isabelle's design: an overlay's host is visible whatever the perspective (thy_syntax.scala:42,49,321-323), and a visible goal command gets the print functions, auto tools included (command.ML:360-364, try.ML:72-81), so a query hosted on a `lemma` runs the enabled auto tools there and only there (they print only when they find something; H1 showed nothing in 3 runs here); preference-enabled auto tools are gone with REPL-33. Live: the D10 phase B seed passes (3 of 3); M3, every query operation answers See Bug 33. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-28 | Med (native multi-user host); Low (container) | The Py4J gateway has no auth token, and Scala `protected` members compile to public JVM methods: any local account that reaches the port can call the backend | `repl_backend_gateway.scala:55-61`, `repl_backend_gateway.py:140-166` | token half fixed + verified 2026-11-15 — a fresh `secrets.token_urlsafe(32)` per start in the child's environment only (`IPS_GATEWAY_TOKEN`), `GatewayServerBuilder.authToken`; the JVM refuses to start without it. Live: no token → `Py4JError`, wrong token → `Py4JAuthenticationError`, the token in no argv. The surface (`protected` members) stays open, deferred See Bug 29. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-29 | Med | Sledgehammer's own outcome is discarded: `REPL.ML` drops what `run_sledgehammer` returns, and when preplay times out the line ends "(> 1.0 s, timed out)", which the classifier does not strip, so IPS answers `proved` with unusable method text | `REPL.ML:156-158,197-199`, `success_checker.py:20` | fixed + verified 2026-11-15 (I-4 part b, plan S13): REPL.ML appends Sledgehammer's own `outcome=`, the first `method=` (its sendback text, read before `clean_string`, so never a preplay suffix) and `preplay=timed_out`; `classify_sledgehammer` reads them (the regex is a fallback); `suggestions` no longer show them; both responses carry `preplay`. A preplay-timed-out proof counts as found and its clean method is patchable (owner O4). Unit `tests/test_repl29_sledgehammer_outcome.py`; live `tests/live/test_repl29_live.py` (a found proof's method pastes; no proof: none). A live preplay timeout was not produced See Bug 34. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-30 | Low | A-13: after a trailing `end`, `step` inserted the command anyway: it failed at once ("missing theory context") and stayed in the document after `end`. (The audit's "waits out the whole budget" did not reproduce on Isabelle2026: both answered in 0.1-0.2 s; `verify_chunk` already rolled back.) | `backend_chunk_ops.scala` (`step`, `verify_chunk`) | fixed + verified 2026-11-15 (S7a): `step` and `verify_chunk` answer "theory already ended" at once and insert nothing; live `tests/live/test_after_end_live.py` (both within 3 s, source unchanged, a diagnostic still leaves it byte-identical) See Bug 31. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-31 | Low | A-16: the insert-then-discard of `probe_transient` and `verify_chunk` has no `finally` on the normal path | `backend_probes.scala` (`probe_transient`), `backend_chunk_ops.scala` (`verify_chunk`) | fixed 2026-11-15 (S7a): `probe_transient`'s discard runs in a `finally`; `verify_chunk` discards the chunk when the report itself throws, then re-raises. No live trigger exists for these exception paths (they rest on the code); diagnostic and verify_chunk live cases stay green, so no regression test can earn `verified` See Bug 31. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-32 | Low | A-17: `global_facts` returns an arbitrary subset of ancestor facts, not the current theory's own facts first | `REPL.ML:101-121` | fixed + verified 2026-11-15 (D8 (b), plan S13a): `global_facts` lists the theory's own facts first (`Facts.dest_static` against the parents' tables), then ancestors up to the limit. Live `tests/live/test_global_facts_live.py` (limit 5: before `exE, exI, ext, mp, sym`; after `my_fact` first) See Bug 35. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-33 | Med (native host); Low (container) | The server account's Isabelle preferences (`$ISABELLE_HOME_USER/etc/preferences`, typically written by jEdit) reach every session and every `isabelle build` the server runs; `skip_proofs`, `quick_and_dirty` or auto tools set there change verdicts and output, and make heap-pool images disagree with session starts | `server_utils.scala:64-65`; `build_verify.py:273-285`; `heap_pool.py:381` | sessions half fixed + verified 2026-11-15 (S3c): `Session_Build.Args(preferences = "")`; live `tests/live/test_preferences_live.py` (a preferences file with `skip_proofs = "true"`: the false lemma still fails, the session starts in 7 s, no image changes); builds half fixed + verified 2026-11-15 (S3d): our tool `isabelle ips_build` (Isabelle's `build` with `prefs = ""`) for big-step and the heap pool; live `tests/live/test_ips_build_live.py` (with `quick_and_dirty = "true"` in the file big-step still refuses `sorry`; an image built with the file present is current for `ips_build -n`; no HOL image changes; the option lists of `build -?` and `ips_build -?` match). Decided 2026-11-15: sessions start with empty preferences (2026-11-15 plan S3c); the server's own builds use our tool `ips_build`, Isabelle's `build` with empty preferences (S3d); a deliberate run-time option is planned after the round See Bug 30. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| FILL-2 | Low–Med | The fill job does not lock the session between its steps, so a host index can name another command after the document changes; also what FILL-3's guard leaves: a `PUT …/document` during a fill POST's load | `services/fill_sorries.py`, `services/fill_stages.py` | deferred — fix after the 2026-11-15 round (owner: "Fill-job race" decision) | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| FILL-3 | Med | Two `fill_sorries` POSTs on one session both pass the in-flight check: the route checks for a job, awaits the load, and registers the job only afterwards. Live: the first job reported the second text's goal as `proved` and patched it into its own false lemma (second pide-ai audit K-3) | `routes/fill.py:40-53` | fixed + verified 2026-11-15 (plan S15): the route marks a session as loading before the await and refuses a second POST with 409 `fill_in_flight` before its load; cleared in a `finally`. Unit `tests/test_fill3_guard.py`; live: the R4 race (`r4_k3_live_after_race.json`): B is refused in 0.02 s with no load, A's row is `false` (genuine nitpick) on its own goal. A `PUT …/document` during the load stays FILL-2's See Bug 37. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| SRV-23 | Med | A run kept by `PUT …/document` after a timeout has no bound and shows nowhere: it stops only when its line is edited, the file is reset or closed, or the session is reaped (live: a core stayed busy after the request returned) | `backend_file_ops.scala:88-100` | fixed + verified 2026-11-15 (B-23 (B), C2 and C4, plan S16): a timed-out incremental `PUT …/document` records `background_since` (cleared by the next settled load; shown in `GET /sessions`, `GET /sessions/{id}` and `GET /memory`); the sweep resets the document of a session whose kept run is older than `ISABELLE_KEEP_MAX_S` (default the request cap) and that has no call in flight, leased or not, and the next load says why it starts fresh. Live: with a 20 s bound the looping `rule trans` run stopped (no CPU gained over 4 s after the bound) and the field cleared (`tests/live/test_seeds_second_server.py`, xfail removed); unit `tests/test_kept_runs.py` See Bug 38. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| SRV-24 | High | The ML-execution guard (Bug 12) lists command keywords only; the `tactic` and `raw_tactic` proof methods evaluate ML and pass every text endpoint (live, harmless marker) | `diagnostic_guard.py:58-69`, `input_guards.py:146` | fixed + verified 2026-11-15 — census of Isabelle2026 (methods, attributes, commands, code generation, antiquotations; Bug 12's correction lists the routes): `tactic`, `raw_tactic`, `code_printing` join the denylist; ML document antiquotations are refused on the raw text (escapes decoded, non-identifier names refused); comments and literals are read in one pass (a `"(*"` string hid a command). Every route ran ML live before the fix and gets 422 after it (`tests/live/test_ml_guard_live.py`); unit table `tests/test_ml_guard_census.py`. Safe by the census: attributes (only `attribute_setup` parses ML), `code_reflect` and `export_code` without `code_printing`, `@{ML_text}`. Handed to SRV-25: `code_pred (skip_proof)` reaches the `skip_proof` oracle with neither `sorry` nor ML | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| SRV-25 | High | Big-step verification accepts `sorry` once the submitted theory switches on `quick_and_dirty` itself (a context option): `lemma "False"` was reported verified (live) | `build_verify.py` (no check of its own); Isabelle2026 `Pure/goal.ML:245` | open — decided 2026-11-15 (Q1 b, amended "a) for S3f"): a server-written check theory fails any `sorry` / `\<proof>` command (Isabelle's own lexer) and any theorem that depends on the `skip_proof` oracle; 2026-11-15 plan S3f | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| REPL-5 | Med | An incremental sync reports only the re-processed tail; the LSP MCP replaces its diagnostics with it (from the 2026-09-21 audit) | `backend_file_ops.scala` (`sync_document`; stale Scaladoc `:79-82`) | fixed + verified 2026-11-15 (D4a, plan S14; port of fork `1532f42`'s `replace_document` hunk, `since_line = 1`): the sync report covers the whole node (also fixes A-15); Scaladoc corrected. Effects: diagnostics above an edit stay; a fill job finds a `sorry` above an edit; `success` and `used_sorry` cover the whole file. Live: the D4a part A seed passes; `test_d4a_a_fill_job_finds_a_sorry_above_an_edit`; part C still passes See Bug 35. | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| TEST-2 | P1 | No opt-in live test layer: Scala and ML fixes cannot earn `verified`; live checks live as ad-hoc scripts | `tests/live/` | fixed + verified 2026-11-15 — `tests/live/` (gate `ISABELLE_LIVE_TESTS=1` + Linux; fixtures `api`, `poly_guard`, `second_server`, `own_gateway`); in the container 3 regression seeds pass and 8 pending-fix seeds xfail (strict), each checked with `--runxfail` to fail for its row's reason; M2 corrected the threads records (`DESIGN_CHOICES.md` §1.11, CLAUDE.md) | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
 
 Closed since the audit (for reference): SEC-2, SEC-3 (Bug 12, Bug 13, 2026-09-22);
 DOC-1, DEP-1 (MCP package merge + `mcp<2` pin installed in the image, 2026-09-27/29);
@@ -1235,5 +1614,7 @@ disk; the entries are kept as the historical record. Summary of work completed:
 | 2026-11-10 | **Repository restructure: the earlier prototypes leave the repository; README rewritten** | Removed `archive/previous-works/`, `archive/isabellegym2/`, `archive/install.sh`, `evaluation/local_gym/`, the gym baseline timing CSVs and `examples/draft.md` (unpublished prototypes and their baselines; their benchmark runs stay in `evaluation/results/`); the deprecated client alias is gone; the MCP servers read `ISABELLE_MCP[_LSP]_SERVER_URL` (the old `..._GYM_URL` name still works); the old project name is scrubbed from living documents (historical identifiers in this log stay). README cut to the essentials; the MCP walkthrough, memory protocol, configuration table and smoke test moved to `mcp_servers/README.md`, operations and troubleshooting to `deploy/README.md`; a closing section relates this server to Isabelle-MCP, Isabelle/Q, Isabelle-PIDE-MCP and Qiyuan Xu's pipelines. |
 | 2026-11-11 | **Three defects from nearAI_Isabelle's rep-1 pass (`docs/rep1-analysis-2026-11-11.md` there): fill text not in `\<name>` notation, `skipped` for a running job's unreached sorries, a dead scratch session handed out once** | (1) Sledgehammer's rendered method (`‹x ≤ a n›`) was spliced into `patched_text` while every other output is ASCII-normalised; an agent that re-typed it as `\<le>` had the identical line refused by a byte comparison (4 of 22 refusals in that pass). `unicode_normaliser.ascii_output` (gated by `ASCII_OUTPUT`, same table) now covers the fill method, the try0 command, the goal and the nitpick text; `GET /api/v1/symbols` + `PoolAsyncClient.symbols()` serve the table so clients compare text with it instead of a copy. (2) A status snapshot labelled unreached targets `skipped`, the word the final result uses for a budget skip; they are `pending` while the job runs, and a cancelled job gives its untried sorries a reason. (3) `run_code`/`multi_attempt` answered `session_gone` eleven times in that pass when the warm scratch session had died since its last use; `LspPool.with_scratch` retries once on a fresh session (404/410 only). Tests: `test_symbols_ascii.py`, `test_fill_pending.py`, three in `test_mcp_lsp_server.py`; live on the Docker server: goals and methods ASCII, `/api/v1/symbols` 439 entries. |
 | 2026-11-13 | **Scala backend review; REPL-12 (Bug 27) and the Phase 1 comment/config fixes** | A full read of `server/repl` and its Python callers, reviewed in four rounds (incl. the ZhichengHui fork, `d513626`), gave tracker rows REPL-11…16, FILL-1, SRV-13 and the main-class line of REPL-9 (`3af6833`). Owner decisions: fixes before the fork merge (D7); D3 for REPL-12. Done: REPL-12 — two Protocol entries, every backend call path typed, `tests/test_backend_protocol_drift.py` (`b316ad7`); REPL-15 stale overlay-era comments (`64279ff`); REPL-16 the `overlay_query` invariant (`7931485`); REPL-9 `main = repl.Gateway_App` (`3d99a44`). Open: REPL-11 (Phase 2: D1, D1-C, D1-R2), REPL-5 (D4a), FILL-1 (D5), SRV-13 (D6), REPL-13/14 and the REPL-6 cache (after the merge). | internal notes (2026-11-13 plan and impl) |
+| 2026-11-15 | **Phase 1 of the Scala backend round merged into `main`; tracker triage** | Owner decision: merge Phase 1 now (`82e9115`, `--no-ff`; the branch and `main`'s build-kill fix `c723e06` touch disjoint files). After the merge: 886 passed, 8 skipped; the container restart (which also cleared two provers leaked by the REPL-18 live check) needed no Scala rebuild, and the Phase 1 live smoke passed. REPL-15 and REPL-16 closed as `verified` on the owner's acceptance of build and smoke evidence (comment-only changes, no regression test possible). Rows REPL-11, FILL-1 and SRV-13 record the owner's decisions (D1, D5, D6). New rows from the 2026-11-14 consolidation study's Python-side findings (P-1 to P-11): SRV-15 to SRV-22, CLI-2, MCP-8, MCP-9, and DOC-4 for the `CLAUDE.md` drift; triaged to after this round. SRV-14 stays reserved for the audit's Part 2. | internal notes |
+| 2026-11-15 | **Scala backend round, steps S0–S16 (Bugs 28–38; Bug 12 corrected by SRV-24)** | On branch `impl-scala-backend-fixes`, one commit per step after the owner's "implement": the opt-in live layer `tests/live/` (TEST-2, `d86af31`); the Py4J token (REPL-28, Bug 29); the ML guard census (SRV-24, `8f90c7b`); the fork pick `f9b8bd4` for prover reaping (Bug 28); empty Isabelle preferences and `ips_build` (REPL-33, Bug 30); the D1/D12 probe and wait rules (Bug 31); poisoning, the request cap and bounded waits (Bug 32); severities and own-command output (Bug 33); Sledgehammer's own outcome (Bug 34); whole-node sync reports, header errors, own facts first (Bug 35); no reset before validation, fill chunk mode removed (Bug 36); one fill job per session (Bug 37); the bound on kept document runs (Bug 38). Not done: SRV-25 (S3f) stopped by its stop rule (an honest `code_pred [inductify]` also yields a `skip_proof` fact), an owner decision. Final counts: host suite 1087 passed, 76 skipped; `mypy -p server` 395 → 367; live layer 40 passed. Not merged into `main`. | internal notes (2026-11-15 round 2) |
 
-*Last updated: 2026-11-13.*
+*Last updated: 2026-11-15.*

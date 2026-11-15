@@ -3,7 +3,7 @@ cancel it (plan 2026-10-18 §1.2, §3.1–3.2). The agent-facing wording lives i
 the MCP (D-4 of the memory plan); these routes return facts."""
 
 import asyncio
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Set
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
@@ -16,6 +16,12 @@ from ..schemas.fill_models import FillSorriesRequest
 
 router = APIRouter(tags=["fill"])
 logger = get_logger(__name__)
+
+# Sessions whose fill POST is loading its text (FILL-3). The job is registered only after
+# the load, so without this a second POST passed the in-flight check during the first's
+# load, and its load replaced the document under the first job. Checked and added in one
+# event-loop step (no await between), so atomic in this single-process server.
+_LOADING: Set[str] = set()
 
 
 def _in_flight() -> JSONResponse:
@@ -37,27 +43,34 @@ async def fill_sorries(
 ) -> Any:
     """Load/verify ``text``, locate its ``sorry`` commands, start the job. 202 with
     the initial state; 409 ``fill_in_flight`` while a job runs on this session."""
+    sid = str(session.session_id)
     old = session_manager.fill_job(session.session_id)
-    if old is not None and old.status in ("queued", "running"):
+    if sid in _LOADING or (old is not None and old.status in ("queued", "running")):
         return _in_flight()
+    _LOADING.add(sid)
+    try:
+        return await _load_and_start(request, session, session_manager)
+    finally:
+        _LOADING.discard(sid)
+
+
+async def _load_and_start(request: FillSorriesRequest, session: Any, session_manager: Any) -> Any:
+    """Load the text, then start the job on its sorries (the guard above brackets this)."""
 
     def call() -> Any:
-        if request.mode == "document":
-            return session.load_document(
-                request.text, None, None, request.load_timeout, True
-            )
-        return session.verify_chunk(request.text, request.load_timeout)
+        return session.load_document(request.text, None, None, request.load_timeout, True)
 
-    result, override = await asyncio.to_thread(
+    _result, override = await asyncio.to_thread(
         run_with_memory_hooks, call, session, session_manager
     )
     if override:
         raise HTTPException(status_code=404, detail=PROVER_DIED_TEXT)
-    if request.mode == "document":
-        report = (session.last_chunk_report or {}).get("report") or {}
-    else:
-        report = (result or {}).get("report") or {}
+    report = (session.last_chunk_report or {}).get("report") or {}
     commands = report.get("commands") or []
+    if report.get("timed_out"):  # a timed-out load starts no job (D5; B-23 C3)
+        report = {**report, "success": False, "error": report.get("error") or (
+            "the document load timed out; no fill job was started (raise load_timeout)")}
+        commands = []
     if not any(c.get("kind") == "sorry" for c in commands):
         return JSONResponse(
             status_code=200,
@@ -77,7 +90,6 @@ async def fill_sorries(
         job = session_manager.start_fill(
             session,
             text=request.text,
-            mode=request.mode,
             commands=commands,
             timeout_s=request.timeout_s,
             max_total_s=request.max_total_s,

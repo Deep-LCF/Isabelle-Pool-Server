@@ -31,7 +31,36 @@ object Document_Utils {
    *  for every syntactic or read-what-is-there query (command structure, source,
    *  markup, results already present): those must not block behind a running command. */
   private def node_snapshot(session: Headless.Session, node_name: Document.Node.Name): Document.Snapshot =
-    session.await_stable_snapshot().switch(node_name)
+    bounded_stable_snapshot(session, node_name, System.currentTimeMillis() + UNBUDGETED_SNAPSHOT_MS)
+
+  /** Deadline for `node_snapshot`'s read-only callers, which have no budget of their own. */
+  private val UNBUDGETED_SNAPSHOT_MS = 10000L
+
+  /** A snapshot that is no longer outdated, polled until `deadline` (REPL-24): Isabelle's
+   *  `await_stable_snapshot` has no deadline. Each poll also checks the session phase
+   *  (`is_ready`, a field read), so a dead prover ends the wait at once, as pide-ai's
+   *  `require_ready()` does. At the deadline the latest snapshot is returned as it is.
+   *
+   *  RESIDUAL (REVIEW_V3 R3): every mailbox round trip stays unbounded. Each poll's
+   *  `session.snapshot()` calls `get_state()`, a `manager.send_wait` with an untimed
+   *  `promise.join` (Isabelle2026 session.scala:876-889), and so does `session.update`
+   *  in the overlay's `finally`. The deadline is checked between polls, so the wait is
+   *  bounded while Isabelle's session manager thread answers, and a dead prover ends it.
+   *  A wedged manager (the 2026-11-11 OOM case) is not bounded here: B-22's fatal flag and
+   *  D11's poisoning are the backstops; bounding it would need a timed read on a helper
+   *  thread. */
+  private def bounded_stable_snapshot(
+      session: Headless.Session,
+      node_name: Document.Node.Name,
+      deadline: Long
+  ): Document.Snapshot = {
+    var snap = session.snapshot()
+    while (snap.is_outdated && session.is_ready && System.currentTimeMillis() < deadline) {
+      session.output_delay.sleep()
+      snap = session.snapshot()
+    }
+    snap.switch(node_name)
+  }
 
   /** Snapshot after waiting — at most `budget_ms` — for EVERY command in the node to be
    *  consolidated. Returns (snapshot, settled). Never unbounded: a still-running command
@@ -46,12 +75,12 @@ object Document_Utils {
       budget_ms: Long
   ): (Document.Snapshot, Boolean) = {
     val deadline = System.currentTimeMillis() + budget_ms
-    var snapshot = node_snapshot(session, node_name)
+    var snapshot = bounded_stable_snapshot(session, node_name, deadline)
 
     def all_processed: Boolean = {
-      snapshot = node_snapshot(session, node_name)
+      snapshot = bounded_stable_snapshot(session, node_name, deadline)
       val version = snapshot.version
-      val state   = session.get_state()
+      val state   = snapshot.state  // the snapshot's own state, not a later get_state (A-14)
       snapshot.node.commands.forall { command =>
         scala.util.Try(state.command_states(version, command))
           .fold(
@@ -62,7 +91,7 @@ object Document_Utils {
     }
 
     var settled = all_processed
-    while (!settled && System.currentTimeMillis() < deadline) {
+    while (!settled && session.is_ready && System.currentTimeMillis() < deadline) {
       session.output_delay.sleep()
       settled = all_processed
     }
@@ -89,18 +118,21 @@ object Document_Utils {
             case Markup.STATE_MESSAGE =>
               if (!(command.is_ignored || hide_state_messages))
                 output_pretty_if_non_empty(body, Repl_Output.add_output)
-            case Markup.ERROR_MESSAGE | Markup.WARNING_MESSAGE =>
+            case Markup.ERROR_MESSAGE =>
               output_pretty_if_non_empty(body, Repl_Output.add_error)
+            case Markup.WARNING_MESSAGE =>  // not an error (REPL-25, D9)
+              output_pretty_if_non_empty(body, Repl_Output.add_warning)
             case _ => output_pretty_if_non_empty(body, Repl_Output.add_output)
           }
       })
   }
 
-  /** Print every command's results into Repl_Output (state messages only for commands
-   *  at/after `last_insertion_start_line`), after waiting at most `budget_ms` for the
-   *  node to settle. Returns false when the budget expired with a command still running
-   *  — the printed output is then partial and the caller decides what to do with the
-   *  runaway (step rolls it back). */
+  /** Print the results of the call's OWN commands (those starting at/after
+   *  `last_insertion_start_line`) into Repl_Output, with each message's severity and each
+   *  own command's PIDE status (REPL-25, D9 with I-4 (d)); earlier commands' messages are
+   *  no longer re-printed. Waits at most `budget_ms` for the node to settle. Returns false
+   *  when the budget expired with a command still running — the printed output is then
+   *  partial and the caller decides what to do with the runaway (step rolls it back). */
   def output_node_results(
       session: Headless.Session,
       node_name: Document.Node.Name,
@@ -111,17 +143,25 @@ object Document_Utils {
     val node_commands = node_snapshot.node.commands
 
     node_commands.foreach { command =>
-      val command_results = node_snapshot.command_results(command)
       val start_line = node_snapshot.node.command_start_line(command).getOrElse(1)
-      val hide_state_messages = start_line < last_insertion_start_line
-      pretty_print_results(
-        command,
-        command_results,
-        hide_state_messages = hide_state_messages
-      )
+      if (start_line >= last_insertion_start_line) {  // own commands only (D9)
+        pretty_print_results(command, node_snapshot.command_results(command), hide_state_messages = false)
+        if (!command.is_ignored)
+          Repl_Output.add_status(status_name(node_snapshot.state, node_snapshot.version, command))
+      }
     }
     settled
   }
+
+  /** The report paths' status of a command: "failed", "ok", "running" or "unprocessed". */
+  private def status_name(state: Document.State, version: Document.Version, command: Command): String =
+    scala.util.Try(state.command_status(version, command)).toOption match {
+      case Some(s) if s.is_failed          => "failed"
+      case Some(s) if s.maybe_consolidated => "ok"
+      case Some(s) if s.is_running         => "running"
+      case Some(_)                         => "unprocessed"
+      case None                            => "ok"  // PIDE advanced past this version
+    }
 
   /** Absolute start offset of the node's LAST `end` command (theory or block end),
    *  if any. Used to place probes before a trailing theory `end`. */
@@ -217,11 +257,11 @@ object Document_Utils {
     val start_ms = System.currentTimeMillis()
     val deadline = start_ms + wall_budget_ms
 
-    def snap(): Document.Snapshot = session.await_stable_snapshot().switch(node_name)
+    def snap(): Document.Snapshot = bounded_stable_snapshot(session, node_name, deadline)
 
     def all_settled(snapshot: Document.Snapshot): Boolean = {
       val version = snapshot.version
-      val state = session.get_state()
+      val state = snapshot.state  // the snapshot's own state (A-14)
       snapshot.node.commands.forall { command =>
         scala.util.Try(state.command_status(version, command)).fold(
           _ => true, // version no longer tracked -> PIDE advanced -> done
@@ -233,12 +273,12 @@ object Document_Utils {
     var snapshot = snap()
     var timed_out = false
     while (!timed_out && !all_settled(snapshot)) {
-      if (System.currentTimeMillis() >= deadline) timed_out = true
+      if (System.currentTimeMillis() >= deadline || !session.is_ready) timed_out = true
       else { session.output_delay.sleep(); snapshot = snap() }
     }
 
     val version = snapshot.version
-    val state = session.get_state()
+    val state = snapshot.state  // (A-14)
 
     def message_objs(command: Command): List[JSON.T] = {
       val results = snapshot.command_results(command)
@@ -281,15 +321,7 @@ object Document_Utils {
         val start_line = snapshot.node.command_start_line(command).getOrElse(1)
         if (start_line < since_line || command.is_ignored) None
         else {
-          val st = scala.util.Try(state.command_status(version, command)).toOption
-          val status =
-            st match {
-              case Some(s) if s.is_failed         => "failed"
-              case Some(s) if s.maybe_consolidated => "ok"
-              case Some(s) if s.is_running        => "running"
-              case Some(_)                        => "unprocessed"
-              case None                           => "ok" // PIDE advanced past this version
-            }
+          val status = status_name(state, version, command)
           val base_fields: JSON.Object.T = JSON.Object(
             // chunk-relative line (1-based within the submitted chunk), so stuck_line /
             // failed line maps to the text the caller sent — not the absolute line in the
@@ -604,11 +636,23 @@ object Document_Utils {
    *  Repl_Session.enter_thy leaves (Edit_Utils.set_required_edit). That is
    *  correct only while
    *   (i) calls on one session are serialised (one ThreadedBackend worker per
-   *       session on the Python side), so no second overlay is ever live; and
+   *       session on the Python side), so no second overlay is ever live. The
+   *       one exception is `exit()`: since fork PR #5 a close runs it on its own
+   *       thread beside an in-flight call, and it ends the session, so the
+   *       overlay it may cut short is never read again; and
    *  (ii) nothing else sets a perspective or an overlay on this node.
    *  Code that runs two overlays on one session, or gives the node another
    *  perspective, must merge into the set instead of replacing it
-   *  (docs/ISSUES.md REPL-16). */
+   *  (docs/ISSUES.md REPL-16).
+   *
+   *  The perspective sent with the overlay is EMPTY (REPL-27, decision D10 (a)): a full
+   *  perspective made every command visible, so the auto tools (auto_solve_direct,
+   *  auto_quickcheck) ran on every lemma and their output reached later steps. What (a)
+   *  leaves, by Isabelle's design: an overlay's host is sent to ML as visible whatever the
+   *  perspective (thy_syntax.scala:42,49,321-323), and a visible goal command gets the
+   *  registered print functions, auto tools included (command.ML:360-364, try.ML:72-81).
+   *  So a query hosted on a `lemma` still runs the enabled auto tools there, and only
+   *  there; they print only when they find something. The auto options are not pinned. */
   def overlay_query(
       session: Headless.Session,
       node_name: Document.Node.Name,
@@ -621,20 +665,20 @@ object Document_Utils {
     val overlays = Document.Node.Overlays.empty.insert(host, print_fn, instance :: args)
     session.update(Document.Blobs.empty, List(
       node_name -> Document.Node.Perspective[Text.Edit, Text.Perspective](
-        true, Text.Perspective.full, overlays)))
+        true, Text.Perspective.empty, overlays)))  // REPL-27, D10 (a): never full
     try {
       val deadline = System.currentTimeMillis() + budget_ms
       var done = false
-      while (!done && System.currentTimeMillis() < deadline) {
+      while (!done && session.is_ready && System.currentTimeMillis() < deadline) {
         session.output_delay.sleep()
-        val snap = session.await_stable_snapshot().switch(node_name)
+        val snap = bounded_stable_snapshot(session, node_name, deadline)
         done = snap.command_results(host).iterator.toList.exists {
           case (_, XML.Elem(Markup(Markup.RESULT, props), List(XML.Elem(m, _))))
             if Markup.Instance.unapply(props).contains(instance) => m.name == Markup.FINISHED
           case _ => false
         }
       }
-      val snap = session.await_stable_snapshot().switch(node_name)
+      val snap = bounded_stable_snapshot(session, node_name, deadline)
       var content = List.empty[String]
       var errors = List.empty[String]
       for (case (_, XML.Elem(Markup(Markup.RESULT, props), body)) <- snap.command_results(host).iterator.toList

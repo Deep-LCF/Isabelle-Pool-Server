@@ -1,22 +1,25 @@
 from __future__ import annotations
 
-import concurrent.futures
 import json
 import re
 import threading
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import py4j
 
 from server.app.core.config import Logging, Timeouts, RegularExp
 from server.app.core.logging import get_logger, logging_context
-from server.app.errors import BackendTimeout, SessionError, SessionLeaseError, SessionNotFound
-from server.app.services import sledgehammer_budget
-from server.app.services.threaded_backend import ThreadedBackend
+from server.app.errors import SessionError, SessionLeaseError, SessionNotFound
+from server.app.services.backend_waits import (
+    call_backend, probe_budget_ms, probe_wait_s, report_call_wait_s, reset_wait_s)
+from server.app.services import kept_runs, sledgehammer_budget
+from server.app.services.threaded_backend import T, ThreadedBackend
+from server.repl.src.python.repl_backend_gateway import EnvStateID, ReplResult
 from server.app.services.success_checker import (
     get_error_message,
+    result_messages,
     get_output_message,
     is_syntax_successful,
 )
@@ -56,6 +59,9 @@ class _Isabelle_Session:
         self.created_at = time.time()
         self.last_activity = time.time()
         self.status = SessionStatus.ACTIVE
+        self.poisoned = False  # a Py4J network error: refused and discarded (REPL-23)
+        self.background_since: Optional[float] = None  # a kept sync run (SRV-23)
+        self.fresh_reason: Optional[str] = None  # why the next load starts fresh (SRV-23)
         self.backend: ThreadedBackend = backend
 
         self.command_history: List[Dict[str, Any]] = []
@@ -93,21 +99,8 @@ class _Isabelle_Session:
                 self.loaded_theories,
             )
 
-    def _call_backend(self, fn, timeout: Optional[float] = None):
-        fut: concurrent.futures.Future = self.backend.submit(fn)
-        try:
-            return fut.result(timeout=timeout)
-        except TimeoutError:
-            raise BackendTimeout(f"Backend call timed out after {timeout:.1f}s") from None
-        except RuntimeError as e:
-            # A session looked up via get_session can be closed/evicted before
-            # the operation reaches the worker; report that truthfully as a
-            # retryable 404 rather than an opaque 500.
-            if "shutting down" in str(e) or "shut down before job executed" in str(e):
-                raise SessionNotFound(
-                    f"Session {self.session_id} was closed while the request was in flight"
-                ) from None
-            raise
+    def _call_backend(self, fn: Callable[[], T], timeout: Optional[float] = None) -> T:
+        return call_backend(self.backend, self.session_id, fn, timeout, session=self)  # backend_waits.py
 
     def update_activity(self):
         self.last_activity = time.time()
@@ -176,10 +169,9 @@ class _Isabelle_Session:
             self._lease_id = None
         self.update_activity()
 
-    def step(self, command: str, timeout: Optional[float] = None):
+    def step(self, command: str, timeout: Optional[float] = None) -> ReplResult:
         if not isinstance(command, str) or command.strip() == "":
-            logger.debug("ignoring empty command")
-            return None
+            raise SessionError(error="empty command (nothing to run)", execution_time=0.0)  # D9-empty
         logger.debug("backend step submitted preview=%s", preview_text(command, Logging.COMMAND_PREVIEW_CHARS))
         budget_s = timeout if timeout is not None else Timeouts.COMMAND_DEFAULT  # JVM-enforced; rolls back on expiry
         return self._call_backend(lambda: self.backend.raw.step(command, int(budget_s * 1000)), timeout=budget_s + Timeouts.BACKEND_GRACE_S)
@@ -211,7 +203,7 @@ class _Isabelle_Session:
     def proof_finished(self, timeout: Optional[float] = None) -> bool:
         return not self.in_proof(timeout=timeout)
 
-    def get_source(self, timeout: Optional[float] = None):
+    def get_source(self, timeout: Optional[float] = None) -> ReplResult:
         return self._call_backend(lambda: self.backend.raw.get_source(), timeout=timeout)
 
     def command_at_line(self, line: int, timeout: Optional[float] = None) -> Dict[str, Any]:
@@ -288,13 +280,13 @@ class _Isabelle_Session:
     def current_thy(self) -> str:
         return self._call_backend(lambda: self.backend.raw.current_thy_name_string())
 
-    def save_state(self, timeout: Optional[float] = None):
+    def save_state(self, timeout: Optional[float] = None) -> EnvStateID:
         return self._call_backend(lambda: self.backend.raw.save_state(), timeout=timeout)
 
     def restore_state(self, state_id: int, timeout: Optional[float] = None) -> bool:
         return bool(self._call_backend(lambda: self.backend.raw.restore_state(state_id), timeout=timeout))
 
-    def rollback(self, timeout: Optional[float] = None):
+    def rollback(self, timeout: Optional[float] = None) -> ReplResult:
         logger.info("rolling back backend state")
         return self._call_backend(lambda: self.backend.raw.rollback(), timeout=timeout)
 
@@ -337,7 +329,7 @@ class _Isabelle_Session:
         return f"theory {name} imports {' '.join(q(n) for n in names)} begin"
 
     def enter_thy(self, thy_name: str, timeout: Optional[float] = None,
-                  imports: Optional[List[str]] = None):
+                  imports: Optional[List[str]] = None) -> ReplResult:
         """Enter a theory node. If ``imports`` is given, the server also begins the theory
         by processing a correctly-quoted ``theory ... begin`` header — so the client never
         hand-builds Isar headers and verify_chunk/step work immediately. If ``imports`` is
@@ -373,8 +365,8 @@ class _Isabelle_Session:
         return bool(lines) and lines[-1] == "end"
 
     def _store_and_interpret_report(
-        self, report_json, execution_time: float, start_time: float
-    ):
+        self, report_json: str, execution_time: float, start_time: float
+    ) -> Tuple[Dict[str, Any], bool, Optional[str]]:
         """Parse a backend chunk-status report JSON (verify_chunk /
         step_chunk_report / sync_document share the shape), store it in
         ``last_chunk_report``, and derive (report, success, error_message)."""
@@ -406,7 +398,7 @@ class _Isabelle_Session:
                         break
         return report, success, error_message
 
-    def _step_with_report(self, text: str, timeout: float):
+    def _step_with_report(self, text: str, timeout: float) -> Tuple[bool, Optional[str], str]:
         """Issue ``text`` as one edit and return (success, error, output) together
         with a per-command status report, WITHOUT rolling back ordinary failures
         (backend ``step_chunk_report``; the dual of verify_chunk's transactional
@@ -415,18 +407,17 @@ class _Isabelle_Session:
         budget_ms = int(max(0.0, timeout) * 1000)
         probe_state = not self._ends_with_theory_end(text)
         start_time = time.time()
-        # Backend bounds the work at budget_ms; give the Python call extra grace
-        # so the Python side never times out before the backend returns its report.
+        # The JVM bounds the work (budget + two probes); the wait outlasts it (backend_waits).
         report_json = self._call_backend(
-            lambda: self.backend.raw.step_chunk_report(text, budget_ms, probe_state),
-            timeout=timeout + Timeouts.COMMAND_DEFAULT,
+            lambda: self.backend.raw.step_chunk_report(text, budget_ms, probe_state, probe_budget_ms()),
+            timeout=report_call_wait_s(timeout),
         )
         execution_time = time.time() - start_time
         _, success, error_message = self._store_and_interpret_report(
             report_json, execution_time, start_time)
         return success, error_message, ""
 
-    def _sync_document(self, text: str, timeout: float):
+    def _sync_document(self, text: str, timeout: float) -> Optional[Tuple[bool, Optional[str], str]]:
         """INCREMENTAL fast path of ``load_document`` (Phase B1): the backend
         diffs ``text`` against the live node and submits ONE PIDE replace edit,
         so PIDE re-processes only from the first changed command onward
@@ -444,11 +435,10 @@ class _Isabelle_Session:
         budget_ms = int(max(0.0, timeout) * 1000)
         probe_state = not self._ends_with_theory_end(text)
         start_time = time.time()
-        # Backend bounds the work at budget_ms; give the Python call extra grace
-        # so the Python side never times out before the backend returns its report.
+        # The JVM bounds the work (budget + two probes); the wait outlasts it (backend_waits).
         report_json = self._call_backend(
-            lambda: self.backend.raw.sync_document(text, budget_ms, probe_state),
-            timeout=timeout + Timeouts.COMMAND_DEFAULT,
+            lambda: self.backend.raw.sync_document(text, budget_ms, probe_state, probe_budget_ms()),
+            timeout=report_call_wait_s(timeout),
         )
         execution_time = time.time() - start_time
         try:
@@ -484,14 +474,21 @@ class _Isabelle_Session:
             return False
         if self._loaded_text is None or not self.entered_thy:
             return False
-        name = thy_name
-        if not name:
-            name, _ = parse_theory_header(text)
+        name = self._document_theory_name(text, thy_name, imports)
         return bool(name) and name == self.entered_thy
+
+    @staticmethod
+    def _document_theory_name(text: str, thy_name: Optional[str],
+                              imports: Optional[List[str]]) -> Optional[str]:
+        """The theory name of a document load: ``thy_name``, else (full-file mode) the
+        header's name by the canonical parse; None when neither gives one (SRV-13)."""
+        if thy_name or imports:
+            return thy_name or None
+        return parse_theory_header(text)[0] or None
 
     def load_document(self, text: str, thy_name: Optional[str] = None,
                       imports: Optional[List[str]] = None,
-                      timeout: float = Timeouts.COMMAND_DEFAULT,
+                      timeout: Optional[float] = Timeouts.COMMAND_DEFAULT,
                       report: bool = False) -> SmallStepExecuteResult:
         """Replace the session's whole document with ``text`` (the file-sync primitive).
 
@@ -522,6 +519,8 @@ class _Isabelle_Session:
         runaway commands; the incremental path keeps the replace (no single
         insert to discard) and reports timed_out.
         """
+        if timeout is None:  # a null budget means the default, before any backend call (SRV-22)
+            timeout = Timeouts.COMMAND_DEFAULT
         self.update_activity()
         self._acquire_request()
         start_time = time.time()
@@ -532,6 +531,14 @@ class _Isabelle_Session:
                     thy_name, imports, report, preview_text(text, Logging.COMMAND_PREVIEW_CHARS),
                 )
                 sync_used = False
+                # The name first, before any backend call: a nameless text used to reset
+                # the session and only then fail, emptying it (SRV-13).
+                name = self._document_theory_name(text, thy_name, imports)
+                if not name:
+                    raise SessionError(
+                        error="load_document: could not determine theory name — pass thy_name, "
+                              "or include a 'theory ... imports ... begin' header in text",
+                        execution_time=time.time() - start_time)
                 try:
                     if self._sync_candidate(text, thy_name, imports, report):
                         sync_result = self._sync_document(text, timeout)
@@ -540,22 +547,8 @@ class _Isabelle_Session:
                             sync_used = True
                             execution_time = time.time() - start_time
                     if not sync_used:
-                        self._call_backend(lambda: self.backend.raw.reset(), timeout=timeout)
+                        self._call_backend(lambda: self.backend.raw.reset(), timeout=reset_wait_s())
                         self._reset_bookkeeping()
-
-                        name = thy_name
-                        if not name and not imports:
-                            m = RegularExp.THEORY_RE.search(text)
-                            if m:
-                                name = m.group(1) or m.group(2)
-                        if not name:
-                            raise SessionError(
-                                error="load_document: could not determine theory name — "
-                                      "pass thy_name, or include a 'theory ... imports ... begin' "
-                                      "header in text",
-                                execution_time=time.time() - start_time,
-                            )
-
                         self.enter_thy(name, timeout=timeout, imports=imports)
                         if report:
                             success, error_message, output = self._step_with_report(text, timeout)
@@ -576,6 +569,9 @@ class _Isabelle_Session:
                     logger.exception("load_document backend call failed: %s", msg)
                     raise SessionError(error=msg, execution_time=execution_time) from None
 
+                kept_runs.note_load(self, sync_used, (self.last_chunk_report or {}).get("report") or {})
+                if self.fresh_reason:  # the sweep stopped a kept run: say why this load is fresh
+                    output, self.fresh_reason = f"{self.fresh_reason}\n{output}".strip(), None
                 self.command_history.append(
                     {
                         "type": "document_sync" if sync_used else "document_load",
@@ -601,10 +597,10 @@ class _Isabelle_Session:
         finally:
             self._release_request()
 
-    def _result_error(self, result) -> Optional[str]:
+    def _result_error(self, result: Optional[ReplResult]) -> Optional[str]:
         return get_error_message(result)
 
-    def _result_output(self, result) -> str:
+    def _result_output(self, result: Optional[ReplResult]) -> str:
         if result is None:
             return ""
         if hasattr(result, "total_output"):
@@ -649,7 +645,7 @@ class _Isabelle_Session:
                         subgoals = []
                     else:
                         try:
-                            subgoals = self.open_subgoals(timeout=timeout)
+                            subgoals = self.open_subgoals(timeout=probe_wait_s())
                         except Exception as exc:
                             subgoals = []
                             subgoal_error = f"{exc.__class__.__name__}: {exc}"
@@ -684,6 +680,7 @@ class _Isabelle_Session:
                         subgoal_error=subgoal_error,
                         subgoals=subgoals,
                         execution_time=execution_time,
+                        messages=result_messages(result),
                     )
 
                 except Exception as e:
@@ -765,11 +762,10 @@ class _Isabelle_Session:
                     preview_text(chunk, Logging.COMMAND_PREVIEW_CHARS),
                 )
                 try:
-                    # Backend bounds the work at budget_ms; give the Python call extra grace
-                    # so the Python side never times out before the backend returns its report.
+                    # The JVM bounds the work (budget + two probes); the wait outlasts it.
                     report_json = self._call_backend(
-                        lambda: self.backend.raw.verify_chunk(chunk, budget_ms),
-                        timeout=timeout + Timeouts.COMMAND_DEFAULT,
+                        lambda: self.backend.raw.verify_chunk(chunk, budget_ms, probe_budget_ms()),
+                        timeout=report_call_wait_s(timeout),
                     )
                     execution_time = time.time() - start_time
                 except SessionError:

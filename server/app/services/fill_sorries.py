@@ -249,7 +249,6 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
 
     session_id: str
     text: str
-    mode: str
     timeout_s: int
     max_total_s: float
     provers: str
@@ -376,7 +375,6 @@ class FillJobMixin(AtpAttributionMixin):
         session: Any,
         *,
         text: str,
-        mode: str,
         commands: List[Dict[str, Any]],
         timeout_s: int,
         max_total_s: float,
@@ -396,7 +394,6 @@ class FillJobMixin(AtpAttributionMixin):
         job = FillJob(
             session_id=sid,
             text=text,
-            mode=mode,
             timeout_s=int(timeout_s),
             max_total_s=float(max_total_s),
             provers=provers,
@@ -477,6 +474,7 @@ class FillJobMixin(AtpAttributionMixin):
                 siblings = await fill_stages.acquire_siblings(
                     self, job, session, getattr(job, "n_commands", -1))
             sessions = [session] + [s for s, _ in siblings]
+            job.parallel = len(sessions)  # report the parallelism that actually ran (D5)
             await fill_stages.run_pass(self, job, job.results, sessions, slots, allow_split=True)
             if not job.cancelled and any(r.stage == fill_stages.STAGE_SPLIT for r in job.results):
                 await self._run_split_pass(job, session, slots)

@@ -177,6 +177,10 @@ class SessionPool(GymClientMixin):
                         "timed_out": rep.get("timed_out"),
                         "stuck_line": rep.get("stuck_line"),
                         "execution_time": rep.get("execution_time"),
+                        # D1: a rolled-back chunk has every command ok and an error
+                        "error": rep.get("error"),
+                        "proof_open": rep.get("proof_open"),
+                        "used_sorry": rep.get("used_sorry"),
                         "n_failed": sum(1 for x in cmds if x.get("status") == "failed"),
                         "n_running": sum(1 for x in cmds if x.get("status") == "running"),
                     }

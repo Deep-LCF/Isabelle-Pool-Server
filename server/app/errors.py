@@ -20,6 +20,11 @@ class SessionNotFound(SessionError):
     pass
 
 
+class SessionPoisoned(SessionNotFound):
+    """A Py4J network error on a worker call: the JVM's state for this session is
+    unknown, so the session is refused and discarded (REPL-23, decision D11)."""
+
+
 class BackendTimeout(SessionError, TimeoutError):
     """A backend call did not answer within its wall budget (the Py4J future
     wait in `Session._call_backend`). Also a `TimeoutError`, so callers that
