@@ -84,8 +84,8 @@ def test_a6_warning_does_not_fail_steps(api: Api) -> None:
         assert nxt.get("success") is True, nxt
 
 
-@pytest.mark.xfail(strict=True, reason="REPL-26: a name mismatch returns no error and no commands (S8a)")
 def test_a7_name_mismatch_carries_an_error(api: Api) -> None:
+    """REPL-26, fixed in S8a: a regression test now."""
     with api.session(label="live-a7") as s:
         r = s.document('theory Wrong_Name imports Main begin\nlemma "True" by simp\n',
                        thy_name="Other_Name")

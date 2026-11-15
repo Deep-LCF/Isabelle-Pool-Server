@@ -110,7 +110,8 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
         }
       if (!report.success) {
         repl_session.discard_last_edit()
-        JSON.Format(report.fields + ("proof_open" -> false) + ("pending_qed" -> false))
+        JSON.Format(Json_Reports.with_header_error(
+          report.fields + ("proof_open" -> false) + ("pending_qed" -> false)))
       }
       else post_report_probes(probe_budget_ms) match {
         case Right((proof_open, pending_qed)) =>  // kept chunk; qed may be all that is missing

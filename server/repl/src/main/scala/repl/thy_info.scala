@@ -38,16 +38,18 @@ class Thy_Info(val name: String, status: Option[Thy_Status] = None) {
         )
       new_status = new_status.add_thy_header_tokens(tokens_to_add)
       if (!new_status.input_thy_name_verified) {
-        val header_name_does_not_match_entered_name =
+        val mismatched_header_name: Option[String] =
           new_status.input_thy_name match {
             case Some(input_thy_name) =>
               new_status = new_status.copy(input_thy_name_verified = true)
-              name != input_thy_name
-            case None => false
+              if (name != input_thy_name) Some(input_thy_name) else None
+            case None => None
           }
-        if (header_name_does_not_match_entered_name) {
+        if (mismatched_header_name.isDefined) {
+          // both names, so the caller sees what to change (REPL-26)
           Repl_Output.add_error(
-            "Name of theory in header must match name of current theory."
+            "Name of theory in header (" + mismatched_header_name.get +
+              ") must match name of current theory (" + name + ")."
           )
           return false
         }

@@ -10,6 +10,20 @@ import isabelle._
  *  call sites; only fixed canned responses live here. */
 object Json_Reports {
 
+  /** REPL-26: a report that ends with NO commands carries the header-processing errors
+   *  (this call's `Repl_Output` errors, e.g. a theory name that differs from the header,
+   *  which only Scala sees) as its `error`, unless it has one already. */
+  def with_header_error(fields: JSON.Object.T): JSON.Object.T = {
+    val no_commands = fields.get("commands") match {
+      case Some(cs: List[?]) => cs.isEmpty
+      case _ => true
+    }
+    val header_error = Repl_Output.result.separated_output().error
+    if (no_commands && header_error.nonEmpty && !fields.contains("error"))
+      fields + ("error" -> header_error)
+    else fields
+  }
+
   /** The failed chunk report returned when no chunk could be attempted at all
    *  (theory not begun / no theory entered). Shape shared by verify_chunk and
    *  step_chunk_report. */

@@ -67,7 +67,7 @@ trait Backend_File_Ops { this: ReplBackend =>
       if (report.timed_out) repl_session.discard_last_edit()
       val probe =
         !report.timed_out && report.success && !repl_session.current_thy_ended && probe_state
-      JSON.Format(report.fields ++ probe_fields(probe, probe_budget_ms))
+      JSON.Format(Json_Reports.with_header_error(report.fields ++ probe_fields(probe, probe_budget_ms)))
     }
   }
 
@@ -114,8 +114,8 @@ trait Backend_File_Ops { this: ReplBackend =>
         // a timed-out replace is kept (no discard) — see scaladoc
         val probe =
           !report.timed_out && report.success && !repl_session.current_thy_ended && probe_state
-        JSON.Format(
-          report.fields ++ probe_fields(probe, probe_budget_ms) + ("line_semantics" -> "absolute"))
+        JSON.Format(Json_Reports.with_header_error(
+          report.fields ++ probe_fields(probe, probe_budget_ms) + ("line_semantics" -> "absolute")))
     }
   }
 
