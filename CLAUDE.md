@@ -199,8 +199,12 @@ pytest tests/test_mcp_lsp_server.py -q
 ```
 Two of them are repository gates, not feature tests: `tests/test_dependency_rules.py`
 (package import direction) and `tests/test_source_limits.py` (600-line cap on source
-files, with a ratcheting allow-list). Live/integration smoke scripts against a running
-server live under `claude-work/<task>/` and are not collected.
+files, with a ratcheting allow-list). The opt-in live layer `tests/live/` runs against the
+container's server (`docker exec isabelle-pool-server bash -lc 'cd /app && ISABELLE_LIVE_TESTS=1 python -m pytest tests/live -q'`);
+normal runs skip it. It shares the main server's cgroup (a second server or own gateway starts
+its own JVM and provers), so run it on an idle local container only. Seeds for pending fixes
+are `xfail(strict=True)` until their fix lands. One-off smoke scripts still live under
+`claude-work/<task>/` and are not collected.
 
 ### Running the Server Locally
 
@@ -256,11 +260,10 @@ ISABELLE_FILL_SAMPLE_S=2           # ATP memory attribution sample interval (s) 
 ISABELLE_PARALLEL_PROOFS=2         # Isabelle parallel_proofs per session (default 2): 0=sequential,
                                    # 1=fork top-level proofs, 2=also fork nested have/show bodies.
                                    # VERIFIED effective: ~8x on independent structured proofs.
-ISABELLE_SESSION_THREADS=4         # Isabelle `threads` per session (default 4). NOTE: currently a
-                                   # no-op -- the poly prover farm is sized from hardware at process
-                                   # launch, not from this session option (farm stays ~cores). To
-                                   # actually cap per-session threads it must be set at the gateway/
-                                   # prover launch layer (details in the internal working notes).
+ISABELLE_SESSION_THREADS=4         # Isabelle `threads` per session (default 4). Effective: Isabelle2026
+                                   # routes it to the ML scheduler. Measured 2026-11-15 (one HOL
+                                   # session each): threads=2 -> 4 workers, 9 ML threads; threads=8
+                                   # -> 16 workers, 21 ML threads (the earlier "no-op" note was wrong).
 
 # Prover wait budgets (Scala side; every wait on the prover is wall-bounded — ISSUES.md Bug 15)
 ISABELLE_REPL_SETTLE_TIMEOUT=60    # Settle budget (s) for waits with no request timeout (rollback, vector_step)

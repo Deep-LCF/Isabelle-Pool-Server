@@ -249,9 +249,11 @@ overridable per deployment (`ISABELLE_PARALLEL_PROOFS`, `ISABELLE_SESSION_THREAD
 heap (a Bug 6 contributor). The cap trades single-session latency for pool stability. For
 single-agent workloads (the MCP comparison), the right tuning inverts: one session, all
 cores (`threads=8`) — which is why it's config, not a constant.
-**Correction (audit REPL-8):** `ISABELLE_SESSION_THREADS` is currently a no-op — it is passed
-as a session option, but the poly thread farm is sized at process launch (`ML_OPTIONS`, see
-the ML heap cap in `container_entrypoint.sh`), so only `parallel_proofs` is effective today.
+**Correction (audit REPL-8), itself corrected 2026-11-15:** the audit called
+`ISABELLE_SESSION_THREADS` a no-op. It is not: Isabelle2026 routes the session's `threads`
+option to the ML scheduler (`isabelle_process.ML:190-199`, `future.ML:314-321`). Measured
+2026-11-15 in one HOL session each (M2, the live layer's own gateways): `threads=2` gives
+4 scheduler workers and 9 ML threads; `threads=8` gives 16 workers and 21 ML threads.
 
 ### 1.12 Container is the unit of deployment — and must be native-arch
 
