@@ -469,10 +469,17 @@ class _Isabelle_Session:
             return False
         if self._loaded_text is None or not self.entered_thy:
             return False
-        name = thy_name
-        if not name:
-            name, _ = parse_theory_header(text)
+        name = self._document_theory_name(text, thy_name, imports)
         return bool(name) and name == self.entered_thy
+
+    @staticmethod
+    def _document_theory_name(text: str, thy_name: Optional[str],
+                              imports: Optional[List[str]]) -> Optional[str]:
+        """The theory name of a document load: ``thy_name``, else (full-file mode) the
+        header's name by the canonical parse; None when neither gives one (SRV-13)."""
+        if thy_name or imports:
+            return thy_name or None
+        return parse_theory_header(text)[0] or None
 
     def load_document(self, text: str, thy_name: Optional[str] = None,
                       imports: Optional[List[str]] = None,
@@ -517,6 +524,14 @@ class _Isabelle_Session:
                     thy_name, imports, report, preview_text(text, Logging.COMMAND_PREVIEW_CHARS),
                 )
                 sync_used = False
+                # The name first, before any backend call: a nameless text used to reset
+                # the session and only then fail, emptying it (SRV-13).
+                name = self._document_theory_name(text, thy_name, imports)
+                if not name:
+                    raise SessionError(
+                        error="load_document: could not determine theory name — pass thy_name, "
+                              "or include a 'theory ... imports ... begin' header in text",
+                        execution_time=time.time() - start_time)
                 try:
                     if self._sync_candidate(text, thy_name, imports, report):
                         sync_result = self._sync_document(text, timeout)
@@ -527,20 +542,6 @@ class _Isabelle_Session:
                     if not sync_used:
                         self._call_backend(lambda: self.backend.raw.reset(), timeout=timeout)
                         self._reset_bookkeeping()
-
-                        name = thy_name
-                        if not name and not imports:
-                            m = RegularExp.THEORY_RE.search(text)
-                            if m:
-                                name = m.group(1) or m.group(2)
-                        if not name:
-                            raise SessionError(
-                                error="load_document: could not determine theory name — "
-                                      "pass thy_name, or include a 'theory ... imports ... begin' "
-                                      "header in text",
-                                execution_time=time.time() - start_time,
-                            )
-
                         self.enter_thy(name, timeout=timeout, imports=imports)
                         if report:
                             success, error_message, output = self._step_with_report(text, timeout)
