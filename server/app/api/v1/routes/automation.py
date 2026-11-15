@@ -1,12 +1,13 @@
 """Proof automation on the current goal: tip sledgehammer (with the
 server-wide concurrency semaphore and its metrics)."""
-import asyncio
 import time
 
 from fastapi import APIRouter
 
 from server.app.core import metrics
 from server.app.core.logging import get_logger
+from server.app.services.session_ops import run_op
+from server.app.services.sledgehammer_budget import http_wait_tip_s
 from server.app.services.success_checker import SH_PROVED, classify_sledgehammer, sledgehammer_fields
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
@@ -30,12 +31,9 @@ async def sledgehammer(
         async with sledgehammer_slot(session_manager), track_atps(
             session_manager, session
         ):
-            suggestions, override = await asyncio.to_thread(
-                run_with_memory_hooks,
+            suggestions, override = await run_op(session, lambda: run_with_memory_hooks(
                 lambda: list(session.sledgehammer(request.timeout_s)),
-                session,
-                session_manager,
-            )
+                session, session_manager), http_wait_tip_s(request.timeout_s))
     except Exception:
         metrics.sledgehammer_total.labels("failure").inc()
         raise

@@ -14,7 +14,9 @@ from fastapi.testclient import TestClient
 
 from server.app.dependencies import get_session_manager
 from server.app.main import app
+from server.app.errors import SessionBusyError
 from server.app.services import fill_sorries as fs
+from server.app.services import session_ops
 from server.app.services.session_manager import SessionManager
 from server.app.services.sledgehammer_slots import SledgehammerSlots
 
@@ -355,22 +357,35 @@ def test_release_and_reaper_cancel_the_job():
     sm2, sess2 = _real_manager_with_job()
 
     async def go2():
+        # SRV-26: a running step holds the session (in_use), so a release then is refused,
+        # as it always was for a real session (its sledgehammer_at_command claims in_use).
         job = sm2.start_fill(
-            sess2,
-            text=TEXT,
-            commands=REPORT["commands"],
-            timeout_s=5,
-            max_total_s=60,
-            provers="",
-        )
-        await asyncio.sleep(0.01)
-        sm2.release_session(
-            sess2.session_id, "lease-1"
-        )  # sync safety net sets the flag + cancels the task
+            sess2, text=TEXT, commands=REPORT["commands"], timeout_s=5, max_total_s=60,
+            provers="")
         await asyncio.sleep(0.05)
-        assert job.cancelled is True and sess2.leased is False
+        with pytest.raises(SessionBusyError):
+            sm2.release_session(sess2.session_id, "lease-1")
+        assert job.cancelled is False
 
     asyncio.run(go2())
+
+    sm3, sess3 = _real_manager_with_job()
+
+    async def go3():
+        # A job waiting for the session's lock holds nothing: the release goes through and
+        # its sync safety net sets the flag and cancels the task.
+        lock = session_ops.op_lock(sess3)
+        await lock.acquire()
+        job = sm3.start_fill(
+            sess3, text=TEXT, commands=REPORT["commands"], timeout_s=5, max_total_s=60,
+            provers="")
+        await asyncio.sleep(0.05)
+        sm3.release_session(sess3.session_id, "lease-1")
+        await asyncio.sleep(0.05)
+        lock.release()
+        assert job.cancelled is True and sess3.leased is False
+
+    asyncio.run(go3())
 
 
 def test_interactive_slot_uses_tier_aware_slots(api):

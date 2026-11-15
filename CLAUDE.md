@@ -437,6 +437,8 @@ The session manager uses Python's OrderedDict (O(1) eviction) instead of sorting
 ### Lease-based Concurrency
 Sessions support multiple "leases" (client holds identified by X-Lease-Id header). This allows safe concurrent access without forcing session destruction when a client releases its lease.
 
+One operation per session at a time (SRV-26, 2026-11-15): every session route, every fill-job step and the sweep go through `services/session_ops.py` (`run_op` / `start_op`), an `asyncio.Lock` per session held until the operation's thread ends; the session is `in_use` meanwhile, reads included. A request waits at most its own wait budget, then gets 409 `error: "session_busy"` with `Retry-After` (nothing ran; retry). A route that calls `asyncio.to_thread` on a session directly fails `tests/test_session_ops.py`.
+
 ### Pooling and Idle Cleanup
 The server maintains a pool of warm Isabelle sessions. Idle sessions (older than IDLE_TIMEOUT_SECONDS) are automatically cleaned up by a background task. When the pool is exhausted, new sessions are created on-demand up to POOL_SIZE, then LRU eviction occurs.
 

@@ -26,7 +26,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from server.app.core import metrics
 from server.app.core.logging import get_logger
 from server.app.services.atp_attribution import AtpAttributionMixin
-from server.app.services import fill_stages
+from server.app.services import fill_stages, session_ops
+from server.app.services.sledgehammer_budget import http_wait_at_s
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.sledgehammer_slots import SlotWaitExpired
 from server.app.services.success_checker import (
@@ -553,9 +554,9 @@ class FillJobMixin(AtpAttributionMixin):
                     target.host_index, subgoal, job.timeout_s, 1, job.provers
                 )
 
-            fut = asyncio.get_running_loop().run_in_executor(
-                None, lambda: run_with_memory_hooks(call, session, self)
-            )
+            fut = await session_ops.start_op(  # held until the thread ends (SRV-26)
+                session, lambda: run_with_memory_hooks(call, session, self),
+                http_wait_at_s(job.timeout_s))
             job.inflight = fut
             async with self.track_sledgehammer(session):
                 # shield: cancelling the job task must not cancel the executor

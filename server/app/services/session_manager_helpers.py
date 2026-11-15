@@ -9,6 +9,7 @@ read-only info/reporting. All methods reference `self.*` (instance state created
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import threading
 import time
@@ -22,7 +23,7 @@ from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
 from server.app.errors import GatewayUnavailable, SessionError
 from server.app.services.session import SessionStatus, _Isabelle_Session
-from server.app.services import kept_runs
+from server.app.services import kept_runs, session_ops
 from server.app.services.session_memory import expiry_fields, memory_fields
 
 # Single global lock guarding gateway (re)creation across all manager operations.
@@ -349,9 +350,12 @@ class SessionManagerHelpersMixin:
             overdue = [s for s in self._lru.values()
                        if s.status != SessionStatus.CLOSED and kept_runs.overdue(s, now)]
         for session in overdue:
+            if session_ops.busy(session):
+                continue  # an operation runs on it: the next sweep looks again (SRV-26)
             try:
-                await asyncio.to_thread(kept_runs.stop_kept_run, session)
-            except Exception:  # the sweep must never die
+                await session_ops.run_op(
+                    session, functools.partial(kept_runs.stop_kept_run, session), wait_s=1.0)
+            except Exception:  # the sweep must never die (SessionBusyError included)
                 logger.exception("stopping a kept run failed session_id=%s", session.session_id)
 
         # Attribution + prover-death detection: one /proc scan for every session

@@ -1,13 +1,14 @@
 """Read-only inspection of a session: diagnostic queries, proof state,
 subgoals, facts, source. None of these mutate the proof script."""
-import asyncio
 
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 
-from server.app.core.config import Logging
+from server.app.core.config import Logging, Timeouts
 from server.app.core.logging import get_logger
 from server.app.services.internal_models import SessionExecutionError
+from server.app.services.session_ops import (
+    global_facts_wait_s, op_wait_s, read_wait_s, run_op)
 
 from ..deps import LeasedSession
 from ..schemas.API_models import (
@@ -32,7 +33,9 @@ async def run_diagnostic(request: DiagnosticRequest, session: LeasedSession):
         "diagnostic requested preview=%s",
         preview(request.command, Logging.COMMAND_PREVIEW_CHARS),
     )
-    result = await asyncio.to_thread(session.run_diagnostic, request.command, request.timeout)
+    result = await run_op(
+        session, lambda: session.run_diagnostic(request.command, request.timeout),
+        op_wait_s(request.timeout))
     logger.info(
         "diagnostic finished success=%s execution_time=%s",
         getattr(result, "success", False),
@@ -49,7 +52,7 @@ async def run_diagnostic(request: DiagnosticRequest, session: LeasedSession):
 @router.get("/api/v1/sessions/{session_id}/state")
 async def get_proof_state(session: LeasedSession):
     logger.debug("fetching proof state")
-    state = await asyncio.to_thread(session.get_proof_state)
+    state = await run_op(session, session.get_proof_state, Timeouts.PROOF_STATE)
     if isinstance(state, SessionExecutionError):
         logger.warning("proof state fetch failed: %s", state.error)
         return JSONResponse(
@@ -66,7 +69,7 @@ async def get_proof_state(session: LeasedSession):
 
 @router.get("/api/v1/sessions/{session_id}/subgoals")
 async def get_subgoals(session: LeasedSession):
-    state = await asyncio.to_thread(session.get_proof_state)
+    state = await run_op(session, session.get_proof_state, Timeouts.PROOF_STATE)
     if isinstance(state, SessionExecutionError):
         logger.warning("subgoals fetch failed: %s", state.error)
         return JSONResponse(
@@ -86,7 +89,7 @@ async def get_subgoals(session: LeasedSession):
 async def get_local_facts(session: LeasedSession):
     """Read-only probe: facts in the current local proof context. Transient —
     the proof script, rollback chain, and command history are untouched."""
-    facts = [to_ascii(f) for f in await asyncio.to_thread(session.local_facts)]
+    facts = [to_ascii(f) for f in await run_op(session, session.local_facts, read_wait_s())]
     logger.debug("returning %s local facts", len(facts))
     return FactsResponse(facts=facts, count=len(facts))
 
@@ -95,7 +98,8 @@ async def get_local_facts(session: LeasedSession):
 async def get_global_facts(session: LeasedSession, limit: int = Query(100, ge=1, le=1000)):
     """Read-only probe: theory-level facts, sorted by name, capped at ``limit``.
     Transient — the proof script, rollback chain, and command history are untouched."""
-    facts = [to_ascii(f) for f in await asyncio.to_thread(session.global_facts, limit)]
+    facts = [to_ascii(f) for f in await run_op(
+        session, lambda: session.global_facts(limit), global_facts_wait_s())]
     logger.debug("returning %s global facts (limit=%s)", len(facts), limit)
     return FactsResponse(facts=facts, count=len(facts))
 
@@ -103,7 +107,7 @@ async def get_global_facts(session: LeasedSession, limit: int = Query(100, ge=1,
 @router.get("/api/v1/sessions/{session_id}/source")
 async def get_source(session: LeasedSession):
     logger.debug("fetching theory source")
-    source_result = await asyncio.to_thread(session.get_source)
-    current_thy = await asyncio.to_thread(lambda: session.current_thy)
+    source_result, current_thy = await run_op(
+        session, lambda: (session.get_source(), session.current_thy), read_wait_s())
     source_text = source_result.total_output() if hasattr(source_result, "total_output") else str(source_result)
     return {"source": source_text, "theory": current_thy}

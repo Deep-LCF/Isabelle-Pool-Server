@@ -1,0 +1,101 @@
+"""One operation per session at a time (SRV-26; owner 2026-11-15: L1-L4 (a)).
+
+A session runs every backend call on one worker thread, so single JVM calls never overlap,
+but an operation made of several calls (``load_document``'s reset, ``enter_thy`` and step;
+``execute_command``'s step and subgoal read; the checkpoints) did: a second request on the
+same session landed between its calls, and both wrote the bookkeeping unguarded. Every
+caller that reaches a session's backend now goes through this module:
+
+- the routes (``run_op``), each with its own wait budget (``op_wait_s`` and the table below);
+- the fill job, per step (``start_op``, whose future the job may shield and wait on);
+- the sweep, which skips a busy session and waits at most a second otherwise.
+
+The lock is an ``asyncio.Lock`` per session, so a waiting request costs no thread. It is held
+until the operation's THREAD ends (a done-callback releases it), not until its awaiting
+coroutine stops: a cancelled fill step or an expired Python wait never frees the session while
+its call still runs. While held, the session counts as ``in_use``, so the idle reaper, LRU
+eviction and ``close`` see every operation, reads included (REPL-17's read-route path).
+A wait that expires answers 409 ``session_busy``: nothing ran, a retry is safe.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+from typing import Any, Callable, Optional
+
+from server.app.core.config import Repl, Timeouts
+from server.app.errors import SessionBusyError
+from server.app.services.backend_waits import probe_wait_s, report_call_wait_s
+from server.app.services.threaded_backend import T
+
+BUSY_TEXT = ("another operation is running on this session; nothing was run, retry when it "
+             "has finished")
+
+
+def op_lock(session: Any) -> asyncio.Lock:
+    """The session's operation lock, made on first use (``vars``: test fakes of every kind,
+    and no ``__getattr__``). Only the event loop thread calls this, so creation cannot race."""
+    lock = vars(session).get("_op_lock")
+    if not isinstance(lock, asyncio.Lock):
+        lock = vars(session)["_op_lock"] = asyncio.Lock()
+    return lock
+
+
+def op_wait_s(timeout: Optional[float] = None) -> float:
+    """The lock wait of an operation with a request budget: the call's own Python wait
+    (budget + two probes + grace, ``backend_waits``)."""
+    return report_call_wait_s(Timeouts.COMMAND_DEFAULT if timeout is None else timeout)
+
+
+def read_wait_s() -> float:
+    """The lock wait of a read query: one probe's wait."""
+    return probe_wait_s()
+
+
+def global_facts_wait_s() -> float:
+    """The lock wait of ``global_facts``: its own budget (minutes) plus the grace."""
+    return float(Repl.GLOBAL_FACTS_TIMEOUT_MIN) * 60.0 + Timeouts.BACKEND_GRACE_S
+
+
+def _claim(session: Any, acquire: bool) -> None:
+    fn = getattr(session, "_acquire_request" if acquire else "_release_request", None)
+    if fn is not None:
+        fn()
+
+
+async def start_op(session: Any, fn: Callable[[], T], wait_s: float) -> "asyncio.Future[T]":
+    """Take the lock (at most ``wait_s``), claim ``in_use``, start ``fn`` in a thread and return
+    its future. The lock and the claim are released when that future is done."""
+    lock = op_lock(session)
+    try:
+        await asyncio.wait_for(lock.acquire(), timeout=max(0.001, wait_s))
+    except asyncio.TimeoutError:
+        raise SessionBusyError(BUSY_TEXT) from None
+    try:
+        _claim(session, True)
+        ctx = contextvars.copy_context()  # the request's logging context, as to_thread does
+        fut: "asyncio.Future[T]" = asyncio.get_running_loop().run_in_executor(None, ctx.run, fn)
+    except BaseException:
+        _claim(session, False)
+        lock.release()
+        raise
+
+    def _done(_f: Any) -> None:
+        _claim(session, False)
+        lock.release()
+
+    fut.add_done_callback(_done)
+    return fut
+
+
+async def run_op(session: Any, fn: Callable[[], T], wait_s: float) -> T:
+    """``start_op`` and wait for the result. Shielded: a cancelled request leaves the thread
+    (and so the lock) to finish, like ``asyncio.to_thread``'s thread."""
+    fut = await start_op(session, fn, wait_s)
+    return await asyncio.shield(fut)
+
+
+def busy(session: Any) -> bool:
+    """An operation holds the session now (the sweep skips it)."""
+    return op_lock(session).locked()

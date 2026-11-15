@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from server.app.core.config import Timeouts
-from server.app.services import kept_runs
+from server.app.services import kept_runs, session_ops
 from server.app.services.memory_policy import session_facts_row
 from server.app.services.session_manager import SessionManager
 
@@ -71,10 +71,31 @@ def test_overdue_needs_the_bound_and_no_call_in_flight(monkeypatch):
     s._acquire_request()
     try:
         assert not kept_runs.overdue(s, t0 + 60)
-        assert kept_runs.stop_kept_run(s) is False  # the claim refuses too
     finally:
         s._release_request()
     assert s.background_since == t0
+
+
+def test_the_sweep_skips_a_session_whose_lock_is_held(monkeypatch):
+    """SRV-26: the operation lock, not a claim inside stop_kept_run, keeps the reset away
+    from a running operation; the sweep leaves a busy session for its next pass."""
+    monkeypatch.setattr(Timeouts, "KEEP_MAX_S", 20.0)
+    s = _kept_session()
+    s.update_activity()
+    s.background_since = time.time() - 21
+    mgr = _manager_with(s)
+    resets = s.backend.raw.reset_calls
+
+    async def go():
+        lock = session_ops.op_lock(s)
+        await lock.acquire()
+        try:
+            await mgr.cleanup_once()
+        finally:
+            lock.release()
+
+    asyncio.run(go())
+    assert s.background_since is not None and s.backend.raw.reset_calls == resets
 
 
 def test_stop_resets_and_the_next_load_says_why(monkeypatch):
