@@ -126,13 +126,19 @@ fun global_facts state limit =
       val thy = Proof_Context.theory_of ctxt;
       val global_facts = Global_Theory.facts_of thy;
 
+      (* A-17 (REPL-32): the theory's OWN facts first (those not in its parents' fact
+         tables), then ancestors up to the limit. A plain fold met ancestors first, so a
+         small limit could leave out every fact of the current theory. *)
+      val own =
+        Facts.dest_static false (map Global_Theory.facts_of (Theory.parents_of thy)) global_facts;
+      val own_names = Symtab.make_set (map #1 own);
+
       fun collect_facts (name, thms) (count, acc) =
-        if count >= limit then (count, acc)
+        if count >= limit orelse Symtab.defined own_names name then (count, acc)
         else (count + 1, (name, thms) :: acc);
 
-      val (_, limited_facts) =
-        Facts.fold_static collect_facts global_facts (0, [])
-        |> (fn (count, facts) => (count, sort_by #1 facts));
+      val (_, ancestors) = Facts.fold_static collect_facts global_facts (length own, []);
+      val limited_facts = take limit own @ sort_by #1 ancestors;
     in
       limited_facts
       |> map (Proof_Context.pretty_fact ctxt)
