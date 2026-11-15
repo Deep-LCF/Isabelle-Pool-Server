@@ -32,6 +32,7 @@ _SESSION_FIELDS = (
     "sledgehammer_mb",
     "sledgehammer_peak_mb",
     "sledgehammer_shared_with",
+    "background_since",  # a kept document run (SRV-23)
 )
 
 

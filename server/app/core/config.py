@@ -227,6 +227,9 @@ class Timeouts:
     # The largest request `timeout` any request model accepts (422 above it; REPL-23, D11).
     # The derived Py4J read timeout is built from it (server/app/services/backend_waits.py).
     REQUEST_CAP_S: Final        = float(os.getenv("ISABELLE_REQUEST_TIMEOUT_CAP", "3600.0"))
+    # How long a run kept by an incremental document load may go on before the sweep resets
+    # the document (SRV-23, B-23 C2). 0 means the default, the request cap (REVIEW_V3 R6).
+    KEEP_MAX_S: Final           = float(os.getenv("ISABELLE_KEEP_MAX_S", "0")) or REQUEST_CAP_S
     # Added ABOVE a JVM-enforced wall budget (step / diagnostic) for the Python-side
     # future timeout, so the backend's own timeout result always arrives first.
     BACKEND_GRACE_S: Final      = float(os.getenv("ISABELLE_TIMEOUT_BACKEND_GRACE", "10.0"))

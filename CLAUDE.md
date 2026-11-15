@@ -285,6 +285,10 @@ ISABELLE_REQUEST_TIMEOUT_CAP=3600  # the largest request `timeout` (422 above); 
                                    # ISABELLE_PY4J_READ_TIMEOUT below that is raised with a warning.
                                    # A Py4J network error poisons the session: discarded,
                                    # error_kind session_poisoned, the next call 404 (REPL-23)
+ISABELLE_KEEP_MAX_S=0              # bound on a run kept by an incremental PUT …/document (a timed-out
+                                   # sync keeps its command; shown as background_since): past it the
+                                   # sweep resets that session's document, leased or not. 0 = the
+                                   # request cap (SRV-23)
 
 # Caching and memory
 ISABELLE_ENABLE_CACHE=false        # Enable session caching (default false)
@@ -349,11 +353,11 @@ The server exposes Prometheus metrics and k8s-style health probes (no extra flag
   (`used_mb`, `limit_mb`, `available_mb`, `pressure_pct`, `source`), `builds_in_flight`,
   `evictable`/`leased` session rows (capped, by RSS) and every session's expiry
   (`idle_expires_at`, `lease_expires_at`, `expires_in_s`) and attributed memory (`rss_mb` of its
-  ML process + children, `heap_mb` = Poly/ML `size_heap`). Never lease ids, never advice: the MCP
+  ML process + children, `heap_mb` = Poly/ML `size_heap`), plus `background_since` (a kept document run, SRV-23). Never lease ids, never advice: the MCP
   words the advice. Every response also carries the `X-Memory-State` header (cached tier, no I/O),
   every 503 body carries `error` (`memory_pressure` with the same facts, `pool_full`,
   `gateway_unavailable`) plus `Retry-After`, and step/chunk/document results carry `error_kind`
-  (`memory` | `prover_died` | `probe_failed` (a post-report probe failed: verify_chunk rolled the chunk back, a document report has `proof_open: null`) | `session_poisoned` (the rollback failed too; the session was discarded) | null). Leased sessions are never evicted (owner decision), with one exception (decision B-22, 2026-11-14): a gateway that runs out of memory is replaced (`ISABELLE_GATEWAY_FATAL_ON_OOM`, default on), and every session on it ends, leased ones included.
+  (`memory` | `prover_died` | `probe_failed` (a post-report probe failed: verify_chunk rolled the chunk back, a document report has `proof_open: null`) | `session_poisoned` (the rollback failed too; the session was discarded) | null). Leased sessions are never evicted (owner decision), with one exception (decision B-22, 2026-11-14): a gateway that runs out of memory is replaced (`ISABELLE_GATEWAY_FATAL_ON_OOM`, default on), and every session on it ends, leased ones included. A second exception (B-23, 2026-11-15): a run kept by an incremental `PUT …/document` that outlives `ISABELLE_KEEP_MAX_S` is stopped by a reset of that session's document, leased or not (the session stays; the next load says why it starts fresh).
 - `GET /healthz` — liveness (always 200 if the process serves).
 - `GET /readyz` — readiness: 200 when the gateway is alive, else 503.
 - `GET /` — human-readable health summary (sessions, memory, `gateway_alive`).
@@ -437,7 +441,7 @@ Sessions support multiple "leases" (client holds identified by X-Lease-Id header
 The server maintains a pool of warm Isabelle sessions. Idle sessions (older than IDLE_TIMEOUT_SECONDS) are automatically cleaned up by a background task. When the pool is exhausted, new sessions are created on-demand up to POOL_SIZE, then LRU eviction occurs.
 
 ### Small-step vs Big-step Verification
-- **Small-step** (execute_command): Interactive, maintains session state, allows checkpoints and rollback. Used for step-by-step proof development. The request `timeout` is a JVM wall budget: a command still running when it expires is ROLLED BACK and reported as `success=false` with a timeout error (retry with a larger timeout) — it never keeps running in the background (ISSUES.md Bug 15).
+- **Small-step** (execute_command): Interactive, maintains session state, allows checkpoints and rollback. Used for step-by-step proof development. The request `timeout` is a JVM wall budget: a command still running when it expires is ROLLED BACK and reported as `success=false` with a timeout error (retry with a larger timeout) — it never keeps running in the background (ISSUES.md Bug 15). The one exception, a timed-out incremental `PUT …/document`, keeps its command, shows it as `background_since` and is bounded by `ISABELLE_KEEP_MAX_S` (SRV-23).
 - **Big-step** (verify_bigstep_text): Batch verification via isabelle build, no session reuse, good for whole-theory checking and parallelization.
 
 ### Sledgehammer Integration

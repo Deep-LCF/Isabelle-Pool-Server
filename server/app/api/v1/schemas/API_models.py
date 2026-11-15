@@ -155,8 +155,10 @@ class DocumentLoadRequest(BaseModel):
         description="If True, produce a per-command status report (same shape as "
                     "verify_chunk's) stored as the session's last_chunk_report, "
                     "WITHOUT rolling back ordinary failures (LSP-style: broken "
-                    "state stays for inspection). On budget timeout the edit is "
-                    "still discarded to cancel runaway commands.",
+                    "state stays for inspection). On budget timeout a fresh load "
+                    "discards its edit; an incremental re-load (sync) keeps the "
+                    "running command, shown as background_since, until a settled "
+                    "load or ISABELLE_KEEP_MAX_S, when a sweep resets the document.",
     )
 
     check_imports = field_validator("imports")(classmethod(_opt_imports))

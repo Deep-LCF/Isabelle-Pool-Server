@@ -22,6 +22,7 @@ from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
 from server.app.errors import GatewayUnavailable, SessionError
 from server.app.services.session import SessionStatus, _Isabelle_Session
+from server.app.services import kept_runs
 from server.app.services.session_memory import expiry_fields, memory_fields
 
 # Single global lock guarding gateway (re)creation across all manager operations.
@@ -56,6 +57,8 @@ class SessionManagerHelpersMixin:
     # here for the memory-aware listing and sweep code (mypy strict).
     idle_timeout: float
     max_lease_age: float
+    _lock: threading.Lock  # SessionManager.__init__
+    _lru: Dict[uuid.UUID, Any]
     rss_totals: Callable[..., Dict[str, float]]
     sample_sessions_rss: Callable[..., Dict[str, int]]
     pick_evictable_locked: Callable[..., Any]
@@ -268,6 +271,7 @@ class SessionManagerHelpersMixin:
                     "leased": session.leased,
                     "label": session.label,
                     "task_group": session.task_group,
+                    "background_since": getattr(session, "background_since", None),  # SRV-23
                 }
                 # Expiry + memory (plan §2.B): when the reaper would act, and
                 # what the session's ML process holds. Never the pid or lease.
@@ -339,6 +343,16 @@ class SessionManagerHelpersMixin:
                 closed.append(sid)
             except Exception:
                 logger.exception("failed to close idle session session_id=%s", sid)
+
+        # Runs kept by an incremental document load: past the bound and idle, reset (SRV-23).
+        with self._lock:
+            overdue = [s for s in self._lru.values()
+                       if s.status != SessionStatus.CLOSED and kept_runs.overdue(s, now)]
+        for session in overdue:
+            try:
+                await asyncio.to_thread(kept_runs.stop_kept_run, session)
+            except Exception:  # the sweep must never die
+                logger.exception("stopping a kept run failed session_id=%s", session.session_id)
 
         # Attribution + prover-death detection: one /proc scan for every session
         # with a known ML pid (no backend call); a vanished pid is discarded.

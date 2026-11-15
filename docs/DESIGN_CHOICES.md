@@ -157,7 +157,11 @@ the cgroup stays the truth for the total; on top of it:
   (largest first when sized) and reminds clients; the MCPs let their own go (scratch TTL,
   `release_idle`). **Exception (B-22, 2026-11-14):** a gateway that runs out of memory is
   replaced (`ISABELLE_GATEWAY_FATAL_ON_OOM`, default on, from fork PR #6), and every
-  session on it ends, leased ones included.
+  session on it ends, leased ones included. **Second exception (B-23, 2026-11-15):** a run
+  kept by an incremental `PUT …/document` that outlives `ISABELLE_KEEP_MAX_S` (default the
+  request cap) is stopped by a reset of that session's document, leased or not; the session
+  stays, shows the run as `background_since` until then, and its next load says why it
+  starts fresh (SRV-23).
 - *Budget admission:* a create or build is admitted only if used + reserved in-flight work + a
   static per-field estimate stays under the threshold; the reservation is taken at the admission
   decision (atomic on the event loop) — the live runs showed concurrent creates all passing a

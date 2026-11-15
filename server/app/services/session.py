@@ -14,7 +14,7 @@ from server.app.core.logging import get_logger, logging_context
 from server.app.errors import SessionError, SessionLeaseError, SessionNotFound
 from server.app.services.backend_waits import (
     call_backend, probe_budget_ms, probe_wait_s, report_call_wait_s, reset_wait_s)
-from server.app.services import sledgehammer_budget
+from server.app.services import kept_runs, sledgehammer_budget
 from server.app.services.threaded_backend import T, ThreadedBackend
 from server.repl.src.python.repl_backend_gateway import EnvStateID, ReplResult
 from server.app.services.success_checker import (
@@ -60,6 +60,8 @@ class _Isabelle_Session:
         self.last_activity = time.time()
         self.status = SessionStatus.ACTIVE
         self.poisoned = False  # a Py4J network error: refused and discarded (REPL-23)
+        self.background_since: Optional[float] = None  # a kept sync run (SRV-23)
+        self.fresh_reason: Optional[str] = None  # why the next load starts fresh (SRV-23)
         self.backend: ThreadedBackend = backend
 
         self.command_history: List[Dict[str, Any]] = []
@@ -567,6 +569,9 @@ class _Isabelle_Session:
                     logger.exception("load_document backend call failed: %s", msg)
                     raise SessionError(error=msg, execution_time=execution_time) from None
 
+                kept_runs.note_load(self, sync_used, (self.last_chunk_report or {}).get("report") or {})
+                if self.fresh_reason:  # the sweep stopped a kept run: say why this load is fresh
+                    output, self.fresh_reason = f"{self.fresh_reason}\n{output}".strip(), None
                 self.command_history.append(
                     {
                         "type": "document_sync" if sync_used else "document_load",

@@ -1,8 +1,8 @@
 """Live seeds that need a second server process with their own settings (port 8001).
 
 - REPL-11: the plan v2 §4 budget-0 sequence (2026-11-15 plan, S7).
-- SRV-23: ``claude-work/2026-11-15-research-decision-evaluations/b23_live.py`` a2-a4, with the
-  bound S16 adds (``ISABELLE_KEEP_MAX_S``; ignored until then).
+- SRV-23: ``claude-work/2026-11-15-research-decision-evaluations/b23_live.py`` a2-a4 with the
+  bound S16 added (``ISABELLE_KEEP_MAX_S``): fixed in S16, a regression test now.
 
 Each starts its own gateway JVM, so each takes a minute or two before its first call.
 """
@@ -12,7 +12,6 @@ from __future__ import annotations
 import time
 from typing import Callable, Set
 
-import pytest
 
 from .support import Api, cpu_seconds, poly_pids
 
@@ -41,7 +40,6 @@ def test_repl11_budget0_verify_chunk_discards_the_chunk(second_server: Callable[
         assert rep.get("proof_open") is None and rep.get("probe_error"), rep
 
 
-@pytest.mark.xfail(strict=True, reason="SRV-23: a run kept by PUT /document has no bound (S16)")
 def test_srv23_a_kept_run_is_stopped_by_the_bound(second_server: Callable[..., Api],
                                                    poly_guard: Set[int]) -> None:
     srv = second_server(ISABELLE_KEEP_MAX_S="20", ISABELLE_CLEANUP_INTERVAL="5")
@@ -51,6 +49,8 @@ def test_srv23_a_kept_run_is_stopped_by_the_bound(second_server: Callable[..., A
         assert s.document(head, timeout=60).status_code == 200
         kept = s.document(head + loop + 'lemma mid: "True" by simp\n', timeout=5)
         assert kept.status_code == 200, kept.text[:300]
+        assert (kept.json().get("report") or {}).get("timed_out") is True, kept.text[:300]
+        assert s.info().json().get("background_since"), "the kept run is not shown"
         time.sleep(20 + 3 * 5)  # the bound plus a few sweeps
         new = poly_pids() - poly_guard
         a = cpu_seconds(new)
@@ -58,3 +58,6 @@ def test_srv23_a_kept_run_is_stopped_by_the_bound(second_server: Callable[..., A
         b = cpu_seconds(new)
         gained = sum(b[p] - a[p] for p in b if p in a)
         assert gained <= 1, f"the kept run still uses CPU: {gained} s over 4 s ({sorted(new)})"
+        assert s.info().json().get("background_since") is None
+        fresh = s.document(head, timeout=60)
+        assert "ISABELLE_KEEP_MAX_S" in (fresh.json().get("output") or ""), fresh.text[:300]
