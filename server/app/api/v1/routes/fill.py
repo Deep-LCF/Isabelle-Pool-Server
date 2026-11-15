@@ -17,6 +17,12 @@ from ..schemas.fill_models import FillSorriesRequest
 router = APIRouter(tags=["fill"])
 logger = get_logger(__name__)
 
+# Sessions whose fill POST is loading its text (FILL-3). The job is registered only after
+# the load, so without this a second POST passed the in-flight check during the first's
+# load, and its load replaced the document under the first job. Checked and added in one
+# event-loop step (no await between), so atomic in this single-process server.
+_LOADING: set = set()
+
 
 def _in_flight() -> JSONResponse:
     """409 with a top-level `error` key, like the 503 bodies (plan §3.1 / review S3)."""
@@ -37,9 +43,19 @@ async def fill_sorries(
 ) -> Any:
     """Load/verify ``text``, locate its ``sorry`` commands, start the job. 202 with
     the initial state; 409 ``fill_in_flight`` while a job runs on this session."""
+    sid = str(session.session_id)
     old = session_manager.fill_job(session.session_id)
-    if old is not None and old.status in ("queued", "running"):
+    if sid in _LOADING or (old is not None and old.status in ("queued", "running")):
         return _in_flight()
+    _LOADING.add(sid)
+    try:
+        return await _load_and_start(request, session, session_manager)
+    finally:
+        _LOADING.discard(sid)
+
+
+async def _load_and_start(request: FillSorriesRequest, session: Any, session_manager: Any) -> Any:
+    """Load the text, then start the job on its sorries (the guard above brackets this)."""
 
     def call() -> Any:
         return session.load_document(request.text, None, None, request.load_timeout, True)
