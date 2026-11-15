@@ -640,7 +640,16 @@ object Document_Utils {
    *  (ii) nothing else sets a perspective or an overlay on this node.
    *  Code that runs two overlays on one session, or gives the node another
    *  perspective, must merge into the set instead of replacing it
-   *  (docs/ISSUES.md REPL-16). */
+   *  (docs/ISSUES.md REPL-16).
+   *
+   *  The perspective sent with the overlay is EMPTY (REPL-27, decision D10 (a)): a full
+   *  perspective made every command visible, so the auto tools (auto_solve_direct,
+   *  auto_quickcheck) ran on every lemma and their output reached later steps. What (a)
+   *  leaves, by Isabelle's design: an overlay's host is sent to ML as visible whatever the
+   *  perspective (thy_syntax.scala:42,49,321-323), and a visible goal command gets the
+   *  registered print functions, auto tools included (command.ML:360-364, try.ML:72-81).
+   *  So a query hosted on a `lemma` still runs the enabled auto tools there, and only
+   *  there; they print only when they find something. The auto options are not pinned. */
   def overlay_query(
       session: Headless.Session,
       node_name: Document.Node.Name,
@@ -653,7 +662,7 @@ object Document_Utils {
     val overlays = Document.Node.Overlays.empty.insert(host, print_fn, instance :: args)
     session.update(Document.Blobs.empty, List(
       node_name -> Document.Node.Perspective[Text.Edit, Text.Perspective](
-        true, Text.Perspective.full, overlays)))
+        true, Text.Perspective.empty, overlays)))  // REPL-27, D10 (a): never full
     try {
       val deadline = System.currentTimeMillis() + budget_ms
       var done = false

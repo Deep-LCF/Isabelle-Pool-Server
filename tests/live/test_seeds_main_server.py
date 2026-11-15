@@ -116,15 +116,10 @@ def test_repl18_failed_creation_leaves_no_prover(api: Api) -> None:
     assert not left, f"poly processes left 90 s after the failed creation: {sorted(left)}"
 
 
-@pytest.mark.xfail(strict=False, reason="REPL-27: the full perspective runs auto tools on every lemma (S11)")
 def test_d10_phase_b_no_auto_output_off_the_host(api: Api) -> None:
     """D10 phase B: a sledgehammer hosted on `prefer 1` after three lemma statements; the
-    next step must carry no auto-tool output from the three non-host lemmas.
-
-    Not strict: before the fix, the failure depends on load (an auto tool prints only when
-    it finishes inside its time limit; run alone it failed 3 of 3, but after the layer's
-    own-gateway tests it once printed nothing). After the fix the assertion holds whatever
-    the load (no auto tool runs on a non-host lemma), so S11 removes the mark."""
+    next step must carry no auto-tool output from the three non-host lemmas. REPL-27, fixed
+    in S11 (empty perspective): a regression test now, whatever the load."""
     with api.session(label="live-d10") as s:
         s.enter("D10_Probe")
         s.command('lemma l1: "rev xs = xs"')
