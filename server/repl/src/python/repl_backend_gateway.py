@@ -181,7 +181,9 @@ class ReplBackendGatewayProcess:
     POLL_TIMEOUT: float = Repl.GATEWAY_POLL_TIMEOUT
     TERMINATE_WAIT: float = Repl.GATEWAY_TERMINATE_WAIT
 
-    def __init__(self) -> None:
+    def __init__(self, read_timeout: Optional[float] = None) -> None:
+        """``read_timeout``: the Py4J read timeout (s); the server passes the value derived
+        from its budgets (backend_waits.effective_read_timeout_s, REPL-23)."""
         # pylint: disable=consider-using-with, subprocess-popen-preexec-fn
         log_dir = _gateway_log_dir()
         # JVM stderr goes straight to a durable append log; JVM stdout is
@@ -226,7 +228,7 @@ class ReplBackendGatewayProcess:
         self.process.stdout = None
         self.gateway = JavaGateway(
             gateway_parameters=GatewayParameters(
-                port=port, read_timeout=Repl.PY4J_READ_TIMEOUT, auth_token=token
+                port=port, read_timeout=read_timeout or Repl.PY4J_READ_TIMEOUT, auth_token=token
             )
         )
 

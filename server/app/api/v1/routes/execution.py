@@ -23,6 +23,7 @@ from ..memory_hooks import (
     PROVER_DIED_TEXT,
     first_error_text,
     kind_for,
+    override_error,
     run_with_memory_hooks,
 )
 from ..schemas.API_models import (
@@ -69,7 +70,7 @@ async def execute_command(
         float(getattr(result, "execution_time", 0.0) or 0.0),
     )
     success = bool(getattr(result, "success", False)) and override is None
-    error = PROVER_DIED_TEXT if override else getattr(result, "error", None)
+    error = override_error(override, getattr(result, "error", None))
     return CommandResponse(
         success=success,
         output=getattr(result, "output", None),
@@ -146,7 +147,7 @@ async def verify_chunk(
         stuck_line=stuck_line,
         commands=commands,
         execution_time=float((result or {}).get("execution_time", 0.0) or 0.0),
-        error=PROVER_DIED_TEXT if override == ERROR_KIND_PROVER_DIED else report.get("error"),
+        error=override_error(override, report.get("error")),
         error_kind=error_kind,
     )
 
@@ -186,7 +187,7 @@ async def load_document(
         float(getattr(result, "execution_time", 0.0) or 0.0),
     )
     success = bool(getattr(result, "success", False)) and override is None
-    error = PROVER_DIED_TEXT if override else getattr(result, "error", None)
+    error = override_error(override, getattr(result, "error", None))
     last = (session.last_chunk_report or {}).get("report") or {}
     if not override and last.get("probe_error"):  # proof_open unknown (null), REPL-11
         override = ERROR_KIND_PROBE_FAILED

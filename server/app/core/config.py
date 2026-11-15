@@ -224,6 +224,9 @@ class Memory:
 
 class Timeouts:
     COMMAND_DEFAULT: Final      = float(os.getenv("ISABELLE_TIMEOUT_COMMAND", "30.0"))
+    # The largest request `timeout` any request model accepts (422 above it; REPL-23, D11).
+    # The derived Py4J read timeout is built from it (server/app/services/backend_waits.py).
+    REQUEST_CAP_S: Final        = float(os.getenv("ISABELLE_REQUEST_TIMEOUT_CAP", "3600.0"))
     # Added ABOVE a JVM-enforced wall budget (step / diagnostic) for the Python-side
     # future timeout, so the backend's own timeout result always arrives first.
     BACKEND_GRACE_S: Final      = float(os.getenv("ISABELLE_TIMEOUT_BACKEND_GRACE", "10.0"))

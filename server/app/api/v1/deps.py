@@ -15,6 +15,9 @@ from typing import Annotated, AsyncIterator, Optional
 
 from fastapi import Depends, Header, HTTPException
 
+from server.app.errors import SessionNotFound
+from server.app.services.backend_waits import POISONED_TEXT, discard_state_unknown
+
 from server.app.core import metrics
 from server.app.core.config import Server
 from server.app.core.input_guards import validate_safe_name
@@ -72,7 +75,13 @@ def leased_session(
     """
     set_logging_context(session_id=session_id)
     lease_id = require_lease_id(x_lease_id)
-    return session_manager.get_session(session_id, lease_id=lease_id, require_lease=True)
+    session = session_manager.get_session(session_id, lease_id=lease_id, require_lease=True)
+    # A real session sets `poisoned` in __init__; read the instance dict, so stand-ins whose
+    # every attribute access is an error (the security tests) are left alone.
+    if getattr(session, "__dict__", {}).get("poisoned", False):  # state unknown: discard, 404
+        discard_state_unknown(session, session_manager, "poisoned earlier")
+        raise SessionNotFound(POISONED_TEXT)
+    return session
 
 
 LeasedSession = Annotated[_Isabelle_Session, Depends(leased_session)]

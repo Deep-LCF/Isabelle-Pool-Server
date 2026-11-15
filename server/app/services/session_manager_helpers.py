@@ -15,6 +15,7 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
+from server.app.services.backend_waits import effective_read_timeout_s
 from server.repl.src.python.repl_backend_gateway import ReplBackendGatewayProcess
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger, logging_context
@@ -80,7 +81,7 @@ class SessionManagerHelpersMixin:
                     self._recover_gateway_locked()
                 if self.gateway is None:
                     logger.info("starting REPL gateway")
-                    self.gateway = ReplBackendGatewayProcess()
+                    self.gateway = ReplBackendGatewayProcess(read_timeout=effective_read_timeout_s())
                     logger.info("REPL gateway started")
         except Exception as e:
             logger.exception("failed to start REPL gateway")

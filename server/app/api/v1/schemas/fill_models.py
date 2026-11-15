@@ -5,7 +5,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-from server.app.core.config import Memory
+from server.app.core.config import Memory, Timeouts
 from server.app.core.input_guards import reject_code_execution
 
 
@@ -34,7 +34,8 @@ class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
         description="Wall bound of the whole job, including time parked.",
     )
     load_timeout: float = Field(
-        default=120.0, ge=1.0, description="Budget for loading/verifying the text."
+        default=120.0, ge=1.0, le=Timeouts.REQUEST_CAP_S,
+        description="Budget for loading/verifying the text (capped like every request budget, D11)."
     )
     provers: Optional[str] = Field(
         default=None,

@@ -21,7 +21,12 @@ import contextlib
 from typing import Any, Callable, Optional, Tuple
 
 from server.app.core.logging import get_logger
-from server.app.errors import SessionNotFound
+from server.app.errors import SessionNotFound, SessionPoisoned
+from server.app.services.backend_waits import (
+    ERROR_KIND_SESSION_POISONED,
+    POISONED_TEXT,
+    discard_state_unknown,
+)
 from server.app.services.session_memory import (
     check_prover_dead,
     probe_memory,
@@ -67,6 +72,9 @@ def run_with_memory_hooks(
         return None, ERROR_KIND_PROVER_DIED
     try:
         result = fn()
+    except SessionPoisoned:  # a Py4J network error: state unknown, discard now (REPL-23)
+        discard_state_unknown(session, session_manager, "Py4J network error")
+        return None, ERROR_KIND_SESSION_POISONED
     except Exception:
         if check_prover_dead(session):
             _discard(session, session_manager)
@@ -80,6 +88,16 @@ def run_with_memory_hooks(
     except Exception:  # pylint: disable=broad-exception-caught
         logger.exception("memory hook failed (ignored)")
     return result, None
+
+
+def override_error(override: Optional[str], fallback: Optional[str]) -> Optional[str]:
+    """The error text for a hook override: the prover-died text, or the poisoned text
+    when nothing more specific was reported; otherwise ``fallback``."""
+    if override == ERROR_KIND_PROVER_DIED:
+        return PROVER_DIED_TEXT
+    if override == ERROR_KIND_SESSION_POISONED:
+        return fallback or POISONED_TEXT
+    return fallback
 
 
 def track_atps(session_manager: Any, session: Any) -> Any:

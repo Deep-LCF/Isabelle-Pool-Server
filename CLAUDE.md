@@ -280,6 +280,11 @@ ISABELLE_TIMEOUT_BACKEND_GRACE=10  # Python waits: one rule, each call's JVM bud
                                    # unknown (504, the session stays usable)
 ISABELLE_BACKEND_EXIT_TIMEOUT=120  # close() waits this long for the JVM teardown (>= its 120 s
                                    # shutdown bound)
+ISABELLE_REQUEST_TIMEOUT_CAP=3600  # the largest request `timeout` (422 above); the Py4J read
+                                   # timeout is derived from it and the other budgets (~4250 s),
+                                   # ISABELLE_PY4J_READ_TIMEOUT below that is raised with a warning.
+                                   # A Py4J network error poisons the session: discarded,
+                                   # error_kind session_poisoned, the next call 404 (REPL-23)
 
 # Caching and memory
 ISABELLE_ENABLE_CACHE=false        # Enable session caching (default false)

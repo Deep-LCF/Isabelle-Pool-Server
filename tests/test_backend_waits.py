@@ -23,9 +23,9 @@ def test_the_registry_names_every_call_and_marks_the_header_site() -> None:
                  "local_facts", "global_facts", "header_imports"):
         assert name in bw.WAITS, name
     assert "NO JVM BUDGET" in bw.WAITS["header_imports"]
-    assert bw.JVM_BUDGETS_S["header_imports"] is None
-    assert bw.JVM_BUDGETS_S["local_facts"] == Repl.LOCAL_FACTS_TIMEOUT_S
-    assert bw.JVM_BUDGETS_S["global_facts"] == Repl.GLOBAL_FACTS_TIMEOUT_MIN * 60
+    assert bw.jvm_budgets_s()["header_imports"] is None
+    assert bw.jvm_budgets_s()["local_facts"] == Repl.LOCAL_FACTS_TIMEOUT_S
+    assert bw.jvm_budgets_s()["global_facts"] == Repl.GLOBAL_FACTS_TIMEOUT_MIN * 60
 
 
 def test_the_waits() -> None:

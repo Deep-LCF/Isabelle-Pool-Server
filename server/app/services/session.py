@@ -57,6 +57,7 @@ class _Isabelle_Session:
         self.created_at = time.time()
         self.last_activity = time.time()
         self.status = SessionStatus.ACTIVE
+        self.poisoned = False  # a Py4J network error: refused and discarded (REPL-23)
         self.backend: ThreadedBackend = backend
 
         self.command_history: List[Dict[str, Any]] = []
@@ -95,7 +96,7 @@ class _Isabelle_Session:
             )
 
     def _call_backend(self, fn: Callable[[], T], timeout: Optional[float] = None) -> T:
-        return call_backend(self.backend, self.session_id, fn, timeout)  # backend_waits.py
+        return call_backend(self.backend, self.session_id, fn, timeout, session=self)  # backend_waits.py
 
     def update_activity(self):
         self.last_activity = time.time()

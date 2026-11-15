@@ -17,15 +17,24 @@ from __future__ import annotations
 import concurrent.futures
 from typing import Any, Callable, Dict, Optional
 
+import py4j.protocol
+
 from server.app.core.config import Repl, Timeouts
 from server.app.core.logging import get_logger
-from server.app.errors import BackendTimeout, SessionNotFound
+from server.app.errors import BackendTimeout, SessionNotFound, SessionPoisoned
 from server.app.services.threaded_backend import T, ThreadedBackend
 
 logger = get_logger(__name__)
 
 ERROR_KIND_PROBE_FAILED = "probe_failed"
 ERROR_KIND_SESSION_POISONED = "session_poisoned"
+POISONED_TEXT = (
+    "the backend connection failed during a call, so this session's state is unknown; "
+    "the session has been discarded, open a new one"
+)
+# Added to the derived Py4J read timeout while the header-import site has no JVM budget
+# (D12, deferred): at least the 600 s creation watchdog (DECISIONS.md D11 note).
+WATCHDOG_MARGIN_S = 600.0
 
 
 def probe_budget_s() -> float:
@@ -77,23 +86,55 @@ WAITS: Dict[str, str] = {
     "header_imports": "NO JVM BUDGET (edit_utils.scala:158; deferred, D12)",
 }
 
-# The configured JVM budgets (s) behind the rows above, for S10's derived read timeout.
-JVM_BUDGETS_S: Dict[str, Optional[float]] = {
-    "probe": float(Repl.SUBGOALS_TIMEOUT_S),
-    "reset": Timeouts.SESSION_CREATE,
-    "local_facts": float(Repl.LOCAL_FACTS_TIMEOUT_S),
-    "global_facts": float(Repl.GLOBAL_FACTS_TIMEOUT_MIN) * 60.0,
-    "mem_stats": float(Repl.MEM_TIMEOUT_S),
-    "header_imports": None,
-}
+def jvm_budgets_s() -> Dict[str, Optional[float]]:
+    """The configured budgets (s) behind the rows above, read when called (an override
+    counts). None = no JVM budget: the header-import site and the reset (C10), both
+    covered by the margin; the reset's Python allowance is SESSION_CREATE."""
+    return {
+        "report_call": Timeouts.REQUEST_CAP_S + 2 * probe_budget_s(),
+        "reset": None,
+        "reset_allowance": Timeouts.SESSION_CREATE,
+        "local_facts": float(Repl.LOCAL_FACTS_TIMEOUT_S),
+        "global_facts": float(Repl.GLOBAL_FACTS_TIMEOUT_MIN) * 60.0,
+        "mem_stats": float(Repl.MEM_TIMEOUT_S),
+        "exit": Repl.BACKEND_EXIT_TIMEOUT,
+        "header_imports": None,
+    }
+
+
+def derived_read_timeout_s() -> float:
+    """The Py4J read timeout D11 asks for, from the CONFIGURED budgets (review R2): the
+    largest budget or allowance, plus the grace, plus the margin for the rows with no JVM
+    budget. At the defaults 3600 + 2 x 20 + 10 + 600 = 4250 s."""
+    largest = max(b for b in jvm_budgets_s().values() if b is not None)
+    return largest + Timeouts.BACKEND_GRACE_S + WATCHDOG_MARGIN_S
+
+
+def effective_read_timeout_s() -> float:
+    """``ISABELLE_PY4J_READ_TIMEOUT``, raised to the derived value with a warning."""
+    configured, derived = float(Repl.PY4J_READ_TIMEOUT), derived_read_timeout_s()
+    if configured < derived:
+        logger.warning("ISABELLE_PY4J_READ_TIMEOUT=%.0f is below the derived %.0f s "
+                       "(REPL-23, D11); using %.0f", configured, derived, derived)
+        return derived
+    return configured
 
 
 def call_backend(backend: ThreadedBackend, session_id: Any, fn: Callable[[], T],
-                 timeout: Optional[float] = None) -> T:
-    """Run ``fn`` on the session's worker and wait at most ``timeout`` (s)."""
+                 timeout: Optional[float] = None, session: Any = None) -> T:
+    """Run ``fn`` on the session's worker and wait at most ``timeout`` (s). A Py4J network
+    error poisons ``session`` (REPL-23): this and every later call is refused."""
+    if session is not None and getattr(session, "poisoned", False):
+        raise SessionPoisoned(POISONED_TEXT)
     fut: concurrent.futures.Future[T] = backend.submit(fn)
     try:
         return fut.result(timeout=timeout)
+    except py4j.protocol.Py4JNetworkError:
+        if session is None:
+            raise
+        session.poisoned = True
+        logger.error("Py4J network error on session %s: poisoned", session_id)
+        raise SessionPoisoned(POISONED_TEXT) from None
     except TimeoutError:
         # A job that never started is cancelled (the worker skips it): retrying is safe.
         # One that is running goes on in the JVM: the session's state is unknown, but
