@@ -191,10 +191,9 @@ def _report_view(body: Dict[str, Any]) -> Dict[str, Any]:
             "failing": failing}
 
 
-@pytest.mark.xfail(strict=True, reason="REPL-5: an incremental sync reports only the tail (S14)")
 def test_d4a_edited_sync_equals_identical_resync(api: Api) -> None:
     """D4a part A: the report of an edited sync equals that of re-syncing the same text
-    (whole node) in every case."""
+    (whole node) in every case. REPL-5, fixed in S14: a regression test now."""
     diffs = {}
     with api.session(label="live-d4a") as s:
         for name, (base, edited) in D4A_CASES.items():
@@ -218,3 +217,18 @@ def test_d4a_part_c_deleting_the_last_lemma_reports_success(api: Api) -> None:
         r = s.document(edited)
         assert r.status_code == 200, r.text[:300]
         assert (r.json().get("report") or {}).get("success") is True, r.json()
+
+
+def test_d4a_a_fill_job_finds_a_sorry_above_an_edit(api: Api) -> None:
+    """REPL-5 (S14): after an incremental sync, a fill job on the same text sees the
+    `sorry` above the edit (with a tail-only report it was missed)."""
+    base, edited = D4A_CASES["above_sorry"]
+    with api.session(label="live-d4a-fill") as s:
+        assert s.document(base).status_code == 200
+        assert s.document(edited).status_code == 200
+        r = s.post("fill_sorries", {"text": edited, "mode": "document", "timeout_s": 5,
+                                    "max_total_s": 30, "try0_s": 2, "nitpick_s": 2,
+                                    "isar": False, "split": False})
+        assert r.status_code == 202, r.text[:300]
+        assert r.json().get("n") == 1, r.json()
+        s.api.http.delete(f"/api/v1/sessions/{s.sid}/fill_sorries", headers={"X-Lease-Id": s.lease})

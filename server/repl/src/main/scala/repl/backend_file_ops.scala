@@ -91,8 +91,9 @@ trait Backend_File_Ops { this: ReplBackend =>
    *  two contract additions:
    *   - `"line_semantics": "absolute"` — command `line` fields are ABSOLUTE
    *     node lines (the replace diff has no contiguous chunk to relativize
-   *     against), and the report covers only the re-processed tail (commands
-   *     starting at/after first_changed_line - 1).
+   *     against), and the report covers the WHOLE node (REPL-5, D4a; port of
+   *     fork 1532f42): only the commands from the first change on are
+   *     re-processed, the earlier ones keep their settled status.
    *   - `"fallback": "no_begun_theory" | "header_changed"` INSTEAD of a report
    *     when no incremental edit may be attempted (no begun theory, or the
    *     first diff hunk touches the `theory … begin` span — includes a
