@@ -3,7 +3,7 @@ cancel it (plan 2026-10-18 §1.2, §3.1–3.2). The agent-facing wording lives i
 the MCP (D-4 of the memory plan); these routes return facts."""
 
 import asyncio
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Set
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
@@ -21,7 +21,7 @@ logger = get_logger(__name__)
 # the load, so without this a second POST passed the in-flight check during the first's
 # load, and its load replaced the document under the first job. Checked and added in one
 # event-loop step (no await between), so atomic in this single-process server.
-_LOADING: set = set()
+_LOADING: Set[str] = set()
 
 
 def _in_flight() -> JSONResponse:
