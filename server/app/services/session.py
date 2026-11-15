@@ -5,7 +5,7 @@ import re
 import threading
 import time
 import uuid
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import py4j
 
@@ -16,8 +16,10 @@ from server.app.services.backend_waits import (
     call_backend, probe_budget_ms, probe_wait_s, report_call_wait_s, reset_wait_s)
 from server.app.services import sledgehammer_budget
 from server.app.services.threaded_backend import T, ThreadedBackend
+from server.repl.src.python.repl_backend_gateway import EnvStateID, ReplResult
 from server.app.services.success_checker import (
     get_error_message,
+    result_messages,
     get_output_message,
     is_syntax_successful,
 )
@@ -165,10 +167,9 @@ class _Isabelle_Session:
             self._lease_id = None
         self.update_activity()
 
-    def step(self, command: str, timeout: Optional[float] = None):
+    def step(self, command: str, timeout: Optional[float] = None) -> ReplResult:
         if not isinstance(command, str) or command.strip() == "":
-            logger.debug("ignoring empty command")
-            return None
+            raise SessionError(error="empty command (nothing to run)", execution_time=0.0)  # D9-empty
         logger.debug("backend step submitted preview=%s", preview_text(command, Logging.COMMAND_PREVIEW_CHARS))
         budget_s = timeout if timeout is not None else Timeouts.COMMAND_DEFAULT  # JVM-enforced; rolls back on expiry
         return self._call_backend(lambda: self.backend.raw.step(command, int(budget_s * 1000)), timeout=budget_s + Timeouts.BACKEND_GRACE_S)
@@ -200,7 +201,7 @@ class _Isabelle_Session:
     def proof_finished(self, timeout: Optional[float] = None) -> bool:
         return not self.in_proof(timeout=timeout)
 
-    def get_source(self, timeout: Optional[float] = None):
+    def get_source(self, timeout: Optional[float] = None) -> ReplResult:
         return self._call_backend(lambda: self.backend.raw.get_source(), timeout=timeout)
 
     def command_at_line(self, line: int, timeout: Optional[float] = None) -> Dict[str, Any]:
@@ -277,13 +278,13 @@ class _Isabelle_Session:
     def current_thy(self) -> str:
         return self._call_backend(lambda: self.backend.raw.current_thy_name_string())
 
-    def save_state(self, timeout: Optional[float] = None):
+    def save_state(self, timeout: Optional[float] = None) -> EnvStateID:
         return self._call_backend(lambda: self.backend.raw.save_state(), timeout=timeout)
 
     def restore_state(self, state_id: int, timeout: Optional[float] = None) -> bool:
         return bool(self._call_backend(lambda: self.backend.raw.restore_state(state_id), timeout=timeout))
 
-    def rollback(self, timeout: Optional[float] = None):
+    def rollback(self, timeout: Optional[float] = None) -> ReplResult:
         logger.info("rolling back backend state")
         return self._call_backend(lambda: self.backend.raw.rollback(), timeout=timeout)
 
@@ -326,7 +327,7 @@ class _Isabelle_Session:
         return f"theory {name} imports {' '.join(q(n) for n in names)} begin"
 
     def enter_thy(self, thy_name: str, timeout: Optional[float] = None,
-                  imports: Optional[List[str]] = None):
+                  imports: Optional[List[str]] = None) -> ReplResult:
         """Enter a theory node. If ``imports`` is given, the server also begins the theory
         by processing a correctly-quoted ``theory ... begin`` header — so the client never
         hand-builds Isar headers and verify_chunk/step work immediately. If ``imports`` is
@@ -362,8 +363,8 @@ class _Isabelle_Session:
         return bool(lines) and lines[-1] == "end"
 
     def _store_and_interpret_report(
-        self, report_json, execution_time: float, start_time: float
-    ):
+        self, report_json: str, execution_time: float, start_time: float
+    ) -> Tuple[Dict[str, Any], bool, Optional[str]]:
         """Parse a backend chunk-status report JSON (verify_chunk /
         step_chunk_report / sync_document share the shape), store it in
         ``last_chunk_report``, and derive (report, success, error_message)."""
@@ -395,7 +396,7 @@ class _Isabelle_Session:
                         break
         return report, success, error_message
 
-    def _step_with_report(self, text: str, timeout: float):
+    def _step_with_report(self, text: str, timeout: float) -> Tuple[bool, Optional[str], str]:
         """Issue ``text`` as one edit and return (success, error, output) together
         with a per-command status report, WITHOUT rolling back ordinary failures
         (backend ``step_chunk_report``; the dual of verify_chunk's transactional
@@ -414,7 +415,7 @@ class _Isabelle_Session:
             report_json, execution_time, start_time)
         return success, error_message, ""
 
-    def _sync_document(self, text: str, timeout: float):
+    def _sync_document(self, text: str, timeout: float) -> Optional[Tuple[bool, Optional[str], str]]:
         """INCREMENTAL fast path of ``load_document`` (Phase B1): the backend
         diffs ``text`` against the live node and submits ONE PIDE replace edit,
         so PIDE re-processes only from the first changed command onward
@@ -591,10 +592,10 @@ class _Isabelle_Session:
         finally:
             self._release_request()
 
-    def _result_error(self, result) -> Optional[str]:
+    def _result_error(self, result: Optional[ReplResult]) -> Optional[str]:
         return get_error_message(result)
 
-    def _result_output(self, result) -> str:
+    def _result_output(self, result: Optional[ReplResult]) -> str:
         if result is None:
             return ""
         if hasattr(result, "total_output"):
@@ -674,6 +675,7 @@ class _Isabelle_Session:
                         subgoal_error=subgoal_error,
                         subgoals=subgoals,
                         execution_time=execution_time,
+                        messages=result_messages(result),
                     )
 
                 except Exception as e:

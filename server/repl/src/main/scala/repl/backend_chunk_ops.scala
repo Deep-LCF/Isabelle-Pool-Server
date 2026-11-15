@@ -21,7 +21,7 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
    *  is reported, not waited for. */
   def rollback(): Repl_Result = build_result {
     repl_session.rollback_last_text_edit()
-    if (!repl_session.output_current_node_results(Repl_Session.SETTLE_BUDGET_MS))
+    if (!repl_session.settle_current_node(Repl_Session.SETTLE_BUDGET_MS))  // no other command's output (D9)
       Repl_Output.add_error(
         s"Node still processing ${Repl_Session.SETTLE_BUDGET_MS} ms after rollback (a command is still running); output is partial")
   }

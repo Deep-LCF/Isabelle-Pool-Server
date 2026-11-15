@@ -118,18 +118,21 @@ object Document_Utils {
             case Markup.STATE_MESSAGE =>
               if (!(command.is_ignored || hide_state_messages))
                 output_pretty_if_non_empty(body, Repl_Output.add_output)
-            case Markup.ERROR_MESSAGE | Markup.WARNING_MESSAGE =>
+            case Markup.ERROR_MESSAGE =>
               output_pretty_if_non_empty(body, Repl_Output.add_error)
+            case Markup.WARNING_MESSAGE =>  // not an error (REPL-25, D9)
+              output_pretty_if_non_empty(body, Repl_Output.add_warning)
             case _ => output_pretty_if_non_empty(body, Repl_Output.add_output)
           }
       })
   }
 
-  /** Print every command's results into Repl_Output (state messages only for commands
-   *  at/after `last_insertion_start_line`), after waiting at most `budget_ms` for the
-   *  node to settle. Returns false when the budget expired with a command still running
-   *  — the printed output is then partial and the caller decides what to do with the
-   *  runaway (step rolls it back). */
+  /** Print the results of the call's OWN commands (those starting at/after
+   *  `last_insertion_start_line`) into Repl_Output, with each message's severity and each
+   *  own command's PIDE status (REPL-25, D9 with I-4 (d)); earlier commands' messages are
+   *  no longer re-printed. Waits at most `budget_ms` for the node to settle. Returns false
+   *  when the budget expired with a command still running — the printed output is then
+   *  partial and the caller decides what to do with the runaway (step rolls it back). */
   def output_node_results(
       session: Headless.Session,
       node_name: Document.Node.Name,
@@ -140,17 +143,25 @@ object Document_Utils {
     val node_commands = node_snapshot.node.commands
 
     node_commands.foreach { command =>
-      val command_results = node_snapshot.command_results(command)
       val start_line = node_snapshot.node.command_start_line(command).getOrElse(1)
-      val hide_state_messages = start_line < last_insertion_start_line
-      pretty_print_results(
-        command,
-        command_results,
-        hide_state_messages = hide_state_messages
-      )
+      if (start_line >= last_insertion_start_line) {  // own commands only (D9)
+        pretty_print_results(command, node_snapshot.command_results(command), hide_state_messages = false)
+        if (!command.is_ignored)
+          Repl_Output.add_status(status_name(node_snapshot.state, node_snapshot.version, command))
+      }
     }
     settled
   }
+
+  /** The report paths' status of a command: "failed", "ok", "running" or "unprocessed". */
+  private def status_name(state: Document.State, version: Document.Version, command: Command): String =
+    scala.util.Try(state.command_status(version, command)).toOption match {
+      case Some(s) if s.is_failed          => "failed"
+      case Some(s) if s.maybe_consolidated => "ok"
+      case Some(s) if s.is_running         => "running"
+      case Some(_)                         => "unprocessed"
+      case None                            => "ok"  // PIDE advanced past this version
+    }
 
   /** Absolute start offset of the node's LAST `end` command (theory or block end),
    *  if any. Used to place probes before a trailing theory `end`. */
@@ -310,15 +321,7 @@ object Document_Utils {
         val start_line = snapshot.node.command_start_line(command).getOrElse(1)
         if (start_line < since_line || command.is_ignored) None
         else {
-          val st = scala.util.Try(state.command_status(version, command)).toOption
-          val status =
-            st match {
-              case Some(s) if s.is_failed         => "failed"
-              case Some(s) if s.maybe_consolidated => "ok"
-              case Some(s) if s.is_running        => "running"
-              case Some(_)                        => "unprocessed"
-              case None                           => "ok" // PIDE advanced past this version
-            }
+          val status = status_name(state, version, command)
           val base_fields: JSON.Object.T = JSON.Object(
             // chunk-relative line (1-based within the submitted chunk), so stuck_line /
             // failed line maps to the text the caller sent — not the absolute line in the

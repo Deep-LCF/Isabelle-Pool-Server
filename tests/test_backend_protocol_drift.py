@@ -57,6 +57,7 @@ _BASE = {
     "Unit": "None",
     "Repl_Result": "ReplResult",
     "ReplBackend": "ReplBackend",
+    "Outputs": "Outputs",
     "EnvStateID": "EnvStateID",
 }
 _GENERIC = {"java.util.List": "JavaList", "java.util.Map": "JavaMap"}
@@ -576,4 +577,51 @@ def test_a_renamed_object_method_fails() -> None:
     assert compare(scala, py)[:2] == [
         "reap_fence_renamed: public in Scala, no Protocol entry",
         "reap_fence: Protocol entry, no public Scala method",
+    ]
+
+
+# The result buffer returned over Py4J (REPL-25 / D9, owner O13): class Repl_Result and its
+# case class Outputs against the Protocols ReplResult and Outputs. Public members Python
+# never calls, with their reason:
+RESULT_EXCLUDED = {
+    "add_output": "Scala-side accumulation (build_result / Repl_Output)",
+    "add_error": "Scala-side accumulation",
+    "add_warning": "Scala-side accumulation",
+    "add_status": "Scala-side accumulation",
+    "clear": "Scala-side reset of the buffer",
+}
+
+
+def _result_surface() -> Dict[str, Sig]:
+    src = (SCALA_DIR / "repl_output.scala").read_text(encoding="utf-8")
+    return {n: sig for n, sig in scala_members(src, "class", "Repl_Result")
+            if n not in RESULT_EXCLUDED}
+
+
+def _outputs_fields() -> Dict[str, Sig]:
+    """``case class Outputs(output: String, error: String)``: each field is a Py4J
+    accessor without parameters."""
+    src = strip_scala((SCALA_DIR / "repl_output.scala").read_text(encoding="utf-8"))
+    m = re.search(r"case\s+class\s+Outputs\s*\(([^)]*)\)", src)
+    assert m is not None
+    return {_param_name(p): Sig([], _param_type(p), []) for p in _split_top(m.group(1))}
+
+
+def test_repl_result_protocol_matches_scala() -> None:
+    src = PROTOCOL_FILE.read_text(encoding="utf-8")
+    problems = compare(_result_surface(), protocol_methods(src, "ReplResult"))
+    problems += compare(_outputs_fields(), protocol_methods(src, "Outputs"))
+    problems += protocol_shape_problems(src, "ReplResult") + protocol_shape_problems(src, "Outputs")
+    assert {"messages_json", "statuses_json", "separated_output"} <= set(_result_surface())
+    assert not problems, "Repl_Result drift:\n  " + "\n  ".join(problems)
+
+
+def test_a_renamed_result_method_fails() -> None:
+    """Negative check (O13): rename one Scala method of Repl_Result."""
+    scala = dict(_result_surface())
+    scala["statuses"] = scala.pop("statuses_json")
+    py = protocol_methods(PROTOCOL_FILE.read_text(encoding="utf-8"), "ReplResult")
+    assert compare(scala, py)[:2] == [
+        "statuses: public in Scala, no Protocol entry",
+        "statuses_json: Protocol entry, no public Scala method",
     ]

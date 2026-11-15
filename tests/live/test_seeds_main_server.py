@@ -73,8 +73,8 @@ def test_m3_every_query_operation_answers(api: Api) -> None:
 # ------------------------------------------------------------------ pending-fix seeds
 
 
-@pytest.mark.xfail(strict=True, reason="REPL-25: a warning fails the step and every later one (S12)")
 def test_a6_warning_does_not_fail_steps(api: Api) -> None:
+    """REPL-25, fixed in S12 (D9): a regression test now; the warning is reported as one."""
     with api.session(label="live-a6") as s:
         s.enter("Live_Warn")
         warn = s.command('lemma w1: "(a::nat) * b = 0 \\<Longrightarrow> a = 0 \\<or> b = 0" '
@@ -82,6 +82,8 @@ def test_a6_warning_does_not_fail_steps(api: Api) -> None:
         nxt = s.command('lemma t1: "True" by simp')
         assert warn.get("success") is True, warn
         assert nxt.get("success") is True, nxt
+        assert any(m["sev"] == "warning" for m in warn.get("messages", [])), warn
+        assert not any(m["sev"] == "warning" for m in nxt.get("messages", [])), nxt  # own only
 
 
 def test_a7_name_mismatch_carries_an_error(api: Api) -> None:

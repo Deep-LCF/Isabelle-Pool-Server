@@ -79,6 +79,7 @@ async def execute_command(
         subgoal_error=getattr(result, "subgoal_error", None),
         subgoals=getattr(result, "subgoals", []) or [],
         execution_time=float(getattr(result, "execution_time", 0.0) or 0.0),
+        messages=getattr(result, "messages", []) or [],
     )
 
 

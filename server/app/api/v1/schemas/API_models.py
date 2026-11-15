@@ -114,7 +114,10 @@ class CommandRequest(BaseModel):
     @classmethod
     def _no_code_execution(cls, v: str) -> str:
         # ML / setup / file-IO commands are rejected (422) unless
-        # ISABELLE_ALLOW_ML_COMMANDS=true — see core.input_guards.
+        # ISABELLE_ALLOW_ML_COMMANDS=true — see core.input_guards. A blank command is a
+        # 422 too, as for verify_chunk (D9-empty).
+        if not v.strip():
+            raise ValueError("command must not be blank")
         return reject_code_execution(v, what="command")
 
 
@@ -200,6 +203,8 @@ class CommandResponse(BaseModel):
     execution_time: float
     mode: str | None = None
     theory_verified: bool = False
+    messages: List["CommandMessage"] = Field(
+        default_factory=list, description="The step's own errors and warnings, each with its severity (D9).")
 
 
 class ProofStateResponse(BaseModel):
@@ -315,6 +320,9 @@ class DiagnosticResponse(BaseModel):
 class CommandMessage(BaseModel):
     sev: str = Field(description="Message severity: 'error' or 'warning'.")
     text: str
+
+
+CommandResponse.model_rebuild()  # its `messages` field names CommandMessage, defined here
 
 
 class Position(BaseModel):
