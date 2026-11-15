@@ -36,8 +36,15 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
    *  The result then carries an error naming the timeout and `success=false`; the
    *  caller may retry with a larger timeout. Only an edit this call actually inserted
    *  is discarded (send_edit can reject the text before inserting, e.g. a header whose
-   *  name does not match the entered theory). */
+   *  name does not match the entered theory). After a trailing `end` nothing is inserted
+   *  (REPL-30, A-13): the command would fail outside a theory and stay in the document. */
   def step(isar_string: String, wall_budget_ms: Long): Repl_Result = build_result {
+    if (repl_session.current_thy_ended)
+      Repl_Output.add_error(Backend_Chunk_Ops.THEORY_ENDED)
+    else step_inserting(isar_string, wall_budget_ms)
+  }
+
+  private def step_inserting(isar_string: String, wall_budget_ms: Long): Unit = {
     val before = repl_session.last_text_edit
     repl_session.send_edit(isar_string)
     val inserted = repl_session.last_text_edit.exists(e => !before.exists(_ eq e))
@@ -90,6 +97,8 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
     Repl_Output.reset()
     if (!repl_session.current_thy_begun)
       Json_Reports.failed_chunk_report("theory not begun")
+    else if (repl_session.current_thy_ended)  // REPL-30 (A-13): nothing to verify against
+      Json_Reports.failed_chunk_report(Backend_Chunk_Ops.THEORY_ENDED)
     else {
       repl_session.send_edit(isar_string)
       val report = repl_session.chunk_status_report(wall_budget_ms)
@@ -142,4 +151,10 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
       Repl_Output.add_error(
         s"vector_step: node still processing after ${Repl_Session.SETTLE_BUDGET_MS} ms; output is partial")
   }
+}
+
+object Backend_Chunk_Ops {
+  /** The answer of `step` / `verify_chunk` after a trailing theory `end` (REPL-30). */
+  val THEORY_ENDED: String =
+    "theory already ended: the document ends with `end`; nothing was inserted"
 }
