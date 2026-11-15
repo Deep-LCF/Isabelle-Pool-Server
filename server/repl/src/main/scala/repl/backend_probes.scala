@@ -93,6 +93,12 @@ trait Backend_Probes { this: ReplBackend =>
    *  answers (and answers given while the overlay cannot run) still carry it. */
   @volatile private var cached_ml_pid: Option[String] = None
 
+  /** Forget the cached pid: a reset starts a new ML process, and until the new theory
+   *  has begun `mem_stats` would otherwise answer with the old, dead pid, so the server
+   *  took a healthy, just-reset session for a dead one (REPL-22). `private[repl]`: the
+   *  drift test skips it; still public bytecode, REPL-28's deferred surface half. */
+  private[repl] def forget_ml_pid(): Unit = cached_ml_pid = None
+
   /** Memory facts of this session's ML process (REPL.ML `Repl.mem_stats`):
    *  `pid` (from /proc/self; absent on non-Linux hosts) and the Poly/ML
    *  runtime statistics (`size_heap`, `size_heap_free_last_GC`, ...), as a

@@ -95,8 +95,8 @@ def test_a7_name_mismatch_carries_an_error(api: Api) -> None:
         assert "Wrong_Name" in error or "Other_Name" in error, body
 
 
-@pytest.mark.xfail(strict=True, reason="REPL-22: a reset-path load discards the healthy session (S3b)")
 def test_a4_reset_path_keeps_the_session(api: Api) -> None:
+    """REPL-22 (Scala half), fixed in S3b: a regression test now."""
     with api.session(label="live-a4") as s:
         good = s.document('theory Pid_Probe imports Main begin\nlemma "True" by simp\n')
         assert good.status_code == 200 and good.json().get("success") is True, good.text[:300]
