@@ -9,8 +9,13 @@ reads the sources.
 
 Compared, in both directions: the public method names of ``class ReplBackend``
 and its four ``Backend_*`` traits; per method the parameter count, each
-parameter type and the return type, through ``_BASE`` / ``_GENERIC`` below. A
-Scala type with no mapping is reported by name, so the table grows on purpose.
+parameter's name and type, and the return type, through ``_BASE`` / ``_GENERIC``
+below. A Scala type with no mapping is reported by name, so the table grows on
+purpose. The Protocol may not declare what Py4J cannot honour: a default, a
+keyword-only argument, ``*args`` / ``**kwargs``, or a decorator (``@property``
+included); Scala defaults never reach Py4J, so Python must pass every argument.
+(Not handled, on purpose: a ``def`` after ``private val …;`` on the same line is
+read as private; the codebase never writes members that way.)
 """
 from __future__ import annotations
 
@@ -51,6 +56,7 @@ class Sig(NamedTuple):
 
     params: List[str]  # one type per parameter, as written
     ret: Optional[str]  # None: no explicit return type (Scala) / annotation (Python)
+    names: Optional[List[str]] = None  # parameter names; None: not recorded
 
 
 class UnmappedType(Exception):
@@ -180,6 +186,13 @@ def _split_top(text: str) -> List[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
+def _param_name(param: str) -> str:
+    """``name: Type = default`` -> ``name`` (modifiers such as ``implicit`` dropped)."""
+    head, _, _ = param.partition(":")
+    words = head.split()
+    return words[-1] if words else ""
+
+
 def _param_type(param: str) -> str:
     """``name: Type = default`` -> ``Type`` (a by-name ``=> A`` stays whole)."""
     _, _, rest = param.partition(":")
@@ -193,16 +206,19 @@ def _parse_sig(s: str, i: int) -> Sig:
     if i < len(s) and s[i] == "[":  # type parameters
         i = _matching(s, i, "[", "]")
     params: List[str] = []
+    names: List[str] = []
     while True:
         i = len(s) - len(s[i:].lstrip())
         if i < len(s) and s[i] == "(":
             j = _matching(s, i, "(", ")")
-            params += [_param_type(p) for p in _split_top(s[i + 1 : j - 1])]
+            parts = _split_top(s[i + 1 : j - 1])
+            params += [_param_type(p) for p in parts]
+            names += [_param_name(p) for p in parts]
             i = j
         else:
             break
     if i >= len(s) or s[i] != ":":
-        return Sig(params, None)
+        return Sig(params, None, names)
     j, depth = i + 1, 0
     while j < len(s):
         c = s[j]
@@ -213,7 +229,7 @@ def _parse_sig(s: str, i: int) -> Sig:
         elif depth == 0 and (c == "{" or (c == "=" and s[j + 1 : j + 2] != ">")):
             break
         j += 1
-    return Sig(params, " ".join(s[i + 1 : j].split()))
+    return Sig(params, " ".join(s[i + 1 : j].split()), names)
 
 
 _DEF = re.compile(r"def\s+([A-Za-z_][A-Za-z0-9_]*)")
@@ -296,8 +312,30 @@ def protocol_methods(src: str, cls: str = "ReplBackend") -> Dict[str, Sig]:
                         for a in f.args.args[1:]
                     ]
                     ret = ast.unparse(f.returns) if f.returns is not None else None
-                    out[f.name] = Sig(params, ret)
+                    out[f.name] = Sig(params, ret, [a.arg for a in f.args.args[1:]])
             return out
+    raise ValueError(f"class {cls} not found")
+
+
+def protocol_shape_problems(src: str, cls: str = "ReplBackend") -> List[str]:
+    """What the Protocol declares that Py4J cannot honour: defaults, keyword-only
+    arguments, ``*args`` / ``**kwargs``, decorators (``@property`` included)."""
+    for node in ast.parse(src).body:
+        if isinstance(node, ast.ClassDef) and node.name == cls:
+            problems: List[str] = []
+            for f in node.body:
+                if not isinstance(f, ast.FunctionDef):
+                    continue
+                a = f.args
+                if a.defaults or any(d is not None for d in a.kw_defaults):
+                    problems.append(f"{f.name}: a default in the Protocol (Py4J ignores Scala defaults)")
+                if a.kwonlyargs:
+                    problems.append(f"{f.name}: a keyword-only argument in the Protocol")
+                if a.vararg is not None or a.kwarg is not None:
+                    problems.append(f"{f.name}: *args or **kwargs in the Protocol")
+                if f.decorator_list:
+                    problems.append(f"{f.name}: a decorator in the Protocol")
+            return problems
     raise ValueError(f"class {cls} not found")
 
 
@@ -340,6 +378,10 @@ def compare(scala: Dict[str, Sig], py: Dict[str, Sig]) -> List[str]:
         for k, (w, got) in enumerate(zip(want, p.params), start=1):
             if _canon(w) != _canon(got):
                 problems.append(f"{name}: parameter {k} is {got} in the Protocol, Scala says {w}")
+        if s.names is not None and p.names is not None:
+            for k, (sn, pn) in enumerate(zip(s.names, p.names), start=1):
+                if sn != pn:
+                    problems.append(f"{name}: parameter {k} is named {pn} in the Protocol, Scala says {sn}")
         if _canon(want_ret) != _canon(p.ret or "?"):
             problems.append(f"{name}: returns {p.ret} in the Protocol, Scala says {want_ret}")
     return problems
@@ -368,7 +410,7 @@ def test_protocol_matches_scala() -> None:
     assert not duplicates, f"overloaded/duplicated Scala members (Py4J picks by arity): {duplicates}"
     # guard against a parser that silently finds nothing
     assert len(scala) >= 30, sorted(scala)
-    problems = compare(scala, py)
+    problems = compare(scala, py) + protocol_shape_problems(PROTOCOL_FILE.read_text(encoding="utf-8"))
     assert not problems, "Protocol drift:\n  " + "\n  ".join(problems)
 
 
@@ -408,10 +450,10 @@ def test_scala_parser_handles_the_pitfalls() -> None:
     """Comments, strings, ${...}, char literals, local and hidden defs, companions."""
     got = dict(scala_members(_FIXTURE_SCALA, "trait", "Probe_Things"))
     assert set(got) == {"parameterless", "multi_line", "by_name", "maps"}
-    assert got["parameterless"] == Sig([], "String")
-    assert got["multi_line"] == Sig(["Int", "String"], "java.util.List[String]")
-    assert got["by_name"] == Sig(["=> A", "Boolean"], "Repl_Result")
-    assert got["maps"] == Sig([], "java.util.Map[String, Int]")
+    assert got["parameterless"] == Sig([], "String", [])
+    assert got["multi_line"] == Sig(["Int", "String"], "java.util.List[String]", ["index", "provers"])
+    assert got["by_name"] == Sig(["=> A", "Boolean"], "Repl_Result", ["body", "flag"])
+    assert got["maps"] == Sig([], "java.util.Map[String, Int]", [])
 
 
 def test_python_parser_reads_through_pragmas() -> None:
@@ -422,7 +464,8 @@ class ReplBackend(Protocol):
         self, index: int, provers: str
     ) -> py4j.java_collections.JavaList[str]: ...
 '''
-    assert protocol_methods(src) == {"a": Sig(["int", "str"], "py4j.java_collections.JavaList[str]")}
+    assert protocol_methods(src) == {
+        "a": Sig(["int", "str"], "py4j.java_collections.JavaList[str]", ["index", "provers"])}
 
 
 def test_compare_reports_a_missing_entry_and_a_wrong_count() -> None:
@@ -454,4 +497,35 @@ def test_compare_reports_wrong_types_and_unmapped_types() -> None:
         "a: returns bool in the Protocol, Scala says str",
         "u: no mapping for Scala type Option[Int]",
         "v: no explicit Scala return type",
+    ]
+
+
+def test_compare_reports_swapped_parameter_names() -> None:
+    """Negative check (P1): two same-typed parameters swapped pass the types, not the names."""
+    problems = compare({"f": Sig(["Int", "Int"], "Unit", ["line", "subgoal"])},
+                       {"f": Sig(["int", "int"], "None", ["subgoal", "line"])})
+    assert problems == [
+        "f: parameter 1 is named subgoal in the Protocol, Scala says line",
+        "f: parameter 2 is named line in the Protocol, Scala says subgoal",
+    ]
+
+
+def test_protocol_shape_refuses_what_py4j_cannot_honour() -> None:
+    """Negative checks (P1): a default, a keyword-only argument, *args, a decorator."""
+    src = """
+class ReplBackend(Protocol):
+    def d(self, x: int = 0) -> None: ...
+    def k(self, *, x: int) -> None: ...
+    def v(self, *xs: int) -> None: ...
+    def w(self, **kw: int) -> None: ...
+    @property
+    def p(self) -> int: ...
+    def ok(self, x: int) -> None: ...
+"""
+    assert protocol_shape_problems(src) == [
+        "d: a default in the Protocol (Py4J ignores Scala defaults)",
+        "k: a keyword-only argument in the Protocol",
+        "v: *args or **kwargs in the Protocol",
+        "w: *args or **kwargs in the Protocol",
+        "p: a decorator in the Protocol",
     ]
