@@ -40,6 +40,8 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from server.app.core.logging import get_logger
+from server.app.services import session_ops
+from server.app.services.backend_waits import probe_wait_s, report_call_wait_s
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.success_checker import SH_PROVED
 from server.app.services.unicode_normaliser import ascii_output
@@ -148,9 +150,9 @@ async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dic
         )
 
     try:
-        reply, override = await asyncio.get_running_loop().run_in_executor(
-            None, lambda: run_with_memory_hooks(call, session, manager)
-        )
+        reply, override = await session_ops.run_op(  # one operation per session (SRV-26)
+            session, lambda: run_with_memory_hooks(call, session, manager),
+            probe_wait_s() + job.try0_s + job.nitpick_s)
     except Exception as exc:  # pylint: disable=broad-exception-caught
         logger.warning("fill probe failed index=%s: %s", result.target.index, exc)
         return {}
@@ -327,7 +329,7 @@ async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int
             return s.load_document(job.text, None, None, job.load_timeout, True)
 
         try:
-            await asyncio.get_running_loop().run_in_executor(None, load)
+            await session_ops.run_op(sib, load, report_call_wait_s(job.load_timeout))
             report = (getattr(sib, "last_chunk_report", None) or {}).get("report") or {}
             if len(report.get("commands") or []) != n_commands:
                 raise RuntimeError("sibling command count differs")
@@ -367,8 +369,8 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
         return session.load_document(patched, None, None, job.load_timeout, True)
 
     try:
-        await asyncio.get_running_loop().run_in_executor(
-            None, lambda: run_with_memory_hooks(load, session, manager))
+        await session_ops.run_op(session, lambda: run_with_memory_hooks(load, session, manager),
+                                 report_call_wait_s(job.load_timeout))
     except Exception as exc:  # pylint: disable=broad-exception-caught
         logger.warning("fill split pass: reload failed (%s); splits reverted", exc)
         for r in job.results:

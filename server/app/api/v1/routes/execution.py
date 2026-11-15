@@ -15,6 +15,7 @@ from server.app.services.backend_waits import (
     discard_state_unknown,
 )
 from server.app.services.import_coverage import as_header_failed, uncovered_imports
+from server.app.services.session_ops import op_wait_s, run_op
 from server.app.services.success_checker import ERROR_KIND_PROVER_DIED
 from server.app.services.theory_parsing import parse_theory_header, suggested_field
 
@@ -58,12 +59,9 @@ async def execute_command(
     # Dead-prover check + memory probe in the same worker thread (plan §2.B):
     # a dead prover can answer a step with stale output, so its result is
     # overridden to a failure and the session discarded.
-    result, override = await asyncio.to_thread(
-        run_with_memory_hooks,
+    result, override = await run_op(session, lambda: run_with_memory_hooks(
         lambda: session.execute_command(request.command, request.timeout),
-        session,
-        session_manager,
-    )
+        session, session_manager), op_wait_s(request.timeout))
     logger.info(
         "command finished success=%s execution_time=%s",
         getattr(result, "success", False),
@@ -94,12 +92,9 @@ async def verify_chunk(
         request.timeout,
         preview(request.chunk, Logging.COMMAND_PREVIEW_CHARS),
     )
-    result, override = await asyncio.to_thread(
-        run_with_memory_hooks,
+    result, override = await run_op(session, lambda: run_with_memory_hooks(
         lambda: session.verify_chunk(request.chunk, request.timeout),
-        session,
-        session_manager,
-    )
+        session, session_manager), op_wait_s(request.timeout))
     report = (result or {}).get("report", {}) or {}
     commands = [
         CommandStatus(
@@ -170,8 +165,7 @@ async def load_document(
         request.report,
         preview(request.text, Logging.COMMAND_PREVIEW_CHARS),
     )
-    result, override = await asyncio.to_thread(
-        run_with_memory_hooks,
+    result, override = await run_op(session, lambda: run_with_memory_hooks(
         lambda: session.load_document(
             request.text,
             request.thy_name,
@@ -179,9 +173,7 @@ async def load_document(
             request.timeout,
             request.report,
         ),
-        session,
-        session_manager,
-    )
+        session, session_manager), op_wait_s(request.timeout))
     logger.info(
         "load_document finished success=%s execution_time=%s",
         getattr(result, "success", False),
@@ -234,18 +226,14 @@ async def enter_theory(
     imports = request.imports if request else None
     logger.info("entering theory theory_name=%s imports=%s", theory_name, imports)
     if imports:  # the session's context is fixed at acquisition: refuse, not ignore
-        uncovered = await asyncio.to_thread(uncovered_imports, session, imports)
+        uncovered = await run_op(session, lambda: uncovered_imports(session, imports), op_wait_s())
         if uncovered:
             raise ImportsNotCovered(uncovered, list(getattr(session, "theories", [])))
     try:
-        _, override = (
-            await asyncio.to_thread(  # the hook is the first chance to learn the ML pid
-                run_with_memory_hooks,
+        _, override = await run_op(  # the hook is the first chance to learn the ML pid
+            session, lambda: run_with_memory_hooks(
                 lambda: session.enter_thy(theory_name, imports=imports),
-                session,
-                session_manager,
-            )
-        )
+                session, session_manager), op_wait_s())
     except SessionError as exc:  # a rejected header is the client's input: 422
         raise as_header_failed(exc) from None
     if (

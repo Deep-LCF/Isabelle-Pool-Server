@@ -44,24 +44,19 @@ def overdue(session: Any, now: Optional[float] = None) -> bool:
 def stop_kept_run(session: Any) -> bool:
     """Reset the session's document (the stop primitive); the next load starts fresh.
 
-    The idle check and the claim are one step, and the claim holds the request count for the
-    reset, so a sweep never resets under a request and the session shows busy meanwhile.
-    False when there was nothing to stop or a request came first.
+    The caller holds the session's operation lock (``session_ops.run_op``, SRV-26), so no
+    request runs beside the reset and the session shows busy meanwhile. False when there
+    was nothing to stop.
     """
-    with session._active_requests_lock:  # pylint: disable=protected-access
-        if session._active_requests > 0 or session.background_since is None:  # pylint: disable=protected-access
-            return False
-        session._active_requests += 1  # pylint: disable=protected-access
-    try:
-        since = session.background_since
-        session._call_backend(lambda: session.backend.raw.reset(), timeout=reset_wait_s())  # pylint: disable=protected-access
-        session._reset_bookkeeping()  # pylint: disable=protected-access
-        session.background_since = None
-        session.fresh_reason = (
-            f"the previous document's kept run outlived ISABELLE_KEEP_MAX_S "
-            f"({Timeouts.KEEP_MAX_S:.0f} s) and was stopped by a reset; this load starts fresh")
-        logger.warning("kept run stopped by a reset session_id=%s after %.0f s",
-                       session.session_id, time.time() - since)
-        return True
-    finally:
-        session._release_request()  # pylint: disable=protected-access
+    since = session.background_since
+    if since is None:
+        return False
+    session._call_backend(lambda: session.backend.raw.reset(), timeout=reset_wait_s())  # pylint: disable=protected-access
+    session._reset_bookkeeping()  # pylint: disable=protected-access
+    session.background_since = None
+    session.fresh_reason = (
+        f"the previous document's kept run outlived ISABELLE_KEEP_MAX_S "
+        f"({Timeouts.KEEP_MAX_S:.0f} s) and was stopped by a reset; this load starts fresh")
+    logger.warning("kept run stopped by a reset session_id=%s after %.0f s",
+                   session.session_id, time.time() - since)
+    return True

@@ -1,10 +1,10 @@
 """State management: checkpoints, restore, rollback."""
-import asyncio
-
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
+from server.app.services.session_ops import op_wait_s, run_op
 
 from ..deps import LeasedSession
 from ..schemas.API_models import StateCheckpoint
@@ -16,7 +16,8 @@ logger = get_logger(__name__)
 @router.post("/api/v1/sessions/{session_id}/checkpoints", response_model=StateCheckpoint)
 async def save_checkpoint(session: LeasedSession):
     logger.info("saving checkpoint")
-    cp = await asyncio.to_thread(session.save_checkpoint)
+    cp = await run_op(
+        session, session.save_checkpoint, Timeouts.CHECKPOINT_SAVE + Timeouts.BACKEND_GRACE_S)
     logger.info("checkpoint saved checkpoint_id=%s", getattr(cp, "checkpoint_id", None))
     return StateCheckpoint(
         checkpoint_id=int(getattr(cp, "checkpoint_id")),
@@ -27,7 +28,9 @@ async def save_checkpoint(session: LeasedSession):
 @router.post("/api/v1/sessions/{session_id}/checkpoints/{checkpoint_id}/restore")
 async def restore_checkpoint(checkpoint_id: int, session: LeasedSession):
     logger.info("restoring checkpoint checkpoint_id=%s", checkpoint_id)
-    success = await asyncio.to_thread(session.restore_checkpoint, checkpoint_id)
+    success = await run_op(
+        session, lambda: session.restore_checkpoint(checkpoint_id),
+        Timeouts.CHECKPOINT_RESTORE + Timeouts.BACKEND_GRACE_S)
     ok = bool(success) if isinstance(success, bool) else False
     logger.info("checkpoint restore finished success=%s checkpoint_id=%s", ok, checkpoint_id)
     # A failure carries the backend's reason (unknown / invalidated checkpoint),
@@ -43,7 +46,7 @@ async def restore_checkpoint(checkpoint_id: int, session: LeasedSession):
 @router.post("/api/v1/sessions/{session_id}/rollback")
 async def rollback(session: LeasedSession):
     logger.info("rolling back latest command")
-    result = await asyncio.to_thread(session.rollback)
+    result = await run_op(session, session.rollback, op_wait_s())
     output = result.total_output() if hasattr(result, "total_output") else ""
     if output and "No text edits have been made to rollback" in str(output):
         return JSONResponse(

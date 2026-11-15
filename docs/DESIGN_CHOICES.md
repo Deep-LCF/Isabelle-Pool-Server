@@ -416,6 +416,27 @@ an ordinary error result. **Given up:** background completion of timed-out small
 `sync_document` deliberately keeps its "leave the replace in place on timeout" semantics
 (there is no single insert to remove), but nothing blocks behind it any more.
 
+### 1.16 One operation per session at a time (2026-11-15, SRV-26)
+
+**Old:** a session ran each backend call on its own worker thread, so single JVM calls never
+overlapped, but nothing kept a second request out of a running operation of several calls.
+Two requests on one session interleaved call by call: a command sent while a reset-path
+`PUT …/document` ran failed with "Cannot make edits without entering theory" in 19 of 21
+trials, and a lemma sent beside a `by simp` reported no subgoal in 17 of 21 (live, before the
+fix). Read routes did not mark the session busy, so the reaper and `close` could act during
+them. **Chosen** (owner: L1–L4 (a)): an `asyncio.Lock` per session, taken by one helper
+(`services/session_ops.py`) at every session route, every fill-job step and the S16 sweep;
+held until the operation's thread ends (a done-callback releases it), so a cancelled request
+or an expired Python wait never frees the session under a running call; the session counts
+as `in_use` while it is held. A request waits at most its own wait budget (the D12 rule), then
+gets 409 `session_busy` with `Retry-After`: nothing ran, a retry is safe. After the fix: 0 of
+21 in both trials. **Alternatives:** a `threading.Lock` inside the session (covers every
+caller, but a waiting request parks a thread of the shared executor); refuse at once (the LSP
+MCP's parallel reads would get "busy"); lock only mutating operations (reads would still see
+half-done states and stay invisible to the reaper); hold the lock for a whole fill job (the
+client is shut out for minutes). **Given up:** a request's worst case is now its wait plus its
+run (CLI-2); the memory probe and the death check stay outside the lock.
+
 ---
 
 ## 2. MCP server — agent-facing design

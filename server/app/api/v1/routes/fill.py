@@ -2,7 +2,6 @@
 cancel it (plan 2026-10-18 §1.2, §3.1–3.2). The agent-facing wording lives in
 the MCP (D-4 of the memory plan); these routes return facts."""
 
-import asyncio
 from typing import Any, Dict, Optional, Set
 
 from fastapi import APIRouter, HTTPException
@@ -10,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from server.app.core.logging import get_logger
 from server.app.services.memory_hooks import PROVER_DIED_TEXT, run_with_memory_hooks
+from server.app.services.session_ops import op_wait_s, run_op
 
 from ..deps import LeasedSession, SessionManagerDep
 from ..schemas.fill_models import FillSorriesRequest
@@ -60,9 +60,9 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
     def call() -> Any:
         return session.load_document(request.text, None, None, request.load_timeout, True)
 
-    _result, override = await asyncio.to_thread(
-        run_with_memory_hooks, call, session, session_manager
-    )
+    _result, override = await run_op(  # one operation per session (SRV-26)
+        session, lambda: run_with_memory_hooks(call, session, session_manager),
+        op_wait_s(request.load_timeout))
     if override:
         raise HTTPException(status_code=404, detail=PROVER_DIED_TEXT)
     report = (session.last_chunk_report or {}).get("report") or {}

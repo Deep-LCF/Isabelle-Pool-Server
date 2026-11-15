@@ -198,8 +198,11 @@ async def handle_header_failed(request: Request, exc: HeaderFailed):
 
 @app.exception_handler(SessionBusyError)
 async def handle_session_busy_error(request: Request, exc: SessionBusyError):
+    """409: another operation holds the session (SRV-26: nothing ran, retry is safe), or a
+    release / close met work in flight."""
     logger.warning("session busy on %s: %s", request.url.path, exc)
-    return JSONResponse(status_code=409, content={"detail": str(exc) or "Session is busy"})
+    return JSONResponse(status_code=409, headers={"Retry-After": "5"},
+                        content={"detail": str(exc) or "Session is busy", "error": "session_busy"})
 
 
 @app.exception_handler(MemoryPressure)
