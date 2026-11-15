@@ -18,6 +18,22 @@ Three guards, one module, so the policy has a single source of truth:
    keyword survives the reduction while a comment such as ``(* no ML here *)``
    or a lemma about a constant named ``setup`` inside a string does not.
 
+   What the guard covers, after the 2026-11-15 census of Isabelle2026 (SRV-24):
+   - commands that evaluate ML or touch files (``ML``, ``setup``, ``method_setup``,
+     ``ML_file``, ``generate_file``, ``compile_generated_files``, the translations, ...);
+   - the proof methods ``tactic`` and ``raw_tactic``, whose argument is ML text, also in
+     the qualified form ``Pure.tactic``;
+   - ``code_printing``, whose target-language text ``value`` / ``eval`` / ``quickcheck`` /
+     ``code_reflect`` compile and run;
+   - ML-evaluating document antiquotations (``@{ML …}``, ``@{ML_type …}``,
+     ``@{define_ML …}``, ``\<^ML>‹…›``, …) inside document text and formal comments. The
+     skeleton blanks those, so ``diagnostic_guard.find_ml_antiquotation`` scans the raw
+     text, with decimal escapes decoded and any non-identifier antiquotation name refused.
+   ``axiomatization`` is refused as well (a candidate proof has no business adding axioms).
+   Known false positives: a fact or constant named ``tactic``, ``raw_tactic`` or
+   ``code_printing`` outside a literal, as one named ``setup`` or ``oracle`` already is;
+   and an ``@{`` that only looks like an antiquotation, e.g. inside an inner-syntax string.
+
    Gated by ``Server.ALLOW_ML_COMMANDS`` (env ``ISABELLE_ALLOW_ML_COMMANDS``,
    default false) for deployments that genuinely need ML in client theories.
 
@@ -43,8 +59,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from server.app.core.config import Heap, Server
-from server.app.core.diagnostic_guard import _DANGEROUS_RE
-from server.app.services.theory_parsing import strip_theory_comments
+from server.app.core.diagnostic_guard import _DANGEROUS_RE, find_ml_antiquotation
 
 # --------------------------------------------------------------------------
 # 1. Code-execution guard
@@ -55,7 +70,7 @@ _ASCII_OPEN = "\\<open>"
 _ASCII_CLOSE = "\\<close>"
 
 
-def strip_isar_literals(text: str) -> str:
+def strip_isar_literals(text: str, *, drop_comments: bool = False) -> str:
     """Blank the *contents* of Isar literals, keeping the delimiters and every
     newline (so any line-based reporting stays aligned).
 
@@ -63,12 +78,33 @@ def strip_isar_literals(text: str) -> str:
     Unicode (``‹ ›``) and ASCII (``\\<open> \\<close>``) spellings, and
     alt-strings ``` `…` ```. An unterminated literal blanks to end of text —
     the conservative direction (nothing after it can be a hidden command).
+
+    With ``drop_comments``, nested ``(* … *)`` comments are removed in the SAME
+    pass, as Isabelle's lexer reads them: a ``(*`` inside a literal is literal
+    text, and quotes or cartouches inside a comment are comment text. Two
+    separate passes disagree with Isabelle: comments first let a ``"(*"`` string
+    swallow a real command up to a later ``"*)"`` (SRV-24, found by the census).
     """
     out: list[str] = []
     i = 0
     n = len(text)
     while i < n:
         ch = text[i]
+        if drop_comments and text.startswith("(*", i):
+            depth = 1
+            i += 2
+            while i < n and depth > 0:
+                if text.startswith("(*", i):
+                    depth += 1
+                    i += 2
+                elif text.startswith("*)", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    if text[i] == "\n":
+                        out.append("\n")
+                    i += 1
+            continue
         if ch == '"':
             out.append('"')
             i += 1
@@ -133,18 +169,22 @@ def strip_isar_literals(text: str) -> str:
 
 def command_skeleton(text: str) -> str:
     """Comments removed, literal bodies blanked — what is left is the sequence
-    of Isar keywords, names and symbols that the outer syntax will dispatch on."""
-    return strip_isar_literals(strip_theory_comments(text))
+    of Isar keywords, names and symbols that the outer syntax will dispatch on.
+    One pass, so comments and literals are read as Isabelle reads them."""
+    return strip_isar_literals(text, drop_comments=True)
 
 
 def find_code_execution(text: str) -> Optional[str]:
     """Return the first denylisted keyword that appears as a standalone token in
-    the command skeleton of ``text``, else None. Does NOT consult the policy
-    switch — callers that want the switch use ``reject_code_execution``."""
+    the command skeleton of ``text``, or else the first ML-evaluating document
+    antiquotation in the raw text; None when there is neither. Does NOT consult the
+    policy switch — callers that want the switch use ``reject_code_execution``."""
     if not isinstance(text, str) or not text:
         return None
     m = _DANGEROUS_RE.search(command_skeleton(text))
-    return m.group(0) if m else None
+    if m:
+        return m.group(0)
+    return find_ml_antiquotation(text)
 
 
 def reject_code_execution(text: str, *, what: str = "text") -> str:
@@ -156,9 +196,10 @@ def reject_code_execution(text: str, *, what: str = "text") -> str:
     kw = find_code_execution(text)
     if kw is not None:
         raise ValueError(
-            f"{what} contains the code-executing command '{kw}', which this server "
-            "rejects (ML / setup / file-IO commands are disabled; set "
-            "ISABELLE_ALLOW_ML_COMMANDS=true to permit them)"
+            f"{what} contains the code-executing construct '{kw}', which this server "
+            "rejects (ML commands, ML tactics, code_printing, ML antiquotations and "
+            "file-IO commands are disabled; set ISABELLE_ALLOW_ML_COMMANDS=true to "
+            "permit them)"
         )
     return text
 

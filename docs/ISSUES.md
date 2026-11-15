@@ -587,6 +587,27 @@ Server-side probe `ML_val` inserts (`Backend_Probes`) never pass through the req
 and are unaffected. Legacy documents carrying a leaked probe `ML_val` (REPL-1 in the audit)
 will now be rejected by bigstep instead of silently stripped — fix REPL-1 to stop the leak.
 
+#### Correction (2026-11-15, SRV-24)
+
+"Resolved" covered ML *commands* only. A live probe and then a census of Isabelle2026
+found four more routes from submitted text into ML, all open on every text endpoint
+(each confirmed live with a harmless marker):
+- the proof methods `tactic` and `raw_tactic`, whose argument is ML text;
+- `code_printing`, whose target text `value [code]` (or `eval`, `quickcheck`,
+  `code_reflect`) compiles and runs;
+- ML-evaluating document antiquotations (`@{ML …}`, `@{ML_type …}`, `@{define_ML …}`,
+  `\<^ML>‹…›`, …) inside `text` and formal comments, in small-step and in big-step builds;
+  Isabelle also accepts the name quoted, with decimal escapes, after a comment, and `@{`
+  written as `\064{` in `text "…"`;
+- a command hidden from the guard itself: comments were stripped in a pass before
+  literals, so a `"(*"` string swallowed a real `ML` command up to a later `"*)"`.
+
+Fixed by SRV-24 (2026-11-15 plan S3e): the three keywords join the denylist, comments
+and literals are read in one pass, and `diagnostic_guard.find_ml_antiquotation` scans the
+raw text (escapes decoded, non-identifier antiquotation names refused); `/diagnostic`
+applies it too. Census table: `tests/test_ml_guard_census.py`; live:
+`tests/live/test_ml_guard_live.py`.
+
 ### Bug 13: Heap-Pool Path Traversal and Unauthenticated Destructive Heap Endpoints — RESOLVED
 
 **Files:** `server/app/services/heap_pool.py`, `server/app/api/v1/router.py`,
@@ -1150,7 +1171,7 @@ Status vocabulary: `open` · `in progress` · `fixed` · `verified` · `deferred
 | FILL-2 | Low–Med | The fill job does not lock the session between its steps, so a host index can name another command after the document changes; also what FILL-3's guard leaves: a `PUT …/document` during a fill POST's load | `services/fill_sorries.py`, `services/fill_stages.py` | deferred — fix after the 2026-11-15 round (owner: "Fill-job race" decision) | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
 | FILL-3 | Med | Two `fill_sorries` POSTs on one session both pass the in-flight check: the route checks for a job, awaits the load, and registers the job only afterwards. Live: the first job reported the second text's goal as `proved` and patched it into its own false lemma (second pide-ai audit K-3) | `routes/fill.py:40-53` | open — decided 2026-11-15: a route-level guard (409 `fill_in_flight` before the load); 2026-11-15 plan S15 | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
 | SRV-23 | Med | A run kept by `PUT …/document` after a timeout has no bound and shows nowhere: it stops only when its line is edited, the file is reset or closed, or the session is reaped (live: a core stayed busy after the request returned) | `backend_file_ops.scala:88-100` | open — B-23 decided 2026-11-15 (B): a bound on every kept run and a `background_since` field (C2, C4); 2026-11-15 plan S16 | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
-| SRV-24 | High | The ML-execution guard (Bug 12) lists command keywords only; the `tactic` and `raw_tactic` proof methods evaluate ML and pass every text endpoint (live, harmless marker) | `diagnostic_guard.py:58-69`, `input_guards.py:146` | open — decided 2026-11-15 (Q2 b): refuse both methods, plus a census of ML-evaluating syntax with a guard test per route; Bug 12's record corrected with the fix; 2026-11-15 plan S3e, right after S2 | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
+| SRV-24 | High | The ML-execution guard (Bug 12) lists command keywords only; the `tactic` and `raw_tactic` proof methods evaluate ML and pass every text endpoint (live, harmless marker) | `diagnostic_guard.py:58-69`, `input_guards.py:146` | fixed + verified 2026-11-15 — census of Isabelle2026 (methods, attributes, commands, code generation, antiquotations; Bug 12's correction lists the routes): `tactic`, `raw_tactic`, `code_printing` join the denylist; ML document antiquotations are refused on the raw text (escapes decoded, non-identifier names refused); comments and literals are read in one pass (a `"(*"` string hid a command). Every route ran ML live before the fix and gets 422 after it (`tests/live/test_ml_guard_live.py`); unit table `tests/test_ml_guard_census.py`. Safe by the census: attributes (only `attribute_setup` parses ML), `code_reflect` and `export_code` without `code_printing`, `@{ML_text}`. Handed to SRV-25: `code_pred (skip_proof)` reaches the `skip_proof` oracle with neither `sorry` nor ML | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
 | SRV-25 | High | Big-step verification accepts `sorry` once the submitted theory switches on `quick_and_dirty` itself (a context option): `lemma "False"` was reported verified (live) | `build_verify.py` (no check of its own); Isabelle2026 `Pure/goal.ML:245` | open — decided 2026-11-15 (Q1 b, amended "a) for S3f"): a server-written check theory fails any `sorry` / `\<proof>` command (Isabelle's own lexer) and any theorem that depends on the `skip_proof` oracle; 2026-11-15 plan S3f | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
 | REPL-5 | Med | An incremental sync reports only the re-processed tail; the LSP MCP replaces its diagnostics with it (from the 2026-09-21 audit) | `backend_file_ops.scala` (`sync_document`; stale Scaladoc `:79-82`) | open — D4a decided 2026-11-15: the whole-node report, ported from fork `1532f42`; it also fixes A-15; 2026-11-15 plan S14 | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
 | TEST-2 | P1 | No opt-in live test layer: Scala and ML fixes cannot earn `verified`; live checks live as ad-hoc scripts | `tests/live/` | fixed + verified 2026-11-15 — `tests/live/` (gate `ISABELLE_LIVE_TESTS=1` + Linux; fixtures `api`, `poly_guard`, `second_server`, `own_gateway`); in the container 3 regression seeds pass and 8 pending-fix seeds xfail (strict), each checked with `--runxfail` to fail for its row's reason; M2 corrected the threads records (`DESIGN_CHOICES.md` §1.11, CLAUDE.md) | | | internal notes (2026-11-13 plan; 2026-11-14 audit Part 2) |
