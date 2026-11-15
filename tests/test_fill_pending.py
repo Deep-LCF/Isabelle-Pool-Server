@@ -11,7 +11,7 @@ def _target(index, line):
 
 
 def _job(status):
-    job = fs.FillJob(session_id="s", text='lemma a: "P"\n  sorry\nlemma b: "Q"\n  sorry\n', mode="document",
+    job = fs.FillJob(session_id="s", text='lemma a: "P"\n  sorry\nlemma b: "Q"\n  sorry\n',
                      timeout_s=30, max_total_s=600.0, provers="", targets=[_target(3, 2), _target(6, 4)])
     job.status = status
     job.results[0].outcome, job.results[0].replacement, job.results[0].stage = "proved", "by simp", "try0"
