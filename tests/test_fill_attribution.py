@@ -214,7 +214,6 @@ def test_cancelled_step_keeps_attribution_until_the_solvers_end(monkeypatch):
         job = mgr.start_fill(
             s,
             text="lemma a: A sorry\n",
-            mode="chunk",
             commands=cmds,
             timeout_s=20,
             max_total_s=600,

@@ -144,7 +144,6 @@ def test_eta_and_remaining_steps():
     job = fs.FillJob(
         session_id="s",
         text="",
-        mode="chunk",
         timeout_s=30,
         max_total_s=600,
         provers="",
@@ -277,7 +276,6 @@ def _run_job(session, commands, text, **kw):
         job = mgr.start_fill(
             session,
             text=text,
-            mode="chunk",
             commands=commands,
             timeout_s=kw.get("timeout_s", 20),
             max_total_s=kw.get("max_total_s", 600),
@@ -375,7 +373,6 @@ def test_job_cancel_between_steps_and_max_total():
         job = mgr.start_fill(
             s,
             text="lemma a: A sorry\nlemma b: B sorry\n",
-            mode="chunk",
             commands=cmds,
             timeout_s=20,
             max_total_s=600,
@@ -386,7 +383,6 @@ def test_job_cancel_between_steps_and_max_total():
             mgr.start_fill(
                 s,
                 text="x",
-                mode="chunk",
                 commands=cmds,
                 timeout_s=1,
                 max_total_s=1,
@@ -405,7 +401,6 @@ def test_job_cancel_between_steps_and_max_total():
         j3 = mgr.start_fill(
             s,
             text="lemma a: A sorry\nlemma b: B sorry\n",
-            mode="chunk",
             commands=cmds,
             timeout_s=20,
             max_total_s=0.0,
@@ -487,7 +482,6 @@ def test_parked_job_ends_when_max_total_s_runs_out(monkeypatch):
         job = mgr.start_fill(
             s,
             text="lemma a: A sorry\nlemma b: B sorry\n",
-            mode="chunk",
             commands=cmds,
             timeout_s=20,
             max_total_s=0.3,

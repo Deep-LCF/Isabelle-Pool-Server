@@ -161,7 +161,7 @@ def test_submit_completes_and_patches(api):
     with client:
         r = client.post(
             f"/api/v1/sessions/{SID}/fill_sorries",
-            json={"text": TEXT, "mode": "chunk", "timeout_s": 5},
+            json={"text": TEXT, "timeout_s": 5},
             headers=LEASE,
         )
         assert r.status_code == 202
@@ -302,7 +302,7 @@ def test_close_and_release_routes_cancel_the_job_first():
             with TestClient(app, raise_server_exceptions=False) as client:
                 r = client.post(
                     f"/api/v1/sessions/{SID}/fill_sorries",
-                    json={"text": TEXT, "mode": "chunk"},
+                    json={"text": TEXT},
                     headers=LEASE,
                 )
                 assert r.status_code == 202
@@ -334,7 +334,6 @@ def test_release_and_reaper_cancel_the_job():
         job = sm.start_fill(
             sess,
             text=TEXT,
-            mode="chunk",
             commands=REPORT["commands"],
             timeout_s=5,
             max_total_s=60,
@@ -359,7 +358,6 @@ def test_release_and_reaper_cancel_the_job():
         job = sm2.start_fill(
             sess2,
             text=TEXT,
-            mode="chunk",
             commands=REPORT["commands"],
             timeout_s=5,
             max_total_s=60,
@@ -431,7 +429,7 @@ def test_wrong_or_missing_lease_cannot_cancel_the_job():
                 assert (
                     client.post(
                         f"/api/v1/sessions/{SID}/fill_sorries",
-                        json={"text": TEXT, "mode": "chunk"},
+                        json={"text": TEXT},
                         headers=LEASE,
                     ).status_code
                     == 202
@@ -467,7 +465,6 @@ def test_registry_pruned_when_the_session_closes():
         job = sm.start_fill(
             sess,
             text=TEXT,
-            mode="chunk",
             commands=REPORT["commands"],
             timeout_s=5,
             max_total_s=60,

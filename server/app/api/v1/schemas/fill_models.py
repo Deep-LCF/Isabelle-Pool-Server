@@ -16,10 +16,10 @@ class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
     text: str = Field(
         description="The proof text; every `sorry` command becomes a target."
     )
-    mode: Literal["document", "chunk"] = Field(
+    mode: Literal["document"] = Field(
         default="document",
-        description="document: load the text as the whole document (file-sync clients); "
-        "chunk: append it as a chunk (verify_chunk semantics).",
+        description="document: load the text as the whole document. Chunk mode was removed "
+        "(D5, FILL-1): it started a job on a chunk verify_chunk had discarded.",
     )
     timeout_s: int = Field(
         default=Memory.FILL_TIMEOUT_S,

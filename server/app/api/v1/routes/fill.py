@@ -42,22 +42,19 @@ async def fill_sorries(
         return _in_flight()
 
     def call() -> Any:
-        if request.mode == "document":
-            return session.load_document(
-                request.text, None, None, request.load_timeout, True
-            )
-        return session.verify_chunk(request.text, request.load_timeout)
+        return session.load_document(request.text, None, None, request.load_timeout, True)
 
-    result, override = await asyncio.to_thread(
+    _result, override = await asyncio.to_thread(
         run_with_memory_hooks, call, session, session_manager
     )
     if override:
         raise HTTPException(status_code=404, detail=PROVER_DIED_TEXT)
-    if request.mode == "document":
-        report = (session.last_chunk_report or {}).get("report") or {}
-    else:
-        report = (result or {}).get("report") or {}
+    report = (session.last_chunk_report or {}).get("report") or {}
     commands = report.get("commands") or []
+    if report.get("timed_out"):  # a timed-out load starts no job (D5; B-23 C3)
+        report = {**report, "success": False, "error": report.get("error") or (
+            "the document load timed out; no fill job was started (raise load_timeout)")}
+        commands = []
     if not any(c.get("kind") == "sorry" for c in commands):
         return JSONResponse(
             status_code=200,
@@ -77,7 +74,6 @@ async def fill_sorries(
         job = session_manager.start_fill(
             session,
             text=request.text,
-            mode=request.mode,
             commands=commands,
             timeout_s=request.timeout_s,
             max_total_s=request.max_total_s,
