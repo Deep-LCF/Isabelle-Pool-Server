@@ -340,7 +340,7 @@ The server exposes Prometheus metrics and k8s-style health probes (no extra flag
   words the advice. Every response also carries the `X-Memory-State` header (cached tier, no I/O),
   every 503 body carries `error` (`memory_pressure` with the same facts, `pool_full`,
   `gateway_unavailable`) plus `Retry-After`, and step/chunk/document results carry `error_kind`
-  (`memory` | `prover_died` | null). Leased sessions are never evicted (owner decision).
+  (`memory` | `prover_died` | null). Leased sessions are never evicted (owner decision), with one exception (decision B-22, 2026-11-14): a gateway that runs out of memory is replaced (`ISABELLE_GATEWAY_FATAL_ON_OOM`, default on), and every session on it ends, leased ones included.
 - `GET /healthz` — liveness (always 200 if the process serves).
 - `GET /readyz` — readiness: 200 when the gateway is alive, else 503.
 - `GET /` — human-readable health summary (sessions, memory, `gateway_alive`).

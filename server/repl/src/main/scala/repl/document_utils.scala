@@ -604,7 +604,10 @@ object Document_Utils {
    *  Repl_Session.enter_thy leaves (Edit_Utils.set_required_edit). That is
    *  correct only while
    *   (i) calls on one session are serialised (one ThreadedBackend worker per
-   *       session on the Python side), so no second overlay is ever live; and
+   *       session on the Python side), so no second overlay is ever live. The
+   *       one exception is `exit()`: since fork PR #5 a close runs it on its own
+   *       thread beside an in-flight call, and it ends the session, so the
+   *       overlay it may cut short is never read again; and
    *  (ii) nothing else sets a perspective or an overlay on this node.
    *  Code that runs two overlays on one session, or gives the node another
    *  perspective, must merge into the set instead of replacing it

@@ -155,7 +155,9 @@ the cgroup stays the truth for the total; on top of it:
   servers word the advice (§2.10).
 - *Leased sessions are never evicted (D3):* the server reclaims idle *unleased* sessions
   (largest first when sized) and reminds clients; the MCPs let their own go (scratch TTL,
-  `release_idle`).
+  `release_idle`). **Exception (B-22, 2026-11-14):** a gateway that runs out of memory is
+  replaced (`ISABELLE_GATEWAY_FATAL_ON_OOM`, default on, from fork PR #6), and every
+  session on it ends, leased ones included.
 - *Budget admission:* a create or build is admitted only if used + reserved in-flight work + a
   static per-field estimate stays under the threshold; the reservation is taken at the admission
   decision (atomic on the event loop) — the live runs showed concurrent creates all passing a

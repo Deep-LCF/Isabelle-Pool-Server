@@ -107,8 +107,8 @@ def test_a4_reset_path_keeps_the_session(api: Api) -> None:
         assert s.info().status_code == 200
 
 
-@pytest.mark.xfail(strict=True, reason="REPL-18: a failed creation leaks its prover (S3)")
 def test_repl18_failed_creation_leaves_no_prover(api: Api) -> None:
+    """REPL-18 (throw path), fixed by the fork pick f9b8bd4 (S3): a regression test now."""
     before = poly_pids()
     r = api.create(theories=["Main", "Nonexistent_Theory_XYZ"], label="live-repl18")
     assert r.status_code >= 400, r.text[:300]
