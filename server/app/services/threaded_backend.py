@@ -57,6 +57,8 @@ class ThreadedBackend:
                 job = self._q.get(timeout=self.QUEUE_POLL_TIMEOUT)
             except queue.Empty:
                 continue
+            if not job.fut.set_running_or_notify_cancel():
+                continue  # its caller's wait expired before it started: never run (D12)
             try:
                 result = job.ctx.run(job.fn)
                 job.fut.set_result(result)

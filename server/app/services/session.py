@@ -12,7 +12,8 @@ import py4j
 from server.app.core.config import Logging, Timeouts, RegularExp
 from server.app.core.logging import get_logger, logging_context
 from server.app.errors import SessionError, SessionLeaseError, SessionNotFound
-from server.app.services.backend_waits import call_backend, probe_budget_ms, report_call_wait_s
+from server.app.services.backend_waits import (
+    call_backend, probe_budget_ms, probe_wait_s, report_call_wait_s, reset_wait_s)
 from server.app.services import sledgehammer_budget
 from server.app.services.threaded_backend import T, ThreadedBackend
 from server.app.services.success_checker import (
@@ -542,7 +543,7 @@ class _Isabelle_Session:
                             sync_used = True
                             execution_time = time.time() - start_time
                     if not sync_used:
-                        self._call_backend(lambda: self.backend.raw.reset(), timeout=timeout)
+                        self._call_backend(lambda: self.backend.raw.reset(), timeout=reset_wait_s())
                         self._reset_bookkeeping()
                         self.enter_thy(name, timeout=timeout, imports=imports)
                         if report:
@@ -637,7 +638,7 @@ class _Isabelle_Session:
                         subgoals = []
                     else:
                         try:
-                            subgoals = self.open_subgoals(timeout=timeout)
+                            subgoals = self.open_subgoals(timeout=probe_wait_s())
                         except Exception as exc:
                             subgoals = []
                             subgoal_error = f"{exc.__class__.__name__}: {exc}"

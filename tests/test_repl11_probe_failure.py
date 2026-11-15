@@ -71,7 +71,7 @@ def test_the_document_path_passes_null_through_with_probe_failed(api):  # noqa: 
 def test_the_waits_outlast_the_jvm_budgets() -> None:
     assert bw.probe_budget_ms() == Repl.SUBGOALS_TIMEOUT_S * 1000
     assert bw.report_call_wait_s(30.0) == 30.0 + 2 * Repl.SUBGOALS_TIMEOUT_S + Timeouts.BACKEND_GRACE_S
-    assert set(bw.WAITS) == {"verify_chunk", "step_chunk_report", "sync_document"}
+    assert {"verify_chunk", "step_chunk_report", "sync_document"} <= set(bw.WAITS)
 
 
 class _BatchClient:

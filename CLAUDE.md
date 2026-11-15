@@ -272,9 +272,14 @@ ISABELLE_REPL_SUBGOALS_TIMEOUT=20  # Overlay query budgets (s): subgoals/in_proo
                                    # (verify_chunk, step/sync report: probe_budget_ms; REPL-11)
 ISABELLE_REPL_LOCAL_FACTS_TIMEOUT=20        #   LOCAL_FACTS, GLOBAL_FACTS_TIMEOUT_MINUTES (5)
 ISABELLE_REPL_MEM_TIMEOUT=5        # Per-session memory probe budget (pid + Poly/ML heap stats)
-ISABELLE_TIMEOUT_BACKEND_GRACE=10  # Python waits: a report call waits request timeout + 2 x probe
-                                   # budget + this grace (server/app/services/backend_waits.py), so
-                                   # the JVM's own result (with rollback) arrives first
+ISABELLE_TIMEOUT_BACKEND_GRACE=10  # Python waits: one rule, each call's JVM budget + this grace
+                                   # (server/app/services/backend_waits.py: a report call waits
+                                   # request timeout + 2 x probe budget + grace; a reset, a session
+                                   # start). A job whose wait expires before it starts is cancelled
+                                   # (never run, retry safe); one that was running leaves the state
+                                   # unknown (504, the session stays usable)
+ISABELLE_BACKEND_EXIT_TIMEOUT=120  # close() waits this long for the JVM teardown (>= its 120 s
+                                   # shutdown bound)
 
 # Caching and memory
 ISABELLE_ENABLE_CACHE=false        # Enable session caching (default false)

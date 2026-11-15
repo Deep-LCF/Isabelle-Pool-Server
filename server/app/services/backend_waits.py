@@ -43,11 +43,48 @@ def report_call_wait_s(timeout: float) -> float:
     return max(0.0, timeout) + 2 * probe_budget_s() + Timeouts.BACKEND_GRACE_S
 
 
-# The calls this module covers, with the JVM budgets their wait accounts for.
+def reset_wait_s() -> float:
+    """A reset is a session start: the creation budget plus the grace."""
+    return Timeouts.SESSION_CREATE + Timeouts.BACKEND_GRACE_S
+
+
+def probe_wait_s() -> float:
+    """One overlay probe outside a report (open_subgoals after a step)."""
+    return probe_budget_s() + Timeouts.BACKEND_GRACE_S
+
+
+# Every backend call, with the JVM budget its Python wait accounts for (the widened table,
+# D12). "request" = the request's timeout, capped by D11 (S10). None = no JVM budget: the
+# header-import site, deferred (D12), which S10's invariant test must see.
 WAITS: Dict[str, str] = {
-    "verify_chunk": "request budget + in_proof + open_subgoals (probe_budget_ms each)",
-    "step_chunk_report": "request budget + in_proof + open_subgoals (probe_budget_ms each)",
-    "sync_document": "request budget + in_proof + open_subgoals (probe_budget_ms each)",
+    "verify_chunk": "request + in_proof + open_subgoals (probe_budget_ms each)",
+    "step_chunk_report": "request + in_proof + open_subgoals (probe_budget_ms each)",
+    "sync_document": "request + in_proof + open_subgoals (probe_budget_ms each)",
+    "step": "request (rolled back on expiry)",
+    "probe_transient": "request (diagnostic)",
+    "reset": "Timeouts.SESSION_CREATE (a session start)",
+    "open_subgoals_after_step": "Repl.SUBGOALS_TIMEOUT_S",
+    "uncovered_imports": "import_coverage.COVERAGE_TIMEOUT_S",
+    "session_phase": "none: a field read off the worker, bounded by its own future",
+    "exit": "Repl.BACKEND_EXIT_TIMEOUT (>= ISABELLE_REPL_SHUTDOWN_WAIT)",
+    "get_proof_state": "Timeouts.PROOF_STATE = SUBGOALS budget + grace (no fix)",
+    "mem_stats": "Repl.MEM_TIMEOUT_S + grace (no fix)",
+    "sledgehammer": "sledgehammer_budget.py (no fix)",
+    "fill": "sledgehammer_budget.py, session_memory.py (no fix)",
+    "subgoals": "Repl.SUBGOALS_TIMEOUT_S (GET probe; the JVM budget bounds it)",
+    "local_facts": "Repl.LOCAL_FACTS_TIMEOUT_S (GET probe; the JVM budget bounds it)",
+    "global_facts": "Repl.GLOBAL_FACTS_TIMEOUT_MIN (GET probe; the JVM budget bounds it)",
+    "header_imports": "NO JVM BUDGET (edit_utils.scala:158; deferred, D12)",
+}
+
+# The configured JVM budgets (s) behind the rows above, for S10's derived read timeout.
+JVM_BUDGETS_S: Dict[str, Optional[float]] = {
+    "probe": float(Repl.SUBGOALS_TIMEOUT_S),
+    "reset": Timeouts.SESSION_CREATE,
+    "local_facts": float(Repl.LOCAL_FACTS_TIMEOUT_S),
+    "global_facts": float(Repl.GLOBAL_FACTS_TIMEOUT_MIN) * 60.0,
+    "mem_stats": float(Repl.MEM_TIMEOUT_S),
+    "header_imports": None,
 }
 
 
@@ -58,7 +95,16 @@ def call_backend(backend: ThreadedBackend, session_id: Any, fn: Callable[[], T],
     try:
         return fut.result(timeout=timeout)
     except TimeoutError:
-        raise BackendTimeout(f"Backend call timed out after {timeout:.1f}s") from None
+        # A job that never started is cancelled (the worker skips it): retrying is safe.
+        # One that is running goes on in the JVM: the session's state is unknown, but
+        # the session is not poisoned (owner, 2026-11-15, O8).
+        if fut.cancel():
+            raise BackendTimeout(
+                f"Backend call timed out after {timeout:.1f}s before it started; "
+                "it was not run, so a retry is safe") from None
+        raise BackendTimeout(
+            f"Backend call timed out after {timeout:.1f}s while running; it may still "
+            "finish in the backend, so the session state is unknown") from None
     except RuntimeError as e:
         # A session looked up via get_session can be closed/evicted before the
         # operation reaches the worker; report that truthfully as a retryable 404.

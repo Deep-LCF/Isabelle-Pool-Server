@@ -22,6 +22,7 @@ Field semantics (plan-review 501a1ba S1/S2):
 
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import time
 from typing import Any, Callable, Dict, Mapping, Optional, Protocol
@@ -44,6 +45,10 @@ class _CallBackend(Protocol):  # pylint: disable=too-few-public-methods
 
     def __call__(self, fn: Callable[[], T], timeout: Optional[float] = None) -> T: ...
 
+
+# Death checks read Isabelle's session phase on their own Py4J connection, off the
+# session's worker (a field read, instant even on a corpse), bounded by this pool's future.
+_PHASE_READS = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="phase-read")
 
 HEAP_KEY = "size_heap"
 _MB = 1024.0 * 1024.0
@@ -211,10 +216,8 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         alive = self.prover_alive()
         if alive is not None:
             return not alive
-        try:
-            phase = str(
-                self._call_backend(self.backend.raw.session_phase, timeout=timeout)
-            )
+        try:  # off the worker: the check must not wait behind the call it checks (D12)
+            phase = str(_PHASE_READS.submit(self.backend.raw.session_phase).result(timeout=timeout))
         except Exception:  # pylint: disable=broad-exception-caught
             return False
         self.ml_phase = phase

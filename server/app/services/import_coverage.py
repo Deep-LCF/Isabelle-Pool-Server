@@ -13,8 +13,11 @@ the route turns a non-empty answer into a 409.
 
 from __future__ import annotations
 
+import concurrent.futures
+
 from typing import List, Protocol, Sequence
 
+from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import HeaderFailed, SessionError
 from server.app.services.success_checker import classify_error_kind
@@ -49,7 +52,15 @@ def uncovered_imports(session: _BackendHolder, imports: Sequence[str]) -> List[s
     fut = session.backend.submit(
         lambda: raw.uncovered_imports("\n".join(theories), "\n".join(wanted))
     )
-    out = fut.result(timeout=COVERAGE_TIMEOUT_S)
+    try:  # its own budget + the grace (D12); on expiry fail open, as an unjudged import
+        out = fut.result(timeout=COVERAGE_TIMEOUT_S + Timeouts.BACKEND_GRACE_S)
+    except concurrent.futures.TimeoutError:
+        started = not fut.cancel()  # a job that never started will not run
+        logger.warning(
+            "import coverage not judged in time (enter_theory proceeds) session=%s "
+            "imports=%s job=%s", getattr(session, "session_id", None), wanted,
+            "running" if started else "cancelled before it started")
+        return []
     lines = [line for line in str(out or "").split("\n") if line.strip()]
     for line in lines:
         if line.startswith(
