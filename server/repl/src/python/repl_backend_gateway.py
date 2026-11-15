@@ -2,6 +2,7 @@
 
 import concurrent.futures
 import os
+import secrets
 import signal
 import subprocess
 import threading
@@ -24,6 +25,13 @@ logger = get_logger(__name__)
 REPL_ROOT = Path(__file__).resolve().parent.parent.parent
 repl_gateway_path = REPL_ROOT / "src" / "main" / "scala" / "repl" / "repl_backend_gateway.scala"
 isabelle_executable = Path(os.environ.get("ISABELLE_HOME", "/opt/isabelle")) / "bin" / "isabelle"
+
+# Environment variable that hands the gateway its per-start Py4J auth token (REPL-28,
+# decision D16). The same name is Gateway_App.TOKEN_ENV in repl_backend_gateway.scala.
+# The token goes into the child's environment only: never argv (visible to every
+# account through ps), never this process's os.environ (so `isabelle build` and other
+# children do not inherit it), never a log line.
+GATEWAY_TOKEN_ENV = "IPS_GATEWAY_TOKEN"
 
 
 def _gateway_log_dir() -> Path:
@@ -137,8 +145,10 @@ class ReplBackendGatewayProcess:
         self._jvm_log = open(  # noqa: SIM115 — lives as long as the process
             log_dir / "gateway-jvm.log", "a", buffering=1, encoding="utf-8"
         )
+        token = secrets.token_urlsafe(32)  # fresh at every start
         self.process = subprocess.Popen(
             [isabelle_executable, "scala", str(repl_gateway_path)],
+            env={**os.environ, GATEWAY_TOKEN_ENV: token},
             # Isabelle uses many child processes, so we start a new process group
             preexec_fn=os.setsid,
             # Port number will be passed via stdout
@@ -161,7 +171,7 @@ class ReplBackendGatewayProcess:
         self.process.stdout = None
         self.gateway = JavaGateway(
             gateway_parameters=GatewayParameters(
-                port=port, read_timeout=Repl.PY4J_READ_TIMEOUT
+                port=port, read_timeout=Repl.PY4J_READ_TIMEOUT, auth_token=token
             )
         )
 
@@ -333,11 +343,12 @@ class ReplBackendGatewayProcess:
         """Send ``sig`` to the gateway's whole process group.
 
         The gateway is started with ``preexec_fn=os.setsid`` so that the
-        ``isabelle scala`` launcher, the JVM it spawns, and every Isabelle
-        child live in one process group. Signalling only ``self.process``
-        reaches the launcher shell but leaves the JVM grandchild orphaned
-        (reparented to init), which leaks a multi-GB heap on every shutdown.
-        Signalling the group takes the whole tree down together.
+        ``isabelle scala`` launcher and the JVM it spawns live in one process
+        group. Signalling only ``self.process`` reaches the launcher shell but
+        leaves the JVM grandchild orphaned (reparented to init), which leaks a
+        multi-GB heap on every shutdown. The provers are NOT in this group:
+        Isabelle starts each ML process with ``setsid`` in a group of its own,
+        so they outlive a killed JVM unless something reaps them (REPL-21).
         """
         try:
             pgid = os.getpgid(self.process.pid)

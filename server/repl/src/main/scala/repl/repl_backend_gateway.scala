@@ -53,8 +53,26 @@ object ReplBackendGateway {
 }
 
 object Gateway_App {
+  /** Environment variable that carries the per-start Py4J auth token (REPL-28,
+   *  decision D16). repl_backend_gateway.py generates the token and sets it in this
+   *  process's environment only (same name there: GATEWAY_TOKEN_ENV). It is never
+   *  printed: stdout goes to gateway-jvm.log. */
+  val TOKEN_ENV = "IPS_GATEWAY_TOKEN"
+
   def main(args: Array[String]): Unit = {
-    val gateway = new GatewayServer(ReplBackendGateway, 0)
+    val raw = System.getenv(TOKEN_ENV)
+    val token = if (raw == null) "" else raw
+    if (token.isEmpty) {
+      Output.error_message(TOKEN_ENV + " is missing or empty: refusing to start an unauthenticated gateway")
+      sys.exit(2)
+    }
+    // Port 0 and Py4J's default address (127.0.0.1); every connection must present the token.
+    val gateway =
+      new GatewayServer.GatewayServerBuilder()
+        .entryPoint(ReplBackendGateway).nn
+        .javaPort(0).nn
+        .authToken(token).nn
+        .build().nn
     gateway.start()
     val port = gateway.getListeningPort
     Output.writeln(port.toString, stdout = true)
