@@ -31,7 +31,36 @@ object Document_Utils {
    *  for every syntactic or read-what-is-there query (command structure, source,
    *  markup, results already present): those must not block behind a running command. */
   private def node_snapshot(session: Headless.Session, node_name: Document.Node.Name): Document.Snapshot =
-    session.await_stable_snapshot().switch(node_name)
+    bounded_stable_snapshot(session, node_name, System.currentTimeMillis() + UNBUDGETED_SNAPSHOT_MS)
+
+  /** Deadline for `node_snapshot`'s read-only callers, which have no budget of their own. */
+  private val UNBUDGETED_SNAPSHOT_MS = 10000L
+
+  /** A snapshot that is no longer outdated, polled until `deadline` (REPL-24): Isabelle's
+   *  `await_stable_snapshot` has no deadline. Each poll also checks the session phase
+   *  (`is_ready`, a field read), so a dead prover ends the wait at once, as pide-ai's
+   *  `require_ready()` does. At the deadline the latest snapshot is returned as it is.
+   *
+   *  RESIDUAL (REVIEW_V3 R3): every mailbox round trip stays unbounded. Each poll's
+   *  `session.snapshot()` calls `get_state()`, a `manager.send_wait` with an untimed
+   *  `promise.join` (Isabelle2026 session.scala:876-889), and so does `session.update`
+   *  in the overlay's `finally`. The deadline is checked between polls, so the wait is
+   *  bounded while Isabelle's session manager thread answers, and a dead prover ends it.
+   *  A wedged manager (the 2026-11-11 OOM case) is not bounded here: B-22's fatal flag and
+   *  D11's poisoning are the backstops; bounding it would need a timed read on a helper
+   *  thread. */
+  private def bounded_stable_snapshot(
+      session: Headless.Session,
+      node_name: Document.Node.Name,
+      deadline: Long
+  ): Document.Snapshot = {
+    var snap = session.snapshot()
+    while (snap.is_outdated && session.is_ready && System.currentTimeMillis() < deadline) {
+      session.output_delay.sleep()
+      snap = session.snapshot()
+    }
+    snap.switch(node_name)
+  }
 
   /** Snapshot after waiting — at most `budget_ms` — for EVERY command in the node to be
    *  consolidated. Returns (snapshot, settled). Never unbounded: a still-running command
@@ -46,12 +75,12 @@ object Document_Utils {
       budget_ms: Long
   ): (Document.Snapshot, Boolean) = {
     val deadline = System.currentTimeMillis() + budget_ms
-    var snapshot = node_snapshot(session, node_name)
+    var snapshot = bounded_stable_snapshot(session, node_name, deadline)
 
     def all_processed: Boolean = {
-      snapshot = node_snapshot(session, node_name)
+      snapshot = bounded_stable_snapshot(session, node_name, deadline)
       val version = snapshot.version
-      val state   = session.get_state()
+      val state   = snapshot.state  // the snapshot's own state, not a later get_state (A-14)
       snapshot.node.commands.forall { command =>
         scala.util.Try(state.command_states(version, command))
           .fold(
@@ -62,7 +91,7 @@ object Document_Utils {
     }
 
     var settled = all_processed
-    while (!settled && System.currentTimeMillis() < deadline) {
+    while (!settled && session.is_ready && System.currentTimeMillis() < deadline) {
       session.output_delay.sleep()
       settled = all_processed
     }
@@ -217,11 +246,11 @@ object Document_Utils {
     val start_ms = System.currentTimeMillis()
     val deadline = start_ms + wall_budget_ms
 
-    def snap(): Document.Snapshot = session.await_stable_snapshot().switch(node_name)
+    def snap(): Document.Snapshot = bounded_stable_snapshot(session, node_name, deadline)
 
     def all_settled(snapshot: Document.Snapshot): Boolean = {
       val version = snapshot.version
-      val state = session.get_state()
+      val state = snapshot.state  // the snapshot's own state (A-14)
       snapshot.node.commands.forall { command =>
         scala.util.Try(state.command_status(version, command)).fold(
           _ => true, // version no longer tracked -> PIDE advanced -> done
@@ -233,12 +262,12 @@ object Document_Utils {
     var snapshot = snap()
     var timed_out = false
     while (!timed_out && !all_settled(snapshot)) {
-      if (System.currentTimeMillis() >= deadline) timed_out = true
+      if (System.currentTimeMillis() >= deadline || !session.is_ready) timed_out = true
       else { session.output_delay.sleep(); snapshot = snap() }
     }
 
     val version = snapshot.version
-    val state = session.get_state()
+    val state = snapshot.state  // (A-14)
 
     def message_objs(command: Command): List[JSON.T] = {
       val results = snapshot.command_results(command)
@@ -628,16 +657,16 @@ object Document_Utils {
     try {
       val deadline = System.currentTimeMillis() + budget_ms
       var done = false
-      while (!done && System.currentTimeMillis() < deadline) {
+      while (!done && session.is_ready && System.currentTimeMillis() < deadline) {
         session.output_delay.sleep()
-        val snap = session.await_stable_snapshot().switch(node_name)
+        val snap = bounded_stable_snapshot(session, node_name, deadline)
         done = snap.command_results(host).iterator.toList.exists {
           case (_, XML.Elem(Markup(Markup.RESULT, props), List(XML.Elem(m, _))))
             if Markup.Instance.unapply(props).contains(instance) => m.name == Markup.FINISHED
           case _ => false
         }
       }
-      val snap = session.await_stable_snapshot().switch(node_name)
+      val snap = bounded_stable_snapshot(session, node_name, deadline)
       var content = List.empty[String]
       var errors = List.empty[String]
       for (case (_, XML.Elem(Markup(Markup.RESULT, props), body)) <- snap.command_results(host).iterator.toList
