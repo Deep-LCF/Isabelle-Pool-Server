@@ -24,18 +24,26 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any, Callable, Dict, Mapping, Optional
+from typing import Any, Callable, Dict, Mapping, Optional, Protocol
 
 from server.app.core.config import Memory, Repl, Timeouts
 from server.app.core.logging import get_logger
 from server.app.services.internal_models import SessionStatus
 from server.app.services.memory_monitor import proc_matches, read_starttime
 from server.app.services.session import _Isabelle_Session
-from server.app.services.threaded_backend import ThreadedBackend
+from server.app.services.threaded_backend import T, ThreadedBackend
 from server.app.services import sledgehammer_budget
 from server.repl.src.python import process_tree
 
 logger = get_logger(__name__)
+
+
+class _CallBackend(Protocol):  # pylint: disable=too-few-public-methods
+    """The type of ``_Isabelle_Session._call_backend``: the result type of ``fn``. A class
+    annotation, never a stub ``def``: a stub would shadow the real method in the MRO."""
+
+    def __call__(self, fn: Callable[[], T], timeout: Optional[float] = None) -> T: ...
+
 
 HEAP_KEY = "size_heap"
 _MB = 1024.0 * 1024.0
@@ -52,7 +60,7 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
     session_id: Any
     status: Any
     backend: ThreadedBackend
-    _call_backend: Callable[..., Any]
+    _call_backend: _CallBackend
 
     ml_pid: Optional[int]
     ml_starttime: Optional[int]  # /proc start time of ml_pid: guards against pid reuse
@@ -235,7 +243,7 @@ class SessionFillMixin:  # pylint: disable=too-few-public-methods
     busy/activity accounting and worker timeout as ``sledgehammer_at``."""
 
     backend: ThreadedBackend
-    _call_backend: Callable[..., Any]
+    _call_backend: _CallBackend
     _acquire_request: Callable[[], None]
     _release_request: Callable[[], None]
     update_activity: Callable[[], None]

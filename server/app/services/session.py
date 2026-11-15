@@ -6,7 +6,7 @@ import re
 import threading
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import py4j
 
@@ -14,7 +14,7 @@ from server.app.core.config import Logging, Timeouts, RegularExp
 from server.app.core.logging import get_logger, logging_context
 from server.app.errors import BackendTimeout, SessionError, SessionLeaseError, SessionNotFound
 from server.app.services import sledgehammer_budget
-from server.app.services.threaded_backend import ThreadedBackend
+from server.app.services.threaded_backend import T, ThreadedBackend
 from server.app.services.success_checker import (
     get_error_message,
     get_output_message,
@@ -93,8 +93,8 @@ class _Isabelle_Session:
                 self.loaded_theories,
             )
 
-    def _call_backend(self, fn, timeout: Optional[float] = None):
-        fut: concurrent.futures.Future = self.backend.submit(fn)
+    def _call_backend(self, fn: Callable[[], T], timeout: Optional[float] = None) -> T:
+        fut: concurrent.futures.Future[T] = self.backend.submit(fn)
         try:
             return fut.result(timeout=timeout)
         except TimeoutError:

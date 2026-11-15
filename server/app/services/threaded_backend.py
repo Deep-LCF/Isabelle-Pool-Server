@@ -5,7 +5,7 @@ import contextvars
 import queue
 import threading
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, TypeVar
 
 from server.repl.src.python.repl_backend_gateway import ReplBackend
 from server.app.core.config import Repl
@@ -13,11 +13,13 @@ from server.app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
+T = TypeVar("T")  # the result type of a backend call (P2)
+
 
 @dataclass
 class _Job:
     fn: Callable[[], Any]
-    fut: concurrent.futures.Future
+    fut: concurrent.futures.Future[Any]
     ctx: contextvars.Context
 
 
@@ -39,8 +41,8 @@ class ThreadedBackend:
     def raw(self) -> ReplBackend:
         return self._backend
 
-    def submit(self, fn: Callable[[], Any]) -> concurrent.futures.Future:
-        fut: concurrent.futures.Future = concurrent.futures.Future()
+    def submit(self, fn: Callable[[], T]) -> concurrent.futures.Future[T]:
+        fut: concurrent.futures.Future[T] = concurrent.futures.Future()
         if self._shutting_down.is_set():
             fut.set_exception(RuntimeError(f"Backend {self._name} is shutting down"))
             return fut
@@ -102,8 +104,8 @@ class ThreadedBackend:
             self._t.join(timeout=self.JOIN_TIMEOUT)
             logger.info("threaded backend closed worker=%s", self._name)
 
-    def _run_exit(self) -> concurrent.futures.Future:
-        fut: concurrent.futures.Future = concurrent.futures.Future()
+    def _run_exit(self) -> concurrent.futures.Future[None]:
+        fut: concurrent.futures.Future[None] = concurrent.futures.Future()
 
         def run() -> None:
             try:
