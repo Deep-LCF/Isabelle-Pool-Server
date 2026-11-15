@@ -69,7 +69,8 @@ class ReplBackend(Protocol):
     """Protocol matching the Scala ``repl.ReplBackend`` class.
 
     Every public method on the Scala side should have an entry here so that
-    static type checkers can catch interface drift early.
+    static type checkers can catch interface drift early; the sync is enforced by
+    tests/test_backend_protocol_drift.py.
     """
 
     # --- lifecycle (backend_lifecycle.scala) ---

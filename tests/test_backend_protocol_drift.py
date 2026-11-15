@@ -182,7 +182,9 @@ def _matching(s: str, i: int, open_: str, close: str) -> int:
 
 def _split_top(text: str) -> List[str]:
     """Split on commas outside brackets/parentheses."""
-    parts, depth, cur = [], 0, []
+    parts: List[str] = []
+    depth = 0
+    cur: List[str] = []
     for c in text:
         if c in "([":
             depth += 1

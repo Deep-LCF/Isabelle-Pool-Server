@@ -1058,7 +1058,6 @@ keeps the header order too.
 `[B, A]` the old server read `foo` as `B.foo`, the fixed one as `A.foo` (with `[A, B]` both read
 `B.foo`); a plain `isabelle build` of the same theories agrees with the fixed server.
 
-
 ---
 
 ### Bug 27: The ReplBackend Protocol Missed Two Methods, and Four Call Paths Were Untyped — RESOLVED
