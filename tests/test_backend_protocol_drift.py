@@ -39,6 +39,16 @@ SCALA_SOURCES = [
 # public but not a wire method: the generic result wrapper of the class
 EXCLUDED = {"build_result"}
 
+# The Scala ``object ReplBackendGateway`` (REPL-12, review R5): its public methods against
+# the Python Protocol ``ReplBackendGatewayEntry``. Public members not meant for Python,
+# each with its reason:
+GATEWAY_EXCLUDED = {
+    # Scala-side helpers of get_repl_backend_with_shared_cache; they hand out a Scala
+    # Session_Manager, which is no wire type, and Python never calls them.
+    "get_shared_session_manager": "returns a Scala Session_Manager; Scala-side helper",
+    "clear_shared_session_manager": "Scala-side helper of the shared-cache factory",
+}
+
 _BASE = {
     "Int": "int",
     "Long": "int",
@@ -46,6 +56,7 @@ _BASE = {
     "Boolean": "bool",
     "Unit": "None",
     "Repl_Result": "ReplResult",
+    "ReplBackend": "ReplBackend",
     "EnvStateID": "EnvStateID",
 }
 _GENERIC = {"java.util.List": "JavaList", "java.util.Map": "JavaMap"}
@@ -528,4 +539,39 @@ class ReplBackend(Protocol):
         "v: *args or **kwargs in the Protocol",
         "w: *args or **kwargs in the Protocol",
         "p: a decorator in the Protocol",
+    ]
+
+
+def _gateway_surface() -> Dict[str, Sig]:
+    src = (SCALA_DIR / "repl_backend_gateway.scala").read_text(encoding="utf-8")
+    return {n: sig for n, sig in scala_members(src, "object", "ReplBackendGateway")
+            if n not in GATEWAY_EXCLUDED}
+
+
+def test_gateway_object_protocol_matches_scala() -> None:
+    """The object's public methods and ReplBackendGatewayEntry agree in both directions,
+    with the same checks as ReplBackend (names, types, no defaults, ...)."""
+    scala = _gateway_surface()
+    src = PROTOCOL_FILE.read_text(encoding="utf-8")
+    py = protocol_methods(src, "ReplBackendGatewayEntry")
+    assert len(scala) >= 12, sorted(scala)
+    problems = compare(scala, py) + protocol_shape_problems(src, "ReplBackendGatewayEntry")
+    assert not problems, "Gateway object drift:\n  " + "\n  ".join(problems)
+
+
+def test_python_reaches_the_object_only_through_the_typed_handle() -> None:
+    """Every call goes through ReplBackendGatewayProcess.entry, never the raw proxy."""
+    src = PROTOCOL_FILE.read_text(encoding="utf-8")
+    raw = src.count("jvm.repl.ReplBackendGateway")
+    assert raw == 1, f"{raw} raw uses of jvm.repl.ReplBackendGateway (only `entry` may hold one)"
+
+
+def test_a_renamed_object_method_fails() -> None:
+    """Negative check (R5): rename one Scala method; the comparison reports both sides."""
+    scala = dict(_gateway_surface())
+    scala["reap_fence_renamed"] = scala.pop("reap_fence")
+    py = protocol_methods(PROTOCOL_FILE.read_text(encoding="utf-8"), "ReplBackendGatewayEntry")
+    assert compare(scala, py)[:2] == [
+        "reap_fence_renamed: public in Scala, no Protocol entry",
+        "reap_fence: Protocol entry, no public Scala method",
     ]

@@ -132,6 +132,40 @@ class ReplBackend(Protocol):
     ) -> str: ...
 
 
+
+class ReplBackendGatewayEntry(Protocol):
+    """The Scala ``object ReplBackendGateway`` as Python calls it (REPL-12, R5). Every
+    parameter is listed, since Scala defaults never reach Py4J; the drift test compares
+    this with the object's public methods (tests/test_backend_protocol_drift.py)."""
+
+    def alive(self) -> bool: ...
+    def fatal_error(self) -> str: ...
+    def get_repl_backend(self, show_states: bool) -> ReplBackend: ...
+    def get_repl_backend_with_cache(self, show_states: bool, enable_cache: bool) -> ReplBackend: ...
+    def get_repl_backend_with_full_cache_config(
+        self, show_states: bool, enable_cache: bool, max_cache_size: int, field: str
+    ) -> ReplBackend: ...
+    def get_repl_backend_with_memory_management(
+        self, show_states: bool, enable_cache: bool, max_cache_size: int, field: str
+    ) -> ReplBackend: ...
+    def get_repl_backend_with_initial_theories(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self, show_states: bool, enable_cache: bool, max_cache_size: int,
+        initial_thys: py4j.java_collections.JavaList[str], field: str, session_dirs: py4j.java_collections.JavaList[str],
+    ) -> ReplBackend: ...
+    def get_repl_backend_tagged(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self, tag: str, show_states: bool, enable_cache: bool, max_cache_size: int,
+        initial_thys: py4j.java_collections.JavaList[str], field: str, session_dirs: py4j.java_collections.JavaList[str],
+    ) -> ReplBackend: ...
+    def close_backend(self, tag: str) -> bool: ...
+    def reap_fence(self) -> int: ...
+    def reap_backends(self, live: py4j.java_collections.JavaList[str], fence: int) -> py4j.java_collections.JavaList[str]: ...
+    def registered_backends(self) -> py4j.java_collections.JavaList[str]: ...
+    def get_repl_backend_with_shared_cache(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self, show_states: bool, enable_cache: bool, max_cache_size: int,
+        initial_thys: py4j.java_collections.JavaList[str], field: str,
+    ) -> ReplBackend: ...
+
+
 class ReplBackendGatewayProcess:
     """
     Class to manage an instance of the Scala REPL gateway process.
@@ -191,6 +225,11 @@ class ReplBackendGatewayProcess:
             )
         )
 
+    @property
+    def entry(self) -> ReplBackendGatewayEntry:
+        """The one typed handle to the Scala ``object ReplBackendGateway``."""
+        return cast(ReplBackendGatewayEntry, self.gateway.jvm.repl.ReplBackendGateway)
+
     def _pump_stdout(self, stream) -> None:
         try:
             for line in stream:
@@ -223,17 +262,14 @@ class ReplBackendGatewayProcess:
             return False
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         try:
-            future = pool.submit(
-                self.gateway.jvm.repl.ReplBackendGateway.alive
-            )
+            future = pool.submit(self.entry.alive)
             alive = bool(future.result(timeout=self.PROBE_TIMEOUT))
             if not alive:
                 # Why: a thread died of an OutOfMemoryError (the JVM marks itself
                 # dead), or the Event_Timer is wedged (Bug 9). Bounded like the probe.
                 try:
-                    reason = pool.submit(
-                        self.gateway.jvm.repl.ReplBackendGateway.fatal_error
-                    ).result(timeout=self.PROBE_TIMEOUT)
+                    reason = pool.submit(self.entry.fatal_error).result(
+                        timeout=self.PROBE_TIMEOUT)
                 except Exception:
                     reason = ""
                 logger.error(
@@ -268,9 +304,7 @@ class ReplBackendGatewayProcess:
             if self.has_terminated():
                 raise RuntimeError("Scala REPL gateway process has terminated.")
             try:
-                factory = getattr(
-                    self.gateway.jvm.repl.ReplBackendGateway, method_name
-                )
+                factory = getattr(self.entry, method_name)
                 # Py4J proxies are untyped; the Protocol states the contract
                 # (tests/test_backend_protocol_drift.py keeps it in sync with Scala).
                 return cast(ReplBackend, factory(*args))
@@ -390,10 +424,10 @@ class ReplBackendGatewayProcess:
 
     def close_backend(self, tag: str) -> bool:
         """Stop (in the JVM, in the background) the backend tagged ``tag``."""
-        return bool(self.gateway.jvm.repl.ReplBackendGateway.close_backend(tag))
+        return bool(self.entry.close_backend(tag))
 
     def reap_fence(self) -> int:
-        return int(self.gateway.jvm.repl.ReplBackendGateway.reap_fence())
+        return int(self.entry.reap_fence())
 
     def reap_backends(self, live: "list[str]", fence: int) -> "list[str]":
         """Stop every tagged backend registered at or before ``fence`` whose tag
@@ -401,7 +435,7 @@ class ReplBackendGatewayProcess:
         java_live = self.gateway.jvm.java.util.ArrayList()
         for tag in live:
             java_live.add(tag)
-        reaped = self.gateway.jvm.repl.ReplBackendGateway.reap_backends(java_live, fence)
+        reaped = self.entry.reap_backends(java_live, fence)
         return [str(t) for t in reaped]
 
     def _signal_group(self, sig: int) -> None:

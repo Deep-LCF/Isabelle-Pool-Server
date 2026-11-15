@@ -35,7 +35,7 @@ object ReplBackendGateway {
   /** Why the gateway counts as dead ("" while it does not). */
   def fatal_error(): String = fatal.getOrElse("")
 
-  def note_fatal(where: String, exn: Throwable): Unit =
+  private[repl] def note_fatal(where: String, exn: Throwable): Unit =
     if (fatal.isEmpty && fatal_on_oom) {
       fatal = Some(s"$where: ${exn.getClass.getName}: ${exn.getMessage}")
       Output.error_message(s"Gateway marked dead: ${fatal.get}")
@@ -48,7 +48,7 @@ object ReplBackendGateway {
 
   /** Records a thread that died of an OutOfMemoryError; prints every uncaught
    *  exception as the JVM default handler does. */
-  val uncaught_handler: Thread.UncaughtExceptionHandler =
+  private[repl] val uncaught_handler: Thread.UncaughtExceptionHandler =
     new Thread.UncaughtExceptionHandler { def uncaughtException(thread: Thread | Null, exn: Throwable | Null): Unit = {
       exn.nn match {
         case _: OutOfMemoryError => note_fatal(s"thread \"${thread.nn.getName}\" died", exn.nn)
