@@ -21,6 +21,24 @@ SH_ERROR = "error"
 _TRY_THIS_RE = re.compile(r"Try this:\s*(.+?)\s*(?:\(\s*[\d.]+\s*(?:ms|s)\s*\))?\s*$")
 
 
+_SH_FIELDS = ("outcome=", "method=", "preplay=")
+
+
+def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str, str]]:
+    """Split a sledgehammer answer into the printed lines (what clients see) and the
+    structured ``key=value`` lines REPL.ML appends (REPL-29): outcome, method, preplay."""
+    shown: List[str] = []
+    fields: Dict[str, str] = {}
+    for line in lines or []:
+        text = str(line).strip()
+        key = next((k for k in _SH_FIELDS if text.startswith(k)), None)
+        if key is None:
+            shown.append(line)
+        else:
+            fields.setdefault(key[:-1], text[len(key):].strip())
+    return shown, fields
+
+
 def classify_sledgehammer(
     lines: Optional[List[str]], error: Optional[str] = None
 ) -> Tuple[str, Optional[str]]:
@@ -33,7 +51,21 @@ def classify_sledgehammer(
     Note: a false goal prints BOTH "No proof found" and "Timed out" — that is
     ``none`` (sledgehammer's own verdict), not ``timeout``.
     """
-    rows = [str(l).strip() for l in (lines or []) if str(l).strip()]
+    shown, fields = sledgehammer_fields(lines)
+    rows = [str(l).strip() for l in shown if str(l).strip()]
+    outcome = fields.get("outcome")
+    if outcome is not None:  # Sledgehammer's own verdict (REPL-29); the text is a fallback
+        if outcome == "some":
+            method = fields.get("method")
+            if not method:
+                found = next((m for m in map(_TRY_THIS_RE.search, rows) if m), None)
+                method = found.group(1).strip() if found else None
+            return SH_PROVED, method
+        if outcome == "timeout":
+            return SH_TIMEOUT, None
+        if outcome == "resources_out":
+            return SH_ERROR, None
+        return SH_NONE, None  # "none", "unknown"
     if error and not rows:
         # a backend-level error (plan review d1fc90e S2): the overlay budget
         # expiring is a timeout, anything else an error

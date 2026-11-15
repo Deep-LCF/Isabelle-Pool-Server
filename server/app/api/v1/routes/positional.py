@@ -7,7 +7,7 @@ import time
 from fastapi import APIRouter, Query
 
 from server.app.core.logging import get_logger
-from server.app.services.success_checker import SH_PROVED, classify_sledgehammer
+from server.app.services.success_checker import SH_PROVED, classify_sledgehammer, sledgehammer_fields
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
 from ..memory_hooks import track_atps
@@ -103,8 +103,10 @@ async def sledgehammer_at(
     # `found` used to copy the backend's flag, which is true whenever the overlay
     # answered — including "No proof found". A proof is found only on "Try this:".
     outcome, method = classify_sledgehammer(results, error=result.get("error"))
+    results, fields = sledgehammer_fields(results)  # structured lines are not shown
     return SledgehammerAtResponse(
         found=outcome == SH_PROVED,
+        preplay=fields.get("preplay"),
         results=results,
         error=result.get("error"),
         execution_time=time.time() - start,

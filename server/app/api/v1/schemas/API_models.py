@@ -284,6 +284,7 @@ class SledgehammerResponse(BaseModel):
     outcome: Optional[str] = Field(
         default=None, description="proved | none | timeout | error"
     )
+    preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out (REPL-29)
     method: Optional[str] = Field(
         default=None, description="The first 'Try this:' method text, timing cut."
     )
@@ -430,6 +431,7 @@ class SledgehammerAtResponse(BaseModel):
     outcome: Optional[str] = Field(
         default=None, description="proved | none | timeout | error"
     )
+    preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out (REPL-29)
     method: Optional[str] = Field(
         default=None, description="The first 'Try this:' method text, timing cut."
     )
