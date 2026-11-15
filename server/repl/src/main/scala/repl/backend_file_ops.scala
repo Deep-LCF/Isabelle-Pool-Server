@@ -48,8 +48,13 @@ trait Backend_File_Ops { this: ReplBackend =>
    *  - When the kept chunk leaves the document ending with theory `end`, both
    *    are false WITHOUT probing: a successful `end` means no proof is open.
    *    This check reads the node itself, so it holds whatever `probe_state` says.
+   *  - The probes run with `probe_budget_ms` (Python's budget, REPL-11 D1 R2).
+   *    When one fails, the report is kept, `proof_open`/`pending_qed` are JSON
+   *    null (unknown) and `probe_error` names the failure.
    */
-  def step_chunk_report(isar_string: String, wall_budget_ms: Long, probe_state: Boolean): String = {
+  def step_chunk_report(
+      isar_string: String, wall_budget_ms: Long, probe_state: Boolean, probe_budget_ms: Long
+  ): String = {
     Repl_Output.reset()
     // Guard on ENTERED (not begun): for a full-file load the theory header is part of
     // the chunk itself, so `current_thy_begun` is still false before this first edit —
@@ -59,15 +64,23 @@ trait Backend_File_Ops { this: ReplBackend =>
     else {
       repl_session.send_edit(isar_string)
       val report = repl_session.chunk_status_report(wall_budget_ms)
-      val proof_open =
-        if (report.timed_out) { repl_session.discard_last_edit(); false }
-        else if (!report.success) false
-        else if (repl_session.current_thy_ended) false  // trailing `end`: theory closed
-        else probe_state && in_proof()
-      val pending_qed = proof_open && open_subgoals().isEmpty
-      JSON.Format(report.fields + ("proof_open" -> proof_open) + ("pending_qed" -> pending_qed))
+      if (report.timed_out) repl_session.discard_last_edit()
+      val probe =
+        !report.timed_out && report.success && !repl_session.current_thy_ended && probe_state
+      JSON.Format(report.fields ++ probe_fields(probe, probe_budget_ms))
     }
   }
+
+  /** `proof_open` / `pending_qed` of a report (both false without probing), or JSON null
+   *  for both plus `probe_error` when a probe fails (REPL-11, D1). */
+  private def probe_fields(probe: Boolean, probe_budget_ms: Long): JSON.Object.T =
+    if (!probe) JSON.Object("proof_open" -> false, "pending_qed" -> false)
+    else post_report_probes(probe_budget_ms) match {
+      case Right((proof_open, pending_qed)) =>
+        JSON.Object("proof_open" -> proof_open, "pending_qed" -> pending_qed)
+      case Left(error) =>
+        JSON.Object("proof_open" -> null, "pending_qed" -> null, "probe_error" -> error)
+    }
 
   /** INCREMENTAL counterpart of step_chunk_report (Phase B1): diff `text`
    *  against the live node and submit the difference as ONE PIDE edit, so PIDE
@@ -91,22 +104,18 @@ trait Backend_File_Ops { this: ReplBackend =>
    *  append-only chunk step_chunk_report can drop via discard_last_edit. The
    *  report carries timed_out=true and the partial state stays for inspection
    *  (LSP-style). probe_state has the same meaning as in step_chunk_report. */
-  def sync_document(text: String, wall_budget_ms: Long, probe_state: Boolean): String = {
+  def sync_document(
+      text: String, wall_budget_ms: Long, probe_state: Boolean, probe_budget_ms: Long
+  ): String = {
     Repl_Output.reset()
     repl_session.replace_document(text, wall_budget_ms) match {
       case Left(reason) => Json_Reports.sync_fallback_report(reason)
       case Right(report) =>
-        val proof_open =
-          if (report.timed_out) false  // replace kept (no discard) — see scaladoc
-          else if (!report.success) false
-          else if (repl_session.current_thy_ended) false  // trailing `end`: theory closed
-          else probe_state && in_proof()
-        val pending_qed = proof_open && open_subgoals().isEmpty
+        // a timed-out replace is kept (no discard) — see scaladoc
+        val probe =
+          !report.timed_out && report.success && !repl_session.current_thy_ended && probe_state
         JSON.Format(
-          report.fields
-            + ("proof_open" -> proof_open)
-            + ("pending_qed" -> pending_qed)
-            + ("line_semantics" -> "absolute"))
+          report.fields ++ probe_fields(probe, probe_budget_ms) + ("line_semantics" -> "absolute"))
     }
   }
 

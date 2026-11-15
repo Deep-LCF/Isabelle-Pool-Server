@@ -39,12 +39,12 @@ import isabelle._
  *  `Repl_Session.with_probe_before_end`, whose bracket always removes it). */
 object Backend_Probes {
   /** Wall budgets for the overlay queries. Env-tunable, read once per JVM from
-   *  the gateway's environment. Of these variables only ISABELLE_REPL_MEM_TIMEOUT
-   *  is also read by the Python side (Repl.MEM_TIMEOUT_S, its wait for
-   *  mem_stats). server/app/core/config.py defines Repl.SUBGOALS_TIMEOUT_S,
-   *  LOCAL_FACTS_TIMEOUT_S and GLOBAL_FACTS_TIMEOUT_MIN too, but nothing reads
-   *  them: the Python waits for these calls are the routes' own timeouts
-   *  (docs/ISSUES.md REPL-11, ENV-1). */
+   *  the gateway's environment. The post-report probes of the three report calls
+   *  (`verify_chunk`, `step_chunk_report`, `sync_document`) do NOT use these: Python
+   *  passes their budget per call (`probe_budget_ms`, from Repl.SUBGOALS_TIMEOUT_S),
+   *  and its wait is the request budget plus two probes plus the grace (REPL-11, D1 R2).
+   *  ISABELLE_REPL_MEM_TIMEOUT is also read by Python (Repl.MEM_TIMEOUT_S); the
+   *  LOCAL_FACTS / GLOBAL_FACTS budgets only here (docs/ISSUES.md REPL-11, ENV-1). */
   val SUBGOALS_BUDGET_MS: Long =
     sys.env.get("ISABELLE_REPL_SUBGOALS_TIMEOUT").flatMap(_.toLongOption).getOrElse(20L) * 1000L
   val LOCAL_FACTS_BUDGET_MS: Long =
@@ -139,22 +139,33 @@ trait Backend_Probes { this: ReplBackend =>
   /** Pretty-printed open subgoals of the current proof state ([] when not in a
    *  proof — including after a trailing theory `end`, which closes the theory
    *  with no proof open by definition). Consumed via GET .../subgoals by both MCPs. */
-  def open_subgoals(): java.util.List[String] = {
-    val subgoals =
-      if (!repl_session.current_thy_begun) List()
-      else if (repl_session.current_thy_ended) List()  // post-`end`: no proof can be open
-      else state_query("isabelle_pool_server_goals_query", Nil, SUBGOALS_BUDGET_MS, skip_end = false)
-    subgoals.asJava
-  }
+  def open_subgoals(): java.util.List[String] = open_subgoals_within(SUBGOALS_BUDGET_MS).asJava
+
+  private def open_subgoals_within(budget_ms: Long): List[String] =
+    if (!repl_session.current_thy_begun) List()
+    else if (repl_session.current_thy_ended) List()  // post-`end`: no proof can be open
+    else state_query("isabelle_pool_server_goals_query", Nil, budget_ms, skip_end = false)
 
   /** True while the toplevel is inside a proof block (the ML `Toplevel.is_proof`
    *  predicate: true for the whole block lifetime, including after a terminal
    *  `show` while `qed` is still pending). Definitionally false after a trailing
    *  theory `end` (a successful `end` means no proof is open). */
-  def in_proof(): Boolean =
+  def in_proof(): Boolean = in_proof_within(SUBGOALS_BUDGET_MS)
+
+  private def in_proof_within(budget_ms: Long): Boolean =
     if (!repl_session.current_thy_begun) false
     else if (repl_session.current_thy_ended) false  // post-`end`: no proof can be open
-    else state_query("isabelle_pool_server_in_proof_query", Nil, SUBGOALS_BUDGET_MS, skip_end = false) == List("1")
+    else state_query("isabelle_pool_server_in_proof_query", Nil, budget_ms, skip_end = false) == List("1")
+
+  /** The post-report probes of the three report calls, in one place (REPL-11, D1):
+   *  `in_proof`, then `open_subgoals` only when a proof is open, each with
+   *  `budget_ms`. Right((proof_open, pending_qed)), or Left(the probe's failure). */
+  private[repl] def post_report_probes(budget_ms: Long): Either[String, (Boolean, Boolean)] =
+    try {
+      val proof_open = in_proof_within(budget_ms)
+      Right((proof_open, proof_open && open_subgoals_within(budget_ms).isEmpty))
+    }
+    catch { case ERROR(msg) => Left(msg) }
 
   /** Facts visible in the current proof context; consumed via
    *  GET .../facts/local by both MCPs. On a finished theory the query hosts on

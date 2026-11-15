@@ -78,20 +78,43 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
    * also carries `pending_qed`=true so the caller knows the only missing step is `qed`
    * (vs. real remaining goals, which need proof work). For a rolled-back (failed) chunk
    * both are false (nothing was kept).
+   *
+   * The probes after a successful report run with `probe_budget_ms` (Python's budget,
+   * REPL-11 D1 R2). When one fails, the chunk is discarded and the call fails:
+   * `success` false, the commands kept, an `error` that names the probe and says the
+   * chunk was rolled back and can be retried, and `probe_error`. When the discard fails
+   * too, the session state is unknown: the `error` says so and `state_unknown` is true,
+   * and Python discards the session (error_kind `session_poisoned`).
    */
-  def verify_chunk(isar_string: String, wall_budget_ms: Long): String = {
+  def verify_chunk(isar_string: String, wall_budget_ms: Long, probe_budget_ms: Long): String = {
     Repl_Output.reset()
     if (!repl_session.current_thy_begun)
       Json_Reports.failed_chunk_report("theory not begun")
     else {
       repl_session.send_edit(isar_string)
       val report = repl_session.chunk_status_report(wall_budget_ms)
-      val proof_open =
-        if (!report.success) { repl_session.discard_last_edit(); false }
-        else in_proof()  // kept chunk: block still open (goals pending OR qed pending)
-      val pending_qed =
-        report.success && proof_open && open_subgoals().isEmpty  // discharged, needs only qed
-      JSON.Format(report.fields + ("proof_open" -> proof_open) + ("pending_qed" -> pending_qed))
+      if (!report.success) {
+        repl_session.discard_last_edit()
+        JSON.Format(report.fields + ("proof_open" -> false) + ("pending_qed" -> false))
+      }
+      else post_report_probes(probe_budget_ms) match {
+        case Right((proof_open, pending_qed)) =>  // kept chunk; qed may be all that is missing
+          JSON.Format(report.fields + ("proof_open" -> proof_open) + ("pending_qed" -> pending_qed))
+        case Left(probe) =>
+          val rolled_back =
+            try { repl_session.discard_last_edit(); true }
+            catch { case ERROR(_) => false }
+          val error =
+            if (rolled_back)
+              "post-report probe failed: " + probe +
+                "; the chunk was rolled back and can be retried"
+            else
+              "post-report probe failed: " + probe +
+                "; rolling the chunk back failed too, so the session state is unknown"
+          JSON.Format(report.fields + ("success" -> false) + ("proof_open" -> false) +
+            ("pending_qed" -> false) + ("error" -> error) + ("probe_error" -> probe) +
+            ("state_unknown" -> !rolled_back))
+      }
     }
   }
 

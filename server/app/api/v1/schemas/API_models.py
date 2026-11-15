@@ -178,7 +178,8 @@ class DocumentLoadResponse(BaseModel):
     error: str | None = None
     error_kind: str | None = Field(
         default=None,
-        description="'memory' | 'prover_died' | None (see CommandResponse).",
+        description="'memory' | 'prover_died' | 'probe_failed' (the report's proof_open / "
+        "pending_qed are null: a post-report probe failed) | None (see CommandResponse).",
     )
     execution_time: float
     report: Optional[Dict[str, Any]] = None
@@ -487,7 +488,9 @@ class ChunkVerifyResponse(BaseModel):
         default=None,
         description="'memory' when a command failed because the ML runtime ran out of "
         "memory, 'prover_died' when the session's ML process is gone (session "
-        "discarded), None for ordinary proof errors / success.",
+        "discarded), 'probe_failed' when a post-report probe failed and the chunk was "
+        "rolled back (retry it), 'session_poisoned' when that rollback failed too (state "
+        "unknown; session discarded), None for ordinary proof errors / success.",
     )
 
 # ---------------------------------------------------------------------------

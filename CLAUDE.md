@@ -267,11 +267,14 @@ ISABELLE_SESSION_THREADS=4         # Isabelle `threads` per session (default 4).
 
 # Prover wait budgets (Scala side; every wait on the prover is wall-bounded — ISSUES.md Bug 15)
 ISABELLE_REPL_SETTLE_TIMEOUT=60    # Settle budget (s) for waits with no request timeout (rollback, vector_step)
-ISABELLE_REPL_SUBGOALS_TIMEOUT=20  # Overlay query budgets (s): subgoals/in_proof/state; also
+ISABELLE_REPL_SUBGOALS_TIMEOUT=20  # Overlay query budgets (s): subgoals/in_proof/state; also the
+                                   # post-report probe budget Python passes to the report calls
+                                   # (verify_chunk, step/sync report: probe_budget_ms; REPL-11)
 ISABELLE_REPL_LOCAL_FACTS_TIMEOUT=20        #   LOCAL_FACTS, GLOBAL_FACTS_TIMEOUT_MINUTES (5)
 ISABELLE_REPL_MEM_TIMEOUT=5        # Per-session memory probe budget (pid + Poly/ML heap stats)
-ISABELLE_TIMEOUT_BACKEND_GRACE=10  # Python-side future timeout = request timeout + this grace,
-                                   # so the JVM's own timeout result (with rollback) arrives first
+ISABELLE_TIMEOUT_BACKEND_GRACE=10  # Python waits: a report call waits request timeout + 2 x probe
+                                   # budget + this grace (server/app/services/backend_waits.py), so
+                                   # the JVM's own result (with rollback) arrives first
 
 # Caching and memory
 ISABELLE_ENABLE_CACHE=false        # Enable session caching (default false)
@@ -340,7 +343,7 @@ The server exposes Prometheus metrics and k8s-style health probes (no extra flag
   words the advice. Every response also carries the `X-Memory-State` header (cached tier, no I/O),
   every 503 body carries `error` (`memory_pressure` with the same facts, `pool_full`,
   `gateway_unavailable`) plus `Retry-After`, and step/chunk/document results carry `error_kind`
-  (`memory` | `prover_died` | null). Leased sessions are never evicted (owner decision), with one exception (decision B-22, 2026-11-14): a gateway that runs out of memory is replaced (`ISABELLE_GATEWAY_FATAL_ON_OOM`, default on), and every session on it ends, leased ones included.
+  (`memory` | `prover_died` | `probe_failed` (a post-report probe failed: verify_chunk rolled the chunk back, a document report has `proof_open: null`) | `session_poisoned` (the rollback failed too; the session was discarded) | null). Leased sessions are never evicted (owner decision), with one exception (decision B-22, 2026-11-14): a gateway that runs out of memory is replaced (`ISABELLE_GATEWAY_FATAL_ON_OOM`, default on), and every session on it ends, leased ones included.
 - `GET /healthz` — liveness (always 200 if the process serves).
 - `GET /readyz` — readiness: 200 when the gateway is alive, else 503.
 - `GET /` — human-readable health summary (sessions, memory, `gateway_alive`).

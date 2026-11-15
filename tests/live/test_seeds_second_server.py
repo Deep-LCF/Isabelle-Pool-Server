@@ -17,8 +17,8 @@ import pytest
 from .support import Api, cpu_seconds, poly_pids
 
 
-@pytest.mark.xfail(strict=True, reason="REPL-11: a failed probe keeps the chunk; the retry hits a duplicate fact (S7)")
 def test_repl11_budget0_verify_chunk_discards_the_chunk(second_server: Callable[..., Api]) -> None:
+    """REPL-11, fixed in S7: a regression test now. Also the document path at budget 0."""
     srv = second_server(ISABELLE_REPL_SUBGOALS_TIMEOUT="0")
     with srv.session(label="live-repl11") as s:
         s.enter("Probe_Budget0")
@@ -32,6 +32,13 @@ def test_repl11_budget0_verify_chunk_discards_the_chunk(second_server: Callable[
         assert "Duplicate" not in (b2.get("error") or ""), b2
         assert b2.get("error_kind") == "probe_failed", b2
         assert "lemma foo" not in source.text, source.text[:500]
+    with srv.session(label="live-repl11-doc") as s:
+        # no trailing `end`, or no probe runs
+        doc = s.document('theory Probe_Doc imports Main begin\nlemma foo: "True" by simp', timeout=120)
+        body = doc.json()
+        assert body.get("error_kind") == "probe_failed", body
+        rep = body.get("report") or {}
+        assert rep.get("proof_open") is None and rep.get("probe_error"), rep
 
 
 @pytest.mark.xfail(strict=True, reason="SRV-23: a run kept by PUT /document has no bound (S16)")

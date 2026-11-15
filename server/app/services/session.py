@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import concurrent.futures
 import json
 import re
 import threading
@@ -12,7 +11,8 @@ import py4j
 
 from server.app.core.config import Logging, Timeouts, RegularExp
 from server.app.core.logging import get_logger, logging_context
-from server.app.errors import BackendTimeout, SessionError, SessionLeaseError, SessionNotFound
+from server.app.errors import SessionError, SessionLeaseError, SessionNotFound
+from server.app.services.backend_waits import call_backend, probe_budget_ms, report_call_wait_s
 from server.app.services import sledgehammer_budget
 from server.app.services.threaded_backend import T, ThreadedBackend
 from server.app.services.success_checker import (
@@ -94,20 +94,7 @@ class _Isabelle_Session:
             )
 
     def _call_backend(self, fn: Callable[[], T], timeout: Optional[float] = None) -> T:
-        fut: concurrent.futures.Future[T] = self.backend.submit(fn)
-        try:
-            return fut.result(timeout=timeout)
-        except TimeoutError:
-            raise BackendTimeout(f"Backend call timed out after {timeout:.1f}s") from None
-        except RuntimeError as e:
-            # A session looked up via get_session can be closed/evicted before
-            # the operation reaches the worker; report that truthfully as a
-            # retryable 404 rather than an opaque 500.
-            if "shutting down" in str(e) or "shut down before job executed" in str(e):
-                raise SessionNotFound(
-                    f"Session {self.session_id} was closed while the request was in flight"
-                ) from None
-            raise
+        return call_backend(self.backend, self.session_id, fn, timeout)  # backend_waits.py
 
     def update_activity(self):
         self.last_activity = time.time()
@@ -415,11 +402,10 @@ class _Isabelle_Session:
         budget_ms = int(max(0.0, timeout) * 1000)
         probe_state = not self._ends_with_theory_end(text)
         start_time = time.time()
-        # Backend bounds the work at budget_ms; give the Python call extra grace
-        # so the Python side never times out before the backend returns its report.
+        # The JVM bounds the work (budget + two probes); the wait outlasts it (backend_waits).
         report_json = self._call_backend(
-            lambda: self.backend.raw.step_chunk_report(text, budget_ms, probe_state),
-            timeout=timeout + Timeouts.COMMAND_DEFAULT,
+            lambda: self.backend.raw.step_chunk_report(text, budget_ms, probe_state, probe_budget_ms()),
+            timeout=report_call_wait_s(timeout),
         )
         execution_time = time.time() - start_time
         _, success, error_message = self._store_and_interpret_report(
@@ -444,11 +430,10 @@ class _Isabelle_Session:
         budget_ms = int(max(0.0, timeout) * 1000)
         probe_state = not self._ends_with_theory_end(text)
         start_time = time.time()
-        # Backend bounds the work at budget_ms; give the Python call extra grace
-        # so the Python side never times out before the backend returns its report.
+        # The JVM bounds the work (budget + two probes); the wait outlasts it (backend_waits).
         report_json = self._call_backend(
-            lambda: self.backend.raw.sync_document(text, budget_ms, probe_state),
-            timeout=timeout + Timeouts.COMMAND_DEFAULT,
+            lambda: self.backend.raw.sync_document(text, budget_ms, probe_state, probe_budget_ms()),
+            timeout=report_call_wait_s(timeout),
         )
         execution_time = time.time() - start_time
         try:
@@ -765,11 +750,10 @@ class _Isabelle_Session:
                     preview_text(chunk, Logging.COMMAND_PREVIEW_CHARS),
                 )
                 try:
-                    # Backend bounds the work at budget_ms; give the Python call extra grace
-                    # so the Python side never times out before the backend returns its report.
+                    # The JVM bounds the work (budget + two probes); the wait outlasts it.
                     report_json = self._call_backend(
-                        lambda: self.backend.raw.verify_chunk(chunk, budget_ms),
-                        timeout=timeout + Timeouts.COMMAND_DEFAULT,
+                        lambda: self.backend.raw.verify_chunk(chunk, budget_ms, probe_budget_ms()),
+                        timeout=report_call_wait_s(timeout),
                     )
                     execution_time = time.time() - start_time
                 except SessionError:

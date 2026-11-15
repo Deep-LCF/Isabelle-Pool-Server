@@ -59,7 +59,7 @@ class _FakeRaw:
         self.steps.append(text)
         return None  # success checkers degrade None -> no error output
 
-    def verify_chunk(self, chunk, budget_ms):
+    def verify_chunk(self, chunk, budget_ms, probe_budget_ms):
         return (
             '{"timed_out": false, "success": true, "proof_open": false, '
             '"pending_qed": false, "used_sorry": false, "elapsed_ms": 1, '
@@ -68,7 +68,7 @@ class _FakeRaw:
             '"messages": []}]}'
         )
 
-    def step_chunk_report(self, text, budget_ms, probe_state):
+    def step_chunk_report(self, text, budget_ms, probe_state, probe_budget_ms):
         self.probe_states.append(probe_state)
         return (
             '{"timed_out": false, "success": false, "proof_open": false, '
