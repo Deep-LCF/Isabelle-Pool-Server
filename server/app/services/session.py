@@ -483,7 +483,7 @@ class _Isabelle_Session:
 
     def load_document(self, text: str, thy_name: Optional[str] = None,
                       imports: Optional[List[str]] = None,
-                      timeout: float = Timeouts.COMMAND_DEFAULT,
+                      timeout: Optional[float] = Timeouts.COMMAND_DEFAULT,
                       report: bool = False) -> SmallStepExecuteResult:
         """Replace the session's whole document with ``text`` (the file-sync primitive).
 
@@ -514,6 +514,8 @@ class _Isabelle_Session:
         runaway commands; the incremental path keeps the replace (no single
         insert to discard) and reports timed_out.
         """
+        if timeout is None:  # a null budget means the default, before any backend call (SRV-22)
+            timeout = Timeouts.COMMAND_DEFAULT
         self.update_activity()
         self._acquire_request()
         start_time = time.time()

@@ -26,3 +26,16 @@ def test_the_name_comes_from_thy_name_or_the_header() -> None:
     assert derive("lemma x: True by simp", "B", None) == "B"
     assert derive("lemma x: True by simp", None, ["Main"]) is None  # body mode needs thy_name
     assert derive("lemma x: True by simp", None, None) is None
+
+
+def test_a_null_timeout_means_the_default_budget_srv22() -> None:
+    """SRV-22: report=True with timeout=None used to reset the session and then fail on
+    max(0.0, None); now it runs like the default budget, on either path."""
+    from test_document_sync import _DOC_V2  # pylint: disable=import-outside-toplevel
+
+    session = _make_session()
+    first = session.load_document(_DOC_V1, report=True, timeout=None)  # reset path
+    assert first.success is True
+    session.load_document(_DOC_V2, report=True, timeout=None)  # sync path
+    assert len(session.backend.raw.sync_calls) == 1
+    assert session.backend.raw.sync_calls[0][1] > 0  # the default budget, in ms
