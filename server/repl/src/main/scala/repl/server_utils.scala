@@ -62,7 +62,11 @@ object Server_Utils {
     Isabelle_Thread.fork(name = "session_start") {
       try {
         val args = Server_Commands.Session_Start.Args(
-          build = Server_Commands.Session_Build.Args(session = field, options = options, dirs = dirs)
+          // preferences = "": a session starts from Isabelle's defaults plus IPS's own
+          // options, never from $ISABELLE_HOME_USER/etc/preferences, which may set
+          // skip_proofs, quick_and_dirty or auto tools and so change a verdict (REPL-33).
+          build = Server_Commands.Session_Build.Args(
+            session = field, preferences = "", options = options, dirs = dirs)
         )
         val (res, entry) =
           Server_Commands.Session_Start.command(
