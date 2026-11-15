@@ -101,7 +101,13 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
       Json_Reports.failed_chunk_report(Backend_Chunk_Ops.THEORY_ENDED)
     else {
       repl_session.send_edit(isar_string)
-      val report = repl_session.chunk_status_report(wall_budget_ms)
+      val report =
+        try repl_session.chunk_status_report(wall_budget_ms)
+        catch {
+          case exn: Throwable =>  // before the keep decision: drop the chunk (REPL-31)
+            try repl_session.discard_last_edit() catch { case ERROR(_) => }
+            throw exn
+        }
       if (!report.success) {
         repl_session.discard_last_edit()
         JSON.Format(report.fields + ("proof_open" -> false) + ("pending_qed" -> false))
