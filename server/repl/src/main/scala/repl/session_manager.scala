@@ -234,7 +234,11 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
     // started prover behind: the caller never receives a handle to it.
     try {
       if (initial_thys.nonEmpty) {
-        session.use_theories(initial_thys)
+        // REPL-18 (c): a load that returns ok = false (a theory error that does not
+        // throw) fails the creation too, through the same catch, instead of handing out
+        // a session whose import silently lacks the theory.
+        val loaded = session.use_theories(initial_thys)
+        if (!loaded.ok) error(Session_Manager.failed_load_message(loaded))
       }
     } catch {
       case exn: Throwable =>
@@ -365,5 +369,22 @@ object Session_Manager {
   /** How long a second [[Session_Manager.shutdown]] waits for the first one (s). */
   val SHUTDOWN_WAIT_S: Long =
     sys.env.get("ISABELLE_REPL_SHUTDOWN_WAIT").flatMap(_.toLongOption).getOrElse(120L)
+
+  /** The message of a creation whose initial theories did not load (REPL-18 (c)): the
+   *  first node whose status is not ok, and its first error, as Isabelle's own server
+   *  command reports them (Pure/Tools/server_commands.scala, `use_theories`). */
+  def failed_load_message(result: Headless.Use_Theories_Result): String = {
+    val failed = (result.nodes ++ result.nodes_committed).filterNot(_._2.ok)
+    failed.headOption match {
+      case None => "initial theories did not load (use_theories: ok = false)"
+      case Some((name, _)) =>
+        val first_error =
+          result.snapshot(name).messages.collectFirst {
+            case (tree, _) if Protocol.is_error(tree) => XML.content(tree)
+          }
+        "initial theory " + name.theory + " did not load" +
+          first_error.map(msg => ": " + msg).getOrElse("")
+    }
+  }
 }
 
