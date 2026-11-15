@@ -5,6 +5,7 @@ requirements = \
 sources = \
   src/main/scala/repl/document_utils.scala \
     src/main/scala/repl/edit_utils.scala \
+  src/main/scala/repl/ips_build.scala \
   src/main/scala/repl/json_reports.scala \
   src/main/scala/repl/repl_backend.scala \
   src/main/scala/repl/backend_lifecycle.scala \
@@ -22,3 +23,5 @@ sources = \
   src/main/scala/repl/thy_parsing.scala \
   src/main/scala/repl/thy_status.scala
 main = repl.Gateway_App
+services = \
+  repl.Ips_Build_Tools

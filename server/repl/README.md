@@ -18,7 +18,7 @@ server/app (Python)  ──Py4J──▶  one shared gateway JVM (repl_backend_g
 | `thys/` | `IsabelleREPL.thy` (base theory for default sessions) and generated wrapper `.thy` files. |
 | `Admin/` | `init` (component registration — the fix for ISSUES.md Bug 7; a fast no-op once done), `ensure_settings.sh` (ML heap cap + JVM GC logging in the user settings; shared with `deploy/native_setup.sh`), `container_entrypoint.sh` (init → settings → `exec`s the API server), `etc/`, admin Scala tools. |
 | `etc/` | Isabelle component settings/options for this directory. |
-| `etc/build.props` | Isabelle component build description: `isabelle scala_build` compiles `src/main/scala/repl/` into `lib/repl.jar` (Py4J/spliff come from the registered contribs). `build.gradle` / `gradlew` are kept for IDE import (Metals/IntelliJ) only. |
+| `etc/build.props` | Isabelle component build description: `isabelle scala_build` compiles `src/main/scala/repl/` into `lib/repl.jar` (Py4J/spliff come from the registered contribs), and registers the tool `isabelle ips_build` (`ips_build.scala`: Isabelle's `build` without the user's preferences file; big-step and the heap pool run it, REPL-33; re-sync it at every Isabelle upgrade). The jar must exist before the first big-step or heap build: the gateway's start builds it, `native_setup.sh` and the Dockerfile build it eagerly; without it a build fails with `Unknown Isabelle tool: "ips_build"`. `build.gradle` / `gradlew` are kept for IDE import (Metals/IntelliJ) only. |
 
 ## Build
 

@@ -378,7 +378,7 @@ class HeapPool:
         started = time.time()
         try:
             proc = await asyncio.create_subprocess_exec(
-                self.isabelle, "build", "-b", "-d", root_dir, name,
+                self.isabelle, Heap.BUILD_TOOL, "-b", "-d", root_dir, name,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                 start_new_session=True,   # its own process group: killed whole on timeout
             )

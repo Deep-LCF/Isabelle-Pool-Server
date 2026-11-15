@@ -103,6 +103,10 @@ class Heap:
     MAX_CONCURRENT_BUILDS: Final = int(os.getenv("ISABELLE_MAX_CONCURRENT_BUILDS", "1"))
     BUILD_TIMEOUT_S: Final = float(_heap_env("BUILD_TIMEOUT_S", "3600"))
     DEFAULT_TASK_GROUP: Final = "default"
+    # The Isabelle tool every server-run build uses (big-step, the heap pool): our
+    # component's `ips_build`, Isabelle's `build` without the user's preferences file
+    # (server/repl/src/main/scala/repl/ips_build.scala; REPL-33). Same name there.
+    BUILD_TOOL: Final = "ips_build"
     # Remove the on-disk heap image + build logs when a heap record is deleted
     # and no other pool entry references the same session name.
     GC_IMAGES: Final = _heap_env("GC_IMAGES", "true").lower() == "true"

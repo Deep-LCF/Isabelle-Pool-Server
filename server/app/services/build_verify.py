@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Awaitable, Callable, Dict, List, Optional
 
 from server.app.core.logging import get_logger
-from server.app.core.config import RegularExp
+from server.app.core.config import Heap, RegularExp
 from server.app.services.internal_models import BigStepExecuteResult
 
 try:
@@ -272,7 +272,7 @@ class BuildVerifier:
 
             cmd = [
                 self.isabelle_bin,
-                "build",
+                Heap.BUILD_TOOL,  # ips_build: Isabelle's build without the preferences file
                 "-D",
                 str(temp_dir),
                 "-j",
