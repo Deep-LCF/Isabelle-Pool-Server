@@ -22,7 +22,7 @@ from server.app.services.heap_pool import HeapBuildInProgress, HeapNotFound
 from server.app.services.session_manager import SessionManager
 
 from ..deps import HeapPoolDep, require_admin_token, safe_segment
-from ..schemas.API_models import (
+from ..schemas.heap_models import (
     AvailableHeapsResponse,
     HeapBuildRequest,
     HeapEntryResponse,

@@ -10,6 +10,11 @@ from server.app.core.input_guards import (
     validate_project_path,
     validate_safe_name,
 )
+# The heap-pool models live in heap_models.py (size gate); re-exported for older imports.
+from server.app.api.v1.schemas.heap_models import (  # noqa: F401  pylint: disable=unused-import
+    AvailableHeap, AvailableHeapsResponse, HeapBuildRequest, HeapEntryResponse, HeapGroupInfo,
+    HeapGroupsResponse, HeapListResponse, HeapManifestResponse, HeapTheoryFile,
+)
 
 
 def _opt_safe_name(what: str):
@@ -506,76 +511,6 @@ class ChunkVerifyResponse(BaseModel):
         "unknown; session discarded), None for ordinary proof errors / success.",
     )
 
-# ---------------------------------------------------------------------------
-# Heap pool (Stage 3): verified per-project heaps + task-group tenancy
-# ---------------------------------------------------------------------------
-
-
-class HeapBuildRequest(BaseModel):
-    task_group: str = Field(description="Owning task group (required; namespace isolation).")
-    project: str = Field(description="Absolute path of the project dir (theories = top-level .thy files).")
-    session_name: Optional[str] = Field(
-        default=None,
-        description="Isabelle session name for the heap. Default: parsed from a "
-                    "user-provided ROOT, else derived from the project dir name.",
-    )
-
-    check_task_group = field_validator("task_group")(classmethod(_opt_safe_name("task_group")))
-    check_session_name = field_validator("session_name")(classmethod(_opt_safe_name("session_name")))
-
-    @field_validator("project")
-    @classmethod
-    def _project_under_allowed_roots(cls, v: str) -> str:
-        return validate_project_path(v)
-
-
-class HeapTheoryFile(BaseModel):
-    path: str
-    sha256: str
-    mtime: float
-
-
-class HeapEntryResponse(BaseModel):
-    task_group: str
-    project: str
-    session_name: str
-    root_dir: str
-    fingerprint: str
-    status: str = Field(description="One of: building | ready | stale | failed.")
-    built_at: Optional[float] = None
-    built_by: Optional[str] = None
-    build_log_tail: str = ""
-
-
-class HeapListResponse(BaseModel):
-    heaps: List[HeapEntryResponse]
-
-
-class HeapManifestResponse(HeapEntryResponse):
-    """The full inspection record: what the heap was built from."""
-    root_text: str
-    theory_files: List[HeapTheoryFile]
-
-
-class HeapGroupInfo(BaseModel):
-    task_group: str
-    heap_count: int
-    ready: int
-
-
-class AvailableHeap(BaseModel):
-    """One heap image on disk (base session image or pool-built)."""
-    session: str
-    platform: str
-    size_mb: float
-    modified: str
-    origin: str = Field(description="One of: pool | user | distribution.")
-    path: str
-
-
-class AvailableHeapsResponse(BaseModel):
-    heaps: List[AvailableHeap]
-
 
 class ParseTheoryHeaderRequest(BaseModel):
     text: str
@@ -593,7 +528,3 @@ class ParseTheoryHeaderResponse(BaseModel):
         "session (HOL-Cardinals.Cardinals -> HOL-Cardinals); path imports never "
         "count. A session started on it builds the image if the server lacks it."
     )
-
-
-class HeapGroupsResponse(BaseModel):
-    groups: List[HeapGroupInfo]

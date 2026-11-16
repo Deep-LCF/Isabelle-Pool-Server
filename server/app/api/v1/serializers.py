@@ -7,10 +7,10 @@ from server.app.services.unicode_normaliser import normalise_for_isabelle
 
 from .schemas.API_models import (
     CommandRange,
-    HeapEntryResponse,
     LocatedCommand,
     Position,
 )
+from .schemas.heap_models import HeapEntryResponse
 
 logger = get_logger(__name__)
 
