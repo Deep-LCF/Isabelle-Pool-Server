@@ -441,12 +441,13 @@ val _ =
     (fn {state = st, args, writeln_result, ...} =>
       let
         val thy = ips_strict_theory st;
+        val keywords = Thy_Header.get_keywords thy;
         val toks = IPS_Strict.text_tokens thy (ips_arg args 1);
-        val findings = if ips_flag args 0 then IPS_Strict.step_findings toks else [];
+        val findings = if ips_flag args 0 then IPS_Strict.step_findings keywords toks else [];
         fun flag b = if b then "1" else "0";
       in
         List.app (fn f => writeln_result ("finding\t" ^ f)) findings;
-        writeln_result ("unnamed\t" ^ flag (not (null (IPS_Strict.unnamed_goals toks))));
+        writeln_result ("unnamed\t" ^ flag (not (null (IPS_Strict.unnamed_goals keywords toks))));
         writeln_result ("sorry\t" ^ flag (IPS_Strict.has_sorry_command toks));
         List.app (fn (name, _) => writeln_result ("fact\t" ^ name)) (IPS_Strict.own_facts thy)
       end);
@@ -459,7 +460,8 @@ val _ =
         val text = ips_arg args 2;
         val findings =
           if ips_flag args 0 andalso text <> ""
-          then IPS_Strict.step_findings (IPS_Strict.text_tokens thy text) else [];
+          then IPS_Strict.step_findings (Thy_Header.get_keywords thy) (IPS_Strict.text_tokens thy text)
+          else [];
         val rows = IPS_Strict.new_fact_oracles thy (drop 3 args);
       in
         List.app (fn f => writeln_result ("finding\t" ^ f)) findings;

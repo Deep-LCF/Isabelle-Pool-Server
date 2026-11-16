@@ -5,11 +5,13 @@
       commands, and any proper token whose base name is `quick_and_dirty`, `skip_proof`,
       `smt_oracle`, `eval`, `normalization` or `inductify`, in every spelling (a string,
       `\ddd` escapes and a `Pure.` qualifier are read by the lexer);
-    - a top-level goal whose statement has no name anywhere (head or a `shows` conclusion)
-      is refused, since unnamed theorems are not facts and no check can see them;
+    - a top-level goal (keyword kind `thy_goal_stmt`) whose statement has no name anywhere
+      (head or a `shows` conclusion) is refused, since unnamed theorems are not facts and no
+      check can see them; the names are read with Isabelle's own statement parser, so a name
+      Isabelle reads as empty (`lemma "":`) is unnamed (round 3 review IR-18, IR-39);
     - every fact the theory stores is checked for ANY oracle, with quickcheck's generator
-      equations (proved by `cheat_tac` for every datatype) excluded by name pattern AND
-      left-hand head.
+      equations (proved by `cheat_tac` for every datatype) excluded by quickcheck's name
+      shape, left-hand head and `skip_proof` as their only oracle (IR-36).
 
     One ML source for big-step's server-written check theory (FIX_PLAN_V4 U14) and the
     small-step checks (U16, SRV-33), which every session loads with its wrapper theory: the
@@ -24,10 +26,12 @@ sig
   val token_findings: Token.T list -> string list
   val word_findings: Token.T list -> string list
   val has_sorry_command: Token.T list -> bool
-  val unnamed_goals: Token.T list -> string list
-  val step_findings: Token.T list -> string list
+  val names_a_fact: Token.T list -> bool
+  val unnamed_goals: Keyword.keywords -> Token.T list -> string list
+  val step_findings: Keyword.keywords -> Token.T list -> string list
   val oracles_of: theory -> thm list -> string list
   val is_generator_equation: string * thm list -> bool
+  val excluded: string * thm list -> string list -> bool
   val oracle_findings: theory -> theory -> string list
   val own_facts: theory -> (string * thm list) list
   val new_fact_oracles: theory -> string list -> (string * string list) list
@@ -70,59 +74,48 @@ val has_sorry_command = exists (fn t => is_sorry_command t orelse
 
 (* === Unnamed top-level goals (S3f-D3: no name anywhere in the statement) === *)
 
-val goal_commands = ["lemma", "theorem", "corollary", "proposition", "schematic_goal"];
-val clause_keywords =
-  ["fixes", "assumes", "defines", "includes", "notes", "obtains", "constrains", "if", "for"];
-
-fun is_kw s t = Token.keyword_with (fn x => x = s) t;
-fun is_name t =
-  exists (fn k => Token.is_kind k t)
-    [Token.Ident, Token.Long_Ident, Token.Sym_Ident, Token.Nat, Token.String];
-
-(* the tokens after the bracket that closes one already open *)
-fun close opn cls n (t :: ts) =
-      let val n' = if is_kw opn t then n + 1 else if is_kw cls t then n - 1 else n
-      in if n' = 0 then SOME ts else close opn cls n' ts end
-  | close _ _ _ [] = NONE;
-
-(* `name [attributes] :` at the start *)
-fun named (t :: ts) =
-      is_name t andalso
-        (case (case ts of a :: rest => if is_kw "[" a then close "[" "]" 1 rest else SOME ts
-                        | [] => NONE) of
-          SOME (c :: _) => is_kw ":" c
-        | _ => false)
-  | named [] = false;
-
-(* a target `(in L)` before the binding *)
-fun drop_target (t :: ts) =
-      if is_kw "(" t then the_default (t :: ts) (close "(" ")" 1 ts) else t :: ts
-  | drop_target [] = [];
-
-(* a named conclusion: after `shows`, or after `and` while in the shows part *)
-fun shows_named [] _ = false
-  | shows_named (t :: ts) in_shows =
-      if is_kw "shows" t then named ts orelse shows_named ts true
-      else if exists (fn k => is_kw k t) clause_keywords then shows_named ts false
-      else if in_shows andalso is_kw "and" t then named ts orelse shows_named ts true
-      else shows_named ts in_shows;
+(* The theorem commands' own grammar, copied from Pure.thy:552-566 (Isabelle2026), where it is
+   local (re-sync at every Isabelle upgrade, like ips_build.scala), behind Outer_Syntax's
+   `(in L)` target (outer_syntax.ML:159-162). A statement names a fact when its head binding
+   or a `shows` conclusion's binding is not empty as Isabelle reads it: `Parse.name` takes a
+   string, so `lemma "":` is the empty binding and stores no fact (IR-18). A body the parser
+   rejects names nothing; Isabelle rejects that command too. *)
+local
+  val long_keyword = Parse_Spec.includes >> K "" || Parse_Spec.long_statement_keyword;
+  val long_statement =
+    Scan.optional (Parse_Spec.opt_thm_name ":" --| Scan.ahead long_keyword) Binding.empty_atts --
+    Scan.optional Parse_Spec.includes [] -- Parse_Spec.long_statement
+      >> (fn ((binding, _), (_, concl)) => (binding, concl));
+  val short_statement =
+    Parse_Spec.statement -- Parse_Spec.if_statement -- Parse.for_fixes
+      >> (fn ((shows, _), _) => (Binding.empty_atts, Element.Shows shows));
+  val statement = Parse.opt_target |-- (long_statement || short_statement);
+  fun named ((b, _): Attrib.binding) = not (Binding.is_empty b);
+in
+  fun names_a_fact body =
+    (case Exn.result (Scan.read Token.stopper statement) body of  (* re-raises interrupts *)
+      Exn.Res (SOME (head, Element.Shows shows)) => named head orelse exists (named o #1) shows
+    | Exn.Res (SOME (head, _)) => named head
+    | _ => false);
+end;
 
 fun spans [] = []
   | spans (t :: ts) =
       let val (body, rest) = chop_prefix (not o Token.is_command) ts
       in (t, body) :: spans rest end;
 
-fun unnamed_goals toks =
+(* the goal commands are the keyword kind Pure gives `lemma`, `theorem`, ... (IR-39) *)
+fun unnamed_goals keywords toks =
   spans (drop_prefix (not o Token.is_command) toks)
   |> map_filter (fn (c, body) =>
-    if member (op =) goal_commands (Token.content_of c) andalso
-      not (named (drop_target body) orelse shows_named body false)
+    if Keyword.command_kind keywords (Token.content_of c) = Keyword.thy_goal_stmt andalso
+      not (names_a_fact body)
     then SOME ("line " ^ line c ^ ": an unnamed `" ^ Token.content_of c ^
       "` (name it: unnamed theorems cannot be checked)")
     else NONE);
 
 (* small-step's door (U16): the cheat words and unnamed goals; `sorry` is flagged, not refused *)
-fun step_findings toks = word_findings toks @ unnamed_goals toks;
+fun step_findings keywords toks = word_findings toks @ unnamed_goals keywords toks;
 
 
 (* === Oracles: a memoised walk over proof boxes (EVAL_S3F f4) === *)
@@ -164,14 +157,21 @@ fun lhs_head th =
       | _ => NONE);
   in (case Option.map Term.head_of lhs of SOME (Const (c, _)) => SOME c | _ => NONE) end;
 
-(* quickcheck's generator equations: the name pattern AND the left-hand head *)
+(* quickcheck's generator equations: the name shape quickcheck gives them for a type T
+   (`T.full_exhaustive_T.simps`, `T.narrowing_T.simps`) AND every left-hand head the class
+   constant. They are not concealed (live, 2026-11-16), so user text can still state a fact
+   of this exact shape (IR-36, recorded); `excluded` also demands skip_proof as its only
+   oracle, and its uses are walked like any fact's. *)
 fun is_generator_equation (name, ths) =
   (case rev (Long_Name.explode name) of
-    "simps" :: g :: _ =>
-      (String.isPrefix "full_exhaustive_" g orelse String.isPrefix "narrowing_" g) andalso
+    "simps" :: g :: t :: _ =>
+      (g = "full_exhaustive_" ^ t orelse g = "narrowing_" ^ t) andalso
       forall (fn th => (case lhs_head th of
         SOME c => member (op =) generator_heads c | NONE => false)) ths
   | _ => false);
+
+fun excluded fact os =
+  is_generator_equation fact andalso forall (fn x => Long_Name.base_name x = "skip_proof") os;
 
 fun short name = space_implode "." (tl (Long_Name.explode name));
 
@@ -183,11 +183,12 @@ fun own_facts thy =
 fun oracle_findings here thy =
   let val walk = walker here in
     own_facts thy
-    |> filter_out is_generator_equation
     |> map_filter (fn (name, ths) =>
       (case walk ths of
         [] => NONE
-      | os => SOME ("fact `" ^ short name ^ "` rests on " ^ commas (map Long_Name.base_name os))))
+      | os =>
+          if excluded (name, ths) os then NONE
+          else SOME ("fact `" ^ short name ^ "` rests on " ^ commas (map Long_Name.base_name os))))
   end;
 
 (* small-step (U16): the facts not in `known` (the names the theory held before the step)
@@ -199,16 +200,20 @@ fun new_fact_oracles thy known =
   in
     own_facts thy
     |> filter_out (Symtab.defined seen o #1)
-    |> filter_out is_generator_equation
-    |> map_filter (fn (name, ths) => (case walk ths of [] => NONE | os => SOME (name, os)))
+    |> map_filter (fn (name, ths) =>
+      (case walk ths of
+        [] => NONE
+      | os => if excluded (name, ths) os then NONE else SOME (name, os)))
   end;
 
 (* O13: does any fact of the theory rest on `sorry` (skip_proof)? *)
 fun rests_on_sorry thy =
   let val walk = walker thy in
     own_facts thy
-    |> filter_out is_generator_equation
-    |> exists (fn (_, ths) => exists (fn x => Long_Name.base_name x = "skip_proof") (walk ths))
+    |> exists (fn (name, ths) =>
+      let val os = walk ths
+      in not (excluded (name, ths) os) andalso
+        exists (fn x => Long_Name.base_name x = "skip_proof") os end)
   end;
 
 
@@ -225,7 +230,9 @@ fun file_tokens thy path =
 fun check_file here thy path =
   let
     val toks = file_tokens thy path;
-    val findings = token_findings toks @ unnamed_goals toks @ oracle_findings here thy;
+    val findings =
+      token_findings toks @ unnamed_goals (Thy_Header.get_keywords thy) toks @
+        oracle_findings here thy;
   in
     if null findings then ()
     else error ("IPS strict check (S3f): not accepted as verified in strict mode:\n" ^
