@@ -11,6 +11,7 @@ No Isabelle backend needed — subprocess/Py4J/gateway are fakes.
 """
 from __future__ import annotations
 
+import io
 import threading
 
 import pytest
@@ -38,6 +39,7 @@ class _FakePopen:
     def __init__(self, *args, **kwargs):
         self.kwargs = kwargs
         self.stdout = _FakeStream(["37963\n", "jvm says hello\n"])
+        self.stdin = io.StringIO()  # the token and settings message (REPL-34)
         self.returncode = None
         self.pid = 999_999_999  # no such process: the gateway group is not protected
 

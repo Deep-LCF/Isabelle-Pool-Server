@@ -1,5 +1,5 @@
 """REPL-28 (decision D16), live: the gateway accepts only connections with its per-start
-token, and the token shows in no process's argv."""
+token, and the token shows in no process's argv. Since REPL-34 the token arrives on stdin."""
 
 from __future__ import annotations
 
@@ -39,13 +39,21 @@ def test_only_the_token_opens_the_gateway(own_gateway: Callable[..., Any]) -> No
     assert gw.gateway.jvm.repl.ReplBackendGateway.alive() is True  # still serves its owner
 
 
-def test_the_jvm_refuses_to_start_without_a_token() -> None:
+def _start_bare(stdin_text: str) -> "subprocess.CompletedProcess[str]":
+    from server.app.core.isabelle_env import child_env  # pylint: disable=import-outside-toplevel
     from server.repl.src.python.repl_backend_gateway import (  # pylint: disable=import-outside-toplevel
-        GATEWAY_TOKEN_ENV, isabelle_executable, repl_gateway_path)
+        isabelle_executable, repl_gateway_path)
 
-    env = {k: v for k, v in os.environ.items() if k != GATEWAY_TOKEN_ENV}
-    proc = subprocess.run([str(isabelle_executable), "scala", str(repl_gateway_path)], env=env,
-                          capture_output=True, text=True, timeout=300, check=False)
+    return subprocess.run([str(isabelle_executable), "scala", str(repl_gateway_path)],
+                          env=child_env(), input=stdin_text, capture_output=True, text=True,
+                          timeout=300, check=False)
+
+
+@pytest.mark.parametrize("stdin_text", ["", "not json\n", '{"settings": {}}\n'],
+                         ids=["no message", "malformed", "no token"])
+def test_the_jvm_refuses_to_start_without_a_token(stdin_text: str) -> None:
+    """REPL-34: the token arrives on stdin; with none, or a bad message, the JVM refuses."""
+    proc = _start_bare(stdin_text)
     assert proc.returncode != 0
     assert proc.stdout.strip() == ""  # no port line
     assert "refusing to start an unauthenticated gateway" in proc.stderr

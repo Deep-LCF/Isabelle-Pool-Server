@@ -203,9 +203,9 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
   //   threads is CAPPED (default 4, not 0=auto) so M concurrent sessions do not each
   //     grab all cores and oversubscribe / spike peak heap into an OOM (cf. Bug 6).
   private val parallel_proofs_opt: String =
-    sys.env.getOrElse("ISABELLE_PARALLEL_PROOFS", "2")
+    Repl_Settings.get("ISABELLE_PARALLEL_PROOFS").getOrElse("2")
   private val session_threads_opt: String =
-    sys.env.getOrElse("ISABELLE_SESSION_THREADS", "4")
+    Repl_Settings.get("ISABELLE_SESSION_THREADS").getOrElse("4")
 
   private def create_new_session_internal(initial_thys: List[String], field: String = "HOL", dirs: List[String] = Nil): Session_Data = {
     val session_delay_options_to_minimise =
@@ -368,7 +368,7 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
 object Session_Manager {
   /** How long a second [[Session_Manager.shutdown]] waits for the first one (s). */
   val SHUTDOWN_WAIT_S: Long =
-    sys.env.get("ISABELLE_REPL_SHUTDOWN_WAIT").flatMap(_.toLongOption).getOrElse(120L)
+    Repl_Settings.get("ISABELLE_REPL_SHUTDOWN_WAIT").flatMap(_.toLongOption).getOrElse(120L)
 
   /** The message of a creation whose initial theories did not load (REPL-18 (c)): the
    *  first node whose status is not ok, and its first error, as Isabelle's own server

@@ -89,7 +89,7 @@ The REPL backend bridges Python ↔ Scala ↔ Isabelle/ML. It uses **Py4J** for 
 - server/repl/src/main/scala/repl/backend_probes.scala - Read-only state queries (subgoals, in-proof, facts, sledgehammer, proof state) run as PIDE OVERLAY queries on the document's last command via Document_Utils.overlay_query — no document edits, no ML→Scala channels (since 2026-09-30); probe_transient (POST /diagnostic) is the one insertion-based probe left
 - server/repl/src/ml/REPL.ML - ML-side Query_Operation registrations (isabelle_pool_server_goals / in_proof / local_facts / global_facts / state / sledgehammer / sledgehammer_fill (isar flag) / fill_probe: try0, goal shape and `intro` leaf count, nitpick) plus the extraction functions they call (NOTE: path is src/ml/, not src/main/ml/)
 - server/repl/src/main/scala/repl/thy_*.scala - Theory parsing, status tracking, and checkpoint utilities
-- server/repl/src/python/repl_backend_gateway.py - Python wrapper (ReplBackendGatewayProcess) that spawns the Scala gateway as a subprocess and manages the Py4J bridge; the bridge is authenticated by a per-start token in the child's environment only (`IPS_GATEWAY_TOKEN`; never argv, logs or the server's own environment)
+- server/repl/src/python/repl_backend_gateway.py - Python wrapper (ReplBackendGatewayProcess) that spawns the Scala gateway as a subprocess and manages the Py4J bridge; the bridge is authenticated by a per-start token that reaches the JVM with IPS's `ISABELLE_*` settings as one JSON line on its stdin (never argv, logs or any environment; Scala `Repl_Settings`). Every `isabelle` process the server starts (gateway, big-step, heap pool) gets only `HOME`, `PATH`, `USER`/`LOGNAME` from the server's environment (`server/app/core/isabelle_env.py`, REPL-34), so a theory cannot read a server variable through `$VAR`
 - server/repl/etc/build.props - Isabelle component build description: `isabelle scala_build` compiles the backend into server/repl/lib/repl.jar (run automatically by `isabelle scala` at gateway start; the Dockerfile and native_setup.sh run it eagerly) and registers `isabelle ips_build`, Isabelle's `build` tool without the user's preferences file, which every server-run build uses (big-step, the heap pool; `Heap.BUILD_TOOL`). server/repl/build.gradle is IDE-only.
 
 **Build process:** Isabelle builds the component itself:
@@ -256,7 +256,8 @@ ISABELLE_FILL_SAMPLE_S=2           # ATP memory attribution sample interval (s) 
 # scratch sessions start on the image the server's parse suggests for the dotted imports, suggested_field;
 # an image the server lacks is built on first use)
 
-# Per-session parallel proof checking (server/repl/src/main/scala/repl/session_manager.scala, read by Scala via sys.env)
+# Per-session parallel proof checking (server/repl/src/main/scala/repl/session_manager.scala; Scala reads its settings from
+# the gateway's stdin message, `Repl_Settings`, which carries every ISABELLE_* variable of the server's environment)
 ISABELLE_PARALLEL_PROOFS=2         # Isabelle parallel_proofs per session (default 2): 0=sequential,
                                    # 1=fork top-level proofs, 2=also fork nested have/show bodies.
                                    # VERIFIED effective: ~8x on independent structured proofs.

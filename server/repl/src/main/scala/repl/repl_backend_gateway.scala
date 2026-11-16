@@ -43,7 +43,7 @@ object ReplBackendGateway {
 
   /** ISABELLE_GATEWAY_FATAL_ON_OOM=false keeps the old behaviour (diagnostics). */
   private val fatal_on_oom: Boolean =
-    !sys.env.get("ISABELLE_GATEWAY_FATAL_ON_OOM").map(_.trim.nn.toLowerCase).exists(
+    !Repl_Settings.get("ISABELLE_GATEWAY_FATAL_ON_OOM").map(_.trim.nn.toLowerCase).exists(
       Set("0", "false", "no", "off"))
 
   /** Records a thread that died of an OutOfMemoryError; prints every uncaught
@@ -177,17 +177,23 @@ object ReplBackendGateway {
 }
 
 object Gateway_App {
-  /** Environment variable that carries the per-start Py4J auth token (REPL-28,
-   *  decision D16). repl_backend_gateway.py generates the token and sets it in this
-   *  process's environment only (same name there: GATEWAY_TOKEN_ENV). It is never
+  /** The per-start Py4J auth token (REPL-28, decision D16) and IPS's settings arrive as one
+   *  JSON line on stdin (REPL-34, owner V1; `Repl_Settings`), read before anything else:
+   *  this process's environment holds only `HOME`, `PATH`, `USER` / `LOGNAME` and the
+   *  gateway marker, so a prover it starts can expand no secret. The line is never
    *  printed: stdout goes to gateway-jvm.log. */
-  val TOKEN_ENV = "IPS_GATEWAY_TOKEN"
-
   def main(args: Array[String]): Unit = {
-    val raw = System.getenv(TOKEN_ENV)
-    val token = if (raw == null) "" else raw
+    val raw: String | Null = scala.io.StdIn.readLine()  // null when stdin is closed
+    val line: String = if (raw == null) "" else raw.trim.nn
+    try Repl_Settings.read(if (line.isEmpty) "{}" else line)
+    catch {
+      case ERROR(msg) =>
+        Output.error_message(msg + ": refusing to start an unauthenticated gateway")
+        sys.exit(2)
+    }
+    val token = Repl_Settings.token
     if (token.isEmpty) {
-      Output.error_message(TOKEN_ENV + " is missing or empty: refusing to start an unauthenticated gateway")
+      Output.error_message("no token in the settings message on stdin: refusing to start an unauthenticated gateway")
       sys.exit(2)
     }
     Thread.setDefaultUncaughtExceptionHandler(ReplBackendGateway.uncaught_handler)

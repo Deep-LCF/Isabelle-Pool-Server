@@ -1,6 +1,7 @@
 """Utilities associated with the process that runs the Scala REPL gateway."""
 
 import concurrent.futures
+import json
 import os
 import secrets
 import signal
@@ -15,6 +16,7 @@ import py4j
 import py4j.java_collections
 from py4j.java_gateway import GatewayParameters, JavaGateway
 
+from server.app.core import isabelle_env
 from server.app.core.config import Logging, Repl
 from server.app.core.logging import get_logger
 from server.repl.src.python import process_tree
@@ -28,12 +30,10 @@ REPL_ROOT = Path(__file__).resolve().parent.parent.parent
 repl_gateway_path = REPL_ROOT / "src" / "main" / "scala" / "repl" / "repl_backend_gateway.scala"
 isabelle_executable = Path(os.environ.get("ISABELLE_HOME", "/opt/isabelle")) / "bin" / "isabelle"
 
-# Environment variable that hands the gateway its per-start Py4J auth token (REPL-28,
-# decision D16). The same name is Gateway_App.TOKEN_ENV in repl_backend_gateway.scala.
-# The token goes into the child's environment only: never argv (visible to every
-# account through ps), never this process's os.environ (so `isabelle build` and other
-# children do not inherit it), never a log line.
-GATEWAY_TOKEN_ENV = "IPS_GATEWAY_TOKEN"
+# The per-start Py4J auth token (REPL-28, decision D16) and IPS's settings reach the gateway
+# JVM as one JSON line on its stdin (REPL-34, owner's choice V1; Scala `Repl_Settings`):
+# never argv (visible to every account through ps), never an environment variable (the
+# prover would expand it through `$VAR`), never a log.
 
 
 #: Environment variable that marks every process of one gateway (see terminate).
@@ -199,9 +199,12 @@ class ReplBackendGatewayProcess:
         # also after the JVM died and init adopted them): terminate() finds and
         # ends them by it, without the JVM and without trusting recorded pids.
         self.marker = uuid.uuid4().hex
+        logger.info("isabelle children inherit only %s; withheld from them: %s",
+                    ", ".join(isabelle_env.OS_BASICS), ", ".join(isabelle_env.withheld_names()))
         self.process = subprocess.Popen(
             [isabelle_executable, "scala", str(repl_gateway_path)],
-            env={**os.environ, GATEWAY_MARK_KEY: self.marker, GATEWAY_TOKEN_ENV: token},
+            env=isabelle_env.child_env({GATEWAY_MARK_KEY: self.marker}),
+            stdin=subprocess.PIPE,  # the token and the settings, read once at start
             # Isabelle uses many child processes, so we start a new process group
             preexec_fn=os.setsid,
             # Port number will be passed via stdout
@@ -209,6 +212,13 @@ class ReplBackendGatewayProcess:
             stderr=self._jvm_log,
             text=True,
         )
+        message = json.dumps({"token": token, "settings": isabelle_env.ips_settings()})
+        try:
+            if self.process.stdin is not None:
+                self.process.stdin.write(message + "\n")
+                self.process.stdin.close()
+        except (BrokenPipeError, OSError) as exc:
+            raise RuntimeError("the gateway JVM exited before it read its settings") from exc
         if self.process.stdout is None:
             raise RuntimeError(
                 "Scala REPL gateway process failed to start (stdout is None)."

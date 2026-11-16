@@ -32,7 +32,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -41,7 +40,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from server.app.core.config import Heap, Server
-from server.app.core import metrics
+from server.app.core import isabelle_env, metrics
 from server.app.core.input_guards import (
     assert_within,
     find_code_execution,
@@ -54,7 +53,7 @@ logger = get_logger(__name__)
 
 def default_isabelle() -> str:
     """`isabelle` launcher, resolved like the gateway: $ISABELLE_HOME (native) else /opt/isabelle."""
-    return str(Path(os.environ.get("ISABELLE_HOME", "/opt/isabelle")) / "bin" / "isabelle")
+    return isabelle_env.isabelle_executable()
 
 _STATUS_BUILDING = "building"
 _STATUS_READY = "ready"
@@ -379,7 +378,7 @@ class HeapPool:
         try:
             proc = await asyncio.create_subprocess_exec(
                 self.isabelle, Heap.BUILD_TOOL, "-b", "-d", root_dir, name,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=isabelle_env.child_env(),
                 start_new_session=True,   # its own process group: killed whole on timeout
             )
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=Heap.BUILD_TIMEOUT_S)
@@ -543,7 +542,7 @@ class HeapPool:
             try:
                 out = subprocess.run(
                     [self.isabelle, "getenv", "-b", "ISABELLE_HOME_USER"],
-                    capture_output=True, text=True, timeout=30,
+                    capture_output=True, text=True, timeout=30, env=isabelle_env.child_env(),
                 )
                 value = out.stdout.strip()
                 self._home_user = Path(value) if value else False
@@ -558,7 +557,7 @@ class HeapPool:
             try:
                 out = subprocess.run(
                     [self.isabelle, "getenv", "-b", "ISABELLE_HOME"],
-                    capture_output=True, text=True, timeout=30,
+                    capture_output=True, text=True, timeout=30, env=isabelle_env.child_env(),
                 )
                 value = out.stdout.strip()
                 self._home = Path(value) if value else False

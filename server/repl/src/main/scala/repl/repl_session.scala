@@ -17,7 +17,7 @@ object Repl_Session {
   /** Default wall budget for settle waits that carry no per-request timeout
    *  (rollback, vector_step). Env `ISABELLE_REPL_SETTLE_TIMEOUT` (seconds), default 60. */
   val SETTLE_BUDGET_MS: Long =
-    sys.env.get("ISABELLE_REPL_SETTLE_TIMEOUT").flatMap(_.toLongOption).getOrElse(60L) * 1000L
+    Repl_Settings.get("ISABELLE_REPL_SETTLE_TIMEOUT").flatMap(_.toLongOption).getOrElse(60L) * 1000L
 }
 
 class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] = List("$ISABELLE_REPL_HOME/thys/IsabelleREPL"), field: String = "HOL", session_dirs: List[String] = Nil) {

@@ -26,7 +26,7 @@ import scala.collection.mutable
 object Session_Teardown {
   /** Wall time one step may take (s). */
   val STEP_WAIT_S: Double =
-    sys.env.get("ISABELLE_REPL_TEARDOWN_STEP_WAIT").flatMap(_.toDoubleOption).getOrElse(10.0)
+    Repl_Settings.get("ISABELLE_REPL_TEARDOWN_STEP_WAIT").flatMap(_.toDoubleOption).getOrElse(10.0)
 
   private val session_class = classOf[isabelle.Session]
 

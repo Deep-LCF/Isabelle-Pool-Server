@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Awaitable, Callable, Dict, List, Optional
 
 from server.app.core.logging import get_logger
+from server.app.core.isabelle_env import child_env, isabelle_executable
 from server.app.core.config import Heap, RegularExp
 from server.app.services.internal_models import BigStepExecuteResult
 
@@ -139,12 +140,12 @@ class BuildVerifier:
     def __init__(
         self,
         *,
-        isabelle_bin: str = "isabelle",
+        isabelle_bin: Optional[str] = None,
         max_concurrent_builds: int = 4,
         build_jobs_per_request: int = 1,
         temp_parent: Optional[Path] = None,
     ) -> None:
-        self.isabelle_bin = isabelle_bin
+        self.isabelle_bin = isabelle_bin or isabelle_executable()  # like the gateway, not PATH
         self.build_jobs_per_request = build_jobs_per_request
         self.temp_parent = temp_parent
         self.max_concurrent_builds = max_concurrent_builds
@@ -289,6 +290,7 @@ class BuildVerifier:
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                env=child_env(),          # no secret to expand through `$VAR` (REPL-34)
                 start_new_session=True,   # its own process group: see kill_build_tree
             )
 

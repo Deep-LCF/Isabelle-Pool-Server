@@ -46,11 +46,11 @@ object Backend_Probes {
    *  ISABELLE_REPL_MEM_TIMEOUT is also read by Python (Repl.MEM_TIMEOUT_S); the
    *  LOCAL_FACTS / GLOBAL_FACTS budgets only here (docs/ISSUES.md REPL-11, ENV-1). */
   val SUBGOALS_BUDGET_MS: Long =
-    sys.env.get("ISABELLE_REPL_SUBGOALS_TIMEOUT").flatMap(_.toLongOption).getOrElse(20L) * 1000L
+    Repl_Settings.get("ISABELLE_REPL_SUBGOALS_TIMEOUT").flatMap(_.toLongOption).getOrElse(20L) * 1000L
   val LOCAL_FACTS_BUDGET_MS: Long =
-    sys.env.get("ISABELLE_REPL_LOCAL_FACTS_TIMEOUT").flatMap(_.toLongOption).getOrElse(20L) * 1000L
+    Repl_Settings.get("ISABELLE_REPL_LOCAL_FACTS_TIMEOUT").flatMap(_.toLongOption).getOrElse(20L) * 1000L
   val GLOBAL_FACTS_BUDGET_MS: Long =
-    sys.env.get("ISABELLE_REPL_GLOBAL_FACTS_TIMEOUT_MINUTES").flatMap(_.toLongOption).getOrElse(5L) * 60000L
+    Repl_Settings.get("ISABELLE_REPL_GLOBAL_FACTS_TIMEOUT_MINUTES").flatMap(_.toLongOption).getOrElse(5L) * 60000L
   /** Grace added to the Isabelle-level sledgehammer timeout (the ATP budget)
    *  before the overlay is abandoned. The ML `timeout` bounds each prover, not
    *  the run: preplay and minimisation follow and on a hard goal take about as
@@ -62,7 +62,7 @@ object Backend_Probes {
    *  after ordinary commands, so a distressed prover must cost at most this
    *  much extra, not the 20 s subgoal budget. */
   val MEM_BUDGET_MS: Long =
-    sys.env.get("ISABELLE_REPL_MEM_TIMEOUT").flatMap(_.toLongOption).getOrElse(5L) * 1000L
+    Repl_Settings.get("ISABELLE_REPL_MEM_TIMEOUT").flatMap(_.toLongOption).getOrElse(5L) * 1000L
 }
 
 trait Backend_Probes { this: ReplBackend =>

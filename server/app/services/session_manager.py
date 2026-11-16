@@ -72,7 +72,6 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         # Big-step builds: bounded by their own knob (default 1) and gated by
         # memory in verify_big_step_build — not derived from the session pool.
         self.build_verifier = BuildVerifier(
-            isabelle_bin="isabelle",
             max_concurrent_builds=Server.MAX_CONCURRENT_BIGSTEP_BUILDS,
             build_jobs_per_request=1,
             temp_parent=Path("/tmp"),
