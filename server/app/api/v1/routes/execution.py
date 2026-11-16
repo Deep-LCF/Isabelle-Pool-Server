@@ -6,12 +6,13 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 
 from server.app.core.config import Logging
-from server.app.errors import ImportsNotCovered, SessionError, SessionNotFound
+from server.app.errors import ImportsNotCovered, SessionError, SessionNotFound, SessionPoisoned
 from server.app.core.input_guards import validate_import_name
 from server.app.core.logging import get_logger, logging_context
 from server.app.services.backend_waits import (
     ERROR_KIND_PROBE_FAILED,
     ERROR_KIND_SESSION_POISONED,
+    POISONED_TEXT,
     discard_state_unknown,
 )
 from server.app.services.import_coverage import as_header_failed, uncovered_imports
@@ -236,6 +237,8 @@ async def enter_theory(
                 session, session_manager), op_wait_s())
     except SessionError as exc:  # a rejected header is the client's input: 422
         raise as_header_failed(exc) from None
+    if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
+        raise SessionPoisoned(POISONED_TEXT)
     if (
         override
     ):  # the session IS gone: 404, so no client continues on it (review bb1ec6b S3)

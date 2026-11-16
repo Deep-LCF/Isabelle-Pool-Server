@@ -156,6 +156,23 @@ def call_backend(backend: ThreadedBackend, session_id: Any, fn: Callable[[], T],
         raise
 
 
+def reraise_poisoned(exc: BaseException) -> None:
+    """Let a poisoned session's error through a broad ``except`` that would turn it into
+    an ordinary error (SRV-28): the app-level handler, or the caller without a request,
+    discards the session."""
+    if isinstance(exc, SessionPoisoned):
+        raise exc
+
+
+def discard_if_poisoned(exc: BaseException, session: Any, session_manager: Any, why: str) -> bool:
+    """For callers without a request (the fill job, the sweep): discard ``session`` when
+    ``exc`` poisoned it (SRV-28). Blocking (it closes the session): run it in a thread."""
+    if not isinstance(exc, SessionPoisoned) or session is None:
+        return False
+    discard_state_unknown(session, session_manager, why)
+    return True
+
+
 def discard_state_unknown(session: Any, session_manager: Any, why: str) -> None:
     """The session's state is unknown (a failed rollback; later also a Py4J error, D11):
     discard it on the prover-died path, so the next call gets 404. The response carries

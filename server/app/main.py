@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -26,8 +27,10 @@ from server.app.errors import (
     SessionError,
     SessionLeaseError,
     SessionNotFound,
+    SessionPoisoned,
     SessionStartError,
 )
+from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
 from server.app.services.session_manager import SessionManager
 from server.app.services.heap_pool import HeapPool, HeapPoolError
 
@@ -137,6 +140,26 @@ def _memory_state(request: Request) -> str:
         return str(sm.memory.last_state)
     except Exception:  # pylint: disable=broad-exception-caught
         return "unknown"
+
+
+@app.exception_handler(SessionPoisoned)
+async def handle_session_poisoned(request: Request, exc: SessionPoisoned) -> JSONResponse:
+    """A Py4J network error (REPL-23): the session's state is unknown. It is discarded
+    here, whichever route met the error (SRV-28; the memory-hook routes already did), so
+    the next call gets 404; the body says why: ``error_kind`` ``session_poisoned``."""
+    sm = getattr(request.app.state, "session_manager", None)
+    try:
+        sid = uuid.UUID(str(request.path_params.get("session_id")))
+    except ValueError:
+        sid = None
+    if sid is not None and sm is not None:
+        try:
+            await asyncio.to_thread(sm.discard_dead, sid, ERROR_KIND_SESSION_POISONED)
+        except Exception:  # pylint: disable=broad-exception-caught
+            logger.exception("discard of poisoned session %s failed", sid)
+    logger.warning("session poisoned on %s: %s", request.url.path, exc)
+    return JSONResponse(status_code=404, content={
+        "detail": str(exc) or POISONED_TEXT, "error_kind": ERROR_KIND_SESSION_POISONED})
 
 
 @app.exception_handler(SessionNotFound)

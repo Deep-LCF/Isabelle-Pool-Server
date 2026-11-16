@@ -11,7 +11,7 @@ from server.app.services.sledgehammer_budget import http_wait_tip_s
 from server.app.services.success_checker import SH_PROVED, classify_sledgehammer, sledgehammer_fields
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
-from ..memory_hooks import PROVER_DIED_TEXT, run_with_memory_hooks, track_atps
+from ..memory_hooks import override_error, run_with_memory_hooks, track_atps
 from ..schemas.API_models import SledgehammerRequest, SledgehammerResponse
 from ..serializers import to_ascii
 
@@ -57,8 +57,8 @@ async def sledgehammer(
     return SledgehammerResponse(
         success=found,
         suggestions=[to_ascii(str(s)) for s in suggestions],
-        raw_output=(
-            PROVER_DIED_TEXT
+        raw_output=(  # prover died, or state unknown (session_poisoned, SRV-28)
+            override_error(override, None) or ""
             if override
             else "\n".join(to_ascii(str(s)) for s in suggestions)
         ),

@@ -8,6 +8,8 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
 from server.app.core.logging import get_logger
+from server.app.errors import SessionPoisoned
+from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
 from server.app.services.memory_hooks import PROVER_DIED_TEXT, run_with_memory_hooks
 from server.app.services.session_ops import op_wait_s, run_op
 
@@ -63,6 +65,8 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
     _result, override = await run_op(  # one operation per session (SRV-26)
         session, lambda: run_with_memory_hooks(call, session, session_manager),
         op_wait_s(request.load_timeout))
+    if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
+        raise SessionPoisoned(POISONED_TEXT)
     if override:
         raise HTTPException(status_code=404, detail=PROVER_DIED_TEXT)
     report = (session.last_chunk_report or {}).get("report") or {}

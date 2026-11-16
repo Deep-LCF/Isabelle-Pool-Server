@@ -16,7 +16,7 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
-from server.app.services.backend_waits import effective_read_timeout_s
+from server.app.services.backend_waits import discard_if_poisoned, effective_read_timeout_s
 from server.repl.src.python.repl_backend_gateway import ReplBackendGatewayProcess
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger, logging_context
@@ -302,6 +302,23 @@ class SessionManagerHelpersMixin:
             except Exception:  # the sweep must never die
                 logger.exception("cleanup sweep failed")
 
+    async def _stop_overdue_kept_runs(self, now: float) -> None:
+        """Runs kept by an incremental document load: past the bound and idle, reset
+        (SRV-23); a reset that finds the session poisoned discards it (SRV-28)."""
+        with self._lock:
+            overdue = [s for s in self._lru.values()
+                       if s.status != SessionStatus.CLOSED and kept_runs.overdue(s, now)]
+        for session in overdue:
+            if session_ops.busy(session):
+                continue  # an operation runs on it: the next sweep looks again (SRV-26)
+            try:
+                await session_ops.run_op(
+                    session, functools.partial(kept_runs.stop_kept_run, session), wait_s=1.0)
+            except Exception as exc:  # the sweep must never die (SessionBusyError included)
+                if await asyncio.to_thread(discard_if_poisoned, exc, session, self, "kept-run reset"):
+                    continue  # state unknown: discarded, not retried every sweep (SRV-28)
+                logger.exception("stopping a kept run failed session_id=%s", session.session_id)
+
     async def cleanup_once(self) -> List[uuid.UUID]:
         """One idle/abandoned-lease sweep + memory relief + gateway recovery.
 
@@ -345,18 +362,7 @@ class SessionManagerHelpersMixin:
             except Exception:
                 logger.exception("failed to close idle session session_id=%s", sid)
 
-        # Runs kept by an incremental document load: past the bound and idle, reset (SRV-23).
-        with self._lock:
-            overdue = [s for s in self._lru.values()
-                       if s.status != SessionStatus.CLOSED and kept_runs.overdue(s, now)]
-        for session in overdue:
-            if session_ops.busy(session):
-                continue  # an operation runs on it: the next sweep looks again (SRV-26)
-            try:
-                await session_ops.run_op(
-                    session, functools.partial(kept_runs.stop_kept_run, session), wait_s=1.0)
-            except Exception:  # the sweep must never die (SessionBusyError included)
-                logger.exception("stopping a kept run failed session_id=%s", session.session_id)
+        await self._stop_overdue_kept_runs(now)
 
         # Attribution + prover-death detection: one /proc scan for every session
         # with a known ML pid (no backend call); a vanished pid is discarded.

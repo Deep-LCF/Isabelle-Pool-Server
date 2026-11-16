@@ -13,7 +13,7 @@ from server.app.core.config import Logging, Timeouts, RegularExp
 from server.app.core.logging import get_logger, logging_context
 from server.app.errors import SessionError, SessionLeaseError, SessionNotFound
 from server.app.services.backend_waits import (
-    call_backend, probe_budget_ms, probe_wait_s, report_call_wait_s, reset_wait_s)
+    call_backend, probe_budget_ms, probe_wait_s, report_call_wait_s, reset_wait_s, reraise_poisoned)
 from server.app.services import kept_runs, sledgehammer_budget
 from server.app.services.threaded_backend import T, ThreadedBackend
 from server.repl.src.python.repl_backend_gateway import EnvStateID, ReplResult
@@ -647,6 +647,7 @@ class _Isabelle_Session:
                         try:
                             subgoals = self.open_subgoals(timeout=probe_wait_s())
                         except Exception as exc:
+                            reraise_poisoned(exc)  # state unknown: discarded, not an error (SRV-28)
                             subgoals = []
                             subgoal_error = f"{exc.__class__.__name__}: {exc}"
                             logger.warning(
@@ -818,6 +819,7 @@ class _Isabelle_Session:
                         current_theory=current_thy,
                     )
                 except Exception as e:
+                    reraise_poisoned(e)
                     msg = f"{type(e).__name__}"
                     if str(e):
                         msg += f": {str(e)}"
@@ -840,6 +842,7 @@ class _Isabelle_Session:
                     logger.info("checkpoint saved checkpoint_id=%s", checkpoint_id)
                     return CheckPointInfo(checkpoint_id=checkpoint_id, timestamp=timestamp)
                 except Exception as e:
+                    reraise_poisoned(e)
                     logger.exception("failed to save checkpoint")
                     return SessionExecutionError(error=str(e), execution_time=time.time() - start_time)
         finally:
@@ -870,6 +873,7 @@ class _Isabelle_Session:
                     logger.info("checkpoint restored checkpoint_id=%s", checkpoint_id)
                     return True
                 except Exception as e:
+                    reraise_poisoned(e)
                     logger.exception("failed to restore checkpoint checkpoint_id=%s", checkpoint_id)
                     return SessionExecutionError(error=str(e), execution_time=time.time() - start_time)
         finally:

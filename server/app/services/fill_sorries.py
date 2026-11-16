@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from server.app.core import metrics
 from server.app.core.logging import get_logger
 from server.app.services.atp_attribution import AtpAttributionMixin
-from server.app.services import fill_stages, session_ops
+from server.app.services import backend_waits, fill_stages, session_ops
 from server.app.services.sledgehammer_budget import http_wait_at_s
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.sledgehammer_slots import SlotWaitExpired
@@ -494,6 +494,7 @@ class FillJobMixin(AtpAttributionMixin):
             raise
         except Exception as exc:  # pylint: disable=broad-exception-caught
             logger.exception("fill job failed session=%s", job.session_id)
+            await asyncio.to_thread(backend_waits.discard_if_poisoned, exc, session, self, "fill job")
             job.status, job.error = "error", f"{type(exc).__name__}: {exc}"
         finally:
             for sib, lease in siblings:

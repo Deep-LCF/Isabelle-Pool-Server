@@ -41,7 +41,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.services import session_ops
-from server.app.services.backend_waits import probe_wait_s, report_call_wait_s
+from server.app.services.backend_waits import discard_if_poisoned, probe_wait_s, report_call_wait_s
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.success_checker import SH_PROVED
 from server.app.services.unicode_normaliser import ascii_output
@@ -335,7 +335,9 @@ async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int
                 raise RuntimeError("sibling command count differs")
         except Exception as exc:  # pylint: disable=broad-exception-caught
             logger.info("fill: sibling %s unusable (%s)", getattr(sib, "session_id", "?"), exc)
-            manager.release_session(sib.session_id, lease)
+            # a poisoned sibling leaves the pool instead of returning to it (SRV-28)
+            if not await asyncio.to_thread(discard_if_poisoned, exc, sib, manager, "fill sibling"):
+                manager.release_session(sib.session_id, lease)
             continue
         out.append((sib, lease))
     return out
