@@ -62,14 +62,17 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
     def call() -> Any:
         return session.load_document(request.text, None, None, request.load_timeout, True)
 
-    _result, override = await run_op(  # one operation per session (SRV-26)
-        session, lambda: run_with_memory_hooks(call, session, session_manager),
-        op_wait_s(request.load_timeout))
+    def load_and_report() -> Any:  # the report is read inside the operation (SRV-31)
+        out = run_with_memory_hooks(call, session, session_manager)
+        return out, (session.last_chunk_report or {}).get("report")
+
+    (_result, override), loaded = await run_op(  # one operation per session (SRV-26)
+        session, load_and_report, op_wait_s(request.load_timeout))
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
         raise SessionPoisoned(POISONED_TEXT)
     if override:
         raise HTTPException(status_code=404, detail=PROVER_DIED_TEXT)
-    report = (session.last_chunk_report or {}).get("report") or {}
+    report = loaded or {}
     commands = report.get("commands") or []
     if report.get("timed_out"):  # a timed-out load starts no job (D5; B-23 C3)
         report = {**report, "success": False, "error": report.get("error") or (

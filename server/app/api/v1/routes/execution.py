@@ -1,7 +1,7 @@
 """Execution: small-step commands, verify_chunk, whole-document load, theory
 entry, the lease-free big-step build, and the stateless header parser."""
 import asyncio
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 
@@ -166,15 +166,14 @@ async def load_document(
         request.report,
         preview(request.text, Logging.COMMAND_PREVIEW_CHARS),
     )
-    result, override = await run_op(session, lambda: run_with_memory_hooks(
-        lambda: session.load_document(
-            request.text,
-            request.thy_name,
-            request.imports,
-            request.timeout,
-            request.report,
-        ),
-        session, session_manager), op_wait_s(request.timeout))
+    def load_and_report() -> Any:  # the report is read inside the operation (SRV-31)
+        out = run_with_memory_hooks(lambda: session.load_document(
+            request.text, request.thy_name, request.imports, request.timeout, request.report,
+        ), session, session_manager)
+        return out, (session.last_chunk_report or {}).get("report"), session.entered_thy
+
+    (result, override), report, theory = await run_op(
+        session, load_and_report, op_wait_s(request.timeout))
     logger.info(
         "load_document finished success=%s execution_time=%s",
         getattr(result, "success", False),
@@ -182,19 +181,16 @@ async def load_document(
     )
     success = bool(getattr(result, "success", False)) and override is None
     error = override_error(override, getattr(result, "error", None))
-    last = (session.last_chunk_report or {}).get("report") or {}
-    if not override and last.get("probe_error"):  # proof_open unknown (null), REPL-11
+    if not override and (report or {}).get("probe_error"):  # proof_open unknown, REPL-11
         override = ERROR_KIND_PROBE_FAILED
     return DocumentLoadResponse(
         success=success,
-        theory=session.entered_thy,
+        theory=theory,
         output=getattr(result, "output", None),
         error=error,
         error_kind=kind_for(error, session_manager, override=override),
         execution_time=float(getattr(result, "execution_time", 0.0) or 0.0),
-        report=(
-            (session.last_chunk_report or {}).get("report") if request.report else None
-        ),
+        report=report if request.report else None,
     )
 
 

@@ -121,6 +121,8 @@ class Heap:
 
 class Repl:
     SUBGOALS_TIMEOUT_S: Final       = int(os.getenv("ISABELLE_REPL_SUBGOALS_TIMEOUT", "20"))
+    # The rollback's settle wait (Scala Repl_Session.SETTLE_BUDGET_MS reads the same name).
+    SETTLE_TIMEOUT_S: Final = float(os.getenv("ISABELLE_REPL_SETTLE_TIMEOUT", "60"))
     LOCAL_FACTS_TIMEOUT_S: Final    = int(os.getenv("ISABELLE_REPL_LOCAL_FACTS_TIMEOUT", "20"))
     GLOBAL_FACTS_TIMEOUT_MIN: Final = int(os.getenv("ISABELLE_REPL_GLOBAL_FACTS_TIMEOUT_MINUTES", "5"))
     # Memory probe (REPL.ML isabelle_pool_server_mem) budget; the Scala side

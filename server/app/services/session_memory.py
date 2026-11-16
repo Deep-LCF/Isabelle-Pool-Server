@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import json
+import threading
 import time
 from typing import Any, Callable, Dict, Mapping, Optional, Protocol
 
@@ -49,6 +50,38 @@ class _CallBackend(Protocol):  # pylint: disable=too-few-public-methods
 # Death checks read Isabelle's session phase on their own Py4J connection, off the
 # session's worker (a field read, instant even on a corpse), bounded by this pool's future.
 _PHASE_READS = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="phase-read")
+_PHASE_CAP = 4  # reads in flight at most: one per worker
+_phase_lock = threading.Lock()
+PHASE_READS = {"in_flight": 0, "abandoned": 0}  # counted (SRV-31)
+
+
+def read_phase(fn: Callable[[], Any], timeout: float) -> Optional[str]:
+    """Isabelle's session phase, read off the worker and bounded (SRV-31, IR-13a). A read
+    that times out is abandoned (cancelled if still queued) and counted; while every worker
+    holds an abandoned read (a hung JVM) the check answers None at once, "unknown", instead
+    of queueing behind them and pinning the pool."""
+    with _phase_lock:
+        if PHASE_READS["in_flight"] >= _PHASE_CAP:
+            return None
+        PHASE_READS["in_flight"] += 1
+
+    def _done(_f: Any) -> None:
+        with _phase_lock:
+            PHASE_READS["in_flight"] -= 1
+
+    fut = _PHASE_READS.submit(fn)
+    fut.add_done_callback(_done)
+    try:
+        return str(fut.result(timeout=timeout))
+    except concurrent.futures.TimeoutError:
+        fut.cancel()
+        with _phase_lock:
+            PHASE_READS["abandoned"] += 1
+        logger.warning("session phase read abandoned after %.1f s (%d so far)",
+                       timeout, PHASE_READS["abandoned"])
+        return None
+    except Exception:  # pylint: disable=broad-exception-caught
+        return None
 
 HEAP_KEY = "size_heap"
 _MB = 1024.0 * 1024.0
@@ -216,10 +249,10 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         alive = self.prover_alive()
         if alive is not None:
             return not alive
-        try:  # off the worker: the check must not wait behind the call it checks (D12)
-            phase = str(_PHASE_READS.submit(self.backend.raw.session_phase).result(timeout=timeout))
-        except Exception:  # pylint: disable=broad-exception-caught
-            return False
+        # off the worker: the check must not wait behind the call it checks (D12)
+        phase = read_phase(lambda: self.backend.raw.session_phase(), timeout)
+        if phase is None:
+            return False  # unknown (a timeout, or every worker held): never "dead" on a guess
         self.ml_phase = phase
         return phase.startswith("Terminated")
 

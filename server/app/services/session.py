@@ -13,7 +13,7 @@ from server.app.core.config import Logging, Timeouts, RegularExp
 from server.app.core.logging import get_logger, logging_context
 from server.app.errors import SessionError, SessionLeaseError, SessionNotFound
 from server.app.services.backend_waits import (
-    call_backend, probe_budget_ms, probe_wait_s, report_call_wait_s, reset_wait_s, reraise_poisoned)
+    budget_wait_s, call_backend, probe_budget_ms, probe_wait_s, report_call_wait_s, reset_wait_s, reraise_poisoned)
 from server.app.services import kept_runs, sledgehammer_budget
 from server.app.services.threaded_backend import T, ThreadedBackend
 from server.repl.src.python.repl_backend_gateway import EnvStateID, ReplResult
@@ -177,19 +177,19 @@ class _Isabelle_Session:
         return self._call_backend(lambda: self.backend.raw.step(command, int(budget_s * 1000)), timeout=budget_s + Timeouts.BACKEND_GRACE_S)
 
     def open_subgoals(self, timeout: Optional[float] = None) -> List[str]:
-        subgoals = self._call_backend(lambda: list(self.backend.raw.open_subgoals()), timeout=timeout)
+        subgoals = self._call_backend(lambda: list(self.backend.raw.open_subgoals()), timeout=timeout or budget_wait_s("subgoals"))
         return [s.strip() for s in subgoals]
 
     def local_facts(self, timeout: Optional[float] = None) -> List[str]:
         """Read-only probe: facts in the current local proof context (transient,
         leaves the document and rollback chain untouched)."""
-        facts = self._call_backend(lambda: list(self.backend.raw.local_facts()), timeout=timeout)
+        facts = self._call_backend(lambda: list(self.backend.raw.local_facts()), timeout=timeout or budget_wait_s("local_facts"))
         return [str(f) for f in facts]
 
     def global_facts(self, limit: int = 100, timeout: Optional[float] = None) -> List[str]:
         """Read-only probe: theory-level facts, sorted by name, capped at ``limit``
         (transient, leaves the document and rollback chain untouched)."""
-        facts = self._call_backend(lambda: list(self.backend.raw.global_facts(limit)), timeout=timeout)
+        facts = self._call_backend(lambda: list(self.backend.raw.global_facts(limit)), timeout=timeout or budget_wait_s("global_facts"))
         return [str(f) for f in facts]
 
     def in_proof(self, timeout: Optional[float] = None) -> bool:
@@ -198,19 +198,19 @@ class _Isabelle_Session:
         not registered yet" signal; bare subgoal counting misses the
         discharged-but-unclosed state (batch builds reject it with
         "Goal present in this block")."""
-        return bool(self._call_backend(lambda: self.backend.raw.in_proof(), timeout=timeout))
+        return bool(self._call_backend(lambda: self.backend.raw.in_proof(), timeout=timeout or budget_wait_s("subgoals")))
 
     def proof_finished(self, timeout: Optional[float] = None) -> bool:
         return not self.in_proof(timeout=timeout)
 
     def get_source(self, timeout: Optional[float] = None) -> ReplResult:
-        return self._call_backend(lambda: self.backend.raw.get_source(), timeout=timeout)
+        return self._call_backend(lambda: self.backend.raw.get_source(), timeout=timeout or budget_wait_s("subgoals"))
 
     def command_at_line(self, line: int, timeout: Optional[float] = None) -> Dict[str, Any]:
         """Read-only jEdit-style query: the command containing the 1-based `line` of the
         current node (snapshot-based; no edits, no ML probes). Passes the backend's
         JSON through as a dict, tolerating junk."""
-        result = self._call_backend(lambda: self.backend.raw.command_at_line(line), timeout=timeout)
+        result = self._call_backend(lambda: self.backend.raw.command_at_line(line), timeout=timeout or budget_wait_s("subgoals"))
         try:
             return json.loads(result) if result else {"found": False, "error": "empty backend reply"}
         except (ValueError, TypeError):
@@ -221,7 +221,7 @@ class _Isabelle_Session:
         containing the 1-based `line` (snapshot-based; no edits, no ML probes).
         Goal lists are empty unless show_states is on. Passes the backend's JSON
         through as a dict, tolerating junk."""
-        result = self._call_backend(lambda: self.backend.raw.goals_at_line(line), timeout=timeout)
+        result = self._call_backend(lambda: self.backend.raw.goals_at_line(line), timeout=timeout or budget_wait_s("subgoals"))
         try:
             return json.loads(result) if result else {"found": False, "error": "empty backend reply"}
         except (ValueError, TypeError):
@@ -231,7 +231,7 @@ class _Isabelle_Session:
         """Hover info at a 1-based line/col (snapshot + Rendering; no evaluation).
         Passes the backend's JSON through as a dict, tolerating junk."""
         result = self._call_backend(
-            lambda: self.backend.raw.hover_at(line, col), timeout=timeout)
+            lambda: self.backend.raw.hover_at(line, col), timeout=timeout or budget_wait_s("subgoals"))
         try:
             return json.loads(result) if result else {"found": False, "error": "empty backend reply"}
         except (ValueError, TypeError):
@@ -241,7 +241,7 @@ class _Isabelle_Session:
         """Go-to-definition at a 1-based line/col (snapshot markup; no evaluation).
         Passes the backend's JSON through as a dict, tolerating junk."""
         result = self._call_backend(
-            lambda: self.backend.raw.definition_at(line, col), timeout=timeout)
+            lambda: self.backend.raw.definition_at(line, col), timeout=timeout or budget_wait_s("subgoals"))
         try:
             return json.loads(result) if result else {"found": False, "error": "empty backend reply"}
         except (ValueError, TypeError):
@@ -278,17 +278,17 @@ class _Isabelle_Session:
 
     @property
     def current_thy(self) -> str:
-        return self._call_backend(lambda: self.backend.raw.current_thy_name_string())
+        return self._call_backend(lambda: self.backend.raw.current_thy_name_string(), timeout=budget_wait_s("subgoals"))
 
     def save_state(self, timeout: Optional[float] = None) -> EnvStateID:
-        return self._call_backend(lambda: self.backend.raw.save_state(), timeout=timeout)
+        return self._call_backend(lambda: self.backend.raw.save_state(), timeout=timeout or budget_wait_s("checkpoint_save"))
 
     def restore_state(self, state_id: int, timeout: Optional[float] = None) -> bool:
-        return bool(self._call_backend(lambda: self.backend.raw.restore_state(state_id), timeout=timeout))
+        return bool(self._call_backend(lambda: self.backend.raw.restore_state(state_id), timeout=timeout or budget_wait_s("checkpoint_restore")))
 
     def rollback(self, timeout: Optional[float] = None) -> ReplResult:
         logger.info("rolling back backend state")
-        return self._call_backend(lambda: self.backend.raw.rollback(), timeout=timeout)
+        return self._call_backend(lambda: self.backend.raw.rollback(), timeout=timeout or budget_wait_s("rollback"))
 
     def sledgehammer(
         self,

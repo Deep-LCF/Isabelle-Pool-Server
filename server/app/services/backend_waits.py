@@ -87,6 +87,7 @@ WAITS: Dict[str, str] = {
     "local_facts": "Repl.LOCAL_FACTS_TIMEOUT_S (GET probe; the JVM budget bounds it)",
     "global_facts": "Repl.GLOBAL_FACTS_TIMEOUT_MIN (GET probe; the JVM budget bounds it)",
     "header_imports": "NO JVM BUDGET (edit_utils.scala:158; deferred, D12)",
+    "rollback": "Repl.SETTLE_TIMEOUT_S (the rollback's settle wait)",
 }
 
 # Which budget of `jvm_budgets_s` covers each row of WAITS (SRV-30): the invariant test
@@ -100,7 +101,7 @@ BUDGET_OF: Dict[str, str] = {
     "restore_state": "checkpoint_restore", "command_default": "command_default",
     "mem_stats": "mem_stats", "sledgehammer": "report_call", "fill": "report_call",
     "subgoals": "subgoals", "local_facts": "local_facts", "global_facts": "global_facts",
-    "header_imports": "header_imports",
+    "header_imports": "header_imports", "rollback": "rollback",
 }
 
 
@@ -126,7 +127,15 @@ def jvm_budgets_s() -> Dict[str, Optional[float]]:
         "mem_stats": float(Repl.MEM_TIMEOUT_S),
         "exit": Repl.BACKEND_EXIT_TIMEOUT,
         "header_imports": None,
+        "rollback": float(Repl.SETTLE_TIMEOUT_S),
     }
+
+
+def budget_wait_s(name: str) -> float:
+    """A read call's Python wait: its JVM budget (``jvm_budgets_s``) plus the grace, so no
+    getter waits on the backend without a bound (SRV-31, IR-13c)."""
+    budget = jvm_budgets_s()[name]
+    return (budget if budget is not None else probe_budget_s()) + Timeouts.BACKEND_GRACE_S
 
 
 def derived_read_timeout_s() -> float:
