@@ -290,6 +290,30 @@ def validate_import_names(values: Iterable[str]) -> list[str]:
     return [validate_import_name(v) for v in values]
 
 
+# Big-step writes these two into its generated ROOT and file name (SRV-27, EVAL_S3F R0). A
+# `field` holding a quote added session options (`quick_and_dirty`, `skip_proofs`) and a
+# second session, and `lemma "False"` built (live); a `theory_name` with `../` wrote the
+# file outside the temporary directory. A session name is letters, digits, `_` and `-`
+# (HOL-Analysis, the heap pool's names); an unknown one is left to the build, which refuses
+# it with Isabelle's own error. A theory name here is a short identifier.
+SESSION_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,100}")
+SHORT_THEORY_NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_']{0,99}")
+
+
+def validate_session_name(value: str, what: str = "field") -> str:
+    if not isinstance(value, str) or not SESSION_NAME_RE.fullmatch(value):
+        raise ValueError(f"invalid {what} {value!r}: a session name has letters, digits, '_' "
+                         "and '-' only")
+    return value
+
+
+def validate_short_theory_name(value: str, what: str = "theory_name") -> str:
+    if not isinstance(value, str) or not SHORT_THEORY_NAME_RE.fullmatch(value):
+        raise ValueError(f"invalid {what} {value!r}: a theory name starts with a letter and has "
+                         "letters, digits, '_' and quote marks only (no path)")
+    return value
+
+
 # --------------------------------------------------------------------------
 # 3. Heap project directories
 

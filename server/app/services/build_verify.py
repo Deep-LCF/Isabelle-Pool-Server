@@ -128,6 +128,10 @@ def write_root(
     parent_session: str,
     theory_name: str,
 ) -> None:
+    # a second line behind the request model (SRV-27): nothing interpolated may close a quote
+    for name, value in (("session", session_name), ("parent", parent_session), ("theory", theory_name)):
+        if '"' in value or "\n" in value:
+            raise ValueError(f"refusing a ROOT whose {name} name contains a quote or newline")
     root_text = f'''session "{session_name}" = "{parent_session}" +
   options [document = false, browser_info = false]
   theories
@@ -261,7 +265,10 @@ class BuildVerifier:
                 #     normalised = _inline_normalise(theory_text)
             except Exception:
                 logger.exception("unicode_normaliser failed — using raw theory text")
-            (temp_dir / f"{theory_name}.thy").write_text(normalised, encoding="utf-8")
+            thy_file = (temp_dir / f"{theory_name}.thy").resolve()
+            if thy_file.parent != temp_dir.resolve():  # never outside its directory (SRV-27)
+                raise ValueError(f"theory_name {theory_name!r} leaves the build directory")
+            thy_file.write_text(normalised, encoding="utf-8")
 
             session_name = f"Build_{dependency_key[:10]}_{hashlib.sha256(theory_text.encode()).hexdigest()[:10]}"
             write_root(

@@ -9,6 +9,8 @@ from server.app.core.input_guards import (
     validate_import_names,
     validate_project_path,
     validate_safe_name,
+    validate_session_name,
+    validate_short_theory_name,
 )
 # The heap-pool models live in heap_models.py (size gate); re-exported for older imports.
 from server.app.api.v1.schemas.heap_models import (  # noqa: F401  pylint: disable=unused-import
@@ -262,7 +264,11 @@ class BigStepTheoryRequest(BaseModel):
     timeout: float = Timeouts.BIGSTEP_DEFAULT
 
     check_dependencies = field_validator("dependencies")(classmethod(_opt_imports))
-    check_theory_name = field_validator("theory_name")(classmethod(_opt_theory_name))
+    # both are written into the generated ROOT and file name (SRV-27, EVAL_S3F R0)
+    check_theory_name = field_validator("theory_name")(classmethod(
+        lambda cls, v: validate_short_theory_name(v)))
+    check_field = field_validator("field")(classmethod(
+        lambda cls, v: None if v is None else validate_session_name(v)))
 
     @field_validator("theory")
     @classmethod
