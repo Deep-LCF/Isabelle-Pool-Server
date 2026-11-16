@@ -63,6 +63,10 @@ in `DESIGN_CHOICES.md`, not here.
 - [Bug 45: A Step Claimed Commands It Did Not Add, and a Block `end` Ended the Theory — RESOLVED](#bug-45-a-step-claimed-commands-it-did-not-add-and-a-block-end-ended-the-theory--resolved)
 - [Bug 46: A Failed Sledgehammer Reconstruction Counted as Proved — RESOLVED](#bug-46-a-failed-sledgehammer-reconstruction-counted-as-proved--resolved)
 - [Bug 47: Waits, Locks and Discards Around a Request — RESOLVED](#bug-47-waits-locks-and-discards-around-a-request--resolved)
+- [Bug 48: Big-step Verified a Theory It Never Read — RESOLVED](#bug-48-big-step-verified-a-theory-it-never-read--resolved)
+- [Bug 49: Strict Mode Still Passed Unproved Claims — RESOLVED](#bug-49-strict-mode-still-passed-unproved-claims--resolved)
+- [Bug 50: Poisoned Sessions and Slot Waits — RESOLVED](#bug-50-poisoned-sessions-and-slot-waits--resolved)
+- [Bug 51: The Admin Page, Probe Hosts, Waits and Cost — RESOLVED](#bug-51-the-admin-page-probe-hosts-waits-and-cost--resolved)
 - [Open Findings Tracker](#open-findings-tracker)
 - [Summary of Changes](#summary-of-changes) (Bugs 1–6)
 - [Agent Work Log (dated)](#agent-work-log-dated)
@@ -1690,6 +1694,116 @@ REPL-39, SRV-34), steps U7 to U12 and the owner's 6b fix, commits `18768f5`, `9b
 `tests/live/test_srv34_sweep_live.py` (before: a load got 404 after 22 s; after: passed
 twice), the full live layer (108 passed); unit tests per row.
 
+**Correction (2026-11-16, round 3 review IR-23, IR-29):** SRV-28 was not fully resolved here:
+a poisoned post-step read on `POST …/commands` still answered 500 and kept the session, and a
+poisoned session could be leased again. See Bug 50.
+
+---
+
+### Bug 48: Big-step Verified a Theory It Never Read — RESOLVED
+
+**Severity:** High (a forged verdict, both modes)
+**Status:** ✅ Resolved 2026-11-16 (tracker SRV-27, reopened), fix round V1, commit `ebc60cc`;
+found by the round 3 review (IR-20).
+
+**What was wrong:** a `theory_name` that Isabelle declares global (`Main`, `Complex_Main`,
+`Pure`) made the build session's `theories "Main"` resolve to the library's theory. The
+submitted file was never read, the build succeeded, and big-step answered
+`theory_verified: true` for `lemma bad: "False" by simp`, in both modes.
+
+**What changed:** big-step refuses those names with 422 `theory_name_refused` before writing
+anything. The names come from Isabelle's own table (`Sessions.Structure.global_theories`)
+through the component's tool `isabelle ips_global_theories`, read once per server process.
+The strict check imports the theory session-qualified and fails unless its long name is the
+build session's. A theory named like a library theory it imports (`List`) cannot be imported
+by any theory (Isabelle allows one theory of a base name per ancestry, `Pure/context.ML`), so
+strict mode cannot check it; the answer now says so, and permissive mode builds it.
+
+**Verified:** live `tests/live/test_ir20_global_theory_live.py` (before: six global names
+verified; after: 422 in both modes); the big-step live suites; unit
+`tests/test_ir20_global_theories.py`.
+
+---
+
+### Bug 49: Strict Mode Still Passed Unproved Claims — RESOLVED
+
+**Severity:** High (verdicts for training and evaluation)
+**Status:** ✅ Resolved 2026-11-16 (tracker SRV-33, REPL-35, SRV-23), fix round V2 to V6,
+commits `efc775e`, `5f576a6`, `696ee91`, `0d5add4`, `a10b639`; found by the round 3 review
+(IR-18, IR-19, IR-21, IR-22, IR-24, IR-36 to IR-39); owner O15 (a) and Q1.
+
+**What was wrong:**
+- `lemma "":` (also `shows "":`, `"" [simp]:`) passed the unnamed-goal door: a claim resting on
+  `sorry` read as genuinely proved on every route and in big-step, and O13 missed it;
+- a malformed step stayed in the document, and the door lexed the next step alone while PIDE
+  lexed it after the open comment, so a hidden unnamed claim passed;
+- a failed proof made the oracle walk raise: the door's findings were lost (a strict
+  document kept `by eval`), an honest failure read as `probe_failed` with a Java trace
+  (strict) or `used_sorry: true` (permissive), and a timed-out strict load ran unchecked;
+- a step that closed a string an earlier failed step left open answered success.
+
+**What changed:**
+- unnamedness is read with Isabelle's own theorem grammar over the keyword kind
+  `thy_goal_stmt`, and a binding Isabelle reads as empty is unnamed (V2);
+- a failed proof is a `failed` row of the walk (V3);
+- in strict mode a failed step is rolled back in the same call, the door also reads the step
+  as PIDE parsed it, and a straddling token counts as the step's own (V4);
+- a strict document keeps Isabelle's errors and is reset on a door finding, an oracle, a
+  check that could not run or a timeout; the fill input is refused (V5);
+- the fact names a step compares against stay in the prover (V6: 1.00 s to 0.54 s a step
+  after 25 datatypes).
+
+**Verified:** live `tests/live/test_round3_review_strict_live.py` and the strict big-step
+cheat table (each case failed before its fix); the full live layer; unit
+`tests/test_srv33_strict_steps.py`.
+
+---
+
+### Bug 50: Poisoned Sessions and Slot Waits — RESOLVED
+
+**Severity:** Medium to Low
+**Status:** ✅ Resolved 2026-11-16 (tracker SRV-28, FILL-4, SRV-34), fix round V7 and V10,
+commits `5be630d`, `0a1f8e9`; found by the round 3 review (IR-23, IR-29, IR-31, nits).
+
+**What changed:**
+- a poisoned post-step read on `POST …/commands` reaches the memory hook and is discarded on
+  that call (it answered 500 and stayed in the pool);
+- a poisoned session is never leased again: the reuse scan skips it, the release discards
+  it, the sweep discards a released one; the fill job names a poisoning;
+- a session is `in_use` while its operation waits for a sledgehammer slot; the interactive
+  slot wait ends at the request's wait with 409; a 409 names a running fill job;
+- a slot taken for a fill step that never started is released; SRV-34's sampler judges the pid
+  it scanned.
+
+**Verified:** unit `tests/test_ir23_ir29_poisoned.py`, `tests/test_ir31_slot_wait.py` (every
+case but one failed before); live sledgehammer, fill and op-lock modules.
+
+---
+
+### Bug 51: The Admin Page, Probe Hosts, Waits and Cost — RESOLVED
+
+**Severity:** Medium to Low
+**Status:** ✅ Resolved 2026-11-16 (tracker REPL-36, REPL-38, SRV-30, SRV-31), fix round V8 to
+V10, commits `4808009`, `64007d2`, `0a1f8e9`; found by the round 3 review (IR-26, IR-30,
+IR-32 to IR-34); owner O17 (a).
+
+**What changed:**
+- `/admin` no longer carries the admin token, which listed every lease id; the console asks
+  for it and keeps it in the tab's sessionStorage (IR-26);
+- the state queries host before the theory's own `end`, from one current snapshot, never the
+  previous version (IR-30, IR-33, IR-34);
+- every read's Python wait covers the JVM's snapshot waits, and an explicit timeout is a floor
+  (IR-33);
+- the wait table has a row for every backend call the server makes, tied to the code and the
+  Protocol by a test (IR-32).
+
+**Verified:** unit tests per row; the full live layer. IR-30 has no API observable (the
+queries that skip the end read theory-level data).
+
+**Not changed (owner):** IR-25 (no Host allowlist, O16: a browser that can reach the port is
+inside the trusted network), IR-27 (the turnkey image, O18) and IR-28 (the MCP-comparison
+arbiter, O19).
+
 ---
 
 ### [To-do]Issue 1: How Isabelle do parallel
@@ -1912,5 +2026,6 @@ disk; the entries are kept as the historical record. Summary of work completed:
 | 2026-11-15 | **Phase 1 of the Scala backend round merged into `main`; tracker triage** | Owner decision: merge Phase 1 now (`82e9115`, `--no-ff`; the branch and `main`'s build-kill fix `c723e06` touch disjoint files). After the merge: 886 passed, 8 skipped; the container restart (which also cleared two provers leaked by the REPL-18 live check) needed no Scala rebuild, and the Phase 1 live smoke passed. REPL-15 and REPL-16 closed as `verified` on the owner's acceptance of build and smoke evidence (comment-only changes, no regression test possible). Rows REPL-11, FILL-1 and SRV-13 record the owner's decisions (D1, D5, D6). New rows from the 2026-11-14 consolidation study's Python-side findings (P-1 to P-11): SRV-15 to SRV-22, CLI-2, MCP-8, MCP-9, and DOC-4 for the `CLAUDE.md` drift; triaged to after this round. SRV-14 stays reserved for the audit's Part 2. | internal notes |
 | 2026-11-15 | **Scala backend round, steps S0–S16 (Bugs 28–38; Bug 12 corrected by SRV-24)** | On branch `impl-scala-backend-fixes`, one commit per step after the owner's "implement": the opt-in live layer `tests/live/` (TEST-2, `d86af31`); the Py4J token (REPL-28, Bug 29); the ML guard census (SRV-24, `8f90c7b`); the fork pick `f9b8bd4` for prover reaping (Bug 28); empty Isabelle preferences and `ips_build` (REPL-33, Bug 30); the D1/D12 probe and wait rules (Bug 31); poisoning, the request cap and bounded waits (Bug 32); severities and own-command output (Bug 33); Sledgehammer's own outcome (Bug 34); whole-node sync reports, header errors, own facts first (Bug 35); no reset before validation, fill chunk mode removed (Bug 36); one fill job per session (Bug 37); the bound on kept document runs (Bug 38). Not done: SRV-25 (S3f) stopped by its stop rule (an honest `code_pred [inductify]` also yields a `skip_proof` fact), an owner decision. Final counts: host suite 1087 passed, 76 skipped; `mypy -p server` 395 → 367; live layer 40 passed. Not merged into `main`. | internal notes (2026-11-15 round 2) |
 | 2026-11-16 | **Scala backend round 3, FIX_PLAN_V4 U0–U16 and SRV-34 (Bugs 40–47)** | On branch `impl-scala-backend-fixes` from `898d42e`, one commit per step after the owner's "file them, then implement": tracker rows and the `API_models.py` split (U0); the strict guard's quoted, escaped and antiquoted ML (U1, SRV-24); every `isabelle` child gets only the OS basics, token and settings on stdin (U2, REPL-34); a step's own commands and the theory's own `end` (U4, U5); failed reconstructions not proved (U6); poisoned sessions, kept runs, outdated snapshots, waits, lock before slot, phase reads (U7–U12); big-step `field`/`theory_name` validation and the strict check theory (U3, U14); CORS, bind, read-only mount, the Unix socket and the permissive default with `ml_mode` (U15); small-step strict with `used_sorry` and `oracles` in both modes (U16); the sweep skips a session in use (SRV-34, owner's word). Full live layer at the end: 108 passed. Not pushed, not merged | internal notes (2026-11-15 round-3 implementation; 2026-11-13 plan folder: `FIX_PLAN_V4.md`, `PENDING.md`) |
+| 2026-11-16 | **Fix round for the round-3 review, V1–V11 (Bugs 48–51)** | On `impl-scala-backend-fixes`, one commit per step after the owner's "Implement now": big-step refuses Isabelle's global theory names (V1, IR-20); unnamed goals read with Isabelle's statement grammar (V2, IR-18, IR-39); a failed proof is a row of the walk (V3, IR-21, IR-22); strict rolls back every failed step and the door also reads PIDE's spans (V4, IR-19, IR-24, IR-38, owner O15 (a)); strict documents reset on anything unvouched (V5, owner Q1); fact names stay in the prover (V6, IR-37); poisoned sessions (V7, IR-23, IR-29); the admin page without its token (V8, IR-26, owner O17 (a)); hosts, snapshots and read waits (V9, IR-30, IR-33, IR-34); slot waits and the wait table (V10, IR-31, IR-32). Not changed: IR-25 (O16), IR-27 (O18), IR-28 (O19). Not pushed, not merged | internal notes (2026-11-16 fix round; plan folder `REVIEW_IMPL_ROUND3.md`, `REPLY_REVIEW_IMPL_ROUND3.md`) |
 
 *Last updated: 2026-11-16.*

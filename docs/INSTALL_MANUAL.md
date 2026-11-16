@@ -337,7 +337,8 @@ curl http://localhost:8000/api/v1/heaps/available
 ### B9. Running IPS under an account of its own (written steps; not tested here)
 
 B1–B8 run the server as the installing user, on TCP `127.0.0.1:8000`, which every local
-account can reach. This section runs it as a system account `ips`, with the API on a Unix
+account can reach, and so can any web page a browser on that machine opens (by DNS
+rebinding; the server checks no `Host`, owner O16, 2026-11-16). This section runs it as a system account `ips`, with the API on a Unix
 socket that only the group `ipsusers` can enter (SRV-32; owner decisions O7 (b), O8 (c)). The
 steps could not be tested in this repository: the container runs as root and the shared
 server is not ours to reconfigure. Treat the first run as a trial and read

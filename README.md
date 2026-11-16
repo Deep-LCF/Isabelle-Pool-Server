@@ -73,7 +73,10 @@ on demand, which takes minutes.
 The server listens on `127.0.0.1:8000` with **no authentication** (Docker publishes it on
 the host's `127.0.0.1`); reach it from elsewhere by SSH tunnel, or serve it on a Unix socket
 whose directory admits only its users' group (`ISABELLE_SERVER_UDS`,
-[INSTALL_MANUAL B9](docs/INSTALL_MANUAL.md)). It runs in one of two modes, reported as
+[INSTALL_MANUAL B9](docs/INSTALL_MANUAL.md)). A browser on any machine that can reach the
+port counts as inside the trusted network: a web page it opens can reach the server by DNS
+rebinding, which a CORS allowlist does not stop (no Host check, owner O16). It runs in one of
+two modes, reported as
 `ml_mode` in `GET /` and in step, big-step and `verify_chunk` results:
 
 - **permissive** (the default): theories may run ML, as in Isabelle itself. A theory can then
