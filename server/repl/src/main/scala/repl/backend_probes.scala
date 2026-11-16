@@ -124,6 +124,29 @@ trait Backend_Probes { this: ReplBackend =>
     facts
   }
 
+  /** U16 (SRV-33), before a step: REPL.ML `strict_before` on the document's last command
+   *  (the door findings of `text` when `strict`, whether it states an unnamed goal or has a
+   *  `sorry`, the theory's own fact names), as tab-separated lines joined by newlines. ""
+   *  when the theory has not begun: there is no command to host the query, and the caller
+   *  checks after the step instead. Raises on budget expiry or an ML error. */
+  def strict_before(text: String, strict: Boolean, budget_ms: Long): String =
+    if (!repl_session.current_thy_begun) ""
+    else state_query("isabelle_pool_server_strict_before_query",
+      List(if (strict) "1" else "0", text), budget_ms,
+      skip_end = repl_session.current_thy_ended).mkString("\n")
+
+  /** U16, after a step: REPL.ML `strict_after` on the step's last command: the door
+   *  findings of `text` (non-empty only when there was no command before the step), the
+   *  facts not named in `before` (newline-separated) that rest on an oracle, and, when
+   *  `want_sorry`, whether the theory holds a fact resting on `sorry` (O13). */
+  def strict_after(strict: Boolean, want_sorry: Boolean, text: String, before: String,
+      budget_ms: Long): String =
+    if (!repl_session.current_thy_begun) ""
+    else state_query("isabelle_pool_server_strict_after_query",
+      List(if (strict) "1" else "0", if (want_sorry) "1" else "0", text) :::
+        Library.split_lines(before).filter(_.nonEmpty), budget_ms,
+      skip_end = repl_session.current_thy_ended).mkString("\n")
+
   /** Isabelle session phase (`Ready`, `Terminated(...)`, ...); see
    *  Repl_Session.phase_string. */
   def session_phase(): String = repl_session.phase_string

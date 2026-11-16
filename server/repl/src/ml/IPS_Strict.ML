@@ -12,16 +12,27 @@
       left-hand head.
 
     One ML source for big-step's server-written check theory (FIX_PLAN_V4 U14) and the
-    small-step oracle check (U16). Strict mode only: with ML allowed, submitted ML could
-    defeat any in-process check (EVAL_ML_BAN.md §2.3), and big-step is a plain build. *)
+    small-step checks (U16, SRV-33), which every session loads with its wrapper theory: the
+    door check of a step's text (the cheat words and unnamed goals, with Isabelle's lexer and
+    the theory's keywords; `sorry` stays a flagged placeholder, owner O9), the theory's own
+    fact names, and the oracles of the facts a step added. Big-step runs its checks in the
+    strict mode only: with ML allowed, submitted ML could defeat any in-process check
+    (EVAL_ML_BAN.md §2.3). Small-step reports `used_sorry` from the walk in both modes (O10). *)
 
 signature IPS_STRICT =
 sig
   val token_findings: Token.T list -> string list
+  val word_findings: Token.T list -> string list
+  val has_sorry_command: Token.T list -> bool
   val unnamed_goals: Token.T list -> string list
+  val step_findings: Token.T list -> string list
   val oracles_of: theory -> thm list -> string list
   val is_generator_equation: string * thm list -> bool
   val oracle_findings: theory -> theory -> string list
+  val own_facts: theory -> (string * thm list) list
+  val new_fact_oracles: theory -> string list -> (string * string list) list
+  val rests_on_sorry: theory -> bool
+  val text_tokens: theory -> string -> Token.T list
   val file_tokens: theory -> Path.T -> Token.T list
   val check_file: theory -> theory -> Path.T -> unit
 end;
@@ -37,22 +48,24 @@ val cheat_words =
 
 fun line tok = string_of_int (the_default 0 (Position.line_of (Token.pos_of tok)));
 
+fun is_sorry_command t = Token.is_command t andalso member (op =) cheat_commands (Token.content_of t);
+
+fun word_findings toks =
+  toks |> map_filter (fn t =>
+    let val b = Long_Name.base_name (Token.content_of t) in
+      if member (op =) cheat_words b then
+        SOME ("line " ^ line t ^ ": `" ^ b ^ "`" ^
+          (if b = "inductify" then " (code_pred [inductify] proves its equations by skip_proof)"
+           else ""))
+      else NONE
+    end);
+
 fun token_findings toks =
-  let
-    val cmds =
-      toks |> map_filter (fn t =>
-        if Token.is_command t andalso member (op =) cheat_commands (Token.content_of t)
-        then SOME ("line " ^ line t ^ ": `" ^ Token.content_of t ^ "`") else NONE);
-    val words =
-      toks |> map_filter (fn t =>
-        let val b = Long_Name.base_name (Token.content_of t) in
-          if member (op =) cheat_words b then
-            SOME ("line " ^ line t ^ ": `" ^ b ^ "`" ^
-              (if b = "inductify" then " (code_pred [inductify] proves its equations by skip_proof)"
-               else ""))
-          else NONE
-        end);
-  in cmds @ words end;
+  (toks |> filter is_sorry_command
+    |> map (fn t => "line " ^ line t ^ ": `" ^ Token.content_of t ^ "`")) @ word_findings toks;
+
+val has_sorry_command = exists (fn t => is_sorry_command t orelse
+  (Token.is_command t andalso Token.content_of t = "oops"));
 
 
 (* === Unnamed top-level goals (S3f-D3: no name anywhere in the statement) === *)
@@ -108,10 +121,14 @@ fun unnamed_goals toks =
       "` (name it: unnamed theorems cannot be checked)")
     else NONE);
 
+(* small-step's door (U16): the cheat words and unnamed goals; `sorry` is flagged, not refused *)
+fun step_findings toks = word_findings toks @ unnamed_goals toks;
+
 
 (* === Oracles: a memoised walk over proof boxes (EVAL_S3F f4) === *)
 
-fun oracles_of here ths =
+(* one cache for every fact of a call: shared lemmas are walked once *)
+fun walker here =
   let
     val cache = Unsynchronized.ref (Inttab.empty: string list Inttab.table);
     fun of_body (Proofterm.PBody {oracles, thms, ...}) =
@@ -126,23 +143,26 @@ fun oracles_of here ths =
           let val r = of_body (Future.join (Proofterm.thm_node_body node))
           in cache := Inttab.update (i, r) (! cache); r end);
   in
-    fold (fn th => union (op =) (of_body (Thm.proof_body_of (Thm.transfer here th)))) ths []
-    |> sort_strings
+    fn ths =>
+      fold (fn th => union (op =) (of_body (Thm.proof_body_of (Thm.transfer here th)))) ths []
+      |> sort_strings
   end;
+
+fun oracles_of here ths = walker here ths;
 
 val generator_heads =
   ["Quickcheck_Exhaustive.full_exhaustive_class.full_exhaustive",
    "Quickcheck_Narrowing.narrowing_class.narrowing"];
 
+(* plain term patterns, no HOLogic: sessions on Pure load this file too *)
 fun lhs_head th =
   let
-    val t = Thm.prop_of th;
     val lhs =
-      (case try Logic.dest_equals t of
-        SOME (l, _) => l
-      | NONE => #1 (HOLogic.dest_eq (HOLogic.dest_Trueprop t)));
-  in (case Term.head_of lhs of Const (c, _) => SOME c | _ => NONE) end
-  handle TERM _ => NONE;
+      (case Thm.prop_of th of
+        Const ("Pure.eq", _) $ l $ _ => SOME l
+      | Const ("HOL.Trueprop", _) $ (Const ("HOL.eq", _) $ l $ _) => SOME l
+      | _ => NONE);
+  in (case Option.map Term.head_of lhs of SOME (Const (c, _)) => SOME c | _ => NONE) end;
 
 (* quickcheck's generator equations: the name pattern AND the left-hand head *)
 fun is_generator_equation (name, ths) =
@@ -155,17 +175,48 @@ fun is_generator_equation (name, ths) =
 
 fun short name = space_implode "." (tl (Long_Name.explode name));
 
-fun oracle_findings here thy =
+(* the facts the theory itself stores, concealed ones included (a datatype hides most) *)
+fun own_facts thy =
   Facts.dest_static true (map Global_Theory.facts_of (Theory.parents_of thy))
-    (Global_Theory.facts_of thy)
-  |> filter_out is_generator_equation
-  |> map_filter (fn (name, ths) =>
-    (case oracles_of here ths of
-      [] => NONE
-    | os => SOME ("fact `" ^ short name ^ "` rests on " ^ commas (map Long_Name.base_name os))));
+    (Global_Theory.facts_of thy);
+
+fun oracle_findings here thy =
+  let val walk = walker here in
+    own_facts thy
+    |> filter_out is_generator_equation
+    |> map_filter (fn (name, ths) =>
+      (case walk ths of
+        [] => NONE
+      | os => SOME ("fact `" ^ short name ^ "` rests on " ^ commas (map Long_Name.base_name os))))
+  end;
+
+(* small-step (U16): the facts not in `known` (the names the theory held before the step)
+   that rest on any oracle, quickcheck's generator equations excluded *)
+fun new_fact_oracles thy known =
+  let
+    val seen = Symtab.make_set known;
+    val walk = walker thy;
+  in
+    own_facts thy
+    |> filter_out (Symtab.defined seen o #1)
+    |> filter_out is_generator_equation
+    |> map_filter (fn (name, ths) => (case walk ths of [] => NONE | os => SOME (name, os)))
+  end;
+
+(* O13: does any fact of the theory rest on `sorry` (skip_proof)? *)
+fun rests_on_sorry thy =
+  let val walk = walker thy in
+    own_facts thy
+    |> filter_out is_generator_equation
+    |> exists (fn (_, ths) => exists (fn x => Long_Name.base_name x = "skip_proof") (walk ths))
+  end;
 
 
 (* === Big-step's check (FIX_PLAN_V4 U14) === *)
+
+fun text_tokens thy text =
+  Token.explode (Thy_Header.get_keywords thy) Position.start text
+  |> filter Token.is_proper;
 
 fun file_tokens thy path =
   Token.explode (Thy_Header.get_keywords thy) (Position.file (Path.implode path)) (File.read path)

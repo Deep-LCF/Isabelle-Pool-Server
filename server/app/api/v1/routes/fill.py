@@ -11,6 +11,7 @@ from server.app.core.logging import get_logger
 from server.app.errors import SessionPoisoned
 from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
 from server.app.services.memory_hooks import PROVER_DIED_TEXT, run_with_memory_hooks
+from server.app.services import strict_steps
 from server.app.services.session_ops import op_wait_s, run_op
 
 from ..deps import LeasedSession, SessionManagerDep
@@ -64,7 +65,12 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
 
     def load_and_report() -> Any:  # the report is read inside the operation (SRV-31)
         out = run_with_memory_hooks(call, session, session_manager)
-        return out, (session.last_chunk_report or {}).get("report")
+        rep = (session.last_chunk_report or {}).get("report")
+        if out[1] is None and not (rep or {}).get("timed_out"):
+            # U16: the strict door and the walk; in the strict mode a cheat word, an unnamed
+            # goal or any oracle but sorry's refuses the input (422) and resets the document.
+            strict_steps.check_document(session, request.text, refuse_oracles=True)
+        return out, rep
 
     (_result, override), loaded = await run_op(  # one operation per session (SRV-26)
         session, load_and_report, op_wait_s(request.load_timeout))

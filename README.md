@@ -81,8 +81,14 @@ whose directory admits only its users' group (`ISABELLE_SERVER_UDS`,
   API to its users;
 - **strict** (`ISABELLE_ALLOW_ML_COMMANDS=false`), for training and evaluation: ML, ML
   tactics and antiquotations, file IO, `code_printing` and `axiomatization` are refused with
-  422, and big-step also refuses `sorry` and other cheats, unnamed goals and any oracle. The
-  evaluation scripts stop on a permissive server unless given `--allow-permissive`.
+  422; big-step also refuses `sorry` and other cheats, unnamed goals and any oracle; small-step
+  refuses the cheat words and unnamed goals, keeps `sorry` as a flagged placeholder and fails a
+  step whose new fact rests on another oracle. The evaluation scripts stop on a permissive
+  server unless given `--allow-permissive`.
+
+In both modes every step, chunk and document result carries `used_sorry` (a `sorry` in it, or
+a fact it added that rests on one, also through an earlier lemma) and `oracles`: a result is
+genuinely proved when it succeeds with no open proof and `used_sorry` false.
  `/healthz` is liveness, `/readyz` readiness (200 once the gateway JVM is
 up), `/` the version and pool summary, `/docs` the interactive API, `/metrics` Prometheus,
 `/admin` the console, `GET /api/v1/symbols` Isabelle's own symbol table (for clients that compare theory text; no copies), `GET /api/v1/memory` the memory tier and every session's attributed

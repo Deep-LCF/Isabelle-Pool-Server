@@ -1,0 +1,152 @@
+"""SRV-33 (round 3, U16; owner 2026-11-16, O9, O10, O13): the small-step door and oracle walk
+(server/app/services/strict_steps.py) against a fake backend. No Isabelle."""
+
+from __future__ import annotations
+
+from typing import Any, Callable, List, Optional
+
+import pytest
+
+from server.app.api.v1.schemas.API_models import CommandResponse
+from server.app.core.config import Server
+from server.app.errors import StrictRefused
+from server.app.services import strict_steps as ss
+
+
+class _Raw:
+    def __init__(self, before: str, after: str | Exception) -> None:
+        self.before, self.after = before, after
+        self.calls: List[tuple] = []
+
+    def strict_before(self, text: str, strict: bool, budget_ms: int) -> str:
+        self.calls.append(("before", text, strict))
+        return self.before
+
+    def strict_after(self, strict: bool, want_sorry: bool, text: str, before: str,
+                     budget_ms: int) -> str:
+        self.calls.append(("after", strict, want_sorry, text, before))
+        if isinstance(self.after, Exception):
+            raise self.after
+        return self.after
+
+    def reset(self) -> None:
+        self.calls.append(("reset",))
+
+
+class _Sess:
+    def __init__(self, raw: _Raw) -> None:
+        self.backend = type("B", (), {"raw": raw})()
+        self.rolled_back = 0
+        self.reset_bookkeeping = 0
+
+    def _call_backend(self, fn: Callable[[], Any], timeout: Optional[float] = None) -> Any:
+        return fn()
+
+    def rollback(self) -> None:
+        self.rolled_back += 1
+
+    def _reset_bookkeeping(self) -> None:
+        self.reset_bookkeeping += 1
+
+
+HOST = "unnamed\t0\nsorry\t0\nfact\tT.old"
+
+
+@pytest.fixture(params=[False, True], ids=["permissive", "strict"])
+def mode(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> bool:
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", not request.param)
+    return bool(request.param)
+
+
+def _run(raw: _Raw) -> Any:
+    sess = _Sess(raw)
+    ran: List[str] = []
+    out, v = ss.guarded(sess, "TEXT", lambda: ran.append("ran") or "out", kept=lambda _o: True)
+    return sess, ran, out, v
+
+
+def test_a_door_finding_refuses_in_strict_mode_before_anything_runs(mode: bool) -> None:
+    raw = _Raw("finding\tline 1: `eval`\n" + HOST if mode else HOST, "")
+    sess = _Sess(raw)
+    ran: List[str] = []
+    if mode:
+        with pytest.raises(StrictRefused) as exc:
+            ss.guarded(sess, "TEXT", lambda: ran.append("ran"), kept=lambda _o: True)
+        assert exc.value.findings == ["line 1: `eval`"] and ran == []
+    else:
+        ss.guarded(sess, "TEXT", lambda: ran.append("ran"), kept=lambda _o: True)
+        assert ran == ["ran"]
+    assert raw.calls[0] == ("before", "TEXT", mode)
+
+
+def test_a_sorry_fact_is_flagged_in_both_modes_and_never_fails(mode: bool) -> None:
+    sess, _ran, _out, v = _run(_Raw(HOST, "oracle\tT.g\tPure.skip_proof"))
+    assert v.used_sorry is True and v.oracles == [{"fact": "g", "oracles": ["skip_proof"]}]
+    assert v.error is None and sess.rolled_back == 0
+    assert sess.backend.raw.calls[1][-1] == "T.old"  # the names held before the step
+
+
+def test_another_oracle_fails_and_rolls_back_in_strict_mode_only(mode: bool) -> None:
+    sess, _ran, _out, v = _run(_Raw(HOST, "oracle\tT.s\tHOL.smt_oracle, Pure.skip_proof"))
+    assert v.oracles == [{"fact": "s", "oracles": ["skip_proof", "smt_oracle"]}]
+    if mode:
+        assert v.error_kind == "oracle" and "smt_oracle" in (v.error or "")
+        assert sess.rolled_back == 1
+    else:
+        assert v.error is None and sess.rolled_back == 0
+
+
+def test_a_failed_walk_is_never_clean(mode: bool) -> None:
+    sess, _ran, _out, v = _run(_Raw(HOST, RuntimeError("Timeout waiting")))
+    assert v.used_sorry is True and v.oracles is None
+    assert (v.error_kind == "probe_failed" and sess.rolled_back == 1) if mode else v.error is None
+
+
+def test_with_no_command_before_the_door_runs_after_and_rolls_back(mode: bool) -> None:
+    raw = _Raw("", "finding\tline 3: an unnamed `lemma`" if mode else "")
+    sess = _Sess(raw)
+    if mode:
+        with pytest.raises(StrictRefused):
+            ss.guarded(sess, "TEXT", lambda: "out", kept=lambda _o: True)
+        assert sess.rolled_back == 1 and raw.calls[1][3] == "TEXT"  # the door text, after
+    else:
+        ss.guarded(sess, "TEXT", lambda: "out", kept=lambda _o: True)
+        assert raw.calls[1][3] == ""
+
+
+def test_o13_an_unnamed_result_reads_the_theorys_sorry_state_in_permissive_mode(mode: bool) -> None:
+    raw = _Raw("unnamed\t1\nsorry\t0\nfact\tT.h", "theory_sorry\t1")
+    _sess, _ran, _out, v = _run(raw)
+    assert raw.calls[1][2] is (not mode)  # want_sorry asked in permissive mode only
+    assert v.used_sorry is (not mode)
+
+
+def test_a_sorry_command_in_the_text_is_flagged(mode: bool) -> None:
+    _sess, _ran, _out, v = _run(_Raw("unnamed\t0\nsorry\t1", ""))
+    assert v.used_sorry is True and v.oracles == []
+
+
+def test_a_document_door_finding_resets_and_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
+    raw = _Raw("", "finding\tline 2: `quick_and_dirty`")
+    sess = _Sess(raw)
+    with pytest.raises(StrictRefused):
+        ss.check_document(sess, "THEORY")
+    assert ("reset",) in raw.calls and sess.reset_bookkeeping == 1
+    assert raw.calls[0][3] == "THEORY" and raw.calls[0][4] == ""  # whole text, every fact
+
+
+def test_a_document_oracle_fails_the_load_and_the_fill_input_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
+    v = ss.check_document(_Sess(_Raw("", "oracle\tT.s\tHOL.smt_oracle")), "THEORY")
+    assert v.error_kind == "oracle"
+    with pytest.raises(StrictRefused):
+        ss.check_document(_Sess(_Raw("", "oracle\tT.s\tHOL.smt_oracle")), "THEORY",
+                          refuse_oracles=True)
+
+
+def test_the_step_response_carries_the_flag() -> None:
+    body = CommandResponse(success=True, subgoals=[], execution_time=0.0, used_sorry=True,
+                           oracles=[{"fact": "g", "oracles": ["skip_proof"]}]).model_dump()
+    assert body["used_sorry"] is True and body["oracles"][0]["fact"] == "g"
+    assert CommandResponse(success=True, subgoals=[], execution_time=0.0).used_sorry is False

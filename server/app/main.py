@@ -23,6 +23,7 @@ from server.app.errors import (
     ImportsNotCovered,
     MemoryPressure,
     PoolExhausted,
+    StrictRefused,
     SessionBusyError,
     SessionError,
     SessionLeaseError,
@@ -217,6 +218,14 @@ async def handle_header_failed(request: Request, exc: HeaderFailed):
         status_code=422,
         content={"detail": str(exc), "error": "header_failed", "message": str(exc)},
     )
+
+
+@app.exception_handler(StrictRefused)
+async def handle_strict_refused(request: Request, exc: StrictRefused) -> JSONResponse:
+    """422: the strict mode refused a cheat word or an unnamed goal in the text (U16)."""
+    logger.warning("strict door refused on %s: %s", request.url.path, exc.findings)
+    return JSONResponse(status_code=422, content={
+        "detail": str(exc), "error": "strict_refused", "findings": exc.findings})
 
 
 @app.exception_handler(SessionBusyError)

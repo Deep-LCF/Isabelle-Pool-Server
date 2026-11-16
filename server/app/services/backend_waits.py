@@ -88,6 +88,7 @@ WAITS: Dict[str, str] = {
     "global_facts": "Repl.GLOBAL_FACTS_TIMEOUT_MIN (GET probe; the JVM budget bounds it)",
     "header_imports": "NO JVM BUDGET (edit_utils.scala:158; deferred, D12)",
     "rollback": "Repl.SETTLE_TIMEOUT_S (the rollback's settle wait)",
+    "strict_walk": "Repl.SUBGOALS_TIMEOUT_S (U16: strict_before / strict_after, one probe each)",
 }
 
 # Which budget of `jvm_budgets_s` covers each row of WAITS (SRV-30): the invariant test
@@ -101,7 +102,7 @@ BUDGET_OF: Dict[str, str] = {
     "restore_state": "checkpoint_restore", "command_default": "command_default",
     "mem_stats": "mem_stats", "sledgehammer": "report_call", "fill": "report_call",
     "subgoals": "subgoals", "local_facts": "local_facts", "global_facts": "global_facts",
-    "header_imports": "header_imports", "rollback": "rollback",
+    "header_imports": "header_imports", "rollback": "rollback", "strict_walk": "subgoals",
 }
 
 

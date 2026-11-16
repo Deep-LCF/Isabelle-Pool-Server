@@ -184,6 +184,22 @@ class DocumentLoadRequest(BaseModel):
         return self
 
 
+class OracleRow(BaseModel):
+    """A fact the text added that rests on an oracle (U16): `skip_proof` is `sorry`'s."""
+    fact: str
+    oracles: List[str]
+
+
+_USED_SORRY = ("True if a `sorry`/`oops` command is in the text, or a fact it added rests on "
+               "`sorry` (also one made earlier: the walk follows dependencies; U16, both modes). "
+               "Such a theorem is NOT proved: genuinely proved means success, no open proof and "
+               "used_sorry false.")
+_ORACLES = ("The facts the text added that rest on an oracle, with the oracles' names "
+            "(`skip_proof` is sorry's); quickcheck's generator equations excluded. In the strict "
+            "mode any oracle but sorry's fails the text (error_kind 'oracle'). null: no walk "
+            "ran (or it failed; used_sorry is then true).")
+
+
 class DocumentLoadResponse(BaseModel):
     success: bool
     theory: str
@@ -195,6 +211,8 @@ class DocumentLoadResponse(BaseModel):
         "pending_qed are null: a post-report probe failed) | None (see CommandResponse).",
     )
     execution_time: float
+    used_sorry: bool = Field(default=False, description=_USED_SORRY)
+    oracles: Optional[List[OracleRow]] = Field(default_factory=list, description=_ORACLES)
     report: Optional[Dict[str, Any]] = None
 
 
@@ -219,6 +237,8 @@ class CommandResponse(BaseModel):
     mode: str | None = None
     theory_verified: bool = False
     ml_mode: str = Field(default_factory=ml_mode, description=_ML_MODE)
+    used_sorry: bool = Field(default=False, description=_USED_SORRY)
+    oracles: Optional[List[OracleRow]] = Field(default_factory=list, description=_ORACLES)
     messages: List["CommandMessage"] = Field(
         default_factory=list, description="The step's own errors and warnings, each with its severity (D9).")
 
@@ -499,7 +519,8 @@ class ChunkVerifyResponse(BaseModel):
     used_sorry: bool = Field(
         default=False,
         description="True if the chunk contains a `sorry` or `oops` command (detected on the "
-                    "PARSED commands, so occurrences in comments/strings don't count). Such a "
+                    "PARSED commands, so occurrences in comments/strings don't count), or a fact "
+                    "it added rests on `sorry`, also one made in an earlier chunk (U16). Such a "
                     "theorem is NOT actually proved. A genuinely proved chunk has success=True, "
                     "proof_open=False, and used_sorry=False.",
     )
@@ -511,6 +532,7 @@ class ChunkVerifyResponse(BaseModel):
     commands: List[CommandStatus]
     execution_time: float
     ml_mode: str = Field(default_factory=ml_mode, description=_ML_MODE)
+    oracles: Optional[List[OracleRow]] = Field(default_factory=list, description=_ORACLES)
     error: str | None = Field(
         default=None,
         description="Backend-level error when nothing could be checked (e.g. "

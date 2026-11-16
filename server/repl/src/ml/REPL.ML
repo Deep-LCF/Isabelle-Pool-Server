@@ -422,3 +422,49 @@ val _ =
         val i = the_default 1 (Int.fromString (nth args 1));
         val nitpick_s = the_default 0 (Int.fromString (nth args 2));
       in List.app writeln_result (Repl.fill_probe try0_s i nitpick_s st) end);
+
+(* U16 (SRV-33): the strict door and the oracle walk of a step (IPS_Strict.ML, loaded by the
+   wrapper theory before this file). `strict_before` runs on the command before a step: in the
+   strict mode the door findings of the step's text (args: strict flag, text), and in both
+   modes whether the text states an unnamed goal or has a `sorry`, and the names of the facts
+   the theory holds. `strict_after` runs on the step's last command: the door findings when
+   there was no command before (args: strict flag, want-sorry flag, text or "", then the
+   names held before), the facts the step added that rest on an oracle, and on request
+   whether the theory holds a fact resting on `sorry` (O13). One line per item, tab-separated. *)
+
+fun ips_strict_theory st = Proof_Context.theory_of (Toplevel.context_of st);
+fun ips_flag args i = (case drop i args of x :: _ => x = "1" | [] => false);
+fun ips_arg args i = (case drop i args of x :: _ => x | [] => "");
+
+val _ =
+  Query_Operation.register {name = "isabelle_pool_server_strict_before", pri = 0}
+    (fn {state = st, args, writeln_result, ...} =>
+      let
+        val thy = ips_strict_theory st;
+        val toks = IPS_Strict.text_tokens thy (ips_arg args 1);
+        val findings = if ips_flag args 0 then IPS_Strict.step_findings toks else [];
+        fun flag b = if b then "1" else "0";
+      in
+        List.app (fn f => writeln_result ("finding\t" ^ f)) findings;
+        writeln_result ("unnamed\t" ^ flag (not (null (IPS_Strict.unnamed_goals toks))));
+        writeln_result ("sorry\t" ^ flag (IPS_Strict.has_sorry_command toks));
+        List.app (fn (name, _) => writeln_result ("fact\t" ^ name)) (IPS_Strict.own_facts thy)
+      end);
+
+val _ =
+  Query_Operation.register {name = "isabelle_pool_server_strict_after", pri = 0}
+    (fn {state = st, args, writeln_result, ...} =>
+      let
+        val thy = ips_strict_theory st;
+        val text = ips_arg args 2;
+        val findings =
+          if ips_flag args 0 andalso text <> ""
+          then IPS_Strict.step_findings (IPS_Strict.text_tokens thy text) else [];
+        val rows = IPS_Strict.new_fact_oracles thy (drop 3 args);
+      in
+        List.app (fn f => writeln_result ("finding\t" ^ f)) findings;
+        List.app (fn (name, os) => writeln_result ("oracle\t" ^ name ^ "\t" ^ commas os)) rows;
+        if ips_flag args 1
+        then writeln_result ("theory_sorry\t" ^ (if IPS_Strict.rests_on_sorry thy then "1" else "0"))
+        else ()
+      end);

@@ -57,6 +57,17 @@ class HeaderFailed(SessionError):
     server failure: 422 (review 83baa0a S1; it used to answer 500)."""
 
 
+class StrictRefused(SessionError):
+    """The strict mode's door check refused a text (U16, SRV-33): a cheat word or an unnamed
+    goal, found by Isabelle's lexer with the theory's keywords. Nothing ran, or what ran was
+    rolled back. Mapped to 422 by main.py."""
+
+    def __init__(self, findings: list[str]) -> None:
+        self.findings = list(findings)
+        super().__init__("IPS strict check (S3f): not accepted in strict mode:\n"
+                         + "\n".join("  " + f for f in self.findings))
+
+
 class SessionStartError(SessionError):
     pass
 

@@ -16,6 +16,7 @@ from server.app.services.backend_waits import (
     discard_state_unknown,
 )
 from server.app.services.import_coverage import as_header_failed, uncovered_imports
+from server.app.services import strict_steps
 from server.app.services.session_ops import op_wait_s, run_op
 from server.app.services.success_checker import ERROR_KIND_PROVER_DIED
 from server.app.services.theory_parsing import parse_theory_header, suggested_field
@@ -60,9 +61,13 @@ async def execute_command(
     # Dead-prover check + memory probe in the same worker thread (plan §2.B):
     # a dead prover can answer a step with stale output, so its result is
     # overridden to a failure and the session discarded.
-    result, override = await run_op(session, lambda: run_with_memory_hooks(
-        lambda: session.execute_command(request.command, request.timeout),
-        session, session_manager), op_wait_s(request.timeout))
+    # U16: the strict door before the step, the oracle walk after it (strict_steps).
+    (result, override), verdict = await run_op(session, lambda: strict_steps.guarded(
+        session, request.command,
+        lambda: run_with_memory_hooks(
+            lambda: session.execute_command(request.command, request.timeout),
+            session, session_manager),
+        kept=lambda _out: True, ran=lambda out: out[1] is None), op_wait_s(request.timeout))
     logger.info(
         "command finished success=%s execution_time=%s",
         getattr(result, "success", False),
@@ -70,6 +75,8 @@ async def execute_command(
     )
     success = bool(getattr(result, "success", False)) and override is None
     error = override_error(override, getattr(result, "error", None))
+    if verdict.error and not override:  # strict: an oracle, or a walk that failed (rolled back)
+        success, error, override = False, verdict.error, verdict.error_kind
     return CommandResponse(
         success=success,
         output=getattr(result, "output", None),
@@ -79,6 +86,8 @@ async def execute_command(
         subgoals=getattr(result, "subgoals", []) or [],
         execution_time=float(getattr(result, "execution_time", 0.0) or 0.0),
         messages=getattr(result, "messages", []) or [],
+        used_sorry=verdict.used_sorry,
+        oracles=verdict.oracles,
     )
 
 
@@ -93,9 +102,18 @@ async def verify_chunk(
         request.timeout,
         preview(request.chunk, Logging.COMMAND_PREVIEW_CHARS),
     )
-    result, override = await run_op(session, lambda: run_with_memory_hooks(
-        lambda: session.verify_chunk(request.chunk, request.timeout),
-        session, session_manager), op_wait_s(request.timeout))
+    def chunk_kept(out: Any) -> bool:  # a failing chunk was rolled back by the backend
+        rep = (out[0] or {}).get("report", {}) or {}
+        return bool(rep.get("success")) and not rep.get("error")
+
+    (result, override), verdict = await run_op(session, lambda: strict_steps.guarded(
+        session, request.chunk,
+        lambda: run_with_memory_hooks(
+            lambda: session.verify_chunk(request.chunk, request.timeout),
+            session, session_manager),
+        kept=chunk_kept, ran=lambda out: out[1] is None,
+        own_sorry=lambda out: bool(((out[0] or {}).get("report") or {}).get("used_sorry"))),
+        op_wait_s(request.timeout))
     report = (result or {}).get("report", {}) or {}
     commands = [
         CommandStatus(
@@ -113,7 +131,7 @@ async def verify_chunk(
     timed_out = bool(report.get("timed_out", False))
     proof_open = bool(report.get("proof_open", False))
     pending_qed = bool(report.get("pending_qed", False))
-    used_sorry = bool(report.get("used_sorry", False))
+    used_sorry = bool(report.get("used_sorry", False)) or verdict.used_sorry
     stuck_line = next((c.line for c in commands if c.status == "running"), None)
     # A report `error` fails the chunk even when every command is ok: a post-report probe
     # failed and the chunk was rolled back (REPL-11). Without this a discarded chunk read
@@ -128,6 +146,9 @@ async def verify_chunk(
         override = ERROR_KIND_PROBE_FAILED
     if override == ERROR_KIND_PROVER_DIED:
         success, error_text = False, PROVER_DIED_TEXT
+    elif verdict.error and not override:  # strict: an oracle (the chunk was rolled back)
+        success, error_text, override = False, verdict.error, verdict.error_kind
+        report = {**report, "error": verdict.error}
     error_kind = kind_for(
         error_text, session_manager, timed_out=timed_out, override=override
     )
@@ -144,6 +165,7 @@ async def verify_chunk(
         stuck_line=stuck_line,
         commands=commands,
         execution_time=float((result or {}).get("execution_time", 0.0) or 0.0),
+        oracles=verdict.oracles,
         error=override_error(override, report.get("error")),
         error_kind=error_kind,
     )
@@ -170,9 +192,14 @@ async def load_document(
         out = run_with_memory_hooks(lambda: session.load_document(
             request.text, request.thy_name, request.imports, request.timeout, request.report,
         ), session, session_manager)
-        return out, (session.last_chunk_report or {}).get("report"), session.entered_thy
+        rep = (session.last_chunk_report or {}).get("report")
+        verdict = (strict_steps.check_document(  # U16: the door and the walk, after the load
+            session, request.text, own_sorry=bool((rep or {}).get("used_sorry")))
+            if out[1] is None and not (rep or {}).get("timed_out")
+            else strict_steps.Verdict(used_sorry=True, oracles=None))
+        return out, rep, session.entered_thy, verdict
 
-    (result, override), report, theory = await run_op(
+    (result, override), report, theory, verdict = await run_op(
         session, load_and_report, op_wait_s(request.timeout))
     logger.info(
         "load_document finished success=%s execution_time=%s",
@@ -183,6 +210,8 @@ async def load_document(
     error = override_error(override, getattr(result, "error", None))
     if not override and (report or {}).get("probe_error"):  # proof_open unknown, REPL-11
         override = ERROR_KIND_PROBE_FAILED
+    if verdict.error and not override:  # strict: a fact rests on an oracle; the load fails
+        success, error, override = False, verdict.error, verdict.error_kind
     return DocumentLoadResponse(
         success=success,
         theory=theory,
@@ -190,6 +219,8 @@ async def load_document(
         error=error,
         error_kind=kind_for(error, session_manager, override=override),
         execution_time=float(getattr(result, "execution_time", 0.0) or 0.0),
+        used_sorry=verdict.used_sorry,
+        oracles=verdict.oracles,
         report=report if request.report else None,
     )
 
