@@ -502,6 +502,9 @@ agents to improvise it.
    `GET /api/v1/admin/sessions`, gated by `X-Admin-Token` against
    `ISABELLE_ADMIN_TOKEN` (empty = disabled). The admin console gets the token
    injected at serve time; without it, force-close buttons render `locked`.
+   (Changed 2026-11-16, round 3 review IR-26: the page no longer carries the token,
+   since it is served to any caller; the console asks for it and keeps it in the tab's
+   sessionStorage.)
 2. Audit: every DELETE logs a `warning` (session id, lease prefix, request id)
    and increments `isabellegym_sessions_force_closed_total` (alertable).
 3. Sanctioned destroy in the LSP MCP: `isabelle_close(file_path, destroy?)` +

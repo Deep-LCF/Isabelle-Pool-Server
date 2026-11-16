@@ -87,12 +87,11 @@ async def admin_console():
     """Heap-pool admin console (static page; same no-auth model as the API —
     keep behind the firewall/SSH tunnel like everything else).
 
-    When ISABELLE_ADMIN_TOKEN is configured it is injected into the page so
-    the console's force-close can call the token-gated admin listing; without
-    a token the close buttons disable themselves client-side."""
-    html = (_STATIC_DIR / "admin.html").read_text(encoding="utf-8")
-    html = html.replace("__ADMIN_TOKEN__", Server.ADMIN_TOKEN)
-    return HTMLResponse(html)
+    The page never carries ISABELLE_ADMIN_TOKEN (round 3 review IR-26, owner O17 (a)): it is
+    served to any caller, and the token opens the listing of every lease id. The console
+    asks for the token and keeps it in the tab's sessionStorage; without it the close
+    buttons stay disabled."""
+    return HTMLResponse((_STATIC_DIR / "admin.html").read_text(encoding="utf-8"))
 
 
 @app.middleware("http")
