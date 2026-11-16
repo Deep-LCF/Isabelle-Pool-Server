@@ -199,7 +199,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
       Document_Utils.output_node_results(
         session,
         current_thy_node_name,
-        thy_info.last_insertion_line,
+        thy_info.last_insertion_offset,
         budget_ms
       )
     )
@@ -217,6 +217,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
           session,
           current_thy_node_name,
           thy_info.last_insertion_line,
+          thy_info.last_insertion_offset,
           wall_budget_ms
         )
       case None =>
@@ -402,7 +403,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
               // fails must stay in it. Unchanged commands are already settled, so
               // this adds no waiting.
               Right(Document_Utils.node_status_report(
-                session, node_name, 1, wall_budget_ms, absolute_lines = true))
+                session, node_name, 1, 0, wall_budget_ms, absolute_lines = true))
             }
         }
       case _ => Left("no_begun_theory")

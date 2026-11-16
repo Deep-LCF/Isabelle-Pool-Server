@@ -127,24 +127,38 @@ object Document_Utils {
       })
   }
 
-  /** Print the results of the call's OWN commands (those starting at/after
-   *  `last_insertion_start_line`) into Repl_Output, with each message's severity and each
-   *  own command's PIDE status (REPL-25, D9 with I-4 (d)); earlier commands' messages are
-   *  no longer re-printed. Waits at most `budget_ms` for the node to settle. Returns false
-   *  when the budget expired with a command still running — the printed output is then
-   *  partial and the caller decides what to do with the runaway (step rolls it back). */
+  /** A command the text inserted at `since_offset` reaches (REPL-35): its span has a
+   *  proper token (`Token.is_proper`: neither space nor comment, formal comments included)
+   *  at or after `since_offset`. A command Isabelle re-parsed to absorb the insertion
+   *  (text that does not start with a command keyword joins the previous command) counts,
+   *  so its error fails the step; one that only gained a comment or a blank line does not,
+   *  since Isabelle attaches improper tokens to the preceding span. */
+  def own_command(command: Command, start_offset: Text.Offset, since_offset: Int): Boolean =
+    start_offset + command.length > since_offset && {
+      var pos = start_offset
+      command.span.content.exists { tok =>
+        val at = pos
+        pos += tok.source.length
+        at >= since_offset && tok.is_proper
+      }
+    }
+
+  /** Print the results of the call's OWN commands (`own_command` from `since_offset`)
+   *  into Repl_Output, with each message's severity and each own command's PIDE status
+   *  (REPL-25, D9 with I-4 (d)); earlier commands' messages are not re-printed. Waits at
+   *  most `budget_ms` for the node to settle. Returns false when the budget expired with
+   *  a command still running — the printed output is then partial and the caller decides
+   *  what to do with the runaway (step rolls it back). */
   def output_node_results(
       session: Headless.Session,
       node_name: Document.Node.Name,
-      last_insertion_start_line: Int,
+      since_offset: Int,
       budget_ms: Long
   ): Boolean = {
     val (node_snapshot, settled) = settled_node_snapshot(session, node_name, budget_ms)
-    val node_commands = node_snapshot.node.commands
 
-    node_commands.foreach { command =>
-      val start_line = node_snapshot.node.command_start_line(command).getOrElse(1)
-      if (start_line >= last_insertion_start_line) {  // own commands only (D9)
+    node_snapshot.node.command_iterator().foreach { case (command, start_offset) =>
+      if (own_command(command, start_offset, since_offset)) {  // own commands only (D9)
         pretty_print_results(command, node_snapshot.command_results(command), hide_state_messages = false)
         if (!command.is_ignored)
           Repl_Output.add_status(status_name(node_snapshot.state, node_snapshot.version, command))
@@ -199,7 +213,7 @@ object Document_Utils {
 
   /** Output the results of the single command STARTING AT `offset` — for mid-document
    *  inserts (the diagnostic probe placed before a trailing `end`), where
-   *  output_node_results' last-insertion-line filter would hide them. Waits at most
+   *  output_node_results' own-command filter would hide them. Waits at most
    *  `budget_ms` for the node to settle; returns false on expiry (output partial). */
   def output_command_at_offset(
       session: Headless.Session,
@@ -251,6 +265,7 @@ object Document_Utils {
       session: Headless.Session,
       node_name: Document.Node.Name,
       since_line: Int,
+      since_offset: Int,
       wall_budget_ms: Long,
       absolute_lines: Boolean = false
   ): Chunk_Report = {
@@ -319,7 +334,9 @@ object Document_Utils {
     val cmd_pairs: List[(String, JSON.T)] =
       snapshot.node.command_iterator().toList.zipWithIndex.flatMap { case ((command, start_offset), i) =>
         val start_line = snapshot.node.command_start_line(command).getOrElse(1)
-        if (start_line < since_line || command.is_ignored) None
+        // own commands by token (REPL-35), not by start line: a command that absorbed the
+        // chunk starts above it and reports line 1
+        if (command.is_ignored || !own_command(command, start_offset, since_offset)) None
         else {
           val status = status_name(state, version, command)
           val base_fields: JSON.Object.T = JSON.Object(
@@ -329,7 +346,7 @@ object Document_Utils {
             // absolute_lines (incremental document sync), `line` IS the absolute line:
             // the replace diff has no contiguous chunk to relativize against.
             "i" -> i,
-            "line" -> (if (absolute_lines) start_line else start_line - since_line + 1),
+            "line" -> (if (absolute_lines) start_line else math.max(1, start_line - since_line + 1)),
             "node_line" -> start_line,
             "kind" -> command.span.name,
             "status" -> status,
@@ -352,9 +369,8 @@ object Document_Utils {
     // text) so a `sorry` in a comment or string literal is NOT a false positive, while a real
     // `sorry`/`oops` command IS caught regardless of spacing. A theorem closed via sorry/oops
     // is not actually proved, so callers must treat used_sorry=true as "not proved".
-    val used_sorry = snapshot.node.commands.exists { command =>
-      val start_line = snapshot.node.command_start_line(command).getOrElse(1)
-      start_line >= since_line && !command.is_ignored &&
+    val used_sorry = snapshot.node.command_iterator().exists { case (command, start_offset) =>
+      own_command(command, start_offset, since_offset) && !command.is_ignored &&
         (command.span.name == "sorry" || command.span.name == "oops")
     }
 

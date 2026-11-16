@@ -17,6 +17,8 @@ class Thy_Info(val name: String, status: Option[Thy_Status] = None) {
 
   private def previous_status: Option[Thy_Status] = current_status.parent
   def last_insertion_line: Int = previous_status.map(_.insertion_line).getOrElse(1)
+  /** Node offset where the last insertion started (REPL-35: own commands by token). */
+  def last_insertion_offset: Int = previous_status.map(_.insertion_point).getOrElse(0)
   def last_text_edit: Option[Text.Edit] = current_status.last_text_edit
 
   private def has_accumulated_full_thy_header: Boolean =
