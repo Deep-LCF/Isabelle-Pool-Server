@@ -215,8 +215,11 @@ object Document_Utils {
    *  `experiment`, …) — and an `end` command closes the innermost. The `end` that closes
    *  the header's block is the theory's; a block's `end` is not. Syntactic (command
    *  structure only): no evaluation wait, so a still-running command blocks nothing. */
-  def theory_end_offset(session: Headless.Session, node_name: Document.Node.Name): Option[Text.Offset] = {
-    val snapshot = current_node_snapshot(session, node_name)
+  def theory_end_offset(session: Headless.Session, node_name: Document.Node.Name): Option[Text.Offset] =
+    theory_end_offset_of(current_node_snapshot(session, node_name))
+
+  /** `theory_end_offset` on a snapshot the caller already holds (one snapshot wait, IR-33). */
+  private def theory_end_offset_of(snapshot: Document.Snapshot): Option[Text.Offset] = {
     var depth = 0
     var result: Option[Text.Offset] = None
     val it = snapshot.node.command_iterator()
@@ -445,7 +448,7 @@ object Document_Utils {
   ): Option[(Document.Snapshot, Line.Document, Command, Text.Offset)] =
     if (line < 1) None
     else {
-      val snapshot = node_snapshot(session, node_name)  // read-only: results as they are now
+      val snapshot = current_node_snapshot(session, node_name)  // never the previous version (IR-34)
       val line_doc = Line.Document(snapshot.node.source)
       for {
         offset <- line_doc.offset(Line.Position(line = line - 1, column = 0))
@@ -556,7 +559,7 @@ object Document_Utils {
       line: Int,
       col: Int
   ): String = {
-    val snapshot = node_snapshot(session, node_name)  // read-only: markup as it is now
+    val snapshot = current_node_snapshot(session, node_name)  // never the previous version (IR-34)
     val line_doc = Line.Document(snapshot.node.source)
     offset_at(line_doc, line, col) match {
       case None => Json_Reports.line_query_not_found(s"no position at line $line col $col")
@@ -619,7 +622,7 @@ object Document_Utils {
       line: Int,
       col: Int
   ): String = {
-    val snapshot = node_snapshot(session, node_name)  // read-only: markup as it is now
+    val snapshot = current_node_snapshot(session, node_name)  // never the previous version (IR-34)
     val line_doc = Line.Document(snapshot.node.source)
     offset_at(line_doc, line, col) match {
       case None => Json_Reports.line_query_not_found(s"no position at line $line col $col")
@@ -670,19 +673,26 @@ object Document_Utils {
 
   /** Host command for a "current state" overlay query: the node's LAST non-ignored
    *  command — its result state is the current toplevel state, exactly what a
-   *  command appended at the tip would see. With `skip_end` a trailing theory `end`
-   *  is skipped, so the query observes the state the theory closed with (after `end`
-   *  there is no theory context at all). None when the node has no command. Uses a
-   *  fresh stable snapshot WITHOUT waiting for consolidation: the overlay's own
-   *  deadline loop bounds the wait for a still-running host. */
+   *  command appended at the tip would see. With `skip_end` the host is the last command
+   *  before the THEORY's own `end` (`theory_end_offset`, by block depth), so the query
+   *  observes the state the theory closed with (after `end` there is no theory context at
+   *  all); a block's `end` is a host like any command (round 3 review IR-30: every trailing
+   *  `end` was skipped, so after `context … end` and `end` the query ran inside the block).
+   *  The theory's end is read from the same snapshot (one snapshot wait, IR-33). None when
+   *  the node has no command. The snapshot is never the previous version (REPL-38, IR-34:
+   *  an outdated one at the deadline raises, so no probe reports the state before the
+   *  last edit). No wait for consolidation: the overlay's own deadline loop bounds the
+   *  wait for a still-running host. */
   def current_state_host(
       session: Headless.Session,
       node_name: Document.Node.Name,
       skip_end: Boolean
   ): Option[Command] = {
-    val snapshot = node_snapshot(session, node_name)
-    snapshot.node.commands.reverse.iterator
-      .find(command => !command.is_ignored && !(skip_end && command.span.name == "end"))
+    val snapshot = current_node_snapshot(session, node_name)
+    val end_at = if (skip_end) theory_end_offset_of(snapshot) else None
+    snapshot.node.command_iterator()
+      .filter { case (command, offset) => !command.is_ignored && end_at.forall(offset < _) }
+      .map(_._1).toList.lastOption
   }
 
   /** Result of an overlay query: (finished-in-budget, content lines, error lines).
@@ -813,7 +823,9 @@ object Document_Utils {
   ): String = {
     val snapshot = node_snapshot(session, node_name)
     val commands = snapshot.node.command_iterator().toList
-    if (index < 0 || index >= commands.length)
+    if (snapshot.is_outdated)  // the index would name a command of the previous version (IR-34)
+      JSON.Format(JSON.Object("found" -> false, "subgoals" -> 0, "error" -> OUTDATED_SNAPSHOT))
+    else if (index < 0 || index >= commands.length)
       Json_Reports.line_query_not_found(s"no command with index $index")
     else {
       val (command, _) = commands(index)
@@ -863,7 +875,9 @@ object Document_Utils {
   ): String = {
     val snapshot = node_snapshot(session, node_name)
     val commands = snapshot.node.command_iterator().toList
-    if (index < 0 || index >= commands.length)
+    if (snapshot.is_outdated)  // the index would name a command of the previous version (IR-34)
+      JSON.Format(JSON.Object("ok" -> false, "subgoals" -> 0, "error" -> OUTDATED_SNAPSHOT))
+    else if (index < 0 || index >= commands.length)
       Json_Reports.line_query_not_found(s"no command with index $index")
     else {
       val (command, _) = commands(index)

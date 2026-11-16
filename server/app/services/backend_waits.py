@@ -57,9 +57,16 @@ def reset_wait_s() -> float:
     return Timeouts.SESSION_CREATE + Timeouts.BACKEND_GRACE_S
 
 
+#: The JVM's fixed wait for a snapshot that is not outdated, before any budget of a read starts
+#: (Scala ``Document_Utils.UNBUDGETED_SNAPSHOT_MS``); a state probe can take two (the theory's
+#: end, then the host), so every read's Python wait allows two (round 3 review IR-33).
+SNAPSHOT_WAIT_S = 10.0
+SNAPSHOT_WAITS_PER_READ = 2
+
+
 def probe_wait_s() -> float:
     """One overlay probe outside a report (open_subgoals after a step)."""
-    return probe_budget_s() + Timeouts.BACKEND_GRACE_S
+    return probe_budget_s() + SNAPSHOT_WAITS_PER_READ * SNAPSHOT_WAIT_S + Timeouts.BACKEND_GRACE_S
 
 
 # Every backend call, with the JVM budget its Python wait accounts for (the widened table,
@@ -133,10 +140,18 @@ def jvm_budgets_s() -> Dict[str, Optional[float]]:
 
 
 def budget_wait_s(name: str) -> float:
-    """A read call's Python wait: its JVM budget (``jvm_budgets_s``) plus the grace, so no
-    getter waits on the backend without a bound (SRV-31, IR-13c)."""
+    """A read call's Python wait: its JVM budget (``jvm_budgets_s``), the JVM's snapshot waits
+    before that budget starts (IR-33) and the grace, so no getter waits on the backend
+    without a bound (SRV-31, IR-13c) and none gives up while the JVM is still within its own."""
     budget = jvm_budgets_s()[name]
-    return (budget if budget is not None else probe_budget_s()) + Timeouts.BACKEND_GRACE_S
+    return ((budget if budget is not None else probe_budget_s())
+            + SNAPSHOT_WAITS_PER_READ * SNAPSHOT_WAIT_S + Timeouts.BACKEND_GRACE_S)
+
+
+def read_wait_s(timeout: Optional[float], name: str) -> float:
+    """A read's wait: an explicit ``timeout`` may lengthen it, never shorten it below the
+    budget wait (IR-33: ``get_proof_state``'s 30 s undercut a larger budget)."""
+    return max(timeout or 0.0, budget_wait_s(name))
 
 
 def derived_read_timeout_s() -> float:

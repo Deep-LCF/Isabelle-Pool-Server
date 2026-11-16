@@ -70,7 +70,8 @@ trait Backend_Probes { this: ReplBackend =>
 
   /** Run `print_fn` (a REPL.ML Query_Operation name + "_query") as an overlay
    *  on the current-state host and return its result lines in order.
-   *  `skip_end`: host on the command before a trailing theory `end`. Raises
+   *  `skip_end`: host on the command before the theory's own `end`, if the node has one
+   *  (read from the host's snapshot: one snapshot wait, round 3 review IR-33). Raises
    *  `error` on budget expiry or when the ML side reported an error (callers
    *  keep the channel-era exception contract); [] when the node has no command
    *  yet — nothing to observe. */
@@ -111,7 +112,7 @@ trait Backend_Probes { this: ReplBackend =>
       if (!repl_session.current_thy_begun) List()
       else
         try state_query("isabelle_pool_server_mem_query", Nil, MEM_BUDGET_MS,
-              skip_end = repl_session.current_thy_ended)
+              skip_end = true)
         catch { case ERROR(msg) => List("error=" + msg) }  // never a traceback per interval
     val facts = new java.util.LinkedHashMap[String, String]()
     for (line <- lines) {
@@ -134,7 +135,7 @@ trait Backend_Probes { this: ReplBackend =>
     if (!repl_session.current_thy_begun) ""
     else state_query("isabelle_pool_server_strict_before_query",
       List(if (strict) "1" else "0", text, token), budget_ms,
-      skip_end = repl_session.current_thy_ended).mkString("\n")
+      skip_end = true).mkString("\n")
 
   /** U16, after a step: REPL.ML `strict_after` on the step's last command. The door reads
    *  the text as PIDE parsed it (round 3 review IR-19): `door` "step" = the kept step's or
@@ -153,7 +154,7 @@ trait Backend_Probes { this: ReplBackend =>
       }
       state_query("isabelle_pool_server_strict_after_query",
         List(if (strict) "1" else "0", text, token), budget_ms,
-        skip_end = repl_session.current_thy_ended).mkString("\n")
+        skip_end = true).mkString("\n")
     }
 
   /** Isabelle session phase (`Ready`, `Terminated(...)`, ...); see
@@ -212,7 +213,7 @@ trait Backend_Probes { this: ReplBackend =>
     val facts =
       if (!repl_session.current_thy_begun) List()
       else state_query("isabelle_pool_server_local_facts_query", Nil, LOCAL_FACTS_BUDGET_MS,
-             skip_end = repl_session.current_thy_ended)
+             skip_end = true)
     facts.asJava
   }
 
@@ -223,7 +224,7 @@ trait Backend_Probes { this: ReplBackend =>
     val facts =
       if (!repl_session.current_thy_begun) List()
       else state_query("isabelle_pool_server_global_facts_query", List(limit.toString), GLOBAL_FACTS_BUDGET_MS,
-             skip_end = repl_session.current_thy_ended)
+             skip_end = true)
     facts.asJava
   }
 

@@ -30,7 +30,8 @@ def test_the_registry_names_every_call_and_marks_the_header_site() -> None:
 
 def test_the_waits() -> None:
     assert bw.reset_wait_s() == Timeouts.SESSION_CREATE + Timeouts.BACKEND_GRACE_S
-    assert bw.probe_wait_s() == Repl.SUBGOALS_TIMEOUT_S + Timeouts.BACKEND_GRACE_S
+    assert bw.probe_wait_s() == (Repl.SUBGOALS_TIMEOUT_S + 2 * bw.SNAPSHOT_WAIT_S  # IR-33
+                                 + Timeouts.BACKEND_GRACE_S)
     assert Repl.BACKEND_EXIT_TIMEOUT >= 120  # >= ISABELLE_REPL_SHUTDOWN_WAIT
 
 
