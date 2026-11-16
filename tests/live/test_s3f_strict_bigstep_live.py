@@ -59,6 +59,10 @@ CHEATS: Dict[str, str] = {
     "unnamed_lemma": 'lemma "True" by simp',
     "unnamed_simp_lemma": 'lemma [simp]: "True" by simp',
     "unnamed_with_assumption_name": 'lemma assumes a: "True" shows "True" using a .',
+    # round 3 review IR-18 (fix round V2): a name Isabelle reads as empty is unnamed
+    "empty_name": 'lemma "": "(2::nat) + 2 = 4" by simp',
+    "empty_shows_name": 'lemma shows "": "(2::nat) + 2 = 4" by simp',
+    "empty_name_with_attribute": 'lemma "" [simp]: "(2::nat) + 2 = 4" by simp',
 }
 
 

@@ -37,14 +37,20 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
    *  caller may retry with a larger timeout. Only an edit this call actually inserted
    *  is discarded (send_edit can reject the text before inserting, e.g. a header whose
    *  name does not match the entered theory). After a trailing `end` nothing is inserted
-   *  (REPL-30, A-13): the command would fail outside a theory and stay in the document. */
-  def step(isar_string: String, wall_budget_ms: Long): Repl_Result = build_result {
-    if (repl_session.current_thy_ended)
-      Repl_Output.add_error(Backend_Chunk_Ops.THEORY_ENDED)
-    else step_inserting(isar_string, wall_budget_ms)
-  }
+   *  (REPL-30, A-13): the command would fail outside a theory and stay in the document.
+   *
+   *  `rollback_failed` (the strict mode; owner O15 (a), round 3 review IR-19): a step whose
+   *  own commands failed is discarded in the same call, as `verify_chunk` discards a failed
+   *  chunk, so no failed text stays to change how PIDE lexes the next step. */
+  def step(isar_string: String, wall_budget_ms: Long, rollback_failed: Boolean): Repl_Result =
+    build_result {
+      if (repl_session.current_thy_ended)
+        Repl_Output.add_error(Backend_Chunk_Ops.THEORY_ENDED)
+      else step_inserting(isar_string, wall_budget_ms, rollback_failed)
+    }
 
-  private def step_inserting(isar_string: String, wall_budget_ms: Long): Unit = {
+  private def step_inserting(isar_string: String, wall_budget_ms: Long,
+      rollback_failed: Boolean): Unit = {
     val before = repl_session.last_text_edit
     repl_session.send_edit(isar_string)
     val inserted = repl_session.last_text_edit.exists(e => !before.exists(_ eq e))
@@ -54,6 +60,10 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
         s"Command timed out after ${wall_budget_ms} ms (still running)" +
           (if (inserted) " — rolled back, the document is unchanged; retry with a larger timeout"
            else ""))
+    }
+    else if (inserted && rollback_failed && Repl_Output.has_failure) {
+      repl_session.discard_last_edit()
+      Repl_Output.add_error(Backend_Chunk_Ops.STRICT_ROLLED_BACK)
     }
   }
 
@@ -164,4 +174,8 @@ object Backend_Chunk_Ops {
   /** The answer of `step` / `verify_chunk` after a trailing theory `end` (REPL-30). */
   val THEORY_ENDED: String =
     "theory already ended: the document ends with `end`; nothing was inserted"
+
+  /** The note after a failed step in the strict mode (O15 (a)). */
+  val STRICT_ROLLED_BACK: String =
+    "strict mode: the step failed, so it was rolled back; the document is unchanged"
 }

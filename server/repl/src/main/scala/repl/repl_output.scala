@@ -46,6 +46,13 @@ class Repl_Result() {
       case WarningMessage(msg) => JSON.Object("sev" -> "warning", "text" -> msg)
     })
 
+  /** The call failed as Python judges a step (`success_checker.has_error_output`): an error
+   *  message, or an own command whose PIDE status is "failed". `private[repl]`: read by
+   *  `step` in the JVM, not over Py4J (the drift test skips it). */
+  private[repl] def has_failure: Boolean =
+    message_buffer.exists { case ErrorMessage(_) => true case _ => false } ||
+      status_buffer.contains("failed")
+
   /** The own commands' statuses (`add_status`) as a JSON list of strings. */
   def statuses_json(): String = JSON.Format(status_buffer.toList)
 
@@ -117,4 +124,6 @@ object Repl_Output {
   def add_warning(message: String): Unit = result.add_warning(message)
 
   def add_status(status: String): Unit = result.add_status(status)
+
+  def has_failure: Boolean = result.has_failure
 }

@@ -7,11 +7,14 @@
 - IR-21, IR-22: a failed proof made the oracle walk raise, so the door's findings were lost (a
   strict document kept `by eval`) and an honest failure read as `probe_failed` with a Java
   trace (strict) or `used_sorry: true` (permissive). A failed proof is now a row.
+- IR-19, O15 (a): a malformed step stayed, and the door lexed the next step alone while PIDE
+  lexed it after the open comment, so a hidden unnamed claim passed. A failed strict step is
+  now rolled back by the backend, and the door after the step reads PIDE's own commands.
+- IR-24: a step that closed a string an earlier failed step left open answered success.
 """
 
 from __future__ import annotations
 
-import time
 from typing import Any, Dict, Iterator
 
 import pytest
@@ -96,23 +99,8 @@ def test_ir39_every_goal_keyword_is_checked_strict(strict: LiveSession, case: st
     assert r.status_code == 422 and r.json()["error"] == "strict_refused", r.text[:300]
 
 
-def _big_step(api: Api, name: str, text: str) -> Any:
-    """Big-step, waiting out the memory gate (503 while both servers hold sessions)."""
-    for _ in range(6):
-        r = api.http.post("/api/v1/sessions/bigstep", timeout=900, json={
-            "theory_name": name, "theory": text, "field": "HOL"})
-        if r.status_code != 503:
-            return r
-        time.sleep(float(r.headers.get("Retry-After") or 15))
-    return r
-
-
-def test_ir18_big_step_refuses_an_empty_name_strict(strict_api: Api) -> None:
-    text = 'theory R3R_Big imports Main begin\nlemma "": "(2::nat) + 2 = 4" by simp\nend\n'
-    r = _big_step(strict_api, "R3R_Big", text)
-    body = r.json()
-    print("\nstrict big-step empty name ->", r.status_code, (body.get("error") or "")[:300])
-    assert body.get("theory_verified") is False and "unnamed" in (body.get("error") or ""), body
+# The strict big-step case of IR-18 is in test_s3f_strict_bigstep_live.py (CHEATS): that
+# module opens no session, so big-step's memory gate admits it (here it was refused 503).
 
 
 FAILING = 'lemma f1: "False" by simp'
@@ -141,6 +129,7 @@ def test_ir22_an_honest_failing_step_reports_isabelles_error(request: pytest.Fix
     assert body["success"] is False and body["error_kind"] is None, body
     assert "Failed to apply initial proof method" in (body.get("error") or ""), body
     assert "oracle walk failed" not in (body.get("error") or "") and body["used_sorry"] is False
+    assert ("lemma f1" in _source(s)) is (mode == "permissive")  # O15 (a): strict rolls back
 
 
 def test_ir22_a_fact_on_an_earlier_failed_proof_is_flagged_permissive(permissive: LiveSession) -> None:
@@ -148,3 +137,41 @@ def test_ir22_a_fact_on_an_earlier_failed_proof_is_flagged_permissive(permissive
     g = _step(permissive, 'lemma g: "(2::nat) = 3" using f1 by simp')
     print("\npermissive g using failed f1 ->", {k: g.get(k) for k in ("success", "used_sorry", "error")})
     assert g["used_sorry"] is True, g  # not genuinely proved
+
+
+OPEN_COMMENT = 'lemma foo: "True" by simp (*'
+CLOSING = '" *) lemma "(2::nat) = 6" using h by simp (* " *)'
+
+
+def test_ir19_a_malformed_step_is_rolled_back_and_cannot_hide_a_claim_strict(strict: LiveSession) -> None:
+    assert _step(strict, H)["used_sorry"] is True
+    before = _source(strict)
+    s5 = _step(strict, OPEN_COMMENT)
+    print("\nstrict S5 ->", {k: s5.get(k) for k in ("success", "error")})
+    assert s5["success"] is False and _source(strict) == before  # rolled back (O15 (a))
+    r = strict.post("commands", {"command": CLOSING, "timeout": 60})
+    print("strict S6 ->", r.status_code, r.text[:200])
+    body = r.json()
+    assert r.status_code == 422 or (body["success"] is False), r.text[:300]
+    assert _source(strict) == before
+
+
+def test_ir19_the_door_after_reads_pides_spans_behind_a_malformed_document_tail(strict: LiveSession) -> None:
+    doc = strict.document(f"theory R3R_Tail imports Main begin\n{H}\n{OPEN_COMMENT}", report=True)
+    print("\nstrict document with an open comment ->", doc.status_code, doc.text[:160])
+    assert doc.status_code == 200 and doc.json()["success"] is False  # Isabelle's error stays
+    before = _source(strict)
+    r = strict.post("commands", {"command": CLOSING, "timeout": 60})
+    print("strict closing step ->", r.status_code, r.text[:200])
+    assert r.status_code == 422 and r.json()["error"] == "strict_refused", r.text[:300]
+    assert "unnamed" in " ".join(r.json()["findings"])
+    assert _source(strict) == before  # rolled back
+
+
+def test_ir24_a_step_that_closes_an_open_string_fails_permissive(permissive: LiveSession) -> None:
+    first = _step(permissive, 'lemma s1: "True \\<and>')
+    assert first["success"] is False  # Malformed; kept (permissive)
+    second = _step(permissive, '(1::nat)"')
+    print("\npermissive straddling step ->", {k: second.get(k) for k in ("success", "error")})
+    assert second["success"] is False, second
+

@@ -424,33 +424,35 @@ val _ =
       in List.app writeln_result (Repl.fill_probe try0_s i nitpick_s st) end);
 
 (* U16 (SRV-33): the strict door and the oracle walk of a step (IPS_Strict.ML, loaded by the
-   wrapper theory before this file). `strict_before` runs on the command before a step: in the
-   strict mode the door findings of the step's text (args: strict flag, text), and in both
-   modes whether the text states an unnamed goal or has a `sorry`, and the names of the facts
-   the theory holds. `strict_after` runs on the step's last command: the door findings when
-   there was no command before (args: strict flag, want-sorry flag, text or "", then the
-   names held before), the facts the step added that rest on an oracle (`oracle` rows) or
-   whose proof, or a proof they use, failed (`failed` rows: the walk no longer raises, IR-21),
-   and on request whether the theory holds a fact resting on `sorry` or on a failed proof
+   wrapper theory before this file). `strict_before` runs on the command before a step (args:
+   strict flag, the step's text): in the strict mode the door findings of the text, refused
+   before anything runs, and the names of the facts the theory holds. `strict_after` runs on
+   the step's last command (args: strict flag, the door text, then the names held before).
+   Its door text is the step's own commands as PIDE parsed them, or the whole node for a
+   document (round 3 review IR-19), so the door, the `unnamed` and `sorry` flags agree with
+   what Isabelle ran. It reports the door findings (strict), the flags, the facts the step
+   added that rest on an oracle (`oracle` rows) or whose proof, or a proof they use, failed
+   (`failed` rows: the walk does not raise, IR-21), and in the permissive mode, for an
+   unnamed goal, whether the theory holds a fact resting on `sorry` or on a failed proof
    (O13). One line per item, tab-separated. *)
 
 fun ips_strict_theory st = Proof_Context.theory_of (Toplevel.context_of st);
 fun ips_flag args i = (case drop i args of x :: _ => x = "1" | [] => false);
 fun ips_arg args i = (case drop i args of x :: _ => x | [] => "");
+fun ips_bit b = if b then "1" else "0";
 
 val _ =
   Query_Operation.register {name = "isabelle_pool_server_strict_before", pri = 0}
     (fn {state = st, args, writeln_result, ...} =>
       let
         val thy = ips_strict_theory st;
-        val keywords = Thy_Header.get_keywords thy;
-        val toks = IPS_Strict.text_tokens thy (ips_arg args 1);
-        val findings = if ips_flag args 0 then IPS_Strict.step_findings keywords toks else [];
-        fun flag b = if b then "1" else "0";
+        val findings =
+          if ips_flag args 0
+          then IPS_Strict.step_findings (Thy_Header.get_keywords thy)
+            (IPS_Strict.text_tokens thy (ips_arg args 1))
+          else [];
       in
         List.app (fn f => writeln_result ("finding\t" ^ f)) findings;
-        writeln_result ("unnamed\t" ^ flag (not (null (IPS_Strict.unnamed_goals keywords toks))));
-        writeln_result ("sorry\t" ^ flag (IPS_Strict.has_sorry_command toks));
         List.app (fn (name, _) => writeln_result ("fact\t" ^ name)) (IPS_Strict.own_facts thy)
       end);
 
@@ -459,19 +461,21 @@ val _ =
     (fn {state = st, args, writeln_result, ...} =>
       let
         val thy = ips_strict_theory st;
-        val text = ips_arg args 2;
-        val findings =
-          if ips_flag args 0 andalso text <> ""
-          then IPS_Strict.step_findings (Thy_Header.get_keywords thy) (IPS_Strict.text_tokens thy text)
-          else [];
-        val rows = IPS_Strict.new_fact_rows thy (drop 3 args);
+        val strict = ips_flag args 0;
+        val keywords = Thy_Header.get_keywords thy;
+        val toks = IPS_Strict.text_tokens thy (ips_arg args 1);
+        val findings = if strict then IPS_Strict.step_findings keywords toks else [];
+        val unnamed = not (null (IPS_Strict.unnamed_goals keywords toks));
+        val rows = IPS_Strict.new_fact_rows thy (drop 2 args);
         fun row (name, IPS_Strict.Oracles os) = "oracle\t" ^ name ^ "\t" ^ commas os
           | row (name, IPS_Strict.Failed msg) =
               "failed\t" ^ name ^ "\t" ^ translate_string (fn "\t" => " " | c => c) msg;
       in
         List.app (fn f => writeln_result ("finding\t" ^ f)) findings;
+        writeln_result ("unnamed\t" ^ ips_bit unnamed);
+        writeln_result ("sorry\t" ^ ips_bit (IPS_Strict.has_sorry_command toks));
         List.app (writeln_result o row) rows;
-        if ips_flag args 1
-        then writeln_result ("theory_sorry\t" ^ (if IPS_Strict.rests_on_sorry thy then "1" else "0"))
+        if not strict andalso unnamed
+        then writeln_result ("theory_sorry\t" ^ ips_bit (IPS_Strict.rests_on_sorry thy))
         else ()
       end);

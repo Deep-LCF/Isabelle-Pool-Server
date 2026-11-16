@@ -9,7 +9,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import py4j
 
-from server.app.core.config import Logging, Timeouts, RegularExp
+from server.app.core.config import Logging, Timeouts, RegularExp, Server
 from server.app.core.logging import get_logger, logging_context
 from server.app.errors import SessionError, SessionLeaseError, SessionNotFound
 from server.app.services.backend_waits import (
@@ -174,7 +174,8 @@ class _Isabelle_Session:
             raise SessionError(error="empty command (nothing to run)", execution_time=0.0)  # D9-empty
         logger.debug("backend step submitted preview=%s", preview_text(command, Logging.COMMAND_PREVIEW_CHARS))
         budget_s = timeout if timeout is not None else Timeouts.COMMAND_DEFAULT  # JVM-enforced; rolls back on expiry
-        return self._call_backend(lambda: self.backend.raw.step(command, int(budget_s * 1000)), timeout=budget_s + Timeouts.BACKEND_GRACE_S)
+        strict = not Server.ALLOW_ML_COMMANDS  # a failed step is rolled back by the backend (O15 (a))
+        return self._call_backend(lambda: self.backend.raw.step(command, int(budget_s * 1000), strict), timeout=budget_s + Timeouts.BACKEND_GRACE_S)
 
     def open_subgoals(self, timeout: Optional[float] = None) -> List[str]:
         subgoals = self._call_backend(lambda: list(self.backend.raw.open_subgoals()), timeout=timeout or budget_wait_s("subgoals"))

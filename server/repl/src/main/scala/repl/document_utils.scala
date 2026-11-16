@@ -145,19 +145,33 @@ object Document_Utils {
 
   /** A command the text inserted at `since_offset` reaches (REPL-35): its span has a
    *  proper token (`Token.is_proper`: neither space nor comment, formal comments included)
-   *  at or after `since_offset`. A command Isabelle re-parsed to absorb the insertion
+   *  that ends after `since_offset`. A command Isabelle re-parsed to absorb the insertion
    *  (text that does not start with a command keyword joins the previous command) counts,
-   *  so its error fails the step; one that only gained a comment or a blank line does not,
-   *  since Isabelle attaches improper tokens to the preceding span. */
+   *  so its error fails the step; so does a token an earlier failed step left open (a
+   *  string, a cartouche) that the insertion closes (round 3 review IR-24). One that only
+   *  gained a comment or a blank line does not, since Isabelle attaches improper tokens to
+   *  the preceding span. */
   def own_command(command: Command, start_offset: Text.Offset, since_offset: Int): Boolean =
     start_offset + command.length > since_offset && {
       var pos = start_offset
       command.span.content.exists { tok =>
-        val at = pos
         pos += tok.source.length
-        at >= since_offset && tok.is_proper
+        pos > since_offset && tok.is_proper
       }
     }
+
+  /** The node's text from the first command an insertion at `since_offset` reaches
+   *  (`own_command`) to the node's end, as PIDE parsed it: spans start at a token boundary,
+   *  so lexing this text gives PIDE's own tokens (round 3 review IR-19; the strict door
+   *  after a step). "" when the insertion reaches no command. */
+  def own_commands_source(session: Headless.Session, node_name: Document.Node.Name,
+      since_offset: Int): String = {
+    val snapshot = current_node_snapshot(session, node_name)
+    snapshot.node.command_iterator()
+      .collectFirst { case (command, start) if own_command(command, start, since_offset) => start }
+      .map(start => snapshot.node.source.substring(start).nn)
+      .getOrElse("")
+  }
 
   /** Print the results of the call's OWN commands (`own_command` from `since_offset`)
    *  into Repl_Output, with each message's severity and each own command's PIDE status

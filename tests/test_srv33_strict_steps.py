@@ -22,9 +22,8 @@ class _Raw:
         self.calls.append(("before", text, strict))
         return self.before
 
-    def strict_after(self, strict: bool, want_sorry: bool, text: str, before: str,
-                     budget_ms: int) -> str:
-        self.calls.append(("after", strict, want_sorry, text, before))
+    def strict_after(self, strict: bool, door: str, before: str, budget_ms: int) -> str:
+        self.calls.append(("after", strict, door, before))
         if isinstance(self.after, Exception):
             raise self.after
         return self.after
@@ -44,12 +43,14 @@ class _Sess:
 
     def rollback(self) -> None:
         self.rolled_back += 1
+        if getattr(self, "rollback_fails", False):
+            raise RuntimeError("rollback failed")
 
     def _reset_bookkeeping(self) -> None:
         self.reset_bookkeeping += 1
 
 
-HOST = "unnamed\t0\nsorry\t0\nfact\tT.old"
+HOST = "fact\tT.old"
 
 
 @pytest.fixture(params=[False, True], ids=["permissive", "strict"])
@@ -66,7 +67,7 @@ def _run(raw: _Raw) -> Any:
 
 
 def test_a_door_finding_refuses_in_strict_mode_before_anything_runs(mode: bool) -> None:
-    raw = _Raw("finding\tline 1: `eval`\n" + HOST if mode else HOST, "")
+    raw = _Raw("finding\tline 1: `eval`\n" + HOST if mode else HOST, "")  # before: the early door
     sess = _Sess(raw)
     ran: List[str] = []
     if mode:
@@ -102,27 +103,43 @@ def test_a_failed_walk_is_never_clean(mode: bool) -> None:
     assert (v.error_kind == "probe_failed" and sess.rolled_back == 1) if mode else v.error is None
 
 
-def test_with_no_command_before_the_door_runs_after_and_rolls_back(mode: bool) -> None:
+def test_the_door_after_reads_the_kept_steps_own_commands_and_rolls_back(mode: bool) -> None:
     raw = _Raw("", "finding\tline 3: an unnamed `lemma`" if mode else "")
     sess = _Sess(raw)
     if mode:
         with pytest.raises(StrictRefused):
             ss.guarded(sess, "TEXT", lambda: "out", kept=lambda _o: True)
-        assert sess.rolled_back == 1 and raw.calls[1][3] == "TEXT"  # the door text, after
+        assert sess.rolled_back == 1
     else:
         ss.guarded(sess, "TEXT", lambda: "out", kept=lambda _o: True)
-        assert raw.calls[1][3] == ""
+    assert raw.calls[1][2] == "step"  # PIDE's text of the step, read by the backend (IR-19)
+
+
+def test_a_step_that_was_not_kept_has_no_door_after_and_no_rollback(mode: bool) -> None:
+    raw = _Raw(HOST, "")
+    sess = _Sess(raw)
+    ss.guarded(sess, "TEXT", lambda: "out", kept=lambda _o: False, ok=lambda _o: False)
+    assert raw.calls[1][2] == "" and sess.rolled_back == 0  # IR-38: never the previous step
+
+
+def test_ir38_a_failed_rollback_poisons_the_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    from server.app.errors import SessionPoisoned
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
+    sess = _Sess(_Raw(HOST, "oracle\tT.s\tHOL.smt_oracle"))
+    sess.rollback_fails = True  # type: ignore[attr-defined]
+    with pytest.raises(SessionPoisoned, match="rollback after"):
+        ss.guarded(sess, "TEXT", lambda: "out", kept=lambda _o: True)
+    assert sess.poisoned is True  # type: ignore[attr-defined]
 
 
 def test_o13_an_unnamed_result_reads_the_theorys_sorry_state_in_permissive_mode(mode: bool) -> None:
-    raw = _Raw("unnamed\t1\nsorry\t0\nfact\tT.h", "theory_sorry\t1")
+    raw = _Raw("fact\tT.h", "unnamed\t1\nsorry\t0\ntheory_sorry\t1")
     _sess, _ran, _out, v = _run(raw)
-    assert raw.calls[1][2] is (not mode)  # want_sorry asked in permissive mode only
-    assert v.used_sorry is (not mode)
+    assert v.used_sorry is (not mode)  # the strict query never asks; a strict judge ignores it
 
 
 def test_a_sorry_command_in_the_text_is_flagged(mode: bool) -> None:
-    _sess, _ran, _out, v = _run(_Raw("unnamed\t0\nsorry\t1", ""))
+    _sess, _ran, _out, v = _run(_Raw("", "unnamed\t0\nsorry\t1"))
     assert v.used_sorry is True and v.oracles == []
 
 
@@ -131,18 +148,17 @@ def test_a_document_door_finding_resets_and_refuses(monkeypatch: pytest.MonkeyPa
     raw = _Raw("", "finding\tline 2: `quick_and_dirty`")
     sess = _Sess(raw)
     with pytest.raises(StrictRefused):
-        ss.check_document(sess, "THEORY")
+        ss.check_document(sess)
     assert ("reset",) in raw.calls and sess.reset_bookkeeping == 1
-    assert raw.calls[0][3] == "THEORY" and raw.calls[0][4] == ""  # whole text, every fact
+    assert raw.calls[0][2] == "document" and raw.calls[0][3] == ""  # whole node, every fact
 
 
 def test_a_document_oracle_fails_the_load_and_the_fill_input_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
-    v = ss.check_document(_Sess(_Raw("", "oracle\tT.s\tHOL.smt_oracle")), "THEORY")
+    v = ss.check_document(_Sess(_Raw("", "oracle\tT.s\tHOL.smt_oracle")))
     assert v.error_kind == "oracle"
     with pytest.raises(StrictRefused):
-        ss.check_document(_Sess(_Raw("", "oracle\tT.s\tHOL.smt_oracle")), "THEORY",
-                          refuse_oracles=True)
+        ss.check_document(_Sess(_Raw("", "oracle\tT.s\tHOL.smt_oracle")), refuse_oracles=True)
 
 
 def test_the_step_response_carries_the_flag() -> None:
@@ -184,10 +200,11 @@ def test_ir21_the_door_survives_a_failed_proof_in_a_document(monkeypatch: pytest
     raw = _Raw("", "finding\tline 2: `eval`\nfailed\tT.f1\tFailed to apply initial proof method")
     sess = _Sess(raw)
     with pytest.raises(StrictRefused) as exc:
-        ss.check_document(sess, "THEORY", ok=False)
+        ss.check_document(sess, ok=False)
     assert exc.value.findings == ["line 2: `eval`"] and ("reset",) in raw.calls
 
 
 def test_ir21_a_failing_document_keeps_isabelles_error(mode: bool) -> None:
-    v = ss.check_document(_Sess(_Raw("", "failed\tT.f1\tFailed")), "THEORY", ok=False)
+    v = ss.check_document(_Sess(_Raw("", "failed\tT.f1\tFailed")), ok=False)
     assert v.error is None and v.used_sorry is False and v.failed[0]["fact"] == "f1"
+

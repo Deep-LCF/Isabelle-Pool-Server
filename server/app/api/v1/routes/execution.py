@@ -67,7 +67,7 @@ async def execute_command(
         lambda: run_with_memory_hooks(
             lambda: session.execute_command(request.command, request.timeout),
             session, session_manager),
-        kept=lambda _out: True, ran=lambda out: out[1] is None,
+        kept=lambda out: bool(getattr(out[0], "success", False)), ran=lambda out: out[1] is None,
         ok=lambda out: bool(getattr(out[0], "success", False))), op_wait_s(request.timeout))
     logger.info(
         "command finished success=%s execution_time=%s",
@@ -195,7 +195,7 @@ async def load_document(
         ), session, session_manager)
         rep = (session.last_chunk_report or {}).get("report")
         verdict = (strict_steps.check_document(  # U16: the door and the walk, after the load
-            session, request.text, own_sorry=bool((rep or {}).get("used_sorry")),
+            session, own_sorry=bool((rep or {}).get("used_sorry")),
             ok=bool(getattr(out[0], "success", False)))
             if out[1] is None and not (rep or {}).get("timed_out")
             else strict_steps.Verdict(used_sorry=True, oracles=None))

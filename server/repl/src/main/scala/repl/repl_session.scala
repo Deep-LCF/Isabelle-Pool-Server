@@ -204,6 +204,17 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
       )
     )
 
+  /** The text of the most recent insertion's own commands, as PIDE parsed it
+   *  (Document_Utils.own_commands_source); "" when no theory is entered. */
+  def own_commands_source: String =
+    current_thy_info.map(thy_info =>
+      Document_Utils.own_commands_source(session, current_thy_node_name,
+        thy_info.last_insertion_offset)).getOrElse("")
+
+  /** The current node's whole text, unstripped; "" when no theory is entered. */
+  def node_text: String =
+    if (entered_some_thy) Document_Utils.node_source(session, current_thy_node_name) else ""
+
   /** The current theory's most recent text edit (None when nothing was inserted
    *  yet, or after replace_document re-based the bookkeeping). Lets `step` tell
    *  whether its send_edit actually inserted before rolling back on timeout. */

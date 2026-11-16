@@ -81,7 +81,7 @@ class _FakeRaw:
         self.entered.append(name)
         return None
 
-    def step(self, text, budget_ms=None):
+    def step(self, text, budget_ms=None, rollback_failed=False):
         self.steps.append(text)
         return _CLEAN  # a step with no message and every command ok (None is no success)
 

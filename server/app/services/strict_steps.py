@@ -6,14 +6,18 @@ and ``verify_chunk`` (``guarded``), ``PUT …/document`` and the ``fill_sorries`
 
 - **Before a step**, one overlay query on the document's last command (REPL.ML
   ``strict_before``, built on ``IPS_Strict.ML``, which every session loads with its wrapper
-  theory): in the strict mode the door findings of the text, i.e. U14's cheat words and
-  unnamed top-level goals found by Isabelle's lexer with the theory's keywords (owner,
-  2026-11-16: "Isabelle lexer"); in both modes the theory's own fact names, and whether the
-  text states an unnamed goal or has a ``sorry``. A finding answers 422 and nothing runs.
-  When there is no command yet (the step begins the theory), the check runs after the step on
-  its own command, and a finding rolls the step back.
-- **After it**, one on the step's last command (``strict_after``): the facts the step added
-  that rest on an oracle, quickcheck's generator equations excluded (as in U14).
+  theory): in the strict mode the door findings of the request text, i.e. U14's cheat words
+  and unnamed top-level goals found by Isabelle's lexer and statement grammar with the
+  theory's keywords (owner, 2026-11-16: "Isabelle lexer"), refused with 422 before anything
+  runs; in both modes the theory's own fact names.
+- **The step.** In the strict mode a step that fails is rolled back by the backend in the same
+  call (owner O15 (a)), as a failing chunk already is; so only a successful step stays.
+- **After it**, one on the step's last command (``strict_after``). Its door reads the kept
+  step's own commands as PIDE parsed them (round 3 review IR-19: text after a malformed
+  span lexes differently from the request alone): the door findings (strict; a finding
+  rolls the step back and answers 422), whether the step states an unnamed goal or has a
+  ``sorry``; and the facts the step added that rest on an oracle, quickcheck's generator
+  equations excluded (as in U14).
 - **The verdict.** A fact resting on ``skip_proof`` alone (a visible ``sorry`` or
   ``\\<proof>``, in this step or an earlier one) sets ``used_sorry`` (O9: a flagged
   placeholder), in both modes (O10). In the strict mode a fact resting on any other oracle
@@ -25,8 +29,11 @@ and ``verify_chunk`` (``guarded``), ``PUT …/document`` and the ``fill_sorries`
   no flag is set. When the step succeeded, a failed row is a new fact resting on an earlier
   proof that failed (kept by a permissive step or a document): it is not genuinely proved, so
   ``used_sorry`` (permissive), or the step fails and is rolled back (strict).
-- A document is checked after its load (its imports' keywords exist only then): a door
-  finding resets the session's document and answers 422; an oracle fails the load.
+- A document is checked after its load (its imports' keywords exist only then), its door
+  over the whole node: a door finding resets the session's document and answers 422; an
+  oracle fails the load.
+- A rollback that fails leaves the state unknown: the session is poisoned and discarded
+  (404 ``session_poisoned``, as decision D1), never reported as rolled back (IR-38).
 """
 
 from __future__ import annotations
@@ -36,9 +43,10 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from server.app.core.config import Server
 from server.app.core.logging import get_logger
-from server.app.errors import StrictRefused
+from server.app.errors import SessionPoisoned, StrictRefused
 from server.app.services.backend_waits import (
     ERROR_KIND_PROBE_FAILED,
+    POISONED_TEXT,
     probe_budget_ms,
     probe_wait_s,
     reraise_poisoned,
@@ -59,10 +67,7 @@ def strict() -> bool:
 @dataclass
 class Before:
     """What ``strict_before`` saw on the command before the step."""
-    host: bool = False
     findings: List[str] = field(default_factory=list)
-    unnamed: bool = False
-    sorry: bool = False
     facts: List[str] = field(default_factory=list)
 
 
@@ -86,23 +91,18 @@ def _rows(raw: str) -> List[Tuple[str, str]]:
 
 
 def before(sess: Any, text: str) -> Before:
-    """The pre-step query; a query that fails is treated as no host (the door then runs after)."""
+    """The pre-step query. One that fails, or finds no host (the step begins the theory),
+    leaves the door to the query after the step, and every fact counts as new."""
     try:
         raw = _call(sess, lambda: sess.backend.raw.strict_before(text, strict(), probe_budget_ms()))
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
         logger.warning("strict_before failed (%s); checking after the step", exc)
         return Before()
-    if not raw:
-        return Before()
-    b = Before(host=True)
+    b = Before()
     for tag, rest in _rows(raw):
         if tag == "finding":
             b.findings.append(rest)
-        elif tag == "unnamed":
-            b.unnamed = rest == "1"
-        elif tag == "sorry":
-            b.sorry = rest == "1"
         elif tag == "fact":
             b.facts.append(rest)
     return b
@@ -116,22 +116,27 @@ def _short(name: str) -> str:
 class After:
     """What ``strict_after`` saw on the step's last command."""
     findings: List[str] = field(default_factory=list)
+    unnamed: bool = False
+    sorry: bool = False
     rows: List[Dict[str, Any]] = field(default_factory=list)
     failed: List[Dict[str, str]] = field(default_factory=list)
     theory_sorry: Optional[bool] = None
 
 
-def after(sess: Any, b: Before, text: str) -> After:
-    """The post-step query. Raises when the query itself fails (budget, an ML error outside
-    the walk); the caller decides what that means."""
-    want_sorry = (not strict()) and b.unnamed
-    door = text if strict() and not b.host else ""
+def after(sess: Any, b: Before, door: str) -> After:
+    """The post-step query; ``door``: "step" (the kept step's own commands), "document" (the
+    whole node) or "" (nothing kept to read). Raises when the query itself fails (budget, an
+    ML error outside the walk); the caller decides what that means."""
     raw = _call(sess, lambda: sess.backend.raw.strict_after(
-        strict(), want_sorry, door, "\n".join(b.facts), probe_budget_ms()))
+        strict(), door, "\n".join(b.facts), probe_budget_ms()))
     a = After()
     for tag, rest in _rows(raw):
         if tag == "finding":
             a.findings.append(rest)
+        elif tag == "unnamed":
+            a.unnamed = rest == "1"
+        elif tag == "sorry":
+            a.sorry = rest == "1"
         elif tag == "oracle":
             name, _, oracles = rest.partition("\t")
             a.rows.append({"fact": _short(name),
@@ -145,14 +150,14 @@ def after(sess: Any, b: Before, text: str) -> After:
     return a
 
 
-def judge(b: Before, a: After, own_sorry: bool = False, step_ok: bool = True) -> Verdict:
+def judge(a: After, own_sorry: bool = False, step_ok: bool = True) -> Verdict:
     """The verdict from the walk (pure; the module docstring states the rules). ``step_ok``:
     Isabelle reported no failure of the step's own commands."""
     rows = a.rows
     v = Verdict(oracles=rows, failed=a.failed)
     on_failed = step_ok and bool(a.failed)  # new facts resting on an earlier failed proof
-    v.used_sorry = (own_sorry or b.sorry or any(SORRY_ORACLE in r["oracles"] for r in rows)
-                    or (b.unnamed and not strict() and bool(a.theory_sorry))
+    v.used_sorry = (own_sorry or a.sorry or any(SORRY_ORACLE in r["oracles"] for r in rows)
+                    or (a.unnamed and not strict() and bool(a.theory_sorry))
                     or (on_failed and not strict()))
     if strict():
         v.failing = [r for r in rows if any(o != SORRY_ORACLE for o in r["oracles"])]
@@ -169,11 +174,15 @@ def judge(b: Before, a: After, own_sorry: bool = False, step_ok: bool = True) ->
 
 
 def _rolled_back(sess: Any, why: str) -> None:
+    """Roll the kept text back; if that fails, the state is unknown (IR-38, D1): the session
+    is poisoned, and the app's handler discards it (404 ``session_poisoned``)."""
     try:
         sess.rollback()
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
-        logger.error("rollback after %s failed: %s", why, exc)
+        logger.error("rollback after %s failed: %s; the session is discarded", why, exc)
+        sess.poisoned = True
+        raise SessionPoisoned(f"{POISONED_TEXT} (the rollback after {why} failed: {exc})") from None
 
 
 def guarded(sess: Any, text: str, run: Callable[[], Any], *,
@@ -181,32 +190,34 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
             ran: Callable[[Any], bool] = lambda _o: True,
             ok: Callable[[Any], bool] = lambda _o: True) -> Tuple[Any, Verdict]:
     """``run`` (a step or a chunk) between the two queries; inside the session's operation.
-    ``kept(out)``: the text stayed in the document (a failing chunk is rolled back by the
-    backend). ``ran(out)``: the session is still fit to query (no dead prover). ``ok(out)``:
-    Isabelle reported no failure of the step's own commands."""
+    ``kept(out)``: the text stayed in the document: a step or chunk that succeeded (a failed
+    chunk, a timed-out step and, in the strict mode, a failed step are rolled back by the
+    backend; IR-38). ``ran(out)``: the session is still fit to query (no dead prover).
+    ``ok(out)``: Isabelle reported no failure of the step's own commands."""
     b = before(sess, text)
     if strict() and b.findings:
         raise StrictRefused(b.findings)  # nothing ran
     out = run()
     if not ran(out):
         return out, Verdict(oracles=None)
+    is_kept = kept(out)
     try:
-        a = after(sess, b, text)
+        a = after(sess, b, "step" if is_kept else "")
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
         v = Verdict(used_sorry=True, oracles=None)  # cannot vouch for it
-        if strict():
-            if kept(out):
-                _rolled_back(sess, "a failed walk")
-            v.error, v.error_kind = f"the oracle walk failed ({exc}); rolled back", ERROR_KIND_PROBE_FAILED
+        if strict() and is_kept:
+            _rolled_back(sess, "a check that could not run")
+            v.error = f"the strict check could not run ({exc}); the step was rolled back"
+            v.error_kind = ERROR_KIND_PROBE_FAILED
         return out, v
-    if a.findings:  # no command before the step: the door ran after it
-        if kept(out):
+    if a.findings:  # the door on PIDE's own commands of the step
+        if is_kept:
             _rolled_back(sess, "a door finding")
         raise StrictRefused(a.findings)
-    v = judge(b, a, own_sorry(out), ok(out))
-    if v.error and kept(out):
-        _rolled_back(sess, "an oracle")
+    v = judge(a, own_sorry(out), ok(out))
+    if v.error and is_kept:
+        _rolled_back(sess, "a strict finding")
         v.error = (v.error or "") + "; the text was rolled back"
     return out, v
 
@@ -216,20 +227,21 @@ def _reset_document(sess: Any) -> None:
     sess._reset_bookkeeping()  # pylint: disable=protected-access
 
 
-def check_document(sess: Any, text: str, *, refuse_oracles: bool = False,
+def check_document(sess: Any, *, refuse_oracles: bool = False,
                    own_sorry: bool = False, ok: bool = True) -> Verdict:
-    """After a document load: the door over the whole text (strict), and the walk over every
-    fact the theory stores. A door finding resets the document and raises StrictRefused; so
-    does an oracle when ``refuse_oracles`` (the fill input); else an oracle fails the load."""
+    """After a document load: the door over the whole node as PIDE parsed it (strict), and the
+    walk over every fact the theory stores. A door finding resets the document and raises
+    StrictRefused; so does an oracle when ``refuse_oracles`` (the fill input); else an oracle
+    fails the load."""
     try:
-        a = after(sess, Before(), text)
+        a = after(sess, Before(), "document")
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
         v = Verdict(used_sorry=True, oracles=None)
         if strict():
             v.error, v.error_kind = f"the oracle walk failed ({exc})", ERROR_KIND_PROBE_FAILED
         return v
-    v = judge(Before(), a, own_sorry, ok)
+    v = judge(a, own_sorry, ok)
     if a.findings or (refuse_oracles and v.error):
         _reset_document(sess)
         raise StrictRefused(a.findings + ([v.error] if refuse_oracles and v.error else []))

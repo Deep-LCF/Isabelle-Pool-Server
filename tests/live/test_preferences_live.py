@@ -43,8 +43,8 @@ def test_sessions_ignore_the_preferences_file(own_gateway: Callable[..., Any]) -
         be = gw.get_repl_backend_with_initial_theories(False, False, 1, jl, "HOL")
         started_s = time.monotonic() - t0
         be.enter_thy("Prefs_Probe")
-        be.step("theory Prefs_Probe imports Main begin", 60000)
-        res = be.step('lemma f: "False" by simp', 60000)
+        be.step("theory Prefs_Probe imports Main begin", 60000, False)
+        res = be.step('lemma f: "False" by simp', 60000, False)
         out = str(res.total_output())
         be.exit()
     finally:
