@@ -60,7 +60,10 @@ def classify_sledgehammer(
             if not method:
                 found = next((m for m in map(_TRY_THIS_RE.search, rows) if m), None)
                 method = found.group(1).strip() if found else None
-            return SH_PROVED, method
+            # Sledgehammer says `some` whatever its preplay found (sledgehammer.ML:277): a
+            # one-liner that failed to reconstruct has no method to paste, so it is no proof
+            # here, and the fill job's Isar retry gets its turn (REPL-37)
+            return (SH_PROVED, method) if method else (SH_NONE, None)
         if outcome == "timeout":
             return SH_TIMEOUT, None
         if outcome == "resources_out":

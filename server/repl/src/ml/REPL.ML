@@ -71,14 +71,20 @@ fun sendback_texts s =
 
 (* Sledgehammer's own outcome and the first method, as "key=value" lines after the
    printed lines (REPL-29, I-4 part b): "outcome=some|none|timeout|unknown|resources_out",
-   "method=<sendback text>", and "preplay=timed_out" when the found proof's preplay
-   timed out (the server still counts it as found, owner 2026-11-15 O4). *)
+   "method=<sendback text>", and "preplay=timed_out" when the REPORTED proof's preplay
+   timed out (the server still counts it as found, owner 2026-11-15 O4). The flag reads
+   the first "Try this:" line that carries the reported method, not any timed-out line:
+   with several provers another one's line may have timed out (REPL-37, IR-13e). *)
 fun outcome_lines outcome methods printed =
   ["outcome=" ^ Sledgehammer.short_string_of_sledgehammer_outcome outcome] @
-  (case methods of m :: _ => ["method=" ^ m] | [] => []) @
-  (if exists (fn l => String.isSubstring "Try this:" l andalso
-                      String.isSubstring "timed out)" l) printed
-   then ["preplay=timed_out"] else []);
+  (case methods of
+    m :: _ =>
+      ["method=" ^ m] @
+      (case find_first (fn l => String.isSubstring "Try this:" l andalso String.isSubstring m l)
+          printed of
+        SOME l => if String.isSubstring "timed out)" l then ["preplay=timed_out"] else []
+      | NONE => [])
+  | [] => []);
 
 (* === Open subgoals === *)
 
