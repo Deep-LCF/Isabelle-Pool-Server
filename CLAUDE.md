@@ -322,7 +322,9 @@ ISABELLE_SHOW_STATES=true          # Include raw proof states in responses (defa
 ISABELLE_DEFAULT_FIELD=HOL         # Default field if not specified (default HOL)
 
 # Server and logging
-ISABELLE_SERVER_HOST=0.0.0.0       # Bind address (default 0.0.0.0)
+ISABELLE_SERVER_HOST=127.0.0.1     # Bind address (default 127.0.0.1, SRV-32; docker-compose sets 0.0.0.0 inside the
+                                   # container and publishes every port on the host's 127.0.0.1)
+ISABELLE_CORS_ORIGINS=             # Browser origins allowed to call the API, comma-separated (none by default)
 ISABELLE_SERVER_PORT=8000          # Listen port (default 8000)
 ISABELLE_SERVER_LOG_LEVEL=INFO     # Log level (default INFO)
 ISABELLE_SERVER_LOG_DIR=logs       # Log directory (default logs/)
@@ -372,7 +374,7 @@ docker compose up -d prometheus grafana cadvisor
 # raw        http://localhost:8000/metrics
 ```
 Config lives under `deploy/monitoring/` (prometheus.yml, Grafana datasource + dashboard
-provisioning). `docker-compose.yml` also sets `mem_limit: 14g` on `isabelle-pool-server` so the
+provisioning). `docker-compose.yml` mounts the checkout read-only (writable binds for `logs/`, `server/repl/lib/`, `server/repl/thys/` and the training-metrics results; SRV-32) and also sets `mem_limit: 14g` on `isabelle-pool-server` so the
 memory admission gate has a real cgroup ceiling and cAdvisor can report OOM events.
 Note: the compose service runs `bash`; start the server manually (`python -m
 server.app.main`) or Prometheus targets show DOWN until it is up.

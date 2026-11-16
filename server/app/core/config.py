@@ -51,7 +51,12 @@ class Server:
     ALLOW_ML_COMMANDS: Final = os.getenv("ISABELLE_ALLOW_ML_COMMANDS", "false").lower() in {
         "1", "true", "yes", "on",
     }
-    HOST: Final = os.getenv("ISABELLE_SERVER_HOST", "0.0.0.0")
+    # 127.0.0.1 by default (SRV-32, IR-17, owner O11): a fresh native install does not serve
+    # its network; Docker sets 0.0.0.0 inside the container (docker-compose.yml).
+    HOST: Final = os.getenv("ISABELLE_SERVER_HOST", "127.0.0.1")
+    # Origins a browser may call the API from (comma-separated); none by default, so a page
+    # the user opens cannot drive the server (SRV-32, O11). `/admin` is same-origin.
+    CORS_ORIGINS: Final = tuple(o.strip() for o in os.getenv("ISABELLE_CORS_ORIGINS", "").split(",") if o.strip())
     PORT: Final = int(os.getenv("ISABELLE_SERVER_PORT", "8000"))
     MAX_LEASE_AGE: Final = int(os.getenv("ISABELLE_MAX_LEASE_AGE", "7200")) # 2 hours
     # Bound concurrent sledgehammer (and other heavy ML) calls. sledgehammer is

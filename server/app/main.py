@@ -292,10 +292,13 @@ async def handle_uncaught_exception(request: Request, exc: Exception):
     return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
+# CORS admits only the origins listed in ISABELLE_CORS_ORIGINS, none by default (SRV-32,
+# IR-17, owner O11): any origin used to be echoed with credentials, so a page the user opened
+# could call the API (in permissive mode, run ML) and read /admin's token.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=list(Server.CORS_ORIGINS),
+    allow_credentials=bool(Server.CORS_ORIGINS),
     allow_methods=["*"],
     allow_headers=["*"],
 )
