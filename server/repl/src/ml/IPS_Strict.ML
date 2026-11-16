@@ -34,7 +34,8 @@ sig
   val excluded: string * thm list -> string list -> bool
   val oracle_findings: theory -> theory -> string list
   val own_facts: theory -> (string * thm list) list
-  val new_fact_oracles: theory -> string list -> (string * string list) list
+  datatype row = Oracles of string list | Failed of string
+  val new_fact_rows: theory -> string list -> (string * row) list
   val rests_on_sorry: theory -> bool
   val text_tokens: theory -> string -> Token.T list
   val file_tokens: theory -> Path.T -> Token.T list
@@ -191,29 +192,47 @@ fun oracle_findings here thy =
           else SOME ("fact `" ^ short name ^ "` rests on " ^ commas (map Long_Name.base_name os))))
   end;
 
+(* A fact whose proof failed (a forked proof keeps its fact, with a failed promise) makes
+   the walk's join raise the proof's error. Small-step reports that fact as a row instead, so
+   one failed proof no longer hides the door's findings and every other fact's oracles, nor
+   turns an honest failure into a failed query (round 3 review IR-21, IR-22). `Exn.result`
+   re-raises interrupts. *)
+datatype row = Oracles of string list | Failed of string;
+
+fun first_line exn =
+  (case split_lines (XML.content_of (YXML.parse_body (Runtime.exn_message exn))) of
+    l :: _ => l
+  | [] => "failed");
+
+fun fact_row walk (fact as (name, ths)) =
+  (case Exn.result walk ths of
+    Exn.Res [] => NONE
+  | Exn.Res os => if excluded fact os then NONE else SOME (name, Oracles os)
+  | Exn.Exn exn => SOME (name, Failed (first_line exn)));
+
 (* small-step (U16): the facts not in `known` (the names the theory held before the step)
-   that rest on any oracle, quickcheck's generator equations excluded *)
-fun new_fact_oracles thy known =
+   that rest on any oracle (quickcheck's generator equations excluded), or whose proof, or a
+   proof they use, failed *)
+fun new_fact_rows thy known =
   let
     val seen = Symtab.make_set known;
     val walk = walker thy;
   in
     own_facts thy
     |> filter_out (Symtab.defined seen o #1)
-    |> map_filter (fn (name, ths) =>
-      (case walk ths of
-        [] => NONE
-      | os => if excluded (name, ths) os then NONE else SOME (name, os)))
+    |> map_filter (fact_row walk)
   end;
 
-(* O13: does any fact of the theory rest on `sorry` (skip_proof)? *)
+(* O13: does any fact of the theory rest on `sorry` (skip_proof), or on a proof that failed
+   (nothing then vouches for an unnamed result)? *)
 fun rests_on_sorry thy =
   let val walk = walker thy in
     own_facts thy
-    |> exists (fn (name, ths) =>
-      let val os = walk ths
-      in not (excluded (name, ths) os) andalso
-        exists (fn x => Long_Name.base_name x = "skip_proof") os end)
+    |> exists (fn fact =>
+      (case fact_row walk fact of
+        SOME (_, Oracles os) => exists (fn x => Long_Name.base_name x = "skip_proof") os
+      | SOME (_, Failed _) => true
+      | NONE => false))
   end;
 
 

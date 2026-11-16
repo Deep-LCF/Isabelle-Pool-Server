@@ -150,3 +150,44 @@ def test_the_step_response_carries_the_flag() -> None:
                            oracles=[{"fact": "g", "oracles": ["skip_proof"]}]).model_dump()
     assert body["used_sorry"] is True and body["oracles"][0]["fact"] == "g"
     assert CommandResponse(success=True, subgoals=[], execution_time=0.0).used_sorry is False
+
+
+# --- round 3 review, fix round V3 (IR-21, IR-22): a failed proof is a row, not a failed walk
+
+
+def _run_ok(raw: _Raw, step_ok: bool) -> Any:
+    sess = _Sess(raw)
+    out, v = ss.guarded(sess, "TEXT", lambda: "out", kept=lambda _o: True,
+                        ok=lambda _o: step_ok)
+    return sess, v
+
+
+def test_ir22_an_honest_failing_step_sets_no_flag_and_no_error(mode: bool) -> None:
+    sess, v = _run_ok(_Raw(HOST, "failed\tT.f1\tFailed to apply initial proof method"), False)
+    assert v.used_sorry is False and v.error is None and v.error_kind is None
+    assert v.oracles == [] and v.failed == [{"fact": "f1",
+                                             "error": "Failed to apply initial proof method"}]
+    assert sess.rolled_back == 0  # the walk vouched; O15's rollback of a failed step is V4's
+
+
+def test_ir22_a_new_fact_on_an_earlier_failed_proof_is_not_genuinely_proved(mode: bool) -> None:
+    sess, v = _run_ok(_Raw(HOST, "failed\tT.g\tFailed to apply initial proof method"), True)
+    if mode:
+        assert v.error is not None and "rests on a proof that failed" in v.error
+        assert v.error_kind is None and sess.rolled_back == 1
+    else:
+        assert v.used_sorry is True and v.error is None and sess.rolled_back == 0
+
+
+def test_ir21_the_door_survives_a_failed_proof_in_a_document(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
+    raw = _Raw("", "finding\tline 2: `eval`\nfailed\tT.f1\tFailed to apply initial proof method")
+    sess = _Sess(raw)
+    with pytest.raises(StrictRefused) as exc:
+        ss.check_document(sess, "THEORY", ok=False)
+    assert exc.value.findings == ["line 2: `eval`"] and ("reset",) in raw.calls
+
+
+def test_ir21_a_failing_document_keeps_isabelles_error(mode: bool) -> None:
+    v = ss.check_document(_Sess(_Raw("", "failed\tT.f1\tFailed")), "THEORY", ok=False)
+    assert v.error is None and v.used_sorry is False and v.failed[0]["fact"] == "f1"

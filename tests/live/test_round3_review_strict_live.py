@@ -4,6 +4,9 @@
   unnamed-goal door, so a result resting on `sorry` read as genuinely proved (strict), and O13
   missed it (permissive). Unnamedness is now read with Isabelle's own statement parser.
 - IR-39: the goal commands are the keyword kind `thy_goal_stmt`, not a list of ours.
+- IR-21, IR-22: a failed proof made the oracle walk raise, so the door's findings were lost (a
+  strict document kept `by eval`) and an honest failure read as `probe_failed` with a Java
+  trace (strict) or `used_sorry: true` (permissive). A failed proof is now a row.
 """
 
 from __future__ import annotations
@@ -110,3 +113,38 @@ def test_ir18_big_step_refuses_an_empty_name_strict(strict_api: Api) -> None:
     body = r.json()
     print("\nstrict big-step empty name ->", r.status_code, (body.get("error") or "")[:300])
     assert body.get("theory_verified") is False and "unnamed" in (body.get("error") or ""), body
+
+
+FAILING = 'lemma f1: "False" by simp'
+
+
+def _source(s: LiveSession) -> str:
+    return str(s.get("source").json().get("source", ""))
+
+
+def test_ir21_a_document_with_eval_and_a_failing_proof_is_refused_strict(strict: LiveSession) -> None:
+    text = ('theory R3R_D imports Main begin\nlemma e1: "(2::nat) + 2 = 4" by eval\n'
+            f'{FAILING}\nend\n')
+    doc = strict.document(text)
+    print("\nstrict eval + failing document ->", doc.status_code, doc.text[:200])
+    assert doc.status_code == 422 and doc.json()["error"] == "strict_refused", doc.text[:300]
+    assert "by eval" not in _source(strict)  # reset
+
+
+@pytest.mark.parametrize("mode", ["strict", "permissive"])
+def test_ir22_an_honest_failing_step_reports_isabelles_error(request: pytest.FixtureRequest,
+                                                             mode: str) -> None:
+    s = request.getfixturevalue(mode)
+    body = _step(s, FAILING)
+    print(f"\n{mode} honest failing step ->",
+          {k: body.get(k) for k in ("success", "used_sorry", "error_kind")}, (body.get("error") or "")[:120])
+    assert body["success"] is False and body["error_kind"] is None, body
+    assert "Failed to apply initial proof method" in (body.get("error") or ""), body
+    assert "oracle walk failed" not in (body.get("error") or "") and body["used_sorry"] is False
+
+
+def test_ir22_a_fact_on_an_earlier_failed_proof_is_flagged_permissive(permissive: LiveSession) -> None:
+    assert _step(permissive, FAILING)["success"] is False  # kept: permissive keeps failed steps
+    g = _step(permissive, 'lemma g: "(2::nat) = 3" using f1 by simp')
+    print("\npermissive g using failed f1 ->", {k: g.get(k) for k in ("success", "used_sorry", "error")})
+    assert g["used_sorry"] is True, g  # not genuinely proved

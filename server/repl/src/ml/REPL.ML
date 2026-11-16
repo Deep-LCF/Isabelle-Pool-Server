@@ -429,8 +429,10 @@ val _ =
    modes whether the text states an unnamed goal or has a `sorry`, and the names of the facts
    the theory holds. `strict_after` runs on the step's last command: the door findings when
    there was no command before (args: strict flag, want-sorry flag, text or "", then the
-   names held before), the facts the step added that rest on an oracle, and on request
-   whether the theory holds a fact resting on `sorry` (O13). One line per item, tab-separated. *)
+   names held before), the facts the step added that rest on an oracle (`oracle` rows) or
+   whose proof, or a proof they use, failed (`failed` rows: the walk no longer raises, IR-21),
+   and on request whether the theory holds a fact resting on `sorry` or on a failed proof
+   (O13). One line per item, tab-separated. *)
 
 fun ips_strict_theory st = Proof_Context.theory_of (Toplevel.context_of st);
 fun ips_flag args i = (case drop i args of x :: _ => x = "1" | [] => false);
@@ -462,10 +464,13 @@ val _ =
           if ips_flag args 0 andalso text <> ""
           then IPS_Strict.step_findings (Thy_Header.get_keywords thy) (IPS_Strict.text_tokens thy text)
           else [];
-        val rows = IPS_Strict.new_fact_oracles thy (drop 3 args);
+        val rows = IPS_Strict.new_fact_rows thy (drop 3 args);
+        fun row (name, IPS_Strict.Oracles os) = "oracle\t" ^ name ^ "\t" ^ commas os
+          | row (name, IPS_Strict.Failed msg) =
+              "failed\t" ^ name ^ "\t" ^ translate_string (fn "\t" => " " | c => c) msg;
       in
         List.app (fn f => writeln_result ("finding\t" ^ f)) findings;
-        List.app (fn (name, os) => writeln_result ("oracle\t" ^ name ^ "\t" ^ commas os)) rows;
+        List.app (writeln_result o row) rows;
         if ips_flag args 1
         then writeln_result ("theory_sorry\t" ^ (if IPS_Strict.rests_on_sorry thy then "1" else "0"))
         else ()

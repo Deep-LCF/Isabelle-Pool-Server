@@ -69,7 +69,8 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
         if out[1] is None and not (rep or {}).get("timed_out"):
             # U16: the strict door and the walk; in the strict mode a cheat word, an unnamed
             # goal or any oracle but sorry's refuses the input (422) and resets the document.
-            strict_steps.check_document(session, request.text, refuse_oracles=True)
+            strict_steps.check_document(session, request.text, refuse_oracles=True,
+                                        ok=bool(getattr(out[0], "success", False)))
         return out, rep
 
     (_result, override), loaded = await run_op(  # one operation per session (SRV-26)
