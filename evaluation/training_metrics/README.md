@@ -93,8 +93,8 @@ Ubuntu server; if the two differ, this README is right.
   a comment-only block joins a neighbour; each block is the file's exact text (T4 splices mutants into the file).
   A cut is made outside every `proof` … `qed` (D16: `by` ends a goal, not a `proof`; `instance proof` and
   `proof qed auto` on one line count), and before a `private` / `qualified` command too.
-- **ML commands (D14)**: every cell server runs with `ISABELLE_ALLOW_ML_COMMANDS=true` (`ips.env`); the default
-  guard refuses a chunk with `attribute_setup`, `setup`, `method_setup`, a translation or `ML_file` (422), and the
+- **ML commands (D14)**: every cell server runs with `ISABELLE_ALLOW_ML_COMMANDS=true` (`ips.env`); the strict
+  mode's guard (the server default until round 3's U15; permissive since) refuses a chunk with `attribute_setup`, `setup`, `method_setup`, a translation or `ML_file` (422), and the
   blocks after it fail. An IPS theory is `Draft.<name>` with no folder, so a relative load path is looked up in the
   server's working directory; `00a_prepare_corpus.sh` writes it from `$ISABELLE_HOME` (`~~/…`, MANIFEST
   `anchored_load_paths`), and the path of a `\<^file>` / `@{file}` antiquotation too (D15).

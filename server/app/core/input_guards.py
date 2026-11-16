@@ -49,7 +49,8 @@ Three guards, one module, so the policy has a single source of truth:
    inside an inner-syntax string.
 
    Gated by ``Server.ALLOW_ML_COMMANDS`` (env ``ISABELLE_ALLOW_ML_COMMANDS``): with it true
-   (the permissive mode) nothing is refused, as in Isabelle itself.
+   (the permissive mode, the server default since round 3's U15, owner MD0) nothing is
+   refused, as in Isabelle itself.
 
 2. ``validate_safe_name(value, what)`` — identifiers that become path segments
    or CLI arguments (``task_group``, ``session_name``, heap image ``session`` /
@@ -228,6 +229,12 @@ def find_code_execution(text: str) -> Optional[str]:
         if _QUOTED_METHOD_RE.fullmatch(content):
             return f'"{content}"'
     return find_ml_antiquotation(text)
+
+
+def ml_mode() -> str:
+    """The server's code-execution mode, as responses report it (owner MD2): ``"strict"``
+    (``ISABELLE_ALLOW_ML_COMMANDS=false``; training and evaluation) or ``"permissive"``."""
+    return "permissive" if Server.ALLOW_ML_COMMANDS else "strict"
 
 
 def reject_code_execution(text: str, *, what: str = "text") -> str:

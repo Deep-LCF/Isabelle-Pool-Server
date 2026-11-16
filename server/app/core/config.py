@@ -42,13 +42,15 @@ class Server:
     # the admin console's force-close). The first and only credential on an
     # otherwise unauthenticated server — opt-in per the lease-leak fix.
     ADMIN_TOKEN: Final = os.getenv("ISABELLE_ADMIN_TOKEN", "")
-    # Code-execution policy for client-supplied Isar text (commands,
-    # verify_chunk, PUT /document, bigstep, heap-pool project sources). Default
-    # false: `ML`, `ML_file`, `setup`, `*_setup`, `oracle`, `*_file`, ... are
-    # rejected with 422 by server.app.core.input_guards (the denylist is shared
-    # with the /diagnostic guard). Set true only for deployments whose theories
-    # genuinely need ML — any client can then run arbitrary code in the container.
-    ALLOW_ML_COMMANDS: Final = os.getenv("ISABELLE_ALLOW_ML_COMMANDS", "false").lower() in {
+    # The server's mode (owner MD0, 2026-11-16; SRV-32). true, the default, is the PERMISSIVE
+    # mode: client Isar text may run ML, as in Isabelle itself, so a theory can forge its
+    # verdict and any client can run code as the server's account (security comes from
+    # isolation: an API limited to its users, no secrets in a prover's environment). false is
+    # the STRICT mode, for training and evaluation: server.app.core.input_guards refuses ML,
+    # ML tactics and antiquotations, file IO, code_printing and axiomatization with 422, and
+    # big-step refuses cheats, unnamed goals and oracles (strict_check.py). Responses report
+    # the mode as `ml_mode` (MD2).
+    ALLOW_ML_COMMANDS: Final = os.getenv("ISABELLE_ALLOW_ML_COMMANDS", "true").lower() in {
         "1", "true", "yes", "on",
     }
     # 127.0.0.1 by default (SRV-32, IR-17, owner O11): a fresh native install does not serve

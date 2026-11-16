@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from server.app.core.config import Timeouts
 from server.app.core.diagnostic_guard import validate_diagnostic_command
 from server.app.core.input_guards import (
+    ml_mode,
     reject_code_execution,
     validate_import_name,
     validate_import_names,
@@ -120,8 +121,8 @@ class CommandRequest(BaseModel):
     @field_validator("command")
     @classmethod
     def _no_code_execution(cls, v: str) -> str:
-        # ML / setup / file-IO commands are rejected (422) unless
-        # ISABELLE_ALLOW_ML_COMMANDS=true — see core.input_guards. A blank command is a
+        # ML / setup / file-IO commands are rejected (422) in the strict mode
+        # (ISABELLE_ALLOW_ML_COMMANDS=false) — see core.input_guards. A blank command is a
         # 422 too, as for verify_chunk (D9-empty).
         if not v.strip():
             raise ValueError("command must not be blank")
@@ -197,6 +198,11 @@ class DocumentLoadResponse(BaseModel):
     report: Optional[Dict[str, Any]] = None
 
 
+_ML_MODE = ("The server's mode (MD2): 'strict' (ISABELLE_ALLOW_ML_COMMANDS=false; training "
+            "and evaluation: ML and cheats are refused) or 'permissive' (the default: ML "
+            "allowed, so a theory can forge its verdict).")
+
+
 class CommandResponse(BaseModel):
     success: bool
     output: str | None = None
@@ -212,6 +218,7 @@ class CommandResponse(BaseModel):
     execution_time: float
     mode: str | None = None
     theory_verified: bool = False
+    ml_mode: str = Field(default_factory=ml_mode, description=_ML_MODE)
     messages: List["CommandMessage"] = Field(
         default_factory=list, description="The step's own errors and warnings, each with its severity (D9).")
 
@@ -503,6 +510,7 @@ class ChunkVerifyResponse(BaseModel):
     )
     commands: List[CommandStatus]
     execution_time: float
+    ml_mode: str = Field(default_factory=ml_mode, description=_ML_MODE)
     error: str | None = Field(
         default=None,
         description="Backend-level error when nothing could be checked (e.g. "

@@ -12,6 +12,13 @@ import pytest
 
 from .support import Api
 
+
+@pytest.fixture
+def api(strict_api: Api) -> Api:
+    """The strict mode's checks: a strict server (permissive is the default since U15)."""
+    return strict_api
+
+
 OC, CC = "\\<open>", "\\<close>"
 TAC = f'{OC}(warning "ips-r3-live"; all_tac){CC}'
 

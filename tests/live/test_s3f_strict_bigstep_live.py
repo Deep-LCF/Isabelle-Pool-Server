@@ -11,6 +11,13 @@ import pytest
 
 from .support import Api
 
+
+@pytest.fixture
+def api(strict_api: Api) -> Api:
+    """The strict mode's checks: a strict server (permissive is the default since U15)."""
+    return strict_api
+
+
 MARK = "IPS strict check (S3f)"
 
 HONEST: Dict[str, str] = {

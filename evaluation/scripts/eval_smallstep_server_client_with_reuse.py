@@ -12,6 +12,7 @@ from typing import Optional
 
 import httpx
 from client.async_client import PoolAsyncClient
+from evaluation.scripts import server_mode
 from evaluation.scripts.eval_stats import (
     is_warning_message,
     normalize_execution_time,
@@ -324,6 +325,7 @@ async def amain() -> None:
     ap.add_argument("--server", default="http://localhost:8000")
     ap.add_argument("--uds", default=None,
                     help="the server's Unix socket (ISABELLE_SERVER_UDS); --server then only names the host")
+    server_mode.add_argument(ap)
     ap.add_argument("--timeout", type=int, default=1200)
     ap.add_argument("--field", default="HOL")
     ap.add_argument("--num-workers", type=int, default=DEFAULT_NUM_WORKERS,
@@ -337,6 +339,7 @@ async def amain() -> None:
     if not files:
         raise FileNotFoundError(f"No .thy files found in {args.corpus}")
 
+    ml_mode = await server_mode.check_server(args.server, args.uds, args.allow_permissive)
     num_workers = min(args.num_workers, len(files))
     print(
         f"Running {len(files)} theory files with {num_workers} parallel workers "
@@ -393,6 +396,7 @@ async def amain() -> None:
         "benchmark_kind": f"server_smallstep_verification_benchmark_stepwise_client_{num_workers}_workers_acquire",
         "server": args.server,
         "uds": args.uds,
+        "ml_mode": ml_mode,
         "field": args.field,
         "timeout_sec": args.timeout,
         "num_workers": num_workers,

@@ -29,6 +29,10 @@ Fixtures:
   own log directory, ``ISABELLE_POOL_SIZE=1``, ``ISABELLE_INITIAL_SESSIONS=0`` and per-test
   environment overrides; it is stopped after the test. With ``ISABELLE_SERVER_UDS`` among the
   overrides its client talks over that socket.
+- ``strict_api`` (module scope): a server in the strict mode (``ISABELLE_ALLOW_ML_COMMANDS=false``).
+  It is the main server when that one reports ``ml_mode: strict``, else a server started on
+  port 8002 for the module (permissive is the default since round 3's U15, owner MD0/MD1).
+  A strict-only module overrides ``api`` with it.
 - ``own_gateway``: a factory for a ``ReplBackendGatewayProcess`` started with environment
   overrides (small budgets), never the main server's; terminated after the test.
 """
@@ -42,7 +46,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Callable, Iterator, List, Set
+from typing import Any, Callable, Dict, Iterator, List, Set
 
 import pytest
 
@@ -103,33 +107,44 @@ def second_server(tmp_path: Path) -> Iterator[Callable[..., Api]]:
         assert not procs, "one second server per test"
         log_dir = tmp_path / "second_server_logs"
         log_dir.mkdir()
-        env = {**os.environ,
-               "ISABELLE_SERVER_HOST": "127.0.0.1",
-               "ISABELLE_SERVER_PORT": str(SECOND_PORT),
-               "ISABELLE_SERVER_LOG_DIR": str(log_dir),
-               "ISABELLE_POOL_SIZE": "1",
-               "ISABELLE_INITIAL_SESSIONS": "0",
-               **{k: str(v) for k, v in overrides.items()}}
-        out = (log_dir / "stdout.log").open("w", encoding="utf-8")
-        proc = subprocess.Popen([sys.executable, "-m", "server.app.main"], cwd=str(REPO),
-                                env=env, stdout=out, stderr=subprocess.STDOUT,
-                                start_new_session=True)
-        procs.append(proc)
+        env = {"ISABELLE_POOL_SIZE": "1", **{k: str(v) for k, v in overrides.items()}}
         sock = env.get("ISABELLE_SERVER_UDS")  # SRV-32: served on that socket, no TCP port
         client = Api("http://ips" if sock else f"http://127.0.0.1:{SECOND_PORT}", uds=sock or None)
         clients.append(client)
-        deadline = time.monotonic() + 300
-        while time.monotonic() < deadline:
-            if proc.poll() is not None:
-                raise RuntimeError(f"second server exited early ({proc.returncode}); see {log_dir}")
-            if client.ready():
-                return client
-            time.sleep(2.0)
-        raise RuntimeError(f"second server not ready after 300 s; see {log_dir}")
+        _start_server(SECOND_PORT, log_dir, env, client, procs)
+        return client
 
     yield start
     for client in clients:
         client.close()
+    _stop_servers(procs)
+
+
+def _start_server(port: int, log_dir: Path, overrides: Dict[str, str], client: Api,
+                  procs: List[subprocess.Popen]) -> None:
+    """Start ``python -m server.app.main`` on ``port`` and wait until ``client`` sees it ready."""
+    env = {**os.environ,
+           "ISABELLE_SERVER_HOST": "127.0.0.1",
+           "ISABELLE_SERVER_PORT": str(port),
+           "ISABELLE_SERVER_LOG_DIR": str(log_dir),
+           "ISABELLE_INITIAL_SESSIONS": "0",
+           **overrides}
+    out = (log_dir / "stdout.log").open("w", encoding="utf-8")
+    proc = subprocess.Popen([sys.executable, "-m", "server.app.main"], cwd=str(REPO),
+                            env=env, stdout=out, stderr=subprocess.STDOUT,
+                            start_new_session=True)
+    procs.append(proc)
+    deadline = time.monotonic() + 300
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            raise RuntimeError(f"server on {port} exited early ({proc.returncode}); see {log_dir}")
+        if client.ready():
+            return
+        time.sleep(2.0)
+    raise RuntimeError(f"server on {port} not ready after 300 s; see {log_dir}")
+
+
+def _stop_servers(procs: List[subprocess.Popen]) -> None:
     for proc in procs:
         if proc.poll() is None:
             proc.send_signal(signal.SIGTERM)  # graceful: the lifespan stops the gateway
@@ -138,6 +153,37 @@ def second_server(tmp_path: Path) -> Iterator[Callable[..., Api]]:
             except subprocess.TimeoutExpired:
                 os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait(timeout=30)
+
+
+# ---------------------------------------------------------------- strict server
+
+STRICT_PORT = SECOND_PORT + 1
+
+
+@pytest.fixture(scope="module")
+def strict_api(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Api]:
+    """A server in the strict mode: the main one if it is strict, else one on port 8002."""
+    main = Api(MAIN_URL)
+    try:
+        mode = main.http.get("/", timeout=30).json().get("ml_mode") if main.ready() else None
+    except Exception:  # pylint: disable=broad-exception-caught
+        mode = None
+    if mode == "strict":
+        yield main
+        main.close()
+        return
+    main.close()
+    procs: List[subprocess.Popen] = []
+    client = Api(f"http://127.0.0.1:{STRICT_PORT}")
+    try:
+        _start_server(STRICT_PORT, tmp_path_factory.mktemp("strict_server_logs"),
+                      {"ISABELLE_ALLOW_ML_COMMANDS": "false", "ISABELLE_POOL_SIZE": "2"},
+                      client, procs)
+        assert client.http.get("/").json().get("ml_mode") == "strict"
+        yield client
+    finally:
+        client.close()
+        _stop_servers(procs)
 
 
 # ---------------------------------------------------------------- own gateway

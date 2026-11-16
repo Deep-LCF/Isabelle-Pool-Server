@@ -6,6 +6,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from server.app.core.config import API
+from server.app.core.input_guards import ml_mode
 from server.app.core.logging import get_logger
 
 from ..deps import SessionManagerDep
@@ -32,6 +33,7 @@ async def root(session_manager: SessionManagerDep):
         "max_pool_size": lru.get("max_pool_size", 0),
         "max_concurrent_sledgehammer": lru.get("max_concurrent_sledgehammer", 0),
         "memory_management_enabled": lru.get("memory_management_enabled", False),
+        "ml_mode": ml_mode(),  # strict | permissive (MD2); the evaluation scripts check it
         "memory_used_mb": lru.get("memory_used_mb", 0),
         "memory_limit_mb": lru.get("memory_limit_mb", 0),
         "memory_pressure_pct": lru.get("memory_pressure_pct", 0),

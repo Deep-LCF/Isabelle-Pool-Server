@@ -23,6 +23,16 @@ from server.app.api.v1.schemas.API_models import (
 from server.app.api.v1.schemas.fill_models import FillSorriesRequest
 from server.app.core.input_guards import find_code_execution
 
+
+@pytest.fixture(autouse=True)
+def _strict_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These are the strict mode's tests (ISABELLE_ALLOW_ML_COMMANDS=false); permissive is the
+    server default since U15 (owner MD0), so the mode is set here."""
+    from server.app.core import input_guards  # pylint: disable=import-outside-toplevel
+
+    monkeypatch.setattr(input_guards.Server, "ALLOW_ML_COMMANDS", False, raising=False)
+
+
 # (route, Isabelle2026 source, guard layer, example text); "open" means ML ran live on
 # 2026-11-15 before this change (claude-work round-2 s3e_census_probe.json).
 CENSUS = [

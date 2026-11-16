@@ -70,8 +70,20 @@ on demand, which takes minutes.
 
 ## Usage
 
-The server listens on `0.0.0.0:8000` with **no authentication**: firewall the port or
-tunnel over SSH. `/healthz` is liveness, `/readyz` readiness (200 once the gateway JVM is
+The server listens on `127.0.0.1:8000` with **no authentication** (Docker publishes it on
+the host's `127.0.0.1`); reach it from elsewhere by SSH tunnel, or serve it on a Unix socket
+whose directory admits only its users' group (`ISABELLE_SERVER_UDS`,
+[INSTALL_MANUAL B9](docs/INSTALL_MANUAL.md)). It runs in one of two modes, reported as
+`ml_mode` in `GET /` and in step, big-step and `verify_chunk` results:
+
+- **permissive** (the default): theories may run ML, as in Isabelle itself. A theory can then
+  forge its own verdict, and any client can run code as the server's account, so keep the
+  API to its users;
+- **strict** (`ISABELLE_ALLOW_ML_COMMANDS=false`), for training and evaluation: ML, ML
+  tactics and antiquotations, file IO, `code_printing` and `axiomatization` are refused with
+  422, and big-step also refuses `sorry` and other cheats, unnamed goals and any oracle. The
+  evaluation scripts stop on a permissive server unless given `--allow-permissive`.
+ `/healthz` is liveness, `/readyz` readiness (200 once the gateway JVM is
 up), `/` the version and pool summary, `/docs` the interactive API, `/metrics` Prometheus,
 `/admin` the console, `GET /api/v1/symbols` Isabelle's own symbol table (for clients that compare theory text; no copies), `GET /api/v1/memory` the memory tier and every session's attributed
 memory.

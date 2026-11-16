@@ -7,6 +7,13 @@ import pytest
 
 from .support import Api
 
+
+@pytest.fixture
+def api(strict_api: Api) -> Api:
+    """The strict mode's checks: a strict server (permissive is the default since U15)."""
+    return strict_api
+
+
 # The texts that ran ML on 2026-11-15 before the fix (harmless markers; claude-work round-2
 # s3e_census_probe.json), plus the builder's original tactic probe.
 ROUTES = {

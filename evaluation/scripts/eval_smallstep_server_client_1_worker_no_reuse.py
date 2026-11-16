@@ -12,6 +12,7 @@ from typing import Optional
 
 import httpx
 from client.async_client import PoolAsyncClient
+from evaluation.scripts import server_mode
 from evaluation.scripts.eval_stats import (
     is_warning_message,
     normalize_execution_time,
@@ -255,6 +256,7 @@ async def amain() -> None:
     ap.add_argument("--server", default="http://localhost:8000")
     ap.add_argument("--uds", default=None,
                     help="the server's Unix socket (ISABELLE_SERVER_UDS); --server then only names the host")
+    server_mode.add_argument(ap)
     ap.add_argument("--timeout", type=int, default=1200)
     ap.add_argument("--field", default="HOL")
     ap.add_argument("--output", type=Path, default=Path("smallstep_server_client_stepwise.json"))
@@ -264,6 +266,7 @@ async def amain() -> None:
     files = sorted(args.corpus.glob("*.thy"))
     if not files:
         raise FileNotFoundError(f"No .thy files found in {args.corpus}")
+    ml_mode = await server_mode.check_server(args.server, args.uds, args.allow_permissive)
 
     results: list[TheoryResult] = []
     batch_wall_t0 = time.perf_counter()
@@ -296,6 +299,7 @@ async def amain() -> None:
         "benchmark_kind": "server_smallstep_verification_benchmark_stepwise_client_1_worker_no_reuse",
         "server": args.server,
         "uds": args.uds,
+        "ml_mode": ml_mode,
         "field": args.field,
         "timeout_sec": args.timeout,
         "corpus": str(args.corpus),

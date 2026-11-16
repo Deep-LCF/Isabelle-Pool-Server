@@ -14,6 +14,16 @@ from server.app.core.input_guards import command_skeleton, find_code_execution
 
 from test_ml_guard_census import MODELS
 
+
+@pytest.fixture(autouse=True)
+def _strict_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These are the strict mode's tests (ISABELLE_ALLOW_ML_COMMANDS=false); permissive is the
+    server default since U15 (owner MD0), so the mode is set here."""
+    from server.app.core import input_guards  # pylint: disable=import-outside-toplevel
+
+    monkeypatch.setattr(input_guards.Server, "ALLOW_ML_COMMANDS", False, raising=False)
+
+
 OC, CC = "\\<open>", "\\<close>"
 TAC = f"{OC}all_tac{CC}"
 

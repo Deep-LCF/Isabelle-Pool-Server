@@ -70,6 +70,7 @@ Expected `GET /` response:
   "max_pool_size": 3,
   "max_concurrent_sledgehammer": 1,
   "memory_management_enabled": true,
+  "ml_mode": "permissive",
   "memory_used_mb": 0, "memory_limit_mb": 0, "memory_pressure_pct": 0,
   "timestamp": "..."
 }
@@ -290,6 +291,13 @@ ISABELLE_KEEP_MAX_S=0              # bound on a run kept by an incremental PUT â
                                    # sync keeps its command; shown as background_since): past it the
                                    # sweep resets that session's document, leased or not. 0 = the
                                    # request cap (SRV-23)
+
+# The mode (owner MD0, 2026-11-16; reported as `ml_mode` in GET / and in step/big-step/verify_chunk results)
+ISABELLE_ALLOW_ML_COMMANDS=true    # true = PERMISSIVE, the default: ML allowed as in Isabelle (a theory can forge its
+                                   # verdict; any client runs code as the server's account). false = STRICT, for
+                                   # training and evaluation: input_guards refuses ML/file IO/axiomatization (422) and
+                                   # big-step refuses cheats, unnamed goals and oracles; the eval scripts require it
+                                   # (--allow-permissive overrides)
 
 # Caching and memory
 ISABELLE_ENABLE_CACHE=false        # Enable session caching (default false)

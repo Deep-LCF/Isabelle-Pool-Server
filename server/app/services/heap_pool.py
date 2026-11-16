@@ -24,7 +24,7 @@ Input hardening (2026-09-22): ``task_group`` / ``session_name`` / image
 must resolve under ``Heap.ALLOWED_ROOTS`` (constructor ``allowed_roots``
 overrides, for tests), manifest and image paths are containment-checked before
 any write/delete, and project sources are scanned for code-executing Isar
-commands unless ``ISABELLE_ALLOW_ML_COMMANDS`` is set (``isabelle build``
+commands in the strict mode (``ISABELLE_ALLOW_ML_COMMANDS=false``; ``isabelle build``
 executes them as the container user). See ``server.app.core.input_guards``.
 """
 from __future__ import annotations
