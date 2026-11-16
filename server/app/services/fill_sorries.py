@@ -406,6 +406,7 @@ class FillJobMixin(AtpAttributionMixin):
         job.n_commands = len(commands or [])
         self._jobs()[sid] = job
         job.task = asyncio.get_running_loop().create_task(self._run_fill(job, session))
+        session_ops.mark_fill_job(session, job.task)  # a 409 on the session names it (IR-31)
         return job
 
     async def cancel_job(self, session_id: Any) -> bool:
@@ -525,10 +526,13 @@ class FillJobMixin(AtpAttributionMixin):
             elif not reason:
                 job.parked_reason = None
 
+        took: List[bool] = []
+
         async def take_slot() -> None:  # FILL-4: only once the session's lock is ours
             if slots is not None:
                 await slots.acquire(parkable=True, on_wait=on_wait,
                                     deadline=job.created_at + job.max_total_s)
+                took.append(True)
 
         def call() -> Any:
             if isar:
@@ -550,6 +554,10 @@ class FillJobMixin(AtpAttributionMixin):
             return StepResult(subgoal, OUTCOME_SKIPPED, reason=(
                 "session busy: another operation held it" if isinstance(exc, SessionBusyError)
                 else f"max_total_s while {where}"))
+        except BaseException:  # the slot was taken but nothing started (executor shut down)
+            if took and slots is not None:
+                await slots.release()
+            raise
         job.parked_reason, job.queue_position = None, -1
         try:
             job.inflight = fut
@@ -559,10 +567,8 @@ class FillJobMixin(AtpAttributionMixin):
                 # the slot is released only when it completes (reviews B2, S2)
                 await asyncio.shield(fut)
             reply, override = fut.result()
-            job.peak_rss_bytes = max(
-                job.peak_rss_bytes,
-                int(getattr(session, "sledgehammer_peak_bytes", 0) or 0),
-            )
+            job.peak_rss_bytes = max(job.peak_rss_bytes,
+                                     int(getattr(session, "sledgehammer_peak_bytes", 0) or 0))
         finally:
             if fut is not None and not fut.done():
                 # cancelled while the worker still runs the overlay (reviews
@@ -578,9 +584,7 @@ class FillJobMixin(AtpAttributionMixin):
                 fut.add_done_callback(_done_later)
             elif slots is not None:
                 await slots.release()
-        job.inflight = (
-            None  # cleared only after a normal completion: cancel_job waits on it
-        )
+        job.inflight = None  # cleared only after a normal completion: cancel_job waits on it
         ms = int((time.time() - t0) * 1000)
         if override:
             job.cancelled, job.error = True, override  # prover_died or session_poisoned

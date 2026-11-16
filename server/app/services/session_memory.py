@@ -353,7 +353,7 @@ class SessionFillMixin:  # pylint: disable=too-few-public-methods
             result = self._call_backend(
                 lambda: self.backend.raw.fill_probe_at_command(
                     int(index), int(subgoal), int(try0_s), int(nitpick_s)),
-                timeout=http_timeout or (try0_s * 4.0 + nitpick_s + 45.0),
+                timeout=http_timeout or sledgehammer_budget.fill_probe_wait_s(try0_s, nitpick_s),
             )
             try:
                 parsed = json.loads(result) if result else None

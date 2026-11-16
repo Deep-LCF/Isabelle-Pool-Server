@@ -21,6 +21,7 @@ A wait that expires answers 409 ``session_busy``: nothing ran, a retry is safe.
 from __future__ import annotations
 
 import asyncio
+import functools
 import contextvars
 from typing import Any, Awaitable, Callable, Optional
 
@@ -31,6 +32,23 @@ from server.app.services.threaded_backend import T
 
 BUSY_TEXT = ("another operation is running on this session; nothing was run, retry when it "
              "has finished")
+BUSY_FILL_TEXT = ("a fill_sorries job is running on this session; nothing was run: retry when "
+                  "it has finished, or cancel it (DELETE …/fill_sorries)")  # IR-31 (U11's plan)
+
+
+def busy_text(session: Any) -> str:
+    """The 409 text: it names a fill job when one runs on the session (round 3 review IR-31)."""
+    return BUSY_FILL_TEXT if getattr(session, "fill_job_active", False) else BUSY_TEXT
+
+
+def _fill_job_ended(session: Any, _task: Any) -> None:
+    session.fill_job_active = False
+
+
+def mark_fill_job(session: Any, task: "asyncio.Task[Any]") -> None:
+    """The session carries a fill job until ``task`` ends (``busy_text``)."""
+    session.fill_job_active = True
+    task.add_done_callback(functools.partial(_fill_job_ended, session))
 
 
 def op_lock(session: Any) -> asyncio.Lock:
@@ -74,20 +92,18 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
     ours, so a call waiting for its session holds no global slot, and a fill step and an
     interactive sledgehammer on one session can no longer take the two in opposite orders
     and stall each other. If it raises (a refusal, an expired park), the lock is released
-    and nothing runs; the caller releases a slot it took after the operation."""
+    and nothing runs; the caller releases a slot it took after the operation. The session
+    counts as ``in_use`` from the lock on, a parked slot wait included (round 3 review
+    IR-31: it read as idle while a fill step parked for up to its ``max_total_s``)."""
     lock = op_lock(session)
     try:
         await asyncio.wait_for(lock.acquire(), timeout=max(0.001, wait_s))
     except asyncio.TimeoutError:
-        raise SessionBusyError(BUSY_TEXT) from None
-    if take_slot is not None:
-        try:
-            await take_slot()
-        except BaseException:
-            lock.release()
-            raise
+        raise SessionBusyError(busy_text(session)) from None
+    _claim(session, True)
     try:
-        _claim(session, True)
+        if take_slot is not None:
+            await take_slot()
         ctx = contextvars.copy_context()  # the request's logging context, as to_thread does
         fut: "asyncio.Future[T]" = asyncio.get_running_loop().run_in_executor(None, ctx.run, fn)
     except BaseException:

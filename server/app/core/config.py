@@ -243,6 +243,12 @@ class Timeouts:
     # The largest request `timeout` any request model accepts (422 above it; REPL-23, D11).
     # The derived Py4J read timeout is built from it (server/app/services/backend_waits.py).
     REQUEST_CAP_S: Final        = float(os.getenv("ISABELLE_REQUEST_TIMEOUT_CAP", "3600.0"))
+    # The largest sledgehammer budget a request accepts (interactive and fill, 1-300 s), and
+    # the fill probe's largest try0 / nitpick budgets: the request models and the backend wait
+    # table (backend_waits.jvm_budgets_s, round 3 review IR-32) read them from here.
+    SLEDGEHAMMER_MAX_S: Final   = 300
+    FILL_TRY0_MAX_S: Final      = 60
+    FILL_NITPICK_MAX_S: Final   = 120
     # The default request `timeout`. Pydantic applies `le=` to sent values, not to defaults,
     # so a configured default above the cap is clamped to it here (SRV-30); the gateway
     # start logs the clamp (backend_waits.effective_read_timeout_s).

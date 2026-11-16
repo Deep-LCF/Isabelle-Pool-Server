@@ -24,7 +24,7 @@ class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
     timeout_s: int = Field(
         default=Memory.FILL_TIMEOUT_S,
         ge=1,
-        le=300,
+        le=Timeouts.SLEDGEHAMMER_MAX_S,
         description="Isabelle sledgehammer budget per subgoal (1–300 s).",
     )
     max_total_s: float = Field(
@@ -44,9 +44,9 @@ class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
     )
     # staged fill (2026-11-10): cheap closers first, a verdict per failed sorry,
     # a structured retry, mechanical splitting, and parallel sessions
-    try0_s: int = Field(default=5, ge=0, le=60,
+    try0_s: int = Field(default=5, ge=0, le=Timeouts.FILL_TRY0_MAX_S,
                         description="try0 (simp/auto/blast/linarith/...) budget per method before sledgehammer; 0 = off.")
-    nitpick_s: int = Field(default=10, ge=0, le=120,
+    nitpick_s: int = Field(default=10, ge=0, le=Timeouts.FILL_NITPICK_MAX_S,
                            description="nitpick budget on a sorry try0 could not close; a genuine counterexample marks it `false`; 0 = off.")
     isar: bool = Field(default=True,
                        description="Retry once with isar_proofs=true when a prover found a proof the one-liner could not reconstruct.")

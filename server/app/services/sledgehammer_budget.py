@@ -29,3 +29,9 @@ def http_wait_tip_s(timeout_s: float) -> float:
 
 def http_wait_at_s(timeout_s: float) -> float:
     return timeout_s + grace_s(timeout_s) + PY_MARGIN_AT_S
+
+
+def fill_probe_wait_s(try0_s: float, nitpick_s: float) -> float:
+    """The fill probe's wait: try0 tries four methods, then nitpick, then the overlay's own
+    margin (session_memory.fill_probe_at_command; backend_waits' table, IR-32)."""
+    return float(try0_s) * 4.0 + float(nitpick_s) + 45.0

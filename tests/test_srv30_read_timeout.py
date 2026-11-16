@@ -22,11 +22,9 @@ def test_every_wait_has_a_budget_entry() -> None:
     assert set(bw.BUDGET_OF.values()) <= set(budgets), sorted(set(bw.BUDGET_OF.values()) - set(budgets))
 
 
-def test_the_missing_waits_are_covered() -> None:
-    budgets, read = bw.jvm_budgets_s(), bw.derived_read_timeout_s()
-    for name in ("command_default", "proof_state", "checkpoint_save", "checkpoint_restore",
-                 "subgoals", "uncovered_imports"):
-        assert budgets[name] is not None and budgets[name] + Timeouts.BACKEND_GRACE_S < read, name
+# test_the_missing_waits_are_covered was tautological (round 3 review IR-32: the derived read
+# timeout is the maximum of the same table plus a margin); the coverage is checked against
+# the code and the Protocol in tests/test_backend_waits_protocol.py.
 
 
 def test_a_command_default_above_the_cap_is_clamped_and_covered() -> None:

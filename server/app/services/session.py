@@ -338,7 +338,7 @@ class _Isabelle_Session:
         omitted, behaviour is unchanged (caller supplies the header itself, e.g. corpus .thy)."""
         self.entered_thy = thy_name
         logger.info("entering theory theory_name=%s imports=%s", thy_name, imports)
-        result = self._call_backend(lambda: self.backend.raw.enter_thy(thy_name), timeout=timeout)
+        result = self._call_backend(lambda: self.backend.raw.enter_thy(thy_name), timeout=read_wait_s(timeout, "enter_thy"))
         if imports:
             header = self._build_theory_header(thy_name, imports)
             hdr = self.step(header, timeout=timeout)

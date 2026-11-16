@@ -309,7 +309,7 @@ class SledgehammerRequest(BaseModel):
     timeout_s: int = Field(
         default=30,
         ge=1,
-        le=300,
+        le=Timeouts.SLEDGEHAMMER_MAX_S,
         description="Isabelle sledgehammer timeout in seconds (1–300).",
     )
 
@@ -457,7 +457,7 @@ class SledgehammerAtRequest(BaseModel):
     line: int = Field(ge=1, description="1-based line whose open goal to attack "
                                         "(jEdit cursor semantics: the command containing the line).")
     subgoal: int = Field(default=1, ge=1, description="1-based subgoal index.")
-    timeout_s: int = Field(default=30, ge=1, le=300,
+    timeout_s: int = Field(default=30, ge=1, le=Timeouts.SLEDGEHAMMER_MAX_S,
                            description="Isabelle sledgehammer timeout in seconds (1–300).")
 
 

@@ -96,6 +96,11 @@ WAITS: Dict[str, str] = {
     "header_imports": "NO JVM BUDGET (edit_utils.scala:158; deferred, D12)",
     "rollback": "Repl.SETTLE_TIMEOUT_S (the rollback's settle wait)",
     "strict_walk": "Repl.SUBGOALS_TIMEOUT_S (U16: strict_before / strict_after, one probe each)",
+    # round 3 review IR-32: the calls that had no row
+    "node_settled": "kept_runs.SETTLED_CHECK_MS (the kept-run sweep's settled check)",
+    "sledgehammer_at_command": "Timeouts.SLEDGEHAMMER_MAX_S + grace (a fill step, Isar retry too)",
+    "fill_probe_at_command": "sledgehammer_budget.fill_probe_wait_s at the request maxima",
+    "enter_thy": "none: bookkeeping and a perspective edit, no wait in the JVM",
 }
 
 # Which budget of `jvm_budgets_s` covers each row of WAITS (SRV-30): the invariant test
@@ -107,9 +112,32 @@ BUDGET_OF: Dict[str, str] = {
     "uncovered_imports": "uncovered_imports", "session_phase": "session_phase",
     "exit": "exit", "get_proof_state": "proof_state", "save_state": "checkpoint_save",
     "restore_state": "checkpoint_restore", "command_default": "command_default",
-    "mem_stats": "mem_stats", "sledgehammer": "report_call", "fill": "report_call",
+    "mem_stats": "mem_stats", "sledgehammer": "sledgehammer", "fill": "fill_probe",
     "subgoals": "subgoals", "local_facts": "local_facts", "global_facts": "global_facts",
     "header_imports": "header_imports", "rollback": "rollback", "strict_walk": "subgoals",
+    "node_settled": "node_settled", "sledgehammer_at_command": "sledgehammer",
+    "fill_probe_at_command": "fill_probe", "enter_thy": "enter_thy",
+}
+
+# Every backend method the server calls (``….raw.<method>(``), with the row of WAITS that
+# accounts for its wait (round 3 review IR-32). tests/test_backend_waits_protocol.py derives
+# the called methods from the source and the Protocol's methods from the gateway file, so a
+# new call without a row, or a row naming no Protocol method, fails it.
+ROW_OF_METHOD: Dict[str, str] = {
+    "verify_chunk": "verify_chunk", "step_chunk_report": "step_chunk_report",
+    "sync_document": "sync_document", "step": "step", "probe_transient": "probe_transient",
+    "reset": "reset", "open_subgoals": "subgoals", "in_proof": "subgoals",
+    "get_source": "subgoals", "command_at_line": "subgoals", "goals_at_line": "subgoals",
+    "hover_at": "subgoals", "definition_at": "subgoals", "current_thy_name_string": "subgoals",
+    "local_facts": "local_facts", "global_facts": "global_facts",
+    "session_phase": "session_phase", "mem_stats": "mem_stats", "save_state": "save_state",
+    "restore_state": "restore_state", "rollback": "rollback", "uncovered_imports": "uncovered_imports",
+    "sledgehammer": "sledgehammer", "sledgehammer_at": "sledgehammer",
+    "sledgehammer_at_command": "sledgehammer_at_command",
+    "sledgehammer_at_command_isar": "sledgehammer_at_command",
+    "fill_probe_at_command": "fill_probe_at_command", "node_settled": "node_settled",
+    "enter_thy": "enter_thy", "strict_before": "strict_walk", "strict_after": "strict_walk",
+    "exit": "exit",
 }
 
 
@@ -118,6 +146,8 @@ def jvm_budgets_s() -> Dict[str, Optional[float]]:
     counts). None = no JVM budget: the header-import site, the reset (C10) and the phase
     read, covered by the margin; the reset's Python allowance is SESSION_CREATE."""
     from server.app.services.import_coverage import COVERAGE_TIMEOUT_S  # pylint: disable=import-outside-toplevel
+    from server.app.services.kept_runs import SETTLED_CHECK_MS  # pylint: disable=import-outside-toplevel
+    from server.app.services.sledgehammer_budget import fill_probe_wait_s, grace_s  # pylint: disable=import-outside-toplevel
 
     return {
         "report_call": Timeouts.REQUEST_CAP_S + 2 * probe_budget_s(),
@@ -133,6 +163,10 @@ def jvm_budgets_s() -> Dict[str, Optional[float]]:
         "local_facts": float(Repl.LOCAL_FACTS_TIMEOUT_S),
         "global_facts": float(Repl.GLOBAL_FACTS_TIMEOUT_MIN) * 60.0,
         "mem_stats": float(Repl.MEM_TIMEOUT_S),
+        "sledgehammer": Timeouts.SLEDGEHAMMER_MAX_S + grace_s(Timeouts.SLEDGEHAMMER_MAX_S),
+        "fill_probe": fill_probe_wait_s(Timeouts.FILL_TRY0_MAX_S, Timeouts.FILL_NITPICK_MAX_S),
+        "node_settled": SETTLED_CHECK_MS / 1000.0,
+        "enter_thy": None,
         "exit": Repl.BACKEND_EXIT_TIMEOUT,
         "header_imports": None,
         "rollback": float(Repl.SETTLE_TIMEOUT_S),

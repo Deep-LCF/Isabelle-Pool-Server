@@ -97,7 +97,8 @@ async def sledgehammer_at(
     """Position-explicit sledgehammer (overlay print op; no text edits). Shares
     the server-wide sledgehammer semaphore with the tip-based endpoint."""
     start = time.time()
-    async with sledgehammer_slot(session_manager) as take_slot, track_atps(session_manager, session):
+    async with sledgehammer_slot(session_manager, http_wait_at_s(request.timeout_s)) as take_slot, \
+            track_atps(session_manager, session):
         result = await run_op(session, lambda: session.sledgehammer_at(  # lock, then slot (FILL-4)
             request.line, request.subgoal, request.timeout_s), http_wait_at_s(request.timeout_s),
             take_slot)

@@ -221,12 +221,15 @@ class MemoryPolicyMixin:
             pairs = [
                 (sid, s) for sid, s in self._lru.items() if getattr(s, "ml_pid", None)
             ]
-        tree = rss_tree({s.ml_pid for _, s in pairs})
+        scanned = {sid: s.ml_pid for sid, s in pairs}  # the pids the /proc scan looks at
+        tree = rss_tree(set(scanned.values()))
         dead = []
         for sid, session in pairs:
             if getattr(session, "in_use", False):  # mid-operation: a reset replaces the prover,
                 continue  # so its old pid is gone (SRV-34); the request's own check judges it
-            rss = tree.get(session.ml_pid)
+            if session.ml_pid is None or session.ml_pid != scanned[sid]:
+                continue  # a reset began and ended inside the scan (reviewer C): next sweep
+            rss = tree.get(scanned[sid])
             # prover_alive is start-time aware: a reused pid is NOT the session's poly.
             if rss is None or session.prover_alive() is False:
                 dead.append(sid)
