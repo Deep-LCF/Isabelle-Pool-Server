@@ -16,6 +16,7 @@ import concurrent.futures
 import uuid
 
 import pytest
+from types import SimpleNamespace
 from pydantic import ValidationError
 
 from server.app.api.v1.serializers import parse_command_range as _parse_command_range
@@ -38,6 +39,10 @@ from server.app.errors import SessionError
 from server.app.services.session import _Isabelle_Session
 
 
+_CLEAN = SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: '["ok"]',
+                         total_output=lambda: "")
+
+
 class _FakeRaw:
     """Minimal stand-in for the Py4J ReplBackend proxy."""
 
@@ -57,7 +62,7 @@ class _FakeRaw:
 
     def step(self, text, budget_ms=None):
         self.steps.append(text)
-        return None  # success checkers degrade None -> no error output
+        return _CLEAN  # a step with no message and every command ok (None is no success)
 
     def verify_chunk(self, chunk, budget_ms, probe_budget_ms):
         return (

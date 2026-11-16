@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import uuid
+from types import SimpleNamespace
 
 from server.app.services.session import _Isabelle_Session
 
@@ -53,6 +54,10 @@ _SYNC_FALLBACK_REPORT = (
 )
 
 
+_CLEAN = SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: '["ok"]',
+                         total_output=lambda: "")
+
+
 class _FakeRaw:
     """Minimal stand-in for the Py4J ReplBackend proxy."""
 
@@ -78,7 +83,7 @@ class _FakeRaw:
 
     def step(self, text, budget_ms=None):
         self.steps.append(text)
-        return None  # success checkers degrade None -> no error output
+        return _CLEAN  # a step with no message and every command ok (None is no success)
 
     def step_chunk_report(self, text, budget_ms, probe_state, probe_budget_ms):
         self.step_probe_states.append(probe_state)

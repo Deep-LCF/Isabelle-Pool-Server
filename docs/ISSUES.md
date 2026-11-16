@@ -55,6 +55,14 @@ in `DESIGN_CHOICES.md`, not here.
 - [Bug 37: Two Fill Jobs Ran on One Session — RESOLVED](#bug-37-two-fill-jobs-ran-on-one-session--resolved)
 - [Bug 38: A Run Kept by an Incremental Document Load Had No Bound — RESOLVED](#bug-38-a-run-kept-by-an-incremental-document-load-had-no-bound--resolved)
 - [Bug 39: Two Requests on One Session Interleaved Call by Call — RESOLVED](#bug-39-two-requests-on-one-session-interleaved-call-by-call--resolved)
+- [Bug 40: The Strict Guard Missed Quoted, Escaped and Antiquoted ML — RESOLVED](#bug-40-the-strict-guard-missed-quoted-escaped-and-antiquoted-ml--resolved)
+- [Bug 41: Every Prover Saw the Server's Environment — RESOLVED](#bug-41-every-prover-saw-the-servers-environment--resolved)
+- [Bug 42: Big-step Verified Cheats — RESOLVED](#bug-42-big-step-verified-cheats--resolved)
+- [Bug 43: Small-step Reported Sorried and Laundered Proofs as Clean — RESOLVED](#bug-43-small-step-reported-sorried-and-laundered-proofs-as-clean--resolved)
+- [Bug 44: The API Reached Beyond Its Users — RESOLVED](#bug-44-the-api-reached-beyond-its-users--resolved)
+- [Bug 45: A Step Claimed Commands It Did Not Add, and a Block `end` Ended the Theory — RESOLVED](#bug-45-a-step-claimed-commands-it-did-not-add-and-a-block-end-ended-the-theory--resolved)
+- [Bug 46: A Failed Sledgehammer Reconstruction Counted as Proved — RESOLVED](#bug-46-a-failed-sledgehammer-reconstruction-counted-as-proved--resolved)
+- [Bug 47: Waits, Locks and Discards Around a Request — RESOLVED](#bug-47-waits-locks-and-discards-around-a-request--resolved)
 - [Open Findings Tracker](#open-findings-tracker)
 - [Summary of Changes](#summary-of-changes) (Bugs 1–6)
 - [Agent Work Log (dated)](#agent-work-log-dated)
@@ -1473,6 +1481,214 @@ REPL-22's Python half, scheduled with fork #3 at the merge.
 
 ---
 
+### Bug 40: The Strict Guard Missed Quoted, Escaped and Antiquoted ML — RESOLVED
+
+**Severity:** High (in the strict mode a submitted text could run ML and forge its verdict)
+**Status:** ✅ Resolved 2026-11-16 (tracker SRV-24, reopened by the implementation review
+IR-1 to IR-3 and IR-15), round 3 step U1, commit `2d11ff9`.
+
+**Symptom:** live, with a harmless marker, nine texts ran ML through `verify_chunk` past the
+2026-11-15 guard: a method name given as a string (`("tactic" ‹…›)`, `"\116actic"`,
+`"Pure.raw_tactic"`), `@{ML_def …}` and fourteen sibling antiquotations, a back-quote escape
+that ended the guard's alt-string early, and `@{lemma … by (tactic …)}` inside `text`.
+
+**Cause:** the guard's lexer did not follow Isabelle's escapes inside strings and
+alt-strings, compared method names only as bare identifiers, and listed ML antiquotations by
+name.
+
+**Fix:** one lexer for literals (`input_guards._lex_literals`) with Isabelle's escapes; a
+string whose whole decoded content names `tactic` or `raw_tactic` is refused; every `ML*` /
+`define_ML*` antiquotation by pattern (`ML_text` excepted) and `@{lemma}` are refused. The
+guard is a verdict filter for the strict mode, not a security boundary (Bug 12's correction).
+
+**Verified:** live `tests/live/test_guard_round3_live.py` (before: nine routes 200; after:
+422 on `verify_chunk`, `commands`, `document` and big-step); the guard's literal and comment
+boundaries equal Isabelle's `Token.explode` on the unit tables and 200 corpus theories
+(`tests/live/test_guard_lexer_differential_live.py`); unit `tests/test_guard_round3.py`.
+
+---
+
+### Bug 41: Every Prover Saw the Server's Environment — RESOLVED
+
+**Severity:** High (any client read the gateway's Py4J token and any variable of the server
+account, with no ML)
+**Status:** ✅ Resolved 2026-11-16 (tracker REPL-34, IR-4, IR-16; owner V1), step U2, commit
+`825f8ef`.
+
+**Symptom:** live, `@{file "$IPS_GATEWAY_TOKEN/x"}` printed the token in an error, and
+lease-free big-step expanded `$ISABELLE_POOL_SIZE` in a path.
+
+**Cause:** every `isabelle` process the server started (gateway, big-step, heap-pool builds)
+inherited the server's whole environment, and Isabelle expands `$VAR` in paths.
+
+**Fix:** every `isabelle` child gets only `HOME`, `PATH` and `USER`/`LOGNAME`
+(`server/app/core/isabelle_env.py`); Isabelle's launcher rebuilds its settings from files.
+The Py4J token and the `ISABELLE_*` settings reach the gateway as one JSON line on its stdin;
+Scala reads them through one object, `Repl_Settings`. Big-step finds `isabelle` through
+`$ISABELLE_HOME`, as the gateway and the heap pool already did.
+
+**Verified:** live `tests/live/test_isabelle_env_live.py` (no expansion on small-step and
+big-step of an `ISABELLE_*` setting, a plain variable and the admin token; `threads=8` still
+gives at least 18 prover threads) and `tests/live/test_gateway_token_live.py` (three malformed
+stdin messages refused).
+
+---
+
+### Bug 42: Big-step Verified Cheats — RESOLVED
+
+**Severity:** High (a theory proving `False` was reported verified)
+**Status:** ✅ Resolved 2026-11-16 (tracker SRV-27, SRV-25; owner S3f-D1 to D4), steps U3 and
+U14, commits `ad4e278`, `c81b9cd`.
+
+**Symptom:** live, two crafted `field` values made the build accept `lemma "False"` (an
+injected `quick_and_dirty` or `skip_proofs` in the ROOT), and `../escaped_probe` as
+`theory_name` wrote outside the build directory. A theory that switched on `quick_and_dirty`
+itself had its `sorry` accepted; `code_pred [skip_proof]`, `[[smt_oracle]]`, `eval` over an
+unsound setup and unnamed theorems passed as well.
+
+**Cause:** big-step wrote the request's `field` into the ROOT unvalidated, and trusted the
+build's own verdict, which accepts every oracle.
+
+**Fix:** `field` must be a session name and `theory_name` a short identifier (422 otherwise;
+`write_root` refuses quotes). In the strict mode the build also runs a server-written check
+theory with a per-build nonce (`services/strict_check.py`), which embeds
+`server/repl/src/ml/IPS_Strict.ML`: Isabelle's lexer refuses `sorry`, `\<proof>` and the
+words `quick_and_dirty`, `skip_proof`, `smt_oracle`, `eval`, `normalization`, `inductify` in
+every spelling, and unnamed top-level goals; a walk over every stored fact refuses any
+oracle, quickcheck's generator equations excepted. In the permissive mode big-step is a plain
+build (S3f-D6).
+
+**Verified:** live `tests/live/test_bigstep_inputs_live.py`;
+`tests/live/test_s3f_strict_bigstep_live.py` (13 cheat routes refused with the check's
+message, the honest constructs verified); unit `tests/test_s3f_check_theory.py`.
+
+---
+
+### Bug 43: Small-step Reported Sorried and Laundered Proofs as Clean — RESOLVED
+
+**Severity:** High (a training pipeline could learn the shortcut)
+**Status:** ✅ Resolved 2026-11-16 (tracker SRV-33; owner O9 (a), O10 (a), O13 (a), the door
+with Isabelle's lexer), step U16, commit `2512255`.
+
+**Symptom:** live, a `sorry` step answered `success: true` with no flag (case s1). A lemma
+`g: "(2::nat) = 3"` proved from an earlier chunk's `lemma h: "False" sorry` met the "genuinely
+proved" contract: `success`, no open proof, `used_sorry: false` (case s2, both modes). The
+in-text cheats of Bug 42 passed small-step too.
+
+**Cause:** `used_sorry` read only the chunk's own commands, a step carried no flag at all, and
+nothing looked at what the stored facts rest on.
+
+**Fix:** every session loads `IPS_Strict.ML` with its wrapper theory. Around each step, chunk
+or document (`services/strict_steps.py`), REPL.ML's `strict_before` runs on the command before
+it (the strict door findings, the theory's own fact names) and `strict_after` on its last
+command (the facts it added that rest on an oracle). Strict mode: a cheat word or an unnamed
+goal is 422 `strict_refused` before anything runs (a document: after its load, then reset);
+`sorry` stays a flagged placeholder; any other oracle fails the step, which is rolled back
+(`error_kind: "oracle"`). Both modes: `used_sorry` and `oracles` on step, chunk and document
+results, following dependencies. Permissive: an unnamed result reads the theory's `sorry`
+state (O13).
+
+**Verified:** live `tests/live/test_u16_small_step_strict_live.py` (14 cases: the door on
+three routes, s1, s2, honest controls, instances, interpretations, contexts and locales, a
+strict document, `fill_sorries` in the strict mode, permissive O10 and O13); unit
+`tests/test_srv33_strict_steps.py`. A strict failure on a non-`sorry` oracle is unit-tested
+only: every route to one that is known is a door word or the ML guard.
+
+---
+
+### Bug 44: The API Reached Beyond Its Users — RESOLVED
+
+**Severity:** High under the permissive default (a web page, the network or a Docker client
+could run ML)
+**Status:** ✅ Resolved 2026-11-16 (tracker SRV-32, IR-17; owner O7 (b), O8 (c), O11 (a),
+O12 (a), MD0 to MD2), step U15, commits `d2bbae4`, `4f354ff`, `4fe490d`.
+
+**Symptom:** CORS echoed any origin with credentials (live preflight), TCP bound `0.0.0.0` by
+default, compose published four ports on every interface and mounted the checkout read-write
+for a root container.
+
+**Fix:** CORS admits only `ISABELLE_CORS_ORIGINS` (none by default); TCP binds `127.0.0.1` by
+default; compose publishes on `127.0.0.1` and mounts the checkout read-only, with writable
+binds for what the container writes. `ISABELLE_SERVER_UDS` serves the API on a Unix socket
+whose directory admits only its group (`server/app/core/uds.py`: the directory checked with
+`lstat`, a stale socket replaced, a live one refused); the client, both MCPs and the
+evaluation scripts connect through it. `docs/INSTALL_MANUAL.md` B9 gives the steps for an
+account of its own (written, not tested here). Then the default became permissive, the
+server reports `ml_mode`, and the evaluation scripts stop on a permissive server unless given
+`--allow-permissive`.
+
+**Verified:** the full live layer under the read-only mount; live `tests/live/test_uds_live.py`
+(a second server on a socket serves the client and both MCPs, holds no TCP port, refuses
+`nobody` at the directory and admits `nobody` in the group); unit
+`tests/test_srv32_exposure.py`, `tests/test_srv32_uds.py`, `tests/test_srv32_mode.py`.
+
+---
+
+### Bug 45: A Step Claimed Commands It Did Not Add, and a Block `end` Ended the Theory — RESOLVED
+
+**Severity:** High (wrong verdicts on ordinary input)
+**Status:** ✅ Resolved 2026-11-16 (tracker REPL-35, REPL-36), steps U4 and U5, commits
+`8f80bd8`, `3bbf47e`.
+
+**Symptom:** live, `xyz` sent after `lemma a: "True" by simp` answered `success: true` with no
+message (it joined the previous command, which Isabelle re-parsed). After `context begin end`
+every later step and chunk was refused as "theory already ended".
+
+**Cause:** a step counted only commands that start at its own line; "theory ended" was "the
+last command is `end`", which a block `end` also matches.
+
+**Fix:** a command is the step's own when its span has a proper token at or after the
+insertion offset (`Document_Utils.own_command`); "theory ended" means the node holds the
+theory's own `end`, found by block depth from Isabelle's span predicates
+(`theory_end_offset`, `node_theory_ended`).
+
+**Verified:** live `tests/live/test_own_commands_live.py`, `tests/live/test_theory_end_live.py`.
+
+---
+
+### Bug 46: A Failed Sledgehammer Reconstruction Counted as Proved — RESOLVED
+
+**Severity:** High for the fill job (its Isar retry never ran); Medium for `/sledgehammer`
+**Status:** ✅ Resolved 2026-11-16 (tracker REPL-37), step U6, commit `3a5a0af`.
+
+**Cause and fix:** `outcome=some` with no method (a one-liner whose reconstruction failed) was
+classified `proved`; it is now `none`, so `/sledgehammer` answers no success and the fill job
+retries with Isar proofs. REPL.ML reads the preplay flag from the reported method's own line.
+No live trigger was found; the fix rests on the code and unit tests.
+
+---
+
+### Bug 47: Waits, Locks and Discards Around a Request — RESOLVED
+
+**Severity:** Medium to Low (wrong state reports, pinned workers, a discarded healthy session)
+**Status:** ✅ Resolved 2026-11-16 (tracker SRV-28, SRV-29, REPL-38, SRV-30, FILL-4, SRV-31,
+REPL-39, SRV-34), steps U7 to U12 and the owner's 6b fix, commits `18768f5`, `9b751b2`,
+`0e80273`, `9ce993b`, `d2e21a0`, `d0fea8c`, `5d8ccc0`, `378eca7`.
+
+**What was wrong and what changed:**
+- a poisoned session stayed in the pool on routes without the memory hooks: one handler now
+  discards it and answers 404 `session_poisoned` (SRV-28);
+- the kept-run sweep reset a document whose run had already finished: it asks the node first
+  (`node_settled`; SRV-29);
+- an outdated snapshot counted as settled at the deadline: it no longer does, and
+  `replace_document` refuses one (REPL-38);
+- the derived Py4J read timeout missed several waits: every row of `WAITS` maps to a budget
+  (SRV-30);
+- a fill step and `/sledgehammer` took the global slot before the session lock: the lock comes
+  first (FILL-4);
+- phase reads were never cancelled, reports were read after the lock was released, and read
+  getters had no wait: all three bounded (SRV-31); `post_report_probes` treats every non-fatal
+  exception as a probe failure (REPL-39);
+- the memory sweep took a session mid-reset for dead (its old pid was gone) and closed it
+  under the request, which answered 404 or hung: the sweep skips a session in use (SRV-34;
+  PENDING §2 6b, which had hit four of five full live runs).
+
+**Verified:** live `tests/live/test_kept_run_finished_live.py`,
+`tests/live/test_srv34_sweep_live.py` (before: a load got 404 after 22 s; after: passed
+twice), the full live layer (108 passed); unit tests per row.
+
+---
+
 ### [To-do]Issue 1: How Isabelle do parallel
 When have parallel "have x" statements, can we do this in step. And how do we retrive information when one line is stucked in loop. That is, we need error retrieval for a proof chunk, the server should not just return a timeout error, it should tell, when we build the MCP server, the agent what part of that proof chunk just went wrong.
 
@@ -1566,7 +1782,7 @@ Status vocabulary: `open` · `in progress` · `fixed` · `verified` · `deferred
 | REPL-39 | Low | `post_report_probes` catches only `ERROR`; any other exception escapes after the keep decision | `backend_probes.scala:163-168` | fixed 2026-11-16 (round 3 U12 (d)): `post_report_probes` turns every non-fatal exception into a probe failure, so the caller discards the chunk as D1 requires. No live trigger for a non-`ERROR` exception: `fixed`, resting on the code; the report-probe and budget-0 live tests still pass | | | internal notes (2026-11-15 implementation review; round 3 plan) |
 | SRV-32 | High | The API is not limited to its users: no authentication; CORS echoes any origin with credentials (live preflight); TCP binds `0.0.0.0` by default; compose publishes four ports on every interface and mounts the checkout read-write. Under the permissive default (owner MD0) a web page, the network or a Docker client could run ML (IR-17) | `main.py:272-278`; `config.py:54`; `docker-compose.yml:25-26,38,61,75,91` | fixed + verified 2026-11-16 — round 3 plan U15 (owner O7 (b) a Unix socket open to a group, O8 (c) written steps for an account of its own, O11 (a) CORS allowlist and a `127.0.0.1` default, O12 (a) a read-only checkout mount). 2026-11-16, first commit: CORS admits only `ISABELLE_CORS_ORIGINS` (none by default; live preflight from an unlisted origin gets no allow-origin header), TCP binds `127.0.0.1` by default, compose publishes all four ports on `127.0.0.1` and mounts the checkout read-only with writable binds for `logs/`, `server/repl/lib/`, `server/repl/thys/` and the training-metrics results (full live layer under the read-only mount: 88 passed). Second commit: `ISABELLE_SERVER_UDS` serves the API on a Unix socket and no TCP port (`server/app/core/uds.py`): the start refuses a socket directory that is a symlink, another account's, group-writable or open to others, and a path over `sun_path`; it replaces a stale socket and refuses a live one; `ISABELLE_SERVER_UDS_GROUP` sets the directory's group; the client (`uds=`), both MCPs (`…_SERVER_UDS`) and the evaluation scripts (`--uds`) connect through it; `docs/INSTALL_MANUAL.md` B9 gives the steps for an account of its own (untested here). Live: a second server on a socket serves the client and both MCPs, holds no TCP port, refuses `nobody` at the directory and admits `nobody` in the group. Third commit: permissive is the default (owner MD0); `ml_mode` in GET /, step, big-step and `verify_chunk` results; the `eval_*_server_client*` scripts stop on a server that is not strict unless given `--allow-permissive` (MD2); the strict live modules run on a strict server of their own. Full live layer against the permissive main server: 93 passed. Not tested: `docs/INSTALL_MANUAL.md` B9 as a whole. Owner's action (MD1): the shared server's `.env` pins `ISABELLE_ALLOW_ML_COMMANDS=false` before it pulls the flip | | | internal notes (2026-11-15 implementation review; round 3 plan) |
 | SRV-33 | High | Small-step accepts the in-text cheats: a `sorry` step answers success with no flag (live s1); a lemma proved from an earlier chunk's sorried lemma reports `used_sorry: false` (live s2, both modes); `code_pred [skip_proof]`, `[[smt_oracle]]` and `eval` over an unsound setup pass `verify_chunk` | `API_models.py:193-211,481-487`; `routes/execution.py` | fixed + verified 2026-11-16 — round 3 plan U16 (owner: no cheats in strict small-step; O9 (a) `sorry` a flagged placeholder; O10 (a) the dependency flag in both modes; O13 (a); door with Isabelle's lexer, owner's choice). `IPS_Strict.ML` loads in every session; REPL.ML `strict_before` (door findings, own fact names) and `strict_after` (new facts with oracles) around each step (`services/strict_steps.py`). Strict: a cheat word or an unnamed goal is 422 `strict_refused` before the step runs (a document after its load, then reset); a fact resting on another oracle fails and rolls back the step (`error_kind: "oracle"`). Both modes: `used_sorry` and `oracles` on step, chunk and document results; s2's laundered lemma is flagged. Live: 14 cases (door on three routes, s1, s2, T1, T5, T6, T8, T9, T10, documents, fill, permissive O13); full layer 108 passed. Not live: a strict failure on a non-sorry oracle (every known route is a door word or the ML guard; unit-tested) | | | internal notes (2026-11-15 implementation review; round 3 plan) |
-| SRV-34 | Med | The memory sweep discards a healthy session mid-operation: `memory_policy.sample_sessions_rss` takes a session whose pid is gone for dead, but a reset (a `PUT …/document` load, a strict-mode door reset) starts a new prover, so the old pid vanishes while the operation runs; the session is closed under the in-flight request, which then hangs past the client's timeout (live: U16's run, the PUT never completed) | `memory_policy.py:212-230` | fixed 2026-11-16 (owner: "Fix it now"): the sweep skips a session in use and `discard_dead(idle_only=True)` re-checks under the lock; the request path's dead-prover check still judges a prover that dies during an operation | | | PENDING §2 6b (hit 4 of 5 full live runs in round 3) |
+| SRV-34 | Med | The memory sweep discards a healthy session mid-operation: `memory_policy.sample_sessions_rss` takes a session whose pid is gone for dead, but a reset (a `PUT …/document` load, a strict-mode door reset) starts a new prover, so the old pid vanishes while the operation runs; the session is closed under the in-flight request, which then hangs past the client's timeout (live: U16's run, the PUT never completed) | `memory_policy.py:212-230` | fixed + verified 2026-11-16 (owner: "Fix it now"; Bug 47; live seed `tests/live/test_srv34_sweep_live.py` fails before, passes after): the sweep skips a session in use and `discard_dead(idle_only=True)` re-checks under the lock; the request path's dead-prover check still judges a prover that dies during an operation | | | PENDING §2 6b (hit 4 of 5 full live runs in round 3) |
 
 Closed since the audit (for reference): SEC-2, SEC-3 (Bug 12, Bug 13, 2026-09-22);
 DOC-1, DEP-1 (MCP package merge + `mcp<2` pin installed in the image, 2026-09-27/29);
@@ -1692,5 +1908,6 @@ disk; the entries are kept as the historical record. Summary of work completed:
 | 2026-11-13 | **Scala backend review; REPL-12 (Bug 27) and the Phase 1 comment/config fixes** | A full read of `server/repl` and its Python callers, reviewed in four rounds (incl. the ZhichengHui fork, `d513626`), gave tracker rows REPL-11…16, FILL-1, SRV-13 and the main-class line of REPL-9 (`3af6833`). Owner decisions: fixes before the fork merge (D7); D3 for REPL-12. Done: REPL-12 — two Protocol entries, every backend call path typed, `tests/test_backend_protocol_drift.py` (`b316ad7`); REPL-15 stale overlay-era comments (`64279ff`); REPL-16 the `overlay_query` invariant (`7931485`); REPL-9 `main = repl.Gateway_App` (`3d99a44`). Open: REPL-11 (Phase 2: D1, D1-C, D1-R2), REPL-5 (D4a), FILL-1 (D5), SRV-13 (D6), REPL-13/14 and the REPL-6 cache (after the merge). | internal notes (2026-11-13 plan and impl) |
 | 2026-11-15 | **Phase 1 of the Scala backend round merged into `main`; tracker triage** | Owner decision: merge Phase 1 now (`82e9115`, `--no-ff`; the branch and `main`'s build-kill fix `c723e06` touch disjoint files). After the merge: 886 passed, 8 skipped; the container restart (which also cleared two provers leaked by the REPL-18 live check) needed no Scala rebuild, and the Phase 1 live smoke passed. REPL-15 and REPL-16 closed as `verified` on the owner's acceptance of build and smoke evidence (comment-only changes, no regression test possible). Rows REPL-11, FILL-1 and SRV-13 record the owner's decisions (D1, D5, D6). New rows from the 2026-11-14 consolidation study's Python-side findings (P-1 to P-11): SRV-15 to SRV-22, CLI-2, MCP-8, MCP-9, and DOC-4 for the `CLAUDE.md` drift; triaged to after this round. SRV-14 stays reserved for the audit's Part 2. | internal notes |
 | 2026-11-15 | **Scala backend round, steps S0–S16 (Bugs 28–38; Bug 12 corrected by SRV-24)** | On branch `impl-scala-backend-fixes`, one commit per step after the owner's "implement": the opt-in live layer `tests/live/` (TEST-2, `d86af31`); the Py4J token (REPL-28, Bug 29); the ML guard census (SRV-24, `8f90c7b`); the fork pick `f9b8bd4` for prover reaping (Bug 28); empty Isabelle preferences and `ips_build` (REPL-33, Bug 30); the D1/D12 probe and wait rules (Bug 31); poisoning, the request cap and bounded waits (Bug 32); severities and own-command output (Bug 33); Sledgehammer's own outcome (Bug 34); whole-node sync reports, header errors, own facts first (Bug 35); no reset before validation, fill chunk mode removed (Bug 36); one fill job per session (Bug 37); the bound on kept document runs (Bug 38). Not done: SRV-25 (S3f) stopped by its stop rule (an honest `code_pred [inductify]` also yields a `skip_proof` fact), an owner decision. Final counts: host suite 1087 passed, 76 skipped; `mypy -p server` 395 → 367; live layer 40 passed. Not merged into `main`. | internal notes (2026-11-15 round 2) |
+| 2026-11-16 | **Scala backend round 3, FIX_PLAN_V4 U0–U16 and SRV-34 (Bugs 40–47)** | On branch `impl-scala-backend-fixes` from `898d42e`, one commit per step after the owner's "file them, then implement": tracker rows and the `API_models.py` split (U0); the strict guard's quoted, escaped and antiquoted ML (U1, SRV-24); every `isabelle` child gets only the OS basics, token and settings on stdin (U2, REPL-34); a step's own commands and the theory's own `end` (U4, U5); failed reconstructions not proved (U6); poisoned sessions, kept runs, outdated snapshots, waits, lock before slot, phase reads (U7–U12); big-step `field`/`theory_name` validation and the strict check theory (U3, U14); CORS, bind, read-only mount, the Unix socket and the permissive default with `ml_mode` (U15); small-step strict with `used_sorry` and `oracles` in both modes (U16); the sweep skips a session in use (SRV-34, owner's word). Full live layer at the end: 108 passed. Not pushed, not merged | internal notes (2026-11-15 round-3 implementation; 2026-11-13 plan folder: `FIX_PLAN_V4.md`, `PENDING.md`) |
 
-*Last updated: 2026-11-15.*
+*Last updated: 2026-11-16.*

@@ -227,8 +227,9 @@ def has_error_output(result: Optional[ReplResult]) -> bool:
 
 
 def is_syntax_successful(result: Optional[ReplResult]) -> bool:
-    """Check if syntax execution is successful (no error, no failed own command)."""
-    return not has_error_output(result)
+    """Check if syntax execution is successful (no error, no failed own command). No result
+    (the JVM returned null) is not a success: nothing vouches for the step (round 3, U13)."""
+    return result is not None and not has_error_output(result)
 
 
 def is_proof_progress(before_subgoals: List[str], after_subgoals: List[str]) -> bool:

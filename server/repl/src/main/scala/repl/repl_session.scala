@@ -185,15 +185,15 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
     update_session_with_edits(List(required_edit))
   }
 
-  /** Print the current node's results into Repl_Output after waiting at most
-   *  `budget_ms` for it to settle; false when the budget expired with a command
-   *  still running (output partial). True when no theory is entered. */
   /** Wait (bounded) for the node to settle without printing any command's messages:
    *  rollback reports no other command's output (D9, O2). */
   def settle_current_node(budget_ms: Long): Boolean =
     current_thy_info.forall(_ =>
       Document_Utils.output_node_results(session, current_thy_node_name, Int.MaxValue, budget_ms))
 
+  /** Print the current node's results into Repl_Output after waiting at most
+   *  `budget_ms` for it to settle; false when the budget expired with a command
+   *  still running (output partial). True when no theory is entered. */
   def output_current_node_results(budget_ms: Long): Boolean =
     current_thy_info.forall(thy_info =>
       Document_Utils.output_node_results(

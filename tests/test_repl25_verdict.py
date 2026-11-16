@@ -47,8 +47,8 @@ def test_a_warning_text_that_looks_like_an_error_is_still_a_warning() -> None:
     assert is_syntax_successful(r)
 
 
-def test_no_result_degrades_to_no_messages() -> None:
-    assert result_messages(None) == [] and is_syntax_successful(None)
+def test_no_result_has_no_messages_and_is_no_success() -> None:
+    assert result_messages(None) == [] and not is_syntax_successful(None)
 
 
 def test_a_blank_command_is_a_422() -> None:

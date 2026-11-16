@@ -145,7 +145,6 @@ class ReplBackend(Protocol):
     ) -> str: ...
 
 
-
 class ReplBackendGatewayEntry(Protocol):
     """The Scala ``object ReplBackendGateway`` as Python calls it (REPL-12, R5). Every
     parameter is listed, since Scala defaults never reach Py4J; the drift test compares
