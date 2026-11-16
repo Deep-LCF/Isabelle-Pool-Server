@@ -86,6 +86,12 @@ class Verdict:
     failed: List[Dict[str, str]] = field(default_factory=list)  # facts whose proof failed
     error: Optional[str] = None  # set when the step fails here
     error_kind: Optional[str] = None
+    rolled_back: bool = False  # the step's text was discarded here: its reads are void (IR-50)
+
+
+def _first_line(exc: BaseException) -> str:
+    """An exception's first line: a Py4J error carries the Java stack trace (IR-51)."""
+    return (str(exc).strip().splitlines() or [type(exc).__name__])[0]
 
 
 def _call(sess: Any, fn: Callable[[], Any]) -> str:
@@ -214,7 +220,8 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
         v = Verdict(used_sorry=True, oracles=None)  # cannot vouch for it
         if strict() and is_kept:
             _rolled_back(sess, "a check that could not run")
-            v.error = f"the strict check could not run ({exc}); the step was rolled back"
+            v.error = f"the strict check could not run ({_first_line(exc)}); the step was rolled back"
+            v.rolled_back = True
             v.error_kind = ERROR_KIND_PROBE_FAILED
         return out, v
     if a.findings:  # the door on PIDE's own commands of the step
@@ -225,6 +232,7 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
     if v.error and is_kept:
         _rolled_back(sess, "a strict finding")
         v.error = (v.error or "") + "; the text was rolled back"
+        v.rolled_back = True
     return out, v
 
 
@@ -256,7 +264,7 @@ def check_document(sess: Any, *, refuse_oracles: bool = False, own_sorry: bool =
         v = Verdict(used_sorry=True, oracles=None)
         if strict():
             _reset_document(sess)
-            v.error = f"the strict check could not run ({exc}); the document was reset"
+            v.error = f"the strict check could not run ({_first_line(exc)}); the document was reset"
             v.error_kind = ERROR_KIND_PROBE_FAILED
             if refuse_oracles:
                 raise StrictRefused([v.error])

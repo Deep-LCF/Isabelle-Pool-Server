@@ -52,3 +52,22 @@ def test_the_job_reports_the_parallelism_that_ran(monkeypatch: pytest.MonkeyPatc
         assert mgr.fill_status(s.session_id)["parallel"] == 1  # asked for 3, ran with 1
 
     asyncio.run(go())
+
+
+def test_a_strict_timed_out_load_says_the_document_was_reset(api, monkeypatch):  # noqa: F811
+    """IR-51: in the strict mode the timed-out load is reset (V5); the answer says so."""
+    from server.app.core.config import Server
+    from server.app.services import strict_steps
+
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
+    resets = []
+    monkeypatch.setattr(strict_steps, "_reset_document", lambda sess: resets.append(sess))
+    s = _RouteSession()
+    s.load_document = lambda *a, **k: setattr(  # type: ignore[method-assign]
+        s, "last_chunk_report", {"report": {**REPORT, "timed_out": True, "success": False}})
+    client, mgr = api(s)
+    with client:
+        body = client.post(f"/api/v1/sessions/{SID}/fill_sorries", json={"text": TEXT},
+                           headers=LEASE).json()
+        assert resets == [s] and body["n"] == 0 and mgr.fill_job(SID) is None
+        assert "reset" in body["load_error"] and "no fill job" in body["load_error"], body

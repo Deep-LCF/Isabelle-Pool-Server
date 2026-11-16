@@ -84,7 +84,7 @@ async def execute_command(
         error=error,
         error_kind=kind_for(error, session_manager, override=override),
         subgoal_error=getattr(result, "subgoal_error", None),
-        subgoals=getattr(result, "subgoals", []) or [],
+        subgoals=[] if verdict.rolled_back else (getattr(result, "subgoals", []) or []),  # IR-50
         execution_time=float(getattr(result, "execution_time", 0.0) or 0.0),
         messages=getattr(result, "messages", []) or [],
         used_sorry=verdict.used_sorry,
@@ -130,8 +130,9 @@ async def verify_chunk(
         for c in (report.get("commands", []) or [])
     ]
     timed_out = bool(report.get("timed_out", False))
-    proof_open = bool(report.get("proof_open", False))
-    pending_qed = bool(report.get("pending_qed", False))
+    # a chunk rolled back after its report describes no state (IR-50)
+    proof_open = bool(report.get("proof_open", False)) and not verdict.rolled_back
+    pending_qed = bool(report.get("pending_qed", False)) and not verdict.rolled_back
     used_sorry = bool(report.get("used_sorry", False)) or verdict.used_sorry
     stuck_line = next((c.line for c in commands if c.status == "running"), None)
     # A report `error` fails the chunk even when every command is ok: a post-report probe
@@ -210,10 +211,10 @@ async def load_document(
     )
     success = bool(getattr(result, "success", False)) and override is None
     error = override_error(override, getattr(result, "error", None))
-    if not override and (report or {}).get("probe_error"):  # proof_open unknown, REPL-11
+    if verdict.error and not override:  # strict: refused, so the document was reset (IR-42:
+        success, error, override = False, verdict.error, verdict.error_kind  # before the probe)
+    elif not override and (report or {}).get("probe_error"):  # proof_open unknown, REPL-11
         override = ERROR_KIND_PROBE_FAILED
-    if verdict.error and not override:  # strict: a fact rests on an oracle; the load fails
-        success, error, override = False, verdict.error, verdict.error_kind
     return DocumentLoadResponse(
         success=success,
         theory=theory,

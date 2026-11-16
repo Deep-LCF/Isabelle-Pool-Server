@@ -66,16 +66,17 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
     def load_and_report() -> Any:  # the report is read inside the operation (SRV-31)
         out = run_with_memory_hooks(call, session, session_manager)
         rep = (session.last_chunk_report or {}).get("report")
+        verdict = None
         if out[1] is None:
             # U16: the strict door and the walk; in the strict mode a cheat word, an unnamed
             # goal, any oracle but sorry's or a check that could not run refuses the input
             # (422) and resets the document; a timed-out load is reset and starts no job (V5).
-            strict_steps.check_document(session, refuse_oracles=True,
-                                        ok=bool(getattr(out[0], "success", False)),
-                                        timed_out=bool((rep or {}).get("timed_out")))
-        return out, rep
+            verdict = strict_steps.check_document(session, refuse_oracles=True,
+                                                  ok=bool(getattr(out[0], "success", False)),
+                                                  timed_out=bool((rep or {}).get("timed_out")))
+        return out, (rep, verdict)
 
-    (_result, override), loaded = await run_op(  # one operation per session (SRV-26)
+    (_result, override), (loaded, verdict) = await run_op(  # one operation per session (SRV-26)
         session, load_and_report, op_wait_s(request.load_timeout))
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
         raise SessionPoisoned(POISONED_TEXT)
@@ -84,8 +85,10 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
     report = loaded or {}
     commands = report.get("commands") or []
     if report.get("timed_out"):  # a timed-out load starts no job (D5; B-23 C3)
-        report = {**report, "success": False, "error": report.get("error") or (
-            "the document load timed out; no fill job was started (raise load_timeout)")}
+        report = {**report, "success": False, "error": (  # strict: it says "reset" (IR-51)
+            f"{verdict.error}; no fill job was started" if verdict is not None and verdict.error
+            else report.get("error")
+            or "the document load timed out; no fill job was started (raise load_timeout)")}
         commands = []
     if not any(c.get("kind") == "sorry" for c in commands):
         return JSONResponse(
