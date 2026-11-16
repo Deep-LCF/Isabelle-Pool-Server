@@ -297,14 +297,14 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
   ): (Boolean, List[String], List[String]) =
     Document_Utils.overlay_query(session, current_thy_node_name, host, print_fn, args, budget_ms)
 
-  /** True when the current document ends with theory `end` (last non-ignored command
-   *  has span `end`). A successful `end` implies NO proof is open, and after `end`
+  /** True when the current document has the theory's own `end` (block depth, REPL-36;
+   *  a block's `end` does not count). A successful `end` implies NO proof is open, and after `end`
    *  there is no theory context: a command appended past it never executes (parsed
    *  without a theory context — "missing theory context"). Backend_Probes uses this
    *  to short-circuit trivial post-`end` answers, host the fact queries on the
    *  command before `end`, and reroute probe_transient through with_probe_before_end. */
   def current_thy_ended: Boolean =
-    current_thy_info.exists(_ => Document_Utils.node_ends_with_end(session, current_thy_node_name))
+    current_thy_info.exists(_ => Document_Utils.node_theory_ended(session, current_thy_node_name))
 
   /** Insert `isar_string` immediately BEFORE the trailing theory `end` command,
    *  bypassing Thy_Info's append-only insertion_point bookkeeping (the document tip
@@ -314,7 +314,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
   private def insert_before_end(isar_string: String): Option[(Text.Offset, String)] =
     if (!entered_some_thy) None
     else
-      Document_Utils.last_end_offset(session, current_thy_node_name).map { end_offset =>
+      Document_Utils.theory_end_offset(session, current_thy_node_name).map { end_offset =>
         val text = isar_string + "\n"
         update_session_with_edits(
           List(Edit_Utils.edit_from_text_edit(Text.Edit.insert(end_offset, text)))

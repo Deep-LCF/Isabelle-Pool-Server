@@ -177,13 +177,30 @@ object Document_Utils {
       case None                            => "ok"  // PIDE advanced past this version
     }
 
-  /** Absolute start offset of the node's LAST `end` command (theory or block end),
-   *  if any. Used to place probes before a trailing theory `end`. */
-  def last_end_offset(session: Headless.Session, node_name: Document.Node.Name): Option[Text.Offset] = {
-    val snapshot = node_snapshot(session, node_name)  // syntactic: no evaluation wait
-    snapshot.node.command_iterator().toList
-      .collect { case (command, offset) if command.span.name == "end" => offset }
-      .lastOption
+  /** Start offset of the THEORY's own `end` command, if the node has one (REPL-36).
+   *  Block depth from Isabelle's span predicates (`Command_Span.Span.is_begin` /
+   *  `is_end`, I26 `Pure/PIDE/command_span.scala:105-106`): a span with the keyword
+   *  `begin` opens a block — the theory header and every block opener with `begin`
+   *  (`context`, `locale`, `class`, `instantiation`, `overloading`, `bundle`, `notepad`,
+   *  `experiment`, …) — and an `end` command closes the innermost. The `end` that closes
+   *  the header's block is the theory's; a block's `end` is not. Syntactic (command
+   *  structure only): no evaluation wait, so a still-running command blocks nothing. */
+  def theory_end_offset(session: Headless.Session, node_name: Document.Node.Name): Option[Text.Offset] = {
+    val snapshot = node_snapshot(session, node_name)
+    var depth = 0
+    var result: Option[Text.Offset] = None
+    val it = snapshot.node.command_iterator()
+    while (result.isEmpty && it.hasNext) {
+      val (command, offset) = it.next()
+      if (!command.is_ignored) {
+        if (command.span.is_begin) depth += 1
+        else if (command.span.is_end) {
+          depth -= 1
+          if (depth == 0) result = Some(offset)
+        }
+      }
+    }
+    result
   }
 
   /** End offset (exclusive) of the node's theory-HEADER command (`theory …
@@ -198,18 +215,12 @@ object Document_Utils {
       }
   }
 
-  /** True when the node's LAST non-ignored command is `end` (theory or block end —
-   *  either way no proof can be open immediately after it, and commands appended past
-   *  a trailing theory `end` never execute). Drives the post-`end` probe handling in
-   *  Backend_Probes / Backend_File_Ops. */
-  def node_ends_with_end(session: Headless.Session, node_name: Document.Node.Name): Boolean = {
-    // Syntactic question (command structure only): no evaluation wait, or a
-    // still-running command would block every state query behind it.
-    val snapshot = node_snapshot(session, node_name)
-    snapshot.node.commands.reverse.iterator
-      .find(command => !command.is_ignored)
-      .exists(_.span.name == "end")
-  }
+  /** True when the node has the theory's own `end` (`theory_end_offset`): no proof is
+   *  open after it, and a command appended past it never executes. A block's `end` does
+   *  not count (REPL-36: it used to, and froze the theory). Drives the post-`end` probe
+   *  handling in Backend_Probes / Backend_File_Ops and REPL-30's refusal. */
+  def node_theory_ended(session: Headless.Session, node_name: Document.Node.Name): Boolean =
+    theory_end_offset(session, node_name).isDefined
 
   /** Output the results of the single command STARTING AT `offset` — for mid-document
    *  inserts (the diagnostic probe placed before a trailing `end`), where
