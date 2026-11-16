@@ -57,6 +57,12 @@ class HeaderFailed(SessionError):
     server failure: 422 (review 83baa0a S1; it used to answer 500)."""
 
 
+class TheoryNameRefused(SessionError):
+    """A big-step ``theory_name`` that Isabelle resolves to a global theory (``Main``,
+    ``Complex_Main``, ``Pure``, ...): the build would check the library's theory, not the
+    submitted file (round 3 review IR-20, SRV-27). The client's input: 422."""
+
+
 class StrictRefused(SessionError):
     """The strict mode's door check refused a text (U16, SRV-33): a cheat word or an unnamed
     goal, found by Isabelle's lexer with the theory's keywords. Nothing ran, or what ran was

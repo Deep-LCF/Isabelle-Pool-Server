@@ -8,11 +8,12 @@ import signal
 import tempfile
 import time
 from pathlib import Path
-from typing import Awaitable, Callable, Dict, List, Optional, Sequence
+from typing import Awaitable, Callable, Dict, FrozenSet, List, Optional, Sequence
 
 from server.app.core.logging import get_logger
 from server.app.core.isabelle_env import child_env, isabelle_executable
 from server.app.core.config import Heap, RegularExp, Server
+from server.app.errors import TheoryNameRefused
 from server.app.services.internal_models import BigStepExecuteResult
 from server.app.services import strict_check
 
@@ -143,6 +144,42 @@ def write_root(
     root_path.write_text(root_text, encoding="utf-8")
 
 
+# ---------------------------------------------------------------------------
+# Global theory names (round 3 review IR-20, SRV-27). A `theory_name` such as `Main` makes
+# the session's `theories "Main"` resolve to the library's global theory: the submitted file
+# is never read and the build succeeds (live, both modes). Isabelle's own table of them comes
+# from our component's tool, read once per server process; never a list of ours.
+# ---------------------------------------------------------------------------
+_GLOBAL_THEORIES: Optional[FrozenSet[str]] = None
+GLOBAL_THEORIES_TIMEOUT_S = 120.0
+
+
+async def global_theories(isabelle_bin: str) -> FrozenSet[str]:
+    """The names Isabelle resolves to a global theory (``isabelle ips_global_theories``,
+    ``Sessions.Structure.global_theories``), cached. Raises RuntimeError when the tool fails;
+    big-step then vouches for nothing."""
+    global _GLOBAL_THEORIES  # pylint: disable=global-statement
+    if _GLOBAL_THEORIES is not None:
+        return _GLOBAL_THEORIES
+    proc = await asyncio.create_subprocess_exec(
+        isabelle_bin, Heap.GLOBAL_THEORIES_TOOL,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        env=child_env(), start_new_session=True)
+    try:
+        out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=GLOBAL_THEORIES_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        await kill_build_tree(proc)
+        raise RuntimeError(f"isabelle {Heap.GLOBAL_THEORIES_TOOL} did not answer in "
+                           f"{GLOBAL_THEORIES_TIMEOUT_S:.0f} s") from None
+    names = frozenset(line.strip() for line in out_b.decode("utf-8", "replace").splitlines()
+                      if line.strip())
+    if proc.returncode != 0 or not names:
+        raise RuntimeError(f"isabelle {Heap.GLOBAL_THEORIES_TOOL} failed (exit "
+                           f"{proc.returncode}): {err_b.decode('utf-8', 'replace')[-300:]}")
+    _GLOBAL_THEORIES = names
+    return names
+
+
 class BuildVerifier:
     def __init__(
         self,
@@ -175,6 +212,18 @@ class BuildVerifier:
         """Verify ``theory_text``; ``admit`` (the memory gate) is awaited only on
         a cache miss, right before a build process would start — an already
         verified theory is served from the cache even under memory pressure."""
+        try:
+            reserved = await global_theories(self.isabelle_bin)
+        except RuntimeError as exc:
+            logger.error("big-step cannot read Isabelle's global theories: %s", exc)
+            return BigStepExecuteResult(
+                success=False, execution_time=0.0, mode="build_strict", theory_verified=False,
+                error=f"cannot check theory_name against Isabelle's global theories ({exc})")
+        if theory_name in reserved:
+            raise TheoryNameRefused(
+                f"theory_name {theory_name!r} is the name of one of Isabelle's global theories: "
+                "the build would check the library's theory, not the submitted text; choose "
+                "another name")
         parent_session = (field or "HOL").strip() or "HOL"
         if dependencies:
             deps = normalize_theories(dependencies)
@@ -279,7 +328,8 @@ class BuildVerifier:
             # strict mode: the server's check theory joins the session (S3f, SRV-25); permissive
             # mode: a plain isabelle build with its own verdict (S3f-D6)
             strict = not Server.ALLOW_ML_COMMANDS
-            extra = [strict_check.write_check_theory(temp_dir, theory_name)] if strict else []
+            extra = ([strict_check.write_check_theory(temp_dir, session_name, theory_name)]
+                     if strict else [])
             write_root(
                 temp_dir / "ROOT",
                 session_name=session_name,
@@ -329,7 +379,8 @@ class BuildVerifier:
             stderr = stderr_b.decode("utf-8", errors="replace")
             ok = proc.returncode == 0
 
-            checked = None if ok else strict_check.check_error(stdout + "\n" + stderr)
+            checked = None if ok else strict_check.check_error(
+                stdout + "\n" + stderr, extra[0] if extra else "", theory_name)
             return BigStepExecuteResult(
                 success=ok,
                 output=(stdout[-4000:] or None),

@@ -15,6 +15,16 @@ import logging
 import pytest
 
 from server.app.core.logging import BASE_LOGGER_NAME
+from server.app.services import build_verify
+
+#: What the unit tests take Isabelle's global theories to be (IR-20): the real table comes
+#: from `isabelle ips_global_theories`, which the host has not got.
+GLOBAL_THEORIES = frozenset({"Main", "Complex_Main", "Pure", "ML_Bootstrap"})
+
+
+@pytest.fixture(autouse=True)
+def _global_theories(monkeypatch):
+    monkeypatch.setattr(build_verify, "_GLOBAL_THEORIES", GLOBAL_THEORIES)
 
 
 @pytest.fixture(autouse=True)

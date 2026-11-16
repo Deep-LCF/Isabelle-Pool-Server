@@ -51,7 +51,10 @@ def test_strict_mode_adds_the_check_theory(builds: List[Dict[str, str]], tmp_pat
     checks = [n for n in files if n.startswith("IPS_Check_")]
     assert len(checks) == 1 and f'"{checks[0][:-4]}"' in files["ROOT"]
     body = files[checks[0]]
-    assert "imports T" in body and "structure IPS_Strict" in body and "check_file" in body
+    session = files["ROOT"].split('"')[1]
+    assert f'imports "{session}.T"' in body  # qualified: no clash with a library `T` (IR-35)
+    assert f'theory_long_name ips_user = "{session}.T"' in body  # the theory checked is ours (IR-20)
+    assert "structure IPS_Strict" in body and "check_file" in body
     assert "ML_file" not in body  # embedded: not a session source outside the directory
 
 
@@ -78,7 +81,7 @@ def test_the_cache_key_depends_on_the_mode(builds: List[Dict[str, str]], tmp_pat
 
 
 def test_every_check_theory_has_its_own_nonce(tmp_path: Path) -> None:
-    names = {strict_check.write_check_theory(tmp_path, "T") for _ in range(5)}
+    names = {strict_check.write_check_theory(tmp_path, "S", "T") for _ in range(5)}
     assert len(names) == 5 and all(n.startswith("IPS_Check_") for n in names)
 
 
@@ -87,3 +90,12 @@ def test_the_checks_message_becomes_the_error() -> None:
            "mode:\n***   line 2: `sorry`\n")
     assert strict_check.check_error(log).startswith("IPS strict check (S3f)")  # type: ignore[union-attr]
     assert strict_check.check_error("Finished") is None
+
+
+def test_a_duplicate_theory_name_at_the_check_is_explained() -> None:
+    log = ('*** exception THEORY raised (line 383 of "context.ML"):\n***   Duplicate theory name\n'
+           '*** At command "theory" (line 1 of "/tmp/b/IPS_Check_ab12.thy")\n')
+    msg = strict_check.check_error(log, "IPS_Check_ab12", "List")
+    assert msg is not None and msg.startswith("IPS strict check (S3f): theory_name 'List'")
+    assert strict_check.check_error(log.replace("IPS_Check_ab12", "Other"), "IPS_Check_ab12",
+                                    "List") is None  # only at the check theory

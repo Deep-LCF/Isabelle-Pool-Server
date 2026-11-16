@@ -119,6 +119,9 @@ class Heap:
     # component's `ips_build`, Isabelle's `build` without the user's preferences file
     # (server/repl/src/main/scala/repl/ips_build.scala; REPL-33). Same name there.
     BUILD_TOOL: Final = "ips_build"
+    # Our component's tool that prints the theory names Isabelle resolves to a global theory
+    # (`Main`, `Pure`, ...): big-step refuses them as `theory_name` (IR-20, SRV-27).
+    GLOBAL_THEORIES_TOOL: Final = "ips_global_theories"
     # Remove the on-disk heap image + build logs when a heap record is deleted
     # and no other pool entry references the same session name.
     GC_IMAGES: Final = _heap_env("GC_IMAGES", "true").lower() == "true"

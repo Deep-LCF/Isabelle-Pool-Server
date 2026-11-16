@@ -30,6 +30,7 @@ from server.app.errors import (
     SessionNotFound,
     SessionPoisoned,
     SessionStartError,
+    TheoryNameRefused,
 )
 from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
 from server.app.services.session_manager import SessionManager
@@ -226,6 +227,14 @@ async def handle_strict_refused(request: Request, exc: StrictRefused) -> JSONRes
     logger.warning("strict door refused on %s: %s", request.url.path, exc.findings)
     return JSONResponse(status_code=422, content={
         "detail": str(exc), "error": "strict_refused", "findings": exc.findings})
+
+
+@app.exception_handler(TheoryNameRefused)
+async def handle_theory_name_refused(request: Request, exc: TheoryNameRefused) -> JSONResponse:
+    """422: a big-step theory_name that names one of Isabelle's global theories (IR-20)."""
+    logger.warning("big-step theory_name refused on %s: %s", request.url.path, exc)
+    return JSONResponse(status_code=422, content={
+        "detail": str(exc), "error": "theory_name_refused"})
 
 
 @app.exception_handler(SessionBusyError)

@@ -23,31 +23,51 @@ IPS_STRICT_ML = Path(__file__).resolve().parents[2] / "repl" / "src" / "ml" / "I
 MARKER = "IPS strict check (S3f)"
 
 
-def check_theory_text(check_name: str, user_theory: str) -> str:
-    """The check theory for ``user_theory`` (a validated short identifier, SRV-27)."""
+def check_theory_text(check_name: str, session: str, user_theory: str) -> str:
+    """The check theory for ``user_theory`` (a validated short identifier, SRV-27) in the
+    build session ``session``. It imports the theory by its session-qualified name, so a
+    library theory of the same base name (``List``) is not ambiguous (IR-35), and it fails
+    unless the theory it checks is that one (IR-20: a global name resolves to the library)."""
+    long_name = f"{session}.{user_theory}"
     return (
         f"theory {check_name}\n"
-        f"  imports {user_theory}\n"
+        f'  imports "{long_name}"\n'
         "begin\n"
         "ML \\<open>\n" + IPS_STRICT_ML.read_text(encoding="utf-8") + "\n\\<close>\n"
         "ML \\<open>\n"
-        f"  IPS_Strict.check_file \\<^theory> \\<^theory>\\<open>{user_theory}\\<close>\n"
-        f"    (Path.append (Resources.master_directory \\<^theory>\\<open>{user_theory}\\<close>)\n"
-        f'      (Path.basic "{user_theory}.thy"))\n'
+        f"  val ips_user = \\<^theory>\\<open>{user_theory}\\<close>;  (* looked up by base name *)\n"
+        f'  val _ = Context.theory_long_name ips_user = "{long_name}" orelse\n'
+        f'    error ("{MARKER}: the build checked " ^ Context.theory_long_name ips_user ^\n'
+        '      ", not the submitted theory");\n'
+        "  val _ = IPS_Strict.check_file \\<^theory> ips_user\n"
+        "    (Path.append (Resources.master_directory ips_user)\n"
+        f'      (Path.basic "{user_theory}.thy"));\n'
         "\\<close>\n"
         "end\n"
     )
 
 
-def write_check_theory(directory: Path, user_theory: str) -> str:
+def write_check_theory(directory: Path, session: str, user_theory: str) -> str:
     """Write the check theory next to the submitted one; return its theory name."""
     check_name = f"IPS_Check_{secrets.token_hex(6)}"
-    (directory / f"{check_name}.thy").write_text(check_theory_text(check_name, user_theory),
-                                                 encoding="utf-8")
+    (directory / f"{check_name}.thy").write_text(
+        check_theory_text(check_name, session, user_theory), encoding="utf-8")
     return check_name
 
 
-def check_error(log: str) -> Optional[str]:
-    """The check's message from a build log, from its marker on; None when absent."""
+def check_error(log: str, check_name: str = "", user_theory: str = "") -> Optional[str]:
+    """The check's message from a build log, from its marker on; None when absent.
+
+    Isabelle forbids two theories with one base name in an ancestry (``Pure/context.ML``,
+    ``eq_thy_consistent``: "Duplicate theory name"), so no theory can import a submitted
+    theory named like one of its own ancestors (``List`` beside ``HOL.List``), the check
+    theory included. That failure is reported as what it means (IR-35): the strict mode
+    cannot check such a theory; the permissive build, which imports nothing after it, can."""
     i = log.find(MARKER)
-    return log[i:].strip() if i >= 0 else None
+    if i >= 0:
+        return log[i:].strip()
+    if check_name and "Duplicate theory name" in log and f"{check_name}.thy" in log:
+        return (f"{MARKER}: theory_name {user_theory!r} is also the name of a theory it "
+                "imports, and Isabelle allows only one theory of a name in a theory's "
+                "ancestry, so the strict check cannot import it; choose another theory_name")
+    return None
