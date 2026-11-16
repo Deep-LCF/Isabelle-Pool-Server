@@ -20,10 +20,16 @@ def extract_theory_name(text: str) -> Optional[str]:
 
 
 class ClientBase:
-    def __init__(self, base_url: str = "http://localhost:8000", timeout: float = 30.0):
+    def __init__(self, base_url: str = "http://localhost:8000", timeout: float = 30.0,
+                 uds: Optional[str] = None):
+        # ``uds``: the server's Unix socket (ISABELLE_SERVER_UDS, SRV-32). Requests then go
+        # through that socket; ``base_url`` only names the host in their headers.
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
-        self.client = httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout)
+        self.uds = uds or None
+        transport = httpx.AsyncHTTPTransport(uds=self.uds) if self.uds else None
+        self.client = httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout,
+                                        transport=transport)
         # Memory tier the server reported on the LAST response (``X-Memory-State``:
         # ok / warning / critical; "unknown" before any call). MCP servers read
         # it after each call to remind their agent — no polling needed.

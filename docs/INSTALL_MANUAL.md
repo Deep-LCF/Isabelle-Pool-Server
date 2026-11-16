@@ -333,3 +333,178 @@ curl http://localhost:8000/api/v1/heaps/available
   nothing should remain; if it does, the gateway did not get the signal (check `KillMode`).
 - **Gateway fails to start:** run `./server/repl/Admin/init` again and check
   `isabelle components -l`; compile errors show up in `isabelle scala_build`.
+
+### B9. Running IPS under an account of its own (written steps; not tested here)
+
+B1–B8 run the server as the installing user, on TCP `127.0.0.1:8000`, which every local
+account can reach. This section runs it as a system account `ips`, with the API on a Unix
+socket that only the group `ipsusers` can enter (SRV-32; owner decisions O7 (b), O8 (c)). The
+steps could not be tested in this repository: the container runs as root and the shared
+server is not ours to reconfigure. Treat the first run as a trial and read
+`journalctl -u isabelle-pool-server` for refused writes.
+
+The names below are used throughout; change them consistently if you choose others: account
+`ips`, client group `ipsusers`, home `/var/lib/ips`, checkout
+`/opt/ips/Isabelle-Pool-Server`, Isabelle `/opt/isabelle` (B2, owned by root: skip B2's
+`chown`), socket `/run/ips/ips.sock`, logs `/var/log/ips`. Root is the admin account.
+
+**What it protects.** Root owns the code: Isabelle, the checkout, the virtualenv, `.env`
+(which holds the admin token), and the Isabelle user settings and component list of `ips`.
+`$ISABELLE_HOME_USER/etc/settings` is bash that runs at every `isabelle` start. If the
+server's account could write any of these, a client allowed to run ML (the permissive mode)
+could change the server's code, and the change would survive restarts. Other local accounts
+cannot reach the API or read the logs.
+
+**What it does not protect.** In the permissive mode a client still runs ML as `ips`. It
+can read whatever `ips` reads, including other users' sessions in the same server. It can
+also write what `ips` must write: heaps, the heap pool, the wrapper theories and the
+Sledgehammer learning state. Later sessions load those. Run the strict mode
+(`ISABELLE_ALLOW_ML_COMMANDS=false`) wherever a verdict matters, such as training and
+evaluation.
+
+1. Accounts (`ips` is also put in `ipsusers` so that the server can give the socket's
+   directory that group):
+
+   ```bash
+   sudo groupadd --system ipsusers
+   sudo useradd --system --user-group --home-dir /var/lib/ips --no-create-home --shell /usr/sbin/nologin ips
+   sudo usermod -aG ipsusers ips
+   sudo usermod -aG ipsusers "$USER"     # each client account; it takes effect at the next login
+   ```
+
+2. The code, owned by root. Install Isabelle by B2 without its `chown` line, then:
+
+   ```bash
+   sudo mkdir -p /opt/ips
+   sudo git clone https://github.com/Deep-LCF/Isabelle-Pool-Server.git /opt/ips/Isabelle-Pool-Server
+   cd /opt/ips/Isabelle-Pool-Server
+   sudo python3 -m venv .venv
+   sudo .venv/bin/pip install -e ".[mcp]" -e ./client
+   sudo cp .env.example .env && sudo chmod 0600 .env
+   ```
+
+   Then edit `.env` (`sudo nano .env`): set the three lines below, and give
+   `ISABELLE_ADMIN_TOKEN` a fresh value as in B4. systemd reads the file as root before it
+   starts the server, and a value in it wins over the unit's `Environment=`:
+
+   ```bash
+   ISABELLE_SERVER_UDS=/run/ips/ips.sock
+   ISABELLE_SERVER_UDS_GROUP=ipsusers
+   ISABELLE_SERVER_LOG_DIR=/var/log/ips
+   ```
+
+3. The home of `ips` and its Isabelle user directory. Root runs `init`, `ensure_settings.sh`
+   and `scala_build` with `HOME=/var/lib/ips`, so the component list, the contribs, the
+   settings and `repl.jar` all belong to root. Then `ips` gets write access only where the
+   server writes:
+
+   ```bash
+   sudo install -d -o root -g root -m 0755 /var/lib/ips /var/lib/ips/.isabelle
+   sudo env HOME=/var/lib/ips ISABELLE_HOME=/opt/isabelle ./server/repl/Admin/init
+   sudo env HOME=/var/lib/ips ISABELLE_HOME=/opt/isabelle ISABELLE_SERVER_LOG_DIR=/var/log/ips ./server/repl/Admin/ensure_settings.sh
+   sudo env HOME=/var/lib/ips /opt/isabelle/bin/isabelle scala_build
+   I=$(sudo env HOME=/var/lib/ips /opt/isabelle/bin/isabelle getenv -b ISABELLE_HOME_USER)   # /var/lib/ips/.isabelle/Isabelle2026
+   sudo chgrp ips "$I" && sudo chmod 1770 "$I"
+   sudo find "$I" -maxdepth 1 -type f -exec chown ips:ips {} +
+   sudo install -d -o ips -g ips -m 0755 "$I/heaps"
+   sudo install -d -o ips -g ips -m 0750 /var/lib/ips/.isabelle/heap_pool
+   sudo chown ips:ips server/repl/thys
+   ```
+
+   Why the sticky bit (`1770`): the server writes `servers.db`, `host.db`, `mash_state`
+   (Sledgehammer's learning state) and SQLite journals directly into `$I`, so `ips` needs
+   to write that directory. The sticky bit stops it from renaming or deleting what root
+   owns there (`etc/`, `contrib/`). Otherwise it could replace `etc/settings`.
+
+   After every update of the code (`sudo git pull`), run the `scala_build` line again
+   before the restart. A gateway start with unchanged sources does not write `repl.jar`
+   (checked in the container, 2026-11-16). With changed sources it would try to write it,
+   and fail: the checkout is read-only to `ips`.
+
+4. The unit. `sudo systemctl edit --force --full isabelle-pool-server.service` opens an
+   editor; paste:
+
+   ```ini
+   [Unit]
+   Description=Isabelle Pool Server (account ips, Unix socket)
+   After=network.target
+
+   [Service]
+   User=ips
+   Group=ips
+   SupplementaryGroups=ipsusers
+   WorkingDirectory=/opt/ips/Isabelle-Pool-Server
+   EnvironmentFile=/opt/ips/Isabelle-Pool-Server/.env
+   Environment=ISABELLE_HOME=/opt/isabelle
+   Environment=PATH=/opt/isabelle/bin:/opt/ips/Isabelle-Pool-Server/.venv/bin:/usr/local/bin:/usr/bin:/bin
+   ExecStart=/opt/ips/Isabelle-Pool-Server/.venv/bin/python -m server.app.main
+   # /run/ips: created at every start with this owner and mode, removed at stop (which also
+   # clears a stale socket); the server gives it the group ipsusers (ISABELLE_SERVER_UDS_GROUP)
+   RuntimeDirectory=ips
+   RuntimeDirectoryMode=0750
+   LogsDirectory=ips
+   LogsDirectoryMode=0750
+   NoNewPrivileges=yes
+   ProtectHome=yes
+   PrivateTmp=yes
+   ProtectSystem=strict
+   ReadWritePaths=/var/lib/ips/.isabelle /opt/ips/Isabelle-Pool-Server/server/repl/thys
+   # the memory gate reads this cgroup's limit; without one it reads the host's MemTotal
+   MemoryMax=48G
+   Restart=on-failure
+   RestartSec=10
+   TimeoutStopSec=120
+   KillMode=control-group
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   Then `sudo systemctl enable --now isabelle-pool-server`. The home is outside `/home`
+   because `ProtectHome=yes` hides `/home`, and the heaps live under the home. `/tmp` is
+   private to the unit, so the socket cannot live there. `ReadWritePaths=` lifts only the
+   unit's read-only mount; the file permissions of step 3 still keep `etc/` and `contrib/`
+   root's. Choose `MemoryMax=` as in B5: `ISABELLE_POOL_SIZE × 4 GB + 9 GB` at least.
+
+5. Heaps, built as `ips` with the server stopped (B7). Heap-pool projects must lie where
+   `ips` can read them, under `ISABELLE_HEAP_POOL_ALLOWED_ROOTS`:
+
+   ```bash
+   sudo systemctl stop isabelle-pool-server
+   sudo -u ips -H /opt/isabelle/bin/isabelle build -b HOL-Library
+   sudo systemctl start isabelle-pool-server
+   ```
+
+6. Clients (members of `ipsusers`, after a new login):
+
+   ```bash
+   curl --unix-socket /run/ips/ips.sock http://ips/healthz
+   ```
+
+   - the Python client: `PoolAsyncClient("http://ips", uds="/run/ips/ips.sock")`;
+   - the MCPs: `ISABELLE_MCP_SERVER_UDS=/run/ips/ips.sock` (stepwise) and
+     `ISABELLE_MCP_LSP_SERVER_UDS=/run/ips/ips.sock` (LSP);
+   - the evaluation scripts: `--uds /run/ips/ips.sock`.
+
+   From another machine, forward a local port to the socket over SSH. This needs sshd's
+   stream-local forwarding, which is on by default, and a login that is in `ipsusers`. The
+   laptop's browser then reaches `/admin` at `http://localhost:8000`:
+
+   ```bash
+   ssh -N -L 8000:/run/ips/ips.sock "$IPS_LOGIN"     # IPS_LOGIN=you@the-server, set first
+   ```
+
+**Before an account of its own.** On a machine where one account runs the server for the
+people who share it, such as the shared server today, put the socket in a directory of mode
+0700 owned by that account. This already keeps every other local account out. With B5's
+`source .env`, `$HOME` expands; under systemd, write the full path:
+
+```bash
+mkdir -p -m 0700 ~/.ips-run
+echo 'ISABELLE_SERVER_UDS=$HOME/.ips-run/ips.sock' >> .env
+```
+
+The start refuses a socket directory that is a symlink, that belongs to another account,
+that its group can write or others can enter (`mode & 0o027`), or a socket path longer than
+107 bytes. It also refuses a socket on which a server already answers, and it replaces one
+that no server answers on (`server/app/core/uds.py`).

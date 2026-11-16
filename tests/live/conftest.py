@@ -27,7 +27,8 @@ Fixtures:
   process group (REPL-21), so nothing else would reap them.
 - ``second_server``: a factory that starts ``python -m server.app.main`` on port 8001 with its
   own log directory, ``ISABELLE_POOL_SIZE=1``, ``ISABELLE_INITIAL_SESSIONS=0`` and per-test
-  environment overrides; it is stopped after the test.
+  environment overrides; it is stopped after the test. With ``ISABELLE_SERVER_UDS`` among the
+  overrides its client talks over that socket.
 - ``own_gateway``: a factory for a ``ReplBackendGatewayProcess`` started with environment
   overrides (small budgets), never the main server's; terminated after the test.
 """
@@ -114,7 +115,8 @@ def second_server(tmp_path: Path) -> Iterator[Callable[..., Api]]:
                                 env=env, stdout=out, stderr=subprocess.STDOUT,
                                 start_new_session=True)
         procs.append(proc)
-        client = Api(f"http://127.0.0.1:{SECOND_PORT}")
+        sock = env.get("ISABELLE_SERVER_UDS")  # SRV-32: served on that socket, no TCP port
+        client = Api("http://ips" if sock else f"http://127.0.0.1:{SECOND_PORT}", uds=sock or None)
         clients.append(client)
         deadline = time.monotonic() + 300
         while time.monotonic() < deadline:

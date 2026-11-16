@@ -21,6 +21,9 @@ class Config:
     # The Pool Server URL. `..._GYM_URL` is the pre-2026-11 name and still read.
     SERVER_URL: str = env_str(_P, "SERVER_URL", env_str(_P, "GYM_URL", "http://localhost:8000"))
     GYM_URL: str = SERVER_URL
+    # The server's Unix socket, when it listens on one (ISABELLE_SERVER_UDS, SRV-32); requests
+    # then go through it and SERVER_URL only names the host. Empty: TCP to SERVER_URL.
+    SERVER_UDS: str = env_str(_P, "SERVER_UDS", "")
     DEFAULT_FIELD: str = env_str(_P, "FIELD", "HOL")
 
     # Concurrency cap for verify_batch fan-out. Kept conservative to respect the server's

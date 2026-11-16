@@ -58,6 +58,11 @@ class Server:
     # the user opens cannot drive the server (SRV-32, O11). `/admin` is same-origin.
     CORS_ORIGINS: Final = tuple(o.strip() for o in os.getenv("ISABELLE_CORS_ORIGINS", "").split(",") if o.strip())
     PORT: Final = int(os.getenv("ISABELLE_SERVER_PORT", "8000"))
+    # A Unix socket to listen on INSTEAD of TCP (SRV-32, owner O7 (b); server/app/core/uds.py).
+    # Its directory must be the server account's own with mode 0750 (the users' group) or 0700;
+    # UDS_GROUP, when set, gives the directory that group at the start. Empty: TCP.
+    UDS: Final = os.getenv("ISABELLE_SERVER_UDS", "")
+    UDS_GROUP: Final = os.getenv("ISABELLE_SERVER_UDS_GROUP", "")
     MAX_LEASE_AGE: Final = int(os.getenv("ISABELLE_MAX_LEASE_AGE", "7200")) # 2 hours
     # Bound concurrent sledgehammer (and other heavy ML) calls. sledgehammer is
     # itself a multi-prover parallel job; too many at once spikes memory and can

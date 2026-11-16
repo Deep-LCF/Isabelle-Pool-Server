@@ -253,6 +253,8 @@ async def amain() -> None:
     )
     ap.add_argument("--corpus", required=True, type=Path)
     ap.add_argument("--server", default="http://localhost:8000")
+    ap.add_argument("--uds", default=None,
+                    help="the server's Unix socket (ISABELLE_SERVER_UDS); --server then only names the host")
     ap.add_argument("--timeout", type=int, default=1200)
     ap.add_argument("--field", default="HOL")
     ap.add_argument("--output", type=Path, default=Path("smallstep_server_client_stepwise.json"))
@@ -267,7 +269,7 @@ async def amain() -> None:
     batch_wall_t0 = time.perf_counter()
     batch_python_cpu_t0 = time.process_time()
 
-    async with PoolAsyncClient(base_url=args.server, timeout=float(args.timeout)) as client:
+    async with PoolAsyncClient(base_url=args.server, timeout=float(args.timeout), uds=args.uds) as client:
         for thy_file in files:
             result = await run_theory(
                 client,
@@ -293,6 +295,7 @@ async def amain() -> None:
         "tool": "isabelle_pool_server-async-client-smallstep",
         "benchmark_kind": "server_smallstep_verification_benchmark_stepwise_client_1_worker_no_reuse",
         "server": args.server,
+        "uds": args.uds,
         "field": args.field,
         "timeout_sec": args.timeout,
         "corpus": str(args.corpus),

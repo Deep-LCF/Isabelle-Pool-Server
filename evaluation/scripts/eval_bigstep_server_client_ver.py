@@ -84,6 +84,8 @@ async def amain() -> None:
     ap = argparse.ArgumentParser(description="Benchmark whole-file Isabelle verification via Isabelle Pool Server big-step endpoint.")
     ap.add_argument("--corpus", required=True, type=Path)
     ap.add_argument("--server", default="http://localhost:8000")
+    ap.add_argument("--uds", default=None,
+                    help="the server's Unix socket (ISABELLE_SERVER_UDS); --server then only names the host")
     ap.add_argument("--timeout", type=int, default=1800)
     ap.add_argument("--field", default="HOL-Analysis")
     ap.add_argument("--output", type=Path, default=Path("server_bigstep_results.json"))
@@ -96,7 +98,7 @@ async def amain() -> None:
     batch_wall_t0 = time.perf_counter()
     batch_python_cpu_t0 = time.process_time()
 
-    async with PoolAsyncClient(base_url=args.server, timeout=float(args.timeout)) as client:
+    async with PoolAsyncClient(base_url=args.server, timeout=float(args.timeout), uds=args.uds) as client:
         results = [asdict(await post_bigstep(client, f, args.timeout, args.field)) for f in files]
 
     total_wall_time_sec = time.perf_counter() - batch_wall_t0
@@ -111,6 +113,7 @@ async def amain() -> None:
         "tool": "isabelle_pool_server-server-bigstep-client",
         "benchmark_kind": "server_whole_file_verification_benchmark",
         "server": args.server,
+        "uds": args.uds,
         "field": args.field,
         "timeout_sec": args.timeout,
         "corpus": str(args.corpus),

@@ -103,7 +103,7 @@ class FileBinding:
 
 class LspPool(GymClientMixin):
     def __init__(self) -> None:
-        self._init_client(Config.GYM_URL, Config.HTTP_TIMEOUT)
+        self._init_client(Config.GYM_URL, Config.HTTP_TIMEOUT, Config.SERVER_UDS)
         self._bindings: Dict[str, FileBinding] = {}
         self._bindings_lock = asyncio.Lock()
         self._creating: Dict[str, asyncio.Future] = {}  # in-flight binding creations (single-flight)

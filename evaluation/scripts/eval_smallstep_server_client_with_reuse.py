@@ -80,6 +80,7 @@ async def run_theory(
     timeout: float,
     print_steps: bool,
     worker_id: int,
+    uds: str | None = None,
 ) -> TheoryResult:
     """Run a single theory file using its own client and an acquired session."""
     text = thy_file.read_text(encoding="utf-8")
@@ -101,7 +102,7 @@ async def run_theory(
     session_id: Optional[str] = None
     reused_session = False
 
-    async with PoolAsyncClient(base_url=server_url, timeout=timeout) as client:
+    async with PoolAsyncClient(base_url=server_url, timeout=timeout, uds=uds) as client:
         try:
             t0 = time.perf_counter()
             session_payload = await client.acquire_session(
@@ -280,6 +281,7 @@ async def worker(
     print_steps: bool,
     results: list[TheoryResult],
     results_lock: asyncio.Lock,
+    uds: str | None = None,
 ) -> None:
     """Worker coroutine that pulls theory files from the queue and processes them."""
     while True:
@@ -298,6 +300,7 @@ async def worker(
             timeout=timeout,
             print_steps=print_steps,
             worker_id=worker_id,
+            uds=uds,
         )
 
         async with results_lock:
@@ -319,6 +322,8 @@ async def amain() -> None:
     )
     ap.add_argument("--corpus", required=True, type=Path)
     ap.add_argument("--server", default="http://localhost:8000")
+    ap.add_argument("--uds", default=None,
+                    help="the server's Unix socket (ISABELLE_SERVER_UDS); --server then only names the host")
     ap.add_argument("--timeout", type=int, default=1200)
     ap.add_argument("--field", default="HOL")
     ap.add_argument("--num-workers", type=int, default=DEFAULT_NUM_WORKERS,
@@ -356,6 +361,7 @@ async def amain() -> None:
                 worker_id=i,
                 queue=queue,
                 server_url=args.server,
+                uds=args.uds,
                 field=args.field,
                 timeout=float(args.timeout),
                 print_steps=args.print_steps,
@@ -386,6 +392,7 @@ async def amain() -> None:
         "tool": "isabelle_pool_server-async-client-smallstep",
         "benchmark_kind": f"server_smallstep_verification_benchmark_stepwise_client_{num_workers}_workers_acquire",
         "server": args.server,
+        "uds": args.uds,
         "field": args.field,
         "timeout_sec": args.timeout,
         "num_workers": num_workers,

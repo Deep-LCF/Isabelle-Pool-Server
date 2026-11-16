@@ -42,7 +42,7 @@ class _StdioKey:
 
 class SessionPool(GymClientMixin):
     def __init__(self) -> None:
-        self._init_client(Config.GYM_URL, Config.HTTP_TIMEOUT)
+        self._init_client(Config.GYM_URL, Config.HTTP_TIMEOUT, Config.SERVER_UDS)
         # Keyed by the MCP session OBJECT (weakly): a dropped connection's
         # entry vanishes with its session, and a recycled id() can never bind
         # a new connection to a stale Current (the old id-string keys leaked

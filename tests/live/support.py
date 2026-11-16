@@ -71,9 +71,10 @@ class Api:
 
     S = "/api/v1/sessions"
 
-    def __init__(self, base: str) -> None:
+    def __init__(self, base: str, uds: Optional[str] = None) -> None:
         self.base = base
-        self.http = httpx.Client(base_url=base, timeout=600.0)
+        transport = httpx.HTTPTransport(uds=uds) if uds else None  # SRV-32's socket
+        self.http = httpx.Client(base_url=base, timeout=600.0, transport=transport)
 
     def close(self) -> None:
         self.http.close()

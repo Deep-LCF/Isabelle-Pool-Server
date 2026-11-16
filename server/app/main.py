@@ -311,9 +311,20 @@ app.include_router(api_router)
 Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
 
 
-if __name__ == "__main__":
-    import uvicorn
+def run() -> None:
+    """Serve on ISABELLE_SERVER_UDS when it is set (no TCP port), else on HOST:PORT."""
+    import uvicorn  # pylint: disable=import-outside-toplevel
 
+    if Server.UDS:
+        from server.app.core import uds  # pylint: disable=import-outside-toplevel
+
+        logger.info("starting Isabelle Pool Server on the Unix socket %s", Server.UDS)
+        try:
+            uds.serve(app, Server.UDS, Server.UDS_GROUP, Logging.LOG_LEVEL.lower())
+        except uds.UdsError as exc:
+            logger.error("not starting: %s", exc)
+            raise SystemExit(f"Isabelle Pool Server not started: {exc}") from None
+        return
     logger.info("starting Isabelle Pool Server on %s:%s", Server.HOST, Server.PORT)
     uvicorn.run(
         app,
@@ -323,3 +334,7 @@ if __name__ == "__main__":
         log_config=None,
         access_log=False,
     )
+
+
+if __name__ == "__main__":
+    run()

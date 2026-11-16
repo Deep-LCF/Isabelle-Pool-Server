@@ -326,6 +326,9 @@ ISABELLE_SERVER_HOST=127.0.0.1     # Bind address (default 127.0.0.1, SRV-32; do
                                    # container and publishes every port on the host's 127.0.0.1)
 ISABELLE_CORS_ORIGINS=             # Browser origins allowed to call the API, comma-separated (none by default)
 ISABELLE_SERVER_PORT=8000          # Listen port (default 8000)
+ISABELLE_SERVER_UDS=               # A Unix socket to listen on INSTEAD of TCP (server/app/core/uds.py; its directory must
+                                   # be the server account's own, 0750 or 0700); clients: uds= / ..._SERVER_UDS / --uds
+ISABELLE_SERVER_UDS_GROUP=         # Gives the socket's directory this group at the start (docs/INSTALL_MANUAL.md B9)
 ISABELLE_SERVER_LOG_LEVEL=INFO     # Log level (default INFO)
 ISABELLE_SERVER_LOG_DIR=logs       # Log directory (default logs/)
 ISABELLE_SERVER_LOG_FILE=server.log # Log file (default server.log)
