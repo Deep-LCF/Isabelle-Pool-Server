@@ -223,10 +223,14 @@ class Memory:
 
 
 class Timeouts:
-    COMMAND_DEFAULT: Final      = float(os.getenv("ISABELLE_TIMEOUT_COMMAND", "30.0"))
     # The largest request `timeout` any request model accepts (422 above it; REPL-23, D11).
     # The derived Py4J read timeout is built from it (server/app/services/backend_waits.py).
     REQUEST_CAP_S: Final        = float(os.getenv("ISABELLE_REQUEST_TIMEOUT_CAP", "3600.0"))
+    # The default request `timeout`. Pydantic applies `le=` to sent values, not to defaults,
+    # so a configured default above the cap is clamped to it here (SRV-30); the gateway
+    # start logs the clamp (backend_waits.effective_read_timeout_s).
+    COMMAND_DEFAULT_CONFIGURED: Final = float(os.getenv("ISABELLE_TIMEOUT_COMMAND", "30.0"))
+    COMMAND_DEFAULT: Final      = min(COMMAND_DEFAULT_CONFIGURED, REQUEST_CAP_S)
     # How long a run kept by an incremental document load may go on before the sweep resets
     # the document (SRV-23, B-23 C2). 0 means the default, the request cap (REVIEW_V3 R6).
     KEEP_MAX_S: Final           = float(os.getenv("ISABELLE_KEEP_MAX_S", "0")) or REQUEST_CAP_S

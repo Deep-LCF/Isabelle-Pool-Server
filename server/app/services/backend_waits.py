@@ -76,24 +76,51 @@ WAITS: Dict[str, str] = {
     "uncovered_imports": "import_coverage.COVERAGE_TIMEOUT_S",
     "session_phase": "none: a field read off the worker, bounded by its own future",
     "exit": "Repl.BACKEND_EXIT_TIMEOUT (>= ISABELLE_REPL_SHUTDOWN_WAIT)",
-    "get_proof_state": "Timeouts.PROOF_STATE = SUBGOALS budget + grace (no fix)",
+    "get_proof_state": "Timeouts.PROOF_STATE",
+    "save_state": "Timeouts.CHECKPOINT_SAVE (a checkpoint)",
+    "restore_state": "Timeouts.CHECKPOINT_RESTORE (a checkpoint)",
+    "command_default": "Timeouts.COMMAND_DEFAULT (a request with no timeout; clamped to the cap)",
     "mem_stats": "Repl.MEM_TIMEOUT_S + grace (no fix)",
-    "sledgehammer": "sledgehammer_budget.py (no fix)",
-    "fill": "sledgehammer_budget.py, session_memory.py (no fix)",
+    "sledgehammer": "sledgehammer_budget.py (timeout_s <= 300, under the request cap)",
+    "fill": "sledgehammer_budget.py, session_memory.py (under the request cap)",
     "subgoals": "Repl.SUBGOALS_TIMEOUT_S (GET probe; the JVM budget bounds it)",
     "local_facts": "Repl.LOCAL_FACTS_TIMEOUT_S (GET probe; the JVM budget bounds it)",
     "global_facts": "Repl.GLOBAL_FACTS_TIMEOUT_MIN (GET probe; the JVM budget bounds it)",
     "header_imports": "NO JVM BUDGET (edit_utils.scala:158; deferred, D12)",
 }
 
+# Which budget of `jvm_budgets_s` covers each row of WAITS (SRV-30): the invariant test
+# checks that every row has one, so the table and the budgets cannot drift apart.
+BUDGET_OF: Dict[str, str] = {
+    "verify_chunk": "report_call", "step_chunk_report": "report_call",
+    "sync_document": "report_call", "step": "report_call", "probe_transient": "report_call",
+    "reset": "reset_allowance", "open_subgoals_after_step": "subgoals",
+    "uncovered_imports": "uncovered_imports", "session_phase": "session_phase",
+    "exit": "exit", "get_proof_state": "proof_state", "save_state": "checkpoint_save",
+    "restore_state": "checkpoint_restore", "command_default": "command_default",
+    "mem_stats": "mem_stats", "sledgehammer": "report_call", "fill": "report_call",
+    "subgoals": "subgoals", "local_facts": "local_facts", "global_facts": "global_facts",
+    "header_imports": "header_imports",
+}
+
+
 def jvm_budgets_s() -> Dict[str, Optional[float]]:
     """The configured budgets (s) behind the rows above, read when called (an override
-    counts). None = no JVM budget: the header-import site and the reset (C10), both
-    covered by the margin; the reset's Python allowance is SESSION_CREATE."""
+    counts). None = no JVM budget: the header-import site, the reset (C10) and the phase
+    read, covered by the margin; the reset's Python allowance is SESSION_CREATE."""
+    from server.app.services.import_coverage import COVERAGE_TIMEOUT_S  # pylint: disable=import-outside-toplevel
+
     return {
         "report_call": Timeouts.REQUEST_CAP_S + 2 * probe_budget_s(),
+        "command_default": Timeouts.COMMAND_DEFAULT + 2 * probe_budget_s(),
         "reset": None,
         "reset_allowance": Timeouts.SESSION_CREATE,
+        "subgoals": probe_budget_s(),
+        "uncovered_imports": COVERAGE_TIMEOUT_S,
+        "session_phase": None,
+        "proof_state": Timeouts.PROOF_STATE,
+        "checkpoint_save": Timeouts.CHECKPOINT_SAVE,
+        "checkpoint_restore": Timeouts.CHECKPOINT_RESTORE,
         "local_facts": float(Repl.LOCAL_FACTS_TIMEOUT_S),
         "global_facts": float(Repl.GLOBAL_FACTS_TIMEOUT_MIN) * 60.0,
         "mem_stats": float(Repl.MEM_TIMEOUT_S),
@@ -112,6 +139,10 @@ def derived_read_timeout_s() -> float:
 
 def effective_read_timeout_s() -> float:
     """``ISABELLE_PY4J_READ_TIMEOUT``, raised to the derived value with a warning."""
+    if Timeouts.COMMAND_DEFAULT_CONFIGURED > Timeouts.REQUEST_CAP_S:
+        logger.warning("ISABELLE_TIMEOUT_COMMAND=%.0f is above ISABELLE_REQUEST_TIMEOUT_CAP=%.0f; "
+                       "using %.0f (SRV-30)", Timeouts.COMMAND_DEFAULT_CONFIGURED,
+                       Timeouts.REQUEST_CAP_S, Timeouts.COMMAND_DEFAULT)
     configured, derived = float(Repl.PY4J_READ_TIMEOUT), derived_read_timeout_s()
     if configured < derived:
         logger.warning("ISABELLE_PY4J_READ_TIMEOUT=%.0f is below the derived %.0f s "
