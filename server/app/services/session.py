@@ -170,13 +170,14 @@ class _Isabelle_Session:
             self._lease_id = None
         self.update_activity()
 
-    def step(self, command: str, timeout: Optional[float] = None) -> ReplResult:
+    def step(self, command: str, timeout: Optional[float] = None, *, rollback_failed: bool = False) -> ReplResult:
+        """``rollback_failed``: the backend discards a failed step (O15 (a)): the step route and the
+        header step only, since a document keeps Isabelle's errors (round 3 review IR-41)."""
         if not isinstance(command, str) or command.strip() == "":
             raise SessionError(error="empty command (nothing to run)", execution_time=0.0)  # D9-empty
         logger.debug("backend step submitted preview=%s", preview_text(command, Logging.COMMAND_PREVIEW_CHARS))
         budget_s = timeout if timeout is not None else Timeouts.COMMAND_DEFAULT  # JVM-enforced; rolls back on expiry
-        strict = not Server.ALLOW_ML_COMMANDS  # a failed step is rolled back by the backend (O15 (a))
-        return self._call_backend(lambda: self.backend.raw.step(command, int(budget_s * 1000), strict), timeout=budget_s + Timeouts.BACKEND_GRACE_S)
+        return self._call_backend(lambda: self.backend.raw.step(command, int(budget_s * 1000), rollback_failed), timeout=budget_s + Timeouts.BACKEND_GRACE_S)
 
     def open_subgoals(self, timeout: Optional[float] = None) -> List[str]:
         subgoals = self._call_backend(lambda: list(self.backend.raw.open_subgoals()), timeout=read_wait_s(timeout, "subgoals"))
@@ -341,7 +342,7 @@ class _Isabelle_Session:
         result = self._call_backend(lambda: self.backend.raw.enter_thy(thy_name), timeout=read_wait_s(timeout, "enter_thy"))
         if imports:
             header = self._build_theory_header(thy_name, imports)
-            hdr = self.step(header, timeout=timeout)
+            hdr = self.step(header, timeout=timeout, rollback_failed=not Server.ALLOW_ML_COMMANDS)
             if not is_syntax_successful(hdr):
                 raise SessionError(
                     error=f"theory header failed: {self._result_error(hdr)}", execution_time=0.0)
@@ -626,7 +627,8 @@ class _Isabelle_Session:
                     preview_text(command, Logging.COMMAND_PREVIEW_CHARS),
                 )
                 try:
-                    result = self.step(command, timeout=timeout)
+                    result = self.step(command, timeout=timeout,
+                                       rollback_failed=not Server.ALLOW_ML_COMMANDS)  # O15 (a)
                     execution_time = time.time() - start_time
                 except SessionError:
                     raise  # already typed (e.g. SessionNotFound) — keep its HTTP mapping

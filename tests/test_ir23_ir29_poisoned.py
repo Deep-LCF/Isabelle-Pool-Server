@@ -34,7 +34,7 @@ CLEAN = SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: '["ok"
 class _ReadPoisons(MemoryAwareSession):
     """The step succeeds; the post-step subgoal read poisons (reviewer C's case)."""
 
-    def step(self, command: str, timeout: Any = None) -> Any:  # type: ignore[override]
+    def step(self, command: str, timeout: Any = None, **_kw: Any) -> Any:  # type: ignore[override]
         return CLEAN
 
     def open_subgoals(self, timeout: Any = None) -> List[str]:  # type: ignore[override]
