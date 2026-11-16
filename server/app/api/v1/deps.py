@@ -11,7 +11,7 @@ destructive heap endpoints and the admin listing share one implementation.
 """
 import asyncio
 from contextlib import asynccontextmanager
-from typing import Annotated, AsyncIterator, Optional
+from typing import Annotated, AsyncIterator, Awaitable, Callable, List, Optional
 
 from fastapi import Depends, Header, HTTPException
 
@@ -87,10 +87,14 @@ LeasedSession = Annotated[_Isabelle_Session, Depends(leased_session)]
 
 
 @asynccontextmanager
-async def sledgehammer_slot(session_manager: SessionManager) -> AsyncIterator[None]:
-    """Bound concurrent sledgehammers so a burst cannot OOM-kill the gateway
-    (ISSUES Bug 6). Extra requests queue here (backpressure) rather than
-    oversubscribing; the in-flight gauge covers queue time as well."""
+async def sledgehammer_slot(
+        session_manager: SessionManager) -> AsyncIterator[Callable[[], Awaitable[None]]]:
+    """Bound concurrent sledgehammers so a burst cannot OOM-kill the gateway (ISSUES Bug 6).
+
+    Yields ``take``: the caller passes it to ``run_op(take_slot=take)``, so the slot is taken
+    only after the session's operation lock (FILL-4, owner O4: a call that waits for its
+    session holds no global slot, and the fill job and this route take the two in one order).
+    The slot is released on exit if it was taken; the in-flight gauge covers the wait."""
     # Batch 3: at the critical tier heavy work is refused (503 with the facts);
     # light calls still proceed. Never at warning (plan-review answer 4).
     refuse = getattr(session_manager, "refuse_heavy_if_critical", None)
@@ -98,20 +102,24 @@ async def sledgehammer_slot(session_manager: SessionManager) -> AsyncIterator[No
         await asyncio.to_thread(refuse, "sledgehammer")
     slots = getattr(session_manager, "slots", None)
     sem = getattr(session_manager, "sledgehammer_sem", None)
-    metrics.sledgehammer_inflight.inc()
-    try:
+    taken: List[str] = []
+
+    async def take() -> None:
         if slots is not None:
             # fill_sorries §1.4: the tier-aware counter shared with fill steps;
             # parkable=False keeps the synchronous call refused at capacity 0.
             await slots.acquire(parkable=False)
-            try:
-                yield
-            finally:
-                await slots.release()
+            taken.append("slots")
         elif sem is not None:
-            async with sem:
-                yield
-        else:
-            yield
+            await sem.acquire()
+            taken.append("sem")
+
+    metrics.sledgehammer_inflight.inc()
+    try:
+        yield take
     finally:
+        if slots is not None and "slots" in taken:
+            await slots.release()
+        if sem is not None and "sem" in taken:
+            sem.release()
         metrics.sledgehammer_inflight.dec()

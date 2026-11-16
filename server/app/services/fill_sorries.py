@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from server.app.core import metrics
 from server.app.core.logging import get_logger
+from server.app.errors import SessionBusyError
 from server.app.services.atp_attribution import AtpAttributionMixin
 from server.app.services import backend_waits, fill_stages, session_ops
 from server.app.services.sledgehammer_budget import http_wait_at_s
@@ -524,40 +525,33 @@ class FillJobMixin(AtpAttributionMixin):
             elif not reason:
                 job.parked_reason = None
 
-        if slots is not None:
-            try:
-                await slots.acquire(
-                    parkable=True,
-                    on_wait=on_wait,
-                    deadline=job.created_at + job.max_total_s,
-                )
-            except SlotWaitExpired as exc:
-                # the wall budget ran out while queued/parked (review ed2d751 B1):
-                # no slot was taken; the step is skipped and _run_fill ends the job
-                job.parked_reason, job.queue_position = None, -1
-                where = (
-                    f"parked ({exc.parked_reason})" if exc.parked_reason else "queued"
-                )
-                return StepResult(
-                    subgoal, OUTCOME_SKIPPED, reason=f"max_total_s while {where}"
-                )
-        job.parked_reason, job.queue_position = None, -1
-        t0 = time.time()
-        fut: Optional["asyncio.Future[Any]"] = None
-        try:
+        async def take_slot() -> None:  # FILL-4: only once the session's lock is ours
+            if slots is not None:
+                await slots.acquire(parkable=True, on_wait=on_wait,
+                                    deadline=job.created_at + job.max_total_s)
 
-            def call() -> Any:
-                if isar:
-                    return session.sledgehammer_at_command(
-                        target.host_index, subgoal, job.timeout_s, 1, job.provers, isar=True
-                    )
+        def call() -> Any:
+            if isar:
                 return session.sledgehammer_at_command(
-                    target.host_index, subgoal, job.timeout_s, 1, job.provers
-                )
+                    target.host_index, subgoal, job.timeout_s, 1, job.provers, isar=True)
+            return session.sledgehammer_at_command(
+                target.host_index, subgoal, job.timeout_s, 1, job.provers)
 
-            fut = await session_ops.start_op(  # held until the thread ends (SRV-26)
+        t0 = time.time()
+        try:  # the lock, then the slot; both held until the thread ends (SRV-26, FILL-4)
+            fut: "asyncio.Future[Any]" = await session_ops.start_op(
                 session, lambda: run_with_memory_hooks(call, session, self),
-                http_wait_at_s(job.timeout_s))
+                http_wait_at_s(job.timeout_s), take_slot)
+        except (SlotWaitExpired, SessionBusyError) as exc:
+            # nothing ran and no slot is held (review ed2d751 B1): only this step is skipped
+            job.parked_reason, job.queue_position = None, -1
+            parked = getattr(exc, "parked_reason", None)
+            where = f"parked ({parked})" if parked else "queued"
+            return StepResult(subgoal, OUTCOME_SKIPPED, reason=(
+                "session busy: another operation held it" if isinstance(exc, SessionBusyError)
+                else f"max_total_s while {where}"))
+        job.parked_reason, job.queue_position = None, -1
+        try:
             job.inflight = fut
             async with self.track_sledgehammer(session):
                 # shield: cancelling the job task must not cancel the executor

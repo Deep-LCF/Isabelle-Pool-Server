@@ -28,12 +28,12 @@ async def sledgehammer(
     logger.info("sledgehammer requested timeout_s=%s", request.timeout_s)
     start = time.time()
     try:
-        async with sledgehammer_slot(session_manager), track_atps(
+        async with sledgehammer_slot(session_manager) as take_slot, track_atps(
             session_manager, session
-        ):
+        ):  # the slot is taken after the session lock (FILL-4, O4)
             suggestions, override = await run_op(session, lambda: run_with_memory_hooks(
                 lambda: list(session.sledgehammer(request.timeout_s)),
-                session, session_manager), http_wait_tip_s(request.timeout_s))
+                session, session_manager), http_wait_tip_s(request.timeout_s), take_slot)
     except Exception:
         metrics.sledgehammer_total.labels("failure").inc()
         raise

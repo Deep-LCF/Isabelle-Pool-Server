@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-from typing import Any, Callable, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from server.app.core.config import Repl, Timeouts
 from server.app.errors import SessionBusyError
@@ -64,14 +64,28 @@ def _claim(session: Any, acquire: bool) -> None:
         fn()
 
 
-async def start_op(session: Any, fn: Callable[[], T], wait_s: float) -> "asyncio.Future[T]":
-    """Take the lock (at most ``wait_s``), claim ``in_use``, start ``fn`` in a thread and return
-    its future. The lock and the claim are released when that future is done."""
+async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
+                   take_slot: Optional[Callable[[], Awaitable[Any]]] = None) -> "asyncio.Future[T]":
+    """Take the lock (at most ``wait_s``), then ``take_slot`` if given, claim ``in_use``, start
+    ``fn`` in a thread and return its future. The lock and the claim are released when that
+    future is done.
+
+    ``take_slot`` (FILL-4, owner O4): a sledgehammer slot is taken only once the session is
+    ours, so a call waiting for its session holds no global slot, and a fill step and an
+    interactive sledgehammer on one session can no longer take the two in opposite orders
+    and stall each other. If it raises (a refusal, an expired park), the lock is released
+    and nothing runs; the caller releases a slot it took after the operation."""
     lock = op_lock(session)
     try:
         await asyncio.wait_for(lock.acquire(), timeout=max(0.001, wait_s))
     except asyncio.TimeoutError:
         raise SessionBusyError(BUSY_TEXT) from None
+    if take_slot is not None:
+        try:
+            await take_slot()
+        except BaseException:
+            lock.release()
+            raise
     try:
         _claim(session, True)
         ctx = contextvars.copy_context()  # the request's logging context, as to_thread does
@@ -89,10 +103,11 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float) -> "asyncio
     return fut
 
 
-async def run_op(session: Any, fn: Callable[[], T], wait_s: float) -> T:
+async def run_op(session: Any, fn: Callable[[], T], wait_s: float,
+                 take_slot: Optional[Callable[[], Awaitable[Any]]] = None) -> T:
     """``start_op`` and wait for the result. Shielded: a cancelled request leaves the thread
     (and so the lock) to finish, like ``asyncio.to_thread``'s thread."""
-    fut = await start_op(session, fn, wait_s)
+    fut = await start_op(session, fn, wait_s, take_slot)
     return await asyncio.shield(fut)
 
 

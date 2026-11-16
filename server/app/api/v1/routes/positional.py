@@ -97,9 +97,10 @@ async def sledgehammer_at(
     """Position-explicit sledgehammer (overlay print op; no text edits). Shares
     the server-wide sledgehammer semaphore with the tip-based endpoint."""
     start = time.time()
-    async with sledgehammer_slot(session_manager), track_atps(session_manager, session):
-        result = await run_op(session, lambda: session.sledgehammer_at(
-            request.line, request.subgoal, request.timeout_s), http_wait_at_s(request.timeout_s))
+    async with sledgehammer_slot(session_manager) as take_slot, track_atps(session_manager, session):
+        result = await run_op(session, lambda: session.sledgehammer_at(  # lock, then slot (FILL-4)
+            request.line, request.subgoal, request.timeout_s), http_wait_at_s(request.timeout_s),
+            take_slot)
     results = [to_ascii(str(r)) for r in (result.get("results") or [])]
     # `found` used to copy the backend's flag, which is true whenever the overlay
     # answered — including "No proof found". A proof is found only on "Try this:".
