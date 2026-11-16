@@ -425,9 +425,10 @@ val _ =
 
 (* U16 (SRV-33): the strict door and the oracle walk of a step (IPS_Strict.ML, loaded by the
    wrapper theory before this file). `strict_before` runs on the command before a step (args:
-   strict flag, the step's text): in the strict mode the door findings of the text, refused
-   before anything runs, and the names of the facts the theory holds. `strict_after` runs on
-   the step's last command (args: strict flag, the door text, then the names held before).
+   strict flag, the step's text, the step's token): in the strict mode the door findings of
+   the text, refused before anything runs; it keeps the names of the facts the theory holds
+   under the token, in the prover (IR-37). `strict_after` runs on the step's last command
+   (args: strict flag, the door text, the token).
    Its door text is the step's own commands as PIDE parsed them, or the whole node for a
    document (round 3 review IR-19), so the door, the `unnamed` and `sorry` flags agree with
    what Isabelle ran. It reports the door findings (strict), the flags, the facts the step
@@ -453,7 +454,7 @@ val _ =
           else [];
       in
         List.app (fn f => writeln_result ("finding\t" ^ f)) findings;
-        List.app (fn (name, _) => writeln_result ("fact\t" ^ name)) (IPS_Strict.own_facts thy)
+        if ips_arg args 2 <> "" then IPS_Strict.remember (ips_arg args 2) thy else ()
       end);
 
 val _ =
@@ -466,7 +467,7 @@ val _ =
         val toks = IPS_Strict.text_tokens thy (ips_arg args 1);
         val findings = if strict then IPS_Strict.step_findings keywords toks else [];
         val unnamed = not (null (IPS_Strict.unnamed_goals keywords toks));
-        val rows = IPS_Strict.new_fact_rows thy (drop 2 args);
+        val rows = IPS_Strict.new_fact_rows thy (IPS_Strict.recall (ips_arg args 2));
         fun row (name, IPS_Strict.Oracles os) = "oracle\t" ^ name ^ "\t" ^ commas os
           | row (name, IPS_Strict.Failed msg) =
               "failed\t" ^ name ^ "\t" ^ translate_string (fn "\t" => " " | c => c) msg;

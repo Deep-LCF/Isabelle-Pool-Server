@@ -18,12 +18,12 @@ class _Raw:
         self.before, self.after = before, after
         self.calls: List[tuple] = []
 
-    def strict_before(self, text: str, strict: bool, budget_ms: int) -> str:
-        self.calls.append(("before", text, strict))
+    def strict_before(self, text: str, strict: bool, token: str, budget_ms: int) -> str:
+        self.calls.append(("before", text, strict, token))
         return self.before
 
-    def strict_after(self, strict: bool, door: str, before: str, budget_ms: int) -> str:
-        self.calls.append(("after", strict, door, before))
+    def strict_after(self, strict: bool, door: str, token: str, budget_ms: int) -> str:
+        self.calls.append(("after", strict, door, token))
         if isinstance(self.after, Exception):
             raise self.after
         return self.after
@@ -77,14 +77,15 @@ def test_a_door_finding_refuses_in_strict_mode_before_anything_runs(mode: bool) 
     else:
         ss.guarded(sess, "TEXT", lambda: ran.append("ran"), kept=lambda _o: True)
         assert ran == ["ran"]
-    assert raw.calls[0] == ("before", "TEXT", mode)
+    assert raw.calls[0][:3] == ("before", "TEXT", mode)
 
 
 def test_a_sorry_fact_is_flagged_in_both_modes_and_never_fails(mode: bool) -> None:
     sess, _ran, _out, v = _run(_Raw(HOST, "oracle\tT.g\tPure.skip_proof"))
     assert v.used_sorry is True and v.oracles == [{"fact": "g", "oracles": ["skip_proof"]}]
     assert v.error is None and sess.rolled_back == 0
-    assert sess.backend.raw.calls[1][-1] == "T.old"  # the names held before the step
+    calls = sess.backend.raw.calls  # IR-37: the names stay in the prover, under one token
+    assert calls[0][3] and calls[1][3] == calls[0][3]
 
 
 def test_another_oracle_fails_and_rolls_back_in_strict_mode_only(mode: bool) -> None:

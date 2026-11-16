@@ -125,24 +125,25 @@ trait Backend_Probes { this: ReplBackend =>
   }
 
   /** U16 (SRV-33), before a step: REPL.ML `strict_before` on the document's last command
-   *  (the door findings of `text` when `strict`, refused before anything runs; the theory's
-   *  own fact names), as tab-separated lines joined by newlines. "" when the theory has not
-   *  begun: there is no command to host the query, and the door after the step decides.
-   *  Raises on budget expiry or an ML error. */
-  def strict_before(text: String, strict: Boolean, budget_ms: Long): String =
+   *  (the door findings of `text` when `strict`, refused before anything runs), as
+   *  tab-separated lines joined by newlines; the theory's own fact names stay in the prover
+   *  under `token` (round 3 review IR-37). "" when the theory has not begun: there is no
+   *  command to host the query, and the door after the step decides. Raises on budget expiry
+   *  or an ML error. */
+  def strict_before(text: String, strict: Boolean, token: String, budget_ms: Long): String =
     if (!repl_session.current_thy_begun) ""
     else state_query("isabelle_pool_server_strict_before_query",
-      List(if (strict) "1" else "0", text), budget_ms,
+      List(if (strict) "1" else "0", text, token), budget_ms,
       skip_end = repl_session.current_thy_ended).mkString("\n")
 
   /** U16, after a step: REPL.ML `strict_after` on the step's last command. The door reads
    *  the text as PIDE parsed it (round 3 review IR-19): `door` "step" = the kept step's or
    *  chunk's own commands (`own_commands_source`), "document" = the whole node, "" = none.
    *  From that text: the door findings (`strict`), whether it states an unnamed goal or has
-   *  a `sorry`; then the facts not named in `before` (newline-separated) that rest on an
-   *  oracle or on a failed proof, and in the permissive mode, for an unnamed goal, whether
-   *  the theory holds a fact resting on `sorry` (O13). */
-  def strict_after(strict: Boolean, door: String, before: String, budget_ms: Long): String =
+   *  a `sorry`; then the facts the theory did not hold when `strict_before` stored its names
+   *  under `token` that rest on an oracle or on a failed proof, and in the permissive mode,
+   *  for an unnamed goal, whether the theory holds a fact resting on `sorry` (O13). */
+  def strict_after(strict: Boolean, door: String, token: String, budget_ms: Long): String =
     if (!repl_session.current_thy_begun) ""
     else {
       val text = door match {
@@ -151,8 +152,8 @@ trait Backend_Probes { this: ReplBackend =>
         case _ => ""
       }
       state_query("isabelle_pool_server_strict_after_query",
-        List(if (strict) "1" else "0", text) ::: Library.split_lines(before).filter(_.nonEmpty),
-        budget_ms, skip_end = repl_session.current_thy_ended).mkString("\n")
+        List(if (strict) "1" else "0", text, token), budget_ms,
+        skip_end = repl_session.current_thy_ended).mkString("\n")
     }
 
   /** Isabelle session phase (`Ready`, `Terminated(...)`, ...); see

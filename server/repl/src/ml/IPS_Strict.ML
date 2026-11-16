@@ -35,7 +35,9 @@ sig
   val oracle_findings: theory -> theory -> string list
   val own_facts: theory -> (string * thm list) list
   datatype row = Oracles of string list | Failed of string
-  val new_fact_rows: theory -> string list -> (string * row) list
+  val remember: string -> theory -> unit
+  val recall: string -> string -> bool
+  val new_fact_rows: theory -> (string -> bool) -> (string * row) list
   val rests_on_sorry: theory -> bool
   val text_tokens: theory -> string -> Token.T list
   val file_tokens: theory -> Path.T -> Token.T list
@@ -210,16 +212,26 @@ fun fact_row walk (fact as (name, ths)) =
   | Exn.Res os => if excluded fact os then NONE else SOME (name, Oracles os)
   | Exn.Exn exn => SOME (name, Failed (first_line exn)));
 
-(* small-step (U16): the facts not in `known` (the names the theory held before the step)
-   that rest on any oracle (quickcheck's generator equations excluded), or whose proof, or a
-   proof they use, failed *)
-fun new_fact_rows thy known =
-  let
-    val seen = Symtab.make_set known;
-    val walk = walker thy;
-  in
+(* The names the theory held before a step stay in the prover, under the step's token (round 3
+   review IR-37: every step had sent the whole name list out and back, in both modes). One
+   prover per session and one operation per session at a time, so one slot suffices; a token
+   that does not match (none stored, or another step's) knows no name, and every fact counts
+   as new, the conservative side. *)
+val known = Synchronized.var "IPS_Strict.known" ("", Symtab.empty: Symtab.set);
+
+fun remember token thy =
+  Synchronized.change known (K (token, Symtab.make_set (map #1 (own_facts thy))));
+
+fun recall token =
+  let val (t, names) = Synchronized.value known
+  in if token <> "" andalso t = token then Symtab.defined names else K false end;
+
+(* small-step (U16): the facts not `seen` before the step that rest on any oracle (quickcheck's
+   generator equations excluded), or whose proof, or a proof they use, failed *)
+fun new_fact_rows thy seen =
+  let val walk = walker thy in
     own_facts thy
-    |> filter_out (Symtab.defined seen o #1)
+    |> filter_out (seen o #1)
     |> map_filter (fact_row walk)
   end;
 

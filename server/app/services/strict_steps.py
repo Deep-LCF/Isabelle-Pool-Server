@@ -9,7 +9,8 @@ and ``verify_chunk`` (``guarded``), ``PUT …/document`` and the ``fill_sorries`
   theory): in the strict mode the door findings of the request text, i.e. U14's cheat words
   and unnamed top-level goals found by Isabelle's lexer and statement grammar with the
   theory's keywords (owner, 2026-11-16: "Isabelle lexer"), refused with 422 before anything
-  runs; in both modes the theory's own fact names.
+  runs. In both modes the prover keeps the theory's own fact names under the step's token
+  (round 3 review IR-37: the list no longer crosses Py4J or the overlay arguments).
 - **The step.** In the strict mode a step that fails is rolled back by the backend in the same
   call (owner O15 (a)), as a failing chunk already is; so only a successful step stays.
 - **After it**, one on the step's last command (``strict_after``). Its door reads the kept
@@ -41,6 +42,7 @@ and ``verify_chunk`` (``guarded``), ``PUT …/document`` and the ``fill_sorries`
 
 from __future__ import annotations
 
+import secrets
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -69,9 +71,10 @@ def strict() -> bool:
 
 @dataclass
 class Before:
-    """What ``strict_before`` saw on the command before the step."""
+    """What ``strict_before`` saw on the command before the step; ``token`` names the fact
+    names the prover kept for the query after it ("": none, every fact counts as new)."""
     findings: List[str] = field(default_factory=list)
-    facts: List[str] = field(default_factory=list)
+    token: str = ""
 
 
 @dataclass
@@ -96,18 +99,18 @@ def _rows(raw: str) -> List[Tuple[str, str]]:
 def before(sess: Any, text: str) -> Before:
     """The pre-step query. One that fails, or finds no host (the step begins the theory),
     leaves the door to the query after the step, and every fact counts as new."""
+    token = secrets.token_hex(8)
     try:
-        raw = _call(sess, lambda: sess.backend.raw.strict_before(text, strict(), probe_budget_ms()))
+        raw = _call(sess, lambda: sess.backend.raw.strict_before(
+            text, strict(), token, probe_budget_ms()))
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
         logger.warning("strict_before failed (%s); checking after the step", exc)
         return Before()
-    b = Before()
+    b = Before(token=token)
     for tag, rest in _rows(raw):
         if tag == "finding":
             b.findings.append(rest)
-        elif tag == "fact":
-            b.facts.append(rest)
     return b
 
 
@@ -131,7 +134,7 @@ def after(sess: Any, b: Before, door: str) -> After:
     whole node) or "" (nothing kept to read). Raises when the query itself fails (budget, an
     ML error outside the walk); the caller decides what that means."""
     raw = _call(sess, lambda: sess.backend.raw.strict_after(
-        strict(), door, "\n".join(b.facts), probe_budget_ms()))
+        strict(), door, b.token, probe_budget_ms()))
     a = After()
     for tag, rest in _rows(raw):
         if tag == "finding":
