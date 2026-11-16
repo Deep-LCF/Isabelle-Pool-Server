@@ -8,12 +8,13 @@ import signal
 import tempfile
 import time
 from pathlib import Path
-from typing import Awaitable, Callable, Dict, List, Optional
+from typing import Awaitable, Callable, Dict, List, Optional, Sequence
 
 from server.app.core.logging import get_logger
 from server.app.core.isabelle_env import child_env, isabelle_executable
-from server.app.core.config import Heap, RegularExp
+from server.app.core.config import Heap, RegularExp, Server
 from server.app.services.internal_models import BigStepExecuteResult
+from server.app.services import strict_check
 
 try:
     from server.app.services.unicode_normaliser import normalise_for_isabelle
@@ -127,15 +128,17 @@ def write_root(
     session_name: str,
     parent_session: str,
     theory_name: str,
+    extra_theories: Sequence[str] = (),
 ) -> None:
     # a second line behind the request model (SRV-27): nothing interpolated may close a quote
-    for name, value in (("session", session_name), ("parent", parent_session), ("theory", theory_name)):
+    for name, value in (("session", session_name), ("parent", parent_session), ("theory", theory_name),
+                        *(("theory", x) for x in extra_theories)):
         if '"' in value or "\n" in value:
             raise ValueError(f"refusing a ROOT whose {name} name contains a quote or newline")
+    theories = "".join(f'\n    "{name}"' for name in (theory_name, *extra_theories))
     root_text = f'''session "{session_name}" = "{parent_session}" +
   options [document = false, browser_info = false]
-  theories
-    "{theory_name}"
+  theories{theories}
 '''
     root_path.write_text(root_text, encoding="utf-8")
 
@@ -178,7 +181,9 @@ class BuildVerifier:
         else:
             deps = normalize_theories(self.extract_imports(theory_text))
         dependency_key = build_dependency_key(parent_session, deps)
-        theory_hash = stable_theory_hash(parent_session, dependency_key, theory_text)
+        # the verdict depends on the mode (S3f checks only when strict), so the cache does too
+        mode = "permissive" if Server.ALLOW_ML_COMMANDS else "strict"
+        theory_hash = stable_theory_hash(parent_session, f"{dependency_key}|{mode}", theory_text)
 
         cached = self._cache.get(theory_hash)
         if cached is not None:
@@ -271,11 +276,16 @@ class BuildVerifier:
             thy_file.write_text(normalised, encoding="utf-8")
 
             session_name = f"Build_{dependency_key[:10]}_{hashlib.sha256(theory_text.encode()).hexdigest()[:10]}"
+            # strict mode: the server's check theory joins the session (S3f, SRV-25); permissive
+            # mode: a plain isabelle build with its own verdict (S3f-D6)
+            strict = not Server.ALLOW_ML_COMMANDS
+            extra = [strict_check.write_check_theory(temp_dir, theory_name)] if strict else []
             write_root(
                 temp_dir / "ROOT",
                 session_name=session_name,
                 parent_session=parent_session,
                 theory_name=theory_name,
+                extra_theories=extra,
             )
 
             cmd = [
@@ -319,11 +329,13 @@ class BuildVerifier:
             stderr = stderr_b.decode("utf-8", errors="replace")
             ok = proc.returncode == 0
 
+            checked = None if ok else strict_check.check_error(stdout + "\n" + stderr)
             return BigStepExecuteResult(
                 success=ok,
                 output=(stdout[-4000:] or None),
                 error=None if ok else (
-                    stderr[-4000:] or stdout[-4000:] or f"isabelle build failed with exit code {proc.returncode}"
+                    checked or stderr[-4000:] or stdout[-4000:]
+                    or f"isabelle build failed with exit code {proc.returncode}"
                 ),
                 execution_time=time.perf_counter() - start,
                 mode="build_strict",
