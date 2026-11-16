@@ -36,6 +36,20 @@ object Document_Utils {
   /** Deadline for `node_snapshot`'s read-only callers, which have no budget of their own. */
   private val UNBUDGETED_SNAPSHOT_MS = 10000L
 
+  val OUTDATED_SNAPSHOT =
+    "the document is still being updated (its snapshot stayed outdated past the deadline); " +
+      "nothing was read from the previous version, retry"
+
+  /** `node_snapshot`, refused when it is still outdated at its deadline (REPL-38): an
+   *  outdated snapshot's node is the PREVIOUS version (I26 `Pure/PIDE/document.scala:619`),
+   *  so a reader would answer from text that is no longer the document, and
+   *  `replace_document` would diff against it. */
+  private def current_node_snapshot(session: Headless.Session, node_name: Document.Node.Name): Document.Snapshot = {
+    val snapshot = node_snapshot(session, node_name)
+    if (snapshot.is_outdated) error(OUTDATED_SNAPSHOT)
+    snapshot
+  }
+
   /** A snapshot that is no longer outdated, polled until `deadline` (REPL-24): Isabelle's
    *  `await_stable_snapshot` has no deadline. Each poll also checks the session phase
    *  (`is_ready`, a field read), so a dead prover ends the wait at once, as pide-ai's
@@ -81,7 +95,9 @@ object Document_Utils {
       snapshot = bounded_stable_snapshot(session, node_name, deadline)
       val version = snapshot.version
       val state   = snapshot.state  // the snapshot's own state, not a later get_state (A-14)
-      snapshot.node.commands.forall { command =>
+      // still outdated at the deadline: its node is the previous version, so nothing it
+      // says is about this document; not settled (REPL-38)
+      !snapshot.is_outdated && snapshot.node.commands.forall { command =>
         scala.util.Try(state.command_states(version, command))
           .fold(
             _   => true,  // version no longer tracked → PIDE advanced → done
@@ -186,7 +202,7 @@ object Document_Utils {
    *  the header's block is the theory's; a block's `end` is not. Syntactic (command
    *  structure only): no evaluation wait, so a still-running command blocks nothing. */
   def theory_end_offset(session: Headless.Session, node_name: Document.Node.Name): Option[Text.Offset] = {
-    val snapshot = node_snapshot(session, node_name)
+    val snapshot = current_node_snapshot(session, node_name)
     var depth = 0
     var result: Option[Text.Offset] = None
     val it = snapshot.node.command_iterator()
@@ -208,7 +224,7 @@ object Document_Utils {
    *  Repl_Session.replace_document to detect diffs that touch the header —
    *  those are NOT applied incrementally (the caller falls back to reset). */
   def header_end_offset(session: Headless.Session, node_name: Document.Node.Name): Option[Text.Offset] = {
-    val snapshot = node_snapshot(session, node_name)  // syntactic: no evaluation wait
+    val snapshot = current_node_snapshot(session, node_name)  // syntactic: no evaluation wait
     snapshot.node.command_iterator().toList
       .collectFirst { case (command, offset) if command.span.name == "theory" =>
         offset + command.length
@@ -288,7 +304,8 @@ object Document_Utils {
     def all_settled(snapshot: Document.Snapshot): Boolean = {
       val version = snapshot.version
       val state = snapshot.state  // the snapshot's own state (A-14)
-      snapshot.node.commands.forall { command =>
+      // an outdated snapshot is never settled: at the deadline the report says timed_out (REPL-38)
+      !snapshot.is_outdated && snapshot.node.commands.forall { command =>
         scala.util.Try(state.command_status(version, command)).fold(
           _ => true, // version no longer tracked -> PIDE advanced -> done
           st => st.maybe_consolidated || st.is_failed
@@ -872,5 +889,5 @@ object Document_Utils {
   }
 
   def node_source(session: Headless.Session, node_name: Document.Node.Name): String =
-    node_snapshot(session, node_name).node.source
+    current_node_snapshot(session, node_name).node.source  // never the previous version (REPL-38)
 }

@@ -385,8 +385,13 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
     current_thy_info match {
       case Some(thy_info) if thy_info.header_processed =>
         val node_name = current_thy_node_name
-        val old_text = Document_Utils.node_source(session, node_name)
-        Document_Utils.header_end_offset(session, node_name) match {
+        // an outdated snapshot is the previous version: no diff is computed from it; the
+        // caller falls back to a fresh reload (REPL-38)
+        val read =
+          try Right((Document_Utils.node_source(session, node_name),
+                     Document_Utils.header_end_offset(session, node_name)))
+          catch { case ERROR(_) => Left("snapshot_outdated") }
+        read.flatMap { case (old_text, header) => header match {
           case None => Left("no_begun_theory")
           case Some(header_end) =>
             val target_text = new_text + "\n"
@@ -405,7 +410,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
               Right(Document_Utils.node_status_report(
                 session, node_name, 1, 0, wall_budget_ms, absolute_lines = true))
             }
-        }
+        }}
       case _ => Left("no_begun_theory")
     }
 
