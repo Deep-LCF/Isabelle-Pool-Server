@@ -159,13 +159,18 @@ trait Backend_Probes { this: ReplBackend =>
 
   /** The post-report probes of the three report calls, in one place (REPL-11, D1):
    *  `in_proof`, then `open_subgoals` only when a proof is open, each with
-   *  `budget_ms`. Right((proof_open, pending_qed)), or Left(the probe's failure). */
+   *  `budget_ms`. Right((proof_open, pending_qed)), or Left(the probe's failure). Every
+   *  non-fatal exception is a failure (REPL-39: only `ERROR` was, so any other escaped
+   *  after the keep decision); the caller then discards the chunk as D1 requires. */
   private[repl] def post_report_probes(budget_ms: Long): Either[String, (Boolean, Boolean)] =
     try {
       val proof_open = in_proof_within(budget_ms)
       Right((proof_open, proof_open && open_subgoals_within(budget_ms).isEmpty))
     }
-    catch { case ERROR(msg) => Left(msg) }
+    catch {
+      case ERROR(msg) => Left(msg)
+      case scala.util.control.NonFatal(exn) => Left(exn.toString)
+    }
 
   /** Facts visible in the current proof context; consumed via
    *  GET .../facts/local by both MCPs. On a finished theory the query hosts on
