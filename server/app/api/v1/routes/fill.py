@@ -66,11 +66,13 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
     def load_and_report() -> Any:  # the report is read inside the operation (SRV-31)
         out = run_with_memory_hooks(call, session, session_manager)
         rep = (session.last_chunk_report or {}).get("report")
-        if out[1] is None and not (rep or {}).get("timed_out"):
+        if out[1] is None:
             # U16: the strict door and the walk; in the strict mode a cheat word, an unnamed
-            # goal or any oracle but sorry's refuses the input (422) and resets the document.
+            # goal, any oracle but sorry's or a check that could not run refuses the input
+            # (422) and resets the document; a timed-out load is reset and starts no job (V5).
             strict_steps.check_document(session, refuse_oracles=True,
-                                        ok=bool(getattr(out[0], "success", False)))
+                                        ok=bool(getattr(out[0], "success", False)),
+                                        timed_out=bool((rep or {}).get("timed_out")))
         return out, rep
 
     (_result, override), loaded = await run_op(  # one operation per session (SRV-26)

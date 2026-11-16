@@ -11,6 +11,9 @@
   lexed it after the open comment, so a hidden unnamed claim passed. A failed strict step is
   now rolled back by the backend, and the door after the step reads PIDE's own commands.
 - IR-24: a step that closed a string an earlier failed step left open answered success.
+- V5 (owner Q1, "Reset on all three"): a strict document keeps Isabelle's errors and is reset
+  on anything the guard refuses or cannot vouch for, a timed-out load included (it ran
+  unchecked before: reviewer B's c5); the fill input honours the verdict (f1).
 """
 
 from __future__ import annotations
@@ -175,3 +178,25 @@ def test_ir24_a_step_that_closes_an_open_string_fails_permissive(permissive: Liv
     print("\npermissive straddling step ->", {k: second.get(k) for k in ("success", "error")})
     assert second["success"] is False, second
 
+
+SLOW = "datatype big = " + " | ".join(f"C{i}" for i in range(80))
+
+
+def test_v5_a_timed_out_strict_load_is_reset(strict: LiveSession) -> None:
+    base = "theory R3R_Slow imports Main begin\nlemma a: \"True\" by simp\n"
+    assert strict.document(base + "end\n").json()["success"] is True
+    r = strict.document(base + SLOW + "\nend\n", timeout=1)  # the incremental (sync) path
+    body = r.json()
+    print("\nstrict timed-out load ->", r.status_code, {k: body.get(k) for k in ("success", "error")})
+    assert r.status_code == 200 and body["success"] is False, body
+    assert "timeout" in (body.get("error") or ""), body
+    assert "datatype big" not in _source(strict)  # reset: no unchecked run is kept
+
+
+def test_v5_a_fill_input_with_eval_and_a_failing_proof_is_refused_strict(strict: LiveSession) -> None:
+    text = ('theory R3R_Fill imports Main begin\nlemma e: "(2::nat) + 2 = 4" by eval\n'
+            f'{FAILING}\nlemma s: "True" sorry\nend\n')
+    r = strict.post("fill_sorries", {"text": text})
+    print("\nstrict fill input ->", r.status_code, r.text[:200])
+    assert r.status_code == 422 and r.json()["error"] == "strict_refused", r.text[:300]
+    assert "by eval" not in _source(strict)

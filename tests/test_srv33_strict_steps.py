@@ -208,3 +208,49 @@ def test_ir21_a_failing_document_keeps_isabelles_error(mode: bool) -> None:
     v = ss.check_document(_Sess(_Raw("", "failed\tT.f1\tFailed")), ok=False)
     assert v.error is None and v.used_sorry is False and v.failed[0]["fact"] == "f1"
 
+
+# --- fix round V5 (IR-21; owner Q1 2026-11-16 "Reset on all three"): a strict document keeps
+# Isabelle's errors, and is reset on anything the guard refuses or cannot vouch for
+
+
+def _resets(raw: _Raw) -> int:
+    return sum(1 for c in raw.calls if c == ("reset",))
+
+
+def test_v5_a_strict_document_resting_on_an_oracle_is_reset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
+    raw = _Raw("", "oracle\tT.s\tHOL.smt_oracle")
+    v = ss.check_document(_Sess(raw))
+    assert v.error_kind == "oracle" and "document was reset" in (v.error or "") and _resets(raw) == 1
+
+
+def test_v5_a_check_that_could_not_run_resets_a_strict_document(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
+    raw = _Raw("", RuntimeError("Timeout waiting"))
+    v = ss.check_document(_Sess(raw))
+    assert v.error_kind == "probe_failed" and "reset" in (v.error or "") and _resets(raw) == 1
+    raw = _Raw("", RuntimeError("Timeout waiting"))
+    with pytest.raises(StrictRefused, match="could not run"):  # the fill input honours it
+        ss.check_document(_Sess(raw), refuse_oracles=True)
+    assert _resets(raw) == 1
+
+
+def test_v5_a_timed_out_load_is_not_kept_in_strict_mode(mode: bool) -> None:
+    raw = _Raw("", "")
+    sess = _Sess(raw)
+    sess.background_since = 123.0  # type: ignore[attr-defined]  # a kept sync run (SRV-23)
+    v = ss.check_document(sess, timed_out=True)
+    assert v.used_sorry is True and v.oracles is None
+    assert not [c for c in raw.calls if c[0] == "after"]  # nothing to check yet
+    if mode:
+        assert _resets(raw) == 1 and sess.background_since is None  # type: ignore[attr-defined]
+        assert "timeout" in (v.error or "")
+    else:
+        assert _resets(raw) == 0 and v.error is None  # B-23's keep, permissive only
+
+
+def test_v5_isabelles_errors_stay_in_a_strict_document(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
+    raw = _Raw("", "failed\tT.f1\tFailed to apply initial proof method")
+    v = ss.check_document(_Sess(raw), ok=False)
+    assert v.error is None and _resets(raw) == 0

@@ -196,9 +196,9 @@ async def load_document(
         rep = (session.last_chunk_report or {}).get("report")
         verdict = (strict_steps.check_document(  # U16: the door and the walk, after the load
             session, own_sorry=bool((rep or {}).get("used_sorry")),
-            ok=bool(getattr(out[0], "success", False)))
-            if out[1] is None and not (rep or {}).get("timed_out")
-            else strict_steps.Verdict(used_sorry=True, oracles=None))
+            ok=bool(getattr(out[0], "success", False)),
+            timed_out=bool((rep or {}).get("timed_out")))  # strict: reset, never kept (V5)
+            if out[1] is None else strict_steps.Verdict(used_sorry=True, oracles=None))
         return out, rep, session.entered_thy, verdict
 
     (result, override), report, theory, verdict = await run_op(

@@ -30,8 +30,11 @@ and ``verify_chunk`` (``guarded``), ``PUT …/document`` and the ``fill_sorries`
   proof that failed (kept by a permissive step or a document): it is not genuinely proved, so
   ``used_sorry`` (permissive), or the step fails and is rolled back (strict).
 - A document is checked after its load (its imports' keywords exist only then), its door
-  over the whole node: a door finding resets the session's document and answers 422; an
-  oracle fails the load.
+  over the whole node. In the strict mode (owner Q1, 2026-11-16, "Reset on all three") a
+  document keeps Isabelle's own errors, and anything the guard refuses or cannot vouch for
+  resets it: a door finding (422), a fact resting on another oracle (the load fails), a check
+  that could not run, and a load that timed out (it is never kept running unchecked, so
+  B-23's kept run is the permissive mode's only). The fill input is refused (422) instead.
 - A rollback that fails leaves the state unknown: the session is poisoned and discarded
   (404 ``session_poisoned``, as decision D1), never reported as rolled back (IR-38).
 """
@@ -225,24 +228,40 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
 def _reset_document(sess: Any) -> None:
     sess._call_backend(lambda: sess.backend.raw.reset(), timeout=reset_wait_s())  # pylint: disable=protected-access
     sess._reset_bookkeeping()  # pylint: disable=protected-access
+    if getattr(sess, "background_since", None) is not None:
+        sess.background_since = None  # the reset stopped the kept run (SRV-23)
 
 
-def check_document(sess: Any, *, refuse_oracles: bool = False,
-                   own_sorry: bool = False, ok: bool = True) -> Verdict:
+def check_document(sess: Any, *, refuse_oracles: bool = False, own_sorry: bool = False,
+                   ok: bool = True, timed_out: bool = False) -> Verdict:
     """After a document load: the door over the whole node as PIDE parsed it (strict), and the
-    walk over every fact the theory stores. A door finding resets the document and raises
-    StrictRefused; so does an oracle when ``refuse_oracles`` (the fill input); else an oracle
-    fails the load."""
+    walk over every fact the theory stores; the module docstring states what resets it.
+    ``refuse_oracles`` (the fill input): every strict refusal raises StrictRefused, except a
+    timed-out load, which starts no job anyway. ``timed_out``: the load did not settle, so
+    nothing can be checked yet."""
+    if timed_out:
+        v = Verdict(used_sorry=True, oracles=None)  # nothing vouches for an unfinished load
+        if strict():
+            _reset_document(sess)
+            v.error = ("strict mode: the load did not finish within its timeout, so it could "
+                       "not be checked and the document was reset; retry with a larger timeout")
+        return v
     try:
         a = after(sess, Before(), "document")
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
         v = Verdict(used_sorry=True, oracles=None)
         if strict():
-            v.error, v.error_kind = f"the oracle walk failed ({exc})", ERROR_KIND_PROBE_FAILED
+            _reset_document(sess)
+            v.error = f"the strict check could not run ({exc}); the document was reset"
+            v.error_kind = ERROR_KIND_PROBE_FAILED
+            if refuse_oracles:
+                raise StrictRefused([v.error])
         return v
     v = judge(a, own_sorry, ok)
-    if a.findings or (refuse_oracles and v.error):
+    if a.findings or v.error:  # both only in the strict mode
         _reset_document(sess)
-        raise StrictRefused(a.findings + ([v.error] if refuse_oracles and v.error else []))
+        if a.findings or refuse_oracles:
+            raise StrictRefused(a.findings + ([v.error] if v.error else []))
+        v.error = f"{v.error}; the document was reset"
     return v
