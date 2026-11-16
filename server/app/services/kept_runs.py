@@ -18,6 +18,9 @@ from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
 from server.app.services.backend_waits import reset_wait_s
 
+#: How long the sweep lets a kept run finish before it counts as still running (SRV-29).
+SETTLED_CHECK_MS = 2000
+
 logger = get_logger(__name__)
 
 
@@ -46,10 +49,19 @@ def stop_kept_run(session: Any) -> bool:
 
     The caller holds the session's operation lock (``session_ops.run_op``, SRV-26), so no
     request runs beside the reset and the session shows busy meanwhile. False when there
-    was nothing to stop.
+    was nothing to stop: no kept run, or one that has since finished by itself (SRV-29: the
+    marker is cleared only by a later load, and an unchanged file is never reloaded, so
+    the sweep asks the node first and clears the marker instead of resetting).
     """
     since = session.background_since
     if since is None:
+        return False
+    settled = session._call_backend(  # pylint: disable=protected-access
+        lambda: bool(session.backend.raw.node_settled(SETTLED_CHECK_MS)),
+        timeout=SETTLED_CHECK_MS / 1000 + Timeouts.BACKEND_GRACE_S)
+    if settled:
+        session.background_since = None
+        logger.info("kept run finished by itself session_id=%s; nothing reset", session.session_id)
         return False
     session._call_backend(lambda: session.backend.raw.reset(), timeout=reset_wait_s())  # pylint: disable=protected-access
     session._reset_bookkeeping()  # pylint: disable=protected-access

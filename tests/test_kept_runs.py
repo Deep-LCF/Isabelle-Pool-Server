@@ -126,6 +126,25 @@ def _manager_with(session):
     return mgr
 
 
+def test_a_kept_run_that_finished_by_itself_is_not_reset():
+    """SRV-29 (round 3, U8): the marker is cleared only by a later load, and an unchanged
+    file is never reloaded, so the sweep asks the node first."""
+    s = _kept_session()
+    resets = s.backend.raw.reset_calls
+    s.backend.raw.settled = True
+    assert kept_runs.stop_kept_run(s) is False
+    assert s.background_since is None and s.backend.raw.reset_calls == resets
+    assert getattr(s, "fresh_reason", None) is None
+
+
+def test_a_kept_run_still_running_is_reset():
+    s = _kept_session()
+    resets = s.backend.raw.reset_calls
+    s.backend.raw.settled = False
+    assert kept_runs.stop_kept_run(s) is True
+    assert s.background_since is None and s.backend.raw.reset_calls == resets + 1
+
+
 def test_the_sweep_stops_an_overdue_run_and_only_that(monkeypatch):
     monkeypatch.setattr(Timeouts, "KEEP_MAX_S", 20.0)
     s = _kept_session()

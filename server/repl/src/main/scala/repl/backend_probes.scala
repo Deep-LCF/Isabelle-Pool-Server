@@ -277,6 +277,12 @@ trait Backend_Probes { this: ReplBackend =>
     }
   }
 
+  /** True when every command of the current node has settled within `budget_ms` (none
+   *  still running). The kept-run sweep asks it before resetting (SRV-29): a run kept by
+   *  a timed-out incremental load that has since finished by itself is not reset. Prints
+   *  nothing (no command is the call's own). */
+  def node_settled(budget_ms: Long): Boolean = repl_session.settle_current_node(budget_ms)
+
   /** Current theory source text; consumed via GET .../source by both MCPs. */
   def get_source(): Repl_Result = build_result {
     Repl_Output.add_output(repl_session.current_source)

@@ -63,6 +63,10 @@ class _FakeRaw:
         self.step_probe_states = []
         self.sync_calls = []
         self.sync_reply = _SYNC_OK_REPORT
+        self.settled = False  # node_settled: a kept run still runs (SRV-29)
+
+    def node_settled(self, budget_ms):
+        return self.settled
 
     def reset(self):
         self.reset_calls += 1
