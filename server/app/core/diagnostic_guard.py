@@ -73,41 +73,55 @@ _DANGEROUS_RE: Final = re.compile(
     r")(?![A-Za-z0-9_'])"
 )
 
-# ML-evaluating document antiquotations (census, SRV-24). `@{ML …}`, `@{ML_type …}`,
-# `@{define_ML …}` and the others join the user's tokens into an ML program and evaluate it
-# (Isabelle2026 Pure/Thy/document_antiquotations.ML:322-342, 393-399), so closing the
-# wrapper's parenthesis runs arbitrary ML. They live inside document text (`text ‹…›`,
-# formal comments), which the command skeleton blanks, so they are found on the RAW text.
-# Isabelle accepts the name as an identifier, a quoted string with decimal escapes, after a
-# comment, and `@{` itself written as `\064{` in the string form of `text "…"` (all seen
-# live), so: decimal escapes are decoded first, any antiquotation whose name is not a plain
-# identifier is refused, and the ML names are refused in both the `@{…}` and `\<^…>` forms.
-# `@{ML_text …}` only prints its argument and stays allowed.
-_ML_ANTIQ_NAMES: Final = frozenset(
-    {"ML", "ML_infix", "ML_type", "ML_structure", "ML_functor", "define_ML"}
-)
-_ML_CONTROL_RE: Final = re.compile(
-    r"\\<\^(define_ML|ML(?:_infix|_type|_structure|_functor)?)>"
-)
+# ML-evaluating document antiquotations (census, SRV-24; widened in round 3, IR-2 and IR-15).
+# `@{ML …}`, `@{ML_type …}`, `@{define_ML …}` and the others join the user's tokens into an ML
+# program and evaluate it, so closing the wrapper's parenthesis runs arbitrary ML. Isabelle2026
+# registers 21 of them: `ML`, `ML_infix`, `ML_type`, `ML_structure`, `ML_functor`, each also
+# as `_def` and `_ref` (Pure/Thy/document_antiquotations.ML:394-398 through
+# `Latex.index_variants`, Pure/General/latex.ML:230-231), and six `define_ML*` (:400-405).
+# They are matched by pattern, so a variant a later Isabelle adds is refused too; `ML_text`
+# (:399) only prints its argument and stays allowed. `@{lemma prop by method}` runs its method
+# (:256-264, `Proof.global_terminal_proof`), which the command skeleton cannot see inside
+# document text, so `lemma` is refused in the `@{…}` form (its control form `\<^lemma>‹…›`
+# takes one cartouche and cannot carry `by`).
+# They live inside document text (`text ‹…›`, formal comments), which the command skeleton
+# blanks, so they are found on the RAW text. Isabelle accepts the name as an identifier, a
+# quoted string with decimal escapes, after a comment, and `@{` itself written as `\064{` in
+# the string form of `text "…"` (all seen live), so: decimal escapes are decoded first, any
+# antiquotation whose name is not a plain identifier is refused, and the ML names are refused
+# in both the `@{…}` and `\<^…>` forms. A qualifier is cut before matching (`Pure.ML`).
+_ML_ANTIQ_RE: Final = re.compile(r"(?:define_)?ML(?:_[A-Za-z]+)*")
+_ML_ANTIQ_ALLOWED: Final = frozenset({"ML_text"})
+_METHOD_ANTIQ_NAMES: Final = frozenset({"lemma"})  # @{…} form only, see above
+_ML_CONTROL_RE: Final = re.compile(r"\\<\^((?:[A-Za-z][A-Za-z0-9_']*\.)*[A-Za-z][A-Za-z0-9_]*)>")
 _ANTIQ_OPEN_RE: Final = re.compile(r"@\{\s*")
 _ANTIQ_NAME_RE: Final = re.compile(r"[A-Za-z][A-Za-z0-9_'.]*")
 _DECIMAL_ESCAPE_RE: Final = re.compile(r"\\(\d{3})")
 
 
+def is_ml_antiquotation(name: str) -> bool:
+    """An antiquotation name (qualifier cut) that evaluates ML: the `ML*` / `define_ML*`
+    family by pattern, except `ML_text`."""
+    base = name.rsplit(".", 1)[-1]
+    return bool(_ML_ANTIQ_RE.fullmatch(base)) and base not in _ML_ANTIQ_ALLOWED
+
+
 def find_ml_antiquotation(text: str) -> Optional[str]:
-    """Return the first ML-evaluating (or unreadable) document antiquotation in ``text``,
-    as it would be shown to the client, else None. Scans the raw text after decoding
-    Isabelle's ``\\ddd`` decimal escapes, as the outer lexer does for strings."""
+    """Return the first ML-evaluating, method-running (`@{lemma}`) or unreadable document
+    antiquotation in ``text``, as it would be shown to the client, else None. Scans the raw
+    text after decoding Isabelle's ``\\ddd`` decimal escapes, as the outer lexer does for
+    strings."""
     decoded = _DECIMAL_ESCAPE_RE.sub(lambda m: chr(int(m.group(1))), text)
-    control = _ML_CONTROL_RE.search(decoded)
-    if control:
-        return control.group(0)
+    for control in _ML_CONTROL_RE.finditer(decoded):
+        if is_ml_antiquotation(control.group(1)):
+            return control.group(0)
     for opener in _ANTIQ_OPEN_RE.finditer(decoded):
         rest = decoded[opener.end():]
         name = _ANTIQ_NAME_RE.match(rest)
         if name is None:
             return "@{" + rest[:12]  # quoted, escaped, cartouche or comment-led name
-        if name.group(0).rsplit(".", 1)[-1] in _ML_ANTIQ_NAMES:
+        base = name.group(0).rsplit(".", 1)[-1]
+        if is_ml_antiquotation(base) or base in _METHOD_ANTIQ_NAMES:
             return "@{" + name.group(0)
     return None
 
