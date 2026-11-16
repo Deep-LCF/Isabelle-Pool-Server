@@ -94,7 +94,9 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
     and stall each other. If it raises (a refusal, an expired park), the lock is released
     and nothing runs; the caller releases a slot it took after the operation. The session
     counts as ``in_use`` from the lock on, a parked slot wait included (round 3 review
-    IR-31: it read as idle while a fill step parked for up to its ``max_total_s``)."""
+    IR-31: it read as idle while a fill step parked for up to its ``max_total_s``). While it
+    waits for the slot, it is also ``waiting_for_slot``: nothing runs on its backend then, so
+    the sweep still judges its prover (``mid_operation``; IR-43)."""
     lock = op_lock(session)
     try:
         await asyncio.wait_for(lock.acquire(), timeout=max(0.001, wait_s))
@@ -103,7 +105,11 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
     _claim(session, True)
     try:
         if take_slot is not None:
-            await take_slot()
+            session.waiting_for_slot = True
+            try:
+                await take_slot()
+            finally:
+                session.waiting_for_slot = False
         ctx = contextvars.copy_context()  # the request's logging context, as to_thread does
         fut: "asyncio.Future[T]" = asyncio.get_running_loop().run_in_executor(None, ctx.run, fn)
     except BaseException:
@@ -125,6 +131,13 @@ async def run_op(session: Any, fn: Callable[[], T], wait_s: float,
     (and so the lock) to finish, like ``asyncio.to_thread``'s thread."""
     fut = await start_op(session, fn, wait_s, take_slot)
     return await asyncio.shield(fut)
+
+
+def mid_operation(session: Any) -> bool:
+    """An operation may be using the session's backend now (a reset replaces its prover; the
+    sweep leaves its dead-prover check to the request, SRV-34). A step parked for a slot runs
+    nothing, so it is not: a prover that dies meanwhile is the sweep's (round 3 review IR-43)."""
+    return bool(getattr(session, "in_use", False)) and not getattr(session, "waiting_for_slot", False)
 
 
 def busy(session: Any) -> bool:

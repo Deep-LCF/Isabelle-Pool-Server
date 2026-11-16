@@ -19,6 +19,7 @@ from server.app.core import metrics
 from server.app.core.config import Memory
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
+from server.app.services.session_ops import mid_operation
 from server.app.services.memory_monitor import (
     SOURCE_FALLBACK,
     MemoryMonitor,
@@ -188,7 +189,7 @@ class MemoryPolicyMixin:
         operation runs on it: its request's own dead-prover check judges it (SRV-34)."""
         with self._lock:
             held = self._lru.get(session_id)
-            if held is not None and idle_only and getattr(held, "in_use", False):
+            if held is not None and idle_only and mid_operation(held):
                 return False
             session = self._lru.pop(session_id, None)
         if session is None:
@@ -225,7 +226,7 @@ class MemoryPolicyMixin:
         tree = rss_tree(set(scanned.values()))
         dead = []
         for sid, session in pairs:
-            if getattr(session, "in_use", False):  # mid-operation: a reset replaces the prover,
+            if mid_operation(session):  # a reset replaces the prover (a parked step runs none),
                 continue  # so its old pid is gone (SRV-34); the request's own check judges it
             if session.ml_pid is None or session.ml_pid != scanned[sid]:
                 continue  # a reset began and ended inside the scan (reviewer C): next sweep
