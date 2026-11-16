@@ -657,16 +657,10 @@ class _Isabelle_Session:
                                 subgoal_error,
                             )
 
-                    self.command_history.append(
-                        {
-                            "type": "small_step",
-                            "command": command,
-                            "timestamp": start_time,
-                            "success": success,
-                            "subgoal_error": subgoal_error,
-                            "subgoals_count": len(subgoals),
-                        }
-                    )
+                    self.command_history.append({
+                        "type": "small_step", "command": command, "timestamp": start_time,
+                        "success": success, "subgoal_error": subgoal_error,
+                        "subgoals_count": len(subgoals)})
 
                     logger.info(
                         "small-step command finished success=%s subgoals=%s subgoal_error=%s execution_time=%s",
@@ -685,6 +679,8 @@ class _Isabelle_Session:
                         messages=result_messages(result),
                     )
 
+                except SessionNotFound:  # SessionPoisoned from the subgoal read (IR-23): discarded
+                    raise
                 except Exception as e:
                     execution_time = time.time() - start_time
                     logger.exception("small-step result processing failed")

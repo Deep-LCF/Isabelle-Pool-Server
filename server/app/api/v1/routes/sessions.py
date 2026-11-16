@@ -11,6 +11,7 @@ from server.app.core.config import Heap, Server
 from server.app.core.logging import get_logger, logging_context
 
 from server.app.dependencies import get_session_manager
+from server.app.services.backend_waits import discard_state_unknown
 from ..deps import (
     HeapPoolDep,
     LeasedSession,
@@ -187,13 +188,16 @@ async def release_session(
         lease_id = require_lease_id(x_lease_id)
         # Validate the lease BEFORE touching the job (fill_sorries review 4c253fe B1):
         # a caller without the lease must not be able to cancel another client's job.
-        session_manager.get_session(session_id, lease_id=lease_id, require_lease=True)
+        session = session_manager.get_session(session_id, lease_id=lease_id, require_lease=True)
         cancel = getattr(session_manager, "cancel_job", None)
         if cancel is not None:  # a fill job ends with the lease (fill_sorries B2)
             await cancel(session_id)
         logger.info("releasing session lease")
         session_manager.release_session(session_id, lease_id)
         logger.info("session lease released")
+        if getattr(session, "poisoned", False):  # never back into the pool (IR-29)
+            await asyncio.to_thread(discard_state_unknown, session, session_manager,
+                                    "released while poisoned")
         return {"success": True, "session_id": session_id}
 
 

@@ -161,7 +161,8 @@ def _calls_with_session(tree: ast.AST) -> List[Tuple[int, str]]:
     return out
 
 
-ALLOWED = {("execution.py", "discard_state_unknown")}  # a close path, not an operation
+ALLOWED = {("execution.py", "discard_state_unknown"),  # a close path, not an operation
+           ("sessions.py", "discard_state_unknown")}  # release of a poisoned session (IR-29)
 # The fill job discards a poisoned session itself (SRV-28): a close path too.
 FILL_CLOSE_PATHS = {"backend_waits.discard_if_poisoned", "discard_if_poisoned"}
 

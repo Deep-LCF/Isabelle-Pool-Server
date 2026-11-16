@@ -16,7 +16,8 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
-from server.app.services.backend_waits import discard_if_poisoned, effective_read_timeout_s
+from server.app.services.backend_waits import (
+    discard_if_poisoned, discard_state_unknown, effective_read_timeout_s)
 from server.repl.src.python.repl_backend_gateway import ReplBackendGatewayProcess
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger, logging_context
@@ -332,10 +333,14 @@ class SessionManagerHelpersMixin:
         """
         now = time.time()
         to_close: List[uuid.UUID] = []
+        poisoned: List[Any] = []
 
         with self._lock:
             for sid, session in list(self._lru.items()):
                 if session.status == SessionStatus.CLOSED:
+                    continue
+                if getattr(session, "poisoned", False) and not session.leased and not session.in_use:
+                    poisoned.append(session)  # released while poisoned (IR-29): its state is unknown
                     continue
                 if session.leased:
                     if session.is_idle(self.max_lease_age, now=now):
@@ -361,6 +366,9 @@ class SessionManagerHelpersMixin:
                 closed.append(sid)
             except Exception:
                 logger.exception("failed to close idle session session_id=%s", sid)
+
+        for session in poisoned:
+            await asyncio.to_thread(discard_state_unknown, session, self, "poisoned and released")
 
         await self._stop_overdue_kept_runs(now)
 

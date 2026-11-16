@@ -436,8 +436,8 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         """Find a matching session and atomically attach the lease while holding the manager lock."""
         target_key = self.build_dependency_key(theories, field, extra=dependency_extra)
         for sid, session in reversed(self._lru.items()):
-            if session.status != SessionStatus.ACTIVE:
-                continue
+            if session.status != SessionStatus.ACTIVE or getattr(session, "poisoned", False):
+                continue  # a poisoned session is never handed out again (IR-29); the sweep discards it
             if session.leased:
                 continue
             if session.dependency_key != target_key:
