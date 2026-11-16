@@ -77,6 +77,8 @@ class ThreadedBackend:
         while True:
             try:
                 job = self._q.get_nowait()
+                if not job.fut.set_running_or_notify_cancel():
+                    continue  # its caller already gave up (D12): raising here skipped exit()
                 job.fut.set_exception(
                     RuntimeError(f"Backend {self._name} shut down before job executed")
                 )

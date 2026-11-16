@@ -73,3 +73,18 @@ def test_the_import_check_fails_open_on_a_timeout(monkeypatch: pytest.MonkeyPatc
     assert import_coverage.uncovered_imports(session, ["HOL.Real"]) == []  # unjudged: proceed
     gate.set()
     be.close()
+
+
+def test_close_skips_a_queued_job_whose_caller_gave_up() -> None:
+    """A job cancelled before it started (D12) may still be queued at close(). Answering it
+    raised InvalidStateError, so close() left before exit() and the prover kept running."""
+    gate = threading.Event()
+    exits = []
+    be = ThreadedBackend(SimpleNamespace(exit=lambda: exits.append(1)), name="t")  # type: ignore[arg-type]
+    be.submit(gate.wait)  # occupies the worker
+    time.sleep(0.05)
+    queued = be.submit(lambda: None)
+    assert queued.cancel()  # the caller's wait expired before the job started
+    threading.Timer(0.2, gate.set).start()
+    be.close()  # must not raise
+    assert exits == [1]
