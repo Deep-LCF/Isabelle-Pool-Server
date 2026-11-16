@@ -176,21 +176,26 @@ class MemoryPolicyMixin:
             return max(sized, key=lambda p: p[1].rss_bytes or 0)[0]
         return candidates[0][0]
 
-    def discard_dead(self, session_id: Any, reason: str = "prover_died") -> bool:
+    def discard_dead(self, session_id: Any, reason: str = "prover_died",
+                     idle_only: bool = False) -> bool:
         """Remove a session whose ML process is gone (plan-review B2).
 
         Marking it CLOSED is not enough: a CLOSED session left in the LRU is
         skipped by the sweep, refused by close_session, keeps its lease and its
         pool slot. Pops under the lock, closes outside it (best effort — the
         backend has nothing to talk to), counts the eviction. Returns False
-        when the id is unknown (already gone)."""
-        cancel = getattr(self, "cancel_job_nowait", None)
-        if cancel is not None:  # a dead prover's fill job stops (B2)
-            cancel(session_id)
+        when the id is unknown (already gone), or with ``idle_only`` (the sweep) when an
+        operation runs on it: its request's own dead-prover check judges it (SRV-34)."""
         with self._lock:
+            held = self._lru.get(session_id)
+            if held is not None and idle_only and getattr(held, "in_use", False):
+                return False
             session = self._lru.pop(session_id, None)
         if session is None:
             return False
+        cancel = getattr(self, "cancel_job_nowait", None)
+        if cancel is not None:  # a dead prover's fill job stops (B2)
+            cancel(session_id)
         forget = getattr(self, "forget_job", None)
         if forget is not None:  # registry pruned with the session (review S4)
             forget(session_id)
@@ -219,14 +224,15 @@ class MemoryPolicyMixin:
         tree = rss_tree({s.ml_pid for _, s in pairs})
         dead = []
         for sid, session in pairs:
+            if getattr(session, "in_use", False):  # mid-operation: a reset replaces the prover,
+                continue  # so its old pid is gone (SRV-34); the request's own check judges it
             rss = tree.get(session.ml_pid)
             # prover_alive is start-time aware: a reused pid is NOT the session's poly.
             if rss is None or session.prover_alive() is False:
                 dead.append(sid)
             else:
                 session.set_rss(rss, now)
-        for sid in dead:
-            self.discard_dead(sid)
+        dead = [sid for sid in dead if self.discard_dead(sid, idle_only=True)]
         return {"sampled": len(pairs) - len(dead), "dead": len(dead)}
 
     @staticmethod
