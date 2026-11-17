@@ -131,3 +131,28 @@ def test_ir45_a_failed_permissive_step_keeps_its_flags(permissive: LiveSession, 
     body = _step(permissive, text)
     print("\npermissive failed step ->", {k: body.get(k) for k in ("success", "used_sorry")})
     assert body["success"] is False and body["used_sorry"] is True, body
+
+
+FAILED_DOC = ('theory R3W_Failed imports Main begin\nlemma f1: "False" by simp\n'
+              'lemma ok: "True" by simp\n')
+
+
+def test_ir44_a_fact_on_a_failed_proof_says_why_permissive(permissive: LiveSession) -> None:
+    assert permissive.document(FAILED_DOC, timeout=60).json()["success"] is False  # kept
+    body = _step(permissive, 'lemma g: "(2::nat) = 3" using f1 by simp')
+    print("\npermissive g ->", {k: body.get(k) for k in ("success", "used_sorry", "failed_proofs")})
+    assert body["success"] is True and body["used_sorry"] is True, body
+    rows = body["failed_proofs"]
+    assert [r["fact"] for r in rows] == ["g"] and "⌂" not in rows[0]["error"], rows
+    honest = _step(permissive, 'lemma h: "(2::nat) + 2 = 4" by simp')
+    assert honest["used_sorry"] is False and honest["failed_proofs"] == [], honest
+
+
+def test_ir44_the_strict_refusal_has_no_here_symbol(strict: LiveSession) -> None:
+    assert strict.document(FAILED_DOC.replace("R3W_Failed", "R3W_FailedS"),
+                           timeout=60).json()["success"] is False
+    r = strict.post("commands", {"command": 'lemma g: "(2::nat) = 3" using f1 by simp',
+                                 "timeout": 60})
+    body = r.json()
+    assert body["success"] is False and "rests on a proof that failed" in body["error"], body
+    assert "⌂" not in body["error"] and [x["fact"] for x in body["failed_proofs"]] == ["g"]

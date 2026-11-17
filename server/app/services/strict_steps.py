@@ -157,10 +157,15 @@ def after(sess: Any, b: Before, door: str) -> After:
                                               for o in oracles.split(",") if o.strip()})})
         elif tag == "failed":
             name, _, why = rest.partition("\t")
-            a.failed.append({"fact": _short(name), "error": why})
+            a.failed.append({"fact": _short(name), "error": why.replace("\u2302", "")})  # IR-44: no ⌂
         elif tag == "theory_sorry":
             a.theory_sorry = rest == "1"
     return a
+
+
+def failed_proofs(v: Verdict) -> Optional[List[Dict[str, str]]]:
+    """The response's ``failed_proofs`` (IR-44): null when no walk ran, as ``oracles``."""
+    return None if v.oracles is None else v.failed
 
 
 def judge(a: After, own_sorry: bool = False, step_ok: bool = True) -> Verdict:

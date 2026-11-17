@@ -90,6 +90,7 @@ async def execute_command(
         messages=getattr(result, "messages", []) or [],
         used_sorry=verdict.used_sorry,
         oracles=verdict.oracles,
+        failed_proofs=strict_steps.failed_proofs(verdict),
     )
 
 
@@ -169,6 +170,7 @@ async def verify_chunk(
         commands=commands,
         execution_time=float((result or {}).get("execution_time", 0.0) or 0.0),
         oracles=verdict.oracles,
+        failed_proofs=strict_steps.failed_proofs(verdict),
         error=override_error(override, report.get("error")),
         error_kind=error_kind,
     )
@@ -228,6 +230,7 @@ async def load_document(
         execution_time=float(getattr(result, "execution_time", 0.0) or 0.0),
         used_sorry=verdict.used_sorry,
         oracles=verdict.oracles,
+        failed_proofs=strict_steps.failed_proofs(verdict),
         report=report if request.report else None,
     )
 
