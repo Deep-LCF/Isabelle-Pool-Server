@@ -32,7 +32,8 @@ def mode(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> boo
 def test_ir45_a_failed_permissive_step_reads_its_flags_from_pides_text(mode: bool) -> None:
     raw = _Raw(HOST, SORRY_STEP)
     out, v = ss.guarded(_Sess(raw), "lemma \"P\" sorry", lambda: "out", kept=lambda _o: False,
-                        ok=lambda _o: False, keeps_failed=True)
+                        ok=lambda _o: False,
+                        in_node=lambda _o: not mode)  # the backend's word (IR-60)
     door = [c[2] for c in raw.calls if c[0] == "after"]
     assert door == (["" if mode else "step"])  # strict rolled the failed step back (O15 (a))
     if not mode:

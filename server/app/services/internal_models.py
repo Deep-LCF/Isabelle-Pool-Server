@@ -18,6 +18,9 @@ class SmallStepExecuteResult(BaseModel):
     execution_time: float
     # The step's errors and warnings with their severity (REPL-25, D9)
     messages: List[Dict[str, str]] = Field(default_factory=list)
+    # The backend kept the step's text in the node (Scala `Repl_Result.in_node`; round 3 W-round
+    # review IR-60): false after a timeout, a strict rollback or a step after `end`. Internal.
+    in_node: bool = False
 
 
 class BigStepExecuteResult(BaseModel):

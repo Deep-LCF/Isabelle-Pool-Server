@@ -17,6 +17,15 @@ class Repl_Result() {
 
   private val message_buffer = new mutable.ListBuffer[Message]()
   private val status_buffer = new mutable.ListBuffer[String]()
+  private var text_in_node = false
+
+  /** The call's text is in the node when it returns: a step inserted it and nothing rolled it
+   *  back (round 3 W-round review IR-60). False for a step that timed out, one the strict mode
+   *  rolled back, one after `end` (nothing inserted), and every call that is not a step. Python
+   *  reads a failed step's flags from the node only when this is true. */
+  def in_node(): Boolean = text_in_node
+
+  private[repl] def set_in_node(b: Boolean): Unit = text_in_node = b
 
   def add_output(message: String): Unit =
     if (message.nonEmpty) message_buffer.append(OutputMessage(message))
@@ -126,4 +135,6 @@ object Repl_Output {
   def add_status(status: String): Unit = result.add_status(status)
 
   def has_failure: Boolean = result.has_failure
+
+  def set_in_node(b: Boolean): Unit = result.set_in_node(b)
 }

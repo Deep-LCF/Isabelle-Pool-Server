@@ -219,13 +219,15 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
             kept: Callable[[Any], bool], own_sorry: Callable[[Any], bool] = lambda _o: False,
             ran: Callable[[Any], bool] = lambda _o: True,
             ok: Callable[[Any], bool] = lambda _o: True,
-            keeps_failed: bool = False) -> Tuple[Any, Verdict]:
+            in_node: Callable[[Any], bool] = lambda _o: False) -> Tuple[Any, Verdict]:
     """``run`` (a step or a chunk) between the two queries; inside the session's operation.
     ``kept(out)``: the text stayed in the document: a step or chunk that succeeded (a failed
     chunk, a timed-out step and, in the strict mode, a failed step are rolled back by the
     backend; IR-38). ``ran(out)``: the session is still fit to query (no dead prover).
-    ``ok(out)``: Isabelle reported no failure of the step's own commands. ``keeps_failed``:
-    the permissive mode keeps a failed text (a step), so its flags are read from it (IR-45)."""
+    ``ok(out)``: Isabelle reported no failure of the step's own commands. ``in_node(out)``: the
+    backend's word that a failed text is still in the node (a step: Scala's ``in_node``), so its
+    flags are read from it (IR-45); never guessed from the mode, since a step the backend rolled
+    back or never inserted would read the previous step's commands (IR-60)."""
     b = before(sess, text)
     if strict() and b.findings:
         raise StrictRefused(b.findings)  # nothing ran
@@ -236,9 +238,8 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
     if not ran(out):
         return out, Verdict(oracles=None)
     is_kept = kept(out)
-    in_node = is_kept or (keeps_failed and not strict())
     try:
-        a = after(sess, b, "step" if in_node else "")
+        a = after(sess, b, "step" if is_kept or in_node(out) else "")
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
         v = Verdict(used_sorry=True, oracles=None)  # cannot vouch for it

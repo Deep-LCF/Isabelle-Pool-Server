@@ -6,6 +6,8 @@
 - IR-40 (O21): a step whose text PIDE read as the rest of an earlier open comment answered
   success for a claim that never ran. A step must start at a token boundary as PIDE reads the
   node: otherwise it fails with a plain message; strict rolls it back, permissive keeps it.
+- IR-60 (REVIEW_IMPL_ROUND3_ROUND3.md): a permissive step the backend did not keep (a timeout,
+  a step after `end`) answered the previous step's `used_sorry`.
 """
 
 from __future__ import annotations
@@ -146,6 +148,37 @@ def test_ir44_a_fact_on_a_failed_proof_says_why_permissive(permissive: LiveSessi
     assert [r["fact"] for r in rows] == ["g"] and "⌂" not in rows[0]["error"], rows
     honest = _step(permissive, 'lemma h: "(2::nat) + 2 = 4" by simp')
     assert honest["used_sorry"] is False and honest["failed_proofs"] == [], honest
+
+
+SORRY_A = 'lemma a: "True" sorry'
+SLEEPS = 'lemma b: "True" by (sleep 8)'  # Pure's delay method: a timeout without ML
+
+
+def test_ir60_a_timed_out_step_after_a_sorry_has_no_flags(permissive: LiveSession) -> None:
+    permissive.enter("R3W_Sleep")
+    assert _step(permissive, SORRY_A)["used_sorry"] is True
+    r = permissive.post("commands", {"command": SLEEPS, "timeout": 2})
+    body = r.json()
+    print("\npermissive timeout ->", {k: body.get(k) for k in ("success", "used_sorry", "error")})
+    assert r.status_code == 200 and body["success"] is False, body
+    assert "rolled back" in (body.get("error") or ""), body
+    assert body["used_sorry"] is False, body  # the previous step's sorry is not this step's
+
+
+def test_ir60_a_step_after_end_has_no_flags(permissive: LiveSession) -> None:
+    doc = ('theory R3W_End imports Main begin\n' + SORRY_A + '\nend\n')
+    assert permissive.document(doc, timeout=60).status_code == 200
+    body = _step(permissive, 'lemma c: "True" by simp')
+    print("\npermissive after end ->", {k: body.get(k) for k in ("success", "used_sorry", "error")})
+    assert body["success"] is False and "theory already ended" in (body.get("error") or ""), body
+    assert body["used_sorry"] is False, body
+
+
+def test_ir60_strict_control(strict: LiveSession) -> None:
+    strict.enter("R3W_SleepS")
+    assert _step(strict, SORRY_A)["used_sorry"] is True
+    body = strict.post("commands", {"command": SLEEPS, "timeout": 2}).json()
+    assert body["success"] is False and body["used_sorry"] is False, body
 
 
 def test_ir44_the_strict_refusal_has_no_here_symbol(strict: LiveSession) -> None:

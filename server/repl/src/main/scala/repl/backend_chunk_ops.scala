@@ -54,8 +54,12 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
     val before = repl_session.last_text_edit
     repl_session.send_edit(isar_string)
     val inserted = repl_session.last_text_edit.exists(e => !before.exists(_ eq e))
+    Repl_Output.set_in_node(inserted)  // IR-60: cleared below when the text is discarded
     if (!repl_session.output_current_node_results(wall_budget_ms)) {
-      if (inserted) repl_session.discard_last_edit()
+      if (inserted) {
+        repl_session.discard_last_edit()
+        Repl_Output.set_in_node(false)
+      }
       Repl_Output.add_error(
         s"Command timed out after ${wall_budget_ms} ms (still running)" +
           (if (inserted) " — rolled back, the document is unchanged; retry with a larger timeout"
@@ -68,6 +72,7 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
       } catch { case ERROR(msg) => Repl_Output.add_error("the step's token boundary could not be checked: " + msg) }
       if (inserted && rollback_failed && Repl_Output.has_failure) {
         repl_session.discard_last_edit()
+        Repl_Output.set_in_node(false)
         Repl_Output.add_error(Backend_Chunk_Ops.STRICT_ROLLED_BACK)
       }
     }

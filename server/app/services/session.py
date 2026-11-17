@@ -680,6 +680,7 @@ class _Isabelle_Session:
                         subgoals=subgoals,
                         execution_time=execution_time,
                         messages=result_messages(result),
+                        in_node=bool(getattr(result, "in_node", lambda: False)()),  # IR-60
                     )
 
                 except SessionNotFound:  # SessionPoisoned from the subgoal read (IR-23): discarded

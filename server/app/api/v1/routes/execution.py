@@ -68,7 +68,8 @@ async def execute_command(
             lambda: session.execute_command(request.command, request.timeout),
             session, session_manager),
         kept=lambda out: bool(getattr(out[0], "success", False)), ran=lambda out: out[1] is None,
-        ok=lambda out: bool(getattr(out[0], "success", False)), keeps_failed=True),
+        ok=lambda out: bool(getattr(out[0], "success", False)),
+        in_node=lambda out: bool(getattr(out[0], "in_node", False))),
         op_wait_s(request.timeout))
     logger.info(
         "command finished success=%s execution_time=%s",
