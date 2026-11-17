@@ -9,6 +9,7 @@ read-only info/reporting. All methods reference `self.*` (instance state created
 from __future__ import annotations
 
 import asyncio
+import collections
 import functools
 import hashlib
 import threading
@@ -17,12 +18,13 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from server.app.services.backend_waits import (
-    discard_if_poisoned, discard_state_unknown, effective_read_timeout_s)
+    discard_if_poisoned, discard_state_unknown, effective_read_timeout_s, java_error_line)
 from server.repl.src.python.repl_backend_gateway import ReplBackendGatewayProcess
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
-from server.app.errors import GatewayUnavailable, SessionError
+from server.app.errors import (
+    GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone, SessionNotFound, SessionStartError)
 from server.app.services.session import SessionStatus, _Isabelle_Session
 from server.app.services import kept_runs, session_ops
 from server.app.services.session_memory import expiry_fields, memory_fields
@@ -66,6 +68,46 @@ class SessionManagerHelpersMixin:
     pick_evictable_locked: Callable[..., Any]
     reap_orphan_backends: Callable[[], List[str]]  # BackendReaperMixin
     cleanup_interval: float
+
+    # ----- ended sessions (caller-reporting G22) ---------------------------
+    # A session the server ended answers its next call with when and why (404 session_gone),
+    # not the 404 of an id that never existed. Bounded: the oldest records are forgotten.
+    ENDED_KEEP = 2000
+
+    def note_ended(self, sid: uuid.UUID, reason: str) -> None:
+        ended = self.__dict__.setdefault("_ended", collections.OrderedDict())
+        ended[sid] = (reason, time.time())
+        ended.move_to_end(sid)
+        while len(ended) > self.ENDED_KEEP:
+            ended.popitem(last=False)
+
+    def pop_ended_locked(self, sid: uuid.UUID, reason: str) -> Any:
+        """Take a session out of the pool and record why. Caller holds ``_lock``."""
+        self.note_ended(sid, reason)
+        return self._lru.pop(sid, None)
+
+    def missing(self, sid: uuid.UUID) -> SessionNotFound:
+        """The 404 for an id not in the pool: why it ended, if this server ended it."""
+        record = self.__dict__.get("_ended", {}).get(sid)
+        if record is None:
+            return SessionNotFound(
+                f"no session {sid}: it never existed here, or ended before the server's last "
+                f"restart or more than {self.ENDED_KEEP} sessions ago; nothing was done")
+        reason, at = record
+        return SessionGone(
+            f"session {sid} ended {time.time() - at:.0f} s ago: {reason}; its document and "
+            "checkpoints are gone, so nothing was done: open a new session")
+
+    def start_failed(self, where: str, exc: Exception) -> SessionError:
+        """A creation that failed: the pool-full and gateway answers keep their 503 (G24); any
+        other says that nothing was created, and whether a retry can help (G23)."""
+        if isinstance(exc, (PoolExhausted, GatewayUnavailable)):
+            return exc
+        line = java_error_line(exc)
+        logger.error("%s: the new session could not start: %s", where, line)
+        return SessionStartError(  # Session_Manager.failed_load_message: the client's theories
+            f"the new session could not start ({line}); nothing was created",
+            retry=Retry.CHANGE_INPUT if "did not load" in line else Retry.SAFE)
 
     # ----- gateway lifecycle / recovery -----------------------------------
     def _where(self, func_name: str) -> str:
@@ -131,6 +173,9 @@ class SessionManagerHelpersMixin:
         metrics.gateway_restarts.inc()
         with self._lock:
             dead = list(self._lru.values())
+            for sid in list(self._lru):
+                self.note_ended(sid, "the server restarted its gateway (out of memory or "
+                                     "unresponsive), and every session on it ended")
             self._lru.clear()
         logger.error("purging %d session(s) belonging to the dead gateway", len(dead))
         for s in dead:
@@ -163,7 +208,8 @@ class SessionManagerHelpersMixin:
         try:
             return uuid.UUID(str(session_id))
         except Exception as e:
-            raise SessionError(f"{where}: invalid session_id '{session_id}'") from e
+            raise SessionNotFound(f"'{session_id}' is not a session id (a UUID); nothing was done "
+                                  f"({where})") from e  # G27: it was a 500
 
     def _normalize_theories(self, theories: Optional[List[str]]) -> List[str]:
         if not theories:
@@ -202,7 +248,8 @@ class SessionManagerHelpersMixin:
         sid = self.pick_evictable_locked()
         if sid is None:
             return None
-        return sid, self._lru.pop(sid)
+        return sid, self.pop_ended_locked(  # G22
+            sid, "the server evicted it under memory pressure (it was idle and unleased)")
 
     def _relieve_memory_pressure(self, where: str, extra_bytes: int = 0):
         """Evict idle UNLEASED sessions (largest first when sized) while the
@@ -332,7 +379,7 @@ class SessionManagerHelpersMixin:
         Returns the ids that were closed (for tests/diagnostics).
         """
         now = time.time()
-        to_close: List[uuid.UUID] = []
+        to_close: List[Tuple[uuid.UUID, str]] = []  # with why, for the session's next caller (G22)
         poisoned: List[Any] = []
 
         with self._lock:
@@ -349,19 +396,21 @@ class SessionManagerHelpersMixin:
                             "session_id=%s lease_id=%s idle_for=%.0fs",
                             sid, session.lease_id, now - session.last_activity,
                         )
-                        to_close.append(sid)
+                        to_close.append((sid, f"its lease was idle for over {self.max_lease_age:.0f} s "
+                                              "(ISABELLE_MAX_LEASE_AGE), so the server closed it"))
                     continue
                 if session.is_idle(self.idle_timeout, now=now):
-                    to_close.append(sid)
+                    to_close.append((sid, f"it was idle for over {self.idle_timeout:.0f} s "
+                                          "(ISABELLE_IDLE_TIMEOUT), so the server closed it"))
 
         closed: List[uuid.UUID] = []
-        for sid in to_close:
+        for sid, why in to_close:
             logger.info("closing idle session session_id=%s", sid)
             try:
                 cancel = getattr(self, "cancel_job", None)
                 if cancel is not None:  # a reaped lease takes its fill job with it (B2)
                     await cancel(sid)
-                await asyncio.to_thread(self.close_session, sid, require_lease=False)
+                await asyncio.to_thread(self.close_session, sid, require_lease=False, reason=why)
                 metrics.sessions_evicted.labels("idle").inc()
                 closed.append(sid)
             except Exception:

@@ -218,7 +218,8 @@ class BuildVerifier:
             logger.error("big-step cannot read Isabelle's global theories: %s", exc)
             return BigStepExecuteResult(
                 success=False, execution_time=0.0, mode="build_strict", theory_verified=False,
-                error=f"cannot check theory_name against Isabelle's global theories ({exc})")
+                error=f"cannot check theory_name against Isabelle's global theories ({exc}); "
+                      "nothing was checked, so this is no verdict on the text: retry later (G41)")
         if theory_name in reserved:
             raise TheoryNameRefused(
                 f"theory_name {theory_name!r} is the name of one of Isabelle's global theories: "

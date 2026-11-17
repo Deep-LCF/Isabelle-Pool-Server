@@ -21,7 +21,7 @@ import contextlib
 from typing import Any, Callable, Optional, Tuple, TypeVar
 
 from server.app.core.logging import get_logger
-from server.app.errors import SessionNotFound, SessionPoisoned
+from server.app.errors import SessionGone, SessionPoisoned
 from server.app.services.backend_waits import (
     ERROR_KIND_SESSION_POISONED,
     POISONED_TEXT,
@@ -80,7 +80,7 @@ def run_with_memory_hooks(
     except Exception:
         if check_prover_dead(session):
             _discard(session, session_manager)
-            raise SessionNotFound(PROVER_DIED_TEXT) from None
+            raise SessionGone(PROVER_DIED_TEXT) from None  # discarded: open a new one (G22)
         raise
     try:
         if check_prover_dead(session):

@@ -249,10 +249,10 @@ trait Backend_Probes { this: ReplBackend =>
             not_run("not inside a proof, so there is no goal")
           // budget expiry: an answer the caller can act on, not an exception
           // that surfaced as HTTP 500 "Internal server error" (2026-11-09)
-          case ERROR(msg) if msg.contains("Timeout waiting for") =>
-            List(s"sledgehammer timed out (budget ${timeout_s}s + " +
-              s"${sledgehammer_grace_ms(timeout_s) / 1000L}s grace): use a smaller timeout_s " +
-              "or sledgehammer a smaller goal")
+          case ERROR(msg) if msg.contains("Timeout waiting for") =>  // an answer, not a suggestion (G39)
+            List("outcome=timeout", s"reason=sledgehammer did not answer within its budget " +
+              s"(${timeout_s}s + ${sledgehammer_grace_ms(timeout_s) / 1000L}s grace), so it was " +
+              "stopped; nothing changed: use a smaller timeout_s or sledgehammer a smaller goal")
         }
     suggestions.asJava
   }
@@ -298,9 +298,11 @@ trait Backend_Probes { this: ReplBackend =>
     def note_timeout(settled: Boolean): Unit =
       if (!settled)
         Repl_Output.add_error(
-          s"Diagnostic timed out after ${wall_budget_ms} ms (still running) — removed; output is partial")
+          s"Diagnostic timed out after ${wall_budget_ms} ms (still running): the query was " +
+            "removed, the document is unchanged, the output is partial; retry with a larger timeout")
     if (!repl_session.current_thy_begun)
-      Repl_Output.add_error("Cannot run probe without beginning theory.")
+      Repl_Output.add_error("the theory is not begun, so the query did not run: call " +
+        "enter_theory with imports, or send the theory header first")
     else if (repl_session.current_thy_ended) {
       repl_session.with_probe_before_end { insert =>
         insert(isar_string).foreach { offset =>

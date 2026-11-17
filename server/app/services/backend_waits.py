@@ -22,7 +22,7 @@ import py4j.protocol
 from server.app.core.config import Repl, Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import (
-    BackendRunningTimeout, BackendTimeout, SessionNotFound, SessionPoisoned, SnapshotOutdated)
+    BackendError, BackendRunningTimeout, BackendTimeout, SessionGone, SessionPoisoned, SnapshotOutdated)
 from server.app.services.threaded_backend import T, ThreadedBackend
 
 logger = get_logger(__name__)
@@ -246,7 +246,7 @@ def call_backend(backend: ThreadedBackend, session_id: Any, fn: Callable[[], T],
     except py4j.protocol.Py4JJavaError as e:
         if OUTDATED_MARKER in str(e):  # Scala's Document_Utils.OUTDATED_SNAPSHOT (IR-52)
             raise SnapshotOutdated(OUTDATED_TEXT) from None
-        raise
+        raise BackendError(f"the backend failed: {java_error_line(e)}") from None  # G25
     except py4j.protocol.Py4JNetworkError:
         if session is None:
             raise
@@ -263,14 +263,16 @@ def call_backend(backend: ThreadedBackend, session_id: Any, fn: Callable[[], T],
                 "it was not run, so a retry is safe") from None
         raise BackendRunningTimeout(
             f"Backend call timed out after {timeout:.1f}s while running; it may still "
-            "finish in the backend, so the session state is unknown") from None
+            "finish in the backend, so the session state is unknown. The session stays open "
+            "and queues the next call behind this one: read GET …/source or …/state before "
+            "repeating a call that changes the document (G35)") from None
     except RuntimeError as e:
         # A session looked up via get_session can be closed/evicted before the
         # operation reaches the worker; report that truthfully as a retryable 404.
         if "shutting down" in str(e) or "shut down before job executed" in str(e):
-            raise SessionNotFound(
-                f"Session {session_id} was closed while the request was in flight"
-            ) from None
+            raise SessionGone(
+                f"Session {session_id} was closed while the request was in flight; nothing "
+                "ran: open a new session") from None
         raise
 
 

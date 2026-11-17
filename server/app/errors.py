@@ -104,6 +104,15 @@ class SessionNotFound(SessionError):
     retry = Retry.NEVER
 
 
+class SessionGone(SessionNotFound):
+    """A session the server ended (closed, reaped, evicted, its prover died, its gateway
+    restarted): the 404 says when and why (caller-reporting G22)."""
+    status = 404
+    error_word = "session_gone"
+    state = State.DISCARDED
+    retry = Retry.NEW_SESSION
+
+
 class SessionPoisoned(SessionNotFound):
     """A Py4J network error on a worker call: the JVM's state for this session is
     unknown, so the session is refused and discarded (REPL-23, decision D11)."""
@@ -134,6 +143,15 @@ class BackendRunningTimeout(BackendTimeout):
     unchecked. The strict mode discards the session (round 3 review IR-48); a 504 otherwise."""
     status = 504
     error_word = "backend_timeout_running"
+    state = State.UNKNOWN
+    retry = Retry.CHECK_STATE
+
+
+class BackendError(SessionError):
+    """The backend raised an error the server has no other word for: 502 with Isabelle's own
+    line (never the Java stack; caller-reporting G25). What it changed is unknown."""
+    status = 502
+    error_word = "backend_error"
     state = State.UNKNOWN
     retry = Retry.CHECK_STATE
 

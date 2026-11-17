@@ -445,7 +445,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
   def send_edit(isar_string: String, node: Option[Document.Node.Name] = None): Unit = {
     val edits = current_thy_info match {
       case None =>
-        Repl_Output.add_error("Cannot make edits without entering theory.")
+        Repl_Output.add_error("no theory is entered, so nothing was inserted: call enter_theory first")
         List()
       case Some(thy_info) =>
         val text_edit = Edit_Utils.insert_text_edit(isar_string, thy_info)

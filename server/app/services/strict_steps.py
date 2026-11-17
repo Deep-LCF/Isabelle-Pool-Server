@@ -254,7 +254,8 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
         v = unverified(_first_line(exc))  # cannot vouch for it
         if strict() and is_kept:
             _rolled_back(sess, "a check that could not run")
-            v.error = f"the strict check could not run ({_first_line(exc)}); the step was rolled back"
+            v.error = (f"the strict check could not run ({_first_line(exc)}); the step was rolled back: "
+                       "retry it (G41)")
             v.rolled_back = True
             v.error_kind = ERROR_KIND_PROBE_FAILED
         return out, v
@@ -267,7 +268,7 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
         if strict() and is_kept:
             _rolled_back(sess, "a check that could not run")
             v.error = ("the strict check could not run (the query before the step failed); "
-                       "the step was rolled back")
+                       "the step was rolled back: retry it")
             v.error_kind, v.rolled_back = ERROR_KIND_PROBE_FAILED, True
         return out, v
     v = judge(a, own_sorry(out), ok(out))

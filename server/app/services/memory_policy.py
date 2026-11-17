@@ -90,6 +90,15 @@ def _capped(rows: List[Dict[str, Any]], cap: int) -> Tuple[List[Dict[str, Any]],
     return rows[:cap], len(rows) > cap
 
 
+# Why ``discard_dead`` ended a session, for its next caller (caller-reporting G22).
+ENDED_WHY = {
+    "prover_died": "its prover process died (error_kind prover_died), so the server discarded it",
+    "session_poisoned": ("its state became unknown (error_kind session_poisoned: a backend "
+                         "connection failed, or a rollback or reset failed), so the server "
+                         "discarded it"),
+}
+
+
 class MemoryPolicyMixin:
     """Capacity warnings, memory facts and build admission on top of
     ``MemoryMonitor``."""
@@ -192,6 +201,8 @@ class MemoryPolicyMixin:
             if held is not None and idle_only and mid_operation(held):
                 return False
             session = self._lru.pop(session_id, None)
+            if session is not None and hasattr(self, "note_ended"):  # its next caller learns why (G22)
+                self.note_ended(session_id, ENDED_WHY.get(reason, f"the server discarded it ({reason})"))
         if session is None:
             return False
         cancel = getattr(self, "cancel_job_nowait", None)

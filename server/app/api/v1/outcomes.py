@@ -86,3 +86,24 @@ def document_outcome(success: bool, verdict: Any, override: Optional[str], repor
     if timed_out:
         return _words(State.RESET, Retry.LARGER_TIMEOUT)
     return _words(State.KEPT, Retry.CHANGE_INPUT)
+
+
+RESET_TIMEOUT_TEXT = ("the load timed out: it reset the previous document first and its own text "
+                      "was discarded, so the document is empty now; retry with a larger timeout")
+KEPT_RUNNING_NOTE = ("the load timed out and its text is kept: it still runs in the background "
+                     "(background_since) and the server resets it after ISABELLE_KEEP_MAX_S; send "
+                     "the load again with a larger timeout to wait for it")
+BACKGROUND_NOTE = ("an earlier document load's text is still running in the background "
+                   "(background_since): this call waited behind it, so a larger timeout helps only "
+                   "once that run ends or is reset")
+
+
+def session_note(session: Any, state: Optional[str], retry: Optional[str], own: Optional[str]) -> Optional[str]:
+    """The note a step or chunk answer carries: its own first (a kept text, an unrun walk); a
+    timeout behind a kept background run (G29); why the document was reset by the sweep (G15)."""
+    if own:
+        return own
+    if retry == Retry.LARGER_TIMEOUT.value and getattr(session, "background_since", None) is not None:
+        return BACKGROUND_NOTE
+    fresh = getattr(session, "fresh_reason", None)
+    return str(fresh) if fresh and state is not None else None

@@ -22,7 +22,9 @@ from server.app.services.session_ops import op_wait_s, run_op
 from server.app.services.success_checker import ERROR_KIND_PROVER_DIED
 from server.app.services.theory_parsing import parse_theory_header, suggested_field
 
-from ..outcomes import KEPT_NOTE, chunk_failure_text, chunk_outcome, document_outcome, step_outcome
+from ..outcomes import (
+    KEPT_NOTE, KEPT_RUNNING_NOTE, RESET_TIMEOUT_TEXT, chunk_failure_text, chunk_outcome,
+    document_outcome, session_note, step_outcome)
 from ..deps import LeasedSession, SessionManagerDep
 from ..memory_hooks import (
     PROVER_DIED_TEXT,
@@ -96,7 +98,8 @@ async def execute_command(
         oracles=verdict.oracles,
         failed_proofs=strict_steps.failed_proofs(verdict),
         state=state, retry=retry,
-        note=KEPT_NOTE if state == State.KEPT.value else verdict.note,
+        note=session_note(session, state, retry,
+                          KEPT_NOTE if state == State.KEPT.value else verdict.note),
     )
 
 
@@ -163,6 +166,10 @@ async def verify_chunk(
         error_text, session_manager, timed_out=timed_out, override=override
     )
     state, retry = chunk_outcome(success, report, override)
+    chunk_error = override_error(override, report.get("error") or (  # a failure says why (G11)
+        None if success else chunk_failure_text(report, error_text)))
+    if override == ERROR_KIND_SESSION_POISONED and chunk_error and POISONED_TEXT not in chunk_error:
+        chunk_error = f"{chunk_error}; {POISONED_TEXT}"  # the session was discarded (G17)
     logger.info(
         "verify_chunk done success=%s proof_open=%s pending_qed=%s used_sorry=%s timed_out=%s commands=%s stuck_line=%s",
         success, proof_open, pending_qed, used_sorry, timed_out, len(commands), stuck_line,
@@ -178,10 +185,9 @@ async def verify_chunk(
         execution_time=float((result or {}).get("execution_time", 0.0) or 0.0),
         oracles=verdict.oracles,
         failed_proofs=strict_steps.failed_proofs(verdict),
-        error=override_error(override, report.get("error") or (  # a failure says why (G11)
-            None if success else chunk_failure_text(report, error_text))),
+        error=chunk_error,
         error_kind=error_kind,
-        state=state, retry=retry, note=verdict.note,
+        state=state, retry=retry, note=session_note(session, state, retry, verdict.note),
     )
 
 
@@ -230,8 +236,10 @@ async def load_document(
         success, error, override = False, verdict.error, verdict.error_kind  # before the probe)
     elif not override and (report or {}).get("probe_error"):  # proof_open unknown, REPL-11
         override = ERROR_KIND_PROBE_FAILED
-    state, retry = document_outcome(success, verdict, override, report,
-                                    getattr(session, "background_since", None) is not None)
+    kept_running = getattr(session, "background_since", None) is not None
+    state, retry = document_outcome(success, verdict, override, report, kept_running)
+    if state == State.RESET.value and retry == Retry.LARGER_TIMEOUT.value and not verdict.error:
+        error = RESET_TIMEOUT_TEXT  # not the step's "rolled back, the document is unchanged" (G13)
     return DocumentLoadResponse(
         success=success,
         theory=theory,
@@ -243,7 +251,8 @@ async def load_document(
         oracles=verdict.oracles,
         failed_proofs=strict_steps.failed_proofs(verdict),
         report=report if request.report else None,
-        state=state, retry=retry, note=verdict.note,
+        state=state, retry=retry,
+        note=KEPT_RUNNING_NOTE if state == State.KEPT.value and kept_running else verdict.note,
     )
 
 
@@ -283,10 +292,11 @@ async def enter_theory(
         if uncovered:
             raise ImportsNotCovered(uncovered, list(getattr(session, "theories", [])))
     try:
+        budget = request.timeout if request else None  # a header that timed out names it (G37)
         _, override = await run_op(  # the hook is the first chance to learn the ML pid
             session, lambda: run_with_memory_hooks(
-                lambda: session.enter_thy(theory_name, imports=imports),
-                session, session_manager), op_wait_s())
+                lambda: session.enter_thy(theory_name, timeout=budget, imports=imports),
+                session, session_manager), op_wait_s(budget))
     except SessionError as exc:  # a rejected header is the client's input: 422
         raise as_header_failed(exc) from None
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)

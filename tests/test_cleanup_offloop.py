@@ -48,7 +48,7 @@ def _bare_manager(n_sessions: int, close_seconds: float):
     mgr.gateway = None  # skip the gateway-recovery branch
     closed = []
 
-    def slow_close(sid, *, require_lease=True):  # stands in for the blocking close
+    def slow_close(sid, *, require_lease=True, reason=""):  # stands in for the blocking close
         time.sleep(close_seconds)
         closed.append(sid)
         mgr._lru.pop(sid, None)
@@ -99,7 +99,7 @@ def test_cleanup_sweep_survives_a_failing_close(caplog):
 async def _run_failing_close(caplog):
     mgr, closed = _bare_manager(n_sessions=2, close_seconds=0.0)
 
-    def boom(sid, *, require_lease=True):
+    def boom(sid, *, require_lease=True, reason=""):
         raise RuntimeError("backend gone")
 
     mgr.close_session = boom

@@ -33,6 +33,7 @@ from .internal_models import (
     SmallStepExecuteResult,
 )
 from .theory_chunks import preview_text
+from .import_coverage import as_header_failed
 from .theory_parsing import build_theory_header, parse_theory_header
 
 logger = get_logger(__name__)
@@ -560,8 +561,8 @@ class _Isabelle_Session:
                         self._loaded_text = text
                         self._call_backend(lambda: self.backend.raw.seal_document_load(),  # G5
                                            timeout=read_wait_s(timeout, "enter_thy"))
-                except SessionError:
-                    raise  # already typed (e.g. SessionNotFound) — keep its HTTP mapping
+                except SessionError as e:  # typed; a rejected header came after the reset (G13)
+                    raise as_header_failed(e, reset=not sync_used) from None
                 except Exception as e:
                     execution_time = time.time() - start_time
                     msg = f"{type(e).__name__}"
@@ -841,7 +842,8 @@ class _Isabelle_Session:
                     logger.info("checkpoint saved checkpoint_id=%s", checkpoint_id)
                     return CheckPointInfo(checkpoint_id=checkpoint_id, timestamp=timestamp)
                 except Exception as e:
-                    reraise_poisoned(e)
+                    if isinstance(e, SessionError):  # typed: its own answer (G26)
+                        raise
                     logger.exception("failed to save checkpoint")
                     return SessionExecutionError(error=str(e), execution_time=time.time() - start_time)
         finally:

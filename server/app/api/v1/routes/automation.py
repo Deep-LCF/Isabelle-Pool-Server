@@ -10,7 +10,7 @@ from server.app.services.session_ops import run_op
 from server.app.services.sledgehammer_budget import http_wait_tip_s
 from server.app.errors import Retry, State
 from server.app.services.success_checker import (
-    SH_ERROR, SH_NOT_RUN, SH_PROVED, classify_sledgehammer, sledgehammer_fields)
+    SH_ERROR, SH_NOT_RUN, SH_PROVED, SH_TIMEOUT, classify_sledgehammer, sledgehammer_fields)
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
 from ..memory_hooks import override_error, run_with_memory_hooks, track_atps
@@ -57,6 +57,9 @@ async def sledgehammer(
         state, retry = State.DISCARDED.value, Retry.NEW_SESSION.value
     elif outcome == SH_NOT_RUN:
         error, state, retry = fields.get("reason"), State.UNCHANGED.value, Retry.NEVER.value
+    elif outcome == SH_TIMEOUT:  # stopped at the server's budget (reason), or the provers' own
+        error, state = fields.get("reason"), State.UNCHANGED.value
+        retry = (Retry.CHANGE_INPUT if fields.get("reason") else Retry.LARGER_TIMEOUT).value
     metrics.sledgehammer_total.labels("success" if found else "failure").inc()
     logger.info(
         "sledgehammer finished found=%s suggestions=%s elapsed=%.2f",

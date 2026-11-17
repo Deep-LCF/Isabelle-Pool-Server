@@ -106,3 +106,43 @@ def test_a_timed_out_step_says_a_larger_timeout_may_help(s: LiveSession) -> None
     body = _json(s.post("commands", {"command": 'lemma z: "True" by (sleep 8)', "timeout": 2}))
     assert body["success"] is False, body
     _contract(body, "rolled_back", "larger_timeout")
+
+
+# ----- round C2 -------------------------------------------------------------------------------
+
+def test_g22_a_closed_session_says_it_ended_and_why() -> None:
+    api = Api(MAIN_URL)
+    with api.session(label="caller-reporting-gone") as sess:
+        sid, lease = sess.sid, sess.lease
+        assert api.http.delete(f"{Api.S}/{sid}", headers=api._h(lease)).status_code == 200  # pylint: disable=protected-access
+        r = api.http.post(f"{Api.S}/{sid}/commands", json={"command": LEMMA}, headers=api._h(lease))  # pylint: disable=protected-access
+        body = _json(r)
+        assert r.status_code == 404 and body["error"] == "session_gone", body
+        assert "closed by its client" in body["detail"], body
+        _contract(body, "discarded", "new_session")
+    api.close()
+
+
+def test_g27_a_bad_session_id_is_a_404() -> None:
+    api = Api(MAIN_URL)
+    r = api.http.post(f"{Api.S}/abc/commands", json={"command": LEMMA}, headers={"X-Lease-Id": "x"})
+    assert r.status_code == 404 and _json(r)["error"] == "session_not_found", r.text
+    api.close()
+
+
+def test_g36_a_negative_timeout_is_refused_before_anything_runs(s: LiveSession) -> None:
+    r = s.post("commands", {"command": LEMMA, "timeout": -1})
+    assert r.status_code == 422 and _json(r)["error"] == "invalid_request", r.text
+    _contract(_json(r), "unchanged", "change_input")
+
+
+def test_g33_a_chunk_before_the_theory_is_begun_says_what_to_do(s: LiveSession) -> None:
+    assert s.post("enter_theory/CR_NotBegun").status_code == 200
+    body = _json(s.verify_chunk(LEMMA))
+    assert body["success"] is False and "not begun" in (body.get("error") or ""), body
+    _contract(body, "unchanged", "change_input")
+
+
+def test_g37_enter_theory_takes_a_timeout(s: LiveSession) -> None:
+    r = s.post("enter_theory/CR_Budget", {"imports": ["Main"], "timeout": 60})
+    assert r.status_code == 200 and _json(r)["success"] is True, r.text

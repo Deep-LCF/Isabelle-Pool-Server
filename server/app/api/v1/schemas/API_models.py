@@ -117,7 +117,7 @@ class SessionResponse(BaseModel):
 
 class CommandRequest(BaseModel):
     command: str
-    timeout: Optional[float] = Field(default=Timeouts.COMMAND_DEFAULT, le=Timeouts.REQUEST_CAP_S)
+    timeout: Optional[float] = Field(default=Timeouts.COMMAND_DEFAULT, gt=0, le=Timeouts.REQUEST_CAP_S)
 
     @field_validator("command")
     @classmethod
@@ -137,6 +137,8 @@ class EnterTheoryRequest(BaseModel):
                     "'theory <name> imports ... begin' header. If omitted, the caller must "
                     "supply the header itself (e.g. a corpus .thy file).",
     )
+    timeout: Optional[float] = Field(default=None, gt=0, le=Timeouts.REQUEST_CAP_S, description=(
+        "Wall budget (s) for loading the header's imports; default: the command default (G37)."))
 
     check_imports = field_validator("imports")(classmethod(_opt_imports))
 
@@ -158,7 +160,7 @@ class DocumentLoadRequest(BaseModel):
                     "as enter_theory) and text is the body after 'begin'. If omitted, "
                     "text must contain the header itself (the file-sync case).",
     )
-    timeout: Optional[float] = Field(default=Timeouts.COMMAND_DEFAULT, le=Timeouts.REQUEST_CAP_S)
+    timeout: Optional[float] = Field(default=Timeouts.COMMAND_DEFAULT, gt=0, le=Timeouts.REQUEST_CAP_S)
     report: bool = Field(
         default=False,
         description="If True, produce a per-command status report (same shape as "
@@ -363,7 +365,7 @@ class DiagnosticRequest(BaseModel):
         "transiently (it does NOT alter the proof script). Code-executing / IO commands (ML, "
         "setup, *_file, ...) are rejected with HTTP 422.",
     )
-    timeout: Optional[float] = Field(default=Timeouts.COMMAND_DEFAULT, le=Timeouts.REQUEST_CAP_S)
+    timeout: Optional[float] = Field(default=Timeouts.COMMAND_DEFAULT, gt=0, le=Timeouts.REQUEST_CAP_S)
 
     @field_validator("command")
     @classmethod
@@ -507,7 +509,7 @@ class ChunkVerifyRequest(BaseModel):
     chunk: str = Field(description="A whole proof chunk (one or more Isar commands).")
     timeout: float = Field(
         default=Timeouts.COMMAND_DEFAULT,
-        le=Timeouts.REQUEST_CAP_S,
+        gt=0, le=Timeouts.REQUEST_CAP_S,
         description="Single overall wall budget (seconds) for checking the chunk. "
                     "On expiry the report is partial; no per-command timeouts are raised.",
     )

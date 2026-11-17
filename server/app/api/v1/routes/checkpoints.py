@@ -4,6 +4,7 @@ from fastapi import APIRouter
 from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import Retry, State
+from server.app.services.internal_models import SessionExecutionError
 from server.app.services.success_checker import get_error_message
 from server.app.services.session_ops import op_wait_s, run_op
 
@@ -20,6 +21,9 @@ async def save_checkpoint(session: LeasedSession):
     logger.info("saving checkpoint")
     cp = await run_op(
         session, session.save_checkpoint, Timeouts.CHECKPOINT_SAVE + Timeouts.BACKEND_GRACE_S)
+    if isinstance(cp, SessionExecutionError):  # it was a 500 from an AttributeError (G26)
+        return failure_response(502, "checkpoint_not_saved", f"{cp.error}; no checkpoint was saved",
+                                State.UNCHANGED, Retry.SAFE)
     logger.info("checkpoint saved checkpoint_id=%s", getattr(cp, "checkpoint_id", None))
     return StateCheckpoint(
         checkpoint_id=int(getattr(cp, "checkpoint_id")),

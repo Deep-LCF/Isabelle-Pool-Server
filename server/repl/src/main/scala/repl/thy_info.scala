@@ -53,7 +53,8 @@ class Thy_Info(val name: String, status: Option[Thy_Status] = None) {
           // both names, so the caller sees what to change (REPL-26)
           Repl_Output.add_error(
             "Name of theory in header (" + mismatched_header_name.get +
-              ") must match name of current theory (" + name + ")."
+              ") must match name of current theory (" + name + "), so nothing was inserted: " +
+              "change the header's name, or enter theory " + mismatched_header_name.get
           )
           return false
         }

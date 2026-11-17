@@ -125,7 +125,9 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
   def verify_chunk(isar_string: String, wall_budget_ms: Long, probe_budget_ms: Long): String = {
     Repl_Output.reset()
     if (!repl_session.current_thy_begun)
-      Json_Reports.failed_chunk_report("theory not begun")
+      Json_Reports.failed_chunk_report(  // G33: why, and what to do
+        "the theory is not begun (no theory header yet), so nothing was inserted: call " +
+          "enter_theory with imports, or send the theory header first")
     else if (repl_session.current_thy_ended)  // REPL-30 (A-13): nothing to verify against
       Json_Reports.failed_chunk_report(Backend_Chunk_Ops.THEORY_ENDED)
     else {

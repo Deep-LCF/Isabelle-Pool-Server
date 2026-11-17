@@ -77,7 +77,7 @@ def uncovered_imports(session: _BackendHolder, imports: Sequence[str]) -> List[s
     return [line for line in lines if not line.startswith(UNJUDGED_PREFIX)]
 
 
-def as_header_failed(exc: SessionError) -> SessionError:
+def as_header_failed(exc: SessionError, reset: bool = False) -> SessionError:
     """A header Isabelle rejected (an import it cannot load, a malformed name)
     becomes HeaderFailed (422); a timeout or a memory failure while loading, and
     every typed subclass (SessionNotFound, ...), keep their own handling."""
@@ -88,6 +88,10 @@ def as_header_failed(exc: SessionError) -> SessionError:
         return exc
     if "timed out" in msg.lower() or classify_error_kind(msg) is not None:
         return exc
+    if reset:  # a document load reset the document before its header failed (G13)
+        return HeaderFailed(error=f"{msg}; the load reset the document first, so it is empty now: "
+                                  "send the load again with corrected imports",
+                            execution_time=exc.execution_time, state=State.RESET)
     return HeaderFailed(  # the backend inserts nothing for a rejected header (G9, G10)
         error=f"{msg}; the theory is entered but not begun: call enter_theory again with "
               "corrected imports", execution_time=exc.execution_time, state=State.UNCHANGED)

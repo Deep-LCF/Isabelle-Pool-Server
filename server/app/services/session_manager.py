@@ -11,7 +11,7 @@ from server.repl.src.python.thy_init import ThyInit
 from server.app.core.config import Memory, Server, Timeouts
 from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
-from server.app.errors import GatewayUnavailable, PoolExhausted, SessionBusyError, SessionNotFound, SessionStartError
+from server.app.errors import GatewayUnavailable, PoolExhausted, SessionBusyError, SessionStartError
 from server.app.services.backend_reaper import BackendReaperMixin
 from server.app.services.memory_monitor import MemoryMonitor
 from server.app.services.fill_sorries import FillJobMixin
@@ -332,9 +332,8 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                             self._lru.pop(session_id, None)
                             pool_full = True
                             break
-                        evict_targets.append(
-                            (candidate_id, self._lru.pop(candidate_id))
-                        )
+                        evict_targets.append((candidate_id, self.pop_ended_locked(candidate_id, (
+                            "the server evicted it to make room: the pool was full and it was idle"))))
                 if pool_full:
                     metrics.pool_exhausted.labels("all_busy").inc()
                     await asyncio.to_thread(session.close)
@@ -396,11 +395,8 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
     ) -> _Isabelle_Session:
         try:
             return await self._create_session(theories, field)
-        except PoolExhausted:
-            raise  # preserve 503 mapping (pool full / memory pressure)
-        except Exception as e:
-            logger.exception("create_session failed")
-            raise SessionStartError(f"{self._where('create_session')}: Failed to create session: {e}") from e
+        except Exception as e:  # pool full, memory and gateway keep their 503 (G24)
+            raise self.start_failed(self._where("create_session"), e) from e
 
     async def create_leased_session(
         self,
@@ -418,11 +414,8 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 dependency_extra=dependency_extra,
             )
             return session, lease_id
-        except PoolExhausted:
-            raise  # preserve 503 mapping (pool full / memory pressure)
-        except Exception as e:
-            logger.exception("create_leased_session failed")
-            raise SessionStartError(f"{self._where('create_leased_session')}: Failed to create leased session: {e}") from e
+        except Exception as e:  # pool full, memory and gateway keep their 503 (G24)
+            raise self.start_failed(self._where("create_leased_session"), e) from e
 
     def _find_and_lease_session_locked(
         self,
@@ -509,11 +502,12 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
             )
             return existing, True, lease_id
 
-        new_session = await self._create_session(
-            initial_thys=theories, field=field, lease_id=lease_id,
-            session_dirs=session_dirs, task_group=task_group,
-            dependency_extra=dependency_extra,
-        )
+        try:  # a creation that fails says so, not "Internal server error" (G23)
+            new_session = await self._create_session(
+                initial_thys=theories, field=field, lease_id=lease_id, session_dirs=session_dirs,
+                task_group=task_group, dependency_extra=dependency_extra)
+        except Exception as e:
+            raise self.start_failed(self._where("acquire_session"), e) from e
         logger.info(
             "session leased (new) session_id=%s lease_id=%s",
             new_session.session_id, lease_id,
@@ -530,9 +524,9 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         with self._lock:
             session = self._lru.get(sid)
             if session is None:
-                raise SessionNotFound(f"Session {sid} not found")
+                raise self.missing(sid)
             if session.status == SessionStatus.CLOSED:
-                raise SessionNotFound(f"Session {sid} is closed")
+                raise self.missing(sid)
             session.require_lease(lease_id)
             if session.in_use:
                 raise SessionBusyError(f"Session {sid} is busy and cannot be released")
@@ -553,11 +547,11 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         sid = self._normalize_session_id(session_id)
         with self._lock:
             if sid not in self._lru:
-                raise SessionNotFound(f"Session {sid} not found")
+                raise self.missing(sid)
 
             session = self._lru[sid]
             if session.status == SessionStatus.CLOSED:
-                raise SessionNotFound(f"Session {sid} is closed")
+                raise self.missing(sid)
             if require_lease:
                 session.require_lease(lease_id)
 
@@ -570,20 +564,21 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         *,
         lease_id: Optional[str] = None,
         require_lease: bool = True,
+        reason: str = "it was closed by its client",
     ) -> bool:
         sid = self._normalize_session_id(session_id)
         with self._lock:
             session = self._lru.get(sid)
             if session is None:
-                raise SessionNotFound(f"Session {sid} not found")
+                raise self.missing(sid)
             if session.status == SessionStatus.CLOSED:
-                raise SessionNotFound(f"Session {sid} is closed")
+                raise self.missing(sid)
             if require_lease:
                 session.require_lease(lease_id)
             if session.in_use:
                 raise SessionBusyError(f"Session {sid} is busy and cannot be closed")
             self.cancel_job_nowait(sid)  # after lease + busy checks (reviews B1, S1)
-            self._lru.pop(sid, None)
+            self.pop_ended_locked(sid, reason)  # its next caller is told why (G22)
             self.forget_job(sid)  # S4: registry pruned with the session
             if session.in_use:
                 self._lru[sid] = session
