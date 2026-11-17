@@ -21,3 +21,21 @@ def test_the_admin_page_never_carries_the_token(token: str, monkeypatch: pytest.
     assert SECRET not in r.text and "__ADMIN_TOKEN__" not in r.text
     assert "sessionStorage" in r.text and 'id="admin-token"' in r.text
     assert 'type="password"' in r.text  # the field does not echo the token
+
+
+def test_ir59_esc_escapes_single_quotes() -> None:
+    """Values go into single-quoted JS strings in onclick: `esc` must escape `'` too."""
+    import re
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (Path(__file__).resolve().parents[1] / "server/app/static/admin.html").read_text(encoding="utf-8")
+    line = re.search(r"^const esc = .*$", page, re.M)
+    assert line, "esc not found"
+    out = subprocess.run([node, "-e", line.group(0) + "\nprocess.stdout.write(esc(`a'b\"<&>`))"],
+                         capture_output=True, text=True, timeout=30, check=True).stdout
+    assert out == "a&#39;b&quot;&lt;&amp;&gt;"

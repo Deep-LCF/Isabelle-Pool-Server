@@ -90,8 +90,10 @@ two modes, reported as
   server unless given `--allow-permissive`.
 
 In both modes every step, chunk and document result carries `used_sorry` (a `sorry` in it, or
-a fact it added that rests on one, also through an earlier lemma) and `oracles`: a result is
-genuinely proved when it succeeds with no open proof and `used_sorry` false.
+a fact it added that rests on one, also through an earlier lemma), `oracles` and
+`failed_proofs` (facts resting on a proof that failed): a result is genuinely proved when it
+succeeds with no open proof and `used_sorry` false. A step whose text continues a comment or
+string the earlier text left open fails in both modes, since Isabelle reads it as part of that.
  `/healthz` is liveness, `/readyz` readiness (200 once the gateway JVM is
 up), `/` the version and pool summary, `/docs` the interactive API, `/metrics` Prometheus,
 `/admin` the console, `GET /api/v1/symbols` Isabelle's own symbol table (for clients that compare theory text; no copies), `GET /api/v1/memory` the memory tier and every session's attributed

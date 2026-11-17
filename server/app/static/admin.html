@@ -99,7 +99,7 @@ const api = (p, o) => fetch(p, o).then(async r => {
   if (!r.ok) throw new Error((d && d.detail) ? (typeof d.detail === "string" ? d.detail : JSON.stringify(d.detail)) : r.statusText);
   return d;
 });
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));  // ' too: values go into '…' in onclick (IR-59)
 const enc = encodeURIComponent;
 
 function flash(msg, isErr) {
