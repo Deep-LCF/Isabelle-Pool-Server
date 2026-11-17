@@ -21,7 +21,8 @@ import py4j.protocol
 
 from server.app.core.config import Repl, Timeouts
 from server.app.core.logging import get_logger
-from server.app.errors import BackendRunningTimeout, BackendTimeout, SessionNotFound, SessionPoisoned
+from server.app.errors import (
+    BackendRunningTimeout, BackendTimeout, SessionNotFound, SessionPoisoned, SnapshotOutdated)
 from server.app.services.threaded_backend import T, ThreadedBackend
 
 logger = get_logger(__name__)
@@ -48,8 +49,10 @@ def probe_budget_ms() -> int:
 
 
 def report_call_wait_s(timeout: float) -> float:
-    """The wait for a report call: its budget, two probes, the grace."""
-    return max(0.0, timeout) + 2 * probe_budget_s() + Timeouts.BACKEND_GRACE_S
+    """The wait for a report call: its budget, two probes with their snapshot waits (round 3
+    review IR-57, as IR-33 for the reads), the grace."""
+    return (max(0.0, timeout) + 2 * (probe_budget_s() + SNAPSHOT_WAITS_PER_READ * SNAPSHOT_WAIT_S)
+            + Timeouts.BACKEND_GRACE_S)
 
 
 def reset_wait_s() -> float:
@@ -140,6 +143,20 @@ ROW_OF_METHOD: Dict[str, str] = {
     "exit": "exit",
 }
 
+# The Protocol's methods the server never calls, each with why (round 3 review IR-54): with
+# ROW_OF_METHOD they cover the Protocol, so a new method needs a row or an entry here, whatever
+# spelling a call would use (the source scan above can be bypassed).
+NOT_CALLED: Dict[str, str] = {
+    "vectorise": "vectorised stepping, from the REPL prototype: no route",
+    "scalarise": "vectorised stepping, from the REPL prototype: no route",
+    "vector_step": "vectorised stepping, from the REPL prototype: no route",
+    "get_proof_state": "the route reads open_subgoals (Session.get_proof_state)",
+    "is_session_valid": "session health is session_phase and the dead-prover check",
+    "recreate_session_if_needed": "a dead session is discarded, never recreated (B2)",
+    "get_cache_stats": "the Scala session cache is off (REPL-6, D2/D4b)",
+    "get_cache_status": "the Scala session cache is off (REPL-6, D2/D4b)",
+}
+
 
 def jvm_budgets_s() -> Dict[str, Optional[float]]:
     """The configured budgets (s) behind the rows above, read when called (an override
@@ -210,6 +227,12 @@ def effective_read_timeout_s() -> float:
     return configured
 
 
+#: A phrase of Scala's ``Document_Utils.OUTDATED_SNAPSHOT`` (tests/test_w8_waits.py ties them).
+OUTDATED_MARKER = "snapshot stayed outdated"
+OUTDATED_TEXT = ("the document is still being updated, so nothing was read; retry (the answer "
+                 "would have come from the previous version)")
+
+
 def call_backend(backend: ThreadedBackend, session_id: Any, fn: Callable[[], T],
                  timeout: Optional[float] = None, session: Any = None) -> T:
     """Run ``fn`` on the session's worker and wait at most ``timeout`` (s). A Py4J network
@@ -219,6 +242,10 @@ def call_backend(backend: ThreadedBackend, session_id: Any, fn: Callable[[], T],
     fut: concurrent.futures.Future[T] = backend.submit(fn)
     try:
         return fut.result(timeout=timeout)
+    except py4j.protocol.Py4JJavaError as e:
+        if OUTDATED_MARKER in str(e):  # Scala's Document_Utils.OUTDATED_SNAPSHOT (IR-52)
+            raise SnapshotOutdated(OUTDATED_TEXT) from None
+        raise
     except py4j.protocol.Py4JNetworkError:
         if session is None:
             raise

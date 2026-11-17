@@ -24,7 +24,7 @@ from server.app.core.config import Server
 from server.app.core.input_guards import validate_safe_name
 from server.app.core.logging import get_logger, set_logging_context
 from server.app.dependencies import get_heap_pool, get_session_manager
-from server.app.errors import SessionBusyError, SessionLeaseError
+from server.app.errors import SessionLeaseError, SlotsBusyError
 from server.app.services.heap_pool import HeapPool
 from server.app.services.session import _Isabelle_Session
 from server.app.services.session_manager import SessionManager
@@ -98,7 +98,8 @@ async def sledgehammer_slot(session_manager: SessionManager, wait_s: Optional[fl
     session holds no global slot, and the fill job and this route take the two in one order).
     The slot is released on exit if it was taken; the in-flight gauge covers the wait.
     ``wait_s`` bounds the wait for a slot, which now holds the session's lock (round 3 review
-    IR-31): when every slot stays busy that long, 409 and nothing ran."""
+    IR-31): when every slot stays busy that long, 409 and nothing ran. The deadline is set on
+    entry, so the lock wait and the slot wait share one budget (IR-55)."""
     # Batch 3: at the critical tier heavy work is refused (503 with the facts);
     # light calls still proceed. Never at warning (plan-review answer 4).
     refuse = getattr(session_manager, "refuse_heavy_if_critical", None)
@@ -107,18 +108,18 @@ async def sledgehammer_slot(session_manager: SessionManager, wait_s: Optional[fl
     slots = getattr(session_manager, "slots", None)
     sem = getattr(session_manager, "sledgehammer_sem", None)
     taken: List[str] = []
+    deadline = None if wait_s is None else time.time() + wait_s  # with the lock wait (IR-55)
 
     async def take() -> None:
         if slots is not None:
             # fill_sorries §1.4: the tier-aware counter shared with fill steps;
             # parkable=False keeps the synchronous call refused at capacity 0.
-            deadline = None if wait_s is None else time.time() + wait_s
             try:
                 await slots.acquire(parkable=False, deadline=deadline)
             except SlotWaitExpired:
-                raise SessionBusyError(
-                    f"every sledgehammer slot stayed in use for {wait_s:.0f} s; nothing was "
-                    "run, retry later") from None
+                raise SlotsBusyError(
+                    f"every sledgehammer slot stayed in use until this request's wait "
+                    f"({wait_s:.0f} s) ran out; nothing was run, retry later") from None
             taken.append("slots")
         elif sem is not None:
             await sem.acquire()

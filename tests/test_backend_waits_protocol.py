@@ -1,5 +1,6 @@
 """IR-32 (round 3 review; SRV-30 reopened; fix round V10): the wait table is tied to the code
-and to the backend Protocol. Every backend method the server calls (read from the source:
+and to the backend Protocol (IR-54: every Protocol method has a row or a NOT_CALLED entry).
+Every backend method the server calls (read from the source:
 any ``….raw.<method>`` attribute) has a row of ``WAITS`` through ``ROW_OF_METHOD``; every
 mapped method is a method of the Protocol; every row has a budget. Before, five calls had no
 row and the coverage test compared the table with itself."""
@@ -50,6 +51,18 @@ def test_every_mapped_method_is_a_protocol_method_with_a_row_and_a_budget() -> N
     assert not sorted(set(bw.ROW_OF_METHOD) - protocol), sorted(set(bw.ROW_OF_METHOD) - protocol)
     assert set(bw.ROW_OF_METHOD.values()) <= set(bw.WAITS)
     assert set(bw.BUDGET_OF.values()) <= set(bw.jvm_budgets_s())
+
+
+def test_every_protocol_method_has_a_row_or_is_marked_not_called() -> None:
+    """IR-54: the scan misses some spellings of a call, so the Protocol itself is the list:
+    each method has a WAITS row or a NOT_CALLED entry with its reason, never both."""
+    protocol = set(protocol_methods(PROTOCOL_FILE.read_text(encoding="utf-8"), "ReplBackend"))
+    rows, not_called = set(bw.ROW_OF_METHOD), set(bw.NOT_CALLED)
+    assert not rows & not_called, sorted(rows & not_called)
+    assert protocol == rows | not_called, (sorted(protocol - rows - not_called),
+                                           sorted((rows | not_called) - protocol))
+    assert not not_called & _called_backend_methods()  # marked "not called", yet called
+    assert all(why.strip() for why in bw.NOT_CALLED.values())
 
 
 def test_sledgehammer_and_the_fill_probe_have_budgets_of_their_own() -> None:

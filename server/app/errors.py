@@ -39,6 +39,12 @@ class BackendRunningTimeout(BackendTimeout):
     unchecked. The strict mode discards the session (round 3 review IR-48); a 504 otherwise."""
 
 
+class SnapshotOutdated(SessionError):
+    """The backend refused to read an outdated snapshot (the document was still being updated;
+    REPL-38): nothing was read and nothing changed, so a retry is safe. 409 ``snapshot_outdated``
+    (round 3 review IR-52; it was a 500)."""
+
+
 class ImportsNotCovered(SessionError):
     """enter_theory asked for imports the session's context does not include:
     IPS fixes a session's theory context when it is acquired, and the imports
@@ -119,4 +125,10 @@ class SessionLeaseError(SessionError):
 
 class SessionBusyError(SessionError):
     """Raised when a session cannot be released/closed because work is in flight."""
-    pass
+    error_word = "session_busy"
+
+
+class SlotsBusyError(SessionBusyError):
+    """Every sledgehammer slot stayed in use for the request's wait: a shortage of the
+    server-wide slots, not of this session (round 3 review IR-55). Nothing ran."""
+    error_word = "sledgehammer_slots_busy"

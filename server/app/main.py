@@ -30,6 +30,7 @@ from server.app.errors import (
     SessionNotFound,
     SessionPoisoned,
     SessionStartError,
+    SnapshotOutdated,
     TheoryNameRefused,
 )
 from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
@@ -242,7 +243,16 @@ async def handle_session_busy_error(request: Request, exc: SessionBusyError):
     release / close met work in flight."""
     logger.warning("session busy on %s: %s", request.url.path, exc)
     return JSONResponse(status_code=409, headers={"Retry-After": "5"},
-                        content={"detail": str(exc) or "Session is busy", "error": "session_busy"})
+                        content={"detail": str(exc) or "Session is busy", "error": exc.error_word})
+
+
+@app.exception_handler(SnapshotOutdated)
+async def handle_snapshot_outdated(request: Request, exc: SnapshotOutdated) -> JSONResponse:
+    """409: the backend refused an outdated snapshot (round 3 review IR-52): nothing was read
+    or changed, so a retry is safe."""
+    logger.info("snapshot outdated on %s", request.url.path)
+    return JSONResponse(status_code=409, headers={"Retry-After": "1"},
+                        content={"detail": str(exc), "error": "snapshot_outdated"})
 
 
 @app.exception_handler(MemoryPressure)
