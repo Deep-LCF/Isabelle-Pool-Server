@@ -71,7 +71,7 @@ def test_ir47_a_strict_refusal_of_the_reload_reverts_the_splits(monkeypatch: pyt
     checked: List[bool] = []
 
     def refuse(sess: Any, **kw: Any) -> Any:
-        checked.append(kw["refuse_oracles"])
+        checked.append(kw.get("refuse_oracles", False))
         raise StrictRefused(["fact `x` rests on cooper"])
 
     monkeypatch.setattr(strict_steps, "check_document", refuse)
@@ -80,7 +80,8 @@ def test_ir47_a_strict_refusal_of_the_reload_reverts_the_splits(monkeypatch: pyt
     sess = SimpleNamespace(last_chunk_report={"report": {"commands": []}},
                            load_document=lambda *a: SimpleNamespace(success=True))
     run(st.run_split_pass(_Manager([]), job, sess, None, fs.TargetResult))
-    assert checked == [True] and "reload refused by the strict check" in (r.reason or ""), r.reason
+    assert checked == [False]  # every strict refusal of the reload is raised by load() (IR-61)
+    assert "the strict check refused the reload" in (r.reason or ""), r.reason
 
 
 def test_ir47_permissive_reloads_are_not_checked(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -91,7 +92,7 @@ def test_ir47_permissive_reloads_are_not_checked(monkeypatch: pytest.MonkeyPatch
     sess = SimpleNamespace(last_chunk_report={"report": {"commands": []}},
                            load_document=lambda *a: SimpleNamespace(success=True))
     run(st.run_split_pass(_Manager([]), job, sess, None, fs.TargetResult))
-    assert "reload refused" not in (r.reason or "")
+    assert "refused the reload" not in (r.reason or "") and job.error is None
 
 
 def test_ir56_an_old_jobs_callback_leaves_a_new_jobs_flag() -> None:

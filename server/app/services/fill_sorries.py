@@ -487,7 +487,7 @@ class FillJobMixin(AtpAttributionMixin):
                     if r.outcome == OUTCOME_SKIPPED and r.reason is None:
                         r.reason = "cancelled before this sorry was tried"
             else:
-                job.status = "done"
+                job.status = "error" if job.error else "done"  # the split pass's reload (IR-61)
                 for r in job.results:
                     if r.outcome == OUTCOME_SKIPPED and r.subgoals < 0:
                         r.reason = r.reason or "max_total_s"

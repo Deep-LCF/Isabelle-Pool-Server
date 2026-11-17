@@ -387,22 +387,27 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
             strict_steps.ran_unchecked(session, exc)
         if out[1] is None and strict_steps.strict():  # checked as the fill input was (IR-47)
             rep = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
-            v = strict_steps.check_document(session, refuse_oracles=True,
-                                            ok=bool(getattr(out[0], "success", False)),
-                                            timed_out=bool(rep.get("timed_out")))
-            if v.error:  # a timed-out reload: reset, never kept unchecked (Q1)
-                raise StrictRefused([v.error])
+            try:
+                v = strict_steps.check_document(session, ok=bool(getattr(out[0], "success", False)),
+                                                timed_out=bool(rep.get("timed_out")))
+            except StrictRefused as exc:  # a door finding: refused, and the document reset (Q1)
+                raise StrictRefused([f"the strict check refused the reload ({'; '.join(exc.findings)}); "
+                                     "the document was reset"]) from None
+            if v.error:  # an oracle, a failed proof, a check that could not run or a timeout:
+                raise StrictRefused([v.error])  # each reset the document, and its text says so
         return out
 
     try:
         await session_ops.run_op(session, load, report_call_wait_s(job.load_timeout))
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)  # the job's handler discards the session
-        why = "reload refused by the strict check" if isinstance(exc, StrictRefused) else "reload failed"
-        logger.warning("fill split pass: %s (%s); splits reverted", why, exc)
+        why = "; ".join(exc.findings) if isinstance(exc, StrictRefused) else \
+            f"the reload failed ({(str(exc).splitlines() or [type(exc).__name__])[0]})"
+        logger.warning("fill split pass: %s; splits reverted", why)
         for r in job.results:
             if r.stage == STAGE_SPLIT:
                 finish_split(r, [], why)
+        job.error = f"split pass: {why}; the splits were reverted"  # the job ends `error` (IR-61)
         return
     report = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
     leaves = new_leaf_targets(report.get("commands") or [])
