@@ -119,4 +119,4 @@ def test_the_fill_job_names_a_poisoning(monkeypatch: pytest.MonkeyPatch) -> None
     _, job = _run_job(_Session({}), [_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=12)],
                       "lemma a: A sorry\n")
     row = job.to_dict()["results"][0]
-    assert job.error == ERROR_KIND_SESSION_POISONED and row["outcome"] == "error"
+    assert ERROR_KIND_SESSION_POISONED in job.error and row["outcome"] == "error"  # a sentence (G19)

@@ -161,12 +161,12 @@ async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dic
             probe_wait_s() + job.try0_s + job.nitpick_s)
     except Exception as exc:  # pylint: disable=broad-exception-caught
         logger.warning("fill probe failed index=%s: %s", result.target.index, exc)
-        return {}
+        return _probe_not_run(result, str(exc))
     result.probe_ms = int((time.time() - t0) * 1000)
     if not override and isinstance(reply, dict) and reply.get("outdated"):
         return reply  # run_target skips the target with OUTDATED_REASON (IR-53)
     if override or not isinstance(reply, dict) or not reply.get("ok"):
-        return {}
+        return _probe_not_run(result, override or str((reply or {}).get("error") or "no answer"))
     result.goal = str(ascii_output(str(reply.get("goal") or "")))[:400]
     result.shape = str(reply.get("shape") or "atom")
     result.split_k = int(reply.get("split") or 1)
@@ -421,3 +421,39 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     grouped = leaf_methods_by_split(splits, job.leaf_results)
     for r in splits:
         finish_split(r, grouped.get(r.target.index, []), None)
+
+
+def _probe_not_run(result: Any, why: str) -> Dict[str, Any]:
+    """The try0/nitpick probe gave no answer: the row says so, so a missing try0 or nitpick
+    verdict is not read as "none" (caller-reporting G30)."""
+    result.nitpick, result.nitpick_text = "not_run", f"the try0 and nitpick probe did not run ({why})"
+    return {}
+
+
+def lost_session_text(job: Any, session: Any, override: str) -> str:
+    """Why a fill job stopped when a session under it was discarded (caller-reporting G19)."""
+    what = ("its state became unknown (session_poisoned)" if override == "session_poisoned"
+            else "its prover died (prover_died)")
+    if str(getattr(session, "session_id", "")) == str(job.session_id):
+        return (f"the job's session was discarded: {what}; the results so far are kept, the rest "
+                "was not tried: open a new session to fill the rest")
+    return (f"a helper session (parallel > 1) was discarded: {what}; your own session is intact; "
+            "the rest was not tried: submit again (parallel=1 uses no helpers)")
+
+
+def close_rows(job: Any, why: Optional[str] = None) -> None:
+    """End a fill job: its status, and a reason on every row that was not tried (caller-reporting
+    G19, G30). A job stopped by a lost session, or one whose split-pass reload failed (IR-61),
+    ends ``error``; one its caller cancelled, ``cancelled``; else ``done``."""
+    if why is None:
+        job.status = "error" if job.error else "cancelled" if job.cancelled else "done"
+        why = (f"not tried: the job stopped ({job.error})" if job.error and job.cancelled
+               else "cancelled before this sorry was tried" if job.cancelled else None)
+    from server.app.services.fill_sorries import OUTCOME_SKIPPED  # noqa: PLC0415  (cycle)
+    for r in job.results:
+        if r.outcome != OUTCOME_SKIPPED:
+            continue
+        if why is not None and r.reason is None:
+            r.reason = why
+        elif r.subgoals < 0:
+            r.reason = r.reason or "max_total_s"

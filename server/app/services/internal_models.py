@@ -33,6 +33,9 @@ class BigStepExecuteResult(BaseModel):
     subgoals: List[str] = Field(default_factory=list)
     mode: str = "strict_full"
     theory_verified: bool = False
+    # caller-reporting G31: a server fault is no verdict on the text; how a retry can help
+    error_kind: Optional[str] = None
+    retry: str = "change_input"
 
 
 class SessionExecutionError(BaseModel):

@@ -146,3 +146,24 @@ def test_g33_a_chunk_before_the_theory_is_begun_says_what_to_do(s: LiveSession) 
 def test_g37_enter_theory_takes_a_timeout(s: LiveSession) -> None:
     r = s.post("enter_theory/CR_Budget", {"imports": ["Main"], "timeout": 60})
     assert r.status_code == 200 and _json(r)["success"] is True, r.text
+
+
+# ----- round C3 -------------------------------------------------------------------------------
+
+def test_g8_a_checkpoint_id_is_never_reused_after_a_reset(s: LiveSession) -> None:
+    doc = "theory CR_Cp imports Main begin\n" + LEMMA + "\n"
+    assert s.document(doc, timeout=60).status_code == 200
+    first = _json(s.post("checkpoints"))["checkpoint_id"]
+    assert s.document(doc.replace("CR_Cp", "CR_Cp2"), timeout=60).status_code == 200  # a reset
+    second = _json(s.post("checkpoints"))["checkpoint_id"]
+    assert second != first, (first, second)
+    body = _json(s.post(f"checkpoints/{first}/restore"))
+    assert body["success"] is False and "is unknown" in body["message"], body
+
+
+def test_g31_a_failed_big_step_says_nothing_is_kept(s: LiveSession) -> None:
+    r = s.api.http.post("/api/v1/sessions/bigstep", json={
+        "theory_name": "CR_Big", "theory": "theory CR_Other imports Main begin\nend\n", "timeout": 120})
+    body = _json(r)
+    assert r.status_code == 200 and body["success"] is False, body
+    _contract(body, "unchanged", "change_input")

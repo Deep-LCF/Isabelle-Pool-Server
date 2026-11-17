@@ -432,7 +432,8 @@ def test_job_prover_death_marks_error():
     s.check_prover_dead = lambda: True  # the hook sees a corpse after the call
     _, job = _run_job(s, cmds, "lemma a: A sorry\n")
     d = job.to_dict()
-    assert d["results"][0]["outcome"] == "error" and job.error == "prover_died"
+    assert d["results"][0]["outcome"] == "error" and "prover_died" in job.error  # a sentence (G19)
+    assert d["status"] == "error" and "discarded" in job.error
 
 
 def test_slot_wait_expires_at_the_deadline(monkeypatch):

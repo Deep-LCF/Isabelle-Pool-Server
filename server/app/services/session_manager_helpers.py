@@ -74,9 +74,10 @@ class SessionManagerHelpersMixin:
     # not the 404 of an id that never existed. Bounded: the oldest records are forgotten.
     ENDED_KEEP = 2000
 
-    def note_ended(self, sid: uuid.UUID, reason: str) -> None:
+    def note_ended(self, sid: uuid.UUID, reason: str, **extra: Any) -> None:
+        """Record why; ``extra`` rides on the 404 (a fill job's last state, G18)."""
         ended = self.__dict__.setdefault("_ended", collections.OrderedDict())
-        ended[sid] = (reason, time.time())
+        ended[sid] = (reason, time.time(), extra)
         ended.move_to_end(sid)
         while len(ended) > self.ENDED_KEEP:
             ended.popitem(last=False)
@@ -93,10 +94,10 @@ class SessionManagerHelpersMixin:
             return SessionNotFound(
                 f"no session {sid}: it never existed here, or ended before the server's last "
                 f"restart or more than {self.ENDED_KEEP} sessions ago; nothing was done")
-        reason, at = record
+        reason, at, extra = record
         return SessionGone(
             f"session {sid} ended {time.time() - at:.0f} s ago: {reason}; its document and "
-            "checkpoints are gone, so nothing was done: open a new session")
+            "checkpoints are gone, so nothing was done: open a new session", extra)
 
     def start_failed(self, where: str, exc: Exception) -> SessionError:
         """A creation that failed: the pool-full and gateway answers keep their 503 (G24); any

@@ -279,19 +279,23 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
     return out, v
 
 
-def _reset_document(sess: Any) -> None:
+def _reset_document(sess: Any, what: str = "the strict reset") -> None:
     """Reset the document; if that fails, the state is unknown (IR-46): poisoned, as
-    ``_rolled_back``, and the app's handler discards the session."""
+    ``_rolled_back``, and the app's handler discards the session. Also the document load's
+    reset (caller-reporting G21: a reset whose new prover failed left an unusable session)."""
     try:
         sess._call_backend(lambda: sess.backend.raw.reset(), timeout=reset_wait_s())  # pylint: disable=protected-access
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
         logger.error("strict reset failed: %s; the session is discarded", exc)
         sess.poisoned = True
-        raise SessionPoisoned(f"{POISONED_TEXT} (the strict reset failed: {_first_line(exc)})") from None
+        raise SessionPoisoned(f"{POISONED_TEXT} ({what} failed: {_first_line(exc)})") from None
     sess._reset_bookkeeping()  # pylint: disable=protected-access
     if getattr(sess, "background_since", None) is not None:
         sess.background_since = None  # the reset stopped the kept run (SRV-23)
+
+
+reset_document = _reset_document  # the document load's reset (session.load_document, G21)
 
 
 def check_document(sess: Any, *, refuse_oracles: bool = False, own_sorry: bool = False,

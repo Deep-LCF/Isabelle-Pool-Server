@@ -106,11 +106,19 @@ class SessionNotFound(SessionError):
 
 class SessionGone(SessionNotFound):
     """A session the server ended (closed, reaped, evicted, its prover died, its gateway
-    restarted): the 404 says when and why (caller-reporting G22)."""
+    restarted): the 404 says when and why (caller-reporting G22), and carries the last state of
+    a fill job it ran (``fill_job``, G18)."""
     status = 404
     error_word = "session_gone"
     state = State.DISCARDED
     retry = Retry.NEW_SESSION
+
+    def __init__(self, message: str, extra: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(message)
+        self._extra = dict(extra or {})
+
+    def extra(self) -> Dict[str, Any]:
+        return dict(self._extra)
 
 
 class SessionPoisoned(SessionNotFound):

@@ -373,9 +373,10 @@ class HeapPool:
             entry["status"], task_group, project, name, elapsed,
         )
         if not ok:
-            raise HeapBuildFailed(
-                f"isabelle build failed for {task_group}:{project} "
-                f"(session {name}): {entry['build_log_tail'][-1000:]}"
+            raise HeapBuildFailed(  # the entry is now `failed`: an older ready heap is gone (G20)
+                f"isabelle build failed for {task_group}:{project} (session {name}); this "
+                "project's heap is no longer offered to new sessions (a ready one from an earlier "
+                f"build included): fix the sources and build again. {entry['build_log_tail'][-1000:]}"
             )
         return entry
 

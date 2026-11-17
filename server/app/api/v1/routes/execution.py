@@ -317,14 +317,17 @@ async def execute_big_step(request: BigStepTheoryRequest, session_manager: Sessi
         field=request.field,
         timeout=request.timeout,
     )
+    failed = not result.success  # big-step keeps nothing: a failure leaves no state (G31)
     return CommandResponse(
         success=result.success,
         output=result.output,
         error=result.error,
+        error_kind=result.error_kind or (kind_for(result.error, session_manager) if failed else None),
         subgoals=result.subgoals,
         execution_time=result.execution_time,
         mode=result.mode,
         theory_verified=result.theory_verified,
+        state=State.UNCHANGED.value if failed else None, retry=result.retry if failed else None,
     )
 
 

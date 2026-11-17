@@ -353,7 +353,8 @@ def _classify_step(reply: Dict[str, Any]) -> StepResult:
     lines = [str(l) for l in (reply.get("results") or [])]
     error = str(reply.get("error")) if reply.get("error") else None
     outcome, method = classify_sledgehammer(lines, error=error)
-    return StepResult(0, outcome, ascii_output(method), lines=lines or ([error] if error else []))
+    return StepResult(0, outcome, ascii_output(method), lines=lines or ([error] if error else []),
+                      reason=error if outcome == SH_ERROR else None)  # the row says why (G30)
 
 
 class FillJobMixin(AtpAttributionMixin):
@@ -481,23 +482,15 @@ class FillJobMixin(AtpAttributionMixin):
             await fill_stages.run_pass(self, job, job.results, sessions, slots, allow_split=True)
             if not job.cancelled and any(r.stage == fill_stages.STAGE_SPLIT for r in job.results):
                 await self._run_split_pass(job, session, slots)
-            if job.cancelled:
-                job.status = "cancelled"
-                for r in job.results:
-                    if r.outcome == OUTCOME_SKIPPED and r.reason is None:
-                        r.reason = "cancelled before this sorry was tried"
-            else:
-                job.status = "error" if job.error else "done"  # the split pass's reload (IR-61)
-                for r in job.results:
-                    if r.outcome == OUTCOME_SKIPPED and r.subgoals < 0:
-                        r.reason = r.reason or "max_total_s"
+            fill_stages.close_rows(job)  # status and every untried row's reason (IR-61, G19, G30)
         except asyncio.CancelledError:
             job.status = "cancelled"
             raise
         except Exception as exc:  # pylint: disable=broad-exception-caught
             logger.exception("fill job failed session=%s", job.session_id)
             await asyncio.to_thread(backend_waits.discard_if_poisoned, exc, session, self, "fill job")
-            job.status, job.error = "error", f"{type(exc).__name__}: {exc}"
+            job.status, job.error = "error", f"{type(exc).__name__}: {backend_waits.java_error_line(exc)}"
+            fill_stages.close_rows(job, f"not tried: the job failed ({job.error})")  # G30
         finally:
             for sib, lease in siblings:
                 with contextlib.suppress(Exception):
@@ -586,8 +579,8 @@ class FillJobMixin(AtpAttributionMixin):
                 await slots.release()
         job.inflight = None  # cleared only after a normal completion: cancel_job waits on it
         ms = int((time.time() - t0) * 1000)
-        if override:
-            job.cancelled, job.error = True, override  # prover_died or session_poisoned
+        if override:  # the job stops with an error, not as cancelled: nobody cancelled it (G19)
+            job.cancelled, job.error = True, fill_stages.lost_session_text(job, session, override)
             what = ("session poisoned (state unknown; discarded)"
                     if override == backend_waits.ERROR_KIND_SESSION_POISONED else "prover died")
             return StepResult(subgoal, SH_ERROR, lines=[f"{what} ({override})"], ms=ms)

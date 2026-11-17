@@ -25,6 +25,23 @@ object Repl_Session {
   val ROLLBACK_PAST_LOAD =
     "the last edit is a document load, which rollback does not undo; send the earlier text " +
       "with PUT …/document instead"
+  /** Checkpoint ids, unique for the JVM's life: a reset's fresh session never reuses one, so an
+   *  old id can never name a newer checkpoint (caller-reporting G8; per-session counters
+   *  restarted at 0). `valid` admits only issued ids (docs/ISSUES.md Bug 22 / REPL-4); whether
+   *  this theory holds one is `Thy_Info.has_saved_state`. */
+  object State_Ids {
+    private var count: EnvStateID = 0L
+
+    def generate(): EnvStateID = synchronized {
+      require(count < Long.MaxValue, "state id counter overflow")
+      val result = count
+      count += 1
+      result
+    }
+
+    def valid(state_id: EnvStateID): Boolean = synchronized { state_id >= 0 && state_id < count }
+  }
+
   val HEADER_NOT_INSERTED =
     "the theory header was not accepted, so nothing was inserted and the theory is not begun; " +
       "send a corrected header"
@@ -49,22 +66,6 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
   def vector_current_duplicates: Option[List[Thy_Info]] = vector_env.flatMap(_.current_duplicates)
   private var vector_env: Option[Vector_Env] = None
 
-  private class StateIDManager {
-    private var count: EnvStateID = 0L
-
-    def generate(): EnvStateID = {
-      require(count < Long.MaxValue, "state id counter overflow")
-      val result = count
-      count += 1
-      result
-    }
-
-    /** Only ids this manager has ISSUED (`count` is the next, never-issued one;
-     *  `<= count` used to accept it — docs/ISSUES.md Bug 22 / audit REPL-4). */
-    def valid(state_id: EnvStateID): Boolean = state_id >= 0 && state_id < count
-  }
-
-  private val state_id_manager = new StateIDManager
 
   private def session: Headless.Session = session_data.session
 
@@ -517,7 +518,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
     }
 
   def save_state(): EnvStateID = {
-    val env_state_id = state_id_manager.generate()
+    val env_state_id = Repl_Session.State_Ids.generate()
     session_thys.foreach { case (_, thy_info) => thy_info.save_current_state(env_state_id) }
     env_state_id
   }
@@ -528,7 +529,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
    *  incremental document replace (Repl_Session.replace_document), and unknown
    *  ids used to restore nothing while reporting true (Bug 22 / REPL-4). */
   def restore_state(state_id: EnvStateID): Boolean =
-    if (!state_id_manager.valid(state_id)) false
+    if (!Repl_Session.State_Ids.valid(state_id)) false
     else if (!session_thys.values.forall(_.has_saved_state(state_id))) false
     else {
       session_thys.foreach { case (_, thy_info) =>

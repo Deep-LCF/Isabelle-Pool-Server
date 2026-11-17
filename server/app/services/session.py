@@ -13,7 +13,7 @@ from server.app.core.logging import get_logger, logging_context
 from server.app.errors import Refused, Retry, SessionError, SessionLeaseError, SessionNotFound, State
 from server.app.services.backend_waits import (
     budget_wait_s, call_backend, java_error_line, probe_budget_ms, probe_wait_s, read_wait_s,
-    report_call_wait_s, reset_wait_s, reraise_poisoned)
+    report_call_wait_s, reraise_poisoned)
 from server.app.services import kept_runs, sledgehammer_budget
 from server.app.services.threaded_backend import T, ThreadedBackend
 from server.repl.src.python.repl_backend_gateway import EnvStateID, ReplResult
@@ -33,6 +33,7 @@ from .internal_models import (
     SmallStepExecuteResult,
 )
 from .theory_chunks import preview_text
+from . import strict_steps
 from .import_coverage import as_header_failed
 from .theory_parsing import build_theory_header, parse_theory_header
 
@@ -547,8 +548,7 @@ class _Isabelle_Session:
                             sync_used = True
                             execution_time = time.time() - start_time
                     if not sync_used:
-                        self._call_backend(lambda: self.backend.raw.reset(), timeout=reset_wait_s())
-                        self._reset_bookkeeping()
+                        strict_steps.reset_document(self, "the load's reset")  # fails: discarded (G21)
                         self.enter_thy(name, timeout=timeout, imports=imports)
                         if report:
                             success, error_message, output = self._step_with_report(text, timeout)
@@ -860,7 +860,8 @@ class _Isabelle_Session:
                     if checkpoint_id not in self.checkpoints:
                         logger.warning("checkpoint not found checkpoint_id=%s", checkpoint_id)
                         return SessionExecutionError(
-                            error=f"Checkpoint {checkpoint_id} not found",
+                            error=f"checkpoint {checkpoint_id} is unknown: never saved here, or dropped by a "
+                                  "document load or reset since; nothing was restored (G8)",
                             execution_time=time.time() - start_time,
                         )
                     if not self.restore_state(checkpoint_id, timeout=timeout):

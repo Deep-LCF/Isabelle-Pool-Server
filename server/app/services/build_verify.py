@@ -219,7 +219,8 @@ class BuildVerifier:
             return BigStepExecuteResult(
                 success=False, execution_time=0.0, mode="build_strict", theory_verified=False,
                 error=f"cannot check theory_name against Isabelle's global theories ({exc}); "
-                      "nothing was checked, so this is no verdict on the text: retry later (G41)")
+                      "nothing was checked, so this is no verdict on the text: retry later (G41)",
+                error_kind="check_unavailable", retry="safe")
         if theory_name in reserved:
             raise TheoryNameRefused(
                 f"theory_name {theory_name!r} is the name of one of Isabelle's global theories: "
@@ -370,7 +371,8 @@ class BuildVerifier:
                 await kill_build_tree(proc)
                 return BigStepExecuteResult(
                     success=False,
-                    error=f"isabelle build timed out after {timeout:.1f}s",
+                    error=f"isabelle build timed out after {timeout:.1f}s; nothing was verified: "
+                          "retry with a larger timeout", retry="larger_timeout",
                     execution_time=time.perf_counter() - start,
                     mode="build_strict",
                     theory_verified=False,
