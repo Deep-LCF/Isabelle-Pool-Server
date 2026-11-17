@@ -4,16 +4,17 @@ the MCP (D-4 of the memory plan); these routes return facts."""
 
 from typing import Any, Dict, Optional, Set
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from server.app.core.logging import get_logger
-from server.app.errors import BackendRunningTimeout, SessionPoisoned
+from server.app.errors import BackendRunningTimeout, Refused, Retry, SessionPoisoned, State
 from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
 from server.app.services.memory_hooks import PROVER_DIED_TEXT, run_with_memory_hooks
 from server.app.services import strict_steps
 from server.app.services.session_ops import op_wait_s, run_op
 
+from ..answers import failure_response
 from ..deps import LeasedSession, SessionManagerDep
 from ..schemas.fill_models import FillSorriesRequest
 
@@ -28,14 +29,11 @@ _LOADING: Set[str] = set()
 
 
 def _in_flight() -> JSONResponse:
-    """409 with a top-level `error` key, like the 503 bodies (plan §3.1 / review S3)."""
-    return JSONResponse(
-        status_code=409,
-        content={
-            "error": "fill_in_flight",
-            "detail": "a fill_sorries job is already running on this session",
-        },
-    )
+    """409: nothing was started; the running job is the one to poll or cancel."""
+    return failure_response(
+        409, "fill_in_flight", "a fill_sorries job is already running on this session; nothing "
+        "was started: poll GET …/fill_sorries for it, or DELETE …/fill_sorries to cancel it",
+        State.UNCHANGED, Retry.AFTER_SECONDS, retry_after_s=5)
 
 
 @router.post("/api/v1/sessions/{session_id}/fill_sorries", status_code=202)
@@ -84,7 +82,8 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
         raise SessionPoisoned(POISONED_TEXT)
     if override:
-        raise HTTPException(status_code=404, detail=PROVER_DIED_TEXT)
+        raise Refused(404, "prover_died", PROVER_DIED_TEXT, State.DISCARDED, Retry.NEW_SESSION,
+                      error_kind="prover_died")
     report = loaded or {}
     commands = report.get("commands") or []
     if report.get("timed_out"):  # a timed-out load starts no job (D5; B-23 C3)
@@ -140,13 +139,9 @@ async def fill_status(
     session.update_activity()  # type: ignore[no-untyped-call]
     body = session_manager.fill_status(session.session_id)
     if body is None:  # top-level `error` like the 409/503 bodies (review aa96c6d S3)
-        return JSONResponse(
-            status_code=404,
-            content={
-                "error": "no_fill_job",
-                "detail": "no fill_sorries job on this session",
-            },
-        )
+        return failure_response(
+            404, "no_fill_job", "no fill_sorries job on this session (none was started, or the "
+            "session was replaced since)", State.UNCHANGED, Retry.NEVER)
     return body
 
 

@@ -14,7 +14,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import Annotated, AsyncIterator, Awaitable, Callable, List, Optional
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header
 
 from server.app.errors import SessionPoisoned
 from server.app.services.backend_waits import POISONED_TEXT
@@ -24,7 +24,7 @@ from server.app.core.config import Server
 from server.app.core.input_guards import validate_safe_name
 from server.app.core.logging import get_logger, set_logging_context
 from server.app.dependencies import get_heap_pool, get_session_manager
-from server.app.errors import SessionLeaseError, SlotsBusyError
+from server.app.errors import Refused, Retry, SessionLeaseError, SlotsBusyError, State
 from server.app.services.heap_pool import HeapPool
 from server.app.services.session import _Isabelle_Session
 from server.app.services.session_manager import SessionManager
@@ -49,11 +49,15 @@ def require_lease_id(x_lease_id: Optional[str]) -> str:
 def require_admin_token(x_admin_token: Optional[str]) -> None:
     """403 unless ISABELLE_ADMIN_TOKEN is configured AND matches the header.
     Mismatches are logged (brute-force visibility)."""
-    if not Server.ADMIN_TOKEN or x_admin_token != Server.ADMIN_TOKEN:
-        logger.warning(
-            "admin token %s", "not configured" if not Server.ADMIN_TOKEN else "mismatch"
-        )
-        raise HTTPException(status_code=403, detail="admin token required")
+    if not Server.ADMIN_TOKEN:
+        logger.warning("admin token not configured")
+        raise Refused(403, "admin_token_required", "this server has no admin token configured "
+                      "(ISABELLE_ADMIN_TOKEN), so no admin call can succeed; nothing was done",
+                      State.UNCHANGED, Retry.NEVER)
+    if x_admin_token != Server.ADMIN_TOKEN:
+        logger.warning("admin token mismatch")
+        raise Refused(403, "admin_token_required", "the X-Admin-Token header is missing or "
+                      "wrong; nothing was done", State.UNCHANGED, Retry.CHANGE_INPUT)
 
 
 def safe_segment(value: str, what: str) -> str:
@@ -61,7 +65,8 @@ def safe_segment(value: str, what: str) -> str:
     try:
         return validate_safe_name(value, what)
     except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e))
+        raise Refused(422, "invalid_name", f"{e}; nothing was done", State.UNCHANGED,
+                      Retry.CHANGE_INPUT) from None
 
 
 def leased_session(

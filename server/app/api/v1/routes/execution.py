@@ -3,10 +3,11 @@ entry, the lease-free big-step build, and the stateless header parser."""
 import asyncio
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 
 from server.app.core.config import Logging
-from server.app.errors import BackendRunningTimeout, ImportsNotCovered, SessionError, SessionNotFound, SessionPoisoned
+from server.app.errors import (BackendRunningTimeout, ImportsNotCovered, Refused, Retry, SessionError,
+                               SessionNotFound, SessionPoisoned, State)
 from server.app.core.input_guards import validate_import_name
 from server.app.core.logging import get_logger, logging_context
 from server.app.services.backend_waits import (
@@ -242,7 +243,9 @@ async def get_last_report(session: LeasedSession):
     (success or failure). 404 until the first verify_chunk. Cleared by
     load_document; NOT cleared by rollback/restore."""
     if session.last_chunk_report is None:
-        raise HTTPException(status_code=404, detail="no verify_chunk report yet for this session")
+        raise Refused(404, "no_report", "no verify_chunk report on this session: none was sent "
+                      "since the session started or since the last document load, which clears "
+                      "it", State.UNCHANGED, Retry.NEVER)
     logger.debug("returning last verify_chunk report")
     return session.last_chunk_report
 
@@ -261,7 +264,8 @@ async def enter_theory(
     try:
         validate_import_name(theory_name)
     except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e))
+        raise Refused(422, "invalid_theory_name", f"{e}; nothing was entered", State.UNCHANGED,
+                      Retry.CHANGE_INPUT) from None
     imports = request.imports if request else None
     logger.info("entering theory theory_name=%s imports=%s", theory_name, imports)
     if imports:  # the session's context is fixed at acquisition: refuse, not ignore

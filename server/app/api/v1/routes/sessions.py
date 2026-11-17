@@ -4,13 +4,14 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header
 
 from server.app.core import metrics
 from server.app.core.config import Heap, Server
 from server.app.core.logging import get_logger, logging_context
 
 from server.app.dependencies import get_session_manager
+from server.app.errors import Refused, Retry, State
 from server.app.services.backend_waits import discard_state_unknown
 from ..deps import (
     HeapPoolDep,
@@ -239,10 +240,11 @@ async def close_session(
             # that made zombie sessions immortal). Closing one is an admin
             # action instead: X-Admin-Token against ISABELLE_ADMIN_TOKEN.
             if not (Server.ADMIN_TOKEN and x_admin_token == Server.ADMIN_TOKEN):
-                raise HTTPException(
-                    status_code=400,
-                    detail="Missing X-Lease-Id header (or X-Admin-Token for unleased sessions)",
-                )
+                raise Refused(
+                    400, "lease_or_admin_token_required",
+                    "no X-Lease-Id header, and no matching X-Admin-Token (closing a session "
+                    "without its lease is an admin call); nothing was closed",
+                    State.UNCHANGED, Retry.CHANGE_INPUT)
             logger.info("force-closing unleased session via admin token")
             await _cancel_fill_job(
                 session_manager, session_id

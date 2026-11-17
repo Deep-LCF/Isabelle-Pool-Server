@@ -40,7 +40,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from server.app.core.logging import get_logger
-from server.app.errors import BackendRunningTimeout, StrictRefused
+from server.app.errors import BackendRunningTimeout, State, StrictRefused
 from server.app.services import session_ops, strict_steps
 from server.app.services.backend_waits import (
     discard_if_poisoned, probe_wait_s, report_call_wait_s, reraise_poisoned)
@@ -392,9 +392,9 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
                                                 timed_out=bool(rep.get("timed_out")))
             except StrictRefused as exc:  # a door finding: refused, and the document reset (Q1)
                 raise StrictRefused([f"the strict check refused the reload ({'; '.join(exc.findings)}); "
-                                     "the document was reset"]) from None
+                                     "the document was reset"], State.RESET) from None
             if v.error:  # an oracle, a failed proof, a check that could not run or a timeout:
-                raise StrictRefused([v.error])  # each reset the document, and its text says so
+                raise StrictRefused([v.error], State.RESET)  # each reset the document, and says so
         return out
 
     try:

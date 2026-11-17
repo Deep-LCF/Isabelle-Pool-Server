@@ -14,11 +14,12 @@ are declared before the generic `/heaps/{task_group}/{project:path}` routes.
 import asyncio
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, Query
 
 from server.app.core.logging import get_logger, logging_context
 from server.app.dependencies import get_heap_pool, get_session_manager
-from server.app.services.heap_pool import HeapBuildInProgress, HeapNotFound
+from server.app.errors import Refused, Retry, State
+from server.app.services.heap_pool import HeapBuildInProgress
 from server.app.services.session_manager import SessionManager
 
 from ..deps import HeapPoolDep, require_admin_token, safe_segment
@@ -55,7 +56,8 @@ async def build_heap(
         existing = heap_pool.get(request.task_group, request.project)
         if existing and existing.get("status") == "building":
             raise HeapBuildInProgress(
-                f"build already in progress for {request.task_group}:{request.project}"
+                f"build already in progress for {request.task_group}:{request.project}; nothing "
+                f"was started: poll GET /api/v1/heaps/{request.task_group}/{request.project}"
             )
         await asyncio.to_thread(session_manager.require_memory_for_build, "heap")
         entry = await heap_pool.build(
@@ -93,10 +95,9 @@ async def get_heap_manifest(task_group: str, project: str, heap_pool: HeapPoolDe
         safe_segment(task_group, "task_group")
         entry = heap_pool.get(task_group, project)
         if entry is None:
-            raise HTTPException(
-                status_code=404,
-                detail=f"no heap for group {task_group!r} project {project!r}",
-            )
+            raise Refused(404, "heap_not_found", f"no heap for group {task_group!r} project "
+                          f"{project!r}; build it with POST /api/v1/heaps/build",
+                          State.UNCHANGED, Retry.CHANGE_INPUT)
         return HeapManifestResponse(
             **heap_entry_response(entry).model_dump(),
             root_text=entry.get("root_text", ""),
@@ -119,10 +120,7 @@ async def delete_heap_image(
         safe_segment(session, "session")
         if platform is not None:
             safe_segment(platform, "platform")
-        try:
-            result = heap_pool.delete_heap_image(session, platform)
-        except HeapNotFound as e:
-            raise HTTPException(status_code=404, detail=str(e))
+        result = heap_pool.delete_heap_image(session, platform)  # HeapNotFound: 404 (main.py)
         logger.warning("heap image deleted via admin token session=%s platform=%s", session, platform)
         return result
 
@@ -141,10 +139,8 @@ async def delete_heap(
         require_admin_token(x_admin_token)
         safe_segment(task_group, "task_group")
         if not heap_pool.delete(task_group, project):
-            raise HTTPException(
-                status_code=404,
-                detail=f"no heap for group {task_group!r} project {project!r}",
-            )
+            raise Refused(404, "heap_not_found", f"no heap for group {task_group!r} project "
+                          f"{project!r}; nothing was deleted", State.UNCHANGED, Retry.NEVER)
         return {"deleted": True, "task_group": task_group, "project": project}
 
 

@@ -6,10 +6,12 @@ from fastapi.responses import JSONResponse
 
 from server.app.core.config import Logging, Timeouts
 from server.app.core.logging import get_logger
+from server.app.errors import Retry, State
 from server.app.services.internal_models import SessionExecutionError
 from server.app.services.session_ops import (
     global_facts_wait_s, op_wait_s, read_wait_s, run_op)
 
+from ..answers import failure_response
 from ..deps import LeasedSession
 from ..schemas.API_models import (
     DiagnosticRequest,
@@ -49,16 +51,20 @@ async def run_diagnostic(request: DiagnosticRequest, session: LeasedSession):
     )
 
 
+def _read_failed(state: SessionExecutionError) -> JSONResponse:
+    """A read the backend could not answer (G25): 502, nothing changed, a retry is safe."""
+    return failure_response(502, "backend_error", f"reading the proof state failed: {state.error}; "
+                            "nothing was changed", State.UNCHANGED, Retry.SAFE,
+                            execution_time=state.execution_time)
+
+
 @router.get("/api/v1/sessions/{session_id}/state")
 async def get_proof_state(session: LeasedSession):
     logger.debug("fetching proof state")
     state = await run_op(session, session.get_proof_state, Timeouts.PROOF_STATE)
     if isinstance(state, SessionExecutionError):
         logger.warning("proof state fetch failed: %s", state.error)
-        return JSONResponse(
-            status_code=500,
-            content={"error": state.error, "execution_time": state.execution_time},
-        )
+        return _read_failed(state)
     return ProofStateResponse(
         subgoals=[to_ascii(s) for s in (state.subgoals or [])],
         proof_finished=state.proof_finished,
@@ -72,10 +78,7 @@ async def get_subgoals(session: LeasedSession):
     state = await run_op(session, session.get_proof_state, Timeouts.PROOF_STATE)
     if isinstance(state, SessionExecutionError):
         logger.warning("subgoals fetch failed: %s", state.error)
-        return JSONResponse(
-            status_code=500,
-            content={"error": state.error, "execution_time": state.execution_time},
-        )
+        return _read_failed(state)
     subgoals = [to_ascii(s) for s in (state.subgoals or [])]
     logger.debug("returning %s subgoals", len(subgoals))
     return {

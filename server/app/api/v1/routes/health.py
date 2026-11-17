@@ -3,11 +3,13 @@ import asyncio
 from datetime import datetime
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
 
 from server.app.core.config import API
 from server.app.core.input_guards import ml_mode
 from server.app.core.logging import get_logger
+from server.app.errors import Retry, State
+
+from ..answers import failure_response
 
 from ..deps import SessionManagerDep
 
@@ -67,7 +69,7 @@ async def readyz(request: Request):
     alive = bool(sm is not None and await asyncio.to_thread(sm.gateway_alive))
     if alive:
         return {"status": "ready", "gateway_alive": True}
-    return JSONResponse(
-        status_code=503,
-        content={"status": "not_ready", "gateway_alive": alive},
-    )
+    return failure_response(503, "not_ready", "the REPL gateway is not alive (it is starting, "
+                            "which takes 1-2 min, or restarting)", State.UNCHANGED,
+                            Retry.AFTER_SECONDS, retry_after_s=10, status="not_ready",
+                            gateway_alive=alive)

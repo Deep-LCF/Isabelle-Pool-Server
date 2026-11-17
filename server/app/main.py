@@ -7,8 +7,11 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from prometheus_fastapi_instrumentator import Instrumentator
 
@@ -16,23 +19,8 @@ from server.app.api.v1.router import router as api_router
 from server.app.core import metrics
 from server.app.core.config import API, Logging, Server
 from server.app.core.logging import get_logger, reset_logging_context, set_logging_context, setup_logging
-from server.app.errors import (
-    BackendTimeout,
-    GatewayUnavailable,
-    HeaderFailed,
-    ImportsNotCovered,
-    MemoryPressure,
-    PoolExhausted,
-    StrictRefused,
-    SessionBusyError,
-    SessionError,
-    SessionLeaseError,
-    SessionNotFound,
-    SessionPoisoned,
-    SessionStartError,
-    SnapshotOutdated,
-    TheoryNameRefused,
-)
+from server.app.api.v1.answers import exception_answer, failure_response
+from server.app.errors import Retry, SessionError, SessionPoisoned, State
 from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
 from server.app.services.session_manager import SessionManager
 from server.app.services.heap_pool import HeapPool, HeapPoolError
@@ -160,163 +148,46 @@ async def handle_session_poisoned(request: Request, exc: SessionPoisoned) -> JSO
         except Exception:  # pylint: disable=broad-exception-caught
             logger.exception("discard of poisoned session %s failed", sid)
     logger.warning("session poisoned on %s: %s", request.url.path, exc)
-    return JSONResponse(status_code=404, content={
-        "detail": str(exc) or POISONED_TEXT, "error_kind": ERROR_KIND_SESSION_POISONED})
-
-
-@app.exception_handler(SessionNotFound)
-async def handle_session_not_found(request: Request, exc: SessionNotFound):
-    logger.warning("session not found on %s: %s", request.url.path, exc)
-    return JSONResponse(status_code=404, content={"detail": str(exc) or "Session not found"})
-
-
-@app.exception_handler(GatewayUnavailable)
-async def handle_gateway_unavailable(request: Request, exc: GatewayUnavailable):
-    logger.error("gateway unavailable on %s: %s", request.url.path, exc)
-    return JSONResponse(
-        status_code=503,
-        content={
-            "detail": str(exc) or "REPL gateway unavailable",
-            "error": "gateway_unavailable",
-        },
-        headers={"Retry-After": "10"},
-    )
-
-
-@app.exception_handler(SessionStartError)
-async def handle_session_start_error(request: Request, exc: SessionStartError):
-    logger.error("session startup failed on %s: %s", request.url.path, exc)
-    return JSONResponse(status_code=500, content={"detail": str(exc) or "Session start failed"})
-
-
-@app.exception_handler(SessionLeaseError)
-async def handle_session_lease_error(request: Request, exc: SessionLeaseError):
-    logger.warning("session lease error on %s: %s", request.url.path, exc)
-    return JSONResponse(status_code=403, content={"detail": str(exc) or "Invalid lease token"})
-
-
-@app.exception_handler(ImportsNotCovered)
-async def handle_imports_not_covered(request: Request, exc: ImportsNotCovered):
-    """409: the session's context (fixed at acquisition) lacks these imports;
-    acquire a session with them (docs/ISSUES.md, imports_not_covered)."""
-    logger.warning("imports not covered on %s: %s", request.url.path, exc.uncovered)
-    return JSONResponse(
-        status_code=409,
-        content={
-            "detail": str(exc),
-            "error": "imports_not_covered",
-            "uncovered": exc.uncovered,
-            "session_theories": exc.session_theories,
-        },
-    )
-
-
-@app.exception_handler(HeaderFailed)
-async def handle_header_failed(request: Request, exc: HeaderFailed):
-    """422: Isabelle rejected the theory header (e.g. an import it cannot load)."""
-    logger.warning("theory header failed on %s: %s", request.url.path, exc)
-    return JSONResponse(
-        status_code=422,
-        content={"detail": str(exc), "error": "header_failed", "message": str(exc)},
-    )
-
-
-@app.exception_handler(StrictRefused)
-async def handle_strict_refused(request: Request, exc: StrictRefused) -> JSONResponse:
-    """422: the strict mode refused a cheat word or an unnamed goal in the text (U16)."""
-    logger.warning("strict door refused on %s: %s", request.url.path, exc.findings)
-    return JSONResponse(status_code=422, content={
-        "detail": str(exc), "error": "strict_refused", "findings": exc.findings})
-
-
-@app.exception_handler(TheoryNameRefused)
-async def handle_theory_name_refused(request: Request, exc: TheoryNameRefused) -> JSONResponse:
-    """422: a big-step theory_name that names one of Isabelle's global theories (IR-20)."""
-    logger.warning("big-step theory_name refused on %s: %s", request.url.path, exc)
-    return JSONResponse(status_code=422, content={
-        "detail": str(exc), "error": "theory_name_refused"})
-
-
-@app.exception_handler(SessionBusyError)
-async def handle_session_busy_error(request: Request, exc: SessionBusyError):
-    """409: another operation holds the session (SRV-26: nothing ran, retry is safe), or a
-    release / close met work in flight."""
-    logger.warning("session busy on %s: %s", request.url.path, exc)
-    return JSONResponse(status_code=409, headers={"Retry-After": "5"},
-                        content={"detail": str(exc) or "Session is busy", "error": exc.error_word})
-
-
-@app.exception_handler(SnapshotOutdated)
-async def handle_snapshot_outdated(request: Request, exc: SnapshotOutdated) -> JSONResponse:
-    """409: the backend refused an outdated snapshot (round 3 review IR-52): nothing was read
-    or changed, so a retry is safe."""
-    logger.info("snapshot outdated on %s", request.url.path)
-    return JSONResponse(status_code=409, headers={"Retry-After": "1"},
-                        content={"detail": str(exc), "error": "snapshot_outdated"})
-
-
-@app.exception_handler(MemoryPressure)
-async def handle_memory_pressure(request: Request, exc: MemoryPressure) -> JSONResponse:
-    """503 with the structured facts (plan §3.1): `error` = memory_pressure,
-    the snapshot, and the evictable / leased session rows (no lease ids).
-    Registered beside the PoolExhausted handler; FastAPI picks the most
-    specific class in the exception's MRO."""
-    logger.warning("memory pressure on %s: %s", request.url.path, exc)
-    body: dict[str, object] = {"detail": str(exc) or "memory pressure", "error": "memory_pressure"}
-    body.update(exc.facts)
-    return JSONResponse(
-        status_code=503, content=body, headers={"Retry-After": str(exc.retry_after_s)}
-    )
-
-
-@app.exception_handler(PoolExhausted)
-async def handle_pool_exhausted(request: Request, exc: PoolExhausted):
-    """Every 503 body carries `error` (plan §3.1a): a plain PoolExhausted is
-    the pool-full case (all sessions busy or leased)."""
-    logger.warning("pool exhausted on %s: %s", request.url.path, exc)
-    return JSONResponse(
-        status_code=503,
-        content={"detail": str(exc) or "Session pool exhausted", "error": "pool_full"},
-        headers={"Retry-After": "5"},
-    )
-
-
-@app.exception_handler(BackendTimeout)
-async def handle_backend_timeout(request: Request, exc: BackendTimeout):
-    """A backend call outlived its wall budget: 504 with the budget in the
-    message, so the client can act (shorter timeout_s, smaller goal) instead
-    of retrying a generic 500 with a longer one, as the plain-arm P2 run did
-    on 2026-11-09."""
-    logger.error("backend timeout on %s: %s", request.url.path, exc)
-    return JSONResponse(status_code=504, content={"detail": str(exc) or "Backend timeout"})
+    return exception_answer(exc, POISONED_TEXT)
 
 
 @app.exception_handler(SessionError)
-async def handle_session_error(request: Request, exc: SessionError):
-    """Base handler for session-layer failures (backend errors/timeouts).
-
-    Subclasses keep their specific handlers above (FastAPI resolves by MRO);
-    this catches plain SessionError so the constructed message (e.g.
-    'TimeoutError: Backend call timed out after 30.0s') reaches the client
-    instead of collapsing into a generic 'Internal server error'.
-    """
-    logger.error("session error on %s: %s", request.url.path, exc)
-    return JSONResponse(status_code=500, content={"detail": str(exc) or "Session error"})
+async def handle_session_error(request: Request, exc: SessionError) -> JSONResponse:
+    """Every session-layer error: its class (or its raise site) states the status, the word,
+    the state left and the retry (server/app/errors.py; owner, 2026-11-17)."""
+    log = logger.error if exc.status >= 500 else logger.warning
+    log("%s on %s: %s", exc.error_word, request.url.path, exc)
+    return exception_answer(exc, exc.error_word)
 
 
 @app.exception_handler(HeapPoolError)
-async def handle_heap_pool_error(request: Request, exc: HeapPoolError):
+async def handle_heap_pool_error(request: Request, exc: HeapPoolError) -> JSONResponse:
     logger.warning("heap pool error on %s: %s", request.url.path, exc)
-    return JSONResponse(
-        status_code=getattr(exc, "status_code", 500),
-        content={"detail": str(exc) or "Heap pool error"},
-    )
+    return exception_answer(exc, "heap pool error")
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_request_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """422 for a request the schema refuses: nothing ran (``detail`` keeps FastAPI's list)."""
+    logger.warning("invalid request on %s: %s", request.url.path, exc.errors())
+    return failure_response(422, "invalid_request", jsonable_encoder(exc.errors()),
+                            State.UNCHANGED, Retry.CHANGE_INPUT)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def handle_http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    """Starlette's own answers (an unknown path, a wrong method): nothing ran."""
+    word = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, f"http_{exc.status_code}")
+    return failure_response(exc.status_code, word, exc.detail, State.UNCHANGED, Retry.NEVER,
+                            headers=dict(exc.headers or {}))
 
 
 @app.exception_handler(Exception)
-async def handle_uncaught_exception(request: Request, exc: Exception):
+async def handle_uncaught_exception(request: Request, exc: Exception) -> JSONResponse:
     logger.exception("uncaught exception on %s", request.url.path)
-    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+    return failure_response(
+        500, "internal_error", "internal server error (logged on the server); what the call "
+        "changed is unknown", State.UNKNOWN, Retry.CHECK_STATE)
 
 
 # CORS admits only the origins listed in ISABELLE_CORS_ORIGINS, none by default (SRV-32,

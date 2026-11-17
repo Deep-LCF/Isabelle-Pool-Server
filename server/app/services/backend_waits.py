@@ -273,6 +273,17 @@ def call_backend(backend: ThreadedBackend, session_id: Any, fn: Callable[[], T],
         raise
 
 
+def java_error_line(exc: BaseException | str) -> str:
+    """The line of a backend error that says what went wrong: Isabelle's ``*** <msg>`` line of
+    a Py4J error (its first line names a Py4J object, the rest is the Java stack), else the
+    first line (round 3 review IR-51; caller-reporting audit G25)."""
+    text = str(exc)
+    for line in text.splitlines():
+        if line.startswith("*** "):
+            return line[4:].strip()
+    return (text.splitlines() or [type(exc).__name__])[0].strip()
+
+
 def reraise_poisoned(exc: BaseException) -> None:
     """Let a poisoned session's error through a broad ``except`` that would turn it into
     an ordinary error (SRV-28): the app-level handler, or the caller without a request,

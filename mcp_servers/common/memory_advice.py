@@ -208,7 +208,7 @@ def translate_http_error(  # pylint: disable=too-many-arguments
         memory = facts.get("memory") or {}
         return {
             "error": MEMORY_PRESSURE,
-            "state": facts.get("state"),
+            "state": facts.get("memory_state", facts.get("state")),  # the tier (caller contract)
             "memory": {
                 k: memory.get(k) for k in ("pressure_pct", "available_mb", "limit_mb")
             },

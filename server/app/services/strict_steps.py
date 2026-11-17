@@ -48,7 +48,7 @@ from typing import Any, Callable, Dict, List, NoReturn, Optional, Tuple
 
 from server.app.core.config import Server
 from server.app.core.logging import get_logger
-from server.app.errors import BackendRunningTimeout, SessionPoisoned, StrictRefused
+from server.app.errors import BackendRunningTimeout, SessionPoisoned, State, StrictRefused
 from server.app.services.backend_waits import (
     ERROR_KIND_PROBE_FAILED,
     POISONED_TEXT,
@@ -252,7 +252,7 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
     if a.findings:  # the door on PIDE's own commands of the step
         if is_kept:
             _rolled_back(sess, "a door finding")
-        raise StrictRefused(a.findings)
+        raise StrictRefused(a.findings, State.ROLLED_BACK)  # the backend or the walk removed it
     if b.failed:  # IR-49: no names from before the step, so the walk cannot tell old from new
         v = Verdict(used_sorry=True, oracles=None)  # cannot vouch for it
         if strict() and is_kept:
@@ -308,12 +308,12 @@ def check_document(sess: Any, *, refuse_oracles: bool = False, own_sorry: bool =
             v.error = f"the strict check could not run ({_first_line(exc)}); the document was reset"
             v.error_kind = ERROR_KIND_PROBE_FAILED
             if refuse_oracles:
-                raise StrictRefused([v.error])
+                raise StrictRefused([v.error], State.RESET)
         return v
     v = judge(a, own_sorry, ok)
     if a.findings or v.error:  # both only in the strict mode
         _reset_document(sess)
         if a.findings or refuse_oracles:
-            raise StrictRefused(a.findings + ([v.error] if v.error else []))
+            raise StrictRefused(a.findings + ([v.error] if v.error else []), State.RESET)
         v.error = f"{v.error}; the document was reset"
     return v

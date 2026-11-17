@@ -13,8 +13,8 @@ from server.app.core.config import Logging, Timeouts, RegularExp, Server
 from server.app.core.logging import get_logger, logging_context
 from server.app.errors import SessionError, SessionLeaseError, SessionNotFound
 from server.app.services.backend_waits import (
-    budget_wait_s, call_backend, probe_budget_ms, probe_wait_s, read_wait_s, report_call_wait_s, reset_wait_s,
-    reraise_poisoned)
+    budget_wait_s, call_backend, java_error_line, probe_budget_ms, probe_wait_s, read_wait_s,
+    report_call_wait_s, reset_wait_s, reraise_poisoned)
 from server.app.services import kept_runs, sledgehammer_budget
 from server.app.services.threaded_backend import T, ThreadedBackend
 from server.repl.src.python.repl_backend_gateway import EnvStateID, ReplResult
@@ -820,10 +820,9 @@ class _Isabelle_Session:
                         current_theory=current_thy,
                     )
                 except Exception as e:
-                    reraise_poisoned(e)
-                    msg = f"{type(e).__name__}"
-                    if str(e):
-                        msg += f": {str(e)}"
+                    if isinstance(e, SessionError):  # poisoned, outdated (409), timeout (504): G25
+                        raise
+                    msg = f"{type(e).__name__}: {java_error_line(e)}"
                     logger.exception("failed to fetch proof state: %s", msg)
                     return SessionExecutionError(error=msg, execution_time=time.time() - start_time)
         finally:

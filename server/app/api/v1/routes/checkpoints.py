@@ -1,11 +1,12 @@
 """State management: checkpoints, restore, rollback."""
 from fastapi import APIRouter
-from fastapi.responses import JSONResponse
 
 from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
+from server.app.errors import Retry, State
 from server.app.services.session_ops import op_wait_s, run_op
 
+from ..answers import failure_response
 from ..deps import LeasedSession
 from ..schemas.API_models import StateCheckpoint
 
@@ -49,8 +50,6 @@ async def rollback(session: LeasedSession):
     result = await run_op(session, session.rollback, op_wait_s())
     output = result.total_output() if hasattr(result, "total_output") else ""
     if output and "No text edits have been made to rollback" in str(output):
-        return JSONResponse(
-            status_code=409,
-            content={"success": False, "error": "no edits to roll back", "output": output},
-        )
+        return failure_response(409, "nothing_to_roll_back", "no edits to roll back; nothing was "
+                                "changed", State.UNCHANGED, Retry.NEVER, success=False, output=output)
     return {"success": True, "output": output}

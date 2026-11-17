@@ -76,22 +76,22 @@ def _admin_endpoint():
 
 def test_admin_endpoint_refuses_without_token(monkeypatch):
     endpoint = _admin_endpoint()
-    from fastapi import HTTPException
+    from server.app.errors import Refused as HTTPException  # the typed refusal (caller contract)
 
     monkeypatch.setattr(Server, "ADMIN_TOKEN", "")
     with pytest.raises(HTTPException) as exc:
         asyncio.run(endpoint(x_admin_token="anything", session_manager=_bare_manager()))
-    assert exc.value.status_code == 403
+    assert exc.value.status == 403
 
 
 def test_admin_endpoint_refuses_wrong_token(monkeypatch):
     endpoint = _admin_endpoint()
-    from fastapi import HTTPException
+    from server.app.errors import Refused as HTTPException  # the typed refusal (caller contract)
 
     monkeypatch.setattr(Server, "ADMIN_TOKEN", "secret-token")
     with pytest.raises(HTTPException) as exc:
         asyncio.run(endpoint(x_admin_token="wrong", session_manager=_bare_manager()))
-    assert exc.value.status_code == 403
+    assert exc.value.status == 403
 
 
 def test_admin_endpoint_serves_with_token(monkeypatch):
@@ -120,7 +120,7 @@ def _recording_manager():
 
 def test_delete_unleased_requires_admin_token(monkeypatch):
     pytest.importorskip("fastapi")
-    from fastapi import HTTPException
+    from server.app.errors import Refused as HTTPException  # the typed refusal (caller contract)
     from server.app.api.v1.routes.sessions import close_session as endpoint
 
     monkeypatch.setattr(Server, "ADMIN_TOKEN", "secret-token")
@@ -132,7 +132,7 @@ def test_delete_unleased_requires_admin_token(monkeypatch):
                 session_manager=mgr,
             )
         )
-    assert exc.value.status_code == 400
+    assert exc.value.status == 400
     assert mgr.calls == []
 
 

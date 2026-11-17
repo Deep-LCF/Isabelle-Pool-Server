@@ -48,6 +48,9 @@ from server.app.core.input_guards import (
     validate_safe_name,
 )
 from server.app.core.logging import get_logger
+from server.app.services.heap_errors import (  # re-exported: callers import them from here
+    HeapBuildFailed, HeapBuildInProgress, HeapCrossGroup, HeapNotFound, HeapNotReady, HeapPoolError,
+    HeapRejected)
 
 logger = get_logger(__name__)
 
@@ -62,41 +65,6 @@ _STATUS_FAILED = "failed"
 
 _SESSION_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 _ROOT_SESSION_RE = re.compile(r"(?m)^\s*session\s+\"?([A-Za-z][A-Za-z0-9_]*)\"?")
-
-
-class HeapPoolError(Exception):
-    """Base error for heap-pool operations."""
-    status_code = 500
-
-
-class HeapNotFound(HeapPoolError):
-    status_code = 404
-
-
-class HeapCrossGroup(HeapPoolError):
-    """The named heap exists, but in another task group (isolation rule)."""
-    status_code = 403
-
-
-class HeapBuildInProgress(HeapPoolError):
-    status_code = 409
-
-
-class HeapNotReady(HeapPoolError):
-    """Entry exists but is building/failed/stale — not usable for sessions."""
-    status_code = 422
-
-
-class HeapBuildFailed(HeapPoolError):
-    status_code = 500
-
-
-class HeapRejected(HeapPoolError):
-    """Input refused by policy: unsafe name, project outside the allowed
-    roots, path escaping its container, or code-executing Isar in the
-    project sources (ISABELLE_ALLOW_ML_COMMANDS=false)."""
-
-    status_code = 422
 
 
 def _project_hash(project: str) -> str:
@@ -321,7 +289,8 @@ class HeapPool:
         lock = self._locks.setdefault(key, asyncio.Lock())
         if lock.locked():
             raise HeapBuildInProgress(
-                f"build already in progress for {task_group}:{project}"
+                f"build already in progress for {task_group}:{project}; nothing was started: "
+                f"poll GET /api/v1/heaps/{task_group}/{project} for its status"
             )
         async with lock:
             async with self._build_semaphore:
@@ -462,7 +431,8 @@ class HeapPool:
             )
         status = entry.get("status")
         if status == _STATUS_BUILDING:
-            raise HeapNotReady(f"heap {entry['session_name']} is still building")
+            raise HeapNotReady(f"heap {entry['session_name']} is still building; nothing was "
+                               "started: retry when it is ready", building=True)
         if status == _STATUS_FAILED:
             raise HeapNotReady(
                 f"heap {entry['session_name']} failed to build: "

@@ -79,7 +79,7 @@ def test_memory_pressure_resolves_to_structured_body(client):
     assert resp.status_code == 503
     body = resp.json()
     assert body["error"] == "memory_pressure"
-    assert body["state"] == "critical"
+    assert body["memory_state"] == "critical" and body["state"] == "unchanged"  # caller contract
     assert body["memory"]["pressure_pct"] == 88.0
     assert body["evictable"][0]["session_id"] == "e1"
     assert body["leased"][0]["label"] == "mine"

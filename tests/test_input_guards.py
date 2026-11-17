@@ -383,7 +383,7 @@ def _router_deps():
 
 def test_destructive_heap_endpoints_require_admin_token(tmp_path, monkeypatch):
     r = _router_deps()
-    from fastapi import HTTPException
+    from server.app.errors import Refused as HTTPException  # the typed refusal (caller contract)
     pool = HeapPool(state_dir=str(tmp_path / "state"), allowed_roots=[str(tmp_path)])
 
     monkeypatch.setattr(Server, "ADMIN_TOKEN", "")
@@ -394,22 +394,22 @@ def test_destructive_heap_endpoints_require_admin_token(tmp_path, monkeypatch):
     ):
         with pytest.raises(HTTPException) as ei:
             asyncio.run(call("anything"))
-        assert ei.value.status_code == 403  # token not configured → always 403
+        assert ei.value.status == 403  # token not configured → always 403
 
     monkeypatch.setattr(Server, "ADMIN_TOKEN", "secret")
     with pytest.raises(HTTPException) as ei:
         asyncio.run(r.delete_heap_group("alpha", "wrong", pool))
-    assert ei.value.status_code == 403
+    assert ei.value.status == 403
     # correct token: passes the gate (group empty → 0 removed)
     out = asyncio.run(r.delete_heap_group("alpha", "secret", pool))
     assert out == {"deleted": 0, "task_group": "alpha"}
     # correct token but unsafe segment → 422
     with pytest.raises(HTTPException) as ei:
         asyncio.run(r.delete_heap_group("../alpha", "secret", pool))
-    assert ei.value.status_code == 422
+    assert ei.value.status == 422
     with pytest.raises(HTTPException) as ei:
         asyncio.run(r.delete_heap_image("../x", None, "secret", pool))
-    assert ei.value.status_code == 422
+    assert ei.value.status == 422
 
 
 def test_build_endpoint_stays_open_without_token(tmp_path, monkeypatch):
