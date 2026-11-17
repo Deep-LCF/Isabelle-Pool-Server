@@ -167,3 +167,13 @@ def test_g31_a_failed_big_step_says_nothing_is_kept(s: LiveSession) -> None:
     body = _json(r)
     assert r.status_code == 200 and body["success"] is False, body
     _contract(body, "unchanged", "change_input")
+
+
+# ----- round C4 (the server side) -------------------------------------------------------------
+
+def test_h13_a_fill_whose_load_failed_says_why(s: LiveSession) -> None:
+    text = 'theory CR_Fill imports Main begin\nlemma bad: "False" by simp\nend\n'
+    r = s.post("fill_sorries", {"text": text, "load_timeout": 60})
+    body = _json(r)
+    assert r.status_code == 200 and body["load_success"] is False, body
+    assert body.get("load_error"), body  # it was null when an ordinary command failed

@@ -60,10 +60,39 @@ def parse_http_error(exc: BaseException) -> Dict[str, Any]:
     return {
         "status": status,
         "error": body.get("error"),
-        "detail": body.get("detail") or str(exc),
+        # never str(exc): it names the server's URL and the session id (caller-reporting M3)
+        "detail": body.get("detail") or (f"HTTP {status}" if status else str(exc)),
         "body": body,
         "retry_after_s": retry_s,
     }
+
+
+# What an agent should do for each `retry` word of a server failure (the caller contract).
+RETRY_ADVICE = {
+    "safe": "Nothing changed; you can repeat the call as it is.",
+    "after_seconds": "Nothing ran; repeat the call after {s} s.",
+    "larger_timeout": "Repeat the call with a larger timeout.",
+    "change_input": "The same input fails again: change it before calling again.",
+    "new_session": "This session is gone: {reopen}.",
+    "check_state": ("The call may still have run: read the session's state (the proof state or "
+                    "the source) before repeating anything that changes the document."),
+    "never": "No retry can help: do not repeat this call.",
+}
+CONTRACT_FIELDS = ("error", "detail", "state", "retry", "retry_after_s")
+
+
+def contract_answer(info: Dict[str, Any], tools: "ToolNames") -> Dict[str, Any]:
+    """The agent-facing form of a failure that carries the server's contract fields: the word,
+    why, the state left, the retry and its advice; other fields of the body (findings, uncovered
+    imports, a lost session's fill job) pass through (caller-reporting M1-M3)."""
+    body = info["body"]
+    out = {k: body.get(k) for k in CONTRACT_FIELDS if body.get(k) is not None}
+    out.update({k: v for k, v in body.items() if k not in out and k != "detail"})
+    out["detail"] = info["detail"]
+    advice = RETRY_ADVICE.get(str(body.get("retry")))
+    if advice:
+        out["advice"] = [advice.format(s=info["retry_after_s"] or 5, reopen=tools.reopen)]
+    return out
 
 
 def others_summary(facts: Dict[str, Any], owned_ids: set[str]) -> Dict[str, Any]:
@@ -220,6 +249,8 @@ def translate_http_error(  # pylint: disable=too-many-arguments
             "retry_after_s": retry,
             "failures_in_a_row": failures,
         }
+    if status != 503 and isinstance(info["body"].get("retry"), str):  # the caller contract
+        return contract_answer(info, tools)
     if status == 503 and error == "gateway_unavailable":
         return {
             "error": "server_recovering",

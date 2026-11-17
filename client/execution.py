@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from ._base import BASE_URL, ClientBase, extract_theory_name
+from ._base import BASE_URL, ClientBase, extract_theory_name, raise_for_answer
 
 # How long the client waits beyond the request budget of verify_chunk. It must cover the
 # server's worst case past the budget, or the client gives up first on a call the server
@@ -16,6 +16,25 @@ from ._base import BASE_URL, ClientBase, extract_theory_name
 # check's session_phase up to 5 s, the memory probe up to 15 s), plus a margin. The client
 # imports nothing from the server; tests/test_client_verify_chunk_grace.py checks the sum.
 VERIFY_CHUNK_GRACE_S = 90.0
+# The server's wait for one call past its budget: the lock wait and the run each allow
+# report_call_wait_s(t) = t + 2 x (probe budget + 2 snapshot waits) + grace (90 s at the
+# defaults), plus the hooks. A client that gave up sooner saw a bare ReadTimeout instead of
+# the server's 409 or 504 answer (caller-reporting G46). The client imports nothing from the
+# server; tests/test_client_verify_chunk_grace.py ties these to the server's values.
+SERVER_CALL_MARGIN_S = VERIFY_CHUNK_GRACE_S
+HOOKS_MARGIN_S = 30.0
+SLEDGEHAMMER_GRACE_MIN_S, SLEDGEHAMMER_MARGIN_S = 30.0, 25.0  # sledgehammer_budget
+
+
+def server_wait_s(budget: float) -> float:
+    """How long a client waits for a call with request budget ``budget`` (s)."""
+    return 2 * (budget + SERVER_CALL_MARGIN_S) + HOOKS_MARGIN_S
+
+
+def sledgehammer_wait_s(timeout_s: float) -> float:
+    """The slot and lock wait, then the run, each the ATP budget plus its grace and margin."""
+    one = timeout_s + max(SLEDGEHAMMER_GRACE_MIN_S, timeout_s / 2.0) + SLEDGEHAMMER_MARGIN_S
+    return 2 * one + HOOKS_MARGIN_S
 
 
 class ExecutionMixin(ClientBase):
@@ -35,9 +54,9 @@ class ExecutionMixin(ClientBase):
             headers=self._lease_headers(lease_id),
             # HTTP timeout must exceed the server-side command budget, else the
             # client aborts exactly when the server would report the timeout.
-            timeout=budget + 30.0,
+            timeout=server_wait_s(budget),
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def diagnostic(
@@ -66,9 +85,9 @@ class ExecutionMixin(ClientBase):
             json_body={"command": command, "timeout": budget},
             headers=self._lease_headers(lease_id),
             # grace beyond the server-side budget (same rationale as verify_chunk)
-            timeout=budget + 30.0,
+            timeout=server_wait_s(budget),
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def verify_chunk(
@@ -93,9 +112,9 @@ class ExecutionMixin(ClientBase):
             json_body={"chunk": chunk, "timeout": budget},
             headers=self._lease_headers(lease_id),
             # the server's worst case past the budget, plus a margin (VERIFY_CHUNK_GRACE_S)
-            timeout=(budget + VERIFY_CHUNK_GRACE_S) if budget is not None else None,
+            timeout=server_wait_s(budget) if budget is not None else None,
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def get_last_report(
@@ -139,9 +158,9 @@ class ExecutionMixin(ClientBase):
             json_body={"text": text, "thy_name": thy_name, "imports": imports,
                        "timeout": budget, "report": report},
             headers=self._lease_headers(lease_id),
-            timeout=(budget + 60.0) if budget is not None else None,
+            timeout=server_wait_s(budget) if budget is not None else None,
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     @staticmethod
@@ -202,7 +221,7 @@ class ExecutionMixin(ClientBase):
         """
         # Grace covers both the prover run AND time queued on the server-wide
         # sledgehammer semaphore (requests wait there before the ML call starts).
-        http_timeout = timeout_s + 120.0
+        http_timeout = sledgehammer_wait_s(timeout_s)  # G46
         response = await self._request(
             "POST",
             f"{BASE_URL}/{session_id}/sledgehammer",
@@ -210,7 +229,7 @@ class ExecutionMixin(ClientBase):
             headers=self._lease_headers(lease_id),
             timeout=http_timeout,
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def sledgehammer_at(
@@ -224,9 +243,9 @@ class ExecutionMixin(ClientBase):
             json_body={"line": int(line), "subgoal": int(subgoal), "timeout_s": int(timeout_s)},
             headers=self._lease_headers(lease_id),
             # same grace as the tip endpoint: prover time + semaphore queueing
-            timeout=timeout_s + 120.0,
+            timeout=sledgehammer_wait_s(timeout_s),
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def fill_sorries(  # pylint: disable=too-many-arguments
@@ -268,9 +287,9 @@ class ExecutionMixin(ClientBase):
             f"{BASE_URL}/{session_id}/fill_sorries",
             json_body=body,
             headers=self._lease_headers(lease_id),
-            timeout=load_timeout + 60.0,
+            timeout=server_wait_s(load_timeout),
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def fill_status(
@@ -291,7 +310,7 @@ class ExecutionMixin(ClientBase):
             f"{BASE_URL}/{session_id}/fill_sorries",
             headers=self._lease_headers(lease_id),
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def verify_bigstep_text(

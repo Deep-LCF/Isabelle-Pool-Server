@@ -86,11 +86,16 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
         )
         if unsolved:
             advice.append(f"Still `sorry` (prove by hand): line(s) {unsolved}.")
+    elif body.get("status") == "cancelled":  # not "no sorry was closed": they were not tried (M21)
+        advice.append(f"The job was cancelled before line(s) {unsolved} were tried.")
     elif out["n"]:
         advice.append(
             f"No sorry was closed (line(s) {unsolved}); prove them by hand, or "
             "state intermediate `have` steps and call isabelle_fill_sorries again."
         )
+    elif body.get("load_success") is False:  # not "no sorry": the file did not load (M10)
+        advice.append(f"The file could not be loaded ({body.get('load_error') or 'see its diagnostics'}); "
+                      "no fill job was started: fix it (isabelle_diagnostic_messages) and try again.")
     else:
         advice.append("The file has no `sorry`; nothing to fill.")
     budget = [
@@ -134,6 +139,13 @@ def _fill_error(exc: httpx.HTTPStatusError) -> Optional[Dict[str, Any]]:
         }
     if info["status"] == 404 and info["error"] == "no_fill_job":
         return _no_fill_job()
+    if info["status"] == 404 and info["error"] == "session_gone":  # the job's last state (M11)
+        job = info["body"].get("fill_job")
+        out = shape(job, continuing=False) if job else {}
+        out.update(error="session_gone", detail=info["detail"], advice=out.get("advice", []) + [
+            "The file's session was discarded, so the job ended (see detail); the results above "
+            "are what it had found: call isabelle_fill_sorries again for the rest."])
+        return out
     return None
 
 
@@ -232,6 +244,7 @@ async def isabelle_fill_sorries(
             return _j(shape(body, continuing=True))
         await asyncio.sleep(Config.FILL_POLL_S)
         body = await _status(binding)
+    binding.cached_text = None  # the job loaded its own text: the next tool reloads the file (M12)
     return _j(shape(body, continuing=False))
 
 
@@ -252,6 +265,8 @@ async def isabelle_fill_status(file_path: str) -> str:
         if known is None:
             raise
         return _j(known)
+    if body.get("status") in _TERMINAL:
+        binding.cached_text = None  # the job loaded its own text: the next tool reloads (M12)
     return _j(shape(body, continuing=body.get("status") not in _TERMINAL))
 
 

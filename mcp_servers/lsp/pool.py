@@ -89,6 +89,26 @@ def attempt_prefix(text: str, line: int) -> str:
     return "\n".join(lines[: line - 1]) + "\n"
 
 
+def _busy_refusal(exc: httpx.HTTPStatusError) -> Optional[Dict[str, Any]]:
+    """A 409 the server gave a close or release: the session is still in use, so nothing was
+    done; with the server's retry hint."""
+    if exc.response is None or exc.response.status_code != 409:
+        return None
+    try:
+        body = exc.response.json()
+    except Exception:  # pylint: disable=broad-exception-caught
+        body = {}
+    return {"error": body.get("error", "session_busy"),
+            "detail": body.get("detail", "the session is busy"), "state": "unchanged",
+            "retry": "after_seconds", "retry_after_s": body.get("retry_after_s", 5),
+            "advice": ["The session is still running an operation; nothing was closed: call "
+                       "isabelle_close again in a few seconds."]}
+
+
+LOAD_FIELDS = ("success", "error", "error_kind", "state", "retry", "note", "used_sorry", "oracles",
+               "failed_proofs")
+
+
 @dataclass
 class FileBinding:
     file_path: str  # canonical
@@ -98,6 +118,9 @@ class FileBinding:
     heap_session: Optional[str] = None
     cached_text: Optional[str] = None
     last_report: Optional[Dict[str, Any]] = None
+    # the load's own verdict (success, error, error_kind, state, retry, note, flags): the report
+    # alone said success after a strict reset (caller-reporting M6)
+    last_load: Dict[str, Any] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -279,8 +302,11 @@ class LspPool(GymClientMixin):
                     binding.session_id, text, report=True,
                     timeout=Config.LOAD_TIMEOUT, lease_id=binding.lease_id,
                 )
-            binding.cached_text = text
             binding.last_report = result.get("report") or {}
+            binding.last_load = {k: result.get(k) for k in LOAD_FIELDS if k in result}
+            # cache the text only while the document holds it: a strict refusal or a reset-path
+            # timeout left it empty, so the next sync must load again (M7)
+            binding.cached_text = text if result.get("state") in (None, "kept") else None
             return True
 
     async def call(self, binding: FileBinding, fn, *args, **kwargs):
@@ -302,16 +328,22 @@ class LspPool(GymClientMixin):
         return await fn(c, binding.session_id, *args, **kwargs)
 
     async def close_binding(self, file_path: str, destroy: bool = False) -> bool:
+        return bool((await self.close_binding_reported(file_path, destroy))["closed"])
+
+    async def close_binding_reported(self, file_path: str, destroy: bool = False) -> Dict[str, Any]:
+        """Close or release the file's session and say what happened: a session still busy is
+        not closed and stays bound (it would stay leased until the reaper; caller-reporting M16)."""
         canon = canonical_path(file_path)
         async with self._bindings_lock:
             binding = self._bindings.pop(canon, None)
         if binding is None:
-            return False
-        if destroy:
-            await self._safe_destroy(binding)
-        else:
-            await self._safe_release(binding)
-        return True
+            return {"closed": False, "note": "the file was not open; nothing was done"}
+        refused = await (self._safe_destroy(binding) if destroy else self._safe_release(binding))
+        if refused is not None:
+            async with self._bindings_lock:
+                self._bindings.setdefault(canon, binding)
+            return {"closed": False, **refused}
+        return {"closed": True}
 
     async def release_idle_bindings(self, max_idle_s: float) -> List[str]:
         """Release (warm, not destroy) every open file whose session has not
@@ -327,24 +359,35 @@ class LspPool(GymClientMixin):
                 released.append(path)
         return released
 
-    async def _safe_release(self, binding: FileBinding) -> None:
-        self.registry.unregister(binding.session_id)
+    async def _safe_release(self, binding: FileBinding) -> Optional[Dict[str, Any]]:
+        """None when released (or already gone); the server's refusal when it is busy."""
         try:
             c = await self.client()
             await c.release_session(binding.session_id, lease_id=binding.lease_id)
-        except Exception:
+        except httpx.HTTPStatusError as e:
+            refused = _busy_refusal(e)
+            if refused is not None:
+                return refused
+        except Exception:  # pylint: disable=broad-exception-caught
             pass
+        self.registry.unregister(binding.session_id)
+        return None
 
-    async def _safe_destroy(self, binding: FileBinding) -> None:
+    async def _safe_destroy(self, binding: FileBinding) -> Optional[Dict[str, Any]]:
         """Sanctioned immediate teardown: DELETE the binding's own session
         (authorized by the binding's own lease). The rebind-on-404 path
         recovers transparently if the file is opened again afterwards."""
-        self.registry.unregister(binding.session_id)
         try:
             c = await self.client()
             await c.close_session(binding.session_id, lease_id=binding.lease_id)
-        except Exception:
+        except httpx.HTTPStatusError as e:
+            refused = _busy_refusal(e)
+            if refused is not None:
+                return refused
+        except Exception:  # pylint: disable=broad-exception-caught
             pass
+        self.registry.unregister(binding.session_id)
+        return None
 
     # ---------------------------------------------------------- scratch pool
 

@@ -10,11 +10,13 @@ from __future__ import annotations
 import json
 from typing import Any, Awaitable, Callable, Dict, List, Optional, TypeVar
 
+import httpx
 from mcp.server.fastmcp import Context, FastMCP
 
 from client.async_client import PoolAsyncClient
 
 from ..common import advise, make_guard, others_summary
+from ..common.memory_advice import translate_http_error
 from .config import TOOLS, Config
 from .pool import SessionPool
 
@@ -54,10 +56,29 @@ def tool(**kw: Any) -> Callable[[_F], _F]:
     return deco
 
 
+def _failure_lines(report: Dict[str, Any]) -> List[str]:
+    """Why a chunk failed, the state it left and the retry, and the facts on failed proofs or
+    oracles (caller-reporting M15: the terse form dropped error_kind and the rows; the detailed
+    form had no error line at all)."""
+    lines = []
+    if report.get("error"):
+        lines.append(f"  ERROR: {report['error']}")
+    meta = [f"{k}={report[k]}" for k in ("error_kind", "state", "retry") if report.get(k)]
+    if meta:
+        lines.append("  " + " ".join(meta))
+    if report.get("note"):
+        lines.append(f"  NOTE: {report['note']}")
+    for row in report.get("failed_proofs") or []:
+        lines.append(f"  FAILED PROOF: fact `{row.get('fact')}` rests on a proof that failed ({row.get('error')})")
+    for row in report.get("oracles") or []:
+        lines.append(f"  ORACLE: fact `{row.get('fact')}` rests on {', '.join(row.get('oracles') or [])}")
+    return lines
+
+
 def _render_chunk(report: Dict[str, Any], detail: bool) -> str:
     """Terse-by-default: summary + only failed/running rows. detail=True → full table."""
-    if detail:
-        return PoolAsyncClient.format_chunk_report(report)
+    if detail:  # the table, then the same failure lines the terse form shows (M15)
+        return "\n".join([PoolAsyncClient.format_chunk_report(report), *_failure_lines(report)])
     cmds = report.get("commands", []) or []
     proof_open = report.get("proof_open")
     pending_qed = report.get("pending_qed")
@@ -69,9 +90,7 @@ def _render_chunk(report: Dict[str, Any], detail: bool) -> str:
         f"time={float(report.get('execution_time', 0) or 0):.2f}s commands={len(cmds)}"
     )
     bad = [c for c in cmds if c.get("status") in ("failed", "running")]
-    lines = [head]
-    if report.get("error"):
-        lines.append(f"  ERROR: {report['error']}")
+    lines = [head, *_failure_lines(report)]
     for c in bad:
         msgs = "; ".join((m.get("text", "") or "")[:200] for m in (c.get("messages") or []))
         lines.append(f"  line {c.get('line')} {c.get('kind')} {c.get('status')} {msgs}".rstrip())
@@ -89,7 +108,8 @@ def _render_chunk(report: Dict[str, Any], detail: bool) -> str:
         lines.append("  NOTE: proof is still OPEN (theorem NOT proved). Close it (qed / "
                      "terminal method) or rollback before a new theorem/lemma.")
     if used_sorry:
-        lines.append("  NOTE: chunk uses sorry/oops — the theorem is NOT actually proved.")
+        lines.append("  NOTE: the chunk uses sorry/oops, or a fact it relies on rests on sorry or on a "
+                     "failed proof — the theorem is NOT actually proved.")
     lines.append("  [call with detail=True for the full per-command table]")
     return "\n".join(lines)
 
@@ -237,8 +257,9 @@ async def rollback(ctx: Context) -> str:
     cur = pool.require_current(ctx)
     try:
         return json.dumps(await c.rollback(cur.session_id, lease_id=cur.lease_id), default=str)
-    except Exception as e:
-        return json.dumps({"success": False, "error": str(e)})
+    except httpx.HTTPStatusError as e:  # the server's why/state/retry, not "Client error 409 for url" (M13)
+        return json.dumps({"success": False, **translate_http_error(
+            e, pool.registry, pool.conn_key(ctx), tools=TOOLS, idle_s=Config.ADVICE_IDLE_S)})
 
 
 @tool()
@@ -246,8 +267,7 @@ async def close_theory(ctx: Context) -> str:
     """Close this connection's current session (the server-side backend is
     destroyed, not pooled for reuse). Call when done with a theorem — and when
     a MEMORY REMINDER or memory_pressure advice asks you to free memory."""
-    closed = await pool.close_for(ctx)
-    return "closed" if closed else "no active session"
+    return await pool.close_for_reported(ctx)  # a busy session says so (M16)
 
 
 @tool()

@@ -41,13 +41,21 @@ class GymClientMixin:
         return self._client
 
 
+LOST_SESSION_WORDS = (None, "session_gone", "session_not_found", "session_poisoned", "prover_died")
+
+
 def is_not_found(exc: BaseException) -> bool:
-    """True for an httpx 404 (session evicted / closed server-side)."""
-    return (
-        isinstance(exc, httpx.HTTPStatusError)
-        and exc.response is not None
-        and exc.response.status_code == 404
-    )
+    """True for a 404 that says the SESSION is gone (closed, evicted, discarded). A 404 about
+    something else (no report yet, no fill job, no heap) is not: rebinding would not help, and
+    it churned a live session (caller-reporting M9)."""
+    if not (isinstance(exc, httpx.HTTPStatusError) and exc.response is not None
+            and exc.response.status_code == 404):
+        return False
+    try:
+        body = exc.response.json()
+    except Exception:  # pylint: disable=broad-exception-caught
+        body = {}
+    return (body.get("error") if isinstance(body, dict) else None) in LOST_SESSION_WORDS
 
 
 def dump_json(x: Any) -> str:

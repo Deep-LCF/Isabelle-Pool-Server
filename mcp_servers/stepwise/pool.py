@@ -117,22 +117,34 @@ class SessionPool(GymClientMixin):
         self.registry.touch(cur.session_id)
         return cur
 
-    async def _safe_close(self, cur: Current) -> None:
-        """Best-effort DELETE of the gym session (destroys the backend)."""
-        self.registry.unregister(cur.session_id)
+    async def _safe_close(self, cur: Current) -> Optional[str]:
+        """DELETE the gym session (destroys the backend). None when closed or already gone; the
+        server's reason when it refused (busy: an operation still runs; caller-reporting M16)."""
         try:
             c = await self.client()
             await c.close_session(cur.session_id, lease_id=cur.lease_id)
-        except Exception:
-            pass
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            resp = getattr(e, "response", None)
+            if resp is not None and resp.status_code == 409:
+                return str((resp.json() or {}).get("detail") or "the session is busy")
+        self.registry.unregister(cur.session_id)
+        return None
 
     async def close_for(self, ctx: Any) -> bool:
+        return (await self.close_for_reported(ctx)) == "closed"
+
+    async def close_for_reported(self, ctx: Any) -> str:
+        """``closed``, ``no active session``, or why it was not closed (it stays current)."""
         async with self._lock:
             cur = self._current.pop(self.conn_key(ctx), None)
-        if cur is not None:
-            await self._safe_close(cur)
-            return True
-        return False
+        if cur is None:
+            return "no active session"
+        refused = await self._safe_close(cur)
+        if refused is None:
+            return "closed"
+        async with self._lock:
+            self._current.setdefault(self.conn_key(ctx), cur)
+        return f"not closed: {refused}; nothing was done, retry close_theory in a few seconds"
 
     async def verify_batch(
         self,

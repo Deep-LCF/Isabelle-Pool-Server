@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ._base import BASE_URL, ClientBase
+from ._base import BASE_URL, ClientBase, raise_for_answer
 
 
 class InspectionMixin(ClientBase):
@@ -83,7 +83,7 @@ class InspectionMixin(ClientBase):
             "POST", f"{BASE_URL}/{session_id}/checkpoints",
             headers=self._lease_headers(lease_id),
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def restore_checkpoint(
@@ -94,7 +94,7 @@ class InspectionMixin(ClientBase):
             "POST", f"{BASE_URL}/{session_id}/checkpoints/{checkpoint_id}/restore",
             headers=self._lease_headers(lease_id),
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def rollback(
@@ -105,5 +105,5 @@ class InspectionMixin(ClientBase):
             "POST", f"{BASE_URL}/{session_id}/rollback",
             headers=self._lease_headers(lease_id),
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()

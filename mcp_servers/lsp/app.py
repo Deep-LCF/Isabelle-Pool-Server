@@ -33,6 +33,14 @@ from .server import TOOLS, _bound_synced, mcp, pool, synced_tool, tool  # noqa: 
 # ------------------------------------------------------------------ lifecycle
 
 
+def _verdict(load: Dict[str, Any]) -> Dict[str, Any]:
+    """The load's own verdict beside its report (caller-reporting M6): its error wins over the
+    report's (a strict refusal reset the document after a clean report), with error_kind, the
+    state it left, the retry, its note and the failed-proof and oracle rows; only those set."""
+    keys = ("error", "error_kind", "state", "retry", "note", "failed_proofs", "oracles")
+    return {k: load[k] for k in keys if load.get(k) not in (None, [])}
+
+
 @tool()
 async def isabelle_open(
     file_path: str, task_group: Optional[str] = None,
@@ -49,16 +57,21 @@ async def isabelle_open(
     binding = await pool.get_binding(file_path, task_group, heap_session, label)
     reloaded = await pool.sync(binding)
     rep = binding.last_report or {}
-    return _j({
+    out = {
         "opened": binding.file_path,
         "task_group": binding.task_group,
         "heap_session": binding.heap_session,
         "synced": reloaded,
-        "success": rep.get("success"),
+        "success": binding.last_load.get("success", rep.get("success")),
         "proof_open": rep.get("proof_open"),
         "commands": len(rep.get("commands", []) or []),
         "error": rep.get("error"),
-    })
+        **_verdict(binding.last_load),
+    }
+    if heap_session is not None and heap_session != binding.heap_session:  # M19: not silent
+        out["note"] = (f"the file was already open on heap {binding.heap_session!r}, so "
+                       f"{heap_session!r} was not used: isabelle_close it first to rebind")
+    return _j(out)
 
 
 @tool()
@@ -69,8 +82,8 @@ async def isabelle_close(file_path: str, destroy: bool = False) -> str:
     multi-GB session (do this when a MEMORY REMINDER or memory_pressure advice
     asks you to free memory). Reopening the file afterwards rebinds transparently."""
     destroyed = destroy or Config.CLOSE_DESTROYS
-    closed = await pool.close_binding(file_path, destroy=destroyed)
-    return _j({"closed": closed, "destroyed": destroyed, "file": file_path})
+    out = await pool.close_binding_reported(file_path, destroy=destroyed)
+    return _j({**out, "destroyed": destroyed and bool(out["closed"]), "file": file_path})
 
 
 @tool()
@@ -83,9 +96,10 @@ async def isabelle_sync(file_path: str) -> str:
     rep = binding.last_report or {}
     return _j({
         "synced": reloaded,
-        "success": rep.get("success"),
+        "success": binding.last_load.get("success", rep.get("success")),
         "proof_open": rep.get("proof_open"),
         "error": rep.get("error"),
+        **_verdict(binding.last_load),
         "stuck_line": rep.get("timed_out") and rep.get("commands") and
             next((c.get("line") for c in rep.get("commands", []) if c.get("status") == "running"), None),
     })
@@ -124,9 +138,10 @@ async def isabelle_diagnostic_messages(file_path: str, severity: Optional[str] =
             })
     result: Dict[str, Any] = {
         "messages": out,
-        "success": rep.get("success"),
+        "success": binding.last_load.get("success", rep.get("success")),
         "proof_open": rep.get("proof_open"),
-        "used_sorry": rep.get("used_sorry"),
+        "used_sorry": binding.last_load.get("used_sorry", rep.get("used_sorry")),
+        **_verdict(binding.last_load),
     }
     if not rep:
         result["note"] = "no report yet — call isabelle_sync first"
@@ -345,14 +360,15 @@ async def isabelle_multi_attempt(
                             "status": cmd.get("status"),
                             "messages": msgs,
                         })
-                return {
+                return {  # the load's own verdict first: a strict refusal had a clean report (M8)
                     "candidate": candidate,
-                    "success": rep.get("success"),
+                    "success": rep_result.get("success", rep.get("success")),
                     "proof_open": rep.get("proof_open"),
                     "pending_qed": rep.get("pending_qed"),
-                    "used_sorry": rep.get("used_sorry"),
+                    "used_sorry": rep_result.get("used_sorry", rep.get("used_sorry")),
                     "timed_out": rep.get("timed_out"),
                     "failed": bad,
+                    **_verdict(rep_result),
                 }
             except httpx.HTTPStatusError as e:
                 # A memory 503 (the scratch create is the gated call) becomes the

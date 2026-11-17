@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from server.app.core.logging import get_logger
 from server.app.errors import BackendRunningTimeout, Refused, Retry, SessionPoisoned, State
 from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
-from server.app.services.memory_hooks import PROVER_DIED_TEXT, run_with_memory_hooks
+from server.app.services.memory_hooks import PROVER_DIED_TEXT, first_error_text, run_with_memory_hooks
 from server.app.services import strict_steps
 from server.app.services.session_ops import op_wait_s, run_op
 
@@ -92,6 +92,9 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
             else report.get("error")
             or "the document load timed out; no fill job was started (raise load_timeout)")}
         commands = []
+    # a failed load says why: the report's own error, else its first failing command (H13, S22)
+    load_error = None if report.get("success") else (
+        report.get("error") or first_error_text(report.get("commands")) or "the text did not load")
     if not any(c.get("kind") == "sorry" for c in commands):
         return JSONResponse(
             status_code=200,
@@ -104,7 +107,7 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
                 "patched_text": request.text,
                 "eta_s": {"worst": 0.0, "typical": 0.0},
                 "load_success": bool(report.get("success")),
-                "load_error": report.get("error"),
+                "load_error": load_error,
             },
         )
     try:
@@ -127,6 +130,7 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
     )
     body = session_manager.fill_status(session.session_id) or {}
     body["load_success"] = bool(report.get("success"))
+    body["load_error"] = load_error  # the job runs on a text that did not load cleanly (H13)
     return body
 
 
