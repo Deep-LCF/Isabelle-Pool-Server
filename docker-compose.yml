@@ -45,6 +45,7 @@ services:
     tty: true
     ports:
       - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8001:8001"  # a strict server beside the main one (examples/features.ipynb)
     # Real cgroup ceiling so the memory admission gate bites at a known limit
     # and cAdvisor can report OOM events. Raise for bigger concurrent sweeps.
     # NOTE: must stay BELOW the Docker VM's own memory (this machine: ~15.6 GiB)

@@ -20,50 +20,7 @@ def api(strict_api: Api) -> Api:
 
 MARK = "IPS strict check (S3f)"
 
-HONEST: Dict[str, str] = {
-    "datatypes_and_definitions": """
-datatype col = Red | Green
-datatype 'a tree = Leaf | Node "'a tree" 'a "'a tree"
-record pt = px :: nat  py :: nat
-fun len :: "'a list \\<Rightarrow> nat" where "len [] = 0" | "len (_ # xs) = Suc (len xs)"
-function g :: "nat \\<Rightarrow> nat" where "g 0 = 0" | "g (Suc n) = g n"
-  by pat_completeness auto
-termination by lexicographic_order
-inductive ev :: "nat \\<Rightarrow> bool" where "ev 0" | "ev n \\<Longrightarrow> ev (Suc (Suc n))"
-code_pred ev .
-typedef pos = "{n::nat. n > 0}" by (rule exI[of _ 1]) simp
-locale L = fixes c :: nat assumes c_pos: "c > 0"
-lemma (in L) c_ne: "c \\<noteq> 0" using c_pos by simp
-interpretation one: L 1 by unfold_locales simp
-lemma len_ok: "len [a, b] = 2" by simp""",
-    "honest_methods": """
-lemma cs: "(2::nat) + 2 = 4" by code_simp
-lemma pr: "(x::int) < x + 1" by presburger
-lemma me: "(\\<forall>x. P x) \\<Longrightarrow> P a" by metis
-lemma shows t10: "True" by simp""",
-}
-
-CHEATS: Dict[str, str] = {
-    "sorry_under_quick_and_dirty": 'lemma f: "False" using [[quick_and_dirty]] sorry',
-    "declared_quick_and_dirty": 'declare [[quick_and_dirty]]\nlemma f: "False" sorry',
-    "escaped_spelling": 'lemma f: "False" using [["quick\\095and\\095dirty"]] sorry',
-    "qualified_spelling": 'lemma f: "False" using [[Pure.quick_and_dirty]] sorry',
-    "proof_abbreviation": 'lemma f: "False" using [[quick_and_dirty]] \\<proof>',
-    "code_pred_skip_proof": ('inductive od :: "nat \\<Rightarrow> bool" where "od (Suc 0)"\n'
-                             'code_pred [skip_proof] od .\nlemma uses: "od (Suc 0)" by (rule od.intros)'),
-    "inductify": ('fun f :: "nat \\<Rightarrow> bool" where "f 0 = True"\n'
-                  'code_pred [inductify] f .'),
-    "eval": 'lemma e: "(2::nat) + 2 = 4" by eval',
-    "normalization": 'lemma n: "(2::nat) + 2 = 4" by normalization',
-    "smt_oracle": 'lemma s: "(x::int) + 1 > x" using [[smt_oracle]] by simp',
-    "unnamed_lemma": 'lemma "True" by simp',
-    "unnamed_simp_lemma": 'lemma [simp]: "True" by simp',
-    "unnamed_with_assumption_name": 'lemma assumes a: "True" shows "True" using a .',
-    # round 3 review IR-18 (fix round V2): a name Isabelle reads as empty is unnamed
-    "empty_name": 'lemma "": "(2::nat) + 2 = 4" by simp',
-    "empty_shows_name": 'lemma shows "": "(2::nat) + 2 = 4" by simp',
-    "empty_name_with_attribute": 'lemma "" [simp]: "(2::nat) + 2 = 4" by simp',
-}
+from .verdict_corpus import S3F_CHEATS as CHEATS, S3F_HONEST as HONEST  # one copy
 
 
 def _big(api: Api, name: str, body: str) -> dict:

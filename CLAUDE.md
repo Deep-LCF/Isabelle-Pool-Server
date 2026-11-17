@@ -205,7 +205,7 @@ files, with a ratcheting allow-list). The opt-in live layer `tests/live/` runs a
 container's server (`docker exec isabelle-pool-server bash -lc 'cd /app && ISABELLE_LIVE_TESTS=1 python -m pytest tests/live -q'`);
 normal runs skip it. It shares the main server's cgroup (a second server or own gateway starts
 its own JVM and provers), so run it on an idle local container only. Seeds for pending fixes
-are `xfail(strict=True)` until their fix lands. One-off smoke scripts still live under
+are `xfail(strict=True)` until their fix lands. Two live modules are corpora: `test_verdict_corpora_live.py` (strict small-step and strict big-step must give every body of `tests/live/verdict_corpus.py` its label — honest, failing, cheats — and agree on agent-written runs; add a cheat there when a review finds one) and `test_features_notebook.py` (runs `examples/features.ipynb` headless; needs `pip install nbclient ipykernel` in the container, as for pytest). One-off smoke scripts still live under
 `claude-work/<task>/` and are not collected.
 
 ### Running the Server Locally
@@ -565,6 +565,7 @@ repo_root/
 - **Theory Corpus**: evaluation/HOL_corpus/Examples/processed/ - small example theories for smoke tests
 - **History**: the two earlier REPL prototypes this server grew out of were removed from the repository on 2026-11-10 (unpublished); `archive/rc0-image/` keeps the RC0 image notes
 - **Demo**: examples/demo.ipynb walks through the API (including a sledgehammer-via-step example); examples/figs/ holds report write-up material
+- **Feature tour**: examples/features.ipynb, one section per caller-visible feature, raw HTTP (helpers in examples/features_support.py), each ending in an `assert`; the strict sections start a strict server on port 8001 (published by docker-compose.yml) and stop it. **Every new caller-visible feature adds a section there** (owner, 2026-11-17), and the live layer runs it
 - **Known Issues**: docs/ISSUES.md tracks open bugs and design discussions
 
 ## Response Style

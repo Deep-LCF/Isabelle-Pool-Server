@@ -1917,7 +1917,7 @@ test reaches the split pass, so X2 rests on unit tests.
 **Severity:** High (callers are training and evaluation harnesses and agents; a wrong answer
 makes them retry blindly or build on a state that is gone)
 **Status:** ✅ Resolved 2026-11-17 (tracker SRV-35), rounds K1, C1 to C4, commits `623e83b`,
-`744853a`, `95324ff`, `068a490` and C4; found by the caller-reporting audit
+`744853a`, `95324ff`, `068a490`, `473ab74`; found by the caller-reporting audit
 (`claude-work/2026-11-17-plan-caller-reporting-and-features/AUDIT.md`, G1 to G47, four
 reviewers by layer, the worst reproduced live); owner's rule and answers (structured fields,
 roll back a rejected header in both modes, refuse a rollback past a document load).
