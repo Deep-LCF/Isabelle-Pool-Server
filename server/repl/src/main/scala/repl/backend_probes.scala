@@ -235,16 +235,18 @@ trait Backend_Probes { this: ReplBackend =>
    *  rather than waiting out the budget. Same query operation as the LSP-like
    *  `sledgehammer_at`, hosted on the document's last command. */
   def sledgehammer(timeout_s: Int): java.util.List[String] = {
+    // no open goal: say that nothing ran (caller-reporting G3), not an empty "no proof found"
+    def not_run(why: String) = List("outcome=not_run", s"reason=$why; sledgehammer did not run")
     val suggestions =
-      if (!repl_session.current_thy_begun) List()
-      else if (repl_session.current_thy_ended) List()  // post-`end`: no open goal
+      if (!repl_session.current_thy_begun) not_run("no theory is begun, so there is no goal")
+      else if (repl_session.current_thy_ended) not_run("the theory has ended (`end`), so there is no goal")
       else
         try
           state_query("isabelle_pool_server_sledgehammer_query", List(timeout_s.toString, "1"),
             timeout_s.toLong * 1000L + sledgehammer_grace_ms(timeout_s), skip_end = false)
         catch {
-          // not inside a proof: definitional "no suggestions", not a failure
-          case ERROR(msg) if msg.contains("Unknown proof context") => List()
+          case ERROR(msg) if msg.contains("Unknown proof context") =>
+            not_run("not inside a proof, so there is no goal")
           // budget expiry: an answer the caller can act on, not an exception
           // that surfaced as HTTP 500 "Internal server error" (2026-11-09)
           case ERROR(msg) if msg.contains("Timeout waiting for") =>

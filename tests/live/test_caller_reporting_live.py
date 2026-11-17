@@ -1,0 +1,108 @@
+"""The caller-reporting audit's round C1 (claude-work/2026-11-17-plan-caller-reporting-and-features,
+AUDIT.md G1-G11, G16), live. Owner, 2026-11-17: every call that fails or does nothing tells the
+caller why, the state it left and whether a retry helps. Each case below answered wrongly
+before (probe_audit_out.txt, probe_audit2_out.txt: success for a no-op, a wedged session, a null
+error).
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, Iterator
+
+import pytest
+
+from .support import MAIN_URL, Api, LiveSession
+
+LEMMA = 'lemma ok: "True" by simp'
+
+
+@pytest.fixture
+def s() -> Iterator[LiveSession]:
+    api = Api(MAIN_URL)
+    with api.session(label="caller-reporting") as sess:
+        yield sess
+    api.close()
+
+
+def _json(r: Any) -> Dict[str, Any]:
+    return dict(r.json())
+
+
+def _contract(body: Dict[str, Any], state: str, retry: str) -> None:
+    assert body.get("state") == state and body.get("retry") == retry, body
+    assert body.get("error") or body.get("detail"), body
+
+
+def test_g1_a_rollback_before_any_theory_says_nothing_was_rolled_back(s: LiveSession) -> None:
+    r = s.post("rollback")
+    assert r.status_code == 409, r.text
+    _contract(_json(r), "unchanged", "never")
+    assert "no theory is entered" in _json(r)["detail"]
+
+
+def test_g2_an_invalid_theory_name_is_refused(s: LiveSession) -> None:
+    r = s.post("enter_theory/My-Thy")
+    assert r.status_code == 422, r.text
+    _contract(_json(r), "unchanged", "change_input")
+
+
+def test_g3_sledgehammer_with_no_goal_says_it_did_not_run(s: LiveSession) -> None:
+    body = _json(s.post("sledgehammer", {"timeout_s": 10}))
+    assert body["outcome"] == "not_run" and "did not run" in (body.get("error") or ""), body
+    _contract(body, "unchanged", "never")
+
+
+def test_g4_global_facts_at_theory_level(s: LiveSession) -> None:
+    s.enter("CR_Facts")
+    assert s.command(LEMMA)["success"] is True
+    body = _json(s.get("facts/global"))
+    assert body["count"] > 0 and any("ok" in f for f in body["facts"]), body
+
+
+def test_g5_a_rollback_never_removes_a_document_load(s: LiveSession) -> None:
+    doc = "theory CR_Load imports Main begin\n" + LEMMA + "\n"
+    assert s.document(doc, timeout=60).status_code == 200
+    assert _json(s.post("commands", {"command": 'lemma b: "True" by simp', "timeout": 30}))["success"]
+    assert s.post("rollback").status_code == 200  # the step after the load is rolled back
+    r = s.post("rollback")
+    assert r.status_code == 409 and "document load" in _json(r)["detail"], r.text
+    _contract(_json(r), "unchanged", "never")
+    assert "lemma ok" in str(_json(s.get("source")).get("source"))  # the load stays
+
+
+@pytest.mark.parametrize("header", ["theory CR_NoImp begin", "theory CR_NoImp imports Mainn begin"],
+                         ids=["no_imports", "misspelt_import"])
+def test_g9_g10_a_rejected_header_inserts_nothing_and_the_session_recovers(s: LiveSession,
+                                                                          header: str) -> None:
+    assert s.post("enter_theory/CR_NoImp").status_code == 200  # no imports: the header is the client's
+    r = s.post("commands", {"command": header, "timeout": 30})
+    assert r.status_code == 200, r.text  # not a 500 with the Java stack
+    body = _json(r)
+    assert body["success"] is False and "nothing was inserted" in body["error"], body
+    _contract(body, "unchanged", "change_input")
+    assert _json(s.post("commands", {"command": "theory CR_NoImp imports Main begin",
+                                     "timeout": 30}))["success"] is True  # it recovers
+    assert s.command(LEMMA)["success"] is True
+
+
+def test_g11_a_failing_chunk_says_why_and_that_it_was_rolled_back(s: LiveSession) -> None:
+    s.enter("CR_Chunk", ["Main"])
+    body = _json(s.verify_chunk('lemma bad: "False" by simp'))
+    assert body["success"] is False and "rolled back" in (body.get("error") or ""), body
+    _contract(body, "rolled_back", "change_input")
+
+
+def test_g16_a_failed_permissive_step_says_it_stays(s: LiveSession) -> None:
+    if s.api.http.get("/").json().get("ml_mode") != "permissive":
+        pytest.skip("the main server is not permissive")
+    s.enter("CR_Kept", ["Main"])
+    body = _json(s.post("commands", {"command": 'lemma bad: "False" by simp', "timeout": 30}))
+    assert body["success"] is False and "stays in the document" in (body.get("note") or ""), body
+    _contract(body, "kept", "change_input")
+
+
+def test_a_timed_out_step_says_a_larger_timeout_may_help(s: LiveSession) -> None:
+    s.enter("CR_Sleep", ["Main"])
+    body = _json(s.post("commands", {"command": 'lemma z: "True" by (sleep 8)', "timeout": 2}))
+    assert body["success"] is False, body
+    _contract(body, "rolled_back", "larger_timeout")

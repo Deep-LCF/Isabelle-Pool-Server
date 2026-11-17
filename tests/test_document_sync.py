@@ -81,6 +81,10 @@ class _FakeRaw:
         self.entered.append(name)
         return None
 
+    def seal_document_load(self):  # a load's text is the base a rollback stops at (G5)
+        self.sealed = getattr(self, "sealed", 0) + 1
+        return None
+
     def step(self, text, budget_ms=None, rollback_failed=False):
         self.steps.append(text)
         return _CLEAN  # a step with no message and every command ok (None is no success)

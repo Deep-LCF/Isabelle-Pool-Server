@@ -21,6 +21,8 @@ class SmallStepExecuteResult(BaseModel):
     # The backend kept the step's text in the node (Scala `Repl_Result.in_node`; round 3 W-round
     # review IR-60): false after a timeout, a strict rollback or a step after `end`. Internal.
     in_node: bool = False
+    inserted: bool = False   # the backend inserted the text (it may have been discarded since)
+    timed_out: bool = False  # the step's budget expired, so the backend discarded it
 
 
 class BigStepExecuteResult(BaseModel):

@@ -15,13 +15,14 @@ SH_PROVED = "proved"
 SH_NONE = "none"
 SH_TIMEOUT = "timeout"
 SH_ERROR = "error"
+SH_NOT_RUN = "not_run"  # no open goal: sledgehammer did not run (caller-reporting G3)
 
 # "Try this: by (metis foo) (12 ms)" / "(0.4 ms)" / "(1.2 s)": the trailing timing
 # is not part of the method text that gets pasted into a proof.
 _TRY_THIS_RE = re.compile(r"Try this:\s*(.+?)\s*(?:\(\s*[\d.]+\s*(?:ms|s)\s*\))?\s*$")
 
 
-_SH_FIELDS = ("outcome=", "method=", "preplay=")
+_SH_FIELDS = ("outcome=", "method=", "preplay=", "reason=")
 
 
 def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str, str]]:
@@ -66,6 +67,8 @@ def classify_sledgehammer(
             return (SH_PROVED, method) if method else (SH_NONE, None)
         if outcome == "timeout":
             return SH_TIMEOUT, None
+        if outcome == SH_NOT_RUN:
+            return SH_NOT_RUN, None
         if outcome == "resources_out":
             return SH_ERROR, None
         return SH_NONE, None  # "none", "unknown"
@@ -271,3 +274,9 @@ def get_output_message(result: ReplResult) -> str:
         return "" if value is None else value.strip()
     except Exception:
         return ""
+
+
+def step_flags(result: object) -> Dict[str, bool]:
+    """What a step left, as the backend says (``Repl_Result``): its text is in the node, it
+    was inserted at all, its budget expired. False for a result without them (test fakes)."""
+    return {k: bool(getattr(result, k, lambda: False)()) for k in ("in_node", "inserted", "timed_out")}

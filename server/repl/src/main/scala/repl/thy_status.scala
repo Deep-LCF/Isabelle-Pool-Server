@@ -19,7 +19,8 @@ case class Thy_Status(
     input_thy_name_verified: Boolean = false,
     header_processed: Boolean = false,
     insertion_point: Int = 0,
-    insertion_line: Int = 1
+    insertion_line: Int = 1,
+    load_base: Boolean = false  // the text came from a document load: rollback stops here (G5)
 ) {
   def add_thy_header_tokens(tokens_to_add: List[Token]): Thy_Status =
     copy(accumulated_thy_header_tokens = accumulated_thy_header_tokens ::: tokens_to_add)

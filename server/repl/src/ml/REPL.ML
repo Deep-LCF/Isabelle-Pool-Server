@@ -126,9 +126,9 @@ fun local_facts state =
 (* === Global facts of the current theory, bounded by `limit` === *)
 
 fun global_facts state limit =
-  if Toplevel.is_proof state then
+  if not (Toplevel.is_toplevel state) then  (* at theory level too, not only in a proof (G4) *)
     let
-      val ctxt = state |> Toplevel.proof_of |> Proof.context_of;
+      val ctxt = Toplevel.context_of state;
       val thy = Proof_Context.theory_of ctxt;
       val global_facts = Global_Theory.facts_of thy;
 

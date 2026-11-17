@@ -22,6 +22,7 @@ from server.app.services.session_ops import op_wait_s, run_op
 from server.app.services.success_checker import ERROR_KIND_PROVER_DIED
 from server.app.services.theory_parsing import parse_theory_header, suggested_field
 
+from ..outcomes import KEPT_NOTE, chunk_failure_text, chunk_outcome, document_outcome, step_outcome
 from ..deps import LeasedSession, SessionManagerDep
 from ..memory_hooks import (
     PROVER_DIED_TEXT,
@@ -81,6 +82,7 @@ async def execute_command(
     error = override_error(override, getattr(result, "error", None))
     if verdict.error and not override:  # strict: an oracle, or a walk that failed (rolled back)
         success, error, override = False, verdict.error, verdict.error_kind
+    state, retry = step_outcome(success, result, override, verdict)
     return CommandResponse(
         success=success,
         output=getattr(result, "output", None),
@@ -93,6 +95,8 @@ async def execute_command(
         used_sorry=verdict.used_sorry,
         oracles=verdict.oracles,
         failed_proofs=strict_steps.failed_proofs(verdict),
+        state=state, retry=retry,
+        note=KEPT_NOTE if state == State.KEPT.value else verdict.note,
     )
 
 
@@ -158,6 +162,7 @@ async def verify_chunk(
     error_kind = kind_for(
         error_text, session_manager, timed_out=timed_out, override=override
     )
+    state, retry = chunk_outcome(success, report, override)
     logger.info(
         "verify_chunk done success=%s proof_open=%s pending_qed=%s used_sorry=%s timed_out=%s commands=%s stuck_line=%s",
         success, proof_open, pending_qed, used_sorry, timed_out, len(commands), stuck_line,
@@ -173,8 +178,10 @@ async def verify_chunk(
         execution_time=float((result or {}).get("execution_time", 0.0) or 0.0),
         oracles=verdict.oracles,
         failed_proofs=strict_steps.failed_proofs(verdict),
-        error=override_error(override, report.get("error")),
+        error=override_error(override, report.get("error") or (  # a failure says why (G11)
+            None if success else chunk_failure_text(report, error_text))),
         error_kind=error_kind,
+        state=state, retry=retry, note=verdict.note,
     )
 
 
@@ -223,6 +230,8 @@ async def load_document(
         success, error, override = False, verdict.error, verdict.error_kind  # before the probe)
     elif not override and (report or {}).get("probe_error"):  # proof_open unknown, REPL-11
         override = ERROR_KIND_PROBE_FAILED
+    state, retry = document_outcome(success, verdict, override, report,
+                                    getattr(session, "background_since", None) is not None)
     return DocumentLoadResponse(
         success=success,
         theory=theory,
@@ -234,6 +243,7 @@ async def load_document(
         oracles=verdict.oracles,
         failed_proofs=strict_steps.failed_proofs(verdict),
         report=report if request.report else None,
+        state=state, retry=retry, note=verdict.note,
     )
 
 

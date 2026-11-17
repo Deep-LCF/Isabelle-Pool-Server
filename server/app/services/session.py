@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import threading
 import time
 import uuid
@@ -11,7 +10,7 @@ import py4j
 
 from server.app.core.config import Logging, Timeouts, RegularExp, Server
 from server.app.core.logging import get_logger, logging_context
-from server.app.errors import SessionError, SessionLeaseError, SessionNotFound
+from server.app.errors import Refused, Retry, SessionError, SessionLeaseError, SessionNotFound, State
 from server.app.services.backend_waits import (
     budget_wait_s, call_backend, java_error_line, probe_budget_ms, probe_wait_s, read_wait_s,
     report_call_wait_s, reset_wait_s, reraise_poisoned)
@@ -21,6 +20,7 @@ from server.repl.src.python.repl_backend_gateway import EnvStateID, ReplResult
 from server.app.services.success_checker import (
     get_error_message,
     result_messages,
+    step_flags,
     get_output_message,
     is_syntax_successful,
 )
@@ -33,7 +33,7 @@ from .internal_models import (
     SmallStepExecuteResult,
 )
 from .theory_chunks import preview_text
-from .theory_parsing import parse_theory_header
+from .theory_parsing import build_theory_header, parse_theory_header
 
 logger = get_logger(__name__)
 
@@ -321,15 +321,7 @@ class _Isabelle_Session:
         finally:
             self._release_request()
 
-    @staticmethod
-    def _build_theory_header(name: str, imports: List[str]) -> str:
-        """Build a valid Isar `theory <name> imports ... begin` header. Session-qualified
-        imports (HOL-Number_Theory.Number_Theory) contain '-'/'.' and MUST be quoted, else
-        Isabelle splits them; the quoting lives here so every client gets it right."""
-        def q(i: str) -> str:
-            return i if re.fullmatch(r"[A-Za-z][\w']*", i) else f'"{i}"'
-        names = [n for n in (imports or []) if n] or ["Main"]
-        return f"theory {name} imports {' '.join(q(n) for n in names)} begin"
+    _build_theory_header = staticmethod(build_theory_header)  # theory_parsing.py
 
     def enter_thy(self, thy_name: str, timeout: Optional[float] = None,
                   imports: Optional[List[str]] = None) -> ReplResult:
@@ -337,9 +329,13 @@ class _Isabelle_Session:
         by processing a correctly-quoted ``theory ... begin`` header — so the client never
         hand-builds Isar headers and verify_chunk/step work immediately. If ``imports`` is
         omitted, behaviour is unchanged (caller supplies the header itself, e.g. corpus .thy)."""
-        self.entered_thy = thy_name
         logger.info("entering theory theory_name=%s imports=%s", thy_name, imports)
         result = self._call_backend(lambda: self.backend.raw.enter_thy(thy_name), timeout=read_wait_s(timeout, "enter_thy"))
+        if self._result_error(result):  # the backend refused the name: nothing was entered (G2)
+            raise Refused(422, "invalid_theory_name", f"{self._result_error(result)}: a theory name is "
+                          "one Isabelle name (letters, digits, _ and '); nothing was entered",
+                          State.UNCHANGED, Retry.CHANGE_INPUT)
+        self.entered_thy = thy_name
         if imports:
             header = self._build_theory_header(thy_name, imports)
             hdr = self.step(header, timeout=timeout, rollback_failed=not Server.ALLOW_ML_COMMANDS)
@@ -533,7 +529,7 @@ class _Isabelle_Session:
                     "load_document started thy_name=%s imports=%s report=%s preview=%s",
                     thy_name, imports, report, preview_text(text, Logging.COMMAND_PREVIEW_CHARS),
                 )
-                sync_used = False
+                sync_used, flags = False, {}  # flags: the reset path's step (report=false)
                 # The name first, before any backend call: a nameless text used to reset
                 # the session and only then fail, emptying it (SRV-13).
                 name = self._document_theory_name(text, thy_name, imports)
@@ -557,11 +553,13 @@ class _Isabelle_Session:
                             success, error_message, output = self._step_with_report(text, timeout)
                         else:
                             result = self.step(text, timeout=timeout)
-                            success = is_syntax_successful(result)
+                            success, flags = is_syntax_successful(result), step_flags(result)
                             error_message = self._result_error(result)
                             output = self._result_output(result)
                         execution_time = time.time() - start_time
                         self._loaded_text = text
+                        self._call_backend(lambda: self.backend.raw.seal_document_load(),  # G5
+                                           timeout=read_wait_s(timeout, "enter_thy"))
                 except SessionError:
                     raise  # already typed (e.g. SessionNotFound) — keep its HTTP mapping
                 except Exception as e:
@@ -596,6 +594,7 @@ class _Isabelle_Session:
                     subgoal_error=None,
                     subgoals=[],
                     execution_time=execution_time,
+                    **flags,
                 )
         finally:
             self._release_request()
@@ -680,7 +679,7 @@ class _Isabelle_Session:
                         subgoals=subgoals,
                         execution_time=execution_time,
                         messages=result_messages(result),
-                        in_node=bool(getattr(result, "in_node", lambda: False)()),  # IR-60
+                        **step_flags(result),  # IR-60; what the step left (caller-reporting)
                     )
 
                 except SessionNotFound:  # SessionPoisoned from the subgoal read (IR-23): discarded

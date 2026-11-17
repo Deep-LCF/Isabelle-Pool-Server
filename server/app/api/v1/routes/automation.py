@@ -8,7 +8,9 @@ from server.app.core import metrics
 from server.app.core.logging import get_logger
 from server.app.services.session_ops import run_op
 from server.app.services.sledgehammer_budget import http_wait_tip_s
-from server.app.services.success_checker import SH_PROVED, classify_sledgehammer, sledgehammer_fields
+from server.app.errors import Retry, State
+from server.app.services.success_checker import (
+    SH_ERROR, SH_NOT_RUN, SH_PROVED, classify_sledgehammer, sledgehammer_fields)
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
 from ..memory_hooks import override_error, run_with_memory_hooks, track_atps
@@ -49,6 +51,12 @@ async def sledgehammer(
     outcome, method = classify_sledgehammer(suggestions)
     suggestions, fields = sledgehammer_fields(suggestions)  # structured lines are not shown
     found = outcome == SH_PROVED
+    error = error_kind = state = retry = None  # the caller is told why nothing ran (G3)
+    if override:  # the session is gone: not "no proof found"
+        outcome, error, error_kind = SH_ERROR, override_error(override, None), override
+        state, retry = State.DISCARDED.value, Retry.NEW_SESSION.value
+    elif outcome == SH_NOT_RUN:
+        error, state, retry = fields.get("reason"), State.UNCHANGED.value, Retry.NEVER.value
     metrics.sledgehammer_total.labels("success" if found else "failure").inc()
     logger.info(
         "sledgehammer finished found=%s suggestions=%s elapsed=%.2f",
@@ -66,4 +74,5 @@ async def sledgehammer(
         outcome=outcome,
         method=method,
         preplay=fields.get("preplay"),
+        error=error, error_kind=error_kind, state=state, retry=retry,
     )

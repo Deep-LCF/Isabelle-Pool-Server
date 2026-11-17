@@ -88,6 +88,15 @@ class Verdict:
     error: Optional[str] = None  # set when the step fails here
     error_kind: Optional[str] = None
     rolled_back: bool = False  # the step's text was discarded here: its reads are void (IR-50)
+    note: Optional[str] = None  # the walk could not run: the flags are assumed (caller-reporting G6)
+
+
+def unverified(why: str) -> "Verdict":
+    """No walk: nothing vouches for the text, so ``used_sorry`` is assumed and ``oracles`` is
+    unknown; ``note`` says so, so a flag is never read as a finding (G6)."""
+    return Verdict(used_sorry=True, oracles=None,
+                   note=f"the oracle walk could not run ({why}): used_sorry is assumed, not found, "
+                        "and oracles are unknown")
 
 
 def _first_line(exc: BaseException) -> str:
@@ -242,7 +251,7 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
         a = after(sess, b, "step" if is_kept or in_node(out) else "")
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
-        v = Verdict(used_sorry=True, oracles=None)  # cannot vouch for it
+        v = unverified(_first_line(exc))  # cannot vouch for it
         if strict() and is_kept:
             _rolled_back(sess, "a check that could not run")
             v.error = f"the strict check could not run ({_first_line(exc)}); the step was rolled back"
@@ -254,7 +263,7 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
             _rolled_back(sess, "a door finding")
         raise StrictRefused(a.findings, State.ROLLED_BACK)  # the backend or the walk removed it
     if b.failed:  # IR-49: no names from before the step, so the walk cannot tell old from new
-        v = Verdict(used_sorry=True, oracles=None)  # cannot vouch for it
+        v = unverified("the query before the step failed")  # cannot vouch for it
         if strict() and is_kept:
             _rolled_back(sess, "a check that could not run")
             v.error = ("the strict check could not run (the query before the step failed); "
@@ -292,7 +301,7 @@ def check_document(sess: Any, *, refuse_oracles: bool = False, own_sorry: bool =
     timed-out load, which starts no job anyway. ``timed_out``: the load did not settle, so
     nothing can be checked yet."""
     if timed_out:
-        v = Verdict(used_sorry=True, oracles=None)  # nothing vouches for an unfinished load
+        v = unverified("the load did not finish")  # nothing vouches for an unfinished load
         if strict():
             _reset_document(sess)
             v.error = ("strict mode: the load did not finish within its timeout, so it could "
@@ -302,7 +311,7 @@ def check_document(sess: Any, *, refuse_oracles: bool = False, own_sorry: bool =
         a = after(sess, Before(), "document")
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
-        v = Verdict(used_sorry=True, oracles=None)
+        v = unverified(_first_line(exc))
         if strict():
             _reset_document(sess)
             v.error = f"the strict check could not run ({_first_line(exc)}); the document was reset"

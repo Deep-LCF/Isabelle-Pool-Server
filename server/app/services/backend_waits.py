@@ -139,7 +139,8 @@ ROW_OF_METHOD: Dict[str, str] = {
     "sledgehammer_at_command": "sledgehammer_at_command",
     "sledgehammer_at_command_isar": "sledgehammer_at_command",
     "fill_probe_at_command": "fill_probe_at_command", "node_settled": "node_settled",
-    "enter_thy": "enter_thy", "strict_before": "strict_walk", "strict_after": "strict_walk",
+    "enter_thy": "enter_thy", "seal_document_load": "enter_thy",
+    "strict_before": "strict_walk", "strict_after": "strict_walk",
     "exit": "exit",
 }
 

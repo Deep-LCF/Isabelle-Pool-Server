@@ -18,6 +18,7 @@ from server.app.api.v1.schemas.heap_models import (  # noqa: F401  pylint: disab
     AvailableHeap, AvailableHeapsResponse, HeapBuildRequest, HeapEntryResponse, HeapGroupInfo,
     HeapGroupsResponse, HeapListResponse, HeapManifestResponse, HeapTheoryFile,
 )
+from .answer_fields import ANSWER_ERROR, ANSWER_NOTE, ANSWER_RETRY, ANSWER_STATE
 
 
 def _opt_safe_name(what: str):
@@ -226,6 +227,9 @@ class DocumentLoadResponse(BaseModel):
     failed_proofs: Optional[List[FailedProofRow]] = Field(default_factory=list,
                                                           description=_FAILED_PROOFS)
     report: Optional[Dict[str, Any]] = None
+    state: Optional[str] = Field(default=None, description=ANSWER_STATE)
+    retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
+    note: Optional[str] = Field(default=None, description=ANSWER_NOTE)
 
 
 _ML_MODE = ("The server's mode (MD2): 'strict' (ISABELLE_ALLOW_ML_COMMANDS=false; training "
@@ -255,6 +259,9 @@ class CommandResponse(BaseModel):
                                                           description=_FAILED_PROOFS)
     messages: List["CommandMessage"] = Field(
         default_factory=list, description="The step's own errors and warnings, each with its severity (D9).")
+    state: Optional[str] = Field(default=None, description=ANSWER_STATE)
+    retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
+    note: Optional[str] = Field(default=None, description=ANSWER_NOTE)
 
 
 class ProofStateResponse(BaseModel):
@@ -336,12 +343,17 @@ class SledgehammerResponse(BaseModel):
     raw_output: str
     execution_time: float
     outcome: Optional[str] = Field(
-        default=None, description="proved | none | timeout | error"
+        default=None, description="proved | none | timeout | error | not_run (no open goal: "
+                                  "sledgehammer did not run; `error` says why)"
     )
     preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out (REPL-29)
     method: Optional[str] = Field(
         default=None, description="The first 'Try this:' method text, timing cut."
     )
+    error: Optional[str] = Field(default=None, description=ANSWER_ERROR)
+    error_kind: Optional[str] = None
+    state: Optional[str] = Field(default=None, description=ANSWER_STATE)
+    retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
 
 
 class DiagnosticRequest(BaseModel):
@@ -563,7 +575,9 @@ class ChunkVerifyResponse(BaseModel):
         "rolled back (retry it), 'session_poisoned' when that rollback failed too (state "
         "unknown; session discarded), None for ordinary proof errors / success.",
     )
-
+    state: Optional[str] = Field(default=None, description=ANSWER_STATE)
+    retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
+    note: Optional[str] = Field(default=None, description=ANSWER_NOTE)
 
 class ParseTheoryHeaderRequest(BaseModel):
     text: str

@@ -18,6 +18,16 @@ object Repl_Session {
    *  (rollback, vector_step). Env `ISABELLE_REPL_SETTLE_TIMEOUT` (seconds), default 60. */
   val SETTLE_BUDGET_MS: Long =
     Repl_Settings.get("ISABELLE_REPL_SETTLE_TIMEOUT").flatMap(_.toLongOption).getOrElse(60L) * 1000L
+
+  /** Caller-facing texts (owner, 2026-11-17: say why, the state, and whether a retry helps). */
+  val NOT_ENTERED_ROLLBACK = "no theory is entered, so there is nothing to roll back"
+  val NOTHING_TO_ROLL_BACK = "there is no step to roll back (none since the theory was entered)"
+  val ROLLBACK_PAST_LOAD =
+    "the last edit is a document load, which rollback does not undo; send the earlier text " +
+      "with PUT …/document instead"
+  val HEADER_NOT_INSERTED =
+    "the theory header was not accepted, so nothing was inserted and the theory is not begun; " +
+      "send a corrected header"
 }
 
 class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] = List("$ISABELLE_REPL_HOME/thys/IsabelleREPL"), field: String = "HOL", session_dirs: List[String] = Nil) {
@@ -441,19 +451,18 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
         val text_edit = Edit_Utils.insert_text_edit(isar_string, thy_info)
         val edit_ok = thy_info.update_given_text_edit(text_edit)
         if (!edit_ok) List()
+        else if (!thy_info.need_header_processing) List(Edit_Utils.edit_from_text_edit(text_edit))
         else {
-          val additional_edits: List[Edit] =
-            if (thy_info.need_header_processing)
-              Edit_Utils
-                .get_thy_header_edits(
-                  thy_info,
-                  session,
-                  current_thy_node_name,
-                  List(helper_thy)
-                )
-                .getOrElse(List())
-            else List()
-          Edit_Utils.edit_from_text_edit(text_edit) :: additional_edits
+          val header_edits =
+            try Edit_Utils.get_thy_header_edits(thy_info, session, current_thy_node_name, List(helper_thy))
+            catch { case ERROR(msg) => Repl_Output.add_error(msg); None }
+          header_edits match {
+            case Some(es) => Edit_Utils.edit_from_text_edit(text_edit) :: es
+            case None =>  // a rejected header wedged the theory (G9, G10; owner: both modes)
+              thy_info.rollback_last_text_edit_if_exists()
+              Repl_Output.add_error(Repl_Session.HEADER_NOT_INSERTED)
+              List()
+          }
         }
     }
     if (edits.nonEmpty) update_session_with_edits(edits, node)
@@ -473,16 +482,20 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
   def rollback_last_text_edit(): Unit =
     current_thy_info match {
       case None =>
-        Repl_Output.add_error("Cannot rollback without entering theory.")
+        Repl_Output.add_error(Repl_Session.NOT_ENTERED_ROLLBACK)
       case Some(thy_info) =>
         thy_info.last_text_edit match {
-          case None => Repl_Output.add_error("No text edits have been made to rollback.")
+          case None => Repl_Output.add_error(
+            if (thy_info.load_base) Repl_Session.ROLLBACK_PAST_LOAD else Repl_Session.NOTHING_TO_ROLL_BACK)
           case Some(last_edit) =>
             val remove_edit = Edit_Utils.remove_insert_edit(last_edit)
             update_session_with_edits(List(Edit_Utils.edit_from_text_edit(remove_edit)))
             thy_info.rollback_last_text_edit_if_exists()
         }
     }
+
+  /** The loaded text is the base a rollback stops at (caller-reporting G5). */
+  def seal_document_load(): Unit = current_thy_info.foreach(_.seal_as_load())
 
   /** Silently remove the most recent text edit, if any. Used to make the INSERTED
    *  transient command of probe_transient (and a failed/timed-out chunk in

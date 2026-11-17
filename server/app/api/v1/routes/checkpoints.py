@@ -4,6 +4,7 @@ from fastapi import APIRouter
 from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import Retry, State
+from server.app.services.success_checker import get_error_message
 from server.app.services.session_ops import op_wait_s, run_op
 
 from ..answers import failure_response
@@ -49,7 +50,8 @@ async def rollback(session: LeasedSession):
     logger.info("rolling back latest command")
     result = await run_op(session, session.rollback, op_wait_s())
     output = result.total_output() if hasattr(result, "total_output") else ""
-    if output and "No text edits have been made to rollback" in str(output):
-        return failure_response(409, "nothing_to_roll_back", "no edits to roll back; nothing was "
-                                "changed", State.UNCHANGED, Retry.NEVER, success=False, output=output)
+    why = get_error_message(result)  # the backend rolled nothing back (G1, G5; owner: refuse)
+    if why:
+        return failure_response(409, "nothing_to_roll_back", f"{why}; nothing was rolled back",
+                                State.UNCHANGED, Retry.NEVER, success=False, output=output)
     return {"success": True, "output": output}

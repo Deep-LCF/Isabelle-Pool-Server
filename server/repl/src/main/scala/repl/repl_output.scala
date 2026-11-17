@@ -27,6 +27,20 @@ class Repl_Result() {
 
   private[repl] def set_in_node(b: Boolean): Unit = text_in_node = b
 
+  private var text_inserted = false
+  private var budget_expired = false
+
+  /** A step inserted its text (it may have been discarded since: `in_node` says). False when
+   *  nothing was inserted: after `end`, a refused header or name. Python says which state the
+   *  call left (caller-reporting, owner 2026-11-17). */
+  def inserted(): Boolean = text_inserted
+
+  /** A step's wall budget expired, so its text was discarded: a larger timeout may help. */
+  def timed_out(): Boolean = budget_expired
+
+  private[repl] def set_inserted(b: Boolean): Unit = text_inserted = b
+  private[repl] def set_timed_out(b: Boolean): Unit = budget_expired = b
+
   def add_output(message: String): Unit =
     if (message.nonEmpty) message_buffer.append(OutputMessage(message))
 
@@ -137,4 +151,6 @@ object Repl_Output {
   def has_failure: Boolean = result.has_failure
 
   def set_in_node(b: Boolean): Unit = result.set_in_node(b)
+  def set_inserted(b: Boolean): Unit = result.set_inserted(b)
+  def set_timed_out(b: Boolean): Unit = result.set_timed_out(b)
 }

@@ -21,9 +21,15 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
    *  is reported, not waited for. */
   def rollback(): Repl_Result = build_result {
     repl_session.rollback_last_text_edit()
-    if (!repl_session.settle_current_node(Repl_Session.SETTLE_BUDGET_MS))  // no other command's output (D9)
-      Repl_Output.add_error(
-        s"Node still processing ${Repl_Session.SETTLE_BUDGET_MS} ms after rollback (a command is still running); output is partial")
+    if (!Repl_Output.has_failure && !repl_session.settle_current_node(Repl_Session.SETTLE_BUDGET_MS))
+      Repl_Output.add_warning(  // the rollback was applied: a note, not a failure (G1 / B11)
+        s"rolled back; an earlier command was still running ${Repl_Session.SETTLE_BUDGET_MS} ms later")
+  }
+
+  /** After a document load on the reset path: the loaded text becomes the base that a
+   *  rollback stops at (caller-reporting G5). Called by Python's load_document. */
+  def seal_document_load(): Repl_Result = build_result {
+    repl_session.seal_document_load()
   }
 
   /** Insert one command (or chunk) as a single edit and report its output under a
@@ -55,7 +61,9 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
     repl_session.send_edit(isar_string)
     val inserted = repl_session.last_text_edit.exists(e => !before.exists(_ eq e))
     Repl_Output.set_in_node(inserted)  // IR-60: cleared below when the text is discarded
+    Repl_Output.set_inserted(inserted)
     if (!repl_session.output_current_node_results(wall_budget_ms)) {
+      Repl_Output.set_timed_out(true)
       if (inserted) {
         repl_session.discard_last_edit()
         Repl_Output.set_in_node(false)

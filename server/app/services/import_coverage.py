@@ -19,7 +19,7 @@ from typing import List, Protocol, Sequence
 
 from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
-from server.app.errors import HeaderFailed, SessionError
+from server.app.errors import HeaderFailed, SessionError, State
 from server.app.services.success_checker import classify_error_kind
 from server.app.services.threaded_backend import ThreadedBackend
 
@@ -88,4 +88,6 @@ def as_header_failed(exc: SessionError) -> SessionError:
         return exc
     if "timed out" in msg.lower() or classify_error_kind(msg) is not None:
         return exc
-    return HeaderFailed(error=msg, execution_time=exc.execution_time)
+    return HeaderFailed(  # the backend inserts nothing for a rejected header (G9, G10)
+        error=f"{msg}; the theory is entered but not begun: call enter_theory again with "
+              "corrected imports", execution_time=exc.execution_time, state=State.UNCHANGED)

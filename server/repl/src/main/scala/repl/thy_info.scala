@@ -20,6 +20,8 @@ class Thy_Info(val name: String, status: Option[Thy_Status] = None) {
   /** Node offset where the last insertion started (REPL-35: own commands by token). */
   def last_insertion_offset: Int = previous_status.map(_.insertion_point).getOrElse(0)
   def last_text_edit: Option[Text.Edit] = current_status.last_text_edit
+  /** The current text is a document load's, with no step after it (caller-reporting G5). */
+  def load_base: Boolean = current_status.load_base && current_status.last_text_edit.isEmpty
 
   private def has_accumulated_full_thy_header: Boolean =
     current_status.accumulated_thy_header_tokens.exists(_.is_begin)
@@ -84,8 +86,17 @@ class Thy_Info(val name: String, status: Option[Thy_Status] = None) {
       input_thy_name_verified = current_status.input_thy_name_verified,
       header_processed = current_status.header_processed,
       insertion_point = text.length,
-      insertion_line = text.count(_ == '\n') + 1
+      insertion_line = text.count(_ == '\n') + 1,
+      load_base = true
     )
+    saved_states.clear()
+  }
+
+  /** After a document load on the reset path: the loaded text becomes the base, as after an
+   *  incremental replace, so a rollback never removes the whole load (caller-reporting G5,
+   *  owner: refuse it). The checkpoints saved before it are dropped with the chain. */
+  def seal_as_load(): Unit = {
+    current_status = current_status.copy(parent = None, last_text_edit = None, load_base = true)
     saved_states.clear()
   }
 
