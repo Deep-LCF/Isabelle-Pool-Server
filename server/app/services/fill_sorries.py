@@ -591,6 +591,8 @@ class FillJobMixin(AtpAttributionMixin):
             what = ("session poisoned (state unknown; discarded)"
                     if override == backend_waits.ERROR_KIND_SESSION_POISONED else "prover died")
             return StepResult(subgoal, SH_ERROR, lines=[f"{what} ({override})"], ms=ms)
+        if (reply or {}).get("outdated"):  # not tried: no verdict, no goal count (IR-53)
+            return StepResult(subgoal, OUTCOME_SKIPPED, ms=ms, reason=fill_stages.OUTDATED_REASON)
         step = _classify_step(reply or {})
         step.subgoal, step.ms = subgoal, ms
         step.subgoals = int((reply or {}).get("subgoals", -1))

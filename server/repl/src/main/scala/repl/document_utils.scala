@@ -843,7 +843,7 @@ object Document_Utils {
     val snapshot = node_snapshot(session, node_name)
     val commands = snapshot.node.command_iterator().toList
     if (snapshot.is_outdated)  // the index would name a command of the previous version (IR-34)
-      JSON.Format(JSON.Object("found" -> false, "subgoals" -> 0, "error" -> OUTDATED_SNAPSHOT))
+      JSON.Format(JSON.Object("found" -> false, "subgoals" -> -1, "outdated" -> true, "error" -> OUTDATED_SNAPSHOT))  // IR-53
     else if (index < 0 || index >= commands.length)
       Json_Reports.line_query_not_found(s"no command with index $index")
     else {
@@ -895,7 +895,7 @@ object Document_Utils {
     val snapshot = node_snapshot(session, node_name)
     val commands = snapshot.node.command_iterator().toList
     if (snapshot.is_outdated)  // the index would name a command of the previous version (IR-34)
-      JSON.Format(JSON.Object("ok" -> false, "subgoals" -> 0, "error" -> OUTDATED_SNAPSHOT))
+      JSON.Format(JSON.Object("ok" -> false, "subgoals" -> -1, "outdated" -> true, "error" -> OUTDATED_SNAPSHOT))  // IR-53
     else if (index < 0 || index >= commands.length)
       Json_Reports.line_query_not_found(s"no command with index $index")
     else {

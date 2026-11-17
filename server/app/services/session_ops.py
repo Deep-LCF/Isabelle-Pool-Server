@@ -41,13 +41,14 @@ def busy_text(session: Any) -> str:
     return BUSY_FILL_TEXT if getattr(session, "fill_job_active", False) else BUSY_TEXT
 
 
-def _fill_job_ended(session: Any, _task: Any) -> None:
-    session.fill_job_active = False
+def _fill_job_ended(session: Any, task: Any) -> None:
+    if getattr(session, "fill_job_task", None) is task:  # not a newer job's flag (IR-56)
+        session.fill_job_active = False
 
 
 def mark_fill_job(session: Any, task: "asyncio.Task[Any]") -> None:
     """The session carries a fill job until ``task`` ends (``busy_text``)."""
-    session.fill_job_active = True
+    session.fill_job_active, session.fill_job_task = True, task
     task.add_done_callback(functools.partial(_fill_job_ended, session))
 
 

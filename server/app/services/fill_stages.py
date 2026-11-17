@@ -40,8 +40,10 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from server.app.core.logging import get_logger
-from server.app.services import session_ops
-from server.app.services.backend_waits import discard_if_poisoned, probe_wait_s, report_call_wait_s
+from server.app.errors import BackendRunningTimeout, StrictRefused
+from server.app.services import session_ops, strict_steps
+from server.app.services.backend_waits import (
+    discard_if_poisoned, probe_wait_s, report_call_wait_s, reraise_poisoned)
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.success_checker import SH_PROVED
 from server.app.services.unicode_normaliser import ascii_output
@@ -135,6 +137,10 @@ def leaf_methods_by_split(
 
 # ------------------------------------------------------------- the stages
 
+#: A target whose probe or step met an outdated snapshot (round 3 review IR-53): not tried.
+OUTDATED_REASON = ("the document was still being updated (outdated snapshot); this sorry was "
+                   "not tried, retry the job")
+
 
 async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dict[str, Any]:
     """Stage 1 on one target: the backend probe in the session's worker thread.
@@ -157,6 +163,8 @@ async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dic
         logger.warning("fill probe failed index=%s: %s", result.target.index, exc)
         return {}
     result.probe_ms = int((time.time() - t0) * 1000)
+    if not override and isinstance(reply, dict) and reply.get("outdated"):
+        return reply  # run_target skips the target with OUTDATED_REASON (IR-53)
     if override or not isinstance(reply, dict) or not reply.get("ok"):
         return {}
     result.goal = str(ascii_output(str(reply.get("goal") or "")))[:400]
@@ -234,6 +242,9 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
     existing slot-bounded sledgehammer step."""
     reply = await probe_target(manager, job, result, session)
     if job.cancelled:
+        return
+    if reply.get("outdated"):  # not tried; a later job sees the settled document (IR-53)
+        result.reason = OUTDATED_REASON
         return
     if reply and apply_try0(result, reply):
         return
@@ -368,16 +379,30 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     patched, _bad = job.patched_text()
 
     def load() -> Any:
-        return session.load_document(patched, None, None, job.load_timeout, True)
+        try:
+            out = run_with_memory_hooks(
+                lambda: session.load_document(patched, None, None, job.load_timeout, True),
+                session, manager)
+        except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
+            strict_steps.ran_unchecked(session, exc)
+        if out[1] is None and strict_steps.strict():  # checked as the fill input was (IR-47)
+            rep = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
+            v = strict_steps.check_document(session, refuse_oracles=True,
+                                            ok=bool(getattr(out[0], "success", False)),
+                                            timed_out=bool(rep.get("timed_out")))
+            if v.error:  # a timed-out reload: reset, never kept unchecked (Q1)
+                raise StrictRefused([v.error])
+        return out
 
     try:
-        await session_ops.run_op(session, lambda: run_with_memory_hooks(load, session, manager),
-                                 report_call_wait_s(job.load_timeout))
+        await session_ops.run_op(session, load, report_call_wait_s(job.load_timeout))
     except Exception as exc:  # pylint: disable=broad-exception-caught
-        logger.warning("fill split pass: reload failed (%s); splits reverted", exc)
+        reraise_poisoned(exc)  # the job's handler discards the session
+        why = "reload refused by the strict check" if isinstance(exc, StrictRefused) else "reload failed"
+        logger.warning("fill split pass: %s (%s); splits reverted", why, exc)
         for r in job.results:
             if r.stage == STAGE_SPLIT:
-                finish_split(r, [], "reload failed")
+                finish_split(r, [], why)
         return
     report = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
     leaves = new_leaf_targets(report.get("commands") or [])
