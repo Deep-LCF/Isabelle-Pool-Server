@@ -211,6 +211,13 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
       Document_Utils.own_commands_source(session, current_thy_node_name,
         thy_info.last_insertion_offset)).getOrElse("")
 
+  /** The most recent insertion continues a token the earlier text left open
+   *  (Document_Utils.continues_earlier_token; round 3 review IR-40). */
+  def last_insertion_continues_token: Boolean =
+    current_thy_info.exists(thy_info =>
+      Document_Utils.continues_earlier_token(session, current_thy_node_name,
+        thy_info.last_insertion_offset))
+
   /** The current node's whole text, unstripped; "" when no theory is entered. */
   def node_text: String =
     if (entered_some_thy) Document_Utils.node_source(session, current_thy_node_name) else ""

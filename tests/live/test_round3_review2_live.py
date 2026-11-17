@@ -3,6 +3,9 @@
 - IR-41: a strict `PUT …/document` with `report: false` (the API default) was emptied on any
   Isabelle error, since V4 passed the strict rollback flag to every `Session.step`. A strict
   document keeps Isabelle's own errors (O15, owner Q1).
+- IR-40 (O21): a step whose text PIDE read as the rest of an earlier open comment answered
+  success for a claim that never ran. A step must start at a token boundary as PIDE reads the
+  node: otherwise it fails with a plain message; strict rolls it back, permissive keeps it.
 """
 
 from __future__ import annotations
@@ -54,3 +57,67 @@ def test_ir41_permissive_control(permissive: LiveSession) -> None:
     r = permissive.document(FAILING_DOC, timeout=60, report=False)
     assert r.status_code == 200 and r.json()["success"] is False, r.text[:300]
     assert "lemma ok2" in _source(permissive)
+
+
+TAIL = ('theory R3W_Tail imports Main begin\nlemma d1: "True" by simp\n'
+        'lemma foo: "True" by simp (*')
+OPEN = 'lemma foo: "True" by simp (*'
+Z = 'lemma z: "(2::nat) = 3" by simp *)'
+Z_OK6 = 'lemma z: "(2::nat) = 3" by simp *) lemma ok6: "True" by simp'
+CONTINUES = "continues an unclosed"
+
+
+def _step(s: LiveSession, cmd: str) -> Dict[str, Any]:
+    r = s.post("commands", {"command": cmd, "timeout": 60})
+    assert r.status_code == 200, r.text[:400]
+    return dict(r.json())
+
+
+def _exists(s: LiveSession, fact: str) -> bool:
+    return bool(_step(s, f"thm {fact}")["success"])
+
+
+@pytest.mark.parametrize("text", [Z, Z_OK6], ids=["claim", "claim_then_ok6"])
+def test_ir40_a_step_inside_an_open_comment_fails_strict(strict: LiveSession, text: str) -> None:
+    strict.enter("R3W_Tail")
+    doc = strict.document(TAIL, timeout=60)
+    assert doc.status_code == 200 and doc.json()["success"] is False  # Isabelle's error stays
+    before = _source(strict)
+    r = strict.post("commands", {"command": text, "timeout": 60})
+    print("\nstrict ->", r.status_code, r.text[:300])
+    assert r.status_code == 200, r.text[:300]
+    body = r.json()
+    assert body["success"] is False and CONTINUES in (body.get("error") or ""), body
+    assert _source(strict) == before  # rolled back (O15 (a))
+
+
+def test_ir40_a_step_inside_an_open_comment_fails_permissive(permissive: LiveSession) -> None:
+    permissive.enter("R3W_TailP")
+    assert _step(permissive, OPEN)["success"] is False  # Malformed; kept (permissive)
+    body = _step(permissive, Z)
+    print("\npermissive ->", {k: body.get(k) for k in ("success", "error")})
+    assert body["success"] is False and CONTINUES in (body.get("error") or ""), body
+    assert Z in _source(permissive)  # kept, as Isabelle reads it (O21)
+    assert not _exists(permissive, "z")
+
+
+@pytest.mark.parametrize("text", ["\n\nlemma c1: True by simp", "   lemma c2: True by simp",
+                                  "(* only a comment *)", 'text \\<open>a cartouche\\<close>'],
+                         ids=["blank_lines", "leading_spaces", "comment", "cartouche"])
+def test_ir40_steps_at_a_token_boundary_still_pass(strict: LiveSession, text: str) -> None:
+    strict.enter("R3W_Bound")
+    assert _step(strict, 'lemma b0: "True" by simp')["success"] is True
+    body = _step(strict, text)
+    assert body["success"] is True, body
+
+
+def test_ir40_a_chunk_inside_an_open_comment_says_why(permissive: LiveSession) -> None:
+    permissive.enter("R3W_TailC")
+    assert _step(permissive, OPEN)["success"] is False
+    before = _source(permissive)
+    r = permissive.verify_chunk(Z)
+    body = r.json()
+    print("\npermissive chunk ->", r.status_code, {k: body.get(k) for k in ("success", "error")})
+    assert r.status_code == 200 and body["success"] is False, body
+    assert CONTINUES in (body.get("error") or ""), body
+    assert _source(permissive) == before  # a failed chunk is discarded in both modes

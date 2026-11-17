@@ -61,9 +61,15 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
           (if (inserted) " — rolled back, the document is unchanged; retry with a larger timeout"
            else ""))
     }
-    else if (inserted && rollback_failed && Repl_Output.has_failure) {
-      repl_session.discard_last_edit()
-      Repl_Output.add_error(Backend_Chunk_Ops.STRICT_ROLLED_BACK)
+    else {
+      try {
+        if (inserted && repl_session.last_insertion_continues_token)  // IR-40, owner O21
+          Repl_Output.add_error(Backend_Chunk_Ops.CONTINUES_TOKEN)
+      } catch { case ERROR(msg) => Repl_Output.add_error("the step's token boundary could not be checked: " + msg) }
+      if (inserted && rollback_failed && Repl_Output.has_failure) {
+        repl_session.discard_last_edit()
+        Repl_Output.add_error(Backend_Chunk_Ops.STRICT_ROLLED_BACK)
+      }
     }
   }
 
@@ -111,17 +117,22 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
       Json_Reports.failed_chunk_report(Backend_Chunk_Ops.THEORY_ENDED)
     else {
       repl_session.send_edit(isar_string)
-      val report =
-        try repl_session.chunk_status_report(wall_budget_ms)
+      val (report, continues) =
+        try {
+          val r = repl_session.chunk_status_report(wall_budget_ms)
+          (r, repl_session.last_insertion_continues_token)  // IR-40
+        }
         catch {
           case exn: Throwable =>  // before the keep decision: drop the chunk (REPL-31)
             try repl_session.discard_last_edit() catch { case ERROR(_) => }
             throw exn
         }
-      if (!report.success) {
+      if (!report.success || continues) {
         repl_session.discard_last_edit()
+        val fields = report.fields + ("proof_open" -> false) + ("pending_qed" -> false)
         JSON.Format(Json_Reports.with_header_error(
-          report.fields + ("proof_open" -> false) + ("pending_qed" -> false)))
+          if (continues) fields + ("success" -> false) + ("error" -> Backend_Chunk_Ops.CONTINUES_TOKEN)
+          else fields))
       }
       else post_report_probes(probe_budget_ms) match {
         case Right((proof_open, pending_qed)) =>  // kept chunk; qed may be all that is missing
@@ -174,6 +185,11 @@ object Backend_Chunk_Ops {
   /** The answer of `step` / `verify_chunk` after a trailing theory `end` (REPL-30). */
   val THEORY_ENDED: String =
     "theory already ended: the document ends with `end`; nothing was inserted"
+
+  /** The error of a step or chunk that does not start at a token boundary (IR-40, O21). */
+  val CONTINUES_TOKEN: String =
+    "the text continues an unclosed comment, string or cartouche of the text before it, " +
+      "so Isabelle reads it as part of that; close it first"
 
   /** The note after a failed step in the strict mode (O15 (a)). */
   val STRICT_ROLLED_BACK: String =

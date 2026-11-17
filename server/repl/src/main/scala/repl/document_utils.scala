@@ -160,6 +160,25 @@ object Document_Utils {
       }
     }
 
+  /** True when text inserted at `since_offset` does not start at a token boundary as PIDE
+   *  reads the node: the first token that ends after the offset and is not a space starts
+   *  before it, so the insertion continues a comment, string, cartouche or other token the
+   *  earlier text left open (round 3 review IR-40, IR-24). Spaces are exempt: a step that
+   *  begins with blank space merges with the newline ending the text before it. */
+  def continues_earlier_token(session: Headless.Session, node_name: Document.Node.Name,
+      since_offset: Int): Boolean = {
+    val snapshot = current_node_snapshot(session, node_name)
+    snapshot.node.command_iterator().flatMap { case (command, start) =>
+      var pos = start
+      command.span.content.iterator.map { tok =>
+        val tok_start = pos
+        pos += tok.source.length
+        (tok, tok_start, pos)
+      }
+    }.find { case (tok, _, end) => end > since_offset && !tok.is_space }
+      .exists { case (_, tok_start, _) => tok_start < since_offset }
+  }
+
   /** The node's text from the first command an insertion at `since_offset` reaches
    *  (`own_command`) to the node's end, as PIDE parsed it: spans start at a token boundary,
    *  so lexing this text gives PIDE's own tokens (round 3 review IR-19; the strict door

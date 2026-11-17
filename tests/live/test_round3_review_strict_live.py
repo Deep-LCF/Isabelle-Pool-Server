@@ -166,8 +166,11 @@ def test_ir19_the_door_after_reads_pides_spans_behind_a_malformed_document_tail(
     before = _source(strict)
     r = strict.post("commands", {"command": CLOSING, "timeout": 60})
     print("strict closing step ->", r.status_code, r.text[:200])
-    assert r.status_code == 422 and r.json()["error"] == "strict_refused", r.text[:300]
-    assert "unnamed" in " ".join(r.json()["findings"])
+    if r.status_code == 422:  # the door after the step (V4)
+        assert r.json()["error"] == "strict_refused" and "unnamed" in " ".join(r.json()["findings"])
+    else:  # since W4 the step fails first: it continues the open comment (IR-40)
+        assert r.status_code == 200 and r.json()["success"] is False, r.text[:300]
+        assert "continues an unclosed" in (r.json().get("error") or ""), r.text[:300]
     assert _source(strict) == before  # rolled back
 
 
