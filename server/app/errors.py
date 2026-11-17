@@ -34,6 +34,11 @@ class BackendTimeout(SessionError, TimeoutError):
     sledgehammers at timeout_s=120/180 answered `Internal server error`)."""
 
 
+class BackendRunningTimeout(BackendTimeout):
+    """A backend call's wait expired while it ran (O8): it may still finish in the backend,
+    unchecked. The strict mode discards the session (round 3 review IR-48); a 504 otherwise."""
+
+
 class ImportsNotCovered(SessionError):
     """enter_theory asked for imports the session's context does not include:
     IPS fixes a session's theory context when it is acquired, and the imports

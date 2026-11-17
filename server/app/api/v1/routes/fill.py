@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
 from server.app.core.logging import get_logger
-from server.app.errors import SessionPoisoned
+from server.app.errors import BackendRunningTimeout, SessionPoisoned
 from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
 from server.app.services.memory_hooks import PROVER_DIED_TEXT, run_with_memory_hooks
 from server.app.services import strict_steps
@@ -64,7 +64,10 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
         return session.load_document(request.text, None, None, request.load_timeout, True)
 
     def load_and_report() -> Any:  # the report is read inside the operation (SRV-31)
-        out = run_with_memory_hooks(call, session, session_manager)
+        try:
+            out = run_with_memory_hooks(call, session, session_manager)
+        except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
+            strict_steps.ran_unchecked(session, exc)
         rep = (session.last_chunk_report or {}).get("report")
         verdict = None
         if out[1] is None:

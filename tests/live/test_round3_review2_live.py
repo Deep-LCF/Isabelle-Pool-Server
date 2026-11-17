@@ -121,3 +121,13 @@ def test_ir40_a_chunk_inside_an_open_comment_says_why(permissive: LiveSession) -
     assert r.status_code == 200 and body["success"] is False, body
     assert CONTINUES in (body.get("error") or ""), body
     assert _source(permissive) == before  # a failed chunk is discarded in both modes
+
+
+@pytest.mark.parametrize("text", ['lemma "(2::nat) = 3" sorry\nlemma y: "False" by simp',
+                                  'lemma o1: "False" oops\nlemma y2: "False" by simp'],
+                         ids=["sorry", "oops"])
+def test_ir45_a_failed_permissive_step_keeps_its_flags(permissive: LiveSession, text: str) -> None:
+    permissive.enter("R3W_Flags")
+    body = _step(permissive, text)
+    print("\npermissive failed step ->", {k: body.get(k) for k in ("success", "used_sorry")})
+    assert body["success"] is False and body["used_sorry"] is True, body

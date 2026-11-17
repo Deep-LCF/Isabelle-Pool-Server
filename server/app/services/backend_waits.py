@@ -21,7 +21,7 @@ import py4j.protocol
 
 from server.app.core.config import Repl, Timeouts
 from server.app.core.logging import get_logger
-from server.app.errors import BackendTimeout, SessionNotFound, SessionPoisoned
+from server.app.errors import BackendRunningTimeout, BackendTimeout, SessionNotFound, SessionPoisoned
 from server.app.services.threaded_backend import T, ThreadedBackend
 
 logger = get_logger(__name__)
@@ -233,7 +233,7 @@ def call_backend(backend: ThreadedBackend, session_id: Any, fn: Callable[[], T],
             raise BackendTimeout(
                 f"Backend call timed out after {timeout:.1f}s before it started; "
                 "it was not run, so a retry is safe") from None
-        raise BackendTimeout(
+        raise BackendRunningTimeout(
             f"Backend call timed out after {timeout:.1f}s while running; it may still "
             "finish in the backend, so the session state is unknown") from None
     except RuntimeError as e:

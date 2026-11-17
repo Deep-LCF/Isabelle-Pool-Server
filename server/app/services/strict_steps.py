@@ -44,11 +44,11 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, NoReturn, Optional, Tuple
 
 from server.app.core.config import Server
 from server.app.core.logging import get_logger
-from server.app.errors import SessionPoisoned, StrictRefused
+from server.app.errors import BackendRunningTimeout, SessionPoisoned, StrictRefused
 from server.app.services.backend_waits import (
     ERROR_KIND_PROBE_FAILED,
     POISONED_TEXT,
@@ -75,6 +75,7 @@ class Before:
     names the prover kept for the query after it ("": none, every fact counts as new)."""
     findings: List[str] = field(default_factory=list)
     token: str = ""
+    failed: bool = False  # the query failed: old facts would count as new (IR-49)
 
 
 @dataclass
@@ -112,7 +113,7 @@ def before(sess: Any, text: str) -> Before:
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
         logger.warning("strict_before failed (%s); checking after the step", exc)
-        return Before()
+        return Before(failed=True)
     b = Before(token=token)
     for tag, rest in _rows(raw):
         if tag == "finding":
@@ -197,24 +198,42 @@ def _rolled_back(sess: Any, why: str) -> None:
         raise SessionPoisoned(f"{POISONED_TEXT} (the rollback after {why} failed: {exc})") from None
 
 
+def ran_unchecked(sess: Any, exc: BaseException) -> NoReturn:
+    """A wait that expired while the backend ran (O8) leaves a text that may finish later,
+    unchecked: the strict mode discards the session (round 3 review IR-48). A reset would wait
+    behind that very job on the session's one worker. Re-raises otherwise."""
+    if strict() and isinstance(exc, BackendRunningTimeout):
+        logger.error("strict: a wait expired while the backend ran; the session is discarded")
+        sess.poisoned = True
+        raise SessionPoisoned(f"{POISONED_TEXT} (strict mode: the wait expired while the text "
+                              "ran, so it could not be checked)") from None
+    raise exc
+
+
 def guarded(sess: Any, text: str, run: Callable[[], Any], *,
             kept: Callable[[Any], bool], own_sorry: Callable[[Any], bool] = lambda _o: False,
             ran: Callable[[Any], bool] = lambda _o: True,
-            ok: Callable[[Any], bool] = lambda _o: True) -> Tuple[Any, Verdict]:
+            ok: Callable[[Any], bool] = lambda _o: True,
+            keeps_failed: bool = False) -> Tuple[Any, Verdict]:
     """``run`` (a step or a chunk) between the two queries; inside the session's operation.
     ``kept(out)``: the text stayed in the document: a step or chunk that succeeded (a failed
     chunk, a timed-out step and, in the strict mode, a failed step are rolled back by the
     backend; IR-38). ``ran(out)``: the session is still fit to query (no dead prover).
-    ``ok(out)``: Isabelle reported no failure of the step's own commands."""
+    ``ok(out)``: Isabelle reported no failure of the step's own commands. ``keeps_failed``:
+    the permissive mode keeps a failed text (a step), so its flags are read from it (IR-45)."""
     b = before(sess, text)
     if strict() and b.findings:
         raise StrictRefused(b.findings)  # nothing ran
-    out = run()
+    try:
+        out = run()
+    except BackendRunningTimeout as exc:
+        ran_unchecked(sess, exc)
     if not ran(out):
         return out, Verdict(oracles=None)
     is_kept = kept(out)
+    in_node = is_kept or (keeps_failed and not strict())
     try:
-        a = after(sess, b, "step" if is_kept else "")
+        a = after(sess, b, "step" if in_node else "")
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
         v = Verdict(used_sorry=True, oracles=None)  # cannot vouch for it
@@ -228,6 +247,14 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
         if is_kept:
             _rolled_back(sess, "a door finding")
         raise StrictRefused(a.findings)
+    if b.failed:  # IR-49: no names from before the step, so the walk cannot tell old from new
+        v = Verdict(used_sorry=True, oracles=None)  # cannot vouch for it
+        if strict() and is_kept:
+            _rolled_back(sess, "a check that could not run")
+            v.error = ("the strict check could not run (the query before the step failed); "
+                       "the step was rolled back")
+            v.error_kind, v.rolled_back = ERROR_KIND_PROBE_FAILED, True
+        return out, v
     v = judge(a, own_sorry(out), ok(out))
     if v.error and is_kept:
         _rolled_back(sess, "a strict finding")
@@ -237,7 +264,15 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
 
 
 def _reset_document(sess: Any) -> None:
-    sess._call_backend(lambda: sess.backend.raw.reset(), timeout=reset_wait_s())  # pylint: disable=protected-access
+    """Reset the document; if that fails, the state is unknown (IR-46): poisoned, as
+    ``_rolled_back``, and the app's handler discards the session."""
+    try:
+        sess._call_backend(lambda: sess.backend.raw.reset(), timeout=reset_wait_s())  # pylint: disable=protected-access
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        reraise_poisoned(exc)
+        logger.error("strict reset failed: %s; the session is discarded", exc)
+        sess.poisoned = True
+        raise SessionPoisoned(f"{POISONED_TEXT} (the strict reset failed: {_first_line(exc)})") from None
     sess._reset_bookkeeping()  # pylint: disable=protected-access
     if getattr(sess, "background_since", None) is not None:
         sess.background_since = None  # the reset stopped the kept run (SRV-23)
