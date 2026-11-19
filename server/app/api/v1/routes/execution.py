@@ -23,7 +23,7 @@ from server.app.services.success_checker import ERROR_KIND_PROVER_DIED
 from server.app.services.theory_parsing import parse_theory_header, suggested_field
 
 from ..outcomes import (
-    KEPT_NOTE, KEPT_RUNNING_NOTE, RESET_TIMEOUT_TEXT, chunk_failure_text, chunk_outcome,
+    KEPT_NOTE, KEPT_RUNNING_NOTE, RESET_EMPTY_TEXT, RESET_TIMEOUT_TEXT, chunk_failure_text, chunk_outcome,
     document_outcome, enter_note, session_note, step_outcome)
 from ..deps import LeasedSession, SessionManagerDep
 from ..memory_hooks import (
@@ -237,9 +237,11 @@ async def load_document(
     elif not override and (report or {}).get("probe_error"):  # proof_open unknown, REPL-11
         override = ERROR_KIND_PROBE_FAILED
     kept_running = getattr(session, "background_since", None) is not None
-    state, retry = document_outcome(success, verdict, override, report, kept_running)
+    state, retry = document_outcome(success, verdict, override, report, kept_running, result)
     if state == State.RESET.value and retry == Retry.LARGER_TIMEOUT.value and not verdict.error:
         error = RESET_TIMEOUT_TEXT  # not the step's "rolled back, the document is unchanged" (G13)
+    elif state == State.RESET.value and not verdict.error:  # nothing inserted (audit F12)
+        error = f"{error or 'the load inserted nothing'}; {RESET_EMPTY_TEXT}"
     return DocumentLoadResponse(
         success=success,
         theory=theory,

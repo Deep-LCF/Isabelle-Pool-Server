@@ -70,24 +70,33 @@ def chunk_failure_text(report: Dict[str, Any], first_error: Optional[str]) -> st
 
 
 def document_outcome(success: bool, verdict: Any, override: Optional[str], report: Optional[Dict[str, Any]],
-                     kept_running: bool) -> Outcome:
+                     kept_running: bool, result: Any = None) -> Outcome:
     """``PUT …/document``: a strict refusal reset it; a permissive failure keeps the text as
     Isabelle read it; a timed-out load is kept and still running (incremental) or was
-    discarded after the reset (reset path)."""
+    discarded after the reset (reset path). Without a report (``report: false``, which never
+    syncs, so it always reset the old document first) the load's own result says whether it
+    timed out or inserted nothing; with one, the report does (audit F12)."""
     if override in GONE:
         return _words(State.DISCARDED, Retry.NEW_SESSION)
     if success:
         return None, None
-    timed_out = bool((report or {}).get("timed_out"))
+    if report is None:
+        timed_out = bool(getattr(result, "timed_out", False))
+        left_nothing = not getattr(result, "inserted", True)
+    else:
+        timed_out, left_nothing = bool(report.get("timed_out")), not report.get("commands")
     if verdict.error:  # the strict mode reset the document (owner Q1)
         return _words(State.RESET, Retry.LARGER_TIMEOUT if timed_out else Retry.CHANGE_INPUT)
     if kept_running:
         return _words(State.KEPT, Retry.LARGER_TIMEOUT)
     if timed_out:
         return _words(State.RESET, Retry.LARGER_TIMEOUT)
+    if left_nothing:  # the old document was reset and the new text never reached the node
+        return _words(State.RESET, Retry.CHANGE_INPUT)
     return _words(State.KEPT, Retry.CHANGE_INPUT)
 
 
+RESET_EMPTY_TEXT = "the load reset the previous document first, so the document is empty now"
 RESET_TIMEOUT_TEXT = ("the load timed out: it reset the previous document first and its own text "
                       "was discarded, so the document is empty now; retry with a larger timeout")
 KEPT_RUNNING_NOTE = ("the load timed out and its text is kept: it still runs in the background "

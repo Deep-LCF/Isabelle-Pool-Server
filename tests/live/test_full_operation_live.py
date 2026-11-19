@@ -68,3 +68,39 @@ def test_f11_close_at_once_after_cancelling_a_fill_job(api: Api) -> None:
         assert r.status_code == 200 and r.json().get("status") == "cancelled", r.text[:400]
         r = api.http.delete(f"{Api.S}/{s.sid}", headers={"X-Lease-Id": s.lease}, timeout=300)
         assert r.status_code == 200, r.text[:400]
+
+
+# ----- F12: a load's answer says what it left, also with report: false (the default) -----------
+
+def _source(s: LiveSession) -> str:
+    r = s.get("source")
+    assert r.status_code == 200, r.text[:300]
+    return str(r.json().get("source") or "")
+
+
+def test_f12_a_load_that_times_out_says_the_document_is_empty(api: Api) -> None:
+    with api.session(label="live-f12-timeout") as s:
+        assert s.document("theory FullOpL imports Main begin\nlemma a: \"True\" by simp\nend",
+                          report=False).status_code == 200
+        r = s.document('theory FullOpL imports Main begin\nlemma a: "True" by (sleep 30, simp)\nend',
+                       timeout=5, report=False)
+        body = r.json()
+        assert r.status_code == 200 and body["success"] is False, r.text[:400]
+        assert (body["state"], body["retry"]) == ("reset", "larger_timeout"), body
+        assert "empty" in body["error"] and "unchanged" not in body["error"], body
+        assert _source(s).strip() == "", "the answer said reset, so the source must be empty"
+
+
+@pytest.mark.parametrize("report", [False, True])
+def test_f12_a_load_that_inserts_nothing_says_the_document_is_empty(api: Api, report: bool) -> None:
+    with api.session(label="live-f12-nothing") as s:
+        assert s.document("theory FullOpN imports Main begin\nlemma a: \"True\" by simp\nend",
+                          report=False).status_code == 200
+        # a thy_name that is not the header's name: Isabelle refuses the header, nothing is inserted
+        r = s.document('theory FullOpN imports Main begin\nlemma b: "True" by simp\nend',
+                       report=report, thy_name="FullOpOther")
+        body = r.json()
+        assert r.status_code == 200 and body["success"] is False, r.text[:400]
+        assert (body["state"], body["retry"]) == ("reset", "change_input"), body
+        assert "empty" in body["error"], body
+        assert _source(s).strip() == "", "the answer said reset, so the source must be empty"

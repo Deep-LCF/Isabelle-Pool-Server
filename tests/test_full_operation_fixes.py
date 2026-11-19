@@ -241,3 +241,28 @@ def test_f8_the_turnkey_run_lines_listen_inside_and_publish_on_this_host() -> No
     for name, run in runs:
         assert "ISABELLE_SERVER_HOST=0.0.0.0" in run, (name, run)  # else nothing reaches it
         assert "-p 127.0.0.1:8000:8000" in run and " -p 8000:" not in run, (name, run)
+
+
+# ----- F12: a load's answer says what the load left, also without a report ----------------------
+
+def _verdict() -> Any:
+    from server.app.services import strict_steps  # pylint: disable=import-outside-toplevel
+
+    return strict_steps.Verdict(used_sorry=False, oracles=[])
+
+
+@pytest.mark.parametrize("flags, report, want", [
+    ({"timed_out": True, "inserted": True, "in_node": False}, None, ("reset", "larger_timeout")),
+    ({"timed_out": False, "inserted": False, "in_node": False}, None, ("reset", "change_input")),
+    ({"timed_out": False, "inserted": True, "in_node": True}, None, ("kept", "change_input")),
+    ({}, {"timed_out": True, "commands": [{"i": 0}]}, ("reset", "larger_timeout")),
+    ({}, {"timed_out": False, "commands": []}, ("reset", "change_input")),
+    ({}, {"timed_out": False, "commands": [{"i": 0}]}, ("kept", "change_input")),
+])
+def test_f12_a_failed_load_says_what_it_left(flags: Dict[str, bool], report: Any, want: Any) -> None:
+    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
+
+    from server.app.api.v1.outcomes import document_outcome  # pylint: disable=import-outside-toplevel
+
+    result = SimpleNamespace(success=False, **{"timed_out": False, "inserted": False, "in_node": False, **flags})
+    assert document_outcome(False, _verdict(), None, report, False, result) == want
