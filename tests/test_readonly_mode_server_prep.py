@@ -43,6 +43,13 @@ _CLEAN = SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: '["ok
                          total_output=lambda: "")
 
 
+class _EmptySource:
+    """The node right after a load's reset: no text."""
+
+    def total_output(self):
+        return ""
+
+
 class _FakeRaw:
     """Minimal stand-in for the Py4J ReplBackend proxy."""
 
@@ -55,6 +62,9 @@ class _FakeRaw:
     def reset(self):
         self.reset_calls += 1
         return None
+
+    def get_source(self):  # read before enter_theory inserts its header (audit F14)
+        return _EmptySource()
 
     def enter_thy(self, name):
         self.entered.append(name)

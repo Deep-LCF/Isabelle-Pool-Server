@@ -34,7 +34,7 @@ from .internal_models import (
 )
 from .theory_chunks import preview_text
 from . import strict_steps
-from .import_coverage import as_header_failed
+from .import_coverage import as_header_failed, begun_with
 from .theory_parsing import build_theory_header, parse_theory_header
 
 logger = get_logger(__name__)
@@ -327,10 +327,8 @@ class _Isabelle_Session:
 
     def enter_thy(self, thy_name: str, timeout: Optional[float] = None,
                   imports: Optional[List[str]] = None) -> ReplResult:
-        """Enter a theory node. If ``imports`` is given, the server also begins the theory
-        by processing a correctly-quoted ``theory ... begin`` header — so the client never
-        hand-builds Isar headers and verify_chunk/step work immediately. If ``imports`` is
-        omitted, behaviour is unchanged (caller supplies the header itself, e.g. corpus .thy)."""
+        """Enter a theory node; with ``imports``, also begin it with a server-built header (rolled
+        back if refused). A node that already holds text is refused first (audit F14)."""
         logger.info("entering theory theory_name=%s imports=%s", thy_name, imports)
         result = self._call_backend(lambda: self.backend.raw.enter_thy(thy_name), timeout=read_wait_s(timeout, "enter_thy"))
         if self._result_error(result):  # the backend refused the name: nothing was entered (G2)
@@ -340,7 +338,9 @@ class _Isabelle_Session:
         self.entered_thy = thy_name
         if imports:
             header = self._build_theory_header(thy_name, imports)
-            hdr = self.step(header, timeout=timeout, rollback_failed=not Server.ALLOW_ML_COMMANDS)
+            if begun_with(self, thy_name, header, timeout):  # this very header: nothing to do
+                return result
+            hdr = self.step(header, timeout=timeout, rollback_failed=True)  # server text (F14)
             if not is_syntax_successful(hdr):
                 raise SessionError(
                     error=f"theory header failed: {self._result_error(hdr)}", execution_time=0.0)

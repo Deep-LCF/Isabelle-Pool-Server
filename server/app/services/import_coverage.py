@@ -15,11 +15,11 @@ from __future__ import annotations
 
 import concurrent.futures
 
-from typing import List, Protocol, Sequence
+from typing import Any, List, Optional, Protocol, Sequence
 
 from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
-from server.app.errors import HeaderFailed, SessionError, State
+from server.app.errors import HeaderFailed, Refused, Retry, SessionError, State
 from server.app.services.success_checker import classify_error_kind
 from server.app.services.threaded_backend import ThreadedBackend
 
@@ -95,3 +95,21 @@ def as_header_failed(exc: SessionError, reset: bool = False) -> SessionError:
     return HeaderFailed(  # the backend inserts nothing for a rejected header (G9, G10)
         error=f"{msg}; the theory is entered but not begun: call enter_theory again with "
               "corrected imports", execution_time=exc.execution_time, state=State.UNCHANGED)
+
+
+def begun_with(session: Any, thy_name: str, header: str, timeout: Optional[float]) -> bool:
+    """Before ``enter_theory`` inserts its header (audit F14): False when the theory's node is
+    empty (insert it); True when the node holds exactly this header, as after a retry whose
+    first try ran (nothing to do); otherwise a 409 and nothing inserted. Isabelle refuses a
+    second ``theory`` command, the permissive mode kept the refused one, and the answer's
+    advice to call again failed the same way for ever."""
+    res = session.get_source(timeout)
+    text = (res.total_output() if hasattr(res, "total_output") else str(res or "")).strip()
+    if not text:
+        return False
+    if text == header.strip():
+        return True
+    raise Refused(409, "theory_already_begun", f"theory {thy_name} already holds text, so no theory "
+                  "header can begin it again; nothing was inserted: load a document (PUT …/document) "
+                  "to replace it, call enter_theory without imports to continue it, or open a new "
+                  "session", State.UNCHANGED, Retry.CHANGE_INPUT)

@@ -104,3 +104,20 @@ def test_f12_a_load_that_inserts_nothing_says_the_document_is_empty(api: Api, re
         assert (body["state"], body["retry"]) == ("reset", "change_input"), body
         assert "empty" in body["error"], body
         assert _source(s).strip() == "", "the answer said reset, so the source must be empty"
+
+
+# ----- F14: enter_theory with imports on a theory that is already begun -------------------------
+
+def test_f14_entering_a_begun_theory_again_inserts_no_second_header(api: Api) -> None:
+    with api.session(label="live-f14") as s:
+        r = s.post("enter_theory/FullOpE", {"imports": ["Main"]})
+        assert r.status_code == 200, r.text[:300]
+        r = s.post("enter_theory/FullOpE", {"imports": ["Main"]})  # a retry: the same header
+        assert r.status_code == 200 and r.json()["success"] is True, r.text[:400]
+        assert s.verify_chunk('lemma a: "True" by simp').json()["success"] is True
+        r = s.post("enter_theory/FullOpE", {"imports": ["Main"]})  # the node holds more now
+        body = r.json()
+        assert r.status_code == 409 and body["error"] == "theory_already_begun", r.text[:400]
+        assert (body["state"], body["retry"]) == ("unchanged", "change_input"), body
+        src = _source(s)
+        assert src.count("theory FullOpE imports") == 1 and "lemma a" in src, src

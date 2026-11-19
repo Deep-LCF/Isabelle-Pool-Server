@@ -1,5 +1,6 @@
-"""Round 3 review IR-41: only the step route and the header step ask the backend to roll a
-failed step back in the strict mode (O15 (a)); a document load keeps Isabelle's errors (Q1)."""
+"""Round 3 review IR-41: only the step route (in the strict mode, O15 (a)) and the header step
+(in both modes: a rejected header inserts nothing, Bug 55; audit F14) ask the backend to roll a
+failed step back; a document load keeps Isabelle's errors (Q1)."""
 
 from __future__ import annotations
 
@@ -36,7 +37,7 @@ def test_the_rollback_flag_goes_to_steps_only(monkeypatch: pytest.MonkeyPatch, s
     s = _session()
     s.load_document("lemma True by simp", thy_name="Scratch", imports=["Main"], report=False)
     flags = s.backend.raw.flags
-    assert flags[0][0].startswith("theory Scratch") and flags[0][1] is strict  # the header step
+    assert flags[0][0].startswith("theory Scratch") and flags[0][1] is True  # the header step
     assert flags[1] == ("lemma True by simp", False)  # the document body keeps its errors
     s.execute_command("lemma t: True by simp", timeout=5.0)
     assert flags[2] == ("lemma t: True by simp", strict)  # the step route: O15 (a)

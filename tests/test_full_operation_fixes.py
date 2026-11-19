@@ -266,3 +266,73 @@ def test_f12_a_failed_load_says_what_it_left(flags: Dict[str, bool], report: Any
 
     result = SimpleNamespace(success=False, **{"timed_out": False, "inserted": False, "in_node": False, **flags})
     assert document_outcome(False, _verdict(), None, report, False, result) == want
+
+
+# ----- F14: enter_theory with imports on a theory that already holds text -------------------------
+
+def _entering(node: str) -> Any:
+    import uuid  # pylint: disable=import-outside-toplevel
+    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
+
+    from server.app.services.session import _Isabelle_Session  # pylint: disable=import-outside-toplevel
+
+    ok = SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: '["ok"]', total_output=lambda: "",
+                         in_node=lambda: True, inserted=lambda: True, timed_out=lambda: False)
+
+    class _Raw:
+        def __init__(self) -> None:
+            self.node, self.steps = node, []
+
+        def enter_thy(self, name: str) -> Any:
+            return SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: "[]", total_output=lambda: "")
+
+        def get_source(self) -> Any:
+            return SimpleNamespace(total_output=lambda: self.node)
+
+        def step(self, text: str, budget_ms: int, rollback_failed: bool) -> Any:
+            self.steps.append((text, rollback_failed))
+            self.node += text
+            return ok
+
+    class _Backend:
+        def __init__(self) -> None:
+            self.raw = _Raw()
+
+        def submit(self, fn: Any) -> Any:
+            import concurrent.futures  # pylint: disable=import-outside-toplevel
+
+            fut: Any = concurrent.futures.Future()
+            try:
+                fut.set_result(fn())
+            except Exception as e:  # pylint: disable=broad-exception-caught
+                fut.set_exception(e)
+            return fut
+
+    return _Isabelle_Session(session_id=uuid.uuid4(), session_theories=["Main"], session_field="HOL",
+                             backend=_Backend(), dependency_key="k")
+
+
+def test_f14_a_fresh_theory_gets_its_header_rolled_back_on_failure_in_both_modes() -> None:
+    s = _entering("")
+    s.enter_thy("Foo", imports=["Main"])
+    assert s.backend.raw.steps == [("theory Foo imports Main begin", True)]
+
+
+def test_f14_the_same_header_again_is_a_no_op() -> None:
+    s = _entering("theory Foo imports Main begin")
+    s.enter_thy("Foo", imports=["Main"])
+    assert s.backend.raw.steps == []
+
+
+@pytest.mark.parametrize("node", ["theory Foo imports Main begin\nlemma a: True by simp",
+                                  'theory Foo imports "HOL-Library.Multiset" begin'])
+def test_f14_a_theory_that_holds_other_text_is_refused_before_anything_is_inserted(node: str) -> None:
+    from server.app.errors import Refused  # pylint: disable=import-outside-toplevel
+
+    s = _entering(node)
+    with pytest.raises(Refused) as exc:
+        s.enter_thy("Foo", imports=["Main"])
+    err = exc.value
+    assert err.status == 409 and err.error_word == "theory_already_begun", vars(err)
+    assert err.state == State.UNCHANGED and err.retry == Retry.CHANGE_INPUT, vars(err)
+    assert s.backend.raw.steps == [] and s.backend.raw.node == node
