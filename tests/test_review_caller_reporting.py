@@ -170,6 +170,20 @@ def test_cr4_close_reports_the_fill_job_it_cancelled(api) -> None:  # noqa: F811
     assert "cancelled" in body["note"], body
 
 
+def test_cr4_a_close_still_busy_after_cancelling_says_the_job_was_cancelled(api) -> None:  # noqa: F811
+    from server.app.errors import SessionBusyError  # pylint: disable=import-outside-toplevel
+
+    class _Busy(_Releasing):
+        def close_session(self, session_id: Any, **kw: Any) -> bool:
+            raise SessionBusyError("Session is busy and cannot be closed")
+
+    r = api(_Busy(_session(), {"status": "running", "filled": 0})).delete(
+        f"/api/v1/sessions/{SID}", headers=LEASE)
+    body = r.json()
+    assert r.status_code == 409 and body["error"] == "session_busy", r.text
+    assert "fill job was cancelled" in body["detail"] and body["fill_job"]["status"] == "cancelled", body
+
+
 def test_cr4_a_plain_release_says_nothing_more(api) -> None:  # noqa: F811
     r = api(_Releasing(_session())).post(f"/api/v1/sessions/{SID}/release", headers=LEASE)
     assert r.json() == {"success": True, "session_id": SID}, r.text
