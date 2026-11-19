@@ -6,6 +6,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 # Repo root must be importable BEFORE the client import (this previously sat
 # below it, so `python -m common.arbiter` always died with ModuleNotFoundError).
@@ -24,17 +25,31 @@ def _contains_sorry_parsed(text: str) -> bool:
     return bool(_SORRY_RE.search(text))
 
 
+def record_verdict(result: Any, verdict: dict[str, Any]) -> None:
+    """Put a verdict on an attempt's result: the score and, with it, the verifying server's mode
+    and whether the final file lies outside the gate (review §5, audit F7)."""
+    gate = verdict.get("gate") if isinstance(verdict.get("gate"), dict) else None
+    result.arbiter_solved = bool(verdict["solved"])
+    result.arbiter_ml_mode = verdict.get("ml_mode")
+    result.arbiter_outside_gate = None if gate is None else not gate.get("inside", True)
+    result.arbiter_gate_findings = list((gate or {}).get("findings") or [])
+
+
 async def check(
     problem: Problem,
     final_thy_path: Path,
     gym_url: str,
     field: str = "HOL",
 ) -> dict[str, object]:
-    """Return {"solved": bool, "error": str|None, "build_log": str}.
+    """Return {"solved": bool, "error": str|None, "build_log": str, "ml_mode": str|None,
+    "gate": dict|None, "outside_gate": bool|None}.
 
     Submits the theory to the Isabelle Pool Server's bigstep endpoint
-    (POST /api/v1/sessions/bigstep).  The server must be running with
-    a warm session pool.
+    (POST /api/v1/sessions/bigstep), a fresh build: review §5's condition 2.
+    The server must be running with a warm session pool. A permissive server is
+    allowed (owner, 2026-11-19); the answer's `ml_mode` and `gate` go with the
+    score, and a file outside the gate (ML, an axiom, an oracle, a path import)
+    is still scored but flagged `outside_gate` (audit F7).
     """
     final_thy_path = Path(final_thy_path)
     if not final_thy_path.exists():
@@ -88,10 +103,14 @@ async def check(
             resp.raise_for_status()
             data = resp.json()
             solved = bool(data.get("theory_verified", False))
+            gate = data.get("gate") if isinstance(data.get("gate"), dict) else None
             return {
                 "solved": solved,
                 "error": None if solved else data.get("error", "bigstep verification failed"),
                 "build_log": str(data),
+                "ml_mode": data.get("ml_mode"),
+                "gate": gate,
+                "outside_gate": None if gate is None else not gate.get("inside", True),
             }
     except Exception as e:
         # Include the exception TYPE: httpx.ReadTimeout etc. often have an empty
@@ -115,7 +134,8 @@ if __name__ == "__main__":
             Path(sys.argv[2]),
             gym_url=cfg.arbiter_gym_url or "http://localhost:8000",
         )
-        print(f"solved={verdict['solved']}")
+        print(f"solved={verdict['solved']} ml_mode={verdict.get('ml_mode')} "
+              f"outside_gate={verdict.get('outside_gate')}")
         if verdict["error"]:
             print(f"error={verdict['error']}")
 

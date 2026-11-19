@@ -26,7 +26,7 @@ from typing import Any
 # Allow importing from repo root
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from common.arbiter import check
+from common.arbiter import check, record_verdict
 from common.config import Config, MCPServerConfig, load, load_raw
 from common.metrics import AttemptResult, Timer, TokenAggregator, append_result
 from common.problems import load_problems, sanitize_for_isabelle
@@ -499,7 +499,7 @@ async def run_attempt(
                 f"error={verdict.get('error')} "
                 f"build_log={verdict.get('build_log', '')}"
             ))
-            result.arbiter_solved = verdict["solved"]
+            record_verdict(result, verdict)  # the score with its mode and gate (audit F7)
             if not result.arbiter_solved and result.error is None:
                 result.error = verdict.get("error")
         else:

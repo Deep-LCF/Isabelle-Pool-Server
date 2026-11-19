@@ -26,6 +26,12 @@ class AttemptResult:
 
     # Outcome
     arbiter_solved: bool = False         # ground truth — used in headline numbers
+    # With every score (review REVIEW_FULL_OPERATION §5, audit F7): the verifying server's mode,
+    # and whether the final file lies outside the gate (ML, an axiom, an oracle or a path import:
+    # on a permissive server such a file can forge its own verdict). Still scored; counted apart.
+    arbiter_ml_mode: str | None = None
+    arbiter_outside_gate: bool | None = None  # None: the arbiter never reached the server
+    arbiter_gate_findings: list[str] = field(default_factory=list)
     agent_claimed_solved: bool = False   # MCP's own signal (for agreement analysis)
 
     # Effort

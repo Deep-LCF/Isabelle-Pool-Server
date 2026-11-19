@@ -668,3 +668,48 @@ def test_f7_a_big_step_answer_carries_the_gate_in_the_permissive_mode(api, monke
         "theory_name": "G", "theory": _INSIDE.replace(' "HOL-Library.Multiset"', ""), "field": "HOL",
         "timeout": 60}).json()
     assert body["gate"] == {"inside": True, "findings": []}, body
+
+
+def test_f7_the_arbiter_records_the_mode_and_the_gate_with_every_score(monkeypatch, tmp_path) -> None:
+    from pathlib import Path  # pylint: disable=import-outside-toplevel
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "evaluation" / "MCP-comparison"))
+    from common import arbiter  # pylint: disable=import-outside-toplevel
+    from common.metrics import AttemptResult  # pylint: disable=import-outside-toplevel
+    from common.problems import Problem  # pylint: disable=import-outside-toplevel
+
+    answer = {"theory_verified": True, "ml_mode": "permissive",
+              "gate": {"inside": False, "findings": ["runs ML, adds an axiom or declares an oracle: ML"]}}
+
+    class _Resp:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> Dict[str, Any]:
+            return answer
+
+    class _Client:
+        def __init__(self, **kw: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> "_Client":
+            return self
+
+        async def __aexit__(self, *a: Any) -> None:
+            return None
+
+        async def verify_bigstep_text(self, **kw: Any) -> Any:
+            return _Resp()
+
+    monkeypatch.setattr(arbiter, "PoolAsyncClient", _Client)
+    final = tmp_path / "P.thy"
+    final.write_text('theory P imports Main begin\nML ‹val _ = ()›\ntheorem t: "True" by simp\nend\n')
+    problem = Problem(name="P", theorem_name="t", imports=["Main"], statement='"True"', full_text="",
+                      path=final)
+    verdict = asyncio.run(arbiter.check(problem, final, gym_url="http://x"))
+    assert verdict["solved"] is True, verdict  # still scored ...
+    assert verdict["ml_mode"] == "permissive" and verdict["outside_gate"] is True, verdict  # ... and flagged
+    result = AttemptResult(system="s", problem="P", repeat=0)
+    arbiter.record_verdict(result, verdict)
+    assert (result.arbiter_solved, result.arbiter_ml_mode, result.arbiter_outside_gate) == (True, "permissive", True)
+    assert result.arbiter_gate_findings == answer["gate"]["findings"]

@@ -126,6 +126,16 @@ def summarize(runs_dir: Path) -> None:
               f"{_fmt(mean_tok, '.0f')} | {_fmt(mean_sh, '.1f')} | {attempts_sh}/{len(sh_counts) or 0} | "
               f"{truncated} | {nudges} |")
 
+    # The gate (review §5, audit F7): a solved file that holds ML, an axiom, an oracle or a path
+    # import may have forged its own verdict on a permissive server; it is scored, and counted
+    # here apart, with the modes of the servers that checked the attempts.
+    print("\nSolved attempts outside the gate (the arbiter's `gate`) and the servers' ml_mode:")
+    for (system, variant), (_path, rs) in sorted(groups.items(), key=variant_key):
+        solved = [r for r in rs if r.arbiter_solved]
+        outside = [r for r in solved if getattr(r, "arbiter_outside_gate", None)]
+        modes = sorted({getattr(r, "arbiter_ml_mode", None) or "unrecorded" for r in rs})
+        print(f"  {system}/{variant}: {len(outside)} of {len(solved)} solved; modes: {', '.join(modes)}")
+
     # Per-attempt sledgehammer detail.
     print("\nSledgehammer invocations per attempt (rep -> count):")
     for (system, variant), counts in sorted(per_variant_sh.items(), key=lambda kv: (SYSTEMS.index(kv[0][0]), kv[0][1])):

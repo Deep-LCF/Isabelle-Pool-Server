@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from common.arbiter import check
+from common.arbiter import check, record_verdict
 from common.config import load
 from common.mcp_client import call_tool, list_tools, mcp_session
 from common.metrics import AttemptResult, Timer, TokenAggregator, append_result
@@ -617,7 +617,7 @@ async def run_attempt(problem, repeat: int, results_path: Path, prompt_name: str
                 f"error={verdict.get('error')} "
                 f"build_log={verdict.get('build_log', '')}"
             ))
-            result.arbiter_solved = verdict["solved"]
+            record_verdict(result, verdict)  # the score with its mode and gate (audit F7)
             if not result.arbiter_solved and result.error is None:
                 result.error = verdict.get("error")
         else:
