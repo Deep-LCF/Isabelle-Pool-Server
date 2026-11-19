@@ -340,6 +340,122 @@ def test_f4_two_splits_each_get_their_own_leaves() -> None:
     assert all(lines[n - 1].strip() == "subgoal sorry" for n in (3, 4, 8, 9, 10)), patched
 
 
+# ----- F5: a parallel job's helper sessions are released, and an error stops every worker -------
+
+class _Helper(_ProbeSession):
+    """A fill fake whose sledgehammer step takes ``delay`` s (or raises), with ``in_use``."""
+
+    def __init__(self, delay: float = 0.0, fail: bool = False) -> None:
+        super().__init__(_PAR_REPLIES, 0.0)
+        self.delay, self.fail = delay, fail
+
+    def sledgehammer_at_command(self, index: int, subgoal: int, timeout_s: int, max_proofs: int,
+                                provers: str) -> Any:
+        if self.fail:
+            time.sleep(0.05)
+            raise RuntimeError("Python wait expired while the backend ran (stand-in)")
+        return super().sledgehammer_at_command(index, subgoal, timeout_s, max_proofs, provers)
+
+
+_PAR_CMDS: list = []
+_PAR_REPLIES: Dict[Any, Any] = {}
+for _k in range(6):
+    _PAR_CMDS += [_cmd(2 + 4 * _k, "lemma", _k + 1), _cmd(4 + 4 * _k, "sorry", _k + 1, col=12)]
+    _PAR_REPLIES[(2 + 4 * _k, 1)] = {"found": True, "subgoals": 1, "results": ["No proof found"]}
+_PAR_TEXT = "".join(f"lemma l{k}: A sorry\n" for k in range(6))
+
+
+class _ParMgr(_JobMgr):
+    def __init__(self, helper: Any) -> None:
+        super().__init__()
+        self.helper, self.released, self.closed = helper, [], []
+
+    def release_session(self, sid: Any, lease: str) -> bool:
+        if self.helper.in_use:
+            raise SessionBusyError("busy and cannot be released")
+        self.released.append(sid)
+        return True
+
+    def close_session(self, sid: Any, **kw: Any) -> bool:
+        self.closed.append(sid)
+        return True
+
+
+def _parallel_job(monkeypatch: Any, primary: Any, helper: Any) -> Any:
+    from server.app.services import fill_stages  # pylint: disable=import-outside-toplevel
+
+    async def one_helper(manager: Any, job: Any, session: Any, n: int) -> list:
+        return [(helper, "lease-h")]
+
+    monkeypatch.setattr(fill_stages, "acquire_siblings", one_helper)
+    mgr = _ParMgr(helper)
+    job = mgr.start_fill(primary, text=_PAR_TEXT, commands=_PAR_CMDS, timeout_s=20, max_total_s=600,
+                         provers="", try0_s=0, nitpick_s=0, split=False, parallel=2)
+    return mgr, job
+
+
+def test_f5_a_worker_error_stops_the_other_workers_and_releases_the_helper(monkeypatch) -> None:
+    async def go() -> Any:
+        helper = _Helper(delay=0.3)
+        mgr, job = _parallel_job(monkeypatch, _Helper(fail=True), helper)
+        await asyncio.wait_for(job.task, 10.0)
+        n_end, rows_end = len(helper.calls), [r.outcome for r in job.results]
+        await asyncio.sleep(1.0)
+        return job, mgr, helper, n_end, rows_end
+
+    job, mgr, helper, n_end, rows_end = asyncio.run(go())
+    assert job.status == "error", job.status
+    assert len(helper.calls) == n_end, "a helper worker went on after the job ended"
+    assert [r.outcome for r in job.results] == rows_end, "rows changed after the job ended"
+    assert mgr.released == [helper.session_id] and not helper.in_use, (mgr.released, mgr.closed)
+
+
+def test_f5_a_cancel_releases_the_helper_once_its_step_has_ended(monkeypatch) -> None:
+    async def go() -> Any:
+        helper, primary = _Helper(delay=0.5), _Helper(delay=0.5)
+        mgr, job = _parallel_job(monkeypatch, primary, helper)
+        await asyncio.sleep(0.2)  # both workers are in a step's thread now
+        assert helper.in_use
+        await mgr.cancel_job(primary.session_id)
+        return mgr, helper, job
+
+    mgr, helper, job = asyncio.run(go())
+    assert job.status == "cancelled"
+    assert mgr.released == [helper.session_id] and not helper.in_use, (mgr.released, mgr.closed)
+
+
+def test_f5_a_cancel_while_helpers_are_acquired_releases_them() -> None:
+    from server.app.services import fill_stages  # pylint: disable=import-outside-toplevel
+    from server.app.services.fill_sorries import FillJob  # pylint: disable=import-outside-toplevel
+
+    class _Slow(_ProbeSession):
+        def load_document(self, *a: Any, **k: Any) -> Any:
+            time.sleep(0.5)
+            return None
+
+    class _Acq(_ParMgr):
+        async def acquire_session(self, **kw: Any) -> Any:
+            return self.helper, True, "lease-h"
+
+    async def go() -> Any:
+        helper = _Slow({}, 0.0)
+        mgr = _Acq(helper)
+        job = FillJob(session_id="p", text="x", timeout_s=5, max_total_s=60, provers="", targets=[],
+                      parallel=2, load_timeout=5)
+        task = asyncio.ensure_future(fill_stages.acquire_siblings(mgr, job, _ProbeSession({}, 0.0), 1))
+        await asyncio.sleep(0.1)  # the helper is acquired and loading
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        await asyncio.sleep(0.8)
+        return mgr, helper
+
+    mgr, helper = asyncio.run(go())
+    assert mgr.released == [helper.session_id], "a helper acquired before the cancel stayed leased"
+
+
 # ----- F12: a load's answer says what the load left, also without a report ----------------------
 
 def _verdict() -> Any:

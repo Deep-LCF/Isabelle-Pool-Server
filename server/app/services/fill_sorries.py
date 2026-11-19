@@ -426,7 +426,7 @@ class FillJobMixin(AtpAttributionMixin):
             job.task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await job.task
-        wait_s = max(http_wait_at_s(job.timeout_s), backend_waits.report_call_wait_s(job.load_timeout))
+        wait_s = fill_stages.job_wait_s(job)
         if job.inflight is not None and not job.inflight.done():  # a helper's step (parallel)
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await asyncio.wait({job.inflight}, timeout=wait_s)
@@ -497,10 +497,8 @@ class FillJobMixin(AtpAttributionMixin):
             await asyncio.to_thread(backend_waits.discard_if_poisoned, exc, session, self, "fill job")
             job.status, job.error = "error", f"{type(exc).__name__}: {backend_waits.java_error_line(exc)}"
             fill_stages.close_rows(job, f"not tried: the job failed ({job.error})")  # G30
-        finally:
-            for sib, lease in siblings:
-                with contextlib.suppress(Exception):
-                    self.release_session(sib.session_id, lease)
+        finally:  # each helper once its own step has ended (audit F5)
+            await fill_stages.release_siblings(self, siblings, fill_stages.job_wait_s(job))
             job.finished_at = time.time()
             job.parked_reason, job.queue_position = None, -1
             metrics.fill_jobs_total.labels(job.status).inc()

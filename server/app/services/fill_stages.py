@@ -35,6 +35,7 @@ because fill_sorries.py sits at the repository's 600-line cap.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -45,6 +46,7 @@ from server.app.services import session_ops, strict_steps
 from server.app.services.backend_waits import (
     discard_if_poisoned, probe_wait_s, report_call_wait_s, reraise_poisoned)
 from server.app.services.memory_hooks import run_with_memory_hooks
+from server.app.services.sledgehammer_budget import http_wait_at_s
 from server.app.services.success_checker import SH_PROVED
 from server.app.services.unicode_normaliser import ascii_output
 
@@ -336,7 +338,17 @@ async def run_pass(manager: Any, job: Any, results: List[Any], sessions: List[An
             job.current = max(job.current, results.index(r))
             await run_target(manager, job, r, sess, slots, allow_split=allow_split)
 
-    await asyncio.gather(*(worker(s) for s in sessions))
+    tasks = [asyncio.ensure_future(worker(s)) for s in sessions]
+    try:
+        done, _pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
+    finally:  # one worker failed, or the pass was cancelled: stop the others (audit F5)
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    for t in done:
+        exc = None if t.cancelled() else t.exception()
+        if exc is not None:
+            raise exc
 
 
 async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int) -> List[Tuple[Any, str]]:
@@ -350,31 +362,57 @@ async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int
     if slots is not None:
         want = min(want, max(0, slots.capacity_now() - 1))
     out: List[Tuple[Any, str]] = []
-    for _ in range(want):
-        try:
-            sib, _reused, lease = await manager.acquire_session(
-                theories=list(getattr(session, "theories", None) or []),
-                field=getattr(session, "field", None), reuse_dirty=False)
-        except Exception as exc:  # pylint: disable=broad-exception-caught
-            logger.info("fill: no sibling session (%s); continuing with %d", exc, 1 + len(out))
-            break
+    try:
+        for _ in range(want):
+            try:
+                sib, _reused, lease = await manager.acquire_session(
+                    theories=list(getattr(session, "theories", None) or []),
+                    field=getattr(session, "field", None), reuse_dirty=False)
+            except Exception as exc:  # pylint: disable=broad-exception-caught
+                logger.info("fill: no sibling session (%s); continuing with %d", exc, 1 + len(out))
+                break
+            out.append((sib, lease))  # ours from here on: a cancel releases it too (audit F5)
 
-        def load(s: Any = sib) -> Any:
-            return s.load_document(job.text, None, None, job.load_timeout, True)
+            def load(s: Any = sib) -> Any:
+                return s.load_document(job.text, None, None, job.load_timeout, True)
 
-        try:
-            await session_ops.run_op(sib, load, report_call_wait_s(job.load_timeout))
-            report = (getattr(sib, "last_chunk_report", None) or {}).get("report") or {}
-            if len(report.get("commands") or []) != n_commands:
-                raise RuntimeError("sibling command count differs")
-        except Exception as exc:  # pylint: disable=broad-exception-caught
-            logger.info("fill: sibling %s unusable (%s)", getattr(sib, "session_id", "?"), exc)
-            # a poisoned sibling leaves the pool instead of returning to it (SRV-28)
-            if not await asyncio.to_thread(discard_if_poisoned, exc, sib, manager, "fill sibling"):
-                manager.release_session(sib.session_id, lease)
-            continue
-        out.append((sib, lease))
+            try:
+                await session_ops.run_op(sib, load, report_call_wait_s(job.load_timeout))
+                report = (getattr(sib, "last_chunk_report", None) or {}).get("report") or {}
+                if len(report.get("commands") or []) != n_commands:
+                    raise RuntimeError("sibling command count differs")
+            except Exception as exc:  # pylint: disable=broad-exception-caught
+                logger.info("fill: sibling %s unusable (%s)", getattr(sib, "session_id", "?"), exc)
+                out.pop()
+                # a poisoned sibling leaves the pool instead of returning to it (SRV-28)
+                if not await asyncio.to_thread(discard_if_poisoned, exc, sib, manager, "fill sibling"):
+                    await release_siblings(manager, [(sib, lease)], job_wait_s(job))
+    except asyncio.CancelledError:
+        await release_siblings(manager, out, job_wait_s(job))
+        raise
     return out
+
+
+def job_wait_s(job: Any) -> float:
+    """The longest wait one operation of this job may hold a session: a sledgehammer step, or a
+    (re)load (audit F11, F5)."""
+    return max(http_wait_at_s(job.timeout_s), report_call_wait_s(job.load_timeout))
+
+
+async def release_siblings(manager: Any, siblings: List[Tuple[Any, str]], wait_s: float) -> None:
+    """Hand a parallel job's helper sessions back once each one's operation has ended (at most
+    ``wait_s`` each); a helper still busy then is closed, not left with a lease nobody holds
+    (audit F5: the release met a running step and its error was swallowed, so the helper stayed
+    leased until ISABELLE_MAX_LEASE_AGE)."""
+    for sib, lease in siblings:
+        await session_ops.wait_free(sib, wait_s)
+        try:
+            manager.release_session(sib.session_id, lease)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            logger.warning("fill: helper %s not released (%s); closing it", getattr(sib, "session_id", "?"), exc)
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(manager.close_session, sib.session_id, require_lease=False,
+                                        reason="a fill job's helper session could not be released")
 
 
 def new_leaf_targets(commands: List[Dict[str, Any]]) -> List[Any]:
