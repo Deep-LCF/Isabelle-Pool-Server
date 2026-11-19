@@ -26,7 +26,7 @@ from server.app.services.success_checker import (
 )
 
 from .internal_models import (
-    CheckPointInfo,
+    CheckPointInfo, CheckpointUnknown,
     ProofState,
     SessionExecutionError,
     SessionStatus,
@@ -736,7 +736,7 @@ class _Isabelle_Session:
                     success=success,
                     output=output,
                     error=error_message if not success else None,
-                    subgoal_error=None,
+                    subgoal_error=None, timed_out=step_flags(result)["timed_out"],  # CR-3
                     subgoals=[],
                     execution_time=execution_time,
                 )
@@ -859,7 +859,7 @@ class _Isabelle_Session:
                 try:
                     if checkpoint_id not in self.checkpoints:
                         logger.warning("checkpoint not found checkpoint_id=%s", checkpoint_id)
-                        return SessionExecutionError(
+                        return CheckpointUnknown(
                             error=f"checkpoint {checkpoint_id} is unknown: never saved here, or dropped by a "
                                   "document load or reset since; nothing was restored (G8)",
                             execution_time=time.time() - start_time,
@@ -869,7 +869,7 @@ class _Isabelle_Session:
                         # restore that applied nothing (Bug 22 / REPL-4)
                         self.checkpoints.pop(checkpoint_id, None)
                         logger.warning("backend rejected checkpoint checkpoint_id=%s", checkpoint_id)
-                        return SessionExecutionError(
+                        return CheckpointUnknown(
                             error=f"Checkpoint {checkpoint_id} is unknown to the backend (invalidated by a document replace or reset); nothing restored",
                             execution_time=time.time() - start_time)
                     logger.info("checkpoint restored checkpoint_id=%s", checkpoint_id)

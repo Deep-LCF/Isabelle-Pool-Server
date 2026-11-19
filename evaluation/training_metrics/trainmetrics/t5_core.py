@@ -108,6 +108,20 @@ DEAD = ("prover_died", "session_gone")  # the session is gone: the file stops
 SETTLE_S = 1.5
 
 
+async def restore_answer(client: Any, session_id: str, checkpoint_id: int,
+                         lease_id: Optional[str]) -> Dict[str, Any]:
+    """A restore's answer as a dict either way. Since the caller-reporting review (CR-3) a
+    checkpoint the session does not hold is a 404 ``checkpoint_unknown``, which the client
+    raises; the loops count it as a failed restore, as they did the old 200 ``success: false``.
+    Every other error still raises."""
+    try:
+        return dict(await client.restore_checkpoint(session_id, checkpoint_id, lease_id=lease_id))
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        if getattr(exc, "error", None) != "checkpoint_unknown":
+            raise
+        return {"success": False, "error": "checkpoint_unknown", "message": getattr(exc, "detail", None)}
+
+
 def classify(rec: BlockRecord) -> str:
     """memory / prover_died / session_gone (their own classes, review beac25c
     S1), timed_out (the bound fired), error (no report at all), kept (the seed

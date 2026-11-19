@@ -4,7 +4,7 @@ from fastapi import APIRouter
 from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import Retry, State
-from server.app.services.internal_models import SessionExecutionError
+from server.app.services.internal_models import CheckpointUnknown, SessionExecutionError
 from server.app.services.success_checker import get_error_message
 from server.app.services.session_ops import op_wait_s, run_op
 
@@ -37,16 +37,16 @@ async def restore_checkpoint(checkpoint_id: int, session: LeasedSession):
     success = await run_op(
         session, lambda: session.restore_checkpoint(checkpoint_id),
         Timeouts.CHECKPOINT_RESTORE + Timeouts.BACKEND_GRACE_S)
-    ok = bool(success) if isinstance(success, bool) else False
+    ok = success is True
     logger.info("checkpoint restore finished success=%s checkpoint_id=%s", ok, checkpoint_id)
-    # A failure carries the backend's reason (unknown / invalidated checkpoint),
-    # not a generic string.
-    reason = getattr(success, "error", None) if not ok else None
-    return {
-        "success": ok,
-        "checkpoint_id": checkpoint_id,
-        "message": "State restored successfully" if ok else (reason or "Restoration failed"),
-    }
+    if ok:
+        return {"success": True, "checkpoint_id": checkpoint_id, "message": "State restored successfully"}
+    reason = getattr(success, "error", None) or "the restore failed"
+    if isinstance(success, CheckpointUnknown):  # owner (review CR-3): a 404 through the contract
+        return failure_response(404, "checkpoint_unknown", reason, State.UNCHANGED, Retry.NEVER,
+                                checkpoint_id=checkpoint_id)
+    return failure_response(502, "backend_error", f"{reason}; what the restore changed is unknown",
+                            State.UNKNOWN, Retry.CHECK_STATE, checkpoint_id=checkpoint_id)
 
 
 @router.post("/api/v1/sessions/{session_id}/rollback")

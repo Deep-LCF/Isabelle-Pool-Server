@@ -43,6 +43,12 @@ class SessionExecutionError(BaseModel):
     error: str
 
 
+class CheckpointUnknown(SessionExecutionError):
+    """A restore of a checkpoint this session does not hold (never saved here, or dropped by a
+    document load or reset since): nothing was restored. The route answers 404
+    ``checkpoint_unknown`` (owner, review CR-3)."""
+
+
 class ProofState(BaseModel):
     subgoals: List[str]
     proof_finished: bool

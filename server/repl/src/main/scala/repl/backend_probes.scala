@@ -296,10 +296,12 @@ trait Backend_Probes { this: ReplBackend =>
    *  the document byte-identical. */
   def probe_transient(isar_string: String, wall_budget_ms: Long): Repl_Result = build_result {
     def note_timeout(settled: Boolean): Unit =
-      if (!settled)
+      if (!settled) {
+        Repl_Output.set_timed_out(true)  // Python's retry: larger_timeout (review CR-3)
         Repl_Output.add_error(
           s"Diagnostic timed out after ${wall_budget_ms} ms (still running): the query was " +
             "removed, the document is unchanged, the output is partial; retry with a larger timeout")
+      }
     if (!repl_session.current_thy_begun)
       Repl_Output.add_error("the theory is not begun, so the query did not run: call " +
         "enter_theory with imports, or send the theory header first")

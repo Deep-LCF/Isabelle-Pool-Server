@@ -56,3 +56,62 @@ def test_cr2_the_load_still_says_it_starts_fresh(monkeypatch) -> None:
     s = _swept(monkeypatch)
     out = s.load_document(_DOC_V1, report=True).output
     assert "ISABELLE_KEEP_MAX_S" in out and "this load starts fresh" in out, out
+
+
+# ----- CR-3: restore and diagnostic ------------------------------------------------------------
+
+def _contract(body: Dict[str, Any], error: str, state: str, retry: str) -> None:
+    assert (body.get("error"), body.get("state"), body.get("retry")) == (error, state, retry), body
+    assert body.get("detail"), body
+
+
+def test_cr3_restoring_an_unknown_checkpoint_is_a_404_through_the_contract(api) -> None:  # noqa: F811
+    r = api(_Manager(_session())).post(f"/api/v1/sessions/{SID}/checkpoints/7/restore", headers=LEASE)
+    assert r.status_code == 404, r.text
+    _contract(r.json(), "checkpoint_unknown", "unchanged", "never")
+    assert "checkpoint 7" in r.json()["detail"]
+
+
+def test_cr3_a_restore_the_backend_failed_says_the_state_is_unknown(api) -> None:  # noqa: F811
+    sess = _session()
+    sess.restore_checkpoint = lambda cp, **kw: SessionExecutionError(error="boom", execution_time=0.0)
+    r = api(_Manager(sess)).post(f"/api/v1/sessions/{SID}/checkpoints/3/restore", headers=LEASE)
+    assert r.status_code == 502, r.text
+    _contract(r.json(), "backend_error", "unknown", "check_state")
+
+
+def test_cr3_a_restore_that_applied_still_answers_success(api) -> None:  # noqa: F811
+    sess = _session()
+    sess.restore_checkpoint = lambda cp, **kw: True
+    r = api(_Manager(sess)).post(f"/api/v1/sessions/{SID}/checkpoints/3/restore", headers=LEASE)
+    assert r.status_code == 200 and r.json()["success"] is True, r.text
+
+
+@pytest.mark.parametrize("timed_out, retry", [(False, "change_input"), (True, "larger_timeout")])
+def test_cr3_a_failed_diagnostic_says_nothing_changed_and_what_helps(api, timed_out: bool,  # noqa: F811
+                                                                     retry: str) -> None:
+    sess = _session()
+    sess.run_diagnostic = lambda cmd, timeout: SmallStepExecuteResult(
+        success=False, output=None, error="Undefined fact: \"nope\"", subgoals=[],
+        execution_time=0.1, timed_out=timed_out)
+    r = api(_Manager(sess)).post(f"/api/v1/sessions/{SID}/diagnostic", json={"command": "thm nope"},
+                                 headers=LEASE)
+    body = r.json()
+    assert r.status_code == 200 and body["success"] is False, r.text
+    assert (body["state"], body["retry"]) == ("unchanged", retry), body
+
+
+def _models() -> Dict[str, type]:
+    return {n: c for n, c in vars(API_models).items()
+            if isinstance(c, type) and issubclass(c, BaseModel) and c is not BaseModel}
+
+
+def test_cr3_every_answer_that_can_report_a_failure_says_why() -> None:
+    """The guard on 2xx answers: a model with ``success`` or ``found`` has ``error``; one with
+    ``success`` (a call that runs or changes something) also has ``state`` and ``retry``."""
+    for name, model in _models().items():
+        fields = model.model_fields
+        if "success" in fields or "found" in fields:
+            assert "error" in fields, name
+        if "success" in fields:
+            assert {"state", "retry"} <= set(fields), name

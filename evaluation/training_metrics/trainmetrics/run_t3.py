@@ -57,7 +57,7 @@ from .replay import (
     verify_in_file,
 )
 from .run_t1 import usable_stems
-from .t5_core import DEAD, _source_hash
+from .t5_core import DEAD, _source_hash, restore_answer
 
 
 def stratum(i: int, n_blocks: int) -> str:
@@ -212,9 +212,7 @@ class _Branch:
         that verify must equal ``head_src``. False when the loop stopped."""
         for _ in range(n):
             res, restore_s = await _timed(
-                self.client.restore_checkpoint(
-                    self.sess.session_id, cp_id, lease_id=self.sess.lease_id
-                )
+                restore_answer(self.client, self.sess.session_id, cp_id, self.sess.lease_id)
             )
             again = await self.verify()  # at once: no call in between
             ok = bool(res.get("success"))

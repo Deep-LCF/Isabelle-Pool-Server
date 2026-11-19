@@ -52,7 +52,7 @@ from .replay import (
     verify_in_file,
 )
 from .seeds import split_statement
-from .t5_core import DEAD, _source_hash, classify
+from .t5_core import DEAD, _source_hash, classify, restore_answer
 
 COUNTED = ("proved", "kept_unproved", "failed", "timed_out")
 KEPT = ("proved", "kept_unproved")
@@ -263,11 +263,8 @@ def group_t6a(budget_s: float) -> Group:
                 continue
             res = await ctx.call(
                 "restore",
-                ctx.client.restore_checkpoint(
-                    ctx.sess.session_id,
-                    int(cp["checkpoint_id"]),
-                    lease_id=ctx.sess.lease_id,
-                ),
+                restore_answer(ctx.client, ctx.sess.session_id, int(cp["checkpoint_id"]),
+                               ctx.sess.lease_id),
                 index=i,
             )
             if not res.get("success"):

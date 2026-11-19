@@ -43,10 +43,14 @@ async def run_diagnostic(request: DiagnosticRequest, session: LeasedSession):
         getattr(result, "success", False),
         float(getattr(result, "execution_time", 0.0) or 0.0),
     )
-    return DiagnosticResponse(
-        success=getattr(result, "success", False),
+    ok = bool(getattr(result, "success", False))
+    retry = Retry.LARGER_TIMEOUT if getattr(result, "timed_out", False) else Retry.CHANGE_INPUT
+    return DiagnosticResponse(  # a failed query left nothing behind (review CR-3)
+        success=ok,
         output=to_ascii(getattr(result, "output", None)),
         error=getattr(result, "error", None),
+        state=None if ok else State.UNCHANGED.value,
+        retry=None if ok else retry.value,
         execution_time=float(getattr(result, "execution_time", 0.0) or 0.0),
     )
 

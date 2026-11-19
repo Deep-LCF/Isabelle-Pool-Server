@@ -377,12 +377,11 @@ class DiagnosticRequest(BaseModel):
 
 class DiagnosticResponse(BaseModel):
     success: bool = Field(description="False if the command produced an error message.")
-    output: str | None = Field(
-        default=None,
-        description="The diagnostic's writeln/state output, e.g. the theorem statement for "
-        "`thm`, the matches for `find_theorems`, the printed term for `term`.",
-    )
+    output: str | None = Field(default=None, description="The diagnostic's writeln/state output: "
+                               "the theorem for `thm`, the matches for `find_theorems`, the term for `term`.")
     error: str | None = None
+    state: Optional[str] = Field(default=None, description=ANSWER_STATE)  # a failure: unchanged
+    retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
     execution_time: float
 
 

@@ -89,7 +89,9 @@ class InspectionMixin(ClientBase):
     async def restore_checkpoint(
         self, session_id: str, checkpoint_id: int, *, lease_id: str | None = None,
     ) -> dict[str, Any]:
-        """Restore a previously saved checkpoint; returns ``{success, checkpoint_id, message}``."""
+        """Restore a previously saved checkpoint; returns ``{success, checkpoint_id, message}``.
+        A checkpoint the session does not hold (never saved, or dropped by a document load or
+        reset) raises ``ServerError`` with ``error == "checkpoint_unknown"`` (404)."""
         response = await self._request(
             "POST", f"{BASE_URL}/{session_id}/checkpoints/{checkpoint_id}/restore",
             headers=self._lease_headers(lease_id),
