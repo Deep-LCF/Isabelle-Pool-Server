@@ -152,15 +152,15 @@ class _Isabelle_Session:
     def acquire_lease(self, lease_id: str) -> None:
         if not self.try_acquire_lease(lease_id):
             raise SessionLeaseError(
-                f"Session {self.session_id} is already leased by {self.lease_id}"
+                f"Session {self.session_id} is already leased"  # never the holder's id (CR-5)
             )
 
     def require_lease(self, lease_id: Optional[str]) -> None:
         with self._lease_lock:
             if not self._leased or not self._lease_id:
-                raise SessionLeaseError(f"Session {self.session_id} is not currently leased")
+                raise SessionLeaseError(f"Session {self.session_id} is not leased (released, or its lease ended): acquire a session", retry=Retry.NEW_SESSION)
             if not lease_id:
-                raise SessionLeaseError("Missing lease token for leased session")
+                raise SessionLeaseError("Missing lease token for leased session", retry=Retry.CHANGE_INPUT)
             if self._lease_id != lease_id:
                 raise SessionLeaseError(
                     f"Invalid lease token for session {self.session_id}"

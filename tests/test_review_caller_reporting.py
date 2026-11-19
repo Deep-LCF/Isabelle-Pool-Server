@@ -173,3 +173,36 @@ def test_cr4_close_reports_the_fill_job_it_cancelled(api) -> None:  # noqa: F811
 def test_cr4_a_plain_release_says_nothing_more(api) -> None:  # noqa: F811
     r = api(_Releasing(_session())).post(f"/api/v1/sessions/{SID}/release", headers=LEASE)
     assert r.json() == {"success": True, "session_id": SID}, r.text
+
+
+# ----- CR-5: lease and id refusals -------------------------------------------------------------
+
+def test_cr5_a_missing_lease_header_says_send_it() -> None:
+    with pytest.raises(SessionLeaseError) as exc:
+        require_lease_id(None)
+    assert exc.value.retry == Retry.CHANGE_INPUT and "X-Lease-Id" in str(exc.value)
+
+
+def test_cr5_the_session_s_lease_refusals_say_what_helps() -> None:
+    s = _session()
+    with pytest.raises(SessionLeaseError) as exc:
+        s.require_lease("lease-1")  # not leased (released, or never)
+    assert exc.value.retry == Retry.NEW_SESSION
+    s.acquire_lease("lease-1")
+    with pytest.raises(SessionLeaseError) as exc:
+        s.require_lease(None)
+    assert exc.value.retry == Retry.CHANGE_INPUT
+    with pytest.raises(SessionLeaseError) as exc:
+        s.require_lease("someone-else")
+    assert exc.value.retry == Retry.NEVER
+    with pytest.raises(SessionLeaseError) as exc:
+        s.acquire_lease("lease-2")
+    assert "lease-1" not in str(exc.value)  # never another client's lease id
+
+
+def test_cr5_a_bad_session_id_names_no_internal_function() -> None:
+    from server.app.services.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
+
+    with pytest.raises(SessionNotFound) as exc:
+        SessionManager._normalize_session_id(SessionManager.__new__(SessionManager), "not-a-uuid")
+    assert "server.app" not in str(exc.value) and "not-a-uuid" in str(exc.value)

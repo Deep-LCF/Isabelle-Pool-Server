@@ -203,14 +203,13 @@ class SessionManagerHelpersMixin:
         return f
 
     def _normalize_session_id(self, session_id: Union[str, uuid.UUID]) -> uuid.UUID:
-        where = self._where("_normalize_session_id")
         if isinstance(session_id, uuid.UUID):
             return session_id
         try:
             return uuid.UUID(str(session_id))
         except Exception as e:
-            raise SessionNotFound(f"'{session_id}' is not a session id (a UUID); nothing was done "
-                                  f"({where})") from e  # G27: it was a 500
+            raise SessionNotFound(f"'{session_id}' is not a session id (a UUID); nothing was "
+                                  "done") from e  # G27: it was a 500; no internal name (CR-5)
 
     def _normalize_theories(self, theories: Optional[List[str]]) -> List[str]:
         if not theories:

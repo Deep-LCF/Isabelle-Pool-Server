@@ -42,7 +42,8 @@ HeapPoolDep = Annotated[HeapPool, Depends(get_heap_pool)]
 
 def require_lease_id(x_lease_id: Optional[str]) -> str:
     if not x_lease_id:
-        raise SessionLeaseError("Missing X-Lease-Id header")
+        raise SessionLeaseError("Missing X-Lease-Id header: send the lease id the session was "
+                                "created or acquired with", retry=Retry.CHANGE_INPUT)  # CR-5
     return x_lease_id
 
 
