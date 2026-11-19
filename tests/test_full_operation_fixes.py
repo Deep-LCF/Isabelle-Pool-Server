@@ -618,3 +618,53 @@ def test_f9_a_killed_build_takes_its_detached_process_with_it() -> None:
 
     detached, alive = asyncio.run(go())
     assert not alive, f"the detached process {alive} outlived the build's kill"
+
+
+# ----- F7: big-step answers say whether the text stays inside the experiments' gate -------------
+
+_INSIDE = 'theory G imports Main "HOL-Library.Multiset" begin\nlemma a: "True" by simp\nend\n'
+
+
+@pytest.mark.parametrize("text, finding", [
+    ('theory G imports Main begin\nML ‹val _ = ()›\nend\n', "runs ML"),
+    ('theory G imports Main begin\naxiomatization where ax: "False"\nend\n', "axiomatization"),
+    ('theory G imports Main begin\noracle cheat = ‹fn _ => error ""›\nend\n', "oracle"),
+    ('theory G imports Main "../Other" begin\nend\n', "imports a file by path: ../Other"),
+    ('theory G imports "~~/src/HOL/Library/Multiset" begin\nend\n', "imports a file by path: ~~/src"),
+])
+def test_f7_the_gate_scan_names_what_lies_outside(text: str, finding: str) -> None:
+    from server.app.services.gate_scan import gate_report  # pylint: disable=import-outside-toplevel
+
+    report = gate_report(text)
+    assert report["inside"] is False and any(finding in f for f in report["findings"]), report
+
+
+def test_f7_a_plain_theory_is_inside_the_gate() -> None:
+    from server.app.services.gate_scan import gate_report  # pylint: disable=import-outside-toplevel
+
+    assert gate_report(_INSIDE) == {"inside": True, "findings": []}
+    assert gate_report('theory G imports Main begin\n(* ML ‹no› in a comment *)\nend\n')["inside"]
+
+
+def test_f7_a_big_step_answer_carries_the_gate_in_the_permissive_mode(api, monkeypatch) -> None:  # noqa: F811
+    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
+
+    from test_memory_api import _Manager  # pylint: disable=import-outside-toplevel
+
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", True)
+
+    class _Builds(_Manager):
+        async def verify_big_step_build(self, **kw: Any) -> Any:
+            return SimpleNamespace(success=True, output="", error=None, error_kind=None, subgoals=[],
+                                   execution_time=0.1, mode="bigstep", theory_verified=True, retry=None)
+
+    client = api(_Builds())
+    body = client.post("/api/v1/sessions/bigstep", json={
+        "theory_name": "G", "theory": 'theory G imports Main begin\nML ‹val _ = ()›\nend\n',
+        "field": "HOL", "timeout": 60}).json()
+    assert body["theory_verified"] is True and body["ml_mode"] == "permissive", body
+    assert body["gate"]["inside"] is False and "runs ML" in body["gate"]["findings"][0], body
+    body = client.post("/api/v1/sessions/bigstep", json={
+        "theory_name": "G", "theory": _INSIDE.replace(' "HOL-Library.Multiset"', ""), "field": "HOL",
+        "timeout": 60}).json()
+    assert body["gate"] == {"inside": True, "findings": []}, body

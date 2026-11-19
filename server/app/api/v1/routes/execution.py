@@ -16,6 +16,7 @@ from server.app.services.backend_waits import (
     POISONED_TEXT,
     discard_state_unknown,
 )
+from server.app.services.gate_scan import gate_report
 from server.app.services.import_coverage import as_header_failed, uncovered_imports
 from server.app.services import strict_steps
 from server.app.services.session_ops import op_wait_s, run_op
@@ -331,6 +332,7 @@ async def execute_big_step(request: BigStepTheoryRequest, session_manager: Sessi
         execution_time=result.execution_time,
         mode=result.mode,
         theory_verified=result.theory_verified,
+        gate=gate_report(request.theory),  # inside the experiments' gate? (audit F7)
         state=State.UNCHANGED.value if failed else None, retry=result.retry if failed else None,
     )
 
