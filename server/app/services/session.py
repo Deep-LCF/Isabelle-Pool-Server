@@ -573,7 +573,7 @@ class _Isabelle_Session:
 
                 kept_runs.note_load(self, sync_used, (self.last_chunk_report or {}).get("report") or {})
                 if self.fresh_reason:  # the sweep stopped a kept run: say why this load is fresh
-                    output, self.fresh_reason = f"{self.fresh_reason}\n{output}".strip(), None
+                    output, self.fresh_reason = f"{self.fresh_reason}; this load starts fresh\n{output}".strip(), None
                 self.command_history.append(
                     {
                         "type": "document_sync" if sync_used else "document_load",

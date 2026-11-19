@@ -100,10 +100,22 @@ BACKGROUND_NOTE = ("an earlier document load's text is still running in the back
 
 def session_note(session: Any, state: Optional[str], retry: Optional[str], own: Optional[str]) -> Optional[str]:
     """The note a step or chunk answer carries: its own first (a kept text, an unrun walk); a
-    timeout behind a kept background run (G29); why the document was reset by the sweep (G15)."""
+    timeout behind a kept background run (G29); why the document was reset by the sweep (G15),
+    once: the first failed answer after the reset carries it (review CR-2)."""
     if own:
         return own
     if retry == Retry.LARGER_TIMEOUT.value and getattr(session, "background_since", None) is not None:
         return BACKGROUND_NOTE
+    if state is None or not getattr(session, "fresh_reason", None):
+        return None
+    fresh, session.fresh_reason = session.fresh_reason, None
+    return f"{fresh}: the document is empty now; enter the theory again or load the document"
+
+
+def enter_note(session: Any) -> Optional[str]:
+    """What ``enter_theory`` says after the sweep reset the document (G15), once (review CR-2)."""
     fresh = getattr(session, "fresh_reason", None)
-    return str(fresh) if fresh and state is not None else None
+    if not fresh:
+        return None
+    session.fresh_reason = None
+    return f"{fresh}; the theory starts from an empty document"

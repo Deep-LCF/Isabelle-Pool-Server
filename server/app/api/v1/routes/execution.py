@@ -24,7 +24,7 @@ from server.app.services.theory_parsing import parse_theory_header, suggested_fi
 
 from ..outcomes import (
     KEPT_NOTE, KEPT_RUNNING_NOTE, RESET_TIMEOUT_TEXT, chunk_failure_text, chunk_outcome,
-    document_outcome, session_note, step_outcome)
+    document_outcome, enter_note, session_note, step_outcome)
 from ..deps import LeasedSession, SessionManagerDep
 from ..memory_hooks import (
     PROVER_DIED_TEXT,
@@ -305,7 +305,9 @@ async def enter_theory(
         override
     ):  # the session IS gone: 404, so no client continues on it (review bb1ec6b S3)
         raise SessionNotFound(PROVER_DIED_TEXT)
-    return {"success": True, "message": f"Entered theory {theory_name}", "imports": imports}
+    answer = {"success": True, "message": f"Entered theory {theory_name}", "imports": imports}
+    note = enter_note(session)  # the sweep reset the document before this entry (review CR-2)
+    return {**answer, "note": note} if note else answer
 
 
 @router.post("/api/v1/sessions/bigstep", response_model=CommandResponse)

@@ -66,9 +66,9 @@ def stop_kept_run(session: Any) -> bool:
     session._call_backend(lambda: session.backend.raw.reset(), timeout=reset_wait_s())  # pylint: disable=protected-access
     session._reset_bookkeeping()  # pylint: disable=protected-access
     session.background_since = None
-    session.fresh_reason = (
+    session.fresh_reason = (  # the reason only: each answer words its own end (review CR-2)
         f"the previous document's kept run outlived ISABELLE_KEEP_MAX_S "
-        f"({Timeouts.KEEP_MAX_S:.0f} s) and was stopped by a reset; this load starts fresh")
+        f"({Timeouts.KEEP_MAX_S:.0f} s), so the server reset the document")
     logger.warning("kept run stopped by a reset session_id=%s after %.0f s",
                    session.session_id, time.time() - since)
     return True
