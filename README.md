@@ -82,12 +82,14 @@ two modes, reported as
 - **permissive** (the default): theories may run ML, as in Isabelle itself. A theory can then
   forge its own verdict, and any client can run code as the server's account, so keep the
   API to its users;
-- **strict** (`ISABELLE_ALLOW_ML_COMMANDS=false`), for training and evaluation: ML, ML
+- **strict** (`ISABELLE_ALLOW_ML_COMMANDS=false`), best effort: ML, ML
   tactics and antiquotations, file IO, `code_printing` and `axiomatization` are refused with
   422; big-step also refuses `sorry` and other cheats, unnamed goals and any oracle; small-step
   refuses the cheat words and unnamed goals, keeps `sorry` as a flagged placeholder and fails a
-  step whose new fact rests on another oracle. The evaluation scripts stop on a permissive
-  server unless given `--allow-permissive`.
+  step whose new fact rests on another oracle. It has known holes through which a theory can
+  still run ML in its session ([ISSUES](docs/ISSUES.md) SRV-36, SRV-37), so it is not a guard
+  against an adversarial agent; the step-by-step strict mode gets no further hardening. The
+  evaluation scripts stop on a permissive server unless given `--allow-permissive`.
 
 In both modes every step, chunk and document result carries `used_sorry` (a `sorry` in it, or
 a fact it added that rests on one, also through an earlier lemma), `oracles` and

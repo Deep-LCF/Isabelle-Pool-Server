@@ -33,6 +33,6 @@ a deliberate decision about it.
 | Error model | HTTP status codes; MCP tools return JSON | `isError` results, `structuredContent` |
 | Plugin mechanism | no | Isabelle services |
 | Shipped agent guidance | tool docstrings, one prompt | three skills |
-| Input hardening | strict mode (training and evaluation): ML and IO denylist, big-step cheat and oracle checks; permissive by default; path roots | none |
+| Input hardening | strict mode (best effort, known holes SRV-36/SRV-37; frozen 2026-11-19): ML and IO denylist, big-step cheat and oracle checks; permissive by default; path roots | none |
 | Observability | metrics, probes, console, `/api/v1/memory`, `/api/v1/symbols` | logs, session statistics |
 | Automated tests | 560 test functions, about 850 cases | none |

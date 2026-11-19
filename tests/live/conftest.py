@@ -10,8 +10,10 @@ skips.
 
 **Light by default (owner, 2026-11-19).** A default run uses the main server alone: no
 second server, no own gateway, no ``isabelle build``, and it finishes in about 10 minutes.
-Run it once per mode: strict-mode tests use the main server when it is strict (restart it
-with ``ISABELLE_ALLOW_ML_COMMANDS=false``) and are skipped otherwise; tests marked
+The permissive pass is the gate; the strict pass runs on the owner's request (the
+step-by-step strict mode is frozen, owner 2026-11-19): strict-mode tests use the main server
+when it is strict (restart it with ``ISABELLE_ALLOW_ML_COMMANDS=false``) and are skipped
+otherwise; tests marked
 ``permissive`` are skipped while it is strict. Tests that need a second server, an own
 gateway or a build are ``heavy``: skipped unless ``ISABELLE_LIVE_HEAVY=1``. A heavy run is an
 experiment, not a test: run one only on the owner's request, never on the owner's Mac. The
