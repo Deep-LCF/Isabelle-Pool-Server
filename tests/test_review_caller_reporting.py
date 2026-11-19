@@ -206,3 +206,35 @@ def test_cr5_a_bad_session_id_names_no_internal_function() -> None:
     with pytest.raises(SessionNotFound) as exc:
         SessionManager._normalize_session_id(SessionManager.__new__(SessionManager), "not-a-uuid")
     assert "server.app" not in str(exc.value) and "not-a-uuid" in str(exc.value)
+
+
+# ----- CR-6: the load's reset ------------------------------------------------------------------
+
+class _Sess:
+    def __init__(self, exc: BaseException) -> None:
+        self.exc, self.poisoned, self.reset_done = exc, False, False
+
+    def _call_backend(self, fn: Any, timeout: float) -> Any:
+        raise self.exc
+
+    def _reset_bookkeeping(self) -> None:
+        self.reset_done = True
+
+
+def test_cr6_a_load_s_reset_that_never_ran_is_a_plain_timeout() -> None:
+    s = _Sess(BackendTimeout("waited behind a running call; not run"))
+    with pytest.raises(BackendTimeout) as exc:
+        strict_steps.reset_document(s, "the load's reset", unrun_safe=True)
+    assert not isinstance(exc.value, SessionPoisoned) and not s.poisoned
+
+
+@pytest.mark.parametrize("exc, unrun_safe", [
+    (BackendRunningTimeout("ran past its wait"), True),   # it may have reset: unknown
+    (BackendTimeout("not run"), False),                     # the strict reset must happen
+    (RuntimeError("boom"), True),
+])
+def test_cr6_every_other_reset_failure_still_discards(exc: BaseException, unrun_safe: bool) -> None:
+    s = _Sess(exc)
+    with pytest.raises(SessionPoisoned):
+        strict_steps.reset_document(s, "a reset", unrun_safe=unrun_safe)
+    assert s.poisoned and not s.reset_done

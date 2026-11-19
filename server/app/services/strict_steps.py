@@ -48,7 +48,7 @@ from typing import Any, Callable, Dict, List, NoReturn, Optional, Tuple
 
 from server.app.core.config import Server
 from server.app.core.logging import get_logger
-from server.app.errors import BackendRunningTimeout, SessionPoisoned, State, StrictRefused
+from server.app.errors import BackendRunningTimeout, BackendTimeout, SessionPoisoned, State, StrictRefused
 from server.app.services.backend_waits import (
     ERROR_KIND_PROBE_FAILED,
     POISONED_TEXT,
@@ -279,14 +279,19 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
     return out, v
 
 
-def _reset_document(sess: Any, what: str = "the strict reset") -> None:
+def _reset_document(sess: Any, what: str = "the strict reset", unrun_safe: bool = False) -> None:
     """Reset the document; if that fails, the state is unknown (IR-46): poisoned, as
     ``_rolled_back``, and the app's handler discards the session. Also the document load's
-    reset (caller-reporting G21: a reset whose new prover failed left an unusable session)."""
+    reset (caller-reporting G21: a reset whose new prover failed left an unusable session).
+    ``unrun_safe`` (the load's reset, review CR-6): a reset whose wait expired before it ran
+    left the document as it was, so its 504 (nothing changed, retry safe) passes through. A
+    strict reset never: the refused text would stay in the node."""
     try:
         sess._call_backend(lambda: sess.backend.raw.reset(), timeout=reset_wait_s())  # pylint: disable=protected-access
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
+        if unrun_safe and isinstance(exc, BackendTimeout) and not isinstance(exc, BackendRunningTimeout):
+            raise
         logger.error("strict reset failed: %s; the session is discarded", exc)
         sess.poisoned = True
         raise SessionPoisoned(f"{POISONED_TEXT} ({what} failed: {_first_line(exc)})") from None

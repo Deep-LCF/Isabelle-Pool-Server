@@ -548,7 +548,7 @@ class _Isabelle_Session:
                             sync_used = True
                             execution_time = time.time() - start_time
                     if not sync_used:
-                        strict_steps.reset_document(self, "the load's reset")  # fails: discarded (G21)
+                        strict_steps.reset_document(self, "the load's reset", unrun_safe=True)  # G21, CR-6
                         self.enter_thy(name, timeout=timeout, imports=imports)
                         if report:
                             success, error_message, output = self._step_with_report(text, timeout)
