@@ -344,10 +344,12 @@ class HeapPool:
 
         logger.info("heap build started group=%s project=%s session=%s", task_group, project, name)
         started = time.time()
+        from server.app.services.build_verify import build_env, kill_build_tree  # local import: no cycle
+        env, mark = build_env()  # isabelle_env.child_env with the build's marker (audit F9)
         try:
             proc = await asyncio.create_subprocess_exec(
                 self.isabelle, Heap.BUILD_TOOL, "-b", "-d", root_dir, name,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=isabelle_env.child_env(),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env,
                 start_new_session=True,   # its own process group: killed whole on timeout
             )
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=Heap.BUILD_TIMEOUT_S)
@@ -356,8 +358,7 @@ class HeapPool:
         except asyncio.TimeoutError:          # only wait_for raises it, so `proc` is bound
             ok = False
             log = f"isabelle build timed out after {Heap.BUILD_TIMEOUT_S}s"
-            from server.app.services.build_verify import kill_build_tree  # local import: no cycle
-            await kill_build_tree(proc)       # until 2026-11-14 the build was left running for ever
+            await kill_build_tree(proc, mark)  # until 2026-11-14 the build was left running for ever
         except Exception as e:
             ok = False
             log = f"failed to run isabelle build: {e}"

@@ -588,3 +588,33 @@ def test_f14_a_theory_that_holds_other_text_is_refused_before_anything_is_insert
     assert err.status == 409 and err.error_word == "theory_already_begun", vars(err)
     assert err.state == State.UNCHANGED and err.retry == Retry.CHANGE_INPUT, vars(err)
     assert s.backend.raw.steps == [] and s.backend.raw.node == node
+
+
+# ----- F9: a timed-out build is killed with its prover, which runs in a session of its own --------
+
+@pytest.mark.skipif(not __import__("sys").platform.startswith("linux"),
+                    reason="needs /proc and setsid: runs in the container (no Isabelle)")
+def test_f9_a_killed_build_takes_its_detached_process_with_it() -> None:
+    from server.app.services import build_verify  # pylint: disable=import-outside-toplevel
+    from server.repl.src.python import process_tree  # pylint: disable=import-outside-toplevel
+
+    async def go() -> Any:
+        env, mark = build_verify.build_env()
+        # a stand-in build: a shell (the group leader) whose child leaves the group with setsid,
+        # as Isabelle's bash_process does for the build's Poly/ML process
+        proc = await asyncio.create_subprocess_exec(
+            "bash", "-c", "setsid sleep 300 & sleep 300", stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE, env=env, start_new_session=True)
+        detached: list = []
+        for _ in range(50):
+            detached = [p for p in process_tree.marked(build_verify.BUILD_MARK_KEY, mark)
+                        if process_tree.pgid_of(p) not in (None, proc.pid)]
+            if detached:
+                break
+            await asyncio.sleep(0.1)
+        assert detached, "the stand-in never detached"
+        await build_verify.kill_build_tree(proc, mark=mark, reap_timeout=10.0)
+        return detached, [p for p in detached if process_tree.running(p)]
+
+    detached, alive = asyncio.run(go())
+    assert not alive, f"the detached process {alive} outlived the build's kill"

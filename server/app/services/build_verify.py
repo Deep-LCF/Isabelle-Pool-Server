@@ -7,8 +7,9 @@ import re
 import signal
 import tempfile
 import time
+import uuid
 from pathlib import Path
-from typing import Awaitable, Callable, Dict, FrozenSet, List, Optional, Sequence
+from typing import Awaitable, Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.core.isabelle_env import child_env, isabelle_executable
@@ -16,6 +17,7 @@ from server.app.core.config import Heap, RegularExp, Server
 from server.app.errors import TheoryNameRefused
 from server.app.services.internal_models import BigStepExecuteResult
 from server.app.services import strict_check
+from server.repl.src.python import process_tree
 
 try:
     from server.app.services.unicode_normaliser import normalise_for_isabelle
@@ -55,22 +57,42 @@ def _strip_mlval(text: str) -> str:
 # 2026-11-13 06:57 for 29 h, builds_in_flight.bigstep=1, four requests queued,
 # the harness recording "verifier unavailable" for every completed() after it.
 # Builds now start in their own session (process group) and are killed as a
-# group, with a bounded reap.
+# group, with a bounded reap. The build's Poly/ML process is not in that group:
+# Isabelle starts it through `bash_process`, which calls setsid (process_tree.py),
+# so a group kill left it running a looping proof after the "timed out" answer
+# (audit F9). Each build carries a marker in its environment, inherited by every
+# descendant, and the kill ends every process that carries it.
 # ---------------------------------------------------------------------------
-async def kill_build_tree(proc: asyncio.subprocess.Process, reap_timeout: float = 30.0) -> None:
-    """SIGKILL the build's whole process group, then reap it with a bounded wait.
+BUILD_MARK_KEY = "IPS_BUILD_MARK"
 
-    Requires the process to have been started with ``start_new_session=True``
-    (its pid is then its pgid); falls back to killing the one process when the
-    group cannot be signalled. A reap that still times out is logged and
-    abandoned rather than awaited for ever."""
+
+def build_env() -> Tuple[Dict[str, str], str]:
+    """A build's environment (``child_env``) with a fresh marker, and the marker: pass both to
+    ``kill_build_tree`` so a timeout ends the build's processes in other sessions too."""
+    mark = uuid.uuid4().hex
+    return child_env({BUILD_MARK_KEY: mark}), mark
+
+
+async def kill_build_tree(proc: asyncio.subprocess.Process, mark: Optional[str] = None,
+                          reap_timeout: float = 30.0) -> None:
+    """SIGKILL the build's whole process group, then every process carrying its ``mark``
+    (its Poly/ML process lives in a session of its own), then reap it with a bounded wait.
+
+    Requires the process to have been started with ``start_new_session=True`` (its pid is
+    then its pgid; ``killpg`` on the pid still reaches the group after the leader was reaped).
+    A reap that still times out is logged and abandoned rather than awaited for ever."""
     try:
-        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        os.killpg(proc.pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError, OSError):
         try:
             proc.kill()
         except ProcessLookupError:
             pass
+    if mark:
+        left = await asyncio.to_thread(process_tree.marked, BUILD_MARK_KEY, mark)
+        if left:
+            logger.warning("isabelle build: ending %d process(es) outside its group: %s", len(left), left)
+            await asyncio.to_thread(process_tree.kill_trees, left, grace=1.0)
     try:
         await asyncio.wait_for(proc.communicate(), timeout=reap_timeout)
     except asyncio.TimeoutError:
@@ -161,14 +183,15 @@ async def global_theories(isabelle_bin: str) -> FrozenSet[str]:
     global _GLOBAL_THEORIES  # pylint: disable=global-statement
     if _GLOBAL_THEORIES is not None:
         return _GLOBAL_THEORIES
+    env, mark = build_env()
     proc = await asyncio.create_subprocess_exec(
         isabelle_bin, Heap.GLOBAL_THEORIES_TOOL,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        env=child_env(), start_new_session=True)
+        env=env, start_new_session=True)
     try:
         out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=GLOBAL_THEORIES_TIMEOUT_S)
     except asyncio.TimeoutError:
-        await kill_build_tree(proc)
+        await kill_build_tree(proc, mark)
         raise RuntimeError(f"isabelle {Heap.GLOBAL_THEORIES_TOOL} did not answer in "
                            f"{GLOBAL_THEORIES_TIMEOUT_S:.0f} s") from None
     names = frozenset(line.strip() for line in out_b.decode("utf-8", "replace").splitlines()
@@ -355,11 +378,12 @@ class BuildVerifier:
             ]
 
             logger.info("running isabelle build session=%s parent_session=%s", session_name, parent_session)
+            env, mark = build_env()       # no secret to expand through `$VAR` (REPL-34); marked (F9)
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
-                env=child_env(),          # no secret to expand through `$VAR` (REPL-34)
+                env=env,
                 start_new_session=True,   # its own process group: see kill_build_tree
             )
 
@@ -368,7 +392,7 @@ class BuildVerifier:
             except asyncio.TimeoutError:
                 logger.warning("isabelle build session=%s timed out after %.0fs; killing its process group",
                                session_name, timeout)
-                await kill_build_tree(proc)
+                await kill_build_tree(proc, mark)
                 return BigStepExecuteResult(
                     success=False,
                     error=f"isabelle build timed out after {timeout:.1f}s; nothing was verified: "

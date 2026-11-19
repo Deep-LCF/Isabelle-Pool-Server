@@ -72,9 +72,13 @@ def spawned(monkeypatch: pytest.MonkeyPatch) -> List[Dict[str, Any]]:
 
 
 def _assert_clean(call: Dict[str, Any]) -> None:
+    from server.app.services.build_verify import BUILD_MARK_KEY  # pylint: disable=import-outside-toplevel
+
     env = call.get("env")
     assert env is not None, f"{call['args'][:3]} inherits the whole environment"
-    assert set(env) <= set(isabelle_env.OS_BASICS), sorted(env)
+    assert set(env) <= set(isabelle_env.OS_BASICS) | {BUILD_MARK_KEY}, sorted(env)
+    # a build's marker (audit F9) is a fresh random token, never a server value
+    assert re.fullmatch(r"[0-9a-f]{32}", env.get(BUILD_MARK_KEY, "0" * 32)), env.get(BUILD_MARK_KEY)
 
 
 def test_bigstep_builds_get_the_os_basics_only(spawned: List[Dict[str, Any]],
