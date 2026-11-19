@@ -216,3 +216,28 @@ def test_f6_the_eval_script_stops_at_a_failed_step(tmp_path) -> None:
     res = asyncio.run(ev.run_theory(client, thy, field="HOL", timeout=10, print_steps=False))  # type: ignore[arg-type]
     assert res.ok is False and res.accepted_steps < res.total_steps, res
     assert not res.steps[-1].accepted and "Failed to finish proof" in (res.steps[-1].error or "")
+
+
+# ----- F8: every documented `docker run` of the server is reachable, and on this host only -------
+
+def _docker_runs(path: Any) -> list:
+    """The `docker run` commands of a file: shell continuations (`\\`, and `\\\\` in a heredoc)
+    joined, and a comment block's lines joined (a command quoted across `#` lines)."""
+    import re  # pylint: disable=import-outside-toplevel
+
+    text = re.sub(r"\\{1,2}\n\s*", " ", path.read_text(encoding="utf-8"))
+    text = re.sub(r"\n#\s*", " ", text)
+    return [m.group(0) for m in re.finditer(r"docker run[^\n`]*", text)]
+
+
+def test_f8_the_turnkey_run_lines_listen_inside_and_publish_on_this_host() -> None:
+    from pathlib import Path  # pylint: disable=import-outside-toplevel
+
+    root = Path(__file__).resolve().parent.parent
+    files = [root / "deploy" / "export_turnkey.sh", root / "deploy" / "Dockerfile.export",
+             root / "docs" / "INSTALL_MANUAL.md"]
+    runs = [(f.name, r) for f in files for r in _docker_runs(f) if "8000" in r]
+    assert len(runs) >= 3, runs
+    for name, run in runs:
+        assert "ISABELLE_SERVER_HOST=0.0.0.0" in run, (name, run)  # else nothing reaches it
+        assert "-p 127.0.0.1:8000:8000" in run and " -p 8000:" not in run, (name, run)

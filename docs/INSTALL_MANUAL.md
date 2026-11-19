@@ -154,11 +154,17 @@ self-contained image with the heaps and Isabelle settings of a running deploymen
 
 # recipient — Docker only (~35 GB disk, 16 GB+ RAM):
 docker load < isabelle-pool-server-turnkey.tar.gz
-docker run -d --name isabelle-pool-server -p 8000:8000 --memory 14g \
-  -e ISABELLE_ADMIN_TOKEN=$(openssl rand -hex 16) isabelle-pool-server:turnkey
+docker run -d --name isabelle-pool-server -p 127.0.0.1:8000:8000 --memory 14g \
+  -e ISABELLE_SERVER_HOST=0.0.0.0 -e ISABELLE_ADMIN_TOKEN=$(openssl rand -hex 16) \
+  isabelle-pool-server:turnkey
 curl http://localhost:8000/healthz                 # 1-2 min for the gateway JVM
 curl http://localhost:8000/api/v1/heaps/available  # the baked-in heaps
 ```
+
+The server binds `127.0.0.1` unless `ISABELLE_SERVER_HOST` says otherwise (SRV-32), so inside a
+container it needs `0.0.0.0`; `-p 127.0.0.1:8000:8000` then keeps it reachable from this host only,
+as `docker-compose.yml` does. Without `-e ISABELLE_SERVER_HOST=0.0.0.0` the server starts but no
+request reaches it.
 
 The image label `org.opencontainers.image.revision` carries the source commit
 (`docker image inspect <tag> --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`);

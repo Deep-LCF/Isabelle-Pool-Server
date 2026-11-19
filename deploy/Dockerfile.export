@@ -1,7 +1,8 @@
 # Turnkey export image — the regular image plus the session heaps and Isabelle
 # user settings of a running deployment baked in. Fully self-contained: no
-# volume, no build steps, no .env — `docker run -p 8000:8000 --memory 14g <tag>`
-# serves the API. Produced by deploy/export_turnkey.sh (which also prints the
+# volume, no build steps, no .env — `docker run -p 127.0.0.1:8000:8000 --memory 14g
+# -e ISABELLE_SERVER_HOST=0.0.0.0 <tag>` serves the API on this host (the server binds
+# 127.0.0.1 by default, SRV-32). Produced by deploy/export_turnkey.sh (which also prints the
 # recipient runbook; see README "A7. Turnkey image").
 #
 # Build context is a staging dir holding export_isabelle_home/ — the
