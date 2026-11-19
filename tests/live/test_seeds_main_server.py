@@ -100,11 +100,11 @@ def test_a7_name_mismatch_carries_an_error(api: Api) -> None:
 def test_a4_reset_path_keeps_the_session(api: Api) -> None:
     """REPL-22 (Scala half), fixed in S3b: a regression test now."""
     with api.session(label="live-a4") as s:
-        good = s.document('theory Pid_Probe imports Main begin\nlemma "True" by simp\n')
+        good = s.document('theory Pid_Probe imports Main begin\nlemma t: "True" by simp\n')
         assert good.status_code == 200 and good.json().get("success") is True, good.text[:300]
-        s.document('theory Pid_Probe imports Nonexistent_Theory_XYZ begin\nlemma "True" by simp\n')
+        s.document('theory Pid_Probe imports Nonexistent_Theory_XYZ begin\nlemma t: "True" by simp\n')
         time.sleep(10)
-        vc = s.verify_chunk('lemma "True" by simp')
+        vc = s.verify_chunk('lemma t2: "True" by simp')  # named: both modes
         assert vc.status_code == 200, vc.text[:300]
         assert s.info().status_code == 200
 

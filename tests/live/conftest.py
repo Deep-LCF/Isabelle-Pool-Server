@@ -29,7 +29,10 @@ Fixtures:
   ``http://localhost:8000``).
 - ``poly_guard`` (autouse): records the poly pids before each test; afterwards it waits up to
   30 s for new ones to exit, then kills and logs the rest. Provers leave the gateway's
-  process group (REPL-21), so nothing else would reap them.
+  process group (REPL-21), so nothing else would reap them. A ``shared_session`` module (one
+  session for all its tests, whose loads replace its prover) is guarded once, at its end.
+- Each test runs in the mode it targets: in the strict pass, only tests that use
+  ``strict_api`` (and ``both_modes`` ones); mode-neutral tests run in the permissive pass.
 - ``second_server``: a factory that starts ``python -m server.app.main`` on port 8001 with its
   own log directory, ``ISABELLE_POOL_SIZE=1``, ``ISABELLE_INITIAL_SESSIONS=0`` and per-test
   environment overrides; it is stopped after the test. With ``ISABELLE_SERVER_UDS`` among the
@@ -69,6 +72,9 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", f"heavy: {HEAVY_WHY}")
     config.addinivalue_line("markers", "permissive: assumes a permissive main server; "
                                        "skipped while it is strict")
+    config.addinivalue_line("markers", "both_modes: mode-neutral, but run in the strict pass too")
+    config.addinivalue_line("markers", "shared_session: the module shares one session; its "
+                                       "provers are guarded once, at the module's end")
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: List[pytest.Item]) -> None:
@@ -87,13 +93,39 @@ def pytest_collection_modifyitems(config: pytest.Config, items: List[pytest.Item
             item.add_marker(pytest.mark.skip(reason=HEAVY_WHY))
         elif strict and item.get_closest_marker("permissive"):
             item.add_marker(pytest.mark.skip(reason="assumes a permissive main server; it is strict"))
+        elif strict and "strict_api" not in getattr(item, "fixturenames", ()) \
+                and not item.get_closest_marker("both_modes"):
+            # each test runs in the mode it targets: a mode-neutral one in the permissive pass
+            item.add_marker(pytest.mark.skip(reason="mode-neutral: runs in the permissive pass"))
+
+
+def _shared(module: Any) -> bool:
+    marks = getattr(module, "pytestmark", [])
+    return any(m.name == "shared_session" for m in (marks if isinstance(marks, list) else [marks]))
+
+
+@pytest.fixture(autouse=True, scope="module")
+def module_poly_guard(request: pytest.FixtureRequest) -> Iterator[None]:
+    """A ``shared_session`` module's guard: once, after its shared session is closed (each
+    document load replaces the session's prover, which the per-test guard would kill)."""
+    if not _shared(request.module):
+        yield
+        return
+    before = poly_pids()
+    yield
+    _kill_left(request, wait_for_new_polys_to_exit(before, 30.0))
 
 
 @pytest.fixture(autouse=True)
 def poly_guard(request: pytest.FixtureRequest) -> Iterator[Set[int]]:
     before = poly_pids()
     yield before
-    left = wait_for_new_polys_to_exit(before, 30.0)
+    if _shared(request.module):
+        return  # guarded at the module's end
+    _kill_left(request, wait_for_new_polys_to_exit(before, 30.0))
+
+
+def _kill_left(request: pytest.FixtureRequest, left: Set[int]) -> None:
     if not left:
         return
     for pid in sorted(left):
@@ -105,7 +137,8 @@ def poly_guard(request: pytest.FixtureRequest) -> Iterator[Set[int]]:
              "killed_poly_pids": sorted(left)}
     with GUARD_LOG.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry) + "\n")
-    request.node.user_properties.append(("poly_guard_killed", sorted(left)))
+    if hasattr(request.node, "user_properties"):
+        request.node.user_properties.append(("poly_guard_killed", sorted(left)))
     print(f"\npoly_guard: killed leftover poly processes {sorted(left)} ({GUARD_LOG})")
 
 

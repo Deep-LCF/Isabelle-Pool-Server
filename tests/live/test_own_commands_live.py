@@ -23,9 +23,10 @@ def test_a_glued_step_fails_and_is_rolled_back(api: Api) -> None:
         r = s.post("commands", {"command": "xyz", "timeout": 30}).json()
         assert r.get("success") is False, r
         assert any(m.get("sev") == "error" for m in r.get("messages") or []), r
-        # a failed step stays until the client rolls it back (only a timeout or a failed
-        # verify_chunk rolls back by itself); the rollback restores the merged command
-        assert s.post("rollback").status_code == 200
+        # permissive: a failed step stays until the client rolls it back; strict rolls it
+        # back in the same call (owner O15). Either way the merged command is restored.
+        if r.get("state") != "rolled_back":
+            assert s.post("rollback").status_code == 200
         src = _source(s)
         assert "xyz" not in src and src.rstrip().endswith("by simp"), src[-200:]
 

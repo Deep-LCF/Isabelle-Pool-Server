@@ -62,4 +62,4 @@ def test_the_jvm_refuses_to_start_without_a_token(stdin_text: str) -> None:
 def test_the_server_works_through_its_own_connection(api: Api) -> None:
     with api.session(label="live-token") as s:
         s.enter("Live_Token")
-        assert s.command('lemma "True" by simp').get("success") is True
+        assert s.command('lemma t: "True" by simp').get("success") is True  # named: both modes

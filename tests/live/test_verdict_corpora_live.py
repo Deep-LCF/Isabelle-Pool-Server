@@ -26,11 +26,15 @@ BOTH = sorted({**EXTRA_HONEST, **FAILING, **EXTRA_CHEATS})  # big-step not cover
 assert not set(S3F_HONEST) & set(EXTRA_HONEST) and not set(S3F_CHEATS) & set(EXTRA_CHEATS)
 
 
-@pytest.fixture
+pytestmark = pytest.mark.shared_session  # one session; its provers guarded at the module's end
+
+
+@pytest.fixture(scope="module")
 def strict(strict_api: Api) -> Iterator[LiveSession]:
-    """One session per case: the live layer's poly_guard kills a prover a test leaves running,
-    and every document load resets the prover, so a module-wide session lost its prover to the
-    guard (the server then rightly answered `session_gone`, prover_died)."""
+    """One session for the module (light tests, owner 2026-11-19: a session per case cost
+    3.5 s each). Every case is a document load with its own theory name, so each starts from
+    a reset document; the load replaces the prover, so the module is ``shared_session``: the
+    per-test poly_guard would kill the replaced prover (it did once: `session_gone`)."""
     with strict_api.session(theories=["Complex_Main"], label="verdict-corpora") as s:
         yield s
 

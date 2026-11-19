@@ -157,8 +157,11 @@ def test_g8_a_checkpoint_id_is_never_reused_after_a_reset(s: LiveSession) -> Non
     assert s.document(doc.replace("CR_Cp", "CR_Cp2"), timeout=60).status_code == 200  # a reset
     second = _json(s.post("checkpoints"))["checkpoint_id"]
     assert second != first, (first, second)
-    body = _json(s.post(f"checkpoints/{first}/restore"))
-    assert body["success"] is False and "is unknown" in body["message"], body
+    r = s.post(f"checkpoints/{first}/restore")  # owner, review CR-3: a 404 through the contract
+    body = _json(r)
+    assert r.status_code == 404 and body["error"] == "checkpoint_unknown", body
+    _contract(body, "unchanged", "never")
+    assert "is unknown" in body["detail"], body
 
 
 @pytest.mark.heavy  # runs an isabelle build
