@@ -203,8 +203,11 @@ Two of them are repository gates, not feature tests: `tests/test_dependency_rule
 (package import direction) and `tests/test_source_limits.py` (600-line cap on source
 files, with a ratcheting allow-list). The opt-in live layer `tests/live/` runs against the
 container's server (`docker exec isabelle-pool-server bash -lc 'cd /app && ISABELLE_LIVE_TESTS=1 python -m pytest tests/live -q'`);
-normal runs skip it. It shares the main server's cgroup (a second server or own gateway starts
-its own JVM and provers), so run it on an idle local container only. Seeds for pending fixes
+normal runs skip it. It is light by default (owner, 2026-11-19): the main server alone, no second
+server, own gateway or `isabelle build`, about 10 minutes; run it once per mode (strict-mode tests use
+the main server when it is strict, `permissive`-marked ones skip then). Tests that need a second server,
+an own gateway or a build are `heavy`, skipped unless `ISABELLE_LIVE_HEAVY=1`: an experiment, run only on
+the owner's request, never on the owner's Mac. Run it on an idle local container only. Seeds for pending fixes
 are `xfail(strict=True)` until their fix lands. Two live modules are corpora: `test_verdict_corpora_live.py` (strict small-step and strict big-step must give every body of `tests/live/verdict_corpus.py` its label — honest, failing, cheats — and agree on agent-written runs; add a cheat there when a review finds one) and `test_features_notebook.py` (runs `examples/features.ipynb` headless; needs `pip install nbclient ipykernel` in the container, as for pytest). One-off smoke scripts still live under
 `claude-work/<task>/` and are not collected.
 

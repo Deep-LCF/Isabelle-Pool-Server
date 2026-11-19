@@ -11,6 +11,8 @@ import pytest
 
 from .support import Api
 
+pytestmark = pytest.mark.heavy  # every case runs an isabelle build
+
 
 @pytest.fixture
 def api(strict_api: Api) -> Api:

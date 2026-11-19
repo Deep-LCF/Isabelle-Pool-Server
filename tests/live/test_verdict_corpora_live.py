@@ -80,12 +80,14 @@ def test_strict_small_step_gives_each_corpus_body_its_label(strict: LiveSession,
 
 
 @pytest.mark.parametrize("case", BOTH)
+@pytest.mark.heavy  # runs an isabelle build
 def test_strict_big_step_agrees_on_the_new_bodies(strict_api: Api, case: str) -> None:
     got = _big(strict_api, f"VCB_{case}", _theory(f"VCB_{case}", BODIES[case]))
     assert got is LABELS[case], f"{case}: big-step says proved={got}, the label says {LABELS[case]}"
 
 
 @pytest.mark.parametrize("path", AGENT_RUNS, ids=lambda p: p.parent.name + "/" + p.name)
+@pytest.mark.heavy  # runs an isabelle build
 def test_both_modes_agree_on_agent_runs(strict: LiveSession, strict_api: Api, path) -> None:
     text = path.read_text(encoding="utf-8")
     name = re.search(r"\btheory\s+(\S+)", text).group(1)  # type: ignore[union-attr]

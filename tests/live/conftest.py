@@ -8,11 +8,16 @@ Gate: ``ISABELLE_LIVE_TESTS=1`` and Linux (the variable ``tests/test_import_cove
 uses). Without both, the tests are collected and skipped, so the normal suite only gains
 skips.
 
-**Cost and hosts.** The layer shares the main server's cgroup (``mem_limit`` in
-``docker-compose.yml``): a second server or an own gateway starts its own JVM and provers
-inside the same limit. Run it while the main server is otherwise idle, only in a local
-container, never on a production container or on the shared Ubuntu server while it serves
-users.
+**Light by default (owner, 2026-11-19).** A default run uses the main server alone: no
+second server, no own gateway, no ``isabelle build``, and it finishes in about 10 minutes.
+Run it once per mode: strict-mode tests use the main server when it is strict (restart it
+with ``ISABELLE_ALLOW_ML_COMMANDS=false``) and are skipped otherwise; tests marked
+``permissive`` are skipped while it is strict. Tests that need a second server, an own
+gateway or a build are ``heavy``: skipped unless ``ISABELLE_LIVE_HEAVY=1``. A heavy run is an
+experiment, not a test: run one only on the owner's request, never on the owner's Mac. The
+layer shares the main server's cgroup; run it while the main server is otherwise idle, only
+in a local container, never on a production container or on the shared Ubuntu server (its
+``poly_guard`` kills every new ``poly`` process on the machine).
 
 Seeds for pending fixes are marked ``xfail(strict=True, reason="<ID> ...")``: the commit
 that fixes the item removes the mark, and the passing case is the regression test that
@@ -30,9 +35,9 @@ Fixtures:
   environment overrides; it is stopped after the test. With ``ISABELLE_SERVER_UDS`` among the
   overrides its client talks over that socket.
 - ``strict_api`` (module scope): a server in the strict mode (``ISABELLE_ALLOW_ML_COMMANDS=false``).
-  It is the main server when that one reports ``ml_mode: strict``, else a server started on
-  port 8002 for the module (permissive is the default since round 3's U15, owner MD0/MD1).
-  A strict-only module overrides ``api`` with it.
+  It is the main server when that one reports ``ml_mode: strict``; otherwise the test is
+  skipped, or, with ``ISABELLE_LIVE_HEAVY=1``, a server is started on port 8002 for the
+  module. A strict-only module overrides ``api`` with it.
 - ``own_gateway``: a factory for a ``ReplBackendGatewayProcess`` started with environment
   overrides (small budgets), never the main server's; terminated after the test.
 """
@@ -50,18 +55,38 @@ from typing import Any, Callable, Dict, Iterator, List, Set
 
 import pytest
 
-from .support import (GUARD_LOG, HERE, LIVE, MAIN_URL, REPO, SECOND_PORT, Api, poly_pids,
-                      wait_for_new_polys_to_exit)
+from .support import (GUARD_LOG, HERE, LIVE, LIVE_HEAVY, MAIN_URL, REPO, SECOND_PORT, Api,
+                      main_mode, poly_pids, wait_for_new_polys_to_exit)
+
+HEAVY_FIXTURES = {"second_server", "own_gateway"}  # each starts its own JVM
+HEAVY_WHY = ("heavy (a second server, an own gateway or an isabelle build): an experiment, "
+             "run only with ISABELLE_LIVE_HEAVY=1 on the owner's request")
+STRICT_WHY = ("needs a strict server: restart the main server with "
+              "ISABELLE_ALLOW_ML_COMMANDS=false (or ISABELLE_LIVE_HEAVY=1 starts one on 8002)")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line("markers", f"heavy: {HEAVY_WHY}")
+    config.addinivalue_line("markers", "permissive: assumes a permissive main server; "
+                                       "skipped while it is strict")
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: List[pytest.Item]) -> None:
-    """Skip every test under tests/live unless the gate is open."""
-    if LIVE:
-        return
-    skip = pytest.mark.skip(reason="live layer: set ISABELLE_LIVE_TESTS=1 on Linux (the container)")
-    for item in items:
-        if HERE in Path(str(item.fspath)).resolve().parents:
+    """Skip every test under tests/live unless the gate is open; then the heavy ones unless
+    ISABELLE_LIVE_HEAVY=1, and the permissive ones while the main server is strict."""
+    live = [i for i in items if HERE in Path(str(i.fspath)).resolve().parents]
+    if not LIVE:
+        skip = pytest.mark.skip(reason="live layer: set ISABELLE_LIVE_TESTS=1 on Linux (the container)")
+        for item in live:
             item.add_marker(skip)
+        return
+    strict = main_mode() == "strict"
+    for item in live:
+        if not LIVE_HEAVY and (item.get_closest_marker("heavy")
+                               or HEAVY_FIXTURES & set(getattr(item, "fixturenames", ()))):
+            item.add_marker(pytest.mark.skip(reason=HEAVY_WHY))
+        elif strict and item.get_closest_marker("permissive"):
+            item.add_marker(pytest.mark.skip(reason="assumes a permissive main server; it is strict"))
 
 
 @pytest.fixture(autouse=True)
@@ -162,17 +187,15 @@ STRICT_PORT = SECOND_PORT + 1
 
 @pytest.fixture(scope="module")
 def strict_api(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Api]:
-    """A server in the strict mode: the main one if it is strict, else one on port 8002."""
-    main = Api(MAIN_URL)
-    try:
-        mode = main.http.get("/", timeout=30).json().get("ml_mode") if main.ready() else None
-    except Exception:  # pylint: disable=broad-exception-caught
-        mode = None
-    if mode == "strict":
+    """A server in the strict mode: the main one if it is strict; else skipped, or with
+    ISABELLE_LIVE_HEAVY=1 one started on port 8002."""
+    if main_mode() == "strict":
+        main = Api(MAIN_URL)
         yield main
         main.close()
         return
-    main.close()
+    if not LIVE_HEAVY:
+        pytest.skip(STRICT_WHY)
     procs: List[subprocess.Popen] = []
     client = Api(f"http://127.0.0.1:{STRICT_PORT}")
     try:

@@ -56,6 +56,7 @@ def test_ips_build_resolves_and_matches_builds_options() -> None:
     assert opts(mine) == opts(theirs) and opts(mine)
 
 
+@pytest.mark.heavy  # runs an isabelle build
 def test_bigstep_refuses_sorry_although_the_preferences_allow_it(
         api: Api, quick_and_dirty_prefs: None) -> None:
     text = 'theory Qd_Prefs imports Main begin\nlemma f: "False"\n  sorry\nend\n'
@@ -66,6 +67,7 @@ def test_bigstep_refuses_sorry_although_the_preferences_allow_it(
     assert "Cheating requires" in (body.get("error") or "") + (body.get("output") or ""), body
 
 
+@pytest.mark.heavy  # runs an isabelle build
 def test_an_image_built_with_the_file_present_is_current_for_ips_build(
         quick_and_dirty_prefs: None, tmp_path: Path) -> None:
     (tmp_path / "ROOT").write_text('session Live_S3d_Img = HOL +\n  theories Live_S3d\n')

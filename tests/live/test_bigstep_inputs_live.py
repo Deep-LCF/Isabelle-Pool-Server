@@ -34,6 +34,7 @@ def test_a_theory_name_with_a_path_gets_422_and_writes_nothing(api: Api) -> None
     assert set(glob.glob("/tmp/escaped_probe*")) == before
 
 
+@pytest.mark.heavy  # runs an isabelle build
 def test_an_unknown_field_is_refused_by_the_build(api: Api) -> None:
     r = _big(api, "Unknown_Field", 'theory Unknown_Field imports Main begin\nend\n', "HOL-Ips_Nonexistent")
     body = r.json()  # type: ignore[attr-defined]
@@ -41,6 +42,7 @@ def test_an_unknown_field_is_refused_by_the_build(api: Api) -> None:
     assert body.get("theory_verified") is not True
 
 
+@pytest.mark.heavy  # runs an isabelle build
 def test_an_honest_bigstep_still_builds(api: Api) -> None:
     r = _big(api, "Honest_Big", 'theory Honest_Big imports Main begin\nlemma t: "True" by simp\nend\n', "HOL")
     assert r.json().get("theory_verified") is True, r.text[-500:]  # type: ignore[attr-defined]

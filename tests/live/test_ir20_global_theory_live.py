@@ -35,12 +35,14 @@ def test_a_global_theory_name_gets_422_strict(strict_api: Api, name: str) -> Non
     assert r.status_code == 422, r.text[:300]  # type: ignore[attr-defined]
 
 
+@pytest.mark.heavy  # runs an isabelle build
 def test_a_non_global_library_name_builds_permissive(api: Api) -> None:
     r = _big(api, "List", TRUE.format(n="List"))
     print("\npermissive List ->", r.status_code, r.text[-400:])  # type: ignore[attr-defined]
     assert r.json().get("theory_verified") is True, r.text[-500:]  # type: ignore[attr-defined]
 
 
+@pytest.mark.heavy  # runs an isabelle build
 def test_a_library_name_is_refused_plainly_strict(strict_api: Api) -> None:
     r = _big(strict_api, "List", TRUE.format(n="List"))
     body = r.json()  # type: ignore[attr-defined]

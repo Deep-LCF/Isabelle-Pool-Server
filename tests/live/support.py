@@ -19,6 +19,7 @@ REPO = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 GUARD_LOG = Path(os.environ.get("ISABELLE_LIVE_LOG_DIR", tempfile.gettempdir())) / "ips_live_poly_guard.log"
 SECOND_PORT = 8001
+LIVE_HEAVY = os.environ.get("ISABELLE_LIVE_HEAVY") == "1"  # opt-in: second servers, builds
 
 AUTO_MARKERS = ("Auto Quickcheck", "Auto solve_direct", "Quickcheck found",
                 "could be solved directly")
@@ -61,6 +62,14 @@ def wait_for_new_polys_to_exit(before: Set[int], secs: float) -> Set[int]:
         time.sleep(1.0)
         left = poly_pids() - before
     return left
+
+
+def main_mode() -> Optional[str]:
+    """The main server's ``ml_mode`` (``strict`` | ``permissive``), or None if it does not answer."""
+    try:
+        return str(httpx.get(MAIN_URL + "/", timeout=30).json().get("ml_mode"))
+    except Exception:  # pylint: disable=broad-exception-caught
+        return None
 
 
 # ---------------------------------------------------------------- HTTP client

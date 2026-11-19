@@ -161,6 +161,7 @@ def test_g8_a_checkpoint_id_is_never_reused_after_a_reset(s: LiveSession) -> Non
     assert body["success"] is False and "is unknown" in body["message"], body
 
 
+@pytest.mark.heavy  # runs an isabelle build
 def test_g31_a_failed_big_step_says_nothing_is_kept(s: LiveSession) -> None:
     r = s.api.http.post("/api/v1/sessions/bigstep", json={
         "theory_name": "CR_Big", "theory": "theory CR_Other imports Main begin\nend\n", "timeout": 120})
