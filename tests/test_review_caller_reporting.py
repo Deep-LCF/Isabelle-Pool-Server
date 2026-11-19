@@ -115,3 +115,61 @@ def test_cr3_every_answer_that_can_report_a_failure_says_why() -> None:
             assert "error" in fields, name
         if "success" in fields:
             assert {"state", "retry"} <= set(fields), name
+
+
+# ----- CR-4: release ---------------------------------------------------------------------------
+
+class _Releasing(_Manager):
+    def __init__(self, session: Any, job: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(session)
+        self.job = job
+
+    def release_session(self, session_id: Any, lease_id: str) -> bool:
+        self.session.release_lease()
+        return True
+
+    async def cancel_job(self, session_id: Any) -> bool:
+        if self.job is None:
+            return False
+        self.job["status"] = "cancelled"
+        return True
+
+    def fill_status(self, session_id: Any) -> Optional[Dict[str, Any]]:
+        return self.job
+
+    def close_session(self, session_id: Any, **kw: Any) -> bool:
+        return True
+
+
+def test_cr4_release_reports_the_fill_job_it_cancelled(api) -> None:  # noqa: F811
+    job = {"status": "running", "filled": 1, "results": [{"outcome": "proved"}]}
+    r = api(_Releasing(_session(), job)).post(f"/api/v1/sessions/{SID}/release", headers=LEASE)
+    body = r.json()
+    assert r.status_code == 200 and body["success"] is True, r.text
+    assert body["fill_job"]["status"] == "cancelled" and body["fill_job"]["filled"] == 1, body
+    assert "cancelled" in body["note"], body
+
+
+def test_cr4_release_of_a_poisoned_session_says_it_was_discarded(api) -> None:  # noqa: F811
+    sess = _session()
+    sess.acquire_lease("lease-1")
+    sess.poisoned = True
+    mgr = _Releasing(sess)
+    r = api(mgr).post(f"/api/v1/sessions/{SID}/release", headers=LEASE)
+    body = r.json()
+    assert r.status_code == 200 and mgr.discarded == [SID], r.text
+    assert "discarded" in body["note"] and "new session" in body["note"], body
+    assert "fill_job" not in body
+
+
+def test_cr4_close_reports_the_fill_job_it_cancelled(api) -> None:  # noqa: F811
+    job = {"status": "running", "filled": 0, "results": []}
+    r = api(_Releasing(_session(), job)).delete(f"/api/v1/sessions/{SID}", headers=LEASE)
+    body = r.json()
+    assert r.status_code == 200 and body["fill_job"]["status"] == "cancelled", r.text
+    assert "cancelled" in body["note"], body
+
+
+def test_cr4_a_plain_release_says_nothing_more(api) -> None:  # noqa: F811
+    r = api(_Releasing(_session())).post(f"/api/v1/sessions/{SID}/release", headers=LEASE)
+    assert r.json() == {"success": True, "session_id": SID}, r.text

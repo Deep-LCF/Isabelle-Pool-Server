@@ -2,7 +2,7 @@
 import asyncio
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, Header
 
@@ -170,11 +170,20 @@ async def acquire_session(
         )
 
 
-async def _cancel_fill_job(session_manager: Any, session_id: str) -> None:
-    """Cancel + await the session's fill job (fill_sorries B2); no-op for managers without jobs."""
+FILL_CANCELLED_NOTE = ("a fill job was running: it was cancelled; fill_job is its last state "
+                       "(the proofs it found are in its results and patched_text)")
+DISCARDED_NOTE = ("the session's state was unknown (session_poisoned), so it was discarded, not "
+                  "returned to the pool: create a new session")
+
+
+async def _cancel_fill_job(session_manager: Any, session_id: str) -> Dict[str, Any]:
+    """Cancel + await the session's fill job (fill_sorries B2); what the answer says about it
+    (G7, review CR-4): the job's last state and a note, or nothing when no job was running."""
     cancel = getattr(session_manager, "cancel_job", None)
-    if cancel is not None:
-        await cancel(session_id)
+    if cancel is None or not await cancel(session_id):
+        return {}
+    status = getattr(session_manager, "fill_status", None)
+    return {"fill_job": status(session_id) if status is not None else None, "note": FILL_CANCELLED_NOTE}
 
 
 @router.post("/api/v1/sessions/{session_id}/release")
@@ -190,16 +199,15 @@ async def release_session(
         # Validate the lease BEFORE touching the job (fill_sorries review 4c253fe B1):
         # a caller without the lease must not be able to cancel another client's job.
         session = session_manager.get_session(session_id, lease_id=lease_id, require_lease=True)
-        cancel = getattr(session_manager, "cancel_job", None)
-        if cancel is not None:  # a fill job ends with the lease (fill_sorries B2)
-            await cancel(session_id)
+        told = await _cancel_fill_job(session_manager, session_id)  # a fill job ends with the lease
         logger.info("releasing session lease")
         session_manager.release_session(session_id, lease_id)
         logger.info("session lease released")
         if getattr(session, "poisoned", False):  # never back into the pool (IR-29)
             await asyncio.to_thread(discard_state_unknown, session, session_manager,
                                     "released while poisoned")
-        return {"success": True, "session_id": session_id}
+            told["note"] = "; ".join(filter(None, [told.get("note"), DISCARDED_NOTE]))  # CR-4
+        return {"success": True, "session_id": session_id, **told}
 
 
 @router.get("/api/v1/sessions/{session_id}")
@@ -246,9 +254,8 @@ async def close_session(
                     "without its lease is an admin call); nothing was closed",
                     State.UNCHANGED, Retry.CHANGE_INPUT)
             logger.info("force-closing unleased session via admin token")
-            await _cancel_fill_job(
-                session_manager, session_id
-            )  # authorised: cancel BEFORE the backend stops (B2)
+            told = await _cancel_fill_job(  # authorised: cancel BEFORE the backend stops (B2)
+                session_manager, session_id)
             await asyncio.to_thread(session_manager.close_session, session_id, require_lease=False)
         else:
             logger.info("closing session")
@@ -256,7 +263,7 @@ async def close_session(
             session_manager.get_session(
                 session_id, lease_id=lease_id, require_lease=True
             )
-            await _cancel_fill_job(session_manager, session_id)
+            told = await _cancel_fill_job(session_manager, session_id)
             await asyncio.to_thread(session_manager.close_session, session_id, lease_id=lease_id)
         # Destroy is unrecoverable for in-flight work: audit every one.
         metrics.sessions_force_closed.inc()
@@ -264,7 +271,7 @@ async def close_session(
             "session force-closed via DELETE session_id=%s lease_prefix=%s",
             session_id, (lease_id or "admin")[:6],
         )
-        return {"success": True}
+        return {"success": True, **told}  # a cancelled fill job's last state (review CR-4)
 
 
 @router.get("/api/v1/sessions/{session_id}/history")
