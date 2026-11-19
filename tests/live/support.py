@@ -20,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 GUARD_LOG = Path(os.environ.get("ISABELLE_LIVE_LOG_DIR", tempfile.gettempdir())) / "ips_live_poly_guard.log"
 SECOND_PORT = 8001
 LIVE_HEAVY = os.environ.get("ISABELLE_LIVE_HEAVY") == "1"  # opt-in: second servers, builds
+CLOSE_RETRY_S = 60.0  # how long a test's closing waits out a busy session (409 + Retry-After)
 
 AUTO_MARKERS = ("Auto Quickcheck", "Auto solve_direct", "Quickcheck found",
                 "could be solved directly")
@@ -119,12 +120,34 @@ class LiveSession:
     def __enter__(self) -> "LiveSession":
         return self
 
-    def __exit__(self, *exc: Any) -> None:
-        try:
-            self.api.http.delete(f"{Api.S}/{self.sid}", headers=self.api._h(self.lease),
-                                 timeout=180)
-        except httpx.HTTPError:
-            pass
+    def __exit__(self, exc_type: Any, *exc: Any) -> None:
+        """Close the session. When the test body succeeded, the close must work (audit F10:
+        a swallowed failed close let the poly guard tidy up and the test pass); when the body
+        raised, a failed close is only printed, so the test's own error stays the reported one."""
+        problem = self.close_session()
+        if problem and exc_type is None:
+            raise AssertionError(problem)
+        if problem:
+            print(f"\nLiveSession: {problem}")
+
+    def close_session(self) -> Optional[str]:
+        """Close it: None when closed, or gone already (a 404: the test or the server ended it);
+        a 409 is retried after its ``Retry-After`` for at most ``CLOSE_RETRY_S``; anything else
+        is the problem, as text."""
+        deadline = time.monotonic() + CLOSE_RETRY_S
+        while True:
+            try:
+                r = self.api.http.delete(f"{Api.S}/{self.sid}", headers=self.api._h(self.lease),
+                                         timeout=180)
+            except httpx.HTTPError as exc:
+                return f"close of session {self.sid} failed: {type(exc).__name__}: {exc}"
+            if r.status_code in (200, 404):
+                return None
+            wait = float(r.headers.get("Retry-After") or 0)
+            if r.status_code == 409 and wait > 0 and time.monotonic() + wait < deadline:
+                time.sleep(wait)
+                continue
+            return f"close of session {self.sid} answered {r.status_code}: {r.text[:300]}"
 
     def _url(self, tail: str) -> str:
         return f"{Api.S}/{self.sid}/{tail}"

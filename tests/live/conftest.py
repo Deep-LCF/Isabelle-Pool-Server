@@ -30,9 +30,11 @@ Fixtures:
 - ``api``: a small synchronous client for the main server (``ISABELLE_LIVE_URL``, default
   ``http://localhost:8000``).
 - ``poly_guard`` (autouse): records the poly pids before each test; afterwards it waits up to
-  30 s for new ones to exit, then kills and logs the rest. Provers leave the gateway's
-  process group (REPL-21), so nothing else would reap them. A ``shared_session`` module (one
-  session for all its tests, whose loads replace its prover) is guarded once, at its end.
+  30 s for new ones to exit, then kills and logs the rest, and fails the test that left them
+  (audit F10). Provers leave the gateway's process group (REPL-21), so nothing else would reap
+  them. A ``shared_session`` module (one session for all its tests, whose loads replace its
+  prover) is guarded once, at its end. ``LiveSession`` asserts its own close (a 409 is waited
+  out up to ``CLOSE_RETRY_S``), so a session the server cannot close fails its test.
 - Each test runs in the mode it targets: in the strict pass, only tests that use
   ``strict_api`` (and ``both_modes`` ones); mode-neutral tests run in the permissive pass.
 - ``second_server``: a factory that starts ``python -m server.app.main`` on port 8001 with its
@@ -141,7 +143,10 @@ def _kill_left(request: pytest.FixtureRequest, left: Set[int]) -> None:
         fh.write(json.dumps(entry) + "\n")
     if hasattr(request.node, "user_properties"):
         request.node.user_properties.append(("poly_guard_killed", sorted(left)))
-    print(f"\npoly_guard: killed leftover poly processes {sorted(left)} ({GUARD_LOG})")
+    # the kill protects the later tests; the test that left the provers fails (audit F10: a
+    # session the server could not close used to pass this way)
+    pytest.fail(f"poly_guard: {request.node.nodeid} left poly processes {sorted(left)} running "
+                f"(killed; {GUARD_LOG}): a session it used was not closed", pytrace=False)
 
 
 @pytest.fixture
