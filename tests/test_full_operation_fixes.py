@@ -243,6 +243,44 @@ def test_f8_the_turnkey_run_lines_listen_inside_and_publish_on_this_host() -> No
         assert "-p 127.0.0.1:8000:8000" in run and " -p 8000:" not in run, (name, run)
 
 
+# ----- F3: a proved split leaf is written with its proof, whatever its form ----------------------
+
+def _split_row(k: int) -> Any:
+    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    from server.app.services import fill_stages as st  # pylint: disable=import-outside-toplevel
+
+    r = fs.TargetResult(target=fs.SorryTarget(4, 2, 2, 3, 3, 8, "lemma"))
+    r.stage, r.split_k = st.STAGE_SPLIT, k
+    return r
+
+
+def test_f3_isar_and_apply_leaves_are_written_with_their_proofs() -> None:
+    from server.app.services import fill_stages as st  # pylint: disable=import-outside-toplevel
+
+    isar = "proof -\n  show ?thesis by simp\nqed"
+    chain = "apply simp\ndone"
+    r = _split_row(3)
+    st.finish_split(r, [isar, "by auto", chain], None)
+    assert r.outcome == "proved" and r.split_proved == 3, r
+    assert "sorry" not in r.replacement, r.replacement
+    rows = r.replacement.split("\n")
+    assert rows[0] == st.SPLIT_INTRO and rows[-1] == "done", rows
+    assert "subgoal proof -" in rows and "subgoal by auto" in rows and "subgoal apply simp" in rows, rows
+    assert "  qed" in rows and "  done" in rows, rows  # continuation lines stay inside their subgoal
+
+
+def test_f3_a_row_reported_proved_never_keeps_a_sorry() -> None:
+    from server.app.services import fill_stages as st  # pylint: disable=import-outside-toplevel
+
+    for methods in (["by simp", None], [None, "proof -\nqed"], ["using f by blast", "apply auto\ndone"]):
+        r = _split_row(2)
+        st.finish_split(r, list(methods), None)
+        if r.outcome == "proved":
+            assert "sorry" not in r.replacement, (methods, r.replacement)
+        else:
+            assert r.outcome == "split" and r.replacement.count("subgoal sorry") == 1, (methods, r.replacement)
+
+
 # ----- F12: a load's answer says what the load left, also without a report ----------------------
 
 def _verdict() -> Any:

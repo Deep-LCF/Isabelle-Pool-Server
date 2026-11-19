@@ -101,18 +101,16 @@ def split_skeleton(k: int) -> str:
 
 
 def split_with_leaves(k: int, methods: List[Optional[str]]) -> str:
-    """The split skeleton with the proved leaves closed: ``subgoal by m`` for a
-    proved leaf (``m`` is the leaf's ``by ...`` text), ``subgoal sorry`` for
-    the rest. ``methods`` is in leaf order and has ``k`` entries."""
+    """The split skeleton with the proved leaves closed: ``subgoal`` followed by the leaf's
+    proof, whatever its form (``by …``, ``using … by …``, an ``apply … done`` chain or an Isar
+    ``proof … qed``; continuation lines indented), ``subgoal sorry`` for the rest. ``methods``
+    is in leaf order and has ``k`` entries. Until audit F3 only ``by`` and ``using`` proofs
+    were written, so a leaf proved otherwise counted as proved and stayed ``sorry``."""
     rows = [SPLIT_INTRO]
     for i in range(max(1, int(k))):
-        m = methods[i] if i < len(methods) else None
-        if m and str(m).strip().startswith("by "):
-            rows.append(f"subgoal {str(m).strip()}")
-        elif m and str(m).strip().startswith("using "):
-            rows.append(f"subgoal {str(m).strip()}")
-        else:
-            rows.append("subgoal sorry")
+        m = str(methods[i] or "").strip() if i < len(methods) else ""
+        lines = m.split("\n") if m else ["sorry"]
+        rows.append("\n".join([f"subgoal {lines[0]}"] + [f"  {ln}" for ln in lines[1:]]))
     rows.append("done")
     return "\n".join(rows)
 
