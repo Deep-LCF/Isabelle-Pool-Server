@@ -204,11 +204,12 @@ Two of them are repository gates, not feature tests: `tests/test_dependency_rule
 files, with a ratcheting allow-list). The opt-in live layer `tests/live/` runs against the
 container's server (`docker exec isabelle-pool-server bash -lc 'cd /app && ISABELLE_LIVE_TESTS=1 python -m pytest tests/live -q'`);
 normal runs skip it. It is light by default (owner, 2026-11-19): the main server alone, no second
-server, own gateway or `isabelle build`, about 10 minutes; run it once per mode (strict-mode tests use
-the main server when it is strict, `permissive`-marked ones skip then). Tests that need a second server,
+server, own gateway or `isabelle build`. Run it once per mode, about 10 minutes each: each test runs in
+the mode it targets (strict tests use the main server when it is strict, restarted with
+`ISABELLE_ALLOW_ML_COMMANDS=false`; mode-neutral ones run in the permissive pass). Tests that need a second server,
 an own gateway or a build are `heavy`, skipped unless `ISABELLE_LIVE_HEAVY=1`: an experiment, run only on
 the owner's request, never on the owner's Mac. Run it on an idle local container only. Seeds for pending fixes
-are `xfail(strict=True)` until their fix lands. Two live modules are corpora: `test_verdict_corpora_live.py` (strict small-step and strict big-step must give every body of `tests/live/verdict_corpus.py` its label — honest, failing, cheats — and agree on agent-written runs; add a cheat there when a review finds one) and `test_features_notebook.py` (runs `examples/features.ipynb` headless; needs `pip install nbclient ipykernel` in the container, as for pytest). One-off smoke scripts still live under
+are `xfail(strict=True)` until their fix lands. Two live modules are corpora: `test_verdict_corpora_live.py` (strict small-step and strict big-step must give every body of `tests/live/verdict_corpus.py` its label — honest, failing, cheats — and agree on agent-written runs; add a cheat there when a review finds one) and `test_features_notebook.py` (runs `examples/features.ipynb` headless against the main server; needs `pip install nbclient ipykernel` in the container, as for pytest). One-off smoke scripts still live under
 `claude-work/<task>/` and are not collected.
 
 ### Running the Server Locally
@@ -568,7 +569,7 @@ repo_root/
 - **Theory Corpus**: evaluation/HOL_corpus/Examples/processed/ - small example theories for smoke tests
 - **History**: the two earlier REPL prototypes this server grew out of were removed from the repository on 2026-11-10 (unpublished); `archive/rc0-image/` keeps the RC0 image notes
 - **Demo**: examples/demo.ipynb walks through the API (including a sledgehammer-via-step example); examples/figs/ holds report write-up material
-- **Feature tour**: examples/features.ipynb, one section per caller-visible feature, raw HTTP (helpers in examples/features_support.py), each ending in an `assert`; the strict sections start a strict server on port 8001 (published by docker-compose.yml) and stop it. **Every new caller-visible feature adds a section there** (owner, 2026-11-17), and the live layer runs it
+- **Feature tour**: examples/features.ipynb, one section per caller-visible feature, raw HTTP (helpers in examples/features_support.py), each ending in an `assert`; light (owner, 2026-11-19: the one server it is pointed at, `IPS_URL`; one session; no build, no ATP; a mode-specific section shows the server's own mode). **Every new caller-visible feature adds a section there** (owner, 2026-11-17), as light as the feature allows, and the live layer runs it
 - **Known Issues**: docs/ISSUES.md tracks open bugs and design discussions
 
 ## Response Style
