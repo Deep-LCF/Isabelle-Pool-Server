@@ -1,6 +1,5 @@
 """Session lifecycle: create, acquire, release, info, close, listings, history, stats."""
 import asyncio
-import contextlib
 import time
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -14,7 +13,6 @@ from server.app.core.logging import get_logger, logging_context
 from server.app.dependencies import get_session_manager
 from server.app.errors import Refused, Retry, SessionBusyError, State
 from server.app.services.backend_waits import discard_state_unknown
-from server.app.services.session_ops import op_lock, op_wait_s
 from ..deps import (
     HeapPoolDep,
     LeasedSession,
@@ -181,18 +179,23 @@ DISCARDED_NOTE = ("the session's state was unknown (session_poisoned), so it was
 async def _cancel_fill_job(session_manager: Any, session_id: str, session: Any = None) -> Dict[str, Any]:
     """Cancel + await the session's fill job (fill_sorries B2); what the answer says about it
     (G7, review CR-4): the job's last state and a note, or nothing when no job was running.
-    With ``session``, wait (bounded) until the job's last step has left its thread: a close at
-    once after a job's start met it still running and answered session_busy (feature tour)."""
+    ``cancel_job`` returns once the job's last step has left the session (bounded; audit F11),
+    so release and both closes may go on at once."""
     cancel = getattr(session_manager, "cancel_job", None)
-    if cancel is None or not await cancel(session_id):
+    if cancel is None or not await cancel(session_id, session):
         return {}
-    if session is not None:
-        lock = op_lock(session)
-        with contextlib.suppress(asyncio.TimeoutError):
-            await asyncio.wait_for(lock.acquire(), timeout=op_wait_s())
-            lock.release()
     status = getattr(session_manager, "fill_status", None)
     return {"fill_job": status(session_id) if status is not None else None, "note": FILL_CANCELLED_NOTE}
+
+
+def _busy_after_cancel(exc: SessionBusyError, told: Dict[str, Any], what: str) -> Exception:
+    """The 409 of a release or close that cancelled a fill job and still found the session
+    busy: it says the job was cancelled and carries its last state (review CR-4, audit F11)."""
+    if not told:
+        return exc
+    return Refused(409, "session_busy", f"{exc}; its fill job was cancelled first (fill_job is its "
+                   f"last state); the session was not {what}", State.UNCHANGED, Retry.AFTER_SECONDS,
+                   retry_after_s=5, **told)
 
 
 @router.post("/api/v1/sessions/{session_id}/release")
@@ -208,9 +211,12 @@ async def release_session(
         # Validate the lease BEFORE touching the job (fill_sorries review 4c253fe B1):
         # a caller without the lease must not be able to cancel another client's job.
         session = session_manager.get_session(session_id, lease_id=lease_id, require_lease=True)
-        told = await _cancel_fill_job(session_manager, session_id)  # a fill job ends with the lease
+        told = await _cancel_fill_job(session_manager, session_id, session)  # a fill job ends with the lease
         logger.info("releasing session lease")
-        session_manager.release_session(session_id, lease_id)
+        try:
+            session_manager.release_session(session_id, lease_id)
+        except SessionBusyError as exc:
+            raise _busy_after_cancel(exc, told, "released") from None
         logger.info("session lease released")
         if getattr(session, "poisoned", False):  # never back into the pool (IR-29)
             await asyncio.to_thread(discard_state_unknown, session, session_manager,
@@ -265,7 +271,10 @@ async def close_session(
             logger.info("force-closing unleased session via admin token")
             told = await _cancel_fill_job(  # authorised: cancel BEFORE the backend stops (B2)
                 session_manager, session_id)
-            await asyncio.to_thread(session_manager.close_session, session_id, require_lease=False)
+            try:
+                await asyncio.to_thread(session_manager.close_session, session_id, require_lease=False)
+            except SessionBusyError as exc:
+                raise _busy_after_cancel(exc, told, "closed") from None
         else:
             logger.info("closing session")
             # Validate the lease BEFORE the job is touched (review 4c253fe B1).
@@ -276,11 +285,7 @@ async def close_session(
             try:
                 await asyncio.to_thread(session_manager.close_session, session_id, lease_id=lease_id)
             except SessionBusyError as exc:
-                if not told:
-                    raise
-                raise Refused(409, "session_busy", f"{exc}; its fill job was cancelled first "
-                              "(fill_job is its last state); the session was not closed",
-                              State.UNCHANGED, Retry.AFTER_SECONDS, retry_after_s=5, **told) from None
+                raise _busy_after_cancel(exc, told, "closed") from None
         # Destroy is unrecoverable for in-flight work: audit every one.
         metrics.sessions_force_closed.inc()
         logger.warning(

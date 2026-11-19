@@ -276,6 +276,7 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     peak_rss_bytes: int = 0
     task: Optional["asyncio.Task[None]"] = None
     inflight: Optional["asyncio.Future[Any]"] = None  # the step running in the executor
+    session: Any = None  # the job's own session: cancel_job waits until it is free (F11)
 
     def __post_init__(self) -> None:
         self.results = [TargetResult(target=t) for t in self.targets]
@@ -395,7 +396,7 @@ class FillJobMixin(AtpAttributionMixin):
         if old is not None and old.status in ("queued", "running"):
             raise ValueError("fill_in_flight")
         job = FillJob(
-            session_id=sid,
+            session_id=sid, session=session,
             text=text,
             timeout_s=int(timeout_s),
             max_total_s=float(max_total_s),
@@ -410,9 +411,13 @@ class FillJobMixin(AtpAttributionMixin):
         session_ops.mark_fill_job(session, job.task)  # a 409 on the session names it (IR-31)
         return job
 
-    async def cancel_job(self, session_id: Any) -> bool:
-        """Cancel (and await) the session's job, if any (review B2: before the
-        backend is stopped). Returns True when a job was cancelled."""
+    async def cancel_job(self, session_id: Any, session: Any = None) -> bool:
+        """Cancel (and await) the session's job, if any (review B2: before the backend is
+        stopped), then wait until its last step has left the session, so every caller (the
+        cancel, release and both closes) may release or close it at once. A step runs in a
+        worker thread and cannot be interrupted; the try0 probe and the split reload never set
+        ``inflight``, so the wait is on the session's lock, bounded by the longest wait a step
+        of this job has (audit F11). Returns True when a job was cancelled."""
         job = self._jobs().get(str(session_id))
         if job is None or job.status not in ("queued", "running"):
             return False
@@ -421,12 +426,13 @@ class FillJobMixin(AtpAttributionMixin):
             job.task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await job.task
-        # The step itself runs in a worker thread and cannot be interrupted:
-        # wait for it (bounded by the worker timeout) so the session is no
-        # longer busy when this returns and the caller may close it (review B2).
-        if job.inflight is not None and not job.inflight.done():
+        wait_s = max(http_wait_at_s(job.timeout_s), backend_waits.report_call_wait_s(job.load_timeout))
+        if job.inflight is not None and not job.inflight.done():  # a helper's step (parallel)
             with contextlib.suppress(asyncio.CancelledError, Exception):
-                await asyncio.wait({job.inflight}, timeout=job.timeout_s + 45.0)
+                await asyncio.wait({job.inflight}, timeout=wait_s)
+        sess = session if session is not None else job.session
+        if sess is not None:
+            await session_ops.wait_free(sess, wait_s)
         job.inflight = None
         await asyncio.sleep(0)  # let the slot's done-callback run (review S2)
         job.status, job.finished_at = "cancelled", time.time()

@@ -1,0 +1,111 @@
+"""The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
+per finding, each failing before its fix. Live counterparts: tests/live/test_full_operation_live.py.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any, Dict
+
+from server.app.core.config import Server
+from server.app.errors import SessionBusyError
+
+from test_fill_job import _cmd, _JobMgr, _Session
+from test_memory_api import LEASE, SID, _session  # noqa: F401  (harness)
+from test_memory_api import api  # noqa: F401  pylint: disable=unused-import
+from test_review_caller_reporting import _Releasing
+
+
+# ----- F11: a cancelled fill job's caller finds the session free --------------------------------
+
+class _ProbeSession(_Session):
+    """The fill fake with a slow try0 probe and the ``in_use`` bookkeeping ``start_op`` uses."""
+
+    def __init__(self, replies: Dict[Any, Any], probe_delay: float) -> None:
+        super().__init__(replies)
+        self.probe_delay, self.active = probe_delay, 0
+
+    def _acquire_request(self) -> None:
+        self.active += 1
+
+    def _release_request(self) -> None:
+        self.active -= 1
+
+    @property
+    def in_use(self) -> bool:
+        return self.active > 0
+
+    def fill_probe_at_command(self, index: int, subgoal: int, try0_s: int, nitpick_s: int) -> Dict[str, Any]:
+        time.sleep(self.probe_delay)
+        return {"ok": True, "subgoals": 1, "goal": "A", "shape": "atom", "split": 1, "try0": ""}
+
+
+_CMDS = [_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=12)]
+
+
+def test_f11_cancel_job_returns_once_the_probe_left_the_session() -> None:
+    async def go() -> Any:
+        s = _ProbeSession({(2, 1): {"found": True, "subgoals": 1, "results": ["No proof found"]}}, 0.5)
+        mgr = _JobMgr()
+        mgr.start_fill(s, text="lemma a: A sorry\n", commands=_CMDS, timeout_s=20, max_total_s=600,
+                       provers="", try0_s=5, nitpick_s=0)
+        await asyncio.sleep(0.1)  # the probe is in its thread now; it never sets ``inflight``
+        assert s.in_use
+        cancelled = await mgr.cancel_job(s.session_id)
+        return cancelled, s.in_use, mgr.fill_status(s.session_id)["status"]
+
+    cancelled, in_use, status = asyncio.run(go())
+    assert cancelled and status == "cancelled"
+    assert not in_use, "cancel_job returned while the job's probe still held the session"
+
+
+def test_f11_release_still_busy_after_cancelling_says_the_job_was_cancelled(api) -> None:  # noqa: F811
+    class _Busy(_Releasing):
+        def release_session(self, session_id: Any, lease_id: str) -> bool:
+            raise SessionBusyError("Session is busy and cannot be released")
+
+    r = api(_Busy(_session(), {"status": "running", "filled": 0})).post(
+        f"/api/v1/sessions/{SID}/release", headers=LEASE)
+    body = r.json()
+    assert r.status_code == 409 and body["error"] == "session_busy", r.text
+    assert body["state"] == "unchanged" and "fill job was cancelled" in body["detail"], body
+    assert body["fill_job"]["status"] == "cancelled", body
+
+
+def test_f11_cancel_reaches_the_job_with_the_callers_session(api) -> None:  # noqa: F811
+    seen: Dict[str, Any] = {}
+
+    class _Seen(_Releasing):
+        async def cancel_job(self, session_id: Any, session: Any = None) -> bool:
+            seen["session"] = session
+            return await super().cancel_job(session_id, session)
+
+    sess = _session()
+    r = api(_Seen(sess, {"status": "running", "filled": 0})).post(
+        f"/api/v1/sessions/{SID}/release", headers=LEASE)
+    assert r.status_code == 200 and r.json()["fill_job"]["status"] == "cancelled", r.text
+    assert seen["session"] is sess
+
+
+def test_f11_the_admin_close_reports_the_job_it_cancelled(api, monkeypatch) -> None:  # noqa: F811
+    monkeypatch.setattr(Server, "ADMIN_TOKEN", "admin-secret")
+    r = api(_Releasing(_session(), {"status": "running", "filled": 0})).delete(
+        f"/api/v1/sessions/{SID}", headers={"X-Admin-Token": "admin-secret"})
+    body = r.json()
+    assert r.status_code == 200 and body["fill_job"]["status"] == "cancelled", r.text
+    assert "cancelled" in body["note"], body
+
+
+def test_f11_an_admin_close_still_busy_says_the_job_was_cancelled(api, monkeypatch) -> None:  # noqa: F811
+    monkeypatch.setattr(Server, "ADMIN_TOKEN", "admin-secret")
+
+    class _Busy(_Releasing):
+        def close_session(self, session_id: Any, **kw: Any) -> bool:
+            raise SessionBusyError("Session is busy and cannot be closed")
+
+    r = api(_Busy(_session(), {"status": "running", "filled": 0})).delete(
+        f"/api/v1/sessions/{SID}", headers={"X-Admin-Token": "admin-secret"})
+    body = r.json()
+    assert r.status_code == 409 and body["fill_job"]["status"] == "cancelled", r.text
+

@@ -128,7 +128,7 @@ class _Releasing(_Manager):
         self.session.release_lease()
         return True
 
-    async def cancel_job(self, session_id: Any) -> bool:
+    async def cancel_job(self, session_id: Any, session: Any = None) -> bool:
         if self.job is None:
             return False
         self.job["status"] = "cancelled"

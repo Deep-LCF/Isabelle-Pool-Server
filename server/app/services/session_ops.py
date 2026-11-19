@@ -134,6 +134,19 @@ async def run_op(session: Any, fn: Callable[[], T], wait_s: float,
     return await asyncio.shield(fut)
 
 
+async def wait_free(session: Any, wait_s: float) -> bool:
+    """Wait at most ``wait_s`` until no operation holds the session (its thread has ended);
+    True when it is free. Takes nothing: a cancelled fill job's caller waits here before it
+    releases or closes the session (audit F11)."""
+    lock = op_lock(session)
+    try:
+        await asyncio.wait_for(lock.acquire(), timeout=max(0.001, wait_s))
+    except asyncio.TimeoutError:
+        return False
+    lock.release()
+    return True
+
+
 def mid_operation(session: Any) -> bool:
     """An operation may be using the session's backend now (a reset replaces its prover; the
     sweep leaves its dead-prover check to the request, SRV-34). A step parked for a slot runs

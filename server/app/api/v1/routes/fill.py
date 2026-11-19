@@ -153,7 +153,7 @@ async def fill_status(
 async def fill_cancel(
     session: LeasedSession, session_manager: SessionManagerDep
 ) -> Dict[str, Any]:
-    """Cancel the session\'s job; the current step ends within its own budget."""
-    cancelled = await session_manager.cancel_job(session.session_id)
+    """Cancel the session\'s job; answers once its last step has left the session (audit F11)."""
+    cancelled = await session_manager.cancel_job(session.session_id, session)  # returns once free (F11)
     body: Optional[Dict[str, Any]] = session_manager.fill_status(session.session_id)
     return {"cancelled": cancelled, **(body or {"status": "none"})}
