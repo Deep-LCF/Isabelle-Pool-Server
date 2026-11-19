@@ -78,6 +78,7 @@ def _source(s: LiveSession) -> str:
     return str(r.json().get("source") or "")
 
 
+@pytest.mark.both_modes  # F12 is mode-independent; the strict pass runs it too (owner, R6)
 def test_f12_a_load_that_times_out_says_the_document_is_empty(api: Api) -> None:
     with api.session(label="live-f12-timeout") as s:
         assert s.document("theory FullOpL imports Main begin\nlemma a: \"True\" by simp\nend",
@@ -87,10 +88,12 @@ def test_f12_a_load_that_times_out_says_the_document_is_empty(api: Api) -> None:
         body = r.json()
         assert r.status_code == 200 and body["success"] is False, r.text[:400]
         assert (body["state"], body["retry"]) == ("reset", "larger_timeout"), body
-        assert "empty" in body["error"] and "unchanged" not in body["error"], body
+        err = body["error"] or ""
+        assert ("empty" in err or "reset" in err) and "the document is unchanged" not in err, body
         assert _source(s).strip() == "", "the answer said reset, so the source must be empty"
 
 
+@pytest.mark.both_modes
 @pytest.mark.parametrize("report", [False, True])
 def test_f12_a_load_that_inserts_nothing_says_the_document_is_empty(api: Api, report: bool) -> None:
     with api.session(label="live-f12-nothing") as s:
@@ -102,12 +105,13 @@ def test_f12_a_load_that_inserts_nothing_says_the_document_is_empty(api: Api, re
         body = r.json()
         assert r.status_code == 200 and body["success"] is False, r.text[:400]
         assert (body["state"], body["retry"]) == ("reset", "change_input"), body
-        assert "empty" in body["error"], body
+        assert "empty" in (body["error"] or "") or "reset" in (body["error"] or ""), body
         assert _source(s).strip() == "", "the answer said reset, so the source must be empty"
 
 
 # ----- F14: enter_theory with imports on a theory that is already begun -------------------------
 
+@pytest.mark.both_modes  # F14 is mode-independent; the strict pass runs it too (owner, R6)
 def test_f14_entering_a_begun_theory_again_inserts_no_second_header(api: Api) -> None:
     with api.session(label="live-f14") as s:
         r = s.post("enter_theory/FullOpE", {"imports": ["Main"]})

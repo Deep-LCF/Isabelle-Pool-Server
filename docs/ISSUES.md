@@ -71,6 +71,7 @@ in `DESIGN_CHOICES.md`, not here.
 - [Bug 53: Fill, Sweep, Waits and Shutdown Edge Cases — RESOLVED](#bug-53-fill-sweep-waits-and-shutdown-edge-cases--resolved)
 - [Bug 54: A Step's Borrowed Flags and a Silent Fill Reset — RESOLVED](#bug-54-a-steps-borrowed-flags-and-a-silent-fill-reset--resolved)
 - [Bug 55: Answers That Did Not Tell the Caller What Happened — RESOLVED](#bug-55-answers-that-did-not-tell-the-caller-what-happened--resolved)
+- [Bug 56: The Merge Gate — Fill Splits, Evaluation, Deployment, Builds and Four Answers — RESOLVED](#bug-56-the-merge-gate--fill-splits-evaluation-deployment-builds-and-four-answers--resolved)
 - [Open Findings Tracker](#open-findings-tracker)
 - [Summary of Changes](#summary-of-changes) (Bugs 1–6)
 - [Agent Work Log (dated)](#agent-work-log-dated)
@@ -1939,6 +1940,36 @@ G8 by reading); the full live layer after each round (167, 172, 174 passed).
 
 ---
 
+### Bug 56: The Merge Gate — Fill Splits, Evaluation, Deployment, Builds and Four Answers — RESOLVED
+
+**Severity:** High (a fill result that says `proved` for text that keeps `sorry`; evaluation
+scripts that count failed steps; a turnkey server nobody can reach; a build that keeps running
+after "timed out"; a live layer that passed a server unable to close sessions)
+**Status:** ✅ Resolved 2026-11-19 (tracker FILL-5 to FILL-7, EVAL-1, EVAL-2, DEPLOY-1,
+SRV-38 to SRV-42, TEST-3), commits `9909369` to `e4c5429`; found by the full-operation audit
+(`claude-work/2026-11-19-audit-full-operation/`, F3 to F14), the merge gate the owner set for
+the branch (`REVIEW_FULL_OPERATION.md`). The strict-only findings F1 and F2 are SRV-36 and
+SRV-37: recorded, not fixed (the step-by-step strict mode is frozen).
+
+**What was wrong:** a split leaf proved by an Isar proof or an `apply` chain was written back as
+`subgoal sorry` (F3), and leaves were handed out by count, so a text's own `subgoal sorry`
+lines took a split's results (F4); a parallel job left helpers leased and its workers running
+after an error (F5); the small-step eval scripts accepted any failure whose text lacked the
+word "error" (F6); the arbiter scored without the server's mode (F7); the turnkey run line
+reached nothing (F8); a timed-out build left its Poly/ML process running (F9); the live layer
+swallowed a failed close (F10); a fill job's cancel returned while its step held the session
+(F11); a `report: false` load that timed out said `kept` (F12); `reuse_dirty: false` handed out
+used sessions (F13); a second `enter_theory` with imports looped (F14).
+
+**What changed:** see the tracker rows; one commit per finding, each with a test that failed
+before it (`tests/test_full_operation_fixes.py`, `tests/live/test_full_operation_live.py`).
+
+**Verified:** host suite and mypy after every commit; the live seeds before (xfail) and after
+each server fix; the permissive light pass at the end (86 passed, 0 failed) and the strict pass
+(R6). Not run: anything heavy (F9's build, F3–F5 with ATPs and two sessions).
+
+---
+
 ### [To-do]Issue 1: How Isabelle do parallel
 When have parallel "have x" statements, can we do this in step. And how do we retrive information when one line is stucked in loop. That is, we need error retrieval for a proof chunk, the server should not just return a timeout error, it should tell, when we build the MCP server, the agent what part of that proof chunk just went wrong.
 
@@ -2178,5 +2209,6 @@ disk; the entries are kept as the historical record. Summary of work completed:
 | 2026-11-17 | **Fix round for the fix round's review, W1–W9 (Bugs 52–53)** | On `impl-scala-backend-fixes`, one commit per step after the owner's "Implement W1–W9" (O21 "success: false", IR-44 "New field", merge after the round): a strict document keeps Isabelle's errors with `report: false` (W1, IR-41); the strict verdict wins over a probe failure, rolled-back reads are void (W2, IR-42, IR-50, IR-51); `close()` skips a cancelled queued job, which had left the prover running (W2a, found while gating); the sweep judges a prover under a parked fill step (W3, IR-43); a step must start at a token boundary (W4, IR-40, IR-24); the walk's edge cases (W5, IR-45, IR-46, IR-48, IR-49); `failed_proofs` (W6, IR-44); the fill reload is checked, outdated rows say why, one busy flag per job (W7, IR-47, IR-53, IR-56); 409 `snapshot_outdated` and `sledgehammer_slots_busy`, snapshot waits in report waits, the Protocol rule (W8, IR-52, IR-54, IR-55, IR-57); `esc` and CLAUDE.md's lease paragraphs (W9, IR-58, IR-59). Evidence `claude-work/2026-11-16-impl-round3-review2-fixes/NOTES.md`. Not pushed, not merged | internal notes (2026-11-17 fix round; plan folder `REVIEW_IMPL_ROUND3_ROUND2.md`, `REPLY_REVIEW_IMPL_ROUND3_ROUND2.md`) |
 | 2026-11-17 | **`main` moved back; fix round for the W round's review, X1–X3 (Bug 54)** | Owner: "these commits should not be in main, the main version should be where the fix has not started": local `main` moved back to `c723e06` (= `origin/main`, the owner's build-kill fix), so the merges `82e9115`, `38310a2`, `898d42e` and the fast-forward to `710a058` are off `main` and stay on `impl-scala-backend-fixes`; nothing was pushed. Owner's order: the experiments and the repo restructure are built on top of the fix, and all of it reaches `main` once the experiments pass and the restructure is done. Then, on the owner's "fix": a step the backend did not keep reads no flags (X1, IR-60, Scala `Repl_Result.in_node`); a failed split-pass reload ends the fill job `error` with its reset in `error`, its results kept (X2, IR-61, owner "Error, keep results"); records (X3, IR-62). Gates: host 1443 passed / 193 skipped, mypy 375, `scala_build` OK, the full live layer 157 passed (154 before, plus the three IR-60 cases). | review `REVIEW_IMPL_ROUND3_ROUND3.md`; internal notes |
 | 2026-11-17 | **The caller-reporting audit and its fix rounds K1, C1–C4 (Bug 55)** | Owner: "all the tool call should clearly report to the caller why it is not successful or why nothing is done". A read-only audit by four reviewers (HTTP, services, Scala/ML, MCP/client) gave 91 rows, merged into 47 findings, the worst reproduced live (two reviewer claims corrected by the live probes). Owner's answers: structured `state`/`retry` fields, a rejected header rolled back in both modes, a rollback past a document load refused, implement all rounds. K1 the contract and its guard test; C1 success-shaped no-ops and wedged sessions; C2 ended sessions, backend errors, texts; C3 fill, heap, big-step, checkpoints; C4 the MCP servers and the client. Departures: `retry` gained `check_state`; the memory 503's tier is `memory_state`. Gates: host 1530 passed, mypy 358, `scala_build` OK, the full live layer after each server round (174 passed after C3). | audit, plan and evidence: `claude-work/2026-11-17-plan-caller-reporting-and-features/`, `claude-work/2026-11-17-impl-caller-reporting/` |
+| 2026-11-19 | **The merge gate: F3–F14 of the full-operation audit (Bug 56)** | Owner: freeze the step-by-step strict mode (F1, F2 recorded as SRV-36, SRV-37), fix the mode-independent findings, each with a light regression test. Twelve findings, one commit each (F7 in two): fill split and parallel jobs, eval counting, the arbiter's mode and gate, the turnkey bind, the build kill, the live layer's close, four contract answers. Light gates only; nothing heavy run. | `claude-work/2026-11-19-impl-full-operation-fixes/` |
 
-*Last updated: 2026-11-17.*
+*Last updated: 2026-11-19.*
