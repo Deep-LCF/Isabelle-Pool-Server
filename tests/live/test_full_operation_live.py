@@ -121,3 +121,36 @@ def test_f14_entering_a_begun_theory_again_inserts_no_second_header(api: Api) ->
         assert (body["state"], body["retry"]) == ("unchanged", "change_input"), body
         src = _source(s)
         assert src.count("theory FullOpE imports") == 1 and "lemma a" in src, src
+
+
+# ----- F13: acquire with reuse_dirty: false never hands out a session another holder used --------
+
+def test_f13_a_session_used_by_enter_and_chunk_is_not_handed_out_as_clean(api: Api) -> None:
+    """Two HOL sessions live for a few seconds (about 4 GB on the one server)."""
+    a = api.http.post(f"{Api.S}/acquire", json={"theories": ["Main"], "field": "HOL", "reuse_dirty": False},
+                      timeout=300).json()
+    sa = LiveSession(api, a["session_id"], a["lease_id"])
+    sb, released = None, False
+    try:
+        assert sa.post("enter_theory/FullOpD", {"imports": ["Main"]}).status_code == 200
+        assert sa.verify_chunk('lemma aux: "True" by simp').json()["success"] is True
+        r = api.http.post(f"{Api.S}/{sa.sid}/release", headers={"X-Lease-Id": sa.lease}, timeout=300)
+        assert r.status_code == 200, r.text[:300]
+        released = True
+        b = api.http.post(f"{Api.S}/acquire", json={"theories": ["Main"], "field": "HOL", "reuse_dirty": False},
+                          timeout=300).json()
+        sb = LiveSession(api, b["session_id"], b["lease_id"])
+        assert b["session_id"] != a["session_id"] and b.get("reused") is False, (a, b)
+        assert "aux" not in _source(sb)
+    finally:
+        if sb is not None:
+            with sb:
+                pass
+        if not released:
+            with sa:
+                pass
+        elif sb is None or sb.sid != sa.sid:  # take A's released session back and close it
+            back = api.http.post(f"{Api.S}/acquire", json={"theories": ["Main"], "field": "HOL"},
+                                 timeout=300).json()
+            with LiveSession(api, back["session_id"], back["lease_id"]):
+                pass

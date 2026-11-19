@@ -268,6 +268,45 @@ def test_f12_a_failed_load_says_what_it_left(flags: Dict[str, bool], report: Any
     assert document_outcome(False, _verdict(), None, report, False, result) == want
 
 
+# ----- F13: a session any holder called is never handed out as clean ----------------------------
+
+def test_f13_a_leased_call_marks_the_session_used(api) -> None:  # noqa: F811
+    from test_memory_api import _Manager  # pylint: disable=import-outside-toplevel
+
+    sess = _session()
+    assert vars(sess).get("used") is None
+    r = api(_Manager(sess)).get(f"/api/v1/sessions/{SID}", headers=LEASE)
+    assert r.status_code == 200, r.text
+    assert vars(sess).get("used") is True
+
+
+def test_f13_acquire_with_reuse_dirty_false_skips_a_used_session() -> None:
+    import uuid  # pylint: disable=import-outside-toplevel
+
+    from server.app.services.session import _Isabelle_Session  # pylint: disable=import-outside-toplevel
+    from server.app.services.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
+
+    sm = SessionManager()
+    key = sm.build_dependency_key(["Main"], "HOL")
+    s = _Isabelle_Session(session_id=uuid.uuid4(), session_theories=["Main"], session_field="HOL",
+                          backend=object(), dependency_key=key)
+    sm._lru[s.session_id] = s  # pylint: disable=protected-access
+
+    def find(reuse_dirty: bool) -> Any:
+        with sm._lock:  # pylint: disable=protected-access
+            got = sm._find_and_lease_session_locked(  # pylint: disable=protected-access
+                lease_id="B", theories=["Main"], field="HOL", reuse_dirty=reuse_dirty)
+        if got is not None:
+            got.release_lease()
+        return got
+
+    assert find(False) is s  # never called: clean
+    vars(s)["used"] = True  # a holder called it (enter_theory, verify_chunk, … or a read)
+    assert s.command_history == []
+    assert find(False) is None
+    assert find(True) is s
+
+
 # ----- F14: enter_theory with imports on a theory that already holds text -------------------------
 
 def _entering(node: str) -> Any:

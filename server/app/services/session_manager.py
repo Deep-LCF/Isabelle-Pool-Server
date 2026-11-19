@@ -435,8 +435,8 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 continue
             if session.dependency_key != target_key:
                 continue
-            if not reuse_dirty and len(session.command_history) > 0:
-                continue
+            if not reuse_dirty and (session.command_history or getattr(session, "__dict__", {}).get("used")):
+                continue  # history, or any call under a lease (audit F13)
             if not session.try_acquire_lease(lease_id):
                 continue
             self._lru.move_to_end(sid, last=True)

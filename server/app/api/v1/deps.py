@@ -88,6 +88,10 @@ def leased_session(
     # every attribute access is an error (the security tests) are left alone.
     if getattr(session, "__dict__", {}).get("poisoned", False):  # state unknown: discard, 404
         raise SessionPoisoned(POISONED_TEXT)  # main.py's handler discards it (SRV-28)
+    if isinstance(getattr(session, "__dict__", None), dict):
+        # any call under a lease counts as use: `acquire` with reuse_dirty=false then skips the
+        # session, which enter_theory and verify_chunk used to leave looking clean (audit F13)
+        session.__dict__["used"] = True
     return session
 
 
