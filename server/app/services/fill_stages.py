@@ -115,18 +115,43 @@ def split_with_leaves(k: int, methods: List[Optional[str]]) -> str:
     return "\n".join(rows)
 
 
+def skeleton_spans(job: Any, bad: List[int]) -> Dict[int, Tuple[int, int]]:
+    """Where each split skeleton lies in the second pass's text (``job.patched_text()``):
+    ``{split target index: (first line, last line)}``, 1-based. A replacement moves every
+    target after it (document order) down by the lines it adds (audit F4)."""
+    reps = {r.target.index: r.replacement for r in job.results if r.replacement}
+    splits = {r.target.index for r in job.results if r.stage == STAGE_SPLIT}
+    spans: Dict[int, Tuple[int, int]] = {}
+    shift = 0
+    for t in sorted(job.targets, key=lambda x: (x.line, x.col)):
+        rep = reps.get(t.index)
+        if rep is None or t.index in bad:
+            continue
+        added = rep.count("\n")
+        if t.index in splits:
+            spans[t.index] = (t.line + shift, t.line + shift + added)
+        shift += added
+    return spans
+
+
+def split_leaves(leaves: List[Any], spans: Dict[int, Tuple[int, int]]) -> List[Any]:
+    """The second pass's targets: the ``subgoal`` sorries inside a split skeleton. The text's
+    own ``subgoal sorry`` lines (first-pass targets) are not leaves (audit F4)."""
+    return [t for t in leaves if any(a <= t.line <= b for a, b in spans.values())]
+
+
 def leaf_methods_by_split(
-    split_results: List[Any], leaf_results: List[Any]
+    split_results: List[Any], leaf_results: List[Any], spans: Dict[int, Tuple[int, int]]
 ) -> Dict[int, List[Optional[str]]]:
-    """Group the second pass's leaf results (document order) under their split
-    targets (document order): the first split's K leaves come first, and so
-    on. Returns ``{split target index: [method or None] * K}``."""
+    """Each split target's leaf methods, from the leaves inside its own skeleton (``spans``),
+    in leaf order and padded to its K. Returns ``{split target index: [method or None] * K}``.
+    Until audit F4 the leaves were dealt out by count, so a text's own ``subgoal sorry`` lines
+    took a split's results."""
     out: Dict[int, List[Optional[str]]] = {}
-    pos = 0
     for sr in split_results:
         k = max(1, int(getattr(sr, "split_k", 1) or 1))
-        chunk = leaf_results[pos : pos + k]
-        pos += k
+        first, last = spans.get(sr.target.index, (0, -1))
+        chunk = [lr for lr in leaf_results if first <= lr.target.line <= last][:k]
         out[sr.target.index] = [
             (lr.replacement if lr.outcome == SH_PROVED else None) for lr in chunk
         ] + [None] * (k - len(chunk))
@@ -374,7 +399,7 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     """Load the pass-1 patch (proved replacements plus split skeletons), attack
     the skeletons' leaves with try0 and the hammer (no further split), then
     close out each split target: kept with its proved leaves, or reverted."""
-    patched, _bad = job.patched_text()
+    patched, bad = job.patched_text()
 
     def load() -> Any:
         try:
@@ -408,7 +433,8 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
         job.error = f"split pass: {why}; the splits were reverted"  # the job ends `error` (IR-61)
         return
     report = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
-    leaves = new_leaf_targets(report.get("commands") or [])
+    spans = skeleton_spans(job, bad)  # each split's own leaves, by line (audit F4)
+    leaves = split_leaves(new_leaf_targets(report.get("commands") or []), spans)
     job.leaf_results = [result_cls(target=t) for t in leaves]
     saved_text, job.text = job.text, patched   # leaf patches are located in the new text
     try:
@@ -416,7 +442,7 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     finally:
         job.text = saved_text
     splits = [r for r in job.results if r.stage == STAGE_SPLIT]
-    grouped = leaf_methods_by_split(splits, job.leaf_results)
+    grouped = leaf_methods_by_split(splits, job.leaf_results, spans)
     for r in splits:
         finish_split(r, grouped.get(r.target.index, []), None)
 

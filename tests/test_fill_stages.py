@@ -156,9 +156,10 @@ def test_finish_split_keeps_proved_leaves_and_reverts_an_empty_split():
 def test_leaf_results_are_grouped_under_their_split_in_document_order():
     a = SimpleNamespace(target=_target(index=3), split_k=2)
     b = SimpleNamespace(target=_target(index=9), split_k=1)
-    leaves = [SimpleNamespace(outcome="proved", replacement="by simp"), SimpleNamespace(outcome="none", replacement=None),
-              SimpleNamespace(outcome="proved", replacement="by auto")]
-    g = st.leaf_methods_by_split([a, b], leaves)
+    leaves = [SimpleNamespace(target=SimpleNamespace(line=3), outcome="proved", replacement="by simp"),
+              SimpleNamespace(target=SimpleNamespace(line=4), outcome="none", replacement=None),
+              SimpleNamespace(target=SimpleNamespace(line=8), outcome="proved", replacement="by auto")]
+    g = st.leaf_methods_by_split([a, b], leaves, {3: (2, 5), 9: (7, 9)})  # by line (audit F4)
     assert g == {3: ["by simp", None], 9: ["by auto"]}
 
 

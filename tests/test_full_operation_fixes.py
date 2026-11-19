@@ -281,6 +281,65 @@ def test_f3_a_row_reported_proved_never_keeps_a_sorry() -> None:
             assert r.outcome == "split" and r.replacement.count("subgoal sorry") == 1, (methods, r.replacement)
 
 
+# ----- F4: the split pass gives each split its own leaves, by where its skeleton lies ------------
+
+def _cmd4(i: int, kind: str, line: int, col: int = 3) -> Dict[str, Any]:
+    return {"i": i, "kind": kind, "line": line, "node_line": line + 1,
+            "range": {"start": {"line": line + 1, "col": col}, "end": {"line": line + 1, "col": col + 5}}}
+
+
+def test_f4_a_text_s_own_subgoal_sorry_never_takes_a_split_s_leaves() -> None:
+    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    from server.app.services import fill_stages as st  # pylint: disable=import-outside-toplevel
+
+    # the submitted text: L1 with two own `subgoal sorry` (pass-1 targets that stay open), then
+    # L2's sorry, which pass 1 split into two leaves
+    text = ('lemma L1: "A \\<and> B"\n  apply (rule conjI)\n  subgoal sorry\n  subgoal sorry\n  done\n'
+            'lemma L2: "C \\<and> D"\n  sorry\n')
+    own1 = fs.SorryTarget(3, 2, 3, 4, 11, 16, "subgoal")
+    own2 = fs.SorryTarget(5, 4, 4, 5, 11, 16, "subgoal")
+    l2 = fs.SorryTarget(9, 8, 7, 8, 3, 8, "lemma")
+    job = fs.FillJob(session_id="s", text=text, timeout_s=30, max_total_s=600, provers="",
+                     targets=[own1, own2, l2])
+    split = job.results[2]
+    split.stage, split.outcome, split.split_k = st.STAGE_SPLIT, st.OUTCOME_SPLIT, 2
+    split.replacement = st.split_skeleton(2)
+    patched, bad = job.patched_text()
+    assert not bad and patched.split("\n")[7:9] == ["  subgoal sorry", "  subgoal sorry"], patched
+    # the reload's report: the own sorries at lines 3, 4; L2's skeleton leaves at lines 8, 9
+    cmds = [_cmd4(0, "lemma", 1), _cmd4(1, "apply", 2), _cmd4(2, "subgoal", 3), _cmd4(3, "sorry", 3, 11),
+            _cmd4(4, "subgoal", 4), _cmd4(5, "sorry", 4, 11), _cmd4(6, "done", 5),
+            _cmd4(7, "lemma", 6), _cmd4(8, "apply", 7), _cmd4(9, "subgoal", 8), _cmd4(10, "sorry", 8, 11),
+            _cmd4(11, "subgoal", 9), _cmd4(12, "sorry", 9, 11), _cmd4(13, "done", 10)]
+    spans = st.skeleton_spans(job, bad)
+    leaves = st.split_leaves(st.new_leaf_targets(cmds), spans)
+    assert [t.line for t in leaves] == [8, 9], leaves  # the text's own lines 3, 4 are not leaves
+    leaf_results = [fs.TargetResult(target=t) for t in leaves]
+    for lr, rep in zip(leaf_results, ["by simp", "by auto"]):
+        lr.outcome, lr.replacement = "proved", rep
+    grouped = st.leaf_methods_by_split([split], leaf_results, spans)
+    assert grouped[l2.index] == ["by simp", "by auto"], grouped
+    st.finish_split(split, grouped[l2.index], None)
+    assert split.outcome == "proved", split
+
+
+def test_f4_two_splits_each_get_their_own_leaves() -> None:
+    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    from server.app.services import fill_stages as st  # pylint: disable=import-outside-toplevel
+
+    text = 'lemma a: "A \\<and> B"\n  sorry\nlemma b: "C \\<and> D \\<and> E"\n  sorry\n'
+    ta = fs.SorryTarget(2, 1, 2, 3, 3, 8, "lemma")
+    tb = fs.SorryTarget(5, 4, 4, 5, 3, 8, "lemma")
+    job = fs.FillJob(session_id="s", text=text, timeout_s=30, max_total_s=600, provers="", targets=[ta, tb])
+    for r, k in zip(job.results, (2, 3)):
+        r.stage, r.outcome, r.split_k, r.replacement = st.STAGE_SPLIT, st.OUTCOME_SPLIT, k, st.split_skeleton(k)
+    patched, bad = job.patched_text()
+    spans = st.skeleton_spans(job, bad)
+    assert spans == {2: (2, 5), 5: (7, 11)}, (spans, patched)
+    lines = patched.split("\n")
+    assert all(lines[n - 1].strip() == "subgoal sorry" for n in (3, 4, 8, 9, 10)), patched
+
+
 # ----- F12: a load's answer says what the load left, also without a report ----------------------
 
 def _verdict() -> Any:
