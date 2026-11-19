@@ -163,3 +163,56 @@ def test_f10_the_test_s_own_error_stays_the_reported_one(monkeypatch, capsys) ->
         with s:
             raise KeyError("the test's own failure")
     assert "close of session sid-1 answered 500" in capsys.readouterr().out
+
+
+# ----- F6: the small-step eval scripts decide on `success`, never on wording ---------------------
+
+# today's failure texts (Isabelle's, Scala's step timeout, success_checker's PIDE fallback): none
+# holds the word "error", so the old classifier took each for an accepted warning
+_FAILED_STEP_TEXTS = [
+    "Failed to finish proof⌂:\ngoal (1 subgoal):\n 1. False",
+    'Undefined fact: "foo_bar"',
+    "Command timed out after 30000 ms (still running) — rolled back, the document is unchanged; "
+    "retry with a larger timeout",
+    "a command of this step failed (PIDE status failed) without an error message",
+    "Warning: introduced fixed type variable",
+]
+
+
+@pytest.mark.parametrize("text", _FAILED_STEP_TEXTS)
+def test_f6_a_failed_step_is_never_accepted(text: str) -> None:
+    from evaluation.scripts.eval_stats import step_accepted  # pylint: disable=import-outside-toplevel
+
+    assert step_accepted({"success": False, "error": text}) is False
+    assert step_accepted({"success": True, "error": None}) is True
+
+
+def test_f6_the_eval_script_stops_at_a_failed_step(tmp_path) -> None:
+    from evaluation.scripts import eval_smallstep_server_client_1_worker_no_reuse as ev  # pylint: disable=import-outside-toplevel
+
+    thy = tmp_path / "T.thy"
+    thy.write_text('theory T imports Main begin\nlemma a: "False" by simp\nlemma b: "True" by simp\nend\n')
+
+    class _Client:
+        def __init__(self) -> None:
+            self.steps = 0
+
+        async def create_session(self, imports: Any, field: Any) -> Dict[str, Any]:
+            return {"session_id": "s", "lease_id": "l"}
+
+        async def enter_theory(self, *a: Any, **k: Any) -> Dict[str, Any]:
+            return {"success": True}
+
+        async def execute_command(self, sid: str, command: str, **k: Any) -> Dict[str, Any]:
+            self.steps += 1
+            if "False" in command:
+                return {"success": False, "error": _FAILED_STEP_TEXTS[0], "subgoals": []}
+            return {"success": True, "error": None, "subgoals": []}
+
+        async def close_session(self, *a: Any, **k: Any) -> Dict[str, Any]:
+            return {"success": True}
+
+    client = _Client()
+    res = asyncio.run(ev.run_theory(client, thy, field="HOL", timeout=10, print_steps=False))  # type: ignore[arg-type]
+    assert res.ok is False and res.accepted_steps < res.total_steps, res
+    assert not res.steps[-1].accepted and "Failed to finish proof" in (res.steps[-1].error or "")
