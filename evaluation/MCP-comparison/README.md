@@ -380,6 +380,12 @@ Headline numbers use `arbiter_solved`. Field notes:
   | `retry: safe`, `after_seconds`, `check_state`, `new_session`, `never`, or no `retry` (a 200 `check_unavailable` or memory failure, a 409 `bigstep_busy`, a 503 `bigstep_time_cut` or `memory_pressure`) | no verdict |
   | a timeout, a connection error, a body that cannot be read | no verdict |
 
+  Rows written before this rule (2026-11-20) keep the score they were given: no old result is
+  rewritten. Before 2026-11-20 (results round B2) every arbiter failure, and every non-2xx
+  answer, was "unsolved"; from B2 to this rule every non-2xx answer was "no verdict" (so a
+  strict server's refused cheat was left out of pass@1) and every 200 answer was solved or
+  unsolved.
+
 - `wall_s` — agent phase only (starts after setup); `setup_s` is recorded separately and
   is **not** a comparison metric (the three systems have fundamentally different setup
   models: warm jEdit vs fresh session vs LSP launch).
