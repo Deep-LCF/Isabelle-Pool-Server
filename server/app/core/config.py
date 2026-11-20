@@ -115,6 +115,10 @@ class Heap:
     STATE_DIR: Final = os.getenv("ISABELLE_HEAP_POOL_DIR", os.path.join(_ISABELLE_USER_DIR, "heap_pool"))
     MAX_CONCURRENT_BUILDS: Final = int(os.getenv("ISABELLE_MAX_CONCURRENT_BUILDS", "1"))
     BUILD_TIMEOUT_S: Final = float(_heap_env("BUILD_TIMEOUT_S", "3600"))
+    # The bound on a heap build request's first memory check (it runs on the admission
+    # threads; a heap request has no timeout of its own): past it, 409 heap_busy, nothing was
+    # built (owner, round 2 decision 4 (b)).
+    ADMISSION_WAIT_S: Final = 30.0
     DEFAULT_TASK_GROUP: Final = "default"
     # The Isabelle tool every server-run build uses (big-step, the heap pool): our
     # component's `ips_build`, Isabelle's `build` without the user's preferences file

@@ -16,6 +16,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, Query
 
+from server.app.core.config import Heap
 from server.app.core.logging import get_logger, logging_context
 from server.app.dependencies import get_heap_pool, get_session_manager
 from server.app.errors import Refused, Retry, State
@@ -47,7 +48,9 @@ async def build_heap(
 ):
     """Build or rebuild the heap for (task_group, project). 409 while a build
     for that key is in progress; build passing IS the verification gate.
-    503 (Retry-After) while the memory gate has no room for a build process."""
+    503 memory_pressure (retry unknown) while the memory gate has no room for a build
+    process; 409 heap_busy when its first check does not finish within
+    ``Heap.ADMISSION_WAIT_S`` (it runs on the admission threads, round 2 decision 4 (b))."""
     with logging_context():
         logger.info("heap build requested group=%s project=%s", request.task_group, request.project)
         # Order: schema validation (done) -> already building (409) -> memory
@@ -61,7 +64,14 @@ async def build_heap(
                 f"build already in progress for {request.task_group}:{request.project}; nothing "
                 f"was started: poll GET /api/v1/heaps/{request.task_group}/{request.project}"
             )
-        await asyncio.to_thread(session_manager.require_memory_for_build, "heap")
+        try:  # on the admission threads, bounded (round 2 decision 4 (b))
+            await session_manager.build_admit("heap", within=Heap.ADMISSION_WAIT_S)
+        except asyncio.TimeoutError:
+            raise Refused(409, "heap_busy", (
+                f"the memory admission check (is there room for another build?) did not finish "
+                f"within {Heap.ADMISSION_WAIT_S:g} s; nothing was built. Whether a retry helps is "
+                "unknown: GET /api/v1/memory shows the server's memory"),
+                State.UNCHANGED, Retry.UNKNOWN) from None
         entry = await heap_pool.build(
             request.task_group, request.project, request.session_name,
             built_by=request.task_group, admit=lambda: session_manager.build_admit("heap"),

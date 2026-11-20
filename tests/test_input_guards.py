@@ -426,7 +426,7 @@ def test_build_endpoint_stays_open_without_token(tmp_path, monkeypatch):
         def require_memory_for_build(self, kind):
             return None
 
-        async def build_admit(self, kind):  # the gate again, with the build slot held (B9)
+        async def build_admit(self, kind, within=None):  # both checks (B9; round 2 decision 4)
             return None
 
     out = asyncio.run(r.build_heap(req, pool, session_manager=_NoPressure()))

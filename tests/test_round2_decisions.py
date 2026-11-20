@@ -150,3 +150,72 @@ def test_r2_a_wait_over_the_fraction_is_cut(fake_build, tmp_path, monkeypatch):
     fake_build["delays"] = [0.6, 5.0]
     _a, b = _two_builds(tmp_path, monkeypatch, 0.8)
     assert b.status_code == 503 and b.json()["error"] == "bigstep_time_cut", b.json()
+
+
+# ---- R4 (item 4 (b)): the heap route's first memory check, on the admission threads, bounded --
+
+
+def _heap_client(check: Any) -> Any:
+    """POST /api/v1/heaps/build against a real SessionManager whose build memory check is
+    ``check(kind)``; the heap pool must not start a build (it records the attempt)."""
+    from fastapi.testclient import TestClient  # noqa: PLC0415
+
+    from server.app.dependencies import get_heap_pool, get_session_manager  # noqa: PLC0415
+    from server.app.main import app  # noqa: PLC0415
+    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+
+    sm = SessionManager()  # no gateway
+    sm.memory_management_enabled = True
+    sm.require_memory_for_build = check  # type: ignore[method-assign]
+    started: list[str] = []
+
+    class _Pool:
+        def get(self, task_group: str, project: str) -> None:
+            return None
+
+        async def build(self, *a: Any, **k: Any) -> Any:
+            started.append("build")
+            from server.app.services.heap_pool import HeapBuildInProgress  # noqa: PLC0415
+            raise HeapBuildInProgress("stub: the test stops here")
+
+    app.dependency_overrides[get_session_manager] = lambda: sm
+    app.dependency_overrides[get_heap_pool] = lambda: _Pool()
+    return TestClient(app, raise_server_exceptions=False), started, app
+
+
+def _heap_post(client: Any) -> Any:
+    from pathlib import Path  # noqa: PLC0415
+    project = str(Path(__file__).resolve().parents[1] / "examples" / "heap_demo_project")
+    return client.post("/api/v1/heaps/build", json={"task_group": "alpha", "project": project})
+
+
+def test_r4_the_first_heap_check_runs_on_the_admission_threads():
+    import threading  # noqa: PLC0415
+    threads: list[str] = []
+    client, started, app = _heap_client(lambda kind: threads.append(threading.current_thread().name))
+    try:
+        _heap_post(client)
+    finally:
+        app.dependency_overrides.clear()
+    assert threads and threads[0].startswith("ips-build-admit"), threads
+    assert started == ["build"]
+
+
+def test_r4_a_first_heap_check_that_does_not_finish_in_time_is_refused(monkeypatch):
+    import time  # noqa: PLC0415
+
+    from server.app.core.config import Heap  # noqa: PLC0415
+    monkeypatch.setattr(Heap, "ADMISSION_WAIT_S", 0.2, raising=False)
+    client, started, app = _heap_client(lambda kind: time.sleep(1.0))
+    try:
+        t0 = time.monotonic()
+        r = _heap_post(client)
+        took = time.monotonic() - t0
+    finally:
+        app.dependency_overrides.clear()
+    body = r.json()
+    assert r.status_code == 409 and body["error"] == "heap_busy", body
+    assert body["state"] == "unchanged" and body["retry"] == "unknown", body
+    assert "memory" in body["detail"] and "nothing was built" in body["detail"], body
+    assert took < 0.8, took
+    assert started == []
