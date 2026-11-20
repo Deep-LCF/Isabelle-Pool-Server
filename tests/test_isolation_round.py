@@ -539,3 +539,51 @@ def test_b6_a_call_that_changes_the_document_is_refused_while_a_fill_job_runs(wo
             time.sleep(0.05)
         after = _put_document(client, sid, a["lease_id"], "theory T imports Main begin\n" + B_TEXT)
         assert after.status_code != 409  # the job ended: the document is the client's again
+
+
+# --- B7 (J12): max_total_s is kept ------------------------------------------------------------
+
+
+def test_b7_no_step_starts_after_max_total_s() -> None:
+    """The reviewer's case: a target with three subgoals, 0.3 s per step, a 0.4 s budget."""
+    three = {"ok": True, "subgoals": 3, "goal": "A", "shape": "atom", "split": 1, "try0": ""}
+
+    def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
+        time.sleep(0.3)
+        return {"found": True, "subgoals": 3, "results": ["Try this: by simp (1 ms)"]}
+
+    async def go() -> Any:
+        mgr, sess = _FMgr(), _FSess(probes={0: three}, hammer=hammer)
+        job = _start(mgr, sess, 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
+                     max_total_s=0.4, try0_s=1)
+        while job.status not in ("done", "cancelled", "error"):
+            await asyncio.sleep(0.02)
+        return job, sess
+
+    job, sess = asyncio.run(go())
+    deadline = job.created_at + job.max_total_s
+    assert not [t for t, *_ in sess.calls if t > deadline]  # no step started after the budget
+    assert job.finished_at - job.created_at < job.max_total_s + 0.35  # at most the step in flight
+    row = job.to_dict()["results"][0]
+    assert row["outcome"] == "partial" and "max_total_s" in str(row["reason"])
+
+
+def test_b7_no_split_reload_after_max_total_s() -> None:
+    """A split target whose hammer step ends after the budget: no reload, the hammer's verdict."""
+    def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
+        time.sleep(0.5)
+        return {"found": True, "subgoals": 1, "results": ["No proof found"]}
+
+    async def go() -> Any:
+        mgr, sess = _FMgr(), _FSess(probes={0: CONJ}, hammer=hammer)
+        job = _start(mgr, sess, 'lemma a: "C & D"\n  sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 2, 3)],
+                     max_total_s=0.3, try0_s=1, split=True)
+        while job.status not in ("done", "cancelled", "error"):
+            await asyncio.sleep(0.02)
+        return job, sess
+
+    job, sess = asyncio.run(go())
+    assert not sess.loads  # the split pass's reload never started
+    row = job.to_dict()["results"][0]
+    assert row["outcome"] == "none" and row["stage"] == "sledgehammer"
+    assert "max_total_s" in str(row["reason"])

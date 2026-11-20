@@ -182,8 +182,8 @@ async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dic
     """Stage 1 on one target: the backend probe in the session's worker thread.
     Records goal / shape / split / nitpick on the result and returns the raw
     probe dict (``{}`` when probing is off or the backend declined)."""
-    if job.try0_s <= 0 and job.nitpick_s <= 0 and not job.split:
-        return {}
+    if (job.try0_s <= 0 and job.nitpick_s <= 0 and not job.split) or past_deadline(job):
+        return {}  # past max_total_s: the hammer step says why it did not run (J12)
     t0 = time.time()
 
     def call() -> Any:
@@ -482,7 +482,13 @@ def stage_counts(results: List[Any]) -> Dict[str, int]:
 async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, result_cls: Any) -> None:
     """Load the pass-1 patch (proved replacements plus split skeletons), attack
     the skeletons' leaves with try0 and the hammer (no further split), then
-    close out each split target: kept with its proved leaves, or reverted."""
+    close out each split target: kept with its proved leaves, or reverted. Nothing starts after
+    ``max_total_s`` (verify J12): a split whose leaves were not tried is the hammer's verdict."""
+    if past_deadline(job):
+        for r in job.results:
+            if r.stage == STAGE_SPLIT:
+                unsplit(r)
+        return
     patched, bad = job.patched_text()
 
     def load() -> Any:
@@ -526,7 +532,24 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     await run_pass(manager, job, job.leaf_results, [session], slots, allow_split=False)
     grouped = leaf_methods_by_split(splits, job.leaf_results, spans)
     for r in splits:
-        finish_split(r, grouped.get(r.target.index, []), None)
+        mine = job.leaves_by_split.get(r.target.index, [])
+        if past_deadline(job) and all(lr.outcome == "skipped" for lr in mine):
+            unsplit(r)  # not one leaf tried: the budget ran out first (J12)
+        else:
+            finish_split(r, grouped.get(r.target.index, []), None)
+
+
+def past_deadline(job: Any) -> bool:
+    """The job's ``max_total_s`` has run out: no step, probe or reload starts now (verify J12)."""
+    return bool(time.time() - job.created_at > job.max_total_s)
+
+
+def unsplit(result: Any) -> None:
+    """A split whose leaves were never tried: back to the hammer's verdict, which it was."""
+    step = result.per_subgoal[0] if result.per_subgoal else None
+    result.stage, result.replacement = STAGE_HAMMER, None
+    result.outcome = step.outcome if step is not None else "none"
+    result.reason = "the hammer found no proof; max_total_s ran out before its split leaves were tried"
 
 
 def _probe_not_run(result: Any, why: str) -> Dict[str, Any]:

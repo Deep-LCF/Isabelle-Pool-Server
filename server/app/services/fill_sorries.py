@@ -497,12 +497,18 @@ class FillJobMixin(AtpAttributionMixin):
                 job.parked_reason = None
 
         took: List[bool] = []
+        if fill_stages.past_deadline(job):  # no step starts after max_total_s (J12)
+            return StepResult(subgoal, OUTCOME_SKIPPED, reason="max_total_s ran out before this step")
 
         async def take_slot() -> None:  # FILL-4: only once the session's lock is ours
             if slots is not None:
                 await slots.acquire(parkable=True, on_wait=on_wait,
                                     deadline=job.created_at + job.max_total_s)
                 took.append(True)
+                if fill_stages.past_deadline(job):  # the lock wait used the rest (J12)
+                    took.clear()
+                    await slots.release()
+                    raise SlotWaitExpired(None)
 
         def call() -> Any:
             if isar:
