@@ -159,9 +159,9 @@ def _facts(manager: Any) -> Dict[str, Any]:
 
 
 def suspend_all(manager: Any, cause: str) -> Suspension:
-    """On the event loop: mark every session suspended, cancel every fill job, reset every run
-    kept in the background. Returns at once; the cancels and resets run as their own tasks
-    (each waits for its session's running step, which finishes)."""
+    """On the event loop: mark every session suspended, stop every fill job (its task is
+    cancelled now), reset every run kept in the background. Returns at once; each reset runs as
+    its own task and waits for its session's running step, which finishes."""
     s = Suspension(time.time(), cause, lambda: _facts(manager))
     manager.memory_suspension = s
     loop = asyncio.get_running_loop()
