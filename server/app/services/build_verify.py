@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import os
 import re
@@ -8,8 +9,10 @@ import signal
 import tempfile
 import time
 import uuid
+from collections import OrderedDict
 from pathlib import Path
-from typing import Awaitable, Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
+from typing import (AsyncIterator, Awaitable, Callable, Dict, FrozenSet, List, Optional, Sequence,
+                    Tuple)
 
 from server.app.core.logging import get_logger
 from server.app.core.isabelle_env import child_env, isabelle_executable
@@ -209,6 +212,11 @@ def build_mode() -> str:
     return "build_permissive" if Server.ALLOW_ML_COMMANDS else "build_strict"
 
 
+# The successes the cache keeps, least recently used out first (isolation B3, P6: it grew
+# without a bound, a few KiB per distinct text).
+CACHE_SIZE = 1024
+
+
 class BuildVerifier:
     def __init__(
         self,
@@ -217,6 +225,7 @@ class BuildVerifier:
         max_concurrent_builds: int = 4,
         build_jobs_per_request: int = 1,
         temp_parent: Optional[Path] = None,
+        cache_size: Optional[int] = None,
     ) -> None:
         self.isabelle_bin = isabelle_bin or isabelle_executable()  # like the gateway, not PATH
         self.build_jobs_per_request = build_jobs_per_request
@@ -225,8 +234,25 @@ class BuildVerifier:
         self._sem = asyncio.Semaphore(max_concurrent_builds)
         # Builds currently running `isabelle build` (memory facts payload).
         self.inflight = 0
-        self._cache: Dict[str, BigStepExecuteResult] = {}
-        self._locks: Dict[str, asyncio.Lock] = {}
+        self.cache_size = CACHE_SIZE if cache_size is None else cache_size
+        self._cache: "OrderedDict[str, BigStepExecuteResult]" = OrderedDict()
+        # One lock per key while a request for it runs, with the count of its holders and
+        # waiters: the last one out removes it (B3), so the map holds only requests in flight.
+        self._locks: Dict[str, Tuple[asyncio.Lock, List[int]]] = {}
+
+    def _cached(self, key: str) -> Optional[BigStepExecuteResult]:
+        """A cached success for ``key`` (now the most recently used), served with no build time."""
+        hit = self._cache.get(key)
+        if hit is None:
+            return None
+        self._cache.move_to_end(key)
+        return hit.model_copy(update={"execution_time": 0.0})
+
+    def _remember(self, key: str, result: BigStepExecuteResult) -> None:
+        self._cache[key] = result
+        self._cache.move_to_end(key)
+        while len(self._cache) > max(0, self.cache_size):
+            self._cache.popitem(last=False)
 
     async def verify(
         self,
@@ -261,19 +287,21 @@ class BuildVerifier:
         else:
             deps = normalize_theories(self.extract_imports(theory_text))
         dependency_key = build_dependency_key(parent_session, deps)
-        # the verdict depends on the mode (S3f checks only when strict), so the cache does too
+        # the verdict depends on the mode (S3f checks only when strict) and on the name the text
+        # must declare (a hit used to skip that check: isolation B3, P6), so the key does too;
+        # the field is in it as the parent session
         mode = "permissive" if Server.ALLOW_ML_COMMANDS else "strict"
-        theory_hash = stable_theory_hash(parent_session, f"{dependency_key}|{mode}", theory_text)
+        theory_hash = stable_theory_hash(
+            parent_session, f"{dependency_key}|{mode}|{theory_name}", theory_text)
 
-        cached = self._cache.get(theory_hash)
+        cached = self._cached(theory_hash)
         if cached is not None:
-            return cached.model_copy(update={"execution_time": 0.0})
+            return cached
 
-        lock = self._locks.setdefault(theory_hash, asyncio.Lock())
-        async with lock:
-            cached = self._cache.get(theory_hash)
+        async with self._key_lock(theory_hash):
+            cached = self._cached(theory_hash)
             if cached is not None:
-                return cached.model_copy(update={"execution_time": 0.0})
+                return cached
 
             if admit is not None:
                 await admit()
@@ -291,8 +319,22 @@ class BuildVerifier:
                     self.inflight -= 1
 
             if result.success:
-                self._cache[theory_hash] = result
+                self._remember(theory_hash, result)
             return result
+
+    @contextlib.asynccontextmanager
+    async def _key_lock(self, key: str) -> AsyncIterator[None]:
+        """One request per key at a time (the second one of a text waits and then reads the
+        cache). The lock is removed when its last holder or waiter leaves (B3)."""
+        lock, users = self._locks.setdefault(key, (asyncio.Lock(), [0]))
+        users[0] += 1
+        try:
+            async with lock:
+                yield
+        finally:
+            users[0] -= 1
+            if users[0] == 0:
+                self._locks.pop(key, None)
 
     def extract_imports(self, text: str) -> list[str]:
         # Canonical parse (theory_parsing): comment-stripped and header-anchored,
