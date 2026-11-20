@@ -11,13 +11,13 @@ import time
 import uuid
 from collections import OrderedDict
 from pathlib import Path
-from typing import (AsyncIterator, Awaitable, Callable, Dict, FrozenSet, List, Optional, Sequence,
-                    Tuple)
+from typing import (Any, AsyncIterator, Awaitable, Callable, Dict, FrozenSet, List, Optional,
+                    Sequence, Tuple)
 
 from server.app.core.logging import get_logger
 from server.app.core.isabelle_env import child_env, isabelle_executable
 from server.app.core.config import Heap, RegularExp, Server
-from server.app.errors import TheoryNameRefused
+from server.app.errors import BigStepBusy, TheoryNameRefused
 from server.app.services.internal_models import BigStepExecuteResult
 from server.app.services import strict_check
 from server.repl.src.python import process_tree
@@ -217,6 +217,33 @@ def build_mode() -> str:
 CACHE_SIZE = 1024
 
 
+_BUSY_WHY = {
+    "lock": "the same text's build, sent before it, still ran (when that build succeeds, a "
+            "retry reads its result)",
+    "slot": "every big-step build slot stayed in use",
+    "start": "the waits and checks before the build used all of it",
+}
+
+
+def _busy(why: str, timeout: float) -> BigStepBusy:
+    return BigStepBusy(f"this request's timeout ({timeout:.1f} s) ran out before its build could "
+                       f"start: {_BUSY_WHY[why]}; nothing was built: retry later, or with a "
+                       "larger timeout")
+
+
+async def _wait_until(acquire: Callable[[], Awaitable[Any]], deadline: float, timeout: float,
+                      why: str) -> None:
+    """``acquire()`` within the request's ``deadline`` (``time.monotonic``), else ``BigStepBusy``:
+    the waits count in a big-step request's timeout (isolation B9, P4; they had no bound)."""
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise _busy(why, timeout)
+    try:
+        await asyncio.wait_for(acquire(), left)
+    except asyncio.TimeoutError:
+        raise _busy(why, timeout) from None
+
+
 class BuildVerifier:
     def __init__(
         self,
@@ -266,7 +293,16 @@ class BuildVerifier:
     ) -> BigStepExecuteResult:
         """Verify ``theory_text``; ``admit`` (the memory gate) is awaited only on
         a cache miss, right before a build process would start — an already
-        verified theory is served from the cache even under memory pressure."""
+        verified theory is served from the cache even under memory pressure.
+
+        ``timeout`` is the whole request's budget (isolation B9, P4): the waits for the same
+        text's earlier request and for a build slot count in it, and the build gets what they
+        leave. A wait that uses it up raises ``BigStepBusy`` (409; nothing was built).
+        ``admit`` runs before the slot wait (no queueing when there is no room now) and again
+        once the slot is held (P5: a queued build used to start on the first check); the build
+        is counted in ``inflight`` right after that second check, with no await between, so the
+        next check counts it."""
+        deadline = time.monotonic() + timeout
         try:
             reserved = await global_theories(self.isabelle_bin)
         except RuntimeError as exc:
@@ -298,22 +334,28 @@ class BuildVerifier:
         if cached is not None:
             return cached
 
-        async with self._key_lock(theory_hash):
+        async with self._key_lock(theory_hash, deadline, timeout):
             cached = self._cached(theory_hash)
             if cached is not None:
                 return cached
 
             if admit is not None:
                 await admit()
-            async with self._sem:
-                self.inflight += 1
+            async with self._slot(deadline, timeout):
+                if admit is not None:
+                    await admit()  # again, with the slot held (P5)
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise _busy("start", timeout)
+                self.inflight += 1  # no await since the check: the next one counts this build
                 try:
                     result = await self._run_build(
                         theory_name=theory_name,
                         theory_text=theory_text,
                         parent_session=parent_session,
                         dependency_key=dependency_key,
-                        timeout=timeout,
+                        timeout=left,
+                        budget=timeout,
                     )
                 finally:
                     self.inflight -= 1
@@ -323,18 +365,31 @@ class BuildVerifier:
             return result
 
     @contextlib.asynccontextmanager
-    async def _key_lock(self, key: str) -> AsyncIterator[None]:
+    async def _key_lock(self, key: str, deadline: float, timeout: float) -> AsyncIterator[None]:
         """One request per key at a time (the second one of a text waits and then reads the
-        cache). The lock is removed when its last holder or waiter leaves (B3)."""
+        cache), the wait bounded by the request's ``deadline`` (B9). The lock is removed when
+        its last holder or waiter leaves (B3)."""
         lock, users = self._locks.setdefault(key, (asyncio.Lock(), [0]))
         users[0] += 1
         try:
-            async with lock:
+            await _wait_until(lock.acquire, deadline, timeout, "lock")
+            try:
                 yield
+            finally:
+                lock.release()
         finally:
             users[0] -= 1
             if users[0] == 0:
                 self._locks.pop(key, None)
+
+    @contextlib.asynccontextmanager
+    async def _slot(self, deadline: float, timeout: float) -> AsyncIterator[None]:
+        """A build slot (``max_concurrent_builds``), the wait bounded by ``deadline`` (B9)."""
+        await _wait_until(self._sem.acquire, deadline, timeout, "slot")
+        try:
+            yield
+        finally:
+            self._sem.release()
 
     def extract_imports(self, text: str) -> list[str]:
         # Canonical parse (theory_parsing): comment-stripped and header-anchored,
@@ -350,7 +405,9 @@ class BuildVerifier:
         parent_session: str,
         dependency_key: str,
         timeout: float,
+        budget: Optional[float] = None,
     ) -> BigStepExecuteResult:
+        """Build within ``timeout``: what the request's ``budget`` left after its waits."""
         start = time.perf_counter()
 
         declared = extract_theory_name(theory_text)
@@ -441,10 +498,14 @@ class BuildVerifier:
                 logger.warning("isabelle build session=%s timed out after %.0fs; killing its process group",
                                session_name, timeout)
                 await kill_build_tree(proc, mark)
+                waited = (budget or timeout) - timeout
+                spent = (f" (the request's timeout is {budget:.1f}s; {waited:.1f}s of it went "
+                         "before the build started, waiting for a build slot or the same "
+                         "text's earlier build)" if budget and waited >= 0.05 else "")
                 return BigStepExecuteResult(
                     success=False,
-                    error=f"isabelle build timed out after {timeout:.1f}s; nothing was verified: "
-                          "retry with a larger timeout", retry="larger_timeout",
+                    error=f"isabelle build timed out after {timeout:.1f}s{spent}; nothing was "
+                          "verified: retry with a larger timeout", retry="larger_timeout",
                     execution_time=time.perf_counter() - start,
                     mode=build_mode(),
                     theory_verified=False,

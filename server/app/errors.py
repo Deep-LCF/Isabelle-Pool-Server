@@ -328,3 +328,13 @@ class SlotsBusyError(SessionBusyError):
     state = State.UNCHANGED
     retry = Retry.AFTER_SECONDS
     retry_after_s: Optional[int] = 5
+
+
+class BigStepBusy(SessionBusyError):
+    """A big-step request's timeout ran out while it waited for a build slot, or for the same
+    text's build sent before it (isolation B9, P4: the waits had no bound). Nothing was built."""
+    status = 409
+    error_word = "bigstep_busy"
+    state = State.UNCHANGED
+    retry = Retry.AFTER_SECONDS
+    retry_after_s: Optional[int] = 5

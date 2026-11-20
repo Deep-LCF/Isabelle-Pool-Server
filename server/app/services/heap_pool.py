@@ -37,7 +37,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from server.app.core.config import Heap, Server
 from server.app.core import isabelle_env, metrics
@@ -278,8 +278,10 @@ class HeapPool:
         project: str,
         session_name: Optional[str] = None,
         built_by: Optional[str] = None,
+        admit: Optional[Callable[[], Awaitable[None]]] = None,
     ) -> Dict[str, Any]:
-        """Build (or rebuild) the heap for (task_group, project).
+        """Build (or rebuild) the heap for (task_group, project). ``admit`` (the memory gate)
+        runs once the build slot is held, before anything is written (isolation B9, P5).
 
         Raises HeapBuildInProgress (409) if a build for this key is running,
         HeapBuildFailed on a failed isabelle build (entry recorded as failed).
@@ -294,6 +296,8 @@ class HeapPool:
             )
         async with lock:
             async with self._build_semaphore:
+                if admit is not None:  # `building` is set before _build_locked's first await
+                    await admit()
                 return await self._build_locked(task_group, project, session_name, built_by)
 
     async def _build_locked(

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -166,11 +168,23 @@ async def handle_heap_pool_error(request: Request, exc: HeapPoolError) -> JSONRe
     return exception_answer(exc, "heap pool error")
 
 
+def _json_safe(value: Any) -> Any:
+    """A float JSON cannot carry (NaN, ±inf) as its text. The 422 echoes the refused input, so
+    a refused ``"timeout": NaN`` made the encoder fail and the answer a 500 (isolation B9)."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(v) for v in value]
+    return value
+
+
 @app.exception_handler(RequestValidationError)
 async def handle_request_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
     """422 for a request the schema refuses: nothing ran (``detail`` keeps FastAPI's list)."""
     logger.warning("invalid request on %s: %s", request.url.path, exc.errors())
-    return failure_response(422, "invalid_request", jsonable_encoder(exc.errors()),
+    return failure_response(422, "invalid_request", _json_safe(jsonable_encoder(exc.errors())),
                             State.UNCHANGED, Retry.CHANGE_INPUT)
 
 

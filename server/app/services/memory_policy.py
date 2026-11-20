@@ -111,6 +111,8 @@ class MemoryPolicyMixin:
     build_verifier: Any
     heap_pool: Any = None  # set by the app lifespan (builds-in-flight facts)
     creates_in_flight: int = 0  # backends being created right now (budget reservation)
+    # build_admit's lock, with the event loop it belongs to (isolation B9)
+    _build_admission: Optional[Tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = None
 
     # ----- budget admission (batch 3) ---------------------------------------
     def reserved_bytes(self) -> int:
@@ -416,6 +418,15 @@ class MemoryPolicyMixin:
         )
 
     async def build_admit(self, kind: str) -> None:
-        """Async form of the gate for ``BuildVerifier.verify(admit=...)``: runs
-        the file reads off the event loop (Bug 16 rule)."""
-        await asyncio.to_thread(self.require_memory_for_build, kind)
+        """Async form of the gate for ``BuildVerifier.verify(admit=...)`` and
+        ``HeapPool.build(admit=...)``: runs the file reads off the event loop
+        (Bug 16 rule). One check at a time, server-wide (isolation B9, P5): its
+        caller counts its build (``BuildVerifier.inflight``, a heap entry's
+        ``building``) as soon as this returns, with no await between, so the
+        next check counts it and two builds never pass on the same room."""
+        loop = asyncio.get_running_loop()
+        held = self._build_admission
+        if held is None or held[0] is not loop:  # one lock per event loop (tests run several)
+            held = self._build_admission = (loop, asyncio.Lock())
+        async with held[1]:
+            await asyncio.to_thread(self.require_memory_for_build, kind)

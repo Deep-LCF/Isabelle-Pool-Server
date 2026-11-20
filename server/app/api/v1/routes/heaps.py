@@ -52,7 +52,9 @@ async def build_heap(
         logger.info("heap build requested group=%s project=%s", request.task_group, request.project)
         # Order: schema validation (done) -> already building (409) -> memory
         # gate (503) -> build, so an invalid or duplicate request keeps its
-        # real answer under pressure (review eb85b86 S5).
+        # real answer under pressure (review eb85b86 S5). The gate runs again
+        # once the build slot is held: a queued build meets the memory of its
+        # start (isolation B9, P5).
         existing = heap_pool.get(request.task_group, request.project)
         if existing and existing.get("status") == "building":
             raise HeapBuildInProgress(
@@ -62,7 +64,7 @@ async def build_heap(
         await asyncio.to_thread(session_manager.require_memory_for_build, "heap")
         entry = await heap_pool.build(
             request.task_group, request.project, request.session_name,
-            built_by=request.task_group,
+            built_by=request.task_group, admit=lambda: session_manager.build_admit("heap"),
         )
         return heap_entry_response(entry)
 

@@ -261,7 +261,9 @@ class Timeouts:
     # Added ABOVE a JVM-enforced wall budget (step / diagnostic) for the Python-side
     # future timeout, so the backend's own timeout result always arrives first.
     BACKEND_GRACE_S: Final      = float(os.getenv("ISABELLE_TIMEOUT_BACKEND_GRACE", "10.0"))
-    BIGSTEP_DEFAULT: Final      = float(os.getenv("ISABELLE_TIMEOUT_BIGSTEP", "300.0"))
+    # Big-step's default `timeout`, clamped to the cap like COMMAND_DEFAULT (isolation B9, P3).
+    BIGSTEP_DEFAULT_CONFIGURED: Final = float(os.getenv("ISABELLE_TIMEOUT_BIGSTEP", "300.0"))
+    BIGSTEP_DEFAULT: Final      = min(BIGSTEP_DEFAULT_CONFIGURED, REQUEST_CAP_S)
     IDLE_DEFAULT: Final       = float(os.getenv("ISABELLE_TIMEOUT_STATUS", "300.0"))
     PROOF_STATE: Final          = float(os.getenv("ISABELLE_TIMEOUT_PROOF_STATE", "30.0"))
     CHECKPOINT_SAVE: Final      = float(os.getenv("ISABELLE_TIMEOUT_CHECKPOINT_SAVE", "30.0"))

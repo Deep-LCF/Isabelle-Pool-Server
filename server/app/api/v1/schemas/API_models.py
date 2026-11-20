@@ -18,7 +18,8 @@ from server.app.api.v1.schemas.heap_models import (  # noqa: F401  pylint: disab
     AvailableHeap, AvailableHeapsResponse, HeapBuildRequest, HeapEntryResponse, HeapGroupInfo,
     HeapGroupsResponse, HeapListResponse, HeapManifestResponse, HeapTheoryFile,
 )
-from .answer_fields import ANSWER_ERROR, ANSWER_NOTE, ANSWER_RETRY, ANSWER_STATE, NO_WALK
+from .answer_fields import (ANSWER_ERROR, ANSWER_NOTE, ANSWER_RETRY, ANSWER_STATE, BIGSTEP_TIMEOUT,
+                            NO_WALK)
 
 
 def _opt_safe_name(what: str):
@@ -311,7 +312,8 @@ class BigStepTheoryRequest(BaseModel):
     dependencies: List[str] = Field(default_factory=list)
     field: str | None = None
     theory: str
-    timeout: float = Timeouts.BIGSTEP_DEFAULT
+    timeout: float = Field(default=Timeouts.BIGSTEP_DEFAULT, gt=0, le=Timeouts.REQUEST_CAP_S,
+                           allow_inf_nan=False, description=BIGSTEP_TIMEOUT)  # B9 (P3, P4)
 
     check_dependencies = field_validator("dependencies")(classmethod(_opt_imports))
     # both are written into the generated ROOT and file name (SRV-27, EVAL_S3F R0)
