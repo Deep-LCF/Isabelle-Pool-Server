@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from server.app.errors import Retry, State
 from server.app.services.backend_waits import ERROR_KIND_PROBE_FAILED, ERROR_KIND_SESSION_POISONED
-from server.app.services.success_checker import ERROR_KIND_PROVER_DIED
+from server.app.services.success_checker import ERROR_KIND_MEMORY, ERROR_KIND_PROVER_DIED
 
 Outcome = Tuple[Optional[str], Optional[str]]
 GONE = (ERROR_KIND_PROVER_DIED, ERROR_KIND_SESSION_POISONED)
@@ -94,6 +94,26 @@ def document_outcome(success: bool, verdict: Any, override: Optional[str], repor
     if left_nothing:  # the old document was reset and the new text never reached the node
         return _words(State.RESET, Retry.CHANGE_INPUT)
     return _words(State.KEPT, Retry.CHANGE_INPUT)
+
+
+#: The wait a big-step memory failure names (the memory 503's ``retry_after_s``).
+MEMORY_RETRY_AFTER_S = 5
+BIGSTEP_MEMORY_NOTE = (f"the build ran out of memory: this is no verdict on the text, nothing was "
+                       f"verified; retry after {MEMORY_RETRY_AFTER_S} s (GET /api/v1/memory "
+                       "shows the server's memory)")
+
+
+def bigstep_outcome(success: bool, retry: str, error_kind: Optional[str]) -> Tuple[
+        Optional[str], Optional[str], Optional[str]]:
+    """``POST …/bigstep``: ``(state, retry, note)``. A build keeps nothing, so a failure leaves
+    the state unchanged (G31). A build that ran out of memory is no verdict on the text: retry
+    after a time, not with another text (isolation round 2 B2, P7); otherwise the build's own
+    ``retry`` (``change_input`` for a failed proof, ``larger_timeout``, ``safe``)."""
+    if success:
+        return None, None, None
+    if error_kind == ERROR_KIND_MEMORY:
+        return State.UNCHANGED.value, Retry.AFTER_SECONDS.value, BIGSTEP_MEMORY_NOTE
+    return State.UNCHANGED.value, retry, None
 
 
 RESET_EMPTY_TEXT = "the load reset the previous document first, so the document is empty now"

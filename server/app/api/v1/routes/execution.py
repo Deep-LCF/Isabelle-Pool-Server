@@ -3,7 +3,7 @@ entry, the lease-free big-step build, and the stateless header parser."""
 import asyncio
 from typing import Any, Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
 from server.app.core.config import Logging
 from server.app.errors import (BackendRunningTimeout, ImportsNotCovered, Refused, Retry, SessionError,
@@ -23,8 +23,8 @@ from server.app.services.success_checker import ERROR_KIND_PROVER_DIED
 from server.app.services.theory_parsing import parse_theory_header, suggested_field
 
 from ..outcomes import (
-    KEPT_NOTE, KEPT_RUNNING_NOTE, RESET_EMPTY_TEXT, RESET_OUTPUT, RESET_TIMEOUT_TEXT, STEP_UNCHANGED,
-    chunk_failure_text, chunk_outcome,
+    KEPT_NOTE, KEPT_RUNNING_NOTE, MEMORY_RETRY_AFTER_S, RESET_EMPTY_TEXT, RESET_OUTPUT,
+    RESET_TIMEOUT_TEXT, STEP_UNCHANGED, bigstep_outcome, chunk_failure_text, chunk_outcome,
     document_outcome, enter_note, session_note, step_outcome)
 from ..deps import EditingSession, LeasedSession, SessionManagerDep
 from ..memory_hooks import (
@@ -317,7 +317,8 @@ async def enter_theory(
 
 
 @router.post("/api/v1/sessions/bigstep", response_model=CommandResponse)
-async def execute_big_step(request: BigStepTheoryRequest, session_manager: SessionManagerDep):
+async def execute_big_step(request: BigStepTheoryRequest, session_manager: SessionManagerDep,
+                           response: Response):
     result = await session_manager.verify_big_step_build(
         theory_name=request.theory_name,
         theory=request.theory,
@@ -326,17 +327,21 @@ async def execute_big_step(request: BigStepTheoryRequest, session_manager: Sessi
         timeout=request.timeout,
     )
     failed = not result.success  # big-step keeps nothing: a failure leaves no state (G31)
+    error_kind = result.error_kind or (kind_for(result.error, session_manager) if failed else None)
+    state, retry, note = bigstep_outcome(result.success, result.retry, error_kind)
+    if retry == Retry.AFTER_SECONDS.value:  # out of memory: no verdict, retry later (B2, P7)
+        response.headers["Retry-After"] = str(MEMORY_RETRY_AFTER_S)
     return CommandResponse(
         success=result.success,
         output=result.output,
         error=result.error,
-        error_kind=result.error_kind or (kind_for(result.error, session_manager) if failed else None),
+        error_kind=error_kind,
         subgoals=result.subgoals,
         execution_time=result.execution_time,
         mode=result.mode,
         theory_verified=result.theory_verified,
         used_sorry=None, oracles=None, failed_proofs=None,  # no walk ran (isolation B4, P2)
-        state=State.UNCHANGED.value if failed else None, retry=result.retry if failed else None,
+        state=state, retry=retry, note=note,
     )
 
 
