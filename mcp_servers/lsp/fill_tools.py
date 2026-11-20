@@ -11,6 +11,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 import httpx
+from mcp.server.fastmcp import Context
 
 from ..common import dump_json as _j
 from ..common.memory_advice import parse_http_error
@@ -177,6 +178,7 @@ async def isabelle_fill_sorries(
     isar: Optional[bool] = None,
     split: Optional[bool] = None,
     parallel: Optional[int] = None,
+    ctx: Optional[Context] = None,
 ) -> str:
     """Let the SERVER run sledgehammer on every `sorry` of the file. Protocol:
     write the proof with `sorry` at every goal you cannot close (also inside
@@ -206,7 +208,7 @@ async def isabelle_fill_sorries(
     is checked with nitpick (`nitpick_s`, default 10): outcome `false` with the
     counterexample means the STATEMENT is wrong, not the proof. Every failed
     row carries `goal`, the subgoal text. `parallel` sessions share the work."""
-    binding, _ = await _bound_synced(file_path)
+    binding, _ = await _bound_synced(file_path, ctx)
     text = binding.cached_text
     if text is None:
         with open(binding.file_path, encoding="utf-8") as fh:
@@ -249,13 +251,13 @@ async def isabelle_fill_sorries(
 
 
 @tool()
-async def isabelle_fill_status(file_path: str) -> str:
+async def isabelle_fill_status(file_path: str, ctx: Optional[Context] = None) -> str:
     """The state of the file's fill job (after isabelle_fill_sorries returned
     `continuing: true`): the same result shape — `continuing` stays true while
     the job runs (queue_position, parked, eta_s tell why), false once it is
     done/cancelled/error, then write `patched_text` to the file and verify.
     Polling keeps the file session alive. Does not re-sync the file."""
-    binding = pool.peek_binding(file_path)  # never opens (review aa96c6d S1)
+    binding = pool.peek_binding(file_path, ctx=ctx)  # never opens (review aa96c6d S1)
     if binding is None:
         return _j(_no_fill_job())
     try:
@@ -271,12 +273,12 @@ async def isabelle_fill_status(file_path: str) -> str:
 
 
 @tool()
-async def isabelle_fill_cancel(file_path: str) -> str:
+async def isabelle_fill_cancel(file_path: str, ctx: Optional[Context] = None) -> str:
     """Stop the file's fill job: the step in flight ends within its own
     timeout_s, later `sorry`s are reported `skipped`, and the partial
     `patched_text` (the proofs found so far) is returned in the same shape.
     Also the way to free the session when the job is parked at critical."""
-    binding = pool.peek_binding(file_path)  # never opens (review aa96c6d S1)
+    binding = pool.peek_binding(file_path, ctx=ctx)  # never opens (review aa96c6d S1)
     if binding is None:
         return _j(_no_fill_job())
     c = await pool.client()

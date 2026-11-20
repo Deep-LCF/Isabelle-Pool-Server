@@ -20,6 +20,9 @@ KIND_THEORY = "theory"  # stepwise: the connection's current theory
 KIND_BATCH = "batch"  # stepwise verify_batch item (transient)
 KIND_BINDING = "binding"  # lsp: an open file
 KIND_SCRATCH = "scratch"  # lsp: a warm scratch session
+# Held for every connection of the process: any connection may use a warm scratch session
+# (each use is a full reset load) and close it while idle, so each one counts it as its own.
+SHARED_KINDS = (KIND_SCRATCH,)
 
 
 @dataclass
@@ -133,11 +136,11 @@ class SessionRegistry:
         return list(self._entries.values())
 
     def owned(self, owner: Any = None) -> List[Entry]:
-        """Entries of ``owner``; every entry when ``owner`` is None (a
-        single-agent server such as the LSP one)."""
+        """Entries of ``owner`` (both servers: the caller's MCP connection) and the entries
+        every connection shares (``SHARED_KINDS``); every entry when ``owner`` is None."""
         if owner is None:
             return self.all()
-        return [e for e in self._entries.values() if e.owner == owner]
+        return [e for e in self._entries.values() if e.owner == owner or e.kind in SHARED_KINDS]
 
     def ids(self, owner: Any = None) -> set[str]:
         """Session ids of ``owner`` (all when None)."""

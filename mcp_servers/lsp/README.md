@@ -13,7 +13,10 @@ convention, matching the server's report `range` fields).
 
 ## Sync model (copied buffer)
 
-The MCP never writes files. Per open file it keeps a text cache; **every
+The MCP never writes files. Per open file it keeps a session and a text cache, for each
+MCP connection apart: two agents on one streamable-HTTP process that open the same path get
+two sessions, and neither sees, lists or releases the other's files (with stdio each agent
+has its own process). **Every
 file-scoped tool call first re-reads the file from disk**; if the text changed
 since the last sync, the new text is pushed via `load_document(report=true)`
 (the lean-lsp-mcp `reload_from_disk` analog). If the server evicted the session
@@ -35,9 +38,9 @@ Lifecycle:
 Memory (see "Memory protocol" below):
 | Tool | What it does |
 |---|---|
-| `isabelle_list_sessions()` | What this MCP holds (open files + warm scratch sessions): idle time, expiry, memory per session (`ref` is display-only) |
-| `isabelle_memory_status()` | Server memory state, used/limit, what you hold vs. what others hold, advice |
-| `isabelle_release_idle(max_idle_s?)` | Close idle warm scratch sessions; with `max_idle_s > 0` also release idle open files (opt-in: next query reloads) |
+| `isabelle_list_sessions()` | What this MCP holds for you (your open files + its warm scratch sessions, which every connection shares): idle time, expiry, memory per session (`ref` is display-only) |
+| `isabelle_memory_status()` | Server memory state, used/limit, what you hold vs. what others hold (other connections' files included), advice |
+| `isabelle_release_idle(max_idle_s?)` | Close idle warm scratch sessions; with `max_idle_s > 0` also release your idle open files, never another connection's (opt-in: next query reloads) |
 
 Read-only (each syncs first):
 | Tool | What it does |

@@ -1,10 +1,11 @@
 """File→session bindings (the copied-buffer sync model) + warm scratch pool.
 
-Copied-buffer model: the MCP NEVER writes files. Each open file maps to a leased
-session; EVERY file-scoped tool call re-reads the file from disk and, if the text
-changed since the last sync, pushes it via ``load_document(text, report=true)``
-(the lean-lsp-mcp reload_from_disk analog). A server-side 404 (session evicted)
-rebinds transparently.
+Copied-buffer model: the MCP NEVER writes files. Each file a connection opens maps to a
+leased session of its own (keyed by MCP connection and path, as stepwise keys its theory:
+two agents of one HTTP process never share one, M3); EVERY file-scoped tool call re-reads
+the file from disk and, if the text changed since the last sync, pushes it via
+``load_document(text, report=true)`` (the lean-lsp-mcp reload_from_disk analog). A
+server-side 404 (session evicted) rebinds transparently.
 
 Bindings ACQUIRE (not create) their session, passing the file's own header
 imports as the acquire `theories`: a session released by another binding with
@@ -116,6 +117,7 @@ class FileBinding:
     lease_id: str
     task_group: str
     heap_session: Optional[str] = None
+    conn: Any = None  # the MCP connection that holds it (LspPool.conn_key)
     cached_text: Optional[str] = None
     last_report: Optional[Dict[str, Any]] = None
     # the load's own verdict (success, error, error_kind, state, retry, note, flags): the report
@@ -127,9 +129,10 @@ class FileBinding:
 class LspPool(GymClientMixin):
     def __init__(self) -> None:
         self._init_client(Config.GYM_URL, Config.HTTP_TIMEOUT, Config.SERVER_UDS)
-        self._bindings: Dict[str, FileBinding] = {}
+        self._bindings: Dict[Tuple[Any, str], FileBinding] = {}  # (connection, canonical path)
         self._bindings_lock = asyncio.Lock()
-        self._creating: Dict[str, asyncio.Future] = {}  # in-flight binding creations (single-flight)
+        self._creating: Dict[Tuple[Any, str], asyncio.Future] = {}  # in-flight creations (single-flight)
+        self._default_conn = object()  # the connection of a call without ctx (direct calls, tests)
         # scratch pool: context key -> (queue of idle sessions, created count)
         self._scratch: Dict[Tuple, asyncio.Queue] = {}
         self._scratch_counts: Dict[Tuple, int] = {}
@@ -141,9 +144,18 @@ class LspPool(GymClientMixin):
 
     # ---------------------------------------------------------- file bindings
 
+    def conn_key(self, ctx: Any) -> Any:
+        """The caller's MCP connection, as stepwise finds it: ``ctx.session`` (one per HTTP
+        connection, the only one under stdio), else the pool's default (a call without ctx)."""
+        try:
+            sess = ctx.session if ctx is not None else None
+        except Exception:  # pylint: disable=broad-exception-caught  # outside a request
+            sess = None
+        return self._default_conn if sess is None else sess
+
     async def _create_binding(
         self, canon: str, task_group: Optional[str], heap_session: Optional[str],
-        label: Optional[str],
+        label: Optional[str], conn: Any,
     ) -> FileBinding:
         # Check the path BEFORE acquiring anything: a binding used to be created
         # (and a server session leased) for any path, and only the later sync()
@@ -196,38 +208,39 @@ class LspPool(GymClientMixin):
             lease_id=resp["lease_id"],
             task_group=group,
             heap_session=heap_session,
+            conn=conn,
         )
         self.registry.register(
             binding.session_id,
             binding.lease_id,
             KIND_BINDING,
-            canon,
+            conn,  # the owner: the connection (its list, advice and release_idle see it)
             label=f"file {os.path.basename(canon)}",
             task_group=group,
             heap_session=heap_session,
             imports=tuple(imports or ()),
         )
         async with self._bindings_lock:
-            old = self._bindings.pop(canon, None)
-            self._bindings[canon] = binding
+            old = self._bindings.pop((conn, canon), None)
+            self._bindings[(conn, canon)] = binding
         if old is not None:
             await self._safe_release(old)
         return binding
 
-    def peek_binding(self, file_path: str) -> Optional[FileBinding]:
-        """The binding for a file if this process holds one — NEVER opens
+    def peek_binding(self, file_path: str, ctx: Any = None) -> Optional[FileBinding]:
+        """The caller's binding for a file if it holds one — NEVER opens
         (fill_status / fill_cancel after an MCP restart or on a mistyped path
         must answer `no_fill_job`, not acquire a session; review aa96c6d S1)."""
-        binding = self._bindings.get(canonical_path(file_path))
+        binding = self._bindings.get((self.conn_key(ctx), canonical_path(file_path)))
         if binding is not None:
             self.registry.touch(binding.session_id)
         return binding
 
     async def get_binding(
         self, file_path: str, task_group: Optional[str] = None,
-        heap_session: Optional[str] = None, label: Optional[str] = None,
+        heap_session: Optional[str] = None, label: Optional[str] = None, ctx: Any = None,
     ) -> FileBinding:
-        """The binding for a file; AUTO-OPENS with defaults on first use.
+        """The caller's binding for a file; AUTO-OPENS with defaults on first use.
 
         SINGLE-FLIGHT per path: the lookup happens under `_bindings_lock`, and
         when no binding exists the first caller creates it while concurrent
@@ -239,20 +252,21 @@ class LspPool(GymClientMixin):
         while the first caller was still using it (docs/ISSUES.md Bug 20,
         audit MCP-3)."""
         canon = canonical_path(file_path)
+        key = (self.conn_key(ctx), canon)  # another connection's binding is never this one (M3)
         async with self._bindings_lock:
-            binding = self._bindings.get(canon)
+            binding = self._bindings.get(key)
             if binding is not None:
                 self.registry.touch(binding.session_id)
                 return binding
-            fut = self._creating.get(canon)
-            owner = fut is None
-            if owner:
+            fut = self._creating.get(key)
+            creator = fut is None
+            if creator:
                 fut = asyncio.get_running_loop().create_future()
-                self._creating[canon] = fut
-        if not owner:
+                self._creating[key] = fut
+        if not creator:
             return await asyncio.shield(fut)  # the creator's result (or error)
         try:
-            binding = await self._create_binding(canon, task_group, heap_session, label)
+            binding = await self._create_binding(canon, task_group, heap_session, label, key[0])
         except BaseException as e:
             if isinstance(e, Exception):
                 fut.set_exception(e)
@@ -264,8 +278,8 @@ class LspPool(GymClientMixin):
             return binding
         finally:
             async with self._bindings_lock:
-                if self._creating.get(canon) is fut:
-                    del self._creating[canon]
+                if self._creating.get(key) is fut:
+                    del self._creating[key]
 
     async def sync(self, binding: FileBinding) -> bool:
         """Re-read the file from disk; if changed vs the cache, push it via
@@ -294,7 +308,7 @@ class LspPool(GymClientMixin):
                 # session evicted server-side: rebind once and retry
                 self.registry.unregister(binding.session_id)
                 fresh = await self._create_binding(
-                    canon, binding.task_group, binding.heap_session, None)
+                    canon, binding.task_group, binding.heap_session, None, binding.conn)
                 binding.session_id = fresh.session_id
                 binding.lease_id = fresh.lease_id
                 binding.cached_text = None
@@ -320,42 +334,46 @@ class LspPool(GymClientMixin):
                 raise
         self.registry.unregister(binding.session_id)
         fresh = await self._create_binding(
-            binding.file_path, binding.task_group, binding.heap_session, None)
+            binding.file_path, binding.task_group, binding.heap_session, None, binding.conn)
         binding.session_id = fresh.session_id
         binding.lease_id = fresh.lease_id
         binding.cached_text = None  # force reload on next sync
         await self.sync(binding)
         return await fn(c, binding.session_id, *args, **kwargs)
 
-    async def close_binding(self, file_path: str, destroy: bool = False) -> bool:
-        return bool((await self.close_binding_reported(file_path, destroy))["closed"])
+    async def close_binding(self, file_path: str, destroy: bool = False, ctx: Any = None) -> bool:
+        return bool((await self.close_binding_reported(file_path, destroy, ctx))["closed"])
 
-    async def close_binding_reported(self, file_path: str, destroy: bool = False) -> Dict[str, Any]:
-        """Close or release the file's session and say what happened: a session still busy is
-        not closed and stays bound (it would stay leased until the reaper; caller-reporting M16)."""
-        canon = canonical_path(file_path)
+    async def close_binding_reported(self, file_path: str, destroy: bool = False,
+                                     ctx: Any = None) -> Dict[str, Any]:
+        """Close or release the caller's session for the file and say what happened: a session
+        still busy is not closed and stays bound (it would stay leased until the reaper;
+        caller-reporting M16)."""
+        key = (self.conn_key(ctx), canonical_path(file_path))
         async with self._bindings_lock:
-            binding = self._bindings.pop(canon, None)
+            binding = self._bindings.pop(key, None)
         if binding is None:
             return {"closed": False, "note": "the file was not open; nothing was done"}
         refused = await (self._safe_destroy(binding) if destroy else self._safe_release(binding))
         if refused is not None:
             async with self._bindings_lock:
-                self._bindings.setdefault(canon, binding)
+                self._bindings.setdefault(key, binding)
             return {"closed": False, **refused}
         return {"closed": True}
 
-    async def release_idle_bindings(self, max_idle_s: float) -> List[str]:
-        """Release (warm, not destroy) every open file whose session has not
+    async def release_idle_bindings(self, max_idle_s: float, ctx: Any = None) -> List[str]:
+        """Release (warm, not destroy) every file the caller has open whose session has not
         been used for ``max_idle_s`` seconds: an unleased session is one the
         server may reclaim under pressure (owner decision D3 — the MCP lets
-        go, the server never takes). Opt-in: the next sync costs a reload."""
-        now = time.time()
-        idle = self.registry.idle(min_idle_s=max_idle_s, now=now, kinds=(KIND_BINDING,))
-        paths = [e.owner for e in idle if isinstance(e.owner, str)]
+        go, the server never takes). Opt-in: the next sync costs a reload. Another
+        connection's files are never touched (M3: that ended its session and fill job)."""
+        conn = self.conn_key(ctx)
+        idle = {e.session_id for e in self.registry.idle(
+            conn, min_idle_s=max_idle_s, now=time.time(), kinds=(KIND_BINDING,))}
+        paths = [p for (c, p), b in list(self._bindings.items()) if c is conn and b.session_id in idle]
         released = []
         for path in paths:
-            if await self.close_binding(path, destroy=False):
+            if await self.close_binding(path, destroy=False, ctx=ctx):
                 released.append(path)
         return released
 

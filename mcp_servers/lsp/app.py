@@ -1,7 +1,8 @@
 """Isabelle Pool Server LSP-like MCP server (file-sync workflow).
 
 Tools wrap PoolAsyncClient only — no direct HTTP, no server-core edits.
-State is keyed by canonical FILE PATH (the agent never sees session ids).
+State is keyed by MCP connection and canonical FILE PATH (the agent never sees
+session ids; two connections of one process never share a session, verify finding M3).
 
 SYNC MODEL (copied buffer): the MCP never writes files. Every file-scoped tool
 re-reads the file from disk first; if it changed on disk since the last sync,
@@ -19,6 +20,7 @@ import json
 from typing import Any, Dict, List, Optional
 
 import httpx
+from mcp.server.fastmcp import Context
 
 from ..common import dump_json as _j
 from ..common import translate_http_error
@@ -45,6 +47,7 @@ def _verdict(load: Dict[str, Any]) -> Dict[str, Any]:
 async def isabelle_open(
     file_path: str, task_group: Optional[str] = None,
     heap_session: Optional[str] = None, label: Optional[str] = None,
+    ctx: Optional[Context] = None,
 ) -> str:
     """Bind a .thy file to a proof session (auto-created on first tool use with
     defaults — call explicitly to choose a task group / heap).
@@ -54,7 +57,7 @@ async def isabelle_open(
     file imports qualified (e.g. `imports "MySession.Bar"`). The file is synced
     immediately; the response carries the initial report summary. proof_open null: the report is complete but a post-report probe failed (error_kind probe_failed), so whether a proof is still open is unknown.
     """
-    binding = await pool.get_binding(file_path, task_group, heap_session, label)
+    binding = await pool.get_binding(file_path, task_group, heap_session, label, ctx=ctx)
     reloaded = await pool.sync(binding)
     rep = binding.last_report or {}
     out = {
@@ -75,23 +78,25 @@ async def isabelle_open(
 
 
 @tool()
-async def isabelle_close(file_path: str, destroy: bool = False) -> str:
+async def isabelle_close(
+    file_path: str, destroy: bool = False, ctx: Optional[Context] = None,
+) -> str:
     """Release the file's session and unbind. With destroy=true (or the
     ISABELLE_MCP_LSP_CLOSE_DESTROYS env), the session is torn down immediately
     instead of released warm back to the pool — the sanctioned way to free a
     multi-GB session (do this when a MEMORY REMINDER or memory_pressure advice
     asks you to free memory). Reopening the file afterwards rebinds transparently."""
     destroyed = destroy or Config.CLOSE_DESTROYS
-    out = await pool.close_binding_reported(file_path, destroy=destroyed)
+    out = await pool.close_binding_reported(file_path, destroy=destroyed, ctx=ctx)
     return _j({**out, "destroyed": destroyed and bool(out["closed"]), "file": file_path})
 
 
 @tool()
-async def isabelle_sync(file_path: str) -> str:
+async def isabelle_sync(file_path: str, ctx: Optional[Context] = None) -> str:
     """Force a disk → session re-sync check. Normally implicit: every file-scoped
     tool syncs before answering. Returns whether a reload happened and the
     resulting report summary. proof_open null: the report is complete but a post-report probe failed (error_kind probe_failed), so whether a proof is still open is unknown."""
-    binding = await pool.get_binding(file_path)
+    binding = await pool.get_binding(file_path, ctx=ctx)
     reloaded = await pool.sync(binding)
     rep = binding.last_report or {}
     return _j({
@@ -108,13 +113,15 @@ async def isabelle_sync(file_path: str) -> str:
 # ------------------------------------------------------------- read-only tools
 
 @synced_tool()
-async def isabelle_diagnostic_messages(file_path: str, severity: Optional[str] = None) -> str:
+async def isabelle_diagnostic_messages(
+    file_path: str, severity: Optional[str] = None, ctx: Optional[Context] = None,
+) -> str:
     """Per-command diagnostics of the file as the prover sees it: for every
     command with an error/warning message — its line, column range, kind,
     status (ok/failed/running/unprocessed), severity, and text.
 
     severity: 'error' | 'warning' | None (both). proof_open null: the report is complete but a post-report probe failed (error_kind probe_failed), so whether a proof is still open is unknown."""
-    binding, _ = await _bound_synced(file_path)
+    binding, _ = await _bound_synced(file_path, ctx)
     rep = binding.last_report or {}
     out = []
     for cmd in rep.get("commands", []) or []:
@@ -149,43 +156,43 @@ async def isabelle_diagnostic_messages(file_path: str, severity: Optional[str] =
 
 
 @synced_tool()
-async def isabelle_goal(file_path: str, line: int) -> str:
+async def isabelle_goal(file_path: str, line: int, ctx: Optional[Context] = None) -> str:
     """Goal state before/after the command containing `line`:
     {found, command, goals_before, goals_after}. The right call before writing
     the next proof step. """
-    binding, _ = await _bound_synced(file_path)
+    binding, _ = await _bound_synced(file_path, ctx)
     return _j(await pool.call(
         binding, lambda c, sid: c.goals_at_line(sid, line, lease_id=binding.lease_id)))
 
 
 @synced_tool()
-async def isabelle_command_at_line(file_path: str, line: int) -> str:
+async def isabelle_command_at_line(file_path: str, line: int, ctx: Optional[Context] = None) -> str:
     """The command containing `line`: {found, kind, source, range} — jEdit cursor
     semantics (comment/blank lines map to the preceding command). """
-    binding, _ = await _bound_synced(file_path)
+    binding, _ = await _bound_synced(file_path, ctx)
     return _j(await pool.call(
         binding, lambda c, sid: c.command_at_line(sid, line, lease_id=binding.lease_id)))
 
 
 @synced_tool()
-async def isabelle_proof_state(file_path: str) -> str:
+async def isabelle_proof_state(file_path: str, ctx: Optional[Context] = None) -> str:
     """Tip proof state of the synced file: subgoals, proof_finished, pending_qed.
     """
-    binding, _ = await _bound_synced(file_path)
+    binding, _ = await _bound_synced(file_path, ctx)
     return _j(await pool.call(
         binding, lambda c, sid: c.get_proof_state(sid, lease_id=binding.lease_id)))
 
 
 @synced_tool()
-async def isabelle_source(file_path: str) -> str:
+async def isabelle_source(file_path: str, ctx: Optional[Context] = None) -> str:
     """The theory source as the prover sees it (post-sync). """
-    binding, _ = await _bound_synced(file_path)
+    binding, _ = await _bound_synced(file_path, ctx)
     return _j(await pool.call(
         binding, lambda c, sid: c.get_source(sid, lease_id=binding.lease_id)))
 
 
 @synced_tool()
-async def isabelle_query(file_path: str, command: str) -> str:
+async def isabelle_query(file_path: str, command: str, ctx: Optional[Context] = None) -> str:
     """Run ONE read-only Isabelle query command against the file's synced state
     and return its output. Allowed command families (enforced server-side):
     thm / term / prop / typ / prf / full_prf, find_theorems / find_consts /
@@ -193,47 +200,53 @@ async def isabelle_query(file_path: str, command: str) -> str:
     print_statement, print_simpset, ...). Code-executing / IO commands (ML,
     setup, *_file, ...) are rejected. Transient: the proof script is untouched.
     """
-    binding, _ = await _bound_synced(file_path)
+    binding, _ = await _bound_synced(file_path, ctx)
     return _j(await pool.call(
         binding, lambda c, sid: c.diagnostic(sid, command, lease_id=binding.lease_id)))
 
 
 @synced_tool()
-async def isabelle_local_facts(file_path: str) -> str:
+async def isabelle_local_facts(file_path: str, ctx: Optional[Context] = None) -> str:
     """Facts visible in the current proof context at the file tip
     (empty outside a proof). """
-    binding, _ = await _bound_synced(file_path)
+    binding, _ = await _bound_synced(file_path, ctx)
     return _j(await pool.call(
         binding, lambda c, sid: c.get_local_facts(sid, lease_id=binding.lease_id)))
 
 
 @synced_tool()
-async def isabelle_global_facts(file_path: str, limit: int = 100) -> str:
+async def isabelle_global_facts(
+    file_path: str, limit: int = 100, ctx: Optional[Context] = None,
+) -> str:
     """Theory-level facts visible at the file tip, sorted by name, capped at
     `limit`. """
-    binding, _ = await _bound_synced(file_path)
+    binding, _ = await _bound_synced(file_path, ctx)
     return _j(await pool.call(
         binding, lambda c, sid: c.get_global_facts(sid, limit=limit, lease_id=binding.lease_id)))
 
 
 @synced_tool()
-async def isabelle_hover_info(file_path: str, line: int, column: int) -> str:
+async def isabelle_hover_info(
+    file_path: str, line: int, column: int, ctx: Optional[Context] = None,
+) -> str:
     """Hover info for the symbol at (line, column): entity kind + type/statement,
     e.g. `constant "List.list.hd" :: nat list ⇒ nat`, `fact "My.thy.lemma"`,
     `command "lemma"`. {found, range, contents}. """
-    binding, _ = await _bound_synced(file_path)
+    binding, _ = await _bound_synced(file_path, ctx)
     return _j(await pool.call(
         binding, lambda c, sid: c.hover_at(sid, line, column, lease_id=binding.lease_id)))
 
 
 @synced_tool()
-async def isabelle_definition(file_path: str, line: int, column: int) -> str:
+async def isabelle_definition(
+    file_path: str, line: int, column: int, ctx: Optional[Context] = None,
+) -> str:
     """Go-to-definition for the symbol at (line, column). Targets are file
     positions (kind=file) for heap/distribution entities — the file may live in
     the container (e.g. /opt/isabelle/src/HOL/...) or the project dir — or
     in-node line ranges (kind=node) for entities defined in this file.
     """
-    binding, _ = await _bound_synced(file_path)
+    binding, _ = await _bound_synced(file_path, ctx)
     return _j(await pool.call(
         binding, lambda c, sid: c.definition_at(sid, line, column, lease_id=binding.lease_id)))
 
@@ -241,6 +254,7 @@ async def isabelle_definition(file_path: str, line: int, column: int) -> str:
 @synced_tool()
 async def isabelle_sledgehammer(
     file_path: str, line: Optional[int] = None, subgoal: int = 1, timeout_s: int = 30,
+    ctx: Optional[Context] = None,
 ) -> str:
     """Sledgehammer the open goal — at the file tip (no `line`) or at a specific
     1-based `line` (positioned; optional 1-based `subgoal`). Returns proof-method
@@ -248,7 +262,7 @@ async def isabelle_sledgehammer(
     with isabelle_multi_attempt). {found, results} or {found:false, error:'no
     open goal at line N'}. The server bounds concurrent sledgehammers globally.
     """
-    binding, _ = await _bound_synced(file_path)
+    binding, _ = await _bound_synced(file_path, ctx)
     if line is None:
         return _j(await pool.call(
             binding, lambda c, sid: c.sledgehammer(sid, timeout_s=timeout_s, lease_id=binding.lease_id)))
@@ -261,30 +275,32 @@ async def isabelle_sledgehammer(
 # ------------------------------------------------------- checkpoints / history
 
 @synced_tool()
-async def isabelle_checkpoint(file_path: str) -> str:
+async def isabelle_checkpoint(file_path: str, ctx: Optional[Context] = None) -> str:
     """Save a checkpoint of the file session's proof state; returns
     {checkpoint_id, timestamp}. """
-    binding, _ = await _bound_synced(file_path)
+    binding, _ = await _bound_synced(file_path, ctx)
     return _j(await pool.call(
         binding, lambda c, sid: c.save_checkpoint(sid, lease_id=binding.lease_id)))
 
 
 @tool()
-async def isabelle_restore(file_path: str, checkpoint_id: int) -> str:
+async def isabelle_restore(
+    file_path: str, checkpoint_id: int, ctx: Optional[Context] = None,
+) -> str:
     """Restore a previously saved checkpoint on the file session. """
-    binding = await pool.get_binding(file_path)
+    binding = await pool.get_binding(file_path, ctx=ctx)
     return _j(await pool.call(
         binding,
         lambda c, sid: c.restore_checkpoint(sid, checkpoint_id, lease_id=binding.lease_id)))
 
 
 @tool()
-async def isabelle_rollback(file_path: str) -> str:
+async def isabelle_rollback(file_path: str, ctx: Optional[Context] = None) -> str:
     """Roll back the most recent edit on the file session. NOTE: a failed
     load/attempt never persists on the file session — rollback is only for
     retracting state created by checkpoints/exploration past the file tip.
     """
-    binding = await pool.get_binding(file_path)
+    binding = await pool.get_binding(file_path, ctx=ctx)
     try:
         return _j(await pool.call(
             binding, lambda c, sid: c.rollback(sid, lease_id=binding.lease_id)))
@@ -293,18 +309,18 @@ async def isabelle_rollback(file_path: str) -> str:
 
 
 @tool()
-async def isabelle_history(file_path: str) -> str:
+async def isabelle_history(file_path: str, ctx: Optional[Context] = None) -> str:
     """Command history of the file session (commands executed since creation)."""
-    binding = await pool.get_binding(file_path)
+    binding = await pool.get_binding(file_path, ctx=ctx)
     return _j(await pool.call(
         binding, lambda c, sid: c.get_history(sid, lease_id=binding.lease_id)))
 
 
 @tool()
-async def isabelle_last_report(file_path: str) -> str:
+async def isabelle_last_report(file_path: str, ctx: Optional[Context] = None) -> str:
     """The retained report of the most recent sync/verification of this file
     (per-command status with ranges). """
-    binding = await pool.get_binding(file_path)
+    binding = await pool.get_binding(file_path, ctx=ctx)
     return _j(await pool.call(
         binding, lambda c, sid: c.get_last_report(sid, lease_id=binding.lease_id)))
 
@@ -314,6 +330,7 @@ async def isabelle_last_report(file_path: str) -> str:
 @synced_tool()
 async def isabelle_multi_attempt(
     file_path: str, line: int, candidates: List[str], timeout: Optional[float] = None,
+    ctx: Optional[Context] = None,
 ) -> str:
     """Try several proof-step candidates at a position, each on an ISOLATED warm
     scratch session — the file and its session are never modified.
@@ -329,7 +346,7 @@ async def isabelle_multi_attempt(
     isabelle_release_idle(), then retry; if the advice says the memory is
     held by others, stop and tell the user.
     """
-    binding, _ = await _bound_synced(file_path)
+    binding, _ = await _bound_synced(file_path, ctx)
     text = binding.cached_text or ""
     prefix = attempt_prefix(text, line)
     c = await pool.client()
@@ -372,13 +389,13 @@ async def isabelle_multi_attempt(
                 }
             except httpx.HTTPStatusError as e:
                 # A memory 503 (the scratch create is the gated call) becomes the
-                # structured candidate: error=memory_pressure + advice (review d2bc679 B1).
-                # owner=None: this server is single-agent, so "owned" means every entry;
-                # revisit here if per-connection ownership (the stepwise model) arrives.
+                # structured candidate: error=memory_pressure + advice (review d2bc679 B1),
+                # on the caller's own sessions (its connection, M3).
                 return {
                     "candidate": candidate,
                     **translate_http_error(
-                        e, pool.registry, None, tools=TOOLS, idle_s=Config.ADVICE_IDLE_S
+                        e, pool.registry, pool.conn_key(ctx), tools=TOOLS,
+                        idle_s=Config.ADVICE_IDLE_S,
                     ),
                 }
             except Exception as e:  # noqa: BLE001
@@ -393,6 +410,7 @@ async def isabelle_run_code(
     chunk: str, imports: Optional[List[str]] = None,
     task_group: Optional[str] = None, heap_session: Optional[str] = None,
     timeout: Optional[float] = None,
+    ctx: Optional[Context] = None,
 ) -> str:
     """Run an independent Isar snippet on a warm scratch session (never touches
     any file session). A chunk starting with `theory` is treated as a full .thy
@@ -434,14 +452,13 @@ async def isabelle_run_code(
             "used_sorry": rep.get("used_sorry"),
             "failed": bad,
         })
-    except (
-        httpx.HTTPStatusError
-    ) as e:  # owner=None: single-agent server (see multi_attempt)
+    except httpx.HTTPStatusError as e:  # advice on the caller's own sessions (see multi_attempt)
         return _j(
             {
                 "success": False,
                 **translate_http_error(
-                    e, pool.registry, None, tools=TOOLS, idle_s=Config.ADVICE_IDLE_S
+                    e, pool.registry, pool.conn_key(ctx), tools=TOOLS,
+                    idle_s=Config.ADVICE_IDLE_S,
                 ),
             }
         )
@@ -455,6 +472,7 @@ async def isabelle_run_code(
 @tool()
 async def isabelle_build_heap(
     task_group: str, project: str, session_name: Optional[str] = None,
+    ctx: Optional[Context] = None,
 ) -> str:
     """Build (or rebuild) the verified heap for a project dir (its top-level
     .thy files) under a task group — `isabelle build -b`; build passing IS the
@@ -474,7 +492,9 @@ async def isabelle_build_heap(
 
 
 @tool()
-async def isabelle_heap_status(task_group: Optional[str] = None, project: Optional[str] = None) -> str:
+async def isabelle_heap_status(
+    task_group: Optional[str] = None, project: Optional[str] = None, ctx: Optional[Context] = None,
+) -> str:
     """Heap status. With project (+task_group): the full manifest (theory
     files with sha256/mtime, ROOT text, fingerprint, status, build log tail).
     Otherwise: the pool listing (one group, or all groups) PLUS

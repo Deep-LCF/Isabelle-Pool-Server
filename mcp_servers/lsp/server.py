@@ -7,9 +7,9 @@ source-size gate — review d2bc679 S3).
 
 from __future__ import annotations
 
-from typing import Any, Awaitable, Callable, TypeVar
+from typing import Any, Awaitable, Callable, Dict, Optional, TypeVar
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import Context, FastMCP
 
 from ..common import ToolNames, make_guard
 from .config import Config
@@ -31,11 +31,23 @@ TOOLS = ToolNames(
     memory_status="isabelle_memory_status()",
     reopen="the next file-scoped call reopens it automatically",
 )
+
+
+def _owner_of(args: tuple, kwargs: Dict[str, Any]) -> Any:
+    """The caller's connection, as stepwise's guard finds it: every tool takes ``ctx``, and
+    the registry's owner of a binding is its connection (verify finding M3: the owner was
+    None, so one agent's advice and memory streak covered every agent of the process)."""
+    ctx = kwargs.get("ctx")
+    if ctx is None:
+        ctx = next((a for a in args if isinstance(a, Context)), None)
+    return pool.conn_key(ctx)
+
+
 _guard = make_guard(
     registry=pool.registry,
     tools=TOOLS,
     get_client=pool.client,
-    owner_of=lambda args, kwargs: None,
+    owner_of=_owner_of,
     idle_s=Config.ADVICE_IDLE_S,
     # Retire idle warm scratch sessions by tier (review d2bc679 S1): at
     # warning only those idle >= ADVICE_IDLE_S, at critical every idle one.
@@ -77,8 +89,8 @@ def synced_tool(**kw):
     return deco
 
 
-async def _bound_synced(file_path: str):
-    """get_binding + sync — the preamble of every file-scoped tool."""
-    binding = await pool.get_binding(file_path)
+async def _bound_synced(file_path: str, ctx: Optional[Context] = None):
+    """get_binding + sync — the preamble of every file-scoped tool (the caller's binding)."""
+    binding = await pool.get_binding(file_path, ctx=ctx)
     reloaded = await pool.sync(binding)
     return binding, reloaded
