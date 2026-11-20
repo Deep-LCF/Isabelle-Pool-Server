@@ -335,7 +335,7 @@ def test_f4_two_splits_each_get_their_own_leaves() -> None:
         r.stage, r.outcome, r.split_k, r.replacement = st.STAGE_SPLIT, st.OUTCOME_SPLIT, k, st.split_skeleton(k)
     patched, bad = job.patched_text()
     spans = st.skeleton_spans(job, bad)
-    assert spans == {2: (2, 5), 5: (7, 11)}, (spans, patched)
+    assert spans == {2: (3, 4), 5: (8, 10)}, (spans, patched)  # the leaves' lines (re-audit G4)
     lines = patched.split("\n")
     assert all(lines[n - 1].strip() == "subgoal sorry" for n in (3, 4, 8, 9, 10)), patched
 

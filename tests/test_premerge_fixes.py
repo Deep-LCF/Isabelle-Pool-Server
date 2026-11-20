@@ -216,3 +216,89 @@ def test_g3_a_probe_past_the_cancel_wait_is_said_and_its_helper_released_later(m
     if leased or in_use:
         problems.append(f"the helper stayed leased (leased={leased}, in_use={in_use})")
     assert not problems, problems
+
+
+# ----- G4: a split skeleton's leaves start on the line after the split `sorry` -------------------
+
+def _proved(method: str) -> Dict[str, Any]:
+    return {"found": True, "subgoals": 1, "results": ["outcome=some", f"method={method}"]}
+
+
+_NO_PROOF = {"found": True, "subgoals": 1, "results": ["No proof found"]}
+_CONJ = {"ok": True, "subgoals": 1, "goal": "C & D", "shape": "conj", "split": 2, "try0": ""}
+
+
+def _split_session(replies: Dict[Any, Any], probes: Dict[int, Dict[str, Any]], reload_cmds: list) -> Any:
+    """Agent F's fake (re-audit): probe answers per host, hammer answers per (host, subgoal[,
+    isar]), the second pass's reload answered with ``reload_cmds``."""
+    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
+
+    from test_fill_job import _Session  # pylint: disable=import-outside-toplevel
+
+    class _SplitSession(_Session):
+        def __init__(self) -> None:
+            super().__init__(replies)
+            self.loaded: list = []
+            self.last_chunk_report = None
+            self.active = 0
+
+        def _acquire_request(self) -> None:
+            self.active += 1
+
+        def _release_request(self) -> None:
+            self.active -= 1
+
+        @property
+        def in_use(self) -> bool:
+            return self.active > 0
+
+        def fill_probe_at_command(self, index: int, *a: Any) -> Dict[str, Any]:
+            return probes.get(index, {"ok": True, "subgoals": 1, "goal": "A", "shape": "atom",
+                                      "split": 1, "try0": ""})
+
+        def sledgehammer_at_command(self, index: int, subgoal: int, timeout_s: int, max_proofs: int,
+                                    provers: str, isar: bool = False) -> Any:
+            self.calls.append((index, subgoal, isar))
+            return replies.get((index, subgoal, isar)) or replies.get((index, subgoal)) or _NO_PROOF
+
+        def load_document(self, text: str, *a: Any, **k: Any) -> Any:
+            self.loaded.append(text)
+            self.last_chunk_report = {"report": {"commands": reload_cmds}}
+            return SimpleNamespace(success=True)
+
+    return _SplitSession()
+
+
+def run_split_job(session: Any, text: str, cmds: list) -> Dict[str, Any]:
+    """A whole fill job through ``start_fill`` (try0 on, no nitpick), to its status body."""
+    from test_fill_job import _JobMgr  # pylint: disable=import-outside-toplevel
+
+    mgr = _JobMgr()
+
+    async def go() -> Any:
+        job = mgr.start_fill(session, text=text, commands=cmds, timeout_s=20, max_total_s=600,
+                             provers="", try0_s=5, nitpick_s=0)
+        await asyncio.wait_for(job.task, 10.0)
+        return mgr.fill_status(session.session_id)
+
+    return asyncio.run(go())
+
+
+def test_g4_the_text_s_own_subgoal_sorry_on_the_split_line_takes_no_leaf() -> None:
+    """Agent F's test (re-audit N2): one-line apply style, the text's own `subgoal sorry` before
+    the split `sorry` on the same line."""
+    from test_fill_job import _cmd  # pylint: disable=import-outside-toplevel
+
+    line = 'lemma L: "A \\<and> (C \\<and> D)" apply (rule conjI) subgoal sorry subgoal sorry done'
+    c1, c2 = line.index("sorry") + 1, line.index("sorry", line.index("sorry") + 1) + 1
+    cmds = [_cmd(0, "lemma", 1), _cmd(1, "apply", 1), _cmd(2, "subgoal", 1), _cmd(3, "sorry", 1, col=c1),
+            _cmd(4, "subgoal", 1), _cmd(5, "sorry", 1, col=c2), _cmd(6, "done", 1)]
+    # after pass 1 the second sorry (goal C & D) is the skeleton: its leaves on lines 2, 3
+    reload_cmds = [_cmd(0, "lemma", 1), _cmd(1, "apply", 1), _cmd(2, "subgoal", 1), _cmd(3, "sorry", 1, col=c1),
+                   _cmd(4, "subgoal", 1), _cmd(5, "apply", 1), _cmd(6, "subgoal", 2), _cmd(7, "sorry", 2, col=9),
+                   _cmd(8, "subgoal", 3), _cmd(9, "sorry", 3, col=9), _cmd(10, "done", 4), _cmd(11, "done", 4)]
+    s = _split_session({(6, 1): _proved("by simp"), (8, 1): _proved("by auto")}, {4: _CONJ}, reload_cmds)
+    body = run_split_job(s, line + "\n", cmds)
+    rows = body["results"]
+    assert rows[1]["outcome"] == "proved", rows[1]
+    assert "subgoal by simp\nsubgoal by auto" in body["patched_text"], body["patched_text"]
