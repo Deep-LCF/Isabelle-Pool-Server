@@ -386,7 +386,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
             dependencies=dependencies,
             field=normalized_field,
             timeout=timeout,
-            admit=lambda: self.build_admit("bigstep"),
+            admit=lambda within=None: self.build_admit("bigstep", within),  # bounded (E1)
         )
 
     async def create_session(

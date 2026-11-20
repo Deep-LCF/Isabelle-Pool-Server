@@ -310,7 +310,7 @@ def test_real_verifier_cache_hit_skips_admit_and_miss_calls_it():
     assert bv.inflight == 0
     calls = []
 
-    async def admit():
+    async def admit(within=None):  # given the seconds left of the timeout (round 2 E1)
         calls.append(1)
         raise MemoryPressure("no room")
 

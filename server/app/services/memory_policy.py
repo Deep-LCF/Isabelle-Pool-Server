@@ -11,6 +11,8 @@ at the source-size gate (tests/test_source_limits.py).
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
+import contextvars
 import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -113,6 +115,8 @@ class MemoryPolicyMixin:
     creates_in_flight: int = 0  # backends being created right now (budget reservation)
     # build_admit's lock, with the event loop it belongs to (isolation B9)
     _build_admission: Optional[Tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = None
+    # the threads build_admit's checks run on, made at the first check (round 2 E1)
+    _admission_pool: Optional[concurrent.futures.ThreadPoolExecutor] = None
 
     # ----- budget admission (batch 3) ---------------------------------------
     def reserved_bytes(self) -> int:
@@ -417,16 +421,47 @@ class MemoryPolicyMixin:
             retry_after_s=int(facts["retry_after_s"]),
         )
 
-    async def build_admit(self, kind: str) -> None:
+    def _admission_executor(self) -> concurrent.futures.ThreadPoolExecutor:
+        """The threads the build admission checks run on, apart from the default pool: that
+        pool runs every session operation, and a full one held a check past the request's
+        deadline with the build slot and the admission lock held (isolation round 2 E1,
+        BIG-2). Two threads: the checks run one at a time (the admission lock); the second
+        thread serves the next check while an abandoned one still reads."""
+        if self._admission_pool is None:
+            self._admission_pool = concurrent.futures.ThreadPoolExecutor(
+                max_workers=2, thread_name_prefix="ips-build-admit")
+        return self._admission_pool
+
+    async def build_admit(self, kind: str, within: Optional[float] = None) -> None:
         """Async form of the gate for ``BuildVerifier.verify(admit=...)`` and
         ``HeapPool.build(admit=...)``: runs the file reads off the event loop
-        (Bug 16 rule). One check at a time, server-wide (isolation B9, P5): its
-        caller counts its build (``BuildVerifier.inflight``, a heap entry's
-        ``building``) as soon as this returns, with no await between, so the
-        next check counts it and two builds never pass on the same room."""
+        (Bug 16 rule), on the admission threads (``_admission_executor``). One check
+        at a time, server-wide (isolation B9, P5): its caller counts its build
+        (``BuildVerifier.inflight``, a heap entry's ``building``) as soon as this
+        returns, with no await between, so the next check counts it and two builds
+        never pass on the same room.
+
+        ``within`` (seconds; big-step passes what is left of the request's timeout)
+        bounds the wait for the admission lock and the check together: past it this
+        raises ``asyncio.TimeoutError`` and admits nothing (round 2 E1, BIG-2). Heap
+        builds pass none (no request timeout). The bound is set on the lock wait and on
+        the check's future, never on this coroutine as a whole, so the return to the
+        caller stays in its task (a wrapping task let the next check run first)."""
         loop = asyncio.get_running_loop()
         held = self._build_admission
         if held is None or held[0] is not loop:  # one lock per event loop (tests run several)
             held = self._build_admission = (loop, asyncio.Lock())
-        async with held[1]:
-            await asyncio.to_thread(self.require_memory_for_build, kind)
+        deadline = None if within is None else loop.time() + within
+
+        async def bounded(aw: Any) -> Any:
+            if deadline is None:
+                return await aw
+            return await asyncio.wait_for(aw, max(0.0, deadline - loop.time()))
+
+        await bounded(held[1].acquire())
+        try:  # the request's log context goes with the check, as asyncio.to_thread did
+            await bounded(loop.run_in_executor(self._admission_executor(),
+                                               contextvars.copy_context().run,
+                                               self.require_memory_for_build, kind))
+        finally:
+            held[1].release()

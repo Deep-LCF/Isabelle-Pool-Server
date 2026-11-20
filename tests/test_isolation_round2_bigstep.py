@@ -9,6 +9,7 @@ theories come from tests/conftest.py's fixed table."""
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import re
 import time
 from typing import Any, Dict
@@ -18,12 +19,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from server.app.api.v1.schemas.API_models import BigStepTheoryRequest
-from server.app.core.config import Timeouts
+from server.app.core.config import Heap, Timeouts
 from server.app.dependencies import get_session_manager
-from server.app.errors import SessionError
+from server.app.errors import BigStepBusy, Retry, SessionError, State
 from server.app.main import app
 from server.app.services import build_verify
+from server.app.services import memory_monitor as mm
 from server.app.services.build_verify import BuildVerifier
+from server.app.services.heap_pool import HeapPool
+from server.app.services.session_manager import SessionManager
 
 GRACE = 0.25  # scheduling slack on a loaded host
 
@@ -258,3 +262,110 @@ def test_b3_the_allowance_is_one_documented_constant():
     doc = BigStepTheoryRequest.model_json_schema()["properties"]["timeout"]["description"]
     assert "bigstep_time_cut" in doc and "larger_timeout" in doc, doc
     assert f"{allowance:g} s" in doc, doc
+
+
+# -------------------------------- E1 (BIG-2): the admission checks keep the request's deadline
+
+MB = 1024 ** 2
+OK_MEMORY = mm.MemorySnapshot(used_bytes=2048 * MB, limit_bytes=16384 * MB, source="cgroup_v2")
+
+
+def _manager(snaps, slots, tmp_path) -> SessionManager:
+    """A real SessionManager (no gateway) whose memory reads come from ``snaps[0]``."""
+    sm = SessionManager()
+    m = mm.MemoryMonitor()
+    m.pressure_threshold, m.warning_threshold, m.min_available_bytes = 85.0, 70.0, 512 * MB
+    m.read = lambda: snaps[0]  # type: ignore[method-assign]
+    sm.memory = m
+    sm.memory_management_enabled = True
+    sm.build_verifier = BuildVerifier(isabelle_bin="isabelle", max_concurrent_builds=slots,
+                                      temp_parent=tmp_path)
+    return sm
+
+
+def _assert_memory_busy(exc: BigStepBusy) -> None:
+    text = str(exc)
+    assert exc.status == 409 and exc.error_word == "bigstep_busy", text
+    assert exc.state is State.UNCHANGED and exc.retry is Retry.AFTER_SECONDS, text
+    assert "memory" in text and "build slot" not in text, text
+    assert "nothing was built" in text, text
+
+
+def test_b9_admission_wait_is_bounded_by_the_timeout(fake_build, tmp_path):
+    """The reviewer's scratch test, inverted: the default thread pool (which the session
+    operations use) is full for 1.0 s; a big-step request with a 0.3 s timeout answers within
+    it, and a refusal names the memory check, not a build slot (it answered after ~1.0 s with
+    "every big-step build slot stayed in use")."""
+    sm = _manager([OK_MEMORY], 1, tmp_path)
+
+    async def run():
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(concurrent.futures.ThreadPoolExecutor(max_workers=1))
+        blocker = loop.run_in_executor(None, time.sleep, 1.0)  # a session op holds the worker
+        await asyncio.sleep(0.01)
+        t0 = time.perf_counter()
+        try:
+            out: Any = await sm.verify_big_step_build(theory_name="A", theory=_text("A"),
+                                                     field="HOL", timeout=0.3)
+        except BigStepBusy as exc:
+            out = exc
+        waited = time.perf_counter() - t0
+        await blocker
+        return waited, out
+
+    waited, out = asyncio.run(run())
+    print(f"\ntimeout 0.3 s, answered after {waited:.2f} s: {out!r}")
+    assert waited < 0.3 + GRACE, (waited, out)
+    if isinstance(out, BigStepBusy):
+        _assert_memory_busy(out)
+    else:
+        assert out.success, out  # the checks ran on their own threads: the build ran
+
+
+def _slow_check(sm: SessionManager, slow_calls: set, seconds: float = 1.0) -> list:
+    """``require_memory_for_build`` with the calls in ``slow_calls`` (1-based) taking
+    ``seconds``; returns the list of calls made."""
+    calls: list = []
+    real = sm.require_memory_for_build
+
+    def check(kind: str) -> None:
+        calls.append(kind)
+        if len(calls) in slow_calls:
+            time.sleep(seconds)
+        real(kind)
+
+    sm.require_memory_for_build = check  # type: ignore[method-assign]
+    return calls
+
+
+@pytest.mark.parametrize("slow", [1, 2], ids=["first_check", "second_check"])
+def test_e1_a_check_that_outlasts_the_deadline_answers_bigstep_busy(fake_build, tmp_path, slow):
+    """Either admission check, slow for 1.0 s: the 0.3 s request answers 409 bigstep_busy in
+    its budget, naming the memory check; nothing was built, and the slot, the lock and the
+    count are free (the second check holds the slot)."""
+    sm = _manager([OK_MEMORY], 1, tmp_path)
+    calls = _slow_check(sm, {slow})
+    bv = sm.build_verifier
+    t0 = time.perf_counter()
+    with pytest.raises(BigStepBusy) as exc:
+        asyncio.run(sm.verify_big_step_build(theory_name="A", theory=_text("A"), field="HOL",
+                                             timeout=0.3))
+    assert time.perf_counter() - t0 < 0.3 + GRACE
+    _assert_memory_busy(exc.value)
+    assert len(calls) == slow and fake_build["calls"] == []
+    assert bv._sem._value == 1 and bv._locks == {} and bv.inflight == 0
+
+
+def test_e1_a_heap_build_is_still_admitted(fake_build, tmp_path, monkeypatch):
+    """Heap builds share build_admit and have no request timeout: the real gate admits them
+    (a check with no deadline), with the slot held, as before."""
+    monkeypatch.setattr(Heap, "ALLOWED_ROOTS", [str(tmp_path)])
+    sm = _manager([OK_MEMORY], 1, tmp_path)
+    calls = _slow_check(sm, set())
+    pool = HeapPool(state_dir=str(tmp_path / "state"), allowed_roots=[str(tmp_path)])
+    proj = tmp_path / "pa"
+    proj.mkdir()
+    (proj / "Bar.thy").write_text("theory Bar imports Main begin\nend\n")
+    entry = asyncio.run(pool.build("alpha", str(proj), "Hp0",
+                                   admit=lambda: sm.build_admit("heap")))
+    assert entry["status"] == "ready" and calls == ["heap"] and len(fake_build["calls"]) == 1

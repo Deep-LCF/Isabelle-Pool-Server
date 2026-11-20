@@ -222,6 +222,8 @@ _BUSY_WHY = {
             "retry reads its result)",
     "slot": "every big-step build slot stayed in use",
     "start": "the waits and checks before the build used all of it",
+    "memory": "the memory admission check (is there room for another build?) did not finish "
+              "in time",
 }
 
 
@@ -254,6 +256,22 @@ async def _wait_until(acquire: Callable[[], Awaitable[Any]], deadline: float, ti
         await asyncio.wait_for(acquire(), left)
     except asyncio.TimeoutError:
         raise _busy(why, timeout) from None
+
+
+async def _admit_until(admit: Callable[[float], Awaitable[None]], deadline: float,
+                       timeout: float) -> None:
+    """The memory admission check with what is left of the request's ``deadline``: ``admit``
+    bounds its own waits by it (``build_admit(within=…)``) and raises ``asyncio.TimeoutError``
+    past it, which answers ``BigStepBusy`` naming the check (round 2 E1, BIG-2: it had no
+    bound). Not ``wait_for(admit(), …)``: a wrapping task would return to this one only after
+    the next admission had started, and that check would not count this build."""
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise _busy("memory", timeout)
+    try:
+        await admit(left)
+    except asyncio.TimeoutError:
+        raise _busy("memory", timeout) from None
 
 
 class BuildVerifier:
@@ -301,7 +319,7 @@ class BuildVerifier:
         dependencies: Optional[List[str]] = None,
         field: Optional[str],
         timeout: float,
-        admit: Optional[Callable[[], Awaitable[None]]] = None,
+        admit: Optional[Callable[[float], Awaitable[None]]] = None,
     ) -> BigStepExecuteResult:
         """Verify ``theory_text``; ``admit`` (the memory gate) is awaited only on
         a cache miss, right before a build process would start — an already
@@ -314,7 +332,8 @@ class BuildVerifier:
         ``BigStepTimeCut`` (503: it did not have its full time; round 2 B3); after shorter waits
         it answers the timeout (``retry: larger_timeout``).
         ``admit`` runs before the slot wait (no queueing when there is no room now) and again
-        once the slot is held (P5: a queued build used to start on the first check); the build
+        once the slot is held (P5: a queued build used to start on the first check), each time
+        given the seconds left of the timeout, which it keeps (round 2 E1); the build
         is counted in ``inflight`` right after that second check, with no await between, so the
         next check counts it."""
         deadline = time.monotonic() + timeout
@@ -355,10 +374,10 @@ class BuildVerifier:
                 return cached
 
             if admit is not None:
-                await admit()
+                await _admit_until(admit, deadline, timeout)
             async with self._slot(deadline, timeout):
                 if admit is not None:
-                    await admit()  # again, with the slot held (P5)
+                    await _admit_until(admit, deadline, timeout)  # again, slot held (P5)
                 left = deadline - time.monotonic()
                 if left <= 0:
                     raise _busy("start", timeout)
