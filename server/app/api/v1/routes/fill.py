@@ -96,6 +96,7 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
     load_error = None if report.get("success") else (
         report.get("error") or first_error_text(report.get("commands")) or "the text did not load")
     if not any(c.get("kind") == "sorry" for c in commands):
+        session_manager.forget_job(session.session_id)  # a GET never shows an older job (J11)
         return JSONResponse(
             status_code=200,
             content={
@@ -144,8 +145,8 @@ async def fill_status(
     body = session_manager.fill_status(session.session_id)
     if body is None:  # top-level `error` like the 409/503 bodies (review aa96c6d S3)
         return failure_response(
-            404, "no_fill_job", "no fill_sorries job on this session (none was started, or the "
-            "session was replaced since)", State.UNCHANGED, Retry.NEVER)
+            404, "no_fill_job", "no fill_sorries job on this session (none was started under "
+            "this lease, or the last POST found no sorry)", State.UNCHANGED, Retry.NEVER)
     return body
 
 
