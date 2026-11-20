@@ -13,6 +13,7 @@ from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
 from server.app.errors import GatewayUnavailable, PoolExhausted, SessionBusyError, SessionStartError
 from server.app.services.backend_reaper import BackendReaperMixin
+from server.app.services import clean_start
 from server.app.services.memory_monitor import MemoryMonitor
 from server.app.services.fill_sorries import FillJobMixin
 from server.app.services.memory_policy import MemoryPolicyMixin
@@ -439,6 +440,8 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 continue  # history, or any call under a lease (audit F13)
             if not session.try_acquire_lease(lease_id):
                 continue
+            if clean_start.used(session):  # the previous holder's state never reaches this one (A3)
+                clean_start.clear_records(self, session)
             self._lru.move_to_end(sid, last=True)
             logger.info(
                 "found existing session and leased it atomically session_id=%s dependency_key=%s lease_id=%s",

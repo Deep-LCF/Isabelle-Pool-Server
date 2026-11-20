@@ -27,6 +27,7 @@ from typing import Any, Awaitable, Callable, Optional
 
 from server.app.core.config import Repl, Timeouts
 from server.app.errors import SessionBusyError
+from server.app.services import clean_start
 from server.app.services.backend_waits import probe_wait_s, report_call_wait_s
 from server.app.services.threaded_backend import T
 
@@ -84,7 +85,8 @@ def _claim(session: Any, acquire: bool) -> None:
 
 
 async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
-                   take_slot: Optional[Callable[[], Awaitable[Any]]] = None) -> "asyncio.Future[T]":
+                   take_slot: Optional[Callable[[], Awaitable[Any]]] = None, *,
+                   resets: bool = False) -> "asyncio.Future[T]":
     """Take the lock (at most ``wait_s``), then ``take_slot`` if given, claim ``in_use``, start
     ``fn`` in a thread and return its future. The lock and the claim are released when that
     future is done.
@@ -97,7 +99,10 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
     counts as ``in_use`` from the lock on, a parked slot wait included (round 3 review
     IR-31: it read as idle while a fill step parked for up to its ``max_total_s``). While it
     waits for the slot, it is also ``waiting_for_slot``: nothing runs on its backend then, so
-    the sweep still judges its prover (``mid_operation``; IR-43)."""
+    the sweep still judges its prover (``mid_operation``; IR-43).
+
+    A session that went to a new lease owes a reset of its document: ``fn`` runs after it, in
+    the same operation, unless ``fn`` is a whole-document load (``resets``; ``clean_start``, A3)."""
     lock = op_lock(session)
     try:
         await asyncio.wait_for(lock.acquire(), timeout=max(0.001, wait_s))
@@ -112,7 +117,8 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
             finally:
                 session.waiting_for_slot = False
         ctx = contextvars.copy_context()  # the request's logging context, as to_thread does
-        fut: "asyncio.Future[T]" = asyncio.get_running_loop().run_in_executor(None, ctx.run, fn)
+        fut: "asyncio.Future[T]" = asyncio.get_running_loop().run_in_executor(
+            None, ctx.run, clean_start.first(session, fn, resets))
     except BaseException:
         _claim(session, False)
         lock.release()
@@ -127,10 +133,11 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
 
 
 async def run_op(session: Any, fn: Callable[[], T], wait_s: float,
-                 take_slot: Optional[Callable[[], Awaitable[Any]]] = None) -> T:
+                 take_slot: Optional[Callable[[], Awaitable[Any]]] = None, *,
+                 resets: bool = False) -> T:
     """``start_op`` and wait for the result. Shielded: a cancelled request leaves the thread
     (and so the lock) to finish, like ``asyncio.to_thread``'s thread."""
-    fut = await start_op(session, fn, wait_s, take_slot)
+    fut = await start_op(session, fn, wait_s, take_slot, resets=resets)
     return await asyncio.shield(fut)
 
 

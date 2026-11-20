@@ -224,8 +224,8 @@ async def load_document(
             if out[1] is None else strict_steps.Verdict(used_sorry=True, oracles=None))
         return out, rep, session.entered_thy, verdict
 
-    (result, override), report, theory, verdict = await run_op(
-        session, load_and_report, op_wait_s(request.timeout))
+    (result, override), report, theory, verdict = await run_op(  # a load resets by itself (A3)
+        session, load_and_report, op_wait_s(request.timeout), resets=True)
     logger.info(
         "load_document finished success=%s execution_time=%s",
         getattr(result, "success", False),

@@ -16,6 +16,7 @@ from typing import Any, Dict, Optional
 
 from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
+from server.app.services import clean_start
 from server.app.services.backend_waits import reset_wait_s
 
 #: How long the sweep lets a kept run finish before it counts as still running (SRV-29).
@@ -65,6 +66,7 @@ def stop_kept_run(session: Any) -> bool:
         return False
     session._call_backend(lambda: session.backend.raw.reset(), timeout=reset_wait_s())  # pylint: disable=protected-access
     session._reset_bookkeeping()  # pylint: disable=protected-access
+    clean_start.settled(session)  # a new lease's owed reset (A3)
     session.background_since = None
     session.fresh_reason = (  # the reason only: each answer words its own end (review CR-2)
         f"the previous document's kept run outlived ISABELLE_KEEP_MAX_S "

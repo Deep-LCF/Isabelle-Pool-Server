@@ -38,7 +38,8 @@ class _Backend:
 
     def __init__(self) -> None:
         self.resets = 0
-        self.raw = type("Raw", (), {"reset": lambda _self: self._reset()})()
+        self.raw = type("Raw", (), {"reset": lambda _self: self._reset(),
+                                    "current_thy_name_string": lambda _self: "T"})()
 
     def _reset(self) -> None:
         self.resets += 1
@@ -174,3 +175,85 @@ def test_a2_session_gone_gives_the_fill_job_only_to_the_lease_that_held_it(world
         assert own.status_code == 404 and own.json()["error"] == "session_gone"
         assert "A_private_fact" in own.json()["fill_job"]["patched_text"]  # G18 kept for the holder
         assert lease_a not in str(sm.__dict__["_ended"])  # only a hash of the lease is kept
+
+
+# --- A3 (J-N1, owner's option (a)): a used session that goes to a new lease starts clean ------
+
+
+def _put_document(client: TestClient, sid: str, lease: str, text: str) -> Any:
+    return client.put(f"/api/v1/sessions/{sid}/document", json={"text": text, "report": True},
+                      headers={"X-Lease-Id": lease})
+
+
+def test_a3_the_next_holder_sees_nothing_of_the_previous_holder(world: Any) -> None:
+    sm, sess = world
+    sess.save_checkpoint = lambda *a, **k: None  # type: ignore[method-assign]
+    sess.checkpoints[1] = time.time()  # A's checkpoint
+    sources: list = []
+
+    def get_source() -> Any:  # the document as the backend holds it: A's text until a reset
+        sources.append(sess.backend.resets)
+        return "" if sess.backend.resets else "theory T imports Main begin\n" + A_TEXT
+
+    sess.get_source = get_source  # type: ignore[method-assign]
+    with TestClient(app, raise_server_exceptions=False) as client:
+        a = _acquire(client)
+        sid, lease_a = a["session_id"], a["lease_id"]
+        _fill_and_wait(client, sid, lease_a, A_TEXT)  # A's load, history, report and fill job
+        assert sess.command_history and sess.last_chunk_report
+        assert client.post(f"/api/v1/sessions/{sid}/release",
+                           headers={"X-Lease-Id": lease_a}).status_code == 200
+
+        b = _acquire(client)  # the default reuse_dirty=True gives B the same session
+        hb = {"X-Lease-Id": b["lease_id"]}
+        assert b["session_id"] == sid and b["reused"] is True
+        h = client.get(f"/api/v1/sessions/{sid}/history", headers=hb)
+        assert h.status_code == 200 and h.json()["history"] == []
+        lr = client.get(f"/api/v1/sessions/{sid}/last_report", headers=hb)
+        assert lr.status_code == 404 and "secret_of_A" not in lr.text
+        info = client.get(f"/api/v1/sessions/{sid}", headers=hb).json()
+        assert info["commands_executed"] == 0 and info["checkpoints"] == 0
+        assert client.get(f"/api/v1/sessions/{sid}/fill_sorries", headers=hb).status_code == 404
+        src = client.get(f"/api/v1/sessions/{sid}/source", headers=hb)
+        assert src.status_code == 200 and "secret_of_A" not in src.text  # reset before the read
+        assert sess.backend.resets == 1 and sources == [1]
+        client.get(f"/api/v1/sessions/{sid}/source", headers=hb)
+        assert sess.backend.resets == 1  # owed once
+
+
+def test_a3_a_load_as_the_first_call_resets_once(world: Any) -> None:
+    """A whole-document load resets by itself: no second reset before it."""
+    sm, sess = world
+    loads: list = []
+
+    def load_document(text: str, *_a: Any, **_k: Any) -> Any:  # the reset path of a real load
+        from server.app.services import strict_steps  # pylint: disable=import-outside-toplevel
+        loads.append(sess.backend.resets)
+        strict_steps.reset_document(sess, "the load's reset", unrun_safe=True)
+        sess.last_chunk_report = {"report": NO_SORRY_REPORT, "execution_time": 0.0, "timestamp": 0.0}
+        return type("R", (), {"success": True, "error": None, "output": ""})()
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        a = _acquire(client)
+        sid = a["session_id"]
+        _fill_and_wait(client, sid, a["lease_id"], A_TEXT)
+        assert client.post(f"/api/v1/sessions/{sid}/release",
+                           headers={"X-Lease-Id": a["lease_id"]}).status_code == 200
+        b = _acquire(client)
+        sess.load_document = load_document  # type: ignore[method-assign]
+        r = _put_document(client, sid, b["lease_id"], "theory T imports Main begin\n" + B_TEXT)
+        assert r.status_code == 200, r.text
+        assert loads == [0] and sess.backend.resets == 1  # the load's own reset, not two
+
+
+def test_a3_reuse_dirty_false_still_skips_a_used_session(world: Any) -> None:
+    sm, _sess = world
+    with TestClient(app, raise_server_exceptions=False) as client:
+        a = _acquire(client)
+        sid = a["session_id"]
+        client.get(f"/api/v1/sessions/{sid}/history", headers={"X-Lease-Id": a["lease_id"]})
+        assert client.post(f"/api/v1/sessions/{sid}/release",
+                           headers={"X-Lease-Id": a["lease_id"]}).status_code == 200
+    with sm._lock:  # pylint: disable=protected-access
+        assert sm._find_and_lease_session_locked(  # pylint: disable=protected-access
+            lease_id="B", theories=["Main"], field="HOL", reuse_dirty=False) is None

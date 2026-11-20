@@ -116,6 +116,12 @@ the refinement now used by the MCP layer: **clean-only reuse** (`reuse_dirty=Fal
 is only worth its risk when the session has no command history. **Abandoned:** cross-client
 sharing of *dirty* sessions, and the Scala-side session cache (`enable_cache`, default off) —
 PIDE-level sharing of one session between backends was never made safe enough to trust.
+**Enforced by the server (owner, 2026-11-20, A3 (a)):** the default acquire (`reuse_dirty=True`)
+still handed a used session to the next client with its document, history, last report,
+checkpoints and fill job (verify finding J-N1). Now a used session that goes to a new lease starts
+clean: those records are cleared at acquire, and the document is reset (a new prover) before
+the new holder's first call, unless that call is a whole-document load, which resets anyway
+(`services/clean_start.py`). `reuse_dirty` only chooses whether a used session may be reused.
 
 ### 1.6 Memory management: JVM-heap heuristics → cgroup admission control
 

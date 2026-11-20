@@ -77,8 +77,8 @@ class SessionAcquireRequest(BaseModel):
     field: str | None = None
     reuse_dirty: bool = Field(
         default=True,
-        description="If True, reuse sessions that already have commands executed. "
-                    "If False, only match sessions with an empty command history.",
+        description="True: a used session may be handed out, False: never (a new one starts). "
+                    "A used session starts clean either way (records cleared, document reset).",
     )
     task_group: str | None = Field(
         default=None,

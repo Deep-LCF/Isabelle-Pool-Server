@@ -49,6 +49,7 @@ from typing import Any, Callable, Dict, List, NoReturn, Optional, Tuple
 from server.app.core.config import Server
 from server.app.core.logging import get_logger
 from server.app.errors import BackendRunningTimeout, BackendTimeout, SessionPoisoned, State, StrictRefused
+from server.app.services import clean_start
 from server.app.services.backend_waits import (
     ERROR_KIND_PROBE_FAILED,
     POISONED_TEXT,
@@ -296,6 +297,7 @@ def _reset_document(sess: Any, what: str = "the strict reset", unrun_safe: bool 
         sess.poisoned = True
         raise SessionPoisoned(f"{POISONED_TEXT} ({what} failed: {_first_line(exc)})") from None
     sess._reset_bookkeeping()  # pylint: disable=protected-access
+    clean_start.settled(sess)  # a new lease's owed reset (A3)
     if getattr(sess, "background_since", None) is not None:
         sess.background_since = None  # the reset stopped the kept run (SRV-23)
 

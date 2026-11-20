@@ -78,7 +78,7 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
         return out, (rep, verdict)
 
     (_result, override), (loaded, verdict) = await run_op(  # one operation per session (SRV-26)
-        session, load_and_report, op_wait_s(request.load_timeout))
+        session, load_and_report, op_wait_s(request.load_timeout), resets=True)  # A3
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
         raise SessionPoisoned(POISONED_TEXT)
     if override:
