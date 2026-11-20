@@ -233,6 +233,14 @@ def _busy(why: str, timeout: float) -> BigStepBusy:
                        "larger timeout")
 
 
+def setup_allowance(budget: float) -> float:
+    """How long a request's waits may take before its build counts as cut short: the larger of
+    ``Timeouts.BIGSTEP_SETUP_ALLOWANCE_S`` and ``BIGSTEP_SETUP_ALLOWANCE_FRACTION`` of its
+    timeout (owner, round 2 decision 2 (b))."""
+    return max(Timeouts.BIGSTEP_SETUP_ALLOWANCE_S,
+               Timeouts.BIGSTEP_SETUP_ALLOWANCE_FRACTION * budget)
+
+
 def _time_cut(ran: float, waited: float, budget: float) -> BigStepTimeCut:
     """A build that timed out after waits longer than the setup allowance: it did not have its
     full time, so the timeout is the server's, not a verdict (owner Q2 = (c), round 2 B3)."""
@@ -240,7 +248,9 @@ def _time_cut(ran: float, waited: float, budget: float) -> BigStepTimeCut:
         f"isabelle build ran {ran:.1f} s and timed out, but the waits before it started took "
         f"{waited:.1f} s of the request's timeout ({budget:.1f} s: a build slot, the same text's "
         "earlier build, the memory admission, Isabelle's global-theory table), more than the "
-        f"{Timeouts.BIGSTEP_SETUP_ALLOWANCE_S:g} s the request's own setup may take: the build did "
+        f"{setup_allowance(budget):g} s the waits may take (the larger of "
+        f"{Timeouts.BIGSTEP_SETUP_ALLOWANCE_S:g} s and "
+        f"{Timeouts.BIGSTEP_SETUP_ALLOWANCE_FRACTION:.0%} of the timeout): the build did "
         "not have its full time; nothing was verified and this is no verdict on the text; "
         "whether a retry helps is unknown (the waits come from other requests): the caller "
         "decides", build_s=ran, waited_s=waited, timeout_s=budget)
@@ -329,7 +339,7 @@ class BuildVerifier:
         ``timeout`` is the whole request's budget (isolation B9, P4): the waits for the same
         text's earlier request and for a build slot count in it, and the build gets what they
         leave. A wait that uses it up raises ``BigStepBusy`` (409; nothing was built). A build
-        that times out after waits longer than ``Timeouts.BIGSTEP_SETUP_ALLOWANCE_S`` raises
+        that times out after waits longer than ``setup_allowance(budget)`` raises
         ``BigStepTimeCut`` (503: it did not have its full time; round 2 B3); after shorter waits
         it answers the timeout (``retry: larger_timeout``).
         ``admit`` runs before the slot wait (no queueing when there is no room now) and again
@@ -535,7 +545,7 @@ class BuildVerifier:
                 ran = time.perf_counter() - start
                 await kill_build_tree(proc, mark)
                 waited = (budget or timeout) - timeout
-                if budget and waited > Timeouts.BIGSTEP_SETUP_ALLOWANCE_S:
+                if budget and waited > setup_allowance(budget):
                     raise _time_cut(ran, waited, budget)  # not its full time (owner Q2 = (c))
                 spent = (f" (the request's timeout is {budget:.1f}s; {waited:.1f}s of it went "
                          "before the build started, waiting for a build slot or the same "

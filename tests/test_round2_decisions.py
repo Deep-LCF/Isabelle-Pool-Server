@@ -5,6 +5,9 @@ The memory answers (503 ``memory_pressure``, 503 ``pool_full``, 503 ``bigstep_ti
 ``retry: unknown`` (a new word: the server cannot tell whether a retry helps; the caller decides
 from the facts) with no ``retry_after_s`` and no ``Retry-After``; the server's own memory re-reads
 before a refusal are gone.
+
+R2 (item 2 (b)): a big-step build that timed out was cut short (503 ``bigstep_time_cut``) only
+when its waits took more than max(1 s, 5 % of the timeout).
 """
 from __future__ import annotations
 
@@ -15,6 +18,7 @@ from server.app.api.v1.answers import exception_answer
 from server.app.api.v1.schemas.answer_fields import ANSWER_RETRY
 from server.app.errors import (BigStepTimeCut, MemoryPressure, PoolExhausted, Retry,
                                failure_body)
+from tests.test_isolation_round2_bigstep import fake_build  # noqa: F401  (a fixture)
 
 
 def _answer(exc: Any) -> tuple[dict[str, Any], dict[str, str]]:
@@ -106,3 +110,43 @@ def test_r3_a_refused_create_reads_memory_once_and_never_waits(monkeypatch):
     assert len(reliefs) == 1, reliefs
     assert not [s for s in slept if s >= 1.0], slept
     assert sm.gateway.created == 0
+
+
+# ---- R2 (item 2 (b)): the setup allowance is relative to the timeout -------------------------
+
+
+def test_r2_the_allowance_is_the_larger_of_one_second_and_five_percent():
+    from server.app.core.config import Timeouts  # noqa: PLC0415
+    from server.app.services.build_verify import setup_allowance  # noqa: PLC0415
+    assert Timeouts.BIGSTEP_SETUP_ALLOWANCE_S == 1.0
+    assert Timeouts.BIGSTEP_SETUP_ALLOWANCE_FRACTION == 0.05
+    assert setup_allowance(10.0) == 1.0     # short requests: the 1 s floor
+    assert setup_allowance(600.0) == 30.0   # a 600 s request may wait 30 s and keep its verdict
+    assert setup_allowance(20.0) == 1.0
+
+
+def _two_builds(tmp_path, monkeypatch, b_timeout: float) -> Any:
+    """A takes the one build slot for 0.6 s; B (``b_timeout``) waits for it, then its build
+    times out. Scaled: a 0.1 s floor and 50 % of the timeout."""
+    from server.app.core.config import Timeouts  # noqa: PLC0415
+    from tests.test_isolation_round2_bigstep import _one_slot, _two_requests  # noqa: PLC0415
+    monkeypatch.setattr(Timeouts, "BIGSTEP_SETUP_ALLOWANCE_S", 0.1, raising=False)
+    monkeypatch.setattr(Timeouts, "BIGSTEP_SETUP_ALLOWANCE_FRACTION", 0.5, raising=False)
+    return _two_requests(_one_slot(tmp_path), b_timeout)
+
+
+def test_r2_a_wait_under_the_fraction_keeps_the_verdict(fake_build, tmp_path, monkeypatch):
+    """B waits about 0.5 s of 1.6 s: more than the floor, less than half: the build had its
+    full time in the owner's sense, so the 200 timeout (retry larger_timeout) stands."""
+    fake_build["delays"] = [0.6, 5.0]
+    a, b = _two_builds(tmp_path, monkeypatch, 1.6)
+    body = b.json()
+    assert a.status_code == 200 and b.status_code == 200, body
+    assert body["retry"] == "larger_timeout" and body["success"] is False
+
+
+def test_r2_a_wait_over_the_fraction_is_cut(fake_build, tmp_path, monkeypatch):
+    """B waits about 0.5 s of 0.8 s: more than half: 503 bigstep_time_cut."""
+    fake_build["delays"] = [0.6, 5.0]
+    _a, b = _two_builds(tmp_path, monkeypatch, 0.8)
+    assert b.status_code == 503 and b.json()["error"] == "bigstep_time_cut", b.json()

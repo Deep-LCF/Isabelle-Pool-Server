@@ -342,9 +342,9 @@ class BigStepBusy(SessionBusyError):
 class BigStepTimeCut(SessionError):
     """A big-step build timed out after the request's waits (a build slot, the same text's
     build, the memory admission, Isabelle's global-theory table) had used more of its timeout
-    than the setup allowance (``Timeouts.BIGSTEP_SETUP_ALLOWANCE_S``): the build did not have
-    its full time, so its timeout is the server's fault, not a verdict on the text (owner
-    Q2 = (c), isolation round 2 B3). The build was killed; nothing was verified or kept. Not
+    than the setup allowance (``build_verify.setup_allowance``: max(1 s, 5 % of the timeout),
+    round 2 decision 2 (b)): the build did not have its full time, so its timeout is the
+    server's fault, not a verdict on the text (owner Q2 = (c), isolation round 2 B3). The build was killed; nothing was verified or kept. Not
     ``internal_error``: the state is known."""
     status = 503
     error_word = "bigstep_time_cut"

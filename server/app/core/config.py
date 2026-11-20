@@ -270,8 +270,11 @@ class Timeouts:
     # A real wait (a build slot, the same text's build, the first read of the global theories)
     # lasts seconds, as one `isabelle build` alone needs seconds to start. A build that times
     # out after waits longer than this did not have its full time: 503 bigstep_time_cut, not
-    # the 200 "retry with a larger timeout".
+    # the 200 "retry with a larger timeout". The allowance grows with the timeout (owner, round 2
+    # decision 2 (b)): max(this, FRACTION x the timeout), so a 600 s build that waited 2 s for a
+    # slot had its full time in the owner's sense and keeps its verdict.
     BIGSTEP_SETUP_ALLOWANCE_S: Final = 1.0
+    BIGSTEP_SETUP_ALLOWANCE_FRACTION: Final = 0.05
     IDLE_DEFAULT: Final       = float(os.getenv("ISABELLE_TIMEOUT_STATUS", "300.0"))
     PROOF_STATE: Final          = float(os.getenv("ISABELLE_TIMEOUT_PROOF_STATE", "30.0"))
     CHECKPOINT_SAVE: Final      = float(os.getenv("ISABELLE_TIMEOUT_CHECKPOINT_SAVE", "30.0"))
