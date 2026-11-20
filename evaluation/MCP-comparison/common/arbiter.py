@@ -56,9 +56,12 @@ def states_target(text: str, name: str) -> bool:
 def record_verdict(result: Any, verdict: dict[str, Any]) -> None:
     """Put a verdict on an attempt's result: the score and, with it, the verifying server's mode
     (review §5, audit F7). A permissive server's score may rest on ML in the final file; no
-    check of the file says whether it does (the gate was removed, owner 2026-11-19)."""
+    check of the file says whether it does (the gate was removed, owner 2026-11-19). An arbiter
+    that gave no answer (``no_verdict``: the server refused, failed or did not answer in time)
+    is no score at all: the attempt is left out of pass@1 (results round B2, verify M-N3)."""
     result.arbiter_solved = bool(verdict["solved"])
     result.arbiter_ml_mode = verdict.get("ml_mode")
+    result.arbiter_no_verdict = bool(verdict.get("no_verdict"))
 
 
 async def check(
@@ -67,7 +70,9 @@ async def check(
     gym_url: str,
     field: str = "HOL",
 ) -> dict[str, object]:
-    """Return {"solved": bool, "error": str|None, "build_log": str, "ml_mode": str|None}.
+    """Return {"solved": bool, "error": str|None, "build_log": str, "ml_mode": str|None,
+    "no_verdict": bool}: ``no_verdict`` when the server gave no verdict (a non-2xx answer such as
+    a 503 or a 409 ``bigstep_busy``, a timeout, a connection error), which is not "unsolved".
 
     Submits the theory to the Isabelle Pool Server's bigstep endpoint
     (POST /api/v1/sessions/bigstep), a fresh build: review §5's condition 2.
@@ -136,7 +141,8 @@ async def check(
     except Exception as e:
         # Include the exception TYPE: httpx.ReadTimeout etc. often have an empty
         # str(), which used to yield an undiagnosable "gym arbiter: " error.
-        return {"solved": False, "error": f"gym arbiter: {type(e).__name__}: {e}", "build_log": ""}
+        return {"solved": False, "error": f"gym arbiter: {type(e).__name__}: {e}", "build_log": "",
+                "no_verdict": True}
 
 
 if __name__ == "__main__":
@@ -155,7 +161,8 @@ if __name__ == "__main__":
             Path(sys.argv[2]),
             gym_url=cfg.arbiter_gym_url or "http://localhost:8000",
         )
-        print(f"solved={verdict['solved']} ml_mode={verdict.get('ml_mode')}")
+        print(f"solved={verdict['solved']} ml_mode={verdict.get('ml_mode')} "
+              f"no_verdict={bool(verdict.get('no_verdict'))}")
         if verdict["error"]:
             print(f"error={verdict['error']}")
 

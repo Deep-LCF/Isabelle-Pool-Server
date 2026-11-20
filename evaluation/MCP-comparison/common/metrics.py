@@ -30,6 +30,9 @@ class AttemptResult:
     # (on a permissive server a final file with ML can forge its own verdict). None: the
     # arbiter never reached the server.
     arbiter_ml_mode: str | None = None
+    # The arbiter gave no verdict (a refused or failed server call, a timeout): not "unsolved",
+    # and left out of pass@1 (results round B2, verify M-N3).
+    arbiter_no_verdict: bool = False
     agent_claimed_solved: bool = False   # MCP's own signal (for agreement analysis)
 
     # Effort

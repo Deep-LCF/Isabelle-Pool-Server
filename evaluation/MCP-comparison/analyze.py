@@ -95,13 +95,14 @@ def summarize(runs_dir: Path) -> None:
         (system, variant), _ = item
         return (SYSTEMS.index(system), "old" in variant, variant)
 
-    print("| System | Variant | attempts | pass@1 | solved | mean rounds (solved) | mean productive rounds (solved) | mean wall_s (solved) | mean setup_s | mean first_tool_s | mean total tok (solved) | mean sh calls | attempts w/ sh | trunc | nudges |")
+    print("| System | Variant | attempts | no verdict | pass@1 | solved | mean rounds (solved) | mean productive rounds (solved) | mean wall_s (solved) | mean setup_s | mean first_tool_s | mean total tok (solved) | mean sh calls | attempts w/ sh | trunc | nudges |")
     print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     per_variant_sh: dict[tuple[str, str], dict[int, int]] = {}
     for (system, variant), (path, rs) in sorted(groups.items(), key=variant_key):
         attempts = len(rs)
         solved = [r for r in rs if r.arbiter_solved]
-        pass_at_1 = len(solved) / attempts if attempts else 0.0
+        no_verdict = sum(1 for r in rs if r.arbiter_no_verdict)  # out of pass@1 (B2, M-N3)
+        pass_at_1 = len(solved) / (attempts - no_verdict) if attempts > no_verdict else 0.0
         mean_rounds = sum(r.rounds for r in solved) / len(solved) if solved else None
         # productive rounds = rounds minus harness nudges (fairness: nudges
         # measure model chattiness/infra, not the prover interface)
@@ -120,7 +121,7 @@ def summarize(runs_dir: Path) -> None:
         per_variant_sh[(system, variant)] = sh_counts
         mean_sh = _mean([float(c) for c in sh_counts.values()]) if sh_counts else None
         attempts_sh = sum(1 for c in sh_counts.values() if c > 0)
-        print(f"| {system} | {variant} | {attempts} | {pass_at_1:.2f} | {len(solved)} | "
+        print(f"| {system} | {variant} | {attempts} | {no_verdict} | {pass_at_1:.2f} | {len(solved)} | "
               f"{_fmt(mean_rounds, '.1f')} | {_fmt(mean_prod, '.1f')} | {_fmt(mean_wall, '.1f')} | "
               f"{_fmt(mean_setup, '.1f')} | {_fmt(mean_first, '.1f')} | "
               f"{_fmt(mean_tok, '.0f')} | {_fmt(mean_sh, '.1f')} | {attempts_sh}/{len(sh_counts) or 0} | "
@@ -161,15 +162,18 @@ def summarize(runs_dir: Path) -> None:
     for problem in problems:
         parts = []
         for (system, variant), (_, rs) in sorted(groups.items(), key=variant_key):
-            prs = [r for r in rs if r.problem == problem]
+            prs = [r for r in rs if r.problem == problem and not r.arbiter_no_verdict]
             solved = sum(1 for r in prs if r.arbiter_solved)
             parts.append(f"{system}/{variant}={solved}/{len(prs)}")
         print(f"  {problem}: {', '.join(parts)}")
 
-    print("\nError classes (unsolved attempts):")
+    print("\nError classes (unsolved attempts; no verdict counted apart):")
     classes: dict[str, int] = defaultdict(int)
     for r in all_rows:
         if r.arbiter_solved:
+            continue
+        if r.arbiter_no_verdict:
+            classes["no verdict (the arbiter's server call failed)"] += 1
             continue
         err = (r.error or "none recorded").splitlines()[0]
         if "truncated at max_tokens" in err:

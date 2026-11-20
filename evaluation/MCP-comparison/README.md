@@ -320,7 +320,8 @@ that tried was removed, owner 2026-11-19).
 python evaluation/MCP-comparison/analyze.py
 ```
 
-Prints per-system summary tables (attempts, pass@1, mean rounds / productive rounds /
+Prints per-system summary tables (attempts, attempts with no verdict, pass@1 over the attempts
+with a verdict, mean rounds / productive rounds /
 wall_s / setup_s / first_tool_s / tokens, truncated & nudge rounds), the arbiter servers'
 `ml_mode` per variant, a per-repeat wall_s table (warm/cold drift control), per-problem
 pass@1, and error classes.
@@ -353,6 +354,7 @@ Each runner appends one JSON line per `(system, problem, repeat)` to its `result
   "agent_claimed_solved": true,
   "arbiter_solved": true,
   "arbiter_ml_mode": "strict",
+  "arbiter_no_verdict": false,
   "final_thy_path": "evaluation/MCP-comparison/runs/isabelle_pool_server/mathd_algebra_276_rep0.thy",
   "error": null
 }
@@ -364,6 +366,9 @@ Headline numbers use `arbiter_solved`. Field notes:
   `permissive`; `null` when the arbiter never reached it). Rows written 2026-11-19 may also
   carry `arbiter_outside_gate` and `arbiter_gate_findings`; the gate was removed and
   `analyze.py` ignores them.
+- `arbiter_no_verdict` — the arbiter's server call gave no verdict (a non-2xx answer such as a
+  503 or a 409 `bigstep_busy`, a timeout, a connection error). Such an attempt is not
+  "unsolved": `analyze.py` leaves it out of pass@1 and counts it apart (results round B2).
 
 - `wall_s` — agent phase only (starts after setup); `setup_s` is recorded separately and
   is **not** a comparison metric (the three systems have fundamentally different setup
