@@ -9,6 +9,9 @@ the right one.
   before and after it.
 - D2 (MCP-1): when a connection's MCP session ends (streamable-HTTP DELETE, a closed transport),
   the sessions it held are released and the pool keeps nothing of it; the same in stepwise.
+- D4 (MCP-3, tests only): two connections and the memory 503 of a scratch create, in
+  ``isabelle_multi_attempt`` and ``isabelle_run_code``; each connection lists, and may close,
+  the shared idle scratch sessions.
 """
 
 from __future__ import annotations
@@ -16,10 +19,11 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 
 import httpx
 import pytest
-from test_isolation_round_mcp import LspFake, _clear, _fill_body, _thy
+from test_isolation_round_mcp import LspFake, _clear, _Conn, _fill_body, _thy
 
 pytest.importorskip("mcp")
 
@@ -486,3 +490,76 @@ def test_d2_stepwise_connection_that_ends_closes_its_theory_session():
         sw.pool._client = saved  # pylint: disable=protected-access
         sw.pool.registry._entries.clear()  # pylint: disable=protected-access
         sw.pool._current.clear()  # pylint: disable=protected-access
+
+
+# ---------------------------------------------------------------------------- D4 (MCP-3)
+def _two_connections_with_idle_files(tmp_path, pool):
+    """Agents A and B of one LSP process (fake contexts, as in the A5 test), each with one
+    open file that has been idle for five minutes."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    a_conn, b_conn = _Conn(), _Conn()
+    a_file, b_file = _thy(tmp_path, "OnlyA"), _thy(tmp_path, "OnlyB")
+    _call(lsp_app.isabelle_open(file_path=a_file, ctx=a_conn))
+    _call(lsp_app.isabelle_open(file_path=b_file, ctx=b_conn))
+    for e in pool.registry.all():
+        e.last_used_at = time.time() - 300
+    return a_conn, b_conn, b_file
+
+
+def _own_advice_only(out: dict) -> None:
+    """A memory 503 answer of B's call: B's sessions and B's advice, nothing of A's."""
+    assert out["error"] == "memory_pressure"
+    assert [s["for"] for s in out["your_sessions"]] == ["file OnlyB.thy"]
+    assert "OnlyA" not in json.dumps(out)
+    assert out["failures_in_a_row"] == 1
+
+
+def test_d4_multi_attempt_memory_503_advises_on_the_callers_own_sessions(tmp_path, lsp):
+    """The scratch create of isabelle_multi_attempt is refused for memory: the candidate's
+    advice covers the calling connection's sessions only (A's idle file is not B's to
+    release), and the memory-failure streak is the caller's own."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    pool, fake = lsp
+    a_conn, b_conn, b_file = _two_connections_with_idle_files(tmp_path, pool)
+    fake.fail_create_503 = True
+    _call(lsp_app.isabelle_run_code(chunk="lemma c: True by simp", ctx=a_conn))  # A fails too
+    (cand,) = _call(lsp_app.isabelle_multi_attempt(
+        file_path=b_file, line=2, candidates=["lemma b: True by simp"], ctx=b_conn))
+    print("D4 multi_attempt 503:", cand["your_sessions"], cand["advice"])
+    _own_advice_only(cand)
+
+
+def test_d4_run_code_memory_503_advises_on_the_callers_own_sessions(tmp_path, lsp):
+    """The same for isabelle_run_code (a scratch create refused for memory)."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    pool, fake = lsp
+    a_conn, b_conn, _ = _two_connections_with_idle_files(tmp_path, pool)
+    fake.fail_create_503 = True
+    _call(lsp_app.isabelle_run_code(chunk="lemma c: True by simp", ctx=a_conn))  # A fails too
+    out = _call(lsp_app.isabelle_run_code(chunk="lemma d: True by simp", ctx=b_conn))
+    print("D4 run_code 503:", out["your_sessions"], out["advice"])
+    assert out["success"] is False
+    _own_advice_only(out)
+
+
+def test_d4_every_connection_lists_and_may_close_the_shared_scratch_sessions(tmp_path, lsp):
+    """A warm scratch session serves every connection (each use is a full reset load), so each
+    connection lists it as its own, and its memory advice names it as releasable; any
+    connection's isabelle_release_idle closes it while it is idle."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    from mcp_servers.lsp import memory_tools  # pylint: disable=import-outside-toplevel
+    pool, fake = lsp
+    a_conn, b_conn, _ = _two_connections_with_idle_files(tmp_path, pool)
+    assert _call(lsp_app.isabelle_run_code(chunk="lemma c: True by simp", ctx=a_conn))["success"]
+    listed = {name: [(s["kind"], s["for"]) for s in _call(
+        memory_tools.isabelle_list_sessions(ctx=conn))["sessions"]]
+        for name, conn in (("A", a_conn), ("B", b_conn))}
+    print("D4 listings:", listed)
+    assert sorted(listed["A"]) == [("binding", "file OnlyA.thy"), ("scratch", "scratch default/plain")]
+    assert sorted(listed["B"]) == [("binding", "file OnlyB.thy"), ("scratch", "scratch default/plain")]
+    fake.fail_create_503 = True  # B's next scratch context is new: its create is refused
+    out = _call(lsp_app.isabelle_run_code(chunk="lemma d: True by simp", imports=["Complex_Main"],
+                                          ctx=b_conn))
+    assert "scratch default/plain" in json.dumps(out["advice"])
+    rel = _call(memory_tools.isabelle_release_idle(ctx=b_conn))
+    assert rel["scratch_closed"] == 1 and len(fake.closed) == 1
