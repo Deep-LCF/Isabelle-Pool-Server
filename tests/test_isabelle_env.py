@@ -77,16 +77,20 @@ def _assert_clean(call: Dict[str, Any]) -> None:
     env = call.get("env")
     assert env is not None, f"{call['args'][:3]} inherits the whole environment"
     assert set(env) <= set(isabelle_env.OS_BASICS) | {BUILD_MARK_KEY}, sorted(env)
-    # a build's marker (audit F9) is a fresh random token, never a server value
-    assert re.fullmatch(r"[0-9a-f]{32}", env.get(BUILD_MARK_KEY, "0" * 32)), env.get(BUILD_MARK_KEY)
+    if str(call["args"][1]) != "getenv":  # every build carries its marker (audit F9; re-audit G5),
+        # a fresh random token, never a server value
+        assert re.fullmatch(r"[0-9a-f]{32}", env.get(BUILD_MARK_KEY, "")), (call["args"][:2], sorted(env))
 
 
-def test_bigstep_builds_get_the_os_basics_only(spawned: List[Dict[str, Any]],
-                                               secrets_in_env: None, tmp_path: Path) -> None:
+def test_bigstep_builds_get_the_os_basics_only(spawned: List[Dict[str, Any]], secrets_in_env: None,
+                                               tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from server.app.services import build_verify  # pylint: disable=import-outside-toplevel
+
+    monkeypatch.setattr(build_verify, "_GLOBAL_THEORIES", None)  # the global-theories tool runs too
     v = BuildVerifier(isabelle_bin="isabelle", temp_parent=tmp_path)
     asyncio.run(v.verify(theory_name="T", theory_text="theory T imports Main begin\nend\n",
                          dependencies=["Main"], field="HOL", timeout=60))
-    assert spawned
+    assert {str(c["args"][1]) for c in spawned} >= {"ips_global_theories", "ips_build"}, spawned
     for call in spawned:
         _assert_clean(call)
 

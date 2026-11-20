@@ -619,3 +619,161 @@ def test_f9_a_killed_build_takes_its_detached_process_with_it() -> None:
     detached, alive = asyncio.run(go())
     assert not alive, f"the detached process {alive} outlived the build's kill"
 
+
+
+# ----- re-audit G5: the tests that mutations of the fixes showed to be missing ------------------
+# (REVIEW_FULL_OPERATION_ROUND2 §2 G5; the mutations are in the re-audit's agents/ reports)
+
+def test_g5_f4_end_to_end_the_text_s_own_subgoal_sorry_lines_take_no_leaf() -> None:
+    """Agent F, through start_fill: the audit's case (L1's own `subgoal sorry` lines, then L2's
+    split); the builder's F4 tests failed on the old tree only by a missing name."""
+    from test_premerge_fixes import _CONJ, _proved, _split_session, run_split_job  # pylint: disable=import-outside-toplevel
+
+    text = ('lemma L1: "A \\<and> B"\n  apply (rule conjI)\n  subgoal sorry\n  subgoal sorry\n  done\n'
+            'lemma L2: "C \\<and> D"\n  sorry\n')
+    cmds = [_cmd(0, "lemma", 1), _cmd(1, "apply", 2), _cmd(2, "subgoal", 3), _cmd(3, "sorry", 3, col=11),
+            _cmd(4, "subgoal", 4), _cmd(5, "sorry", 4, col=11), _cmd(6, "done", 5),
+            _cmd(7, "lemma", 6), _cmd(8, "sorry", 7, col=3)]
+    reload_cmds = cmds[:8] + [_cmd(8, "apply", 7), _cmd(9, "subgoal", 8), _cmd(10, "sorry", 8, col=11),
+                              _cmd(11, "subgoal", 9), _cmd(12, "sorry", 9, col=11), _cmd(13, "done", 10)]
+    s = _split_session({(9, 1): _proved("by simp"), (11, 1): _proved("by auto")}, {7: _CONJ}, reload_cmds)
+    body = run_split_job(s, text, cmds)
+    assert body["results"][2]["outcome"] == "proved", body["results"][2]
+    assert "subgoal by simp\n  subgoal by auto" in body["patched_text"], body["patched_text"]
+    assert body["patched_text"].count("subgoal sorry") == 2  # L1's own, untouched
+
+
+def test_g5_f4_a_proved_apply_chain_before_a_split_moves_its_leaves() -> None:
+    """Agent F (mutation M4d: only split replacements move the later spans): a two-subgoal lemma
+    proved by a three-line apply chain, then a split."""
+    from test_premerge_fixes import _CONJ, _split_session, run_split_job  # pylint: disable=import-outside-toplevel
+    from test_premerge_fixes import _proved  # pylint: disable=import-outside-toplevel
+
+    text = 'lemma a: "A \\<and> B"\n  apply (rule conjI)\n  sorry\nlemma L2: "C \\<and> D"\n  sorry\n'
+    cmds = [_cmd(0, "lemma", 1), _cmd(1, "apply", 2), _cmd(2, "sorry", 3, col=3),
+            _cmd(3, "lemma", 4), _cmd(4, "sorry", 5, col=3)]
+    reload_cmds = [_cmd(0, "lemma", 1), _cmd(1, "apply", 2), _cmd(2, "apply", 3), _cmd(3, "apply", 4),
+                   _cmd(4, "done", 5), _cmd(5, "lemma", 6), _cmd(6, "apply", 7), _cmd(7, "subgoal", 8),
+                   _cmd(8, "sorry", 8, col=11), _cmd(9, "subgoal", 9), _cmd(10, "sorry", 9, col=11),
+                   _cmd(11, "done", 10)]
+    two = {"ok": True, "subgoals": 2, "goal": "A", "shape": "atom", "split": 1, "try0": ""}
+    replies = {(1, 1): {"found": True, "subgoals": 2, "results": ["outcome=some", "method=by simp"]},
+               (1, 2): {"found": True, "subgoals": 2, "results": ["outcome=some", "method=by blast"]},
+               (7, 1): _proved("by simp"), (9, 1): _proved("by auto")}
+    body = run_split_job(_split_session(replies, {1: two, 3: _CONJ}, reload_cmds), text, cmds)
+    rows = body["results"]
+    assert rows[0]["outcome"] == "proved" and rows[1]["outcome"] == "proved", rows
+    assert "subgoal by simp\n  subgoal by auto" in body["patched_text"], body["patched_text"]
+
+
+def test_g5_f5_after_an_error_the_helper_takes_no_new_target(monkeypatch) -> None:
+    """Agent F (mutation M5a: an error waits for the other workers instead of cancelling them)."""
+    async def go() -> Any:
+        helper = _Helper()
+        plain = helper.sledgehammer_at_command
+
+        def slow(*a: Any, **k: Any) -> Any:
+            time.sleep(0.3)
+            return plain(*a, **k)
+
+        helper.sledgehammer_at_command = slow  # type: ignore[method-assign]
+        _mgr, job = _parallel_job(monkeypatch, _Helper(fail=True), helper)
+        await asyncio.wait_for(job.task, 10.0)
+        return job, helper
+
+    job, helper = asyncio.run(go())
+    assert job.status == "error"
+    assert len(helper.calls) <= 1, f"the helper ran {len(helper.calls)} steps after the primary's error"
+
+
+def test_g5_f5_a_helper_whose_load_failed_is_released() -> None:
+    """Mutation M5e: a helper whose load did not reproduce the command count was never released."""
+    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
+
+    from server.app.services import fill_stages  # pylint: disable=import-outside-toplevel
+    from server.app.services.fill_sorries import FillJob  # pylint: disable=import-outside-toplevel
+
+    class _Mismatch(_ProbeSession):
+        def load_document(self, *a: Any, **k: Any) -> Any:
+            self.last_chunk_report = {"report": {"commands": [1, 2, 3]}}  # not the primary's count
+            return SimpleNamespace(success=True)
+
+    class _Acq(_ParMgr):
+        async def acquire_session(self, **kw: Any) -> Any:
+            return self.helper, True, "lease-h"
+
+    helper = _Mismatch({}, 0.0)
+    mgr = _Acq(helper)
+    job = FillJob(session_id="p", text="x", timeout_s=5, max_total_s=60, provers="", targets=[],
+                  parallel=2, load_timeout=5)
+    got = asyncio.run(fill_stages.acquire_siblings(mgr, job, _ProbeSession({}, 0.0), 1))
+    assert got == [] and mgr.released == [helper.session_id], (got, mgr.released, mgr.closed)
+
+
+_RUNNERS = ["run_isabelle_pool_server.py", "run_isabelle_pool_server_lsp.py", "run_isabelle_mcp.py",
+            "run_autocorrode_iq.py"]
+
+
+@pytest.mark.parametrize("runner", _RUNNERS)
+def test_g5_f7_every_runner_records_the_score_with_the_server_s_mode(runner: str) -> None:
+    """Mutation M7b: a runner that set `arbiter_solved` itself dropped `ml_mode`. Each runner
+    passes the arbiter's verdict to record_verdict, and sets the score nowhere else (only False,
+    when there is no final file to check)."""
+    import ast  # pylint: disable=import-outside-toplevel
+    from pathlib import Path  # pylint: disable=import-outside-toplevel
+
+    tree = ast.parse((Path(__file__).resolve().parents[1] / "evaluation" / "MCP-comparison" / runner)
+                     .read_text(encoding="utf-8"))
+    recorded = [f for f in ast.walk(tree) if isinstance(f, ast.AsyncFunctionDef)
+                and any(isinstance(n, ast.Call) and ast.unparse(n) == "record_verdict(result, verdict)"
+                        for n in ast.walk(f))]
+    assert len(recorded) == 1, f"{runner}: record_verdict(result, verdict) is called {len(recorded)} times"
+    assert any(isinstance(n, ast.Assign) and [ast.unparse(t) for t in n.targets] == ["verdict"]
+               and isinstance(n.value, ast.Await) for n in ast.walk(recorded[0])), \
+        f"{runner}: the recorded verdict is not the arbiter's"
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Assign, ast.AnnAssign)):
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+            if any(ast.unparse(t) in ("result.arbiter_solved", "result.arbiter_ml_mode") for t in targets):
+                assert ast.unparse(n.value) == "False", f"{runner}: {ast.unparse(n)}"
+
+
+_ACCEPTING_ERROR_TEXTS = _FAILED_STEP_TEXTS[:3]
+
+
+@pytest.mark.parametrize("text", _ACCEPTING_ERROR_TEXTS)
+def test_g5_f6_the_with_reuse_script_stops_at_a_failed_step(monkeypatch, tmp_path, text: str) -> None:
+    """Mutation M6a: the with-reuse script with its warning rescue put back (agent I's probe: before
+    F6 it answered ok=True with every step accepted)."""
+    from evaluation.scripts import eval_smallstep_server_client_with_reuse as ev  # pylint: disable=import-outside-toplevel
+
+    class _Client:
+        def __init__(self, **kw: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> "_Client":
+            return self
+
+        async def __aexit__(self, *a: Any) -> None:
+            return None
+
+        async def acquire_session(self, **kw: Any) -> Dict[str, Any]:
+            return {"session_id": "s", "lease_id": "l", "reused": False}
+
+        async def enter_theory(self, *a: Any, **k: Any) -> Dict[str, Any]:
+            return {"success": True}
+
+        async def execute_command(self, sid: str, command: str, **k: Any) -> Dict[str, Any]:
+            if '"False"' in command:
+                return {"success": False, "error": text, "subgoals": []}
+            return {"success": True, "error": None, "subgoals": []}
+
+        async def release_session(self, *a: Any, **k: Any) -> Dict[str, Any]:
+            return {"success": True}
+
+    monkeypatch.setattr(ev, "PoolAsyncClient", _Client)
+    thy = tmp_path / "T.thy"
+    thy.write_text('theory T imports Main begin\nlemma b: "True" by simp\nlemma a: "False" by simp\n'
+                   'lemma c: "True" by simp\nend\n', encoding="utf-8")
+    res = asyncio.run(ev.run_theory("http://x", thy, field="HOL", timeout=10, print_steps=False, worker_id=0))
+    assert res.ok is False and res.accepted_steps < res.total_steps, res
