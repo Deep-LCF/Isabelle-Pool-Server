@@ -35,18 +35,17 @@ because fill_sorries.py sits at the repository's 600-line cap.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import re
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import BackendRunningTimeout, State, StrictRefused
 from server.app.services import session_ops, strict_steps
 from server.app.services.backend_waits import (
-    discard_if_poisoned, probe_wait_s, report_call_wait_s, reraise_poisoned)
+    discard_if_poisoned, probe_wait_s, read_wait_s, report_call_wait_s, reraise_poisoned, reset_wait_s)
 from server.app.services.memory_hooks import run_with_memory_hooks
-from server.app.services.sledgehammer_budget import http_wait_at_s
+from server.app.services.sledgehammer_budget import fill_probe_wait_s, http_wait_at_s
 from server.app.services.success_checker import SH_PROVED
 from server.app.services.unicode_normaliser import ascii_output
 
@@ -394,25 +393,46 @@ async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int
 
 
 def job_wait_s(job: Any) -> float:
-    """The longest wait one operation of this job may hold a session: a sledgehammer step, or a
-    (re)load (audit F11, F5)."""
-    return max(http_wait_at_s(job.timeout_s), report_call_wait_s(job.load_timeout))
+    """The longest one operation of this job may hold a session, which bounds a cancel's wait for
+    it (audit F11) and a helper's release (F5): a sledgehammer step, the try0/nitpick probe, a
+    reload, or a first load, which resets the session, enters the theory, loads and seals
+    (re-audit G3: the probe and the reset were left out, so try0_s 30 and nitpick_s 60 outlasted
+    the bound). It is reached only by an operation that hangs; a free session ends the wait."""
+    first_load = (reset_wait_s() + report_call_wait_s(job.load_timeout)
+                  + 2 * read_wait_s(job.load_timeout, "enter_thy"))
+    return max(http_wait_at_s(job.timeout_s), fill_probe_wait_s(job.try0_s, job.nitpick_s), first_load)
+
+
+#: Helpers waiting for their operation to end before their release (strong references).
+_LATE_RELEASES: Set["asyncio.Task[None]"] = set()
+
+
+def _release_helper(manager: Any, sib: Any, lease: str) -> None:
+    try:
+        manager.release_session(sib.session_id, lease)
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        logger.warning("fill: helper %s not released (%s)", getattr(sib, "session_id", "?"), exc)
+
+
+async def _release_when_free(manager: Any, sib: Any, lease: str) -> None:
+    async with session_ops.op_lock(sib):  # the operation's thread has ended
+        pass
+    _release_helper(manager, sib, lease)  # no await in between: nothing else takes the session
 
 
 async def release_siblings(manager: Any, siblings: List[Tuple[Any, str]], wait_s: float) -> None:
     """Hand a parallel job's helper sessions back once each one's operation has ended (at most
-    ``wait_s`` each); a helper still busy then is closed, not left with a lease nobody holds
-    (audit F5: the release met a running step and its error was swallowed, so the helper stayed
-    leased until ISABELLE_MAX_LEASE_AGE)."""
+    ``wait_s`` each; audit F5: the release met a running step and its error was swallowed, so
+    the helper stayed leased until ISABELLE_MAX_LEASE_AGE). A helper whose operation outlasts
+    the wait is released later, by a task that waits for its lock; it is never closed, since a
+    close refuses a busy session too (re-audit G3)."""
     for sib, lease in siblings:
-        await session_ops.wait_free(sib, wait_s)
-        try:
-            manager.release_session(sib.session_id, lease)
-        except Exception as exc:  # pylint: disable=broad-exception-caught
-            logger.warning("fill: helper %s not released (%s); closing it", getattr(sib, "session_id", "?"), exc)
-            with contextlib.suppress(Exception):
-                await asyncio.to_thread(manager.close_session, sib.session_id, require_lease=False,
-                                        reason="a fill job's helper session could not be released")
+        if await session_ops.wait_free(sib, wait_s):
+            _release_helper(manager, sib, lease)
+            continue
+        task = asyncio.ensure_future(_release_when_free(manager, sib, lease))
+        _LATE_RELEASES.add(task)
+        task.add_done_callback(_LATE_RELEASES.discard)
 
 
 def new_leaf_targets(commands: List[Dict[str, Any]]) -> List[Any]:

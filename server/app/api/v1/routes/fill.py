@@ -12,7 +12,7 @@ from server.app.errors import BackendRunningTimeout, Refused, Retry, SessionPois
 from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
 from server.app.services.memory_hooks import PROVER_DIED_TEXT, first_error_text, run_with_memory_hooks
 from server.app.services import strict_steps
-from server.app.services.session_ops import op_wait_s, run_op
+from server.app.services.session_ops import op_lock, op_wait_s, run_op
 
 from ..answers import failure_response
 from ..deps import LeasedSession, SessionManagerDep
@@ -153,7 +153,16 @@ async def fill_status(
 async def fill_cancel(
     session: LeasedSession, session_manager: SessionManagerDep
 ) -> Dict[str, Any]:
-    """Cancel the session\'s job; answers once its last step has left the session (audit F11)."""
+    """Cancel the session\'s job; answers once its last step has left the session (audit F11), or
+    says that it has not, when that step outlasted the wait (re-audit G3)."""
     cancelled = await session_manager.cancel_job(session.session_id, session)  # returns once free (F11)
     body: Optional[Dict[str, Any]] = session_manager.fill_status(session.session_id)
-    return {"cancelled": cancelled, **(body or {"status": "none"})}
+    answer = {"cancelled": cancelled, **(body or {"status": "none"})}
+    if cancelled and op_lock(session).locked():  # the job's last step still runs
+        answer.update(state=State.UNKNOWN.value, retry=Retry.CHECK_STATE.value, note=STILL_RUNNING_NOTE)
+    return answer
+
+
+STILL_RUNNING_NOTE = ("the job is cancelled, but its last step still runs on this session and "
+                      "cannot be interrupted; until it ends, a call answers 409 session_busy: read "
+                      "the session's state once it is free")

@@ -132,3 +132,87 @@ def test_g2_the_arbiter_strips_comments_as_the_server_s_canonical_parse(monkeypa
     for text in ["a (* b *) c", "a (* b (* nested *) still *) c\nd", "(* open", "x *) y", "\"(*\" z *)",
                  "theorem t (* one\ntwo *) : x"]:
         assert arbiter.strip_comments(text) == strip_theory_comments(text), text
+
+
+# ----- G3: the cancel's bound covers the probe and a first load; past it, say so and release later
+
+class _Backend:
+    def submit(self, fn: Any) -> Any:
+        import concurrent.futures  # pylint: disable=import-outside-toplevel
+        fut: Any = concurrent.futures.Future()
+        try:
+            fut.set_result(fn())
+        except Exception as e:  # noqa: BLE001  pylint: disable=broad-exception-caught
+            fut.set_exception(e)
+        return fut
+
+    def close(self) -> None:
+        pass
+
+
+def _real(sm: Any, lease: str) -> Any:
+    """A real session (agent F's scale model) whose try0/nitpick probe takes 1 s."""
+    import time  # pylint: disable=import-outside-toplevel
+    import uuid  # pylint: disable=import-outside-toplevel
+
+    from server.app.services.session_memory import MemoryAwareSession  # pylint: disable=import-outside-toplevel
+
+    s = MemoryAwareSession(session_id=uuid.uuid4(), session_theories=[], loaded_theories=["x"],
+                           dependency_key="k", wrapper_theory=None, session_field="HOL",
+                           backend=_Backend(), task_group="default")
+    s.acquire_lease(lease)
+    s.fill_probe_at_command = lambda *a, **k: (time.sleep(1.0) or {  # type: ignore[method-assign]
+        "ok": True, "subgoals": 1, "goal": "A", "shape": "atom", "split": 1, "try0": ""})
+    s.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
+        "found": True, "subgoals": 1, "results": ["No proof found"]}
+    with sm._lock:  # pylint: disable=protected-access
+        sm._lru[s.session_id] = s  # pylint: disable=protected-access
+    return s
+
+
+def test_g3_a_probe_past_the_cancel_wait_is_said_and_its_helper_released_later(monkeypatch) -> None:
+    """Agent F's scale model (re-audit N1): the wait scaled to 0.3 s against a 1 s probe, as
+    210 s against 225 s for try0_s 30, nitpick_s 60. First the real bound itself."""
+    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
+
+    from server.app.api.v1.routes.fill import fill_cancel  # pylint: disable=import-outside-toplevel
+    from server.app.services import fill_stages  # pylint: disable=import-outside-toplevel
+    from server.app.services.backend_waits import report_call_wait_s, reset_wait_s  # pylint: disable=import-outside-toplevel
+    from server.app.services.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
+    from server.app.services.sledgehammer_budget import fill_probe_wait_s  # pylint: disable=import-outside-toplevel
+    from test_fill_job import _cmd  # pylint: disable=import-outside-toplevel
+
+    problems = []
+    bound = fill_stages.job_wait_s(SimpleNamespace(timeout_s=30, try0_s=30, nitpick_s=60, load_timeout=120.0))
+    if bound < fill_probe_wait_s(30, 60):
+        problems.append(f"the bound {bound} s is below the probe's {fill_probe_wait_s(30, 60)} s")
+    if bound < reset_wait_s() + report_call_wait_s(120.0):
+        problems.append(f"the bound {bound} s is below a first load with its reset")
+
+    monkeypatch.setattr(fill_stages, "job_wait_s", lambda job: 0.3)
+
+    async def go() -> Any:
+        sm = SessionManager()
+        sm.memory_management_enabled = False
+        primary, helper = _real(sm, "lease-p"), _real(sm, "lease-h")
+
+        async def one_helper(manager: Any, job: Any, session: Any, n: int) -> list:
+            return [(helper, "lease-h")]
+
+        monkeypatch.setattr(fill_stages, "acquire_siblings", one_helper)
+        cmds = [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, col=12), _cmd(2, "lemma", 2), _cmd(3, "sorry", 2, col=12)]
+        sm.start_fill(primary, text="lemma a: A sorry\nlemma b: B sorry\n", commands=cmds, timeout_s=30,
+                      max_total_s=600, provers="", try0_s=30, nitpick_s=60, parallel=2)
+        await asyncio.sleep(0.2)
+        assert primary.in_use and helper.in_use  # both probes run
+        answer = await fill_cancel(session=primary, session_manager=sm)
+        await asyncio.sleep(1.5)  # every probe has ended now
+        return answer, helper.leased, helper.in_use
+
+    answer, leased, in_use = asyncio.run(go())
+    said = {k: answer.get(k) for k in ("cancelled", "status", "state", "retry")}
+    if (said["state"], said["retry"]) != ("unknown", "check_state") or "still" not in str(answer.get("note")):
+        problems.append(f"the cancel answered as if the session were free: {said}")
+    if leased or in_use:
+        problems.append(f"the helper stayed leased (leased={leased}, in_use={in_use})")
+    assert not problems, problems
