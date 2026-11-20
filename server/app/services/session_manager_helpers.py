@@ -12,6 +12,7 @@ import asyncio
 import collections
 import functools
 import hashlib
+import hmac
 import threading
 import time
 import uuid
@@ -32,6 +33,11 @@ from server.app.services.session_memory import expiry_fields, memory_fields
 # Single global lock guarding gateway (re)creation across all manager operations.
 _gateway_lock = threading.Lock()
 logger = get_logger(__name__)
+
+
+def _lease_hash(lease_id: str) -> str:
+    """What an ended-session record keeps of its lease: enough to recognise it, never the id."""
+    return hashlib.sha256(lease_id.encode("utf-8")).hexdigest()
 
 
 def _factory_call(gw, loaded_theories, session_dirs, field: str, tag: Optional[str] = None):
@@ -74,10 +80,12 @@ class SessionManagerHelpersMixin:
     # not the 404 of an id that never existed. Bounded: the oldest records are forgotten.
     ENDED_KEEP = 2000
 
-    def note_ended(self, sid: uuid.UUID, reason: str, **extra: Any) -> None:
-        """Record why; ``extra`` rides on the 404 (a fill job's last state, G18)."""
+    def note_ended(self, sid: uuid.UUID, reason: str, lease_id: Optional[str] = None,
+                   **extra: Any) -> None:
+        """Record why; ``extra`` (a fill job's last state, G18) rides on the 404 of the lease that
+        held the session, ``lease_id``, of which only a hash is kept (J11b)."""
         ended = self.__dict__.setdefault("_ended", collections.OrderedDict())
-        ended[sid] = (reason, time.time(), extra)
+        ended[sid] = (reason, time.time(), extra, _lease_hash(lease_id) if lease_id else None)
         ended.move_to_end(sid)
         while len(ended) > self.ENDED_KEEP:
             ended.popitem(last=False)
@@ -87,17 +95,19 @@ class SessionManagerHelpersMixin:
         self.note_ended(sid, reason)
         return self._lru.pop(sid, None)
 
-    def missing(self, sid: uuid.UUID) -> SessionNotFound:
-        """The 404 for an id not in the pool: why it ended, if this server ended it."""
+    def missing(self, sid: uuid.UUID, lease_id: Optional[str] = None) -> SessionNotFound:
+        """The 404 for an id not in the pool: why it ended, if this server ended it. Session ids
+        are public, so the ended session's records go only to the lease that held it (J11b)."""
         record = self.__dict__.get("_ended", {}).get(sid)
         if record is None:
             return SessionNotFound(
                 f"no session {sid}: it never existed here, or ended before the server's last "
                 f"restart or more than {self.ENDED_KEEP} sessions ago; nothing was done")
-        reason, at, extra = record
+        reason, at, extra, holder = record
+        own = bool(holder and lease_id and hmac.compare_digest(holder, _lease_hash(lease_id)))
         return SessionGone(
             f"session {sid} ended {time.time() - at:.0f} s ago: {reason}; its document and "
-            "checkpoints are gone, so nothing was done: open a new session", extra)
+            "checkpoints are gone, so nothing was done: open a new session", extra if own else None)
 
     def start_failed(self, where: str, exc: Exception) -> SessionError:
         """A creation that failed: the pool-full and gateway answers keep their 503 (G24); any

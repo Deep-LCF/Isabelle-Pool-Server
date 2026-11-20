@@ -38,9 +38,10 @@ class _Mgr(SessionManagerHelpersMixin, MemoryPolicyMixin):  # type: ignore[misc]
 def test_g18_a_discarded_session_s_404_carries_its_fill_job() -> None:
     sid = uuid.uuid4()
     mgr = _Mgr({"status": "running", "results": [{"outcome": "proved"}], "patched_text": "by simp"})
-    mgr._lru[sid] = SimpleNamespace(close=lambda: None, ml_pid=1)  # pylint: disable=protected-access
+    mgr._lru[sid] = SimpleNamespace(close=lambda: None, ml_pid=1, lease_id="L")  # pylint: disable=protected-access
     assert mgr.discard_dead(sid, "prover_died") is True
-    gone = mgr.missing(sid)
+    assert "fill_job" not in mgr.missing(sid).extra()  # another caller: no job (J11b)
+    gone = mgr.missing(sid, "L")  # the lease that held the session
     assert isinstance(gone, SessionGone) and "prover process died" in str(gone)
     job = gone.extra()["fill_job"]
     assert job["status"] == "error" and "prover" in job["error"]

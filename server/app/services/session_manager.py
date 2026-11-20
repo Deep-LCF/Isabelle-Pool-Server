@@ -524,9 +524,9 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         with self._lock:
             session = self._lru.get(sid)
             if session is None:
-                raise self.missing(sid)
+                raise self.missing(sid, lease_id)
             if session.status == SessionStatus.CLOSED:
-                raise self.missing(sid)
+                raise self.missing(sid, lease_id)
             session.require_lease(lease_id)
             if session.in_use:
                 raise SessionBusyError(f"Session {sid} is busy and cannot be released")
@@ -548,11 +548,11 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         sid = self._normalize_session_id(session_id)
         with self._lock:
             if sid not in self._lru:
-                raise self.missing(sid)
+                raise self.missing(sid, lease_id)
 
             session = self._lru[sid]
             if session.status == SessionStatus.CLOSED:
-                raise self.missing(sid)
+                raise self.missing(sid, lease_id)
             if require_lease:
                 session.require_lease(lease_id)
 
@@ -571,9 +571,9 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         with self._lock:
             session = self._lru.get(sid)
             if session is None:
-                raise self.missing(sid)
+                raise self.missing(sid, lease_id)
             if session.status == SessionStatus.CLOSED:
-                raise self.missing(sid)
+                raise self.missing(sid, lease_id)
             if require_lease:
                 session.require_lease(lease_id)
             if session.in_use:

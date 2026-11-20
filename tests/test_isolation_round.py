@@ -153,3 +153,24 @@ def test_a1_a_post_with_no_sorry_forgets_the_older_job(world: Any) -> None:
         assert p.status_code == 200 and p.json()["n"] == 0
         g = client.get(f"/api/v1/sessions/{sid}/fill_sorries", headers=h)
         assert g.status_code == 404 and "secret_of_A" not in g.text
+
+
+# --- A2 (J11b): the 404 session_gone gives the fill job to the holder's lease only -------------
+
+
+def test_a2_session_gone_gives_the_fill_job_only_to_the_lease_that_held_it(world: Any) -> None:
+    sm, sess = world
+    with TestClient(app, raise_server_exceptions=False) as client:
+        a = _acquire(client)
+        sid, lease_a = a["session_id"], a["lease_id"]
+        assert any(e["session_id"] == sid for e in client.get("/api/v1/sessions").json()["sessions"])
+        _fill_and_wait(client, sid, lease_a, A_TEXT)
+        assert sm.discard_dead(sess.session_id, reason="prover_died") is True
+        for path in (f"/api/v1/sessions/{sid}/fill_sorries", f"/api/v1/sessions/{sid}"):
+            other = client.get(path, headers={"X-Lease-Id": "not-a-lease"})
+            assert other.status_code == 404 and other.json()["error"] == "session_gone"
+            assert "fill_job" not in other.json() and "A_private_fact" not in other.text
+        own = client.get(f"/api/v1/sessions/{sid}/fill_sorries", headers={"X-Lease-Id": lease_a})
+        assert own.status_code == 404 and own.json()["error"] == "session_gone"
+        assert "A_private_fact" in own.json()["fill_job"]["patched_text"]  # G18 kept for the holder
+        assert lease_a not in str(sm.__dict__["_ended"])  # only a hash of the lease is kept

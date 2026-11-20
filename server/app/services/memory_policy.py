@@ -210,7 +210,8 @@ class MemoryPolicyMixin:
             why = ENDED_WHY.get(reason, f"the server discarded it ({reason})")
             if job.get("status") in ("queued", "running"):
                 job = {**job, "status": "error", "error": f"the job stopped: {why}"}
-            self.note_ended(session_id, why, fill_job=job)
+            # for the lease that held the session only: session ids are public (J11b)
+            self.note_ended(session_id, why, getattr(session, "lease_id", None), fill_job=job)
         cancel = getattr(self, "cancel_job_nowait", None)
         if cancel is not None:  # a dead prover's fill job stops (B2)
             cancel(session_id)
