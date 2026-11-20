@@ -119,7 +119,8 @@ ISABELLE_MCP_LSP_TRANSPORT=streamable-http PYTHONPATH=. python -m mcp_servers.ls
 
 `server.py` is the import point for the shared objects (`mcp`, `pool`, `TOOLS`, the `tool` /
 `synced_tool` decorators); `app.py` holds the file/scratch/heap tools and `main()`,
-`memory_tools.py` the memory tools, `fill_tools.py` the fill_sorries tools. New code imports from `server.py`, not through `app.py`
+`memory_tools.py` the memory tools, `fill_tools.py` the fill_sorries tools. `pool.py` holds the
+file bindings, and `scratch.py` the warm scratch pool (a mixin of `LspPool`). New code imports from `server.py`, not through `app.py`
 (which only re-exports for compatibility).
 
 ## Memory protocol
