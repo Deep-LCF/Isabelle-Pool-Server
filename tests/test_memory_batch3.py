@@ -445,7 +445,6 @@ def test_concurrent_creates_reserve_before_the_backend_exists(monkeypatch):
     """Two creates arrive together; the budget allows ONE estimate on top of
     usage. The first must reserve at its admission decision so the second is
     refused — before this fix both passed (the reservation came after awaits)."""
-    monkeypatch.setattr(Memory, "ADMISSION_RETRIES", 0)
     monkeypatch.setattr(mp, "SESSION_ESTIMATES_MB", {"HOL": 2048})
     sm = SessionManager()
     sm.memory = _monitor()

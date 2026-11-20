@@ -213,19 +213,9 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 snap = await asyncio.to_thread(
                     self._relieve_memory_pressure, where, extra
                 )
-                # Teardown -> cgroup accounting lags (poly exit, kernel reclaim):
-                # retry briefly before refusing, so a close immediately followed
-                # by a create does not 503 on a stale snapshot.
-                retries = Memory.ADMISSION_RETRIES
-                while (
-                    not self.admits_session(snap, normalized_field, extra)
-                    and retries > 0
-                ):
-                    retries -= 1
-                    await asyncio.sleep(Memory.ADMISSION_RETRY_DELAY_S)
-                    snap = await asyncio.to_thread(
-                        self._relieve_memory_pressure, where, extra
-                    )
+                # One relief decides: no re-reads before a refusal (owner, round 2
+                # decision 3: no automatic retry; the caller decides from the 503's
+                # facts). A close just before may still show in the cgroup reading.
                 # The decision: recompute the budget AFTER the awaits above (a
                 # concurrent create may have reserved meanwhile) and reserve
                 # with no await in between, so the next create sees this one.

@@ -61,3 +61,48 @@ def test_r3_no_memory_answer_text_prescribes_a_wait():
         src = inspect.getsource(mod).lower()
         assert "try again later" not in src, mod.__name__
         assert "retry after {" not in src and "retry_after_s=int(" not in src, mod.__name__
+
+
+def test_r3_a_refused_create_reads_memory_once_and_never_waits(monkeypatch):
+    """The server's own re-reads before refusing a create are gone (decision 3): one relief
+    (evict idle sessions, read again) decides; a refusal comes at once, with no sleep."""
+    import asyncio  # noqa: PLC0415
+
+    from server.app.services import memory_monitor as mm  # noqa: PLC0415
+    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from tests.test_memory_batch3 import _FakeGateway, _monitor, _snap  # noqa: PLC0415
+
+    sm = SessionManager()
+    sm.memory = _monitor()
+    sm.memory.read = lambda: _snap(13900, 14336)  # type: ignore[method-assign]  # 97 %: no room
+    sm.gateway = _FakeGateway()
+    sm._ensure_gateway = lambda: None  # type: ignore[method-assign]
+    reliefs: list[str] = []
+    real = sm._relieve_memory_pressure
+
+    def relieve(where: str, extra: int = 0) -> Any:
+        reliefs.append(where)
+        return real(where, extra)
+
+    sm._relieve_memory_pressure = relieve  # type: ignore[method-assign]
+    slept: list[float] = []
+    real_sleep = asyncio.sleep
+
+    async def no_sleep(s: float, *a: Any, **k: Any) -> Any:
+        slept.append(s)
+        return await real_sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", no_sleep)
+    assert mm  # the monitor module is the one the manager reads through
+
+    async def create() -> Any:
+        try:
+            return await sm._create_session(["Main"], "HOL", lease_id="L1")
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            return exc
+
+    got = asyncio.run(create())
+    assert type(got).__name__ == "MemoryPressure", got
+    assert len(reliefs) == 1, reliefs
+    assert not [s for s in slept if s >= 1.0], slept
+    assert sm.gateway.created == 0
