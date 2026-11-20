@@ -19,9 +19,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from server.app.api.v1.schemas.API_models import BigStepTheoryRequest
-from server.app.core.config import Heap, Timeouts
+from server.app.core.config import Heap, Memory, Timeouts
 from server.app.dependencies import get_session_manager
-from server.app.errors import BigStepBusy, Retry, SessionError, State
+from server.app.errors import BigStepBusy, MemoryPressure, Retry, SessionError, State
 from server.app.main import app
 from server.app.services import build_verify
 from server.app.services import memory_monitor as mm
@@ -369,3 +369,41 @@ def test_e1_a_heap_build_is_still_admitted(fake_build, tmp_path, monkeypatch):
     entry = asyncio.run(pool.build("alpha", str(proj), "Hp0",
                                    admit=lambda: sm.build_admit("heap")))
     assert entry["status"] == "ready" and calls == ["heap"] and len(fake_build["calls"]) == 1
+
+
+# ------------------------------- E2 (B9 test gap): no room is refused before the slot queue
+
+
+def test_e2_no_memory_room_is_refused_before_it_queues(fake_build, tmp_path, monkeypatch):
+    """A holds the one build slot for 1.0 s; memory is critical when B comes. The first
+    admission check refuses B at once (503 memory_pressure) while A still builds: B never
+    waits in the slot queue. Without the first check B waits for A's slot and is refused only
+    by the second check, after A ended (the "first admission removed" mutant, BIG.md)."""
+    monkeypatch.setattr(Memory, "BUILD_ESTIMATE_MB", 4096)
+    critical = mm.MemorySnapshot(used_bytes=15000 * MB, limit_bytes=16384 * MB,
+                                 source="cgroup_v2")
+    snaps = [OK_MEMORY]
+    sm = _manager(snaps, 1, tmp_path)
+    calls = _slow_check(sm, set())
+    fake_build["delays"] = [1.0]
+
+    async def run():
+        a = asyncio.create_task(sm.verify_big_step_build(
+            theory_name="A", theory=_text("A"), field="HOL", timeout=60))
+        await asyncio.sleep(0.1)  # A passed both checks and builds, holding the slot
+        snaps[0] = critical
+        t0 = time.perf_counter()
+        with pytest.raises(MemoryPressure) as exc:
+            await sm.verify_big_step_build(theory_name="B", theory=_text("B"), field="HOL",
+                                           timeout=60)
+        waited, a_running = time.perf_counter() - t0, not a.done()
+        return exc.value, waited, a_running, await a
+
+    exc, waited, a_running, a_res = asyncio.run(run())
+    print(f"\nB refused after {waited:.2f} s; A still building then: {a_running}; "
+          f"checks {calls}")
+    assert a_running and waited < 0.5, (waited, a_running)
+    assert exc.state is State.UNCHANGED and exc.retry is Retry.AFTER_SECONDS
+    assert calls == ["bigstep", "bigstep", "bigstep"]  # A's two checks, B's first
+    assert a_res.success and fake_build["tracker"].total == 1  # B never built
+    assert sm.build_verifier.inflight == 0 and sm.build_verifier._locks == {}
