@@ -52,7 +52,7 @@ Design rationale for the architecture lives in `docs/DESIGN_CHOICES.md`; the liv
 - **Interop**: Py4J (`server/repl/src/python/repl_backend_gateway.py` ↔ one shared gateway JVM).
 - **Web framework**: FastAPI + Uvicorn. **HTTP client**: `httpx`.
 - **Metrics**: `prometheus-client`, `prometheus-fastapi-instrumentator`; Prometheus + Grafana + cAdvisor in compose.
-- **MCP**: `mcp>=1.2,<2` (the `mcp` extra in `pyproject.toml`; mcp 2.0 removed `mcp.server.fastmcp`).
+- **MCP**: `mcp>=1.14.1,<2` (the `mcp` extra in `pyproject.toml`; mcp 2.0 removed `mcp.server.fastmcp`; older versions do not pass `Optional[Context]` to a tool).
 - **Formatting/linting/type-checking**: `black` (88), `isort` (profile black), `pylint`, `mypy --strict`.
 - **Testing**: `pytest` (~380 unit tests, no Isabelle needed).
 

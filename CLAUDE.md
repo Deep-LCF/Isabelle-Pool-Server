@@ -498,7 +498,7 @@ Session caching can be enabled to reuse initialized sessions for the same import
 **pip install -e . fails with dependency issues**
 - Ensure pip is upgraded: pip install --upgrade pip.
 - Runtime deps (pyproject.toml): fastapi[standard] (brings uvicorn, httpx, watchfiles), py4j, prometheus-client, prometheus-fastapi-instrumentator.
-- Extras: `mcp` (`mcp>=1.2,<2` — mcp 2.0 removed `mcp.server.fastmcp`), `eval` (pandas, matplotlib, openai, pyyaml), `dev` (pytest, black, isort, pylint, mypy, pre-commit).
+- Extras: `mcp` (`mcp>=1.14.1,<2` — mcp 2.0 removed `mcp.server.fastmcp`; older versions do not pass `Optional[Context]` to a tool, MCP-2), `eval` (pandas, matplotlib, openai, pyyaml), `dev` (pytest, black, isort, pylint, mypy, pre-commit).
 
 ## File Structure Summary
 
