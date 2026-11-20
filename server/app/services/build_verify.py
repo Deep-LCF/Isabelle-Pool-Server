@@ -16,8 +16,8 @@ from typing import (Any, AsyncIterator, Awaitable, Callable, Dict, FrozenSet, Li
 
 from server.app.core.logging import get_logger
 from server.app.core.isabelle_env import child_env, isabelle_executable
-from server.app.core.config import Heap, RegularExp, Server
-from server.app.errors import BigStepBusy, TheoryNameRefused
+from server.app.core.config import Heap, RegularExp, Server, Timeouts
+from server.app.errors import BigStepBusy, BigStepTimeCut, TheoryNameRefused
 from server.app.services.internal_models import BigStepExecuteResult
 from server.app.services import strict_check
 from server.repl.src.python import process_tree
@@ -231,6 +231,18 @@ def _busy(why: str, timeout: float) -> BigStepBusy:
                        "larger timeout")
 
 
+def _time_cut(ran: float, waited: float, budget: float) -> BigStepTimeCut:
+    """A build that timed out after waits longer than the setup allowance: it did not have its
+    full time, so the timeout is the server's, not a verdict (owner Q2 = (c), round 2 B3)."""
+    return BigStepTimeCut(
+        f"isabelle build ran {ran:.1f} s and timed out, but the waits before it started took "
+        f"{waited:.1f} s of the request's timeout ({budget:.1f} s: a build slot, the same text's "
+        "earlier build, the memory admission, Isabelle's global-theory table), more than the "
+        f"{Timeouts.BIGSTEP_SETUP_ALLOWANCE_S:g} s the request's own setup may take: the build did "
+        "not have its full time; nothing was verified and this is no verdict on the text: retry "
+        f"after {BigStepTimeCut.retry_after_s} s", build_s=ran, waited_s=waited, timeout_s=budget)
+
+
 async def _wait_until(acquire: Callable[[], Awaitable[Any]], deadline: float, timeout: float,
                       why: str) -> None:
     """``acquire()`` within the request's ``deadline`` (``time.monotonic``), else ``BigStepBusy``:
@@ -297,7 +309,10 @@ class BuildVerifier:
 
         ``timeout`` is the whole request's budget (isolation B9, P4): the waits for the same
         text's earlier request and for a build slot count in it, and the build gets what they
-        leave. A wait that uses it up raises ``BigStepBusy`` (409; nothing was built).
+        leave. A wait that uses it up raises ``BigStepBusy`` (409; nothing was built). A build
+        that times out after waits longer than ``Timeouts.BIGSTEP_SETUP_ALLOWANCE_S`` raises
+        ``BigStepTimeCut`` (503: it did not have its full time; round 2 B3); after shorter waits
+        it answers the timeout (``retry: larger_timeout``).
         ``admit`` runs before the slot wait (no queueing when there is no room now) and again
         once the slot is held (P5: a queued build used to start on the first check); the build
         is counted in ``inflight`` right after that second check, with no await between, so the
@@ -497,8 +512,11 @@ class BuildVerifier:
             except asyncio.TimeoutError:
                 logger.warning("isabelle build session=%s timed out after %.0fs; killing its process group",
                                session_name, timeout)
+                ran = time.perf_counter() - start
                 await kill_build_tree(proc, mark)
                 waited = (budget or timeout) - timeout
+                if budget and waited > Timeouts.BIGSTEP_SETUP_ALLOWANCE_S:
+                    raise _time_cut(ran, waited, budget)  # not its full time (owner Q2 = (c))
                 spent = (f" (the request's timeout is {budget:.1f}s; {waited:.1f}s of it went "
                          "before the build started, waiting for a build slot or the same "
                          "text's earlier build)" if budget and waited >= 0.05 else "")

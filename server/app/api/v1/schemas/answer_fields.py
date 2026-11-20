@@ -1,6 +1,8 @@
 """Descriptions of the failure-answer fields (owner, 2026-11-17: the caller is told why, the
 state left and whether a retry helps; server/app/errors.py)."""
 
+from server.app.core.config import Timeouts
+
 ANSWER_NOTE = ("What the caller must know beyond the verdict: that a failed text stays in the "
                "document, or that the oracle walk could not run (the flags are then assumed).")
 ANSWER_ERROR = ("Why the call failed or did nothing; null on success (owner, 2026-11-17: the caller "
@@ -10,10 +12,18 @@ ANSWER_STATE = ("What the call left when it failed or did nothing: unchanged | r
 NO_WALK = ("null: no walk ran, as in every big-step answer (a build runs none: in the strict mode "
            "its check theory refuses sorry and every oracle; in the permissive mode the build's "
            "own verdict holds, which the text can relax with quick_and_dirty; isolation B4).")
-# big-step's request budget (isolation B9: it had no bound and did not cover the waits)
-BIGSTEP_TIMEOUT = ("Seconds for the whole request, above 0 and at most the server's cap "
-                   "(ISABELLE_REQUEST_TIMEOUT_CAP). The waits for a build slot, or for the same "
-                   "text's build sent earlier, count in it, and the build gets what they leave; "
-                   "a wait that uses it up answers 409 bigstep_busy (nothing was built).")
+# big-step's request budget (isolation B9: it had no bound and did not cover the waits; round 2
+# B3, owner Q2 = (c): a build that timed out without its full time is the server's error)
+BIGSTEP_TIMEOUT = (
+    "Seconds for the whole request, above 0 and at most the server's cap "
+    "(ISABELLE_REQUEST_TIMEOUT_CAP). The waits for a build slot, for the same text's build sent "
+    "earlier, for the memory admission and for Isabelle's global-theory table count in it, and "
+    "the build gets what they leave; a wait that uses it up answers 409 bigstep_busy (nothing was "
+    "built). A build that times out answers in one of two ways. When the waits took at most "
+    f"{Timeouts.BIGSTEP_SETUP_ALLOWANCE_S:g} s (the request's own setup), the build had its full "
+    "time: 200, success false, state unchanged, retry larger_timeout (the text did not build in "
+    "this time). When they took more, the build did not have its full time: 503 "
+    "bigstep_time_cut, state unchanged, retry after_seconds with Retry-After; its detail says how "
+    "long the build ran and the waits took; nothing was verified, so it is no verdict on the text.")
 ANSWER_RETRY =("Whether a retry can help: safe | after_seconds | larger_timeout | change_input | "
                 "new_session | check_state | never; null on success.")

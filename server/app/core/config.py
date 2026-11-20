@@ -264,6 +264,15 @@ class Timeouts:
     # Big-step's default `timeout`, clamped to the cap like COMMAND_DEFAULT (isolation B9, P3).
     BIGSTEP_DEFAULT_CONFIGURED: Final = float(os.getenv("ISABELLE_TIMEOUT_BIGSTEP", "300.0"))
     BIGSTEP_DEFAULT: Final      = min(BIGSTEP_DEFAULT_CONFIGURED, REQUEST_CAP_S)
+    # How much of a big-step request's timeout its own setup may use before the build starts
+    # (owner Q2 = (c), isolation round 2 B3). The setup without a wait (the cached table of
+    # global theories, hashes, cache and lock lookups, two memory admission reads) takes
+    # milliseconds, a loaded host adds scheduling delays of up to some hundred: 1 s covers them.
+    # A real wait (a build slot, the same text's build, the first read of the global theories)
+    # lasts seconds, as one `isabelle build` alone needs seconds to start. A build that times
+    # out after waits longer than this did not have its full time: 503 bigstep_time_cut, not
+    # the 200 "retry with a larger timeout".
+    BIGSTEP_SETUP_ALLOWANCE_S: Final = 1.0
     IDLE_DEFAULT: Final       = float(os.getenv("ISABELLE_TIMEOUT_STATUS", "300.0"))
     PROOF_STATE: Final          = float(os.getenv("ISABELLE_TIMEOUT_PROOF_STATE", "30.0"))
     CHECKPOINT_SAVE: Final      = float(os.getenv("ISABELLE_TIMEOUT_CHECKPOINT_SAVE", "30.0"))

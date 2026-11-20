@@ -1,21 +1,31 @@
 """Isolation round 2, the big-step items (reviewer, 2026-11-20; BUILDER_BRIEF_ISOLATION_ROUND2).
 
 B2 (P7): a build that ran out of memory is no verdict on the text, so it answers
-``retry: after_seconds``, not ``change_input``. The tests use a faked ``isabelle build``
+``retry: after_seconds``, not ``change_input``. B3 (owner Q2 = (c)): a build that timed out after
+the request's waits had used more than the setup allowance did not have its full time: a server
+error (503 ``bigstep_time_cut``), not the 200 timeout. The tests use a faked ``isabelle build``
 (``asyncio.create_subprocess_exec`` patched) and a real ``BuildVerifier``; Isabelle's global
 theories come from tests/conftest.py's fixed table."""
 from __future__ import annotations
 
 import asyncio
+import re
+import time
 from typing import Any, Dict
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from server.app.api.v1.schemas.API_models import BigStepTheoryRequest
+from server.app.core.config import Timeouts
 from server.app.dependencies import get_session_manager
+from server.app.errors import SessionError
 from server.app.main import app
 from server.app.services import build_verify
 from server.app.services.build_verify import BuildVerifier
+
+GRACE = 0.25  # scheduling slack on a loaded host
 
 
 class Tracker:
@@ -148,3 +158,103 @@ def test_p7_a_proof_failure_still_answers_change_input(api, fake_build, tmp_path
     body = r.json()
     assert body["error_kind"] is None and body["retry"] == "change_input", body
     assert body["state"] == "unchanged" and "Retry-After" not in r.headers
+
+
+# ------------------------------------- B3 (Q2 = (c)): a build that did not have its full time
+
+
+def _two_requests(mgr, b_timeout: float):
+    """A (timeout 60) takes the one build slot; 0.1 s later B (``b_timeout``) is sent: both
+    through HTTP on one event loop."""
+    app.dependency_overrides[get_session_manager] = lambda: mgr
+
+    async def run():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://ips") as c:
+            a = asyncio.create_task(c.post("/api/v1/sessions/bigstep", json={
+                "theory_name": "A", "theory": _text("A"), "timeout": 60}))
+            await asyncio.sleep(0.1)
+            b = await c.post("/api/v1/sessions/bigstep", json={
+                "theory_name": "B", "theory": _text("B"), "timeout": b_timeout})
+            return await a, b
+
+    try:
+        return asyncio.run(run())
+    finally:
+        app.dependency_overrides.pop(get_session_manager, None)
+
+
+def _one_slot(tmp_path) -> _BigStepManager:
+    return _BigStepManager(tmp_path, BuildVerifier(isabelle_bin="isabelle",
+                                                   max_concurrent_builds=1, temp_parent=tmp_path))
+
+
+def test_b3_a_build_cut_by_the_slot_wait_answers_bigstep_time_cut(fake_build, tmp_path,
+                                                                  monkeypatch):
+    """B waits about 0.5 s of its 1.0 s for the slot (more than the allowance, 0.2 s here),
+    then its build times out: 503 bigstep_time_cut, not the 200 "retry with a larger
+    timeout"."""
+    monkeypatch.setattr(Timeouts, "BIGSTEP_SETUP_ALLOWANCE_S", 0.2, raising=False)
+    fake_build["delays"] = [0.6, 5.0]  # A holds the slot 0.6 s; B's build would need 5 s
+    a, b = _two_requests(_one_slot(tmp_path), 1.0)
+    assert a.status_code == 200 and a.json()["success"] is True
+    body = b.json()
+    assert b.status_code == 503, body
+    assert body["error"] == "bigstep_time_cut" and body["state"] == "unchanged"
+    assert body["retry"] == "after_seconds" and body["retry_after_s"] > 0
+    assert b.headers["Retry-After"] == str(body["retry_after_s"])
+    detail = body["detail"]
+    assert "nothing was verified" in detail and "no verdict" in detail, detail
+    assert re.search(r"ran \d+\.\d s", detail) and re.search(r"took \d+\.\d s", detail), detail
+    assert body["waited_s"] >= 0.3 and 0 < body["build_s"] < 1.0 and body["timeout_s"] == 1.0
+    assert len(fake_build["calls"]) == 2 and len(fake_build["killed"]) == 1  # B's build killed
+
+
+def test_b3_the_global_theory_read_counts_as_a_wait(fake_build, tmp_path, monkeypatch):
+    """The first read of Isabelle's global-theory table (a JVM start) is one of the waits."""
+    monkeypatch.setattr(Timeouts, "BIGSTEP_SETUP_ALLOWANCE_S", 0.2, raising=False)
+
+    async def slow_table(_bin: str):
+        await asyncio.sleep(0.4)
+        return frozenset({"Main", "Pure"})
+
+    monkeypatch.setattr(build_verify, "global_theories", slow_table)
+    fake_build["delay"] = 5.0
+    v = BuildVerifier(isabelle_bin="isabelle", temp_parent=tmp_path)
+    t0 = time.perf_counter()
+    with pytest.raises(SessionError) as exc:
+        asyncio.run(v.verify(theory_name="A", theory_text=_text("A"), field="HOL", timeout=0.8))
+    assert time.perf_counter() - t0 < 0.8 + GRACE
+    assert exc.value.error_word == "bigstep_time_cut" and exc.value.status == 503
+    assert v._locks == {} and v.inflight == 0 and v._sem._value == v.max_concurrent_builds
+
+
+def test_b3_a_build_with_its_full_time_keeps_the_200_timeout(api, fake_build, tmp_path):
+    """No wait: the build had its full time, so its timeout is the server's answer on the
+    text (200, retry larger_timeout), as before."""
+    fake_build["delay"] = 5.0
+    r = _post(api(_BigStepManager(tmp_path)), timeout=0.3)
+    body = r.json()
+    assert r.status_code == 200, body
+    assert body["success"] is False and body["theory_verified"] is False
+    assert body["retry"] == "larger_timeout" and body["state"] == "unchanged"
+    assert "timed out" in body["error"] and "nothing was verified" in body["error"]
+    assert "Retry-After" not in r.headers
+
+
+def test_b3_a_wait_within_the_allowance_keeps_the_200_timeout(fake_build, tmp_path):
+    """B waits about 0.1 s for the slot, under the default allowance: the 200 timeout."""
+    fake_build["delays"] = [0.2, 5.0]
+    a, b = _two_requests(_one_slot(tmp_path), 0.6)
+    assert a.status_code == 200
+    body = b.json()
+    assert b.status_code == 200, body
+    assert body["retry"] == "larger_timeout" and body["success"] is False
+
+
+def test_b3_the_allowance_is_one_documented_constant():
+    allowance = getattr(Timeouts, "BIGSTEP_SETUP_ALLOWANCE_S", None)
+    assert allowance is not None and 0 < allowance <= 5
+    doc = BigStepTheoryRequest.model_json_schema()["properties"]["timeout"]["description"]
+    assert "bigstep_time_cut" in doc and "larger_timeout" in doc, doc
+    assert f"{allowance:g} s" in doc, doc

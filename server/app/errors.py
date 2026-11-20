@@ -338,3 +338,26 @@ class BigStepBusy(SessionBusyError):
     state = State.UNCHANGED
     retry = Retry.AFTER_SECONDS
     retry_after_s: Optional[int] = 5
+
+
+class BigStepTimeCut(SessionError):
+    """A big-step build timed out after the request's waits (a build slot, the same text's
+    build, the memory admission, Isabelle's global-theory table) had used more of its timeout
+    than the setup allowance (``Timeouts.BIGSTEP_SETUP_ALLOWANCE_S``): the build did not have
+    its full time, so its timeout is the server's fault, not a verdict on the text (owner
+    Q2 = (c), isolation round 2 B3). The build was killed; nothing was verified or kept. Not
+    ``internal_error``: the state is known."""
+    status = 503
+    error_word = "bigstep_time_cut"
+    state = State.UNCHANGED
+    retry = Retry.AFTER_SECONDS
+    retry_after_s: Optional[int] = 5
+
+    def __init__(self, message: str, *, build_s: float | None = None,
+                 waited_s: float | None = None, timeout_s: float | None = None) -> None:
+        super().__init__(message)
+        self.facts = {"build_s": build_s, "waited_s": waited_s, "timeout_s": timeout_s}
+
+    def extra(self) -> Dict[str, Any]:
+        """How long the build ran, how long the waits took, and the request's timeout (s)."""
+        return {k: round(v, 3) for k, v in self.facts.items() if v is not None}
