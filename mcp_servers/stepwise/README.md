@@ -7,7 +7,11 @@ client wrappers added in Phase 0); it does **not** modify or patch Isabelle.
 ## What it offers
 
 - **Auto-managed, per-connection sessions** — the agent never handles `session_id`/leases;
-  each MCP connection gets its own isolated Isabelle session.
+  each MCP connection gets its own isolated Isabelle session. When the connection's MCP
+  session ends (the client's DELETE under streamable HTTP, a closed stdio transport), that
+  session is closed (one still busy is closed once the server accepts, within 60 s); a
+  reconnect is a new MCP session and starts with `enter_theory`. A client that goes away
+  without ending its MCP session keeps it until the server's lease reaper.
 - **Parallelism, both levels**:
   - intra-proof — `verify_chunk` checks a whole chunk with `parallel_proofs=2` and returns
     per-command status (`ok/failed/running/unprocessed`) under a **single** wall budget,

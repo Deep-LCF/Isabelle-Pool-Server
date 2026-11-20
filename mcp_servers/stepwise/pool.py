@@ -24,6 +24,7 @@ from ..common import (
     SessionRegistry,
     translate_http_error,
 )
+from ..common.connections import close_when_free, note_connection
 from .config import TOOLS, Config
 
 
@@ -46,8 +47,9 @@ class SessionPool(GymClientMixin):
         # Keyed by the MCP session OBJECT (weakly): a dropped connection's
         # entry vanishes with its session, and a recycled id() can never bind
         # a new connection to a stale Current (the old id-string keys leaked
-        # and were recyclable). The orphaned gym session behind a vanished
-        # entry is reclaimed by the server's abandoned-lease force-close.
+        # and were recyclable). When a connection's MCP session ends, its
+        # session is closed (release_connection, re-audit MCP-1); one left
+        # behind otherwise is reclaimed by the server's abandoned-lease reaper.
         self._current: "MutableMapping[Any, Current]" = weakref.WeakKeyDictionary()
         self._default_key = _StdioKey()  # stable sentinel for keyless transports
         self._lock = asyncio.Lock()
@@ -64,10 +66,23 @@ class SessionPool(GymClientMixin):
             sess = ctx.session
             if sess is not None:
                 weakref.ref(sess)  # verify weak-referenceable
+                note_connection(sess)  # released when its MCP session ends (MCP-1)
                 return sess
         except Exception:
             pass
         return self._default_key
+
+    async def release_connection(self, key: Any) -> None:
+        """The MCP session of ``key`` ended (common.connections, re-audit MCP-1): close its
+        theory session, as close_theory does; a session still busy is closed once the server
+        accepts. The registry (whose entry held the session strongly, so the weak key never
+        let go) keeps nothing of ``key``."""
+        async with self._lock:
+            cur = self._current.pop(key, None)
+        if cur is not None and await self._safe_close(cur) is not None:
+            self.registry.unregister(cur.session_id)  # busy: an operation still runs on it
+            await close_when_free(await self.client(), cur.session_id, cur.lease_id)
+        self.registry.drop_owner(key)
 
     async def _begin_theory(self, name: str, imports: List[str], field: str):
         """Acquire a leased session and enter+begin the theory. The SERVER builds the

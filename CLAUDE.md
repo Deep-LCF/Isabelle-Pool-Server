@@ -544,7 +544,9 @@ repo_root/
 ├── client/                        # Async Python client — own package (client/pyproject.toml), httpx only,
 │   ├── async_client.py            #   never imports server code (tests/test_dependency_rules.py)
 │   └── __init__.py
-├── mcp_servers/                   # stepwise/ (chunk-centric MCP), lsp/ (file-sync MCP), common/; imports client only
+├── mcp_servers/                   # stepwise/ (chunk-centric MCP), lsp/ (file-sync MCP), common/; imports client only;
+│                                  #   a connection's prover sessions are released when its MCP session ends
+│                                  #   (common/connections.py; a reconnect starts anew, MCP-1)
 ├── deploy/                        # Dockerfile (ISABELLE_VERSION from .env), setup.sh (Docker, --install-docker),
 │                                  #   native_setup.sh (--system/--systemd), lib.sh (shared status/smoke helpers),
 │                                  #   apt_packages.txt + isabelle_mirrors.txt (shared by image and host install),

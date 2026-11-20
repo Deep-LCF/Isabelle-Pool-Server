@@ -126,6 +126,15 @@ class SessionRegistry:
         """Forget a session (closed, released, evicted or dropped)."""
         return self._entries.pop(str(session_id), None)
 
+    def drop_owner(self, owner: Any) -> List[Entry]:
+        """Forget every entry of ``owner`` and its memory-failure streak: its MCP session ended
+        (common.connections), so nothing here may keep it. Shared entries stay."""
+        gone = [e for e in self._entries.values() if e.owner == owner]
+        for e in gone:
+            del self._entries[e.session_id]
+        self._memory_failures.pop(owner, None)
+        return gone
+
     def get(self, session_id: str) -> Optional[Entry]:
         """The entry for a session id, if held."""
         return self._entries.get(str(session_id))

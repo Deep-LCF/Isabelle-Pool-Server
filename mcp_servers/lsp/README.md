@@ -22,6 +22,17 @@ since the last sync, the new text is pushed via `load_document(report=true)`
 (the lean-lsp-mcp `reload_from_disk` analog). If the server evicted the session
 (404), the binding is recreated transparently and the file reloaded.
 
+**When a connection ends.** Once a connection's MCP session ends (the client's `DELETE` under
+streamable HTTP, a closed stdio transport, the MCP's shutdown), the MCP releases every file
+session that connection held, as `isabelle_close` would (warm; torn down with
+`ISABELLE_MCP_LSP_CLOSE_DESTROYS`); one still busy is closed once the server accepts (within
+60 s), and the MCP keeps nothing of the connection. The server ends a running fill job with
+its lease. **A reconnect is a new MCP session: it starts with new sessions and cannot reach an
+earlier connection's files or fill job** (`isabelle_fill_status` answers `no_fill_job`), so
+collect a job's `patched_text` before you disconnect. A client that goes away without ending
+its MCP session (no `DELETE`) keeps its sessions until the server's lease reaper
+(`ISABELLE_MAX_LEASE_AGE`).
+
 **Security**: like the HTTP API it wraps, this server has NO authentication —
 the streamable-http transport binds 127.0.0.1 by default; deploy behind a
 firewall or SSH tunnel, never expose the port publicly.

@@ -35,6 +35,7 @@ from ..common import (  # noqa: F401  (is_not_found re-exported)
     SessionRegistry,
     is_not_found,
 )
+from ..common.connections import close_when_free, note_connection
 from .config import Config
 from .headers import (  # noqa: F401  (re-exported: they lived here until the size gate)
     attempt_prefix,
@@ -132,12 +133,33 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
 
     def conn_key(self, ctx: Any) -> Any:
         """The caller's MCP connection, as stepwise finds it: ``ctx.session`` (one per HTTP
-        connection, the only one under stdio), else the pool's default (a call without ctx)."""
+        connection, the only one under stdio), else the pool's default (a call without ctx).
+        The connection is noted for release when its MCP session ends (MCP-1)."""
         try:
             sess = ctx.session if ctx is not None else None
         except Exception:  # pylint: disable=broad-exception-caught  # outside a request
             sess = None
-        return self._default_conn if sess is None else sess
+        if sess is None:
+            return self._default_conn
+        note_connection(sess)
+        return sess
+
+    async def release_connection(self, conn: Any) -> List[str]:
+        """The MCP session of ``conn`` ended (common.connections, re-audit MCP-1): release each
+        file session it held, as isabelle_close does (warm, or torn down with
+        ``..._CLOSE_DESTROYS``); the server ends a fill job with its lease. A session still busy
+        is closed once the server accepts. The pool keeps nothing of ``conn``. The paths."""
+        async with self._bindings_lock:
+            keys = [k for k in self._bindings if k[0] is conn]
+            held = [self._bindings.pop(k) for k in keys]
+        for binding in held:
+            refused = await (self._safe_destroy(binding) if Config.CLOSE_DESTROYS
+                             else self._safe_release(binding))
+            if refused is not None:  # busy: an operation it started still runs server-side
+                self.registry.unregister(binding.session_id)
+                await close_when_free(await self.client(), binding.session_id, binding.lease_id)
+        self.registry.drop_owner(conn)
+        return [b.file_path for b in held]
 
     async def _create_binding(
         self, canon: str, task_group: Optional[str], heap_session: Optional[str],

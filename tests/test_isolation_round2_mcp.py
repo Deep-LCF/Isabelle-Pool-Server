@@ -7,12 +7,15 @@ the right one.
   the file's session holds the job's text, not the file: a tool that reads that document answers
   ``fill_in_flight`` and reads nothing. In pass 1 a read is shown only when the status says pass 1
   before and after it.
+- D2 (MCP-1): when a connection's MCP session ends (streamable-HTTP DELETE, a closed transport),
+  the sessions it held are released and the pool keeps nothing of it; the same in stepwise.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import os
 
 import httpx
 import pytest
@@ -245,3 +248,241 @@ def test_d1_the_fill_advice_names_the_reads_refused_in_the_split_pass():
     text = " ".join(out["advice"])
     assert "split pass" in text and "reads" in text
     assert "isabelle_diagnostic_messages" in text
+
+
+# ---------------------------------------------------------------------------- D2 (MCP-1)
+@pytest.fixture(name="lsp")
+def _lsp():
+    """The LSP process's own pool with a plain LspFake; emptied again after the test."""
+    from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
+    pool, fake = lsp_server.pool, LspFake()
+    saved = pool._client  # pylint: disable=protected-access
+    pool._client = fake  # pylint: disable=protected-access
+    _clear(pool)
+    yield pool, fake
+    _clear(pool)
+    pool._client = saved  # pylint: disable=protected-access
+
+
+def _asgi(manager):
+    async def app(scope, receive, send):
+        await manager.handle_request(scope, receive, send)
+    return app
+
+
+HDR = {"accept": "application/json, text/event-stream", "content-type": "application/json"}
+INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                   "clientInfo": {"name": "t", "version": "0"}}}
+
+
+async def _init(http):
+    r = await http.post("/mcp", json=INIT, headers=HDR)
+    sid = r.headers.get("mcp-session-id")
+    h = {**HDR, "mcp-protocol-version": "2025-06-18"}
+    if sid:
+        h["mcp-session-id"] = sid
+    await http.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+                    headers=h)
+    return sid, h
+
+
+async def _tool(http, h, name, args, rid=2):
+    return await http.post("/mcp", json={"jsonrpc": "2.0", "id": rid, "method": "tools/call",
+                                         "params": {"name": name, "arguments": args}}, headers=h)
+
+
+def _payload(r) -> dict:
+    return json.loads(r.json()["result"]["content"][0]["text"])
+
+
+def _text(result) -> dict:
+    return json.loads(result.content[0].text)
+
+
+async def _until(cond, limit_s=2.0):
+    """Wait (bounded) for what the ended connection's run does after its transport ends."""
+    loop = asyncio.get_running_loop()
+    end = loop.time() + limit_s
+    while not cond() and loop.time() < end:
+        await asyncio.sleep(0.01)
+    return cond()
+
+
+def test_r2_a_streamable_http_connection_that_ends_releases_its_files(tmp_path, lsp):
+    """Reviewer's R2, inverted. A opens two files and starts a fill job, then ends its MCP
+    session (DELETE). Both of A's file sessions are released (the server ends the job with the
+    lease), and nothing of A stays in the pool: no binding, no registry entry, no memory streak.
+    B's file stays. A reconnect is a new connection: it cannot reach A's job, and an open
+    acquires anew."""
+    from mcp.server.streamable_http_manager import (  # pylint: disable=import-outside-toplevel
+        StreamableHTTPSessionManager,
+    )
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    pool, fake = lsp
+    a_file, shared = _thy(tmp_path, "OnlyA"), _thy(tmp_path, "Shared")
+    mgr = StreamableHTTPSessionManager(app=lsp_app.mcp._mcp_server, json_response=True)  # pylint: disable=protected-access
+    out: dict = {}
+
+    async def run():
+        async with mgr.run():
+            transport = httpx.ASGITransport(app=_asgi(mgr))
+            async with httpx.AsyncClient(transport=transport, base_url="http://t") as http:
+                _, ha = await _init(http)
+                _, hb = await _init(http)
+                _payload(await _tool(http, ha, "isabelle_open", {"file_path": shared}))
+                _payload(await _tool(http, hb, "isabelle_open", {"file_path": shared}))
+                _payload(await _tool(http, ha, "isabelle_open", {"file_path": a_file}))
+                st = _payload(await _tool(http, ha, "isabelle_fill_sorries",
+                                          {"file_path": a_file, "patience_s": 0}))
+                assert st["continuing"] is True
+                bindings = pool._bindings  # pylint: disable=protected-access
+                a_conn = next(c for (c, p) in bindings if p == os.path.realpath(a_file))
+                a_sids = {b.session_id for (c, _), b in bindings.items() if c is a_conn}
+                b_bind = next(b for (c, _), b in bindings.items() if c is not a_conn)
+                out["delete"] = (await http.delete("/mcp", headers=ha)).status_code
+                out["released_in_time"] = await _until(lambda: a_sids <= set(fake.released))
+                out["a_sids"], out["released"] = sorted(a_sids), list(fake.released)
+                out["a_keys"] = [p for (c, p) in bindings if c is a_conn]
+                out["a_entries"] = [e.session_id for e in pool.registry.all() if e.owner is a_conn]
+                out["a_streak"] = a_conn in pool.registry._memory_failures  # pylint: disable=protected-access
+                out["jobs_running"] = [s for s, v in fake.fill_state.items() if v == "running"]
+                out["b_kept"] = (b_bind.session_id not in fake.released
+                                 and bindings.get((b_bind.conn, b_bind.file_path)) is b_bind)
+                # A's agent reconnects: a new connection, which cannot reach A's earlier job
+                _, ha2 = await _init(http)
+                out["reconnect"] = _payload(await _tool(http, ha2, "isabelle_fill_status",
+                                                        {"file_path": a_file})).get("error")
+                acquired = len(fake.acquired)
+                out["reopen"] = _payload(await _tool(http, ha2, "isabelle_open",
+                                                     {"file_path": a_file}))["synced"]
+                out["reopen_acquired"] = len(fake.acquired) - acquired
+
+    asyncio.run(run())
+    print("D2 R2:", json.dumps(out, indent=1, default=str))
+    assert out["delete"] == 200 and out["released_in_time"] is True
+    assert out["a_keys"] == [] and out["a_entries"] == [] and out["a_streak"] is False
+    assert out["jobs_running"] == []                  # the server ends A's job with its lease
+    assert out["b_kept"] is True
+    assert out["reconnect"] == "no_fill_job"           # documented: a reconnect starts anew
+    assert out["reopen"] is True and out["reopen_acquired"] == 1
+
+
+def test_r4_connections_that_end_leave_nothing_held(tmp_path, lsp):
+    """Reviewer's R4, inverted. Five memory-transport connections each open one file and end:
+    each one's session is released when it ends; no binding, no registry entry remains."""
+    from mcp.shared.memory import (  # pylint: disable=import-outside-toplevel
+        create_connected_server_and_client_session,
+    )
+    from mcp_servers.common import KIND_BINDING  # pylint: disable=import-outside-toplevel
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    pool, fake = lsp
+    path = _thy(tmp_path, "Same")
+
+    async def one():
+        async with create_connected_server_and_client_session(lsp_app.mcp) as c:
+            assert _text(await c.call_tool("isabelle_open", {"file_path": path}))["synced"]
+
+    async def run():
+        for _ in range(5):
+            await one()
+        await _until(lambda: len(fake.released) >= 5)
+
+    asyncio.run(run())
+    print("D2 R4: bindings", len(pool._bindings), "registry", len(pool.registry.all()),  # pylint: disable=protected-access
+          "acquired", len(fake.acquired), "released", len(fake.released))
+    assert len(fake.acquired) == 5 and len(fake.released) == 5
+    assert pool._bindings == {}  # pylint: disable=protected-access
+    assert [e for e in pool.registry.all() if e.kind == KIND_BINDING] == []
+
+
+class _BusyOnceFake(LspFake):
+    """The first release of each session is refused 409 session_busy (an operation the ended
+    connection started still runs server-side); a close is accepted."""
+
+    def __init__(self):
+        super().__init__()
+        self.refused: list = []
+
+    async def release_session(self, session_id, lease_id=None):
+        if session_id not in self.refused:
+            self.refused.append(session_id)
+            resp = httpx.Response(409, json={"error": "session_busy", "detail": "busy",
+                                             "state": "unchanged", "retry": "after_seconds",
+                                             "retry_after_s": 1},
+                                  request=httpx.Request("POST", "http://t"))
+            raise httpx.HTTPStatusError("409", request=resp.request, response=resp)
+        return await super().release_session(session_id, lease_id)
+
+
+def test_d2_a_busy_session_of_an_ended_connection_is_closed_once_free(tmp_path, lsp,
+                                                                      monkeypatch):
+    """The connection ends while its session still runs an operation: the release is refused
+    (409); the session is closed once the server accepts, and the pool forgets it at once."""
+    from mcp.shared.memory import (  # pylint: disable=import-outside-toplevel
+        create_connected_server_and_client_session,
+    )
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    pool, _ = lsp
+    fake = _BusyOnceFake()
+    pool._client = fake  # pylint: disable=protected-access
+    try:
+        from mcp_servers.common import connections  # pylint: disable=import-outside-toplevel
+        monkeypatch.setattr(connections, "RETRY_EVERY_S", 0.01)
+    except ImportError:  # before the fix: no such module (the test then fails on its asserts)
+        pass
+    path = _thy(tmp_path, "Busy")
+
+    async def run():
+        async with create_connected_server_and_client_session(lsp_app.mcp) as c:
+            await c.call_tool("isabelle_open", {"file_path": path})
+        await _until(lambda: bool(fake.closed))
+
+    asyncio.run(run())
+    print("D2 busy: refused", fake.refused, "closed", fake.closed)
+    assert fake.refused == ["s1"] and fake.closed == ["s1"]
+    assert pool._bindings == {} and pool.registry.all() == []  # pylint: disable=protected-access
+
+
+class _StepwiseFake:
+    def __init__(self):
+        self.n = 0
+        self.closed: list = []
+
+    async def acquire_session(self, theories, field, reuse_dirty=True, **kw):
+        self.n += 1
+        return {"session_id": f"t{self.n}", "lease_id": f"T{self.n}"}
+
+    async def enter_theory(self, sid, name, imports=None, lease_id=None):
+        return {"success": True}
+
+    async def close_session(self, sid, lease_id=None):
+        self.closed.append(sid)
+        return {}
+
+
+def test_d2_stepwise_connection_that_ends_closes_its_theory_session():
+    """The stepwise server has the same design (stepwise/pool.py): a connection that ended
+    kept its theory session leased until the server's reaper. Now it is closed when the
+    connection ends, and nothing of it stays in the pool."""
+    from mcp.shared.memory import (  # pylint: disable=import-outside-toplevel
+        create_connected_server_and_client_session,
+    )
+    from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
+    fake, saved = _StepwiseFake(), sw.pool._client  # pylint: disable=protected-access
+    sw.pool._client = fake  # pylint: disable=protected-access
+    try:
+        async def run():
+            async with create_connected_server_and_client_session(sw.mcp) as c:
+                r = await c.call_tool("enter_theory", {"name": "T"})
+                assert "entered theory" in r.content[0].text
+            await _until(lambda: bool(fake.closed))
+
+        asyncio.run(run())
+        print("D2 stepwise: closed", fake.closed, "registry", sw.pool.registry.all())
+        assert fake.closed == ["t1"]
+        assert sw.pool.registry.all() == [] and len(sw.pool._current) == 0  # pylint: disable=protected-access
+    finally:
+        sw.pool._client = saved  # pylint: disable=protected-access
+        sw.pool.registry._entries.clear()  # pylint: disable=protected-access
+        sw.pool._current.clear()  # pylint: disable=protected-access
