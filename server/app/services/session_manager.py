@@ -581,9 +581,8 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 session.require_lease(lease_id)
             if session.in_use:
                 raise SessionBusyError(f"Session {sid} is busy and cannot be closed")
-            self.cancel_job_nowait(sid)  # after lease + busy checks (reviews B1, S1)
-            self.pop_ended_locked(sid, reason)  # its next caller is told why (G22)
-            self.forget_job(sid)  # S4: registry pruned with the session
+            # after lease + busy checks (reviews B1, S1): the end stops and forgets its fill job
+            self.pop_ended_locked(sid, reason)  # its next caller is told why (G22, J-N2)
             if session.in_use:
                 self._lru[sid] = session
                 self._lru.move_to_end(sid)

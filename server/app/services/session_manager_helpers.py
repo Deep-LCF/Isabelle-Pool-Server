@@ -82,8 +82,14 @@ class SessionManagerHelpersMixin:
 
     def note_ended(self, sid: uuid.UUID, reason: str, lease_id: Optional[str] = None,
                    **extra: Any) -> None:
-        """Record why; ``extra`` (a fill job's last state, G18) rides on the 404 of the lease that
-        held the session, ``lease_id``, of which only a hash is kept (J11b)."""
+        """Record why a session ended; every end passes here (close, sweep, LRU and memory
+        eviction, discard, gateway restart), so its fill job stops and is forgotten here too
+        (J-N2). ``extra`` (a fill job's last state, G18) rides on the 404 of the lease that held
+        the session, ``lease_id``, of which only a hash is kept (J11b)."""
+        for end_job in ("cancel_job_nowait", "forget_job"):  # every session end prunes the
+            fn = getattr(self, end_job, None)                # fill registry here (J-N2)
+            if fn is not None:
+                fn(sid)
         ended = self.__dict__.setdefault("_ended", collections.OrderedDict())
         ended[sid] = (reason, time.time(), extra, _lease_hash(lease_id) if lease_id else None)
         ended.move_to_end(sid)

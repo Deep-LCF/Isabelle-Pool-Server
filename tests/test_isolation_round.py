@@ -257,3 +257,34 @@ def test_a3_reuse_dirty_false_still_skips_a_used_session(world: Any) -> None:
     with sm._lock:  # pylint: disable=protected-access
         assert sm._find_and_lease_session_locked(  # pylint: disable=protected-access
             lease_id="B", theories=["Main"], field="HOL", reuse_dirty=False) is None
+
+
+# --- A4 (J-N2): every session end prunes the fill registry ------------------------------------
+
+
+def test_a4_a_gateway_restart_prunes_the_fill_registry(world: Any) -> None:
+    """A gateway restart ends every session, leased ones included: their jobs went nowhere."""
+    sm, sess = world
+    with TestClient(app, raise_server_exceptions=False) as client:
+        a = _acquire(client)
+        sid = a["session_id"]
+        _fill_and_wait(client, sid, a["lease_id"], A_TEXT)  # still leased: no release
+        assert sm.fill_job(sid) is not None
+        sm._recover_gateway_locked()  # pylint: disable=protected-access
+        assert sess.session_id not in sm._lru  # pylint: disable=protected-access
+        assert sm.fill_job(sid) is None
+
+
+def test_a4_an_eviction_prunes_the_fill_registry(world: Any) -> None:
+    """The reviewer's case: a job left in the registry when the session left the pool by an
+    eviction (here the lease ended without the manager's release, as no path does today)."""
+    sm, sess = world
+    with TestClient(app, raise_server_exceptions=False) as client:
+        a = _acquire(client)
+        sid = a["session_id"]
+        _fill_and_wait(client, sid, a["lease_id"], A_TEXT)
+    sess.release_lease()
+    with sm._lock:  # pylint: disable=protected-access
+        popped = sm._pop_evictable_locked()  # pylint: disable=protected-access
+    assert popped is not None and str(popped[0]) == sid
+    assert sm.fill_job(sid) is None

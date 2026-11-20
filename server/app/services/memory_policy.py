@@ -196,28 +196,23 @@ class MemoryPolicyMixin:
         backend has nothing to talk to), counts the eviction. Returns False
         when the id is unknown (already gone), or with ``idle_only`` (the sweep) when an
         operation runs on it: its request's own dead-prover check judges it (SRV-34)."""
+        why = ENDED_WHY.get(reason, f"the server discarded it ({reason})")
         with self._lock:
             held = self._lru.get(session_id)
-            if held is not None and idle_only and mid_operation(held):
+            if held is None or (idle_only and mid_operation(held)):
                 return False
-            session = self._lru.pop(session_id, None)
-            if session is not None and hasattr(self, "note_ended"):  # its next caller learns why (G22)
-                self.note_ended(session_id, ENDED_WHY.get(reason, f"the server discarded it ({reason})"))
-        if session is None:
-            return False
-        job = self.fill_status(session_id) if hasattr(self, "fill_status") else None
-        if job is not None and hasattr(self, "note_ended"):  # its last state outlives it (G18)
-            why = ENDED_WHY.get(reason, f"the server discarded it ({reason})")
-            if job.get("status") in ("queued", "running"):
+            # its fill job's last state outlives it (G18), read before the end forgets the job
+            job = self.fill_status(session_id) if hasattr(self, "fill_status") else None
+            if job is not None and job.get("status") in ("queued", "running"):
                 job = {**job, "status": "error", "error": f"the job stopped: {why}"}
-            # for the lease that held the session only: session ids are public (J11b)
-            self.note_ended(session_id, why, getattr(session, "lease_id", None), fill_job=job)
-        cancel = getattr(self, "cancel_job_nowait", None)
-        if cancel is not None:  # a dead prover's fill job stops (B2)
-            cancel(session_id)
-        forget = getattr(self, "forget_job", None)
-        if forget is not None:  # registry pruned with the session (review S4)
-            forget(session_id)
+            session = self._lru.pop(session_id)
+            if hasattr(self, "note_ended"):  # its next caller learns why (G22); the job stops and
+                # is forgotten there (B2, J-N2); the job goes to the holder's lease only (J11b)
+                self.note_ended(session_id, why, getattr(session, "lease_id", None),
+                                **({"fill_job": job} if job is not None else {}))
+            else:  # a manager without the ended record still stops and forgets the job
+                for end_job in ("cancel_job_nowait", "forget_job"):
+                    getattr(self, end_job, lambda _sid: None)(session_id)
         logger.error(
             "discarding dead session session_id=%s reason=%s pid=%s",
             session_id,
