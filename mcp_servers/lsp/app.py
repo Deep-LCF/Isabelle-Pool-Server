@@ -25,9 +25,10 @@ import httpx
 from mcp.server.fastmcp import Context
 
 from ..common import dump_json as _j
-from ..common import translate_http_error
+from ..common import is_not_found, translate_http_error
 from .config import Config
 from .headers import attempt_prefix, field_for, header_fields, header_text
+from .scratch import scratch_gone
 
 from . import fill_tools  # noqa: F401  (registers the fill_sorries tools on `mcp`)
 from . import memory_tools  # noqa: F401  (registers the memory tools on `mcp`)
@@ -344,9 +345,13 @@ async def isabelle_multi_attempt(
     or still-running commands with messages. Lines in `failed` are
     candidate-relative (candidate line 1 = file line `line`). MEMORY: a
     candidate result with error memory_pressure, or a memory_reminder on the
-    answer, means the prover server is short of memory — call
-    isabelle_release_idle(), then retry; if the advice says the memory is
-    held by others, stop and tell the user.
+    answer, means the prover server is short of memory — follow its advice
+    (isabelle_release_idle() frees what you hold); its `state` says what the
+    candidate left and `retry: unknown` that the server cannot tell whether a
+    retry helps: whether to call again is yours to decide; if the advice says
+    the memory is held by others, stop and tell the user. A candidate whose
+    warm scratch session was gone answers `session_gone` (nothing ran; your next
+    call takes a fresh one). The MCP never repeats a call for you.
     """
     binding, _ = await _bound_synced(file_path, ctx)
     text = binding.cached_text or ""
@@ -390,6 +395,8 @@ async def isabelle_multi_attempt(
                     **_verdict(rep_result),
                 }
             except httpx.HTTPStatusError as e:
+                if is_not_found(e):  # the warm session was gone: not repeated (M3)
+                    return {"candidate": candidate, **scratch_gone(e, TOOLS)}
                 # A memory 503 (the scratch create is the gated call) becomes the
                 # structured candidate: error=memory_pressure + advice (review d2bc679 B1),
                 # on the caller's own sessions (its connection, M3).
@@ -418,7 +425,9 @@ async def isabelle_run_code(
     any file session). A chunk starting with `theory` is treated as a full .thy
     source; anything else runs as the body of a scratch theory importing
     `imports` (default ["Main"]). heap_session runs it in that heap's import
-    context. Returns {success, output, error, failed commands}."""
+    context. Returns {success, output, error, failed commands}. A warm scratch
+    session found gone answers `session_gone` (nothing ran; your next call takes a
+    fresh one): the MCP never repeats the call for you."""
     c = await pool.client()
     if imports:
         # An explicit list goes through the same server parse as a header, so
@@ -455,6 +464,8 @@ async def isabelle_run_code(
             "failed": bad,
         })
     except httpx.HTTPStatusError as e:  # advice on the caller's own sessions (see multi_attempt)
+        if is_not_found(e):  # the warm session was gone: not repeated (M3)
+            return _j({"success": False, **scratch_gone(e, TOOLS)})
         return _j(
             {
                 "success": False,
@@ -483,14 +494,23 @@ async def isabelle_build_heap(
     c = await pool.client()
     try:
         return _j(await c.heap_build(task_group, project, session_name=session_name))
+    except httpx.HTTPStatusError as e:
+        if e.response is not None and e.response.status_code == 503:  # memory: its contract (M3)
+            return _j(translate_http_error(e, pool.registry, pool.conn_key(ctx), tools=TOOLS,
+                                           idle_s=Config.ADVICE_IDLE_S))
+        return _j(_heap_error(e))
     except Exception as e:  # noqa: BLE001
-        status = getattr(getattr(e, "response", None), "status_code", None)
-        detail = ""
-        try:
-            detail = e.response.json().get("detail", "")  # type: ignore[union-attr]
-        except Exception:
-            detail = str(e)
-        return _j({"error": detail, "status_code": status})
+        return _j(_heap_error(e))
+
+
+def _heap_error(e: Exception) -> Dict[str, Any]:
+    """A heap build's failure other than the memory 503: the server's detail and status."""
+    status = getattr(getattr(e, "response", None), "status_code", None)
+    try:
+        detail = e.response.json().get("detail", "")  # type: ignore[attr-defined]
+    except Exception:  # pylint: disable=broad-exception-caught
+        detail = str(e)
+    return {"error": detail, "status_code": status}
 
 
 @tool()

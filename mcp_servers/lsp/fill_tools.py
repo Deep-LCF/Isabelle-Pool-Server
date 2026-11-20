@@ -43,11 +43,32 @@ def _rows(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [{k: v for k, v in r.items() if k != "index"} for r in results]
 
 
+def _stopped(body: Dict[str, Any], rows: List[Dict[str, Any]]) -> List[int]:
+    """Lines the server never tried because it stopped the job (status ``error``: a memory
+    error, a lost session, a failed step; caller-reporting G19): their rows say "not tried"."""
+    if body.get("status") != "error":
+        return []
+    return [r["line"] for r in rows
+            if r.get("outcome") == "skipped" and str(r.get("reason") or "").startswith("not tried")]
+
+
+def _stopped_advice(body: Dict[str, Any], lines: List[int]) -> str:
+    """No "call again at once" for a job the server stopped (owner decision M3): after a memory
+    error whether a new job helps is unknown, so the caller decides from the memory facts."""
+    if "memory error" in str(body.get("error") or ""):
+        return (f"A memory error stopped the job before line(s) {lines} were tried (the results "
+                "so far are kept). Whether a new fill job would help is unknown: decide from the "
+                "memory facts (isabelle_memory_status()) whether and when to call "
+                "isabelle_fill_sorries again; nothing repeats it for you.")
+    return f"The job stopped before line(s) {lines} were tried (see its error)."
+
+
 def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
     """The tool result of §3.3 from a §3.2 status body, with the advice."""
     out: Dict[str, Any] = {k: body.get(k) for k in _RESULT_KEYS}
     out["continuing"] = continuing
     out["results"] = _rows(body.get("results") or [])
+    stopped = _stopped(body, out["results"])
     unsolved = [
         r["line"]
         for r in out["results"]
@@ -56,7 +77,8 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
     # work max_total_s cut (an untried row, leaf or isar retry) is "call again", not "by hand"
     budget = [r["line"] for r in out["results"] if r["line"] in unsolved
               and "max_total_s" in str(r.get("reason") or "")]
-    by_hand = [line for line in unsolved if line not in budget]
+    # rows the server stopped before trying are neither "by hand" nor "call again" (M3)
+    by_hand = [line for line in unsolved if line not in budget and line not in stopped]
     false_rows = [r for r in out["results"] if r.get("outcome") == "false"]
     advice: List[str] = []
     if false_rows:
@@ -106,7 +128,7 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
             "state intermediate `have` steps and call isabelle_fill_sorries again."
         )
     elif out["n"]:
-        pass  # every open row was cut by max_total_s: the budget advice below says so
+        pass  # every open row was cut by max_total_s or the stop: the advice below says so
     elif body.get("load_success") is False:  # not "no sorry": the file did not load (M10)
         advice.append(f"The file could not be loaded ({body.get('load_error') or 'see its diagnostics'}); "
                       "no fill job was started: fix it (isabelle_diagnostic_messages) and try again.")
@@ -126,6 +148,8 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
             "call isabelle_fill_sorries again later (a parked job waits for the server's "
             "memory tier to drop) or with a larger max_total_s."
         )
+    if stopped and not continuing:
+        advice.append(_stopped_advice(body, stopped))
     if body.get("error"):
         advice.append(f"The job ended with an error: {body['error']}.")
     out["advice"] = advice

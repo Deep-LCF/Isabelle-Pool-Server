@@ -218,25 +218,32 @@ def test_binding_reuse_is_clean_only(tmp_path):
     assert all(a["reuse_dirty"] is False for a in pool._client.acquired)
 
 
-def test_rebind_on_404(tmp_path):
+def test_a_404_is_not_repeated_and_the_next_call_opens_fresh(tmp_path):
+    """Owner decision M3 (2026-11-20): a 404 (the server lost the session) is not repeated on a
+    new session within the same call (it used to rebind and load again); the binding drops the
+    lost session, and the caller's next call opens the file on a fresh one."""
     f = tmp_path / "T.thy"
     f.write_text("theory T imports Main begin\nlemma t: True by simp\nend\n")
     pool = _pool_with_fake()
 
     async def run():
-        binding = await pool.get_binding(str(f))
+        binding = await pool.get_binding(str(f), task_group="g1")
         await pool.sync(binding)
         assert binding.session_id == "s1"
         pool._client.fail_next_load_404 = True
         f.write_text("theory T imports Main begin\nlemma t2: True by simp\nend\n")
-        reloaded = await pool.sync(binding)
-        return binding, reloaded
+        with pytest.raises(httpx.HTTPStatusError):
+            await pool.sync(binding)
+        acquired_in_the_call = len(pool._client.acquired)
+        fresh = await pool.get_binding(str(f))  # the caller's next call
+        reloaded = await pool.sync(fresh)
+        return binding, acquired_in_the_call, fresh, reloaded
 
-    binding, reloaded = asyncio.run(run())
-    assert reloaded is True
-    assert binding.session_id == "s2"  # rebound to a fresh session
-    assert pool._client.released == ["s1"]  # old session released on rebind
-    assert pool._client.loads[-1]["session_id"] == "s2"
+    binding, acquired_in_the_call, fresh, reloaded = asyncio.run(run())
+    assert binding.lost is True and acquired_in_the_call == 1   # nothing new in that call
+    assert fresh.session_id == "s2" and fresh.task_group == "g1"  # its settings kept
+    assert reloaded is True and pool._client.loads[-1]["session_id"] == "s2"
+    assert pool._client.released == []  # the lost session is not the MCP's to release
 
 
 def test_close_binding_releases(tmp_path):
@@ -349,8 +356,8 @@ def test_binding_missing_file_acquires_nothing(tmp_path):
     assert binding.session_id == "s1" and pool._client.acquired[0]["theories"] == ["Main"]
 
 
-def test_rebind_on_404_reparses_current_imports(tmp_path):
-    """The 404-rebind path re-reads the file, so an imports change made while
+def test_the_open_after_a_404_reparses_current_imports(tmp_path):
+    """The next call after a 404 re-reads the file, so an imports change made while
     the session was evicted is picked up by the fresh acquire."""
     f = tmp_path / "T.thy"
     f.write_text("theory T imports Main begin\nlemma t: True by simp\nend\n")
@@ -363,7 +370,9 @@ def test_rebind_on_404_reparses_current_imports(tmp_path):
         f.write_text(
             "theory T imports Complex_Main begin\nlemma t2: True by simp\nend\n"
         )
-        await pool.sync(binding)
+        with pytest.raises(httpx.HTTPStatusError):  # not repeated (M3)
+            await pool.sync(binding)
+        await pool.sync(await pool.get_binding(str(f)))  # the caller's next call
         return binding
 
     asyncio.run(run())
@@ -687,7 +696,7 @@ def test_scratch_sessions_start_on_the_same_image(tmp_path, monkeypatch):
 
 
 
-# ------------------------------------------- a dead scratch session is retried once
+# ------------------------------- a dead scratch session is reported, never retried (M3)
 
 
 def _fresh_scratch_pool():
@@ -699,33 +708,36 @@ def _fresh_scratch_pool():
     return pool
 
 
-def test_run_code_retries_once_on_a_dead_scratch_session():
-    """The server answers 404 for the warm session (evicted or its prover
-    died); the agent asked for no session in particular, so the call is made
-    again on a fresh one and the agent never sees `session_gone`."""
+def _scratch_creates(fake):
+    return len([c for c in fake.created if (c["label"] or "").startswith("scratch")])
+
+
+def test_run_code_reports_a_dead_scratch_session_and_never_repeats_the_call():
+    """The server answers 404 for the warm session (evicted or its prover died). Owner
+    decision M3: the call is not made again on a fresh one (it used to be); the answer says
+    the session was gone and nothing ran; the dead session is dropped, and the caller's next
+    call takes a fresh one."""
     lsp_app, fake = _lsp_app_with_fake()
     _fresh_scratch_pool()
     fake.fail_load_404_times = 1
     out = json.loads(asyncio.run(lsp_app.isabelle_run_code(chunk="lemma c: True by simp")))
-    assert out["success"] is True and not out.get("error")
-    assert len(fake.loads) == 1                      # the retry is the one real load
-    assert len([c for c in fake.created if (c["label"] or "").startswith("scratch")]) == 2
-
-
-def test_run_code_reports_session_gone_when_the_retry_dies_too():
-    lsp_app, fake = _lsp_app_with_fake()
-    _fresh_scratch_pool()
-    fake.fail_load_404_times = 2
-    out = json.loads(asyncio.run(lsp_app.isabelle_run_code(chunk="lemma c: True by simp")))
     assert out["success"] is False and out["error"] == "session_gone"
+    assert "nothing ran" in out["advice"][0] and "next call takes a fresh one" in out["advice"][0]
+    assert fake.loads == [] and _scratch_creates(fake) == 1   # one session, no second load
+    assert fake.closed == ["s1"]                               # the dead session was dropped
+    again = json.loads(asyncio.run(lsp_app.isabelle_run_code(chunk="lemma c: True by simp")))
+    assert again["success"] is True and _scratch_creates(fake) == 2
 
 
-def test_multi_attempt_candidate_retries_once_on_a_dead_scratch_session(tmp_path):
+def test_multi_attempt_candidate_reports_a_dead_scratch_session(tmp_path):
     lsp_app, fake = _lsp_app_with_fake()
     _fresh_scratch_pool()
     f = tmp_path / "Dead.thy"
     f.write_text("theory Dead imports Main begin\nlemma a: True by simp\nend\n")
-    fake.fail_load_404_times = 1
+    asyncio.run(lsp_app.isabelle_open(file_path=str(f)))  # the file's own load
+    loads = len(fake.loads)
+    fake.fail_load_404_times = 1  # the candidate's scratch load
     (cand,) = json.loads(asyncio.run(lsp_app.isabelle_multi_attempt(
         file_path=str(f), line=2, candidates=["lemma b: True by simp"])))
-    assert cand["success"] is True and "error" not in cand
+    assert cand["error"] == "session_gone" and "nothing ran" in cand["advice"][0]
+    assert len(fake.loads) == loads and _scratch_creates(fake) == 1

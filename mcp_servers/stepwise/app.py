@@ -134,7 +134,10 @@ async def enter_theory(
     MEMORY: a result with error=memory_pressure (or a memory_reminder field) means the
     prover server is short of memory — follow its advice: close_theory() frees this
     connection's session, memory_status() shows who holds the memory; if the advice
-    says to, stop and tell the user.
+    says to, stop and tell the user. Its `state` says what the call left (rolled_back:
+    Isabelle ran out of memory on it and it was undone), `retry: unknown` that the server
+    cannot tell whether a retry helps: whether and when to call again is yours to decide
+    (the MCP never repeats a call for you).
     """
     imps = imports or ["Main"]
     cur = await pool.open_theory(ctx, name, imps, field)
@@ -171,7 +174,10 @@ async def verify_chunk(text: str, ctx: Context, timeout: float = Config.CHUNK_TI
     MEMORY: a result with error=memory_pressure (or a memory_reminder field) means the
     prover server is short of memory — follow its advice: close_theory() frees this
     connection's session, memory_status() shows who holds the memory; if the advice
-    says to, stop and tell the user.
+    says to, stop and tell the user. Its `state` says what the call left (rolled_back:
+    Isabelle ran out of memory on it and it was undone), `retry: unknown` that the server
+    cannot tell whether a retry helps: whether and when to call again is yours to decide
+    (the MCP never repeats a call for you).
     """
     c = await pool.client()
     cur = pool.require_current(ctx)
@@ -390,7 +396,7 @@ def prove_theorem(theorem: str, imports: str = "Main") -> str:
         f"\n"
         f"MEMORY: if a result reports error=memory_pressure or carries a memory_reminder, follow its\n"
         f"advice (close_theory() frees your session; if it says the memory is held by others, stop\n"
-        f"and tell the user).\n"
+        f"and tell the user). Nothing repeats a call for you: with retry=unknown you decide.\n"
         f"PROVED WHEN: verify_chunk reports success=True, proof_open=False, used_sorry=False.\n"
         f"Reply DONE when the theorem is proved.\n"
     )

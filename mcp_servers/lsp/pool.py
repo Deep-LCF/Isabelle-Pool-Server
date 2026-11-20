@@ -5,7 +5,10 @@ leased session of its own (keyed by MCP connection and path, as stepwise keys it
 two agents of one HTTP process never share one, M3); EVERY file-scoped tool call re-reads
 the file from disk and, if the text changed since the last sync, pushes it via
 ``load_document(text, report=true)`` (the lean-lsp-mcp reload_from_disk analog). A
-server-side 404 (session evicted) rebinds transparently.
+server-side 404 (the session was lost: evicted, reaped, its prover died) is not repeated (owner
+decision M3: whether to retry is the caller's choice): the call answers ``session_gone``, the
+binding drops the lost session, and the caller's next call on the file opens it on a fresh
+session (with the binding's task group and heap) and loads it.
 
 Bindings ACQUIRE (not create) their session, passing the file's own header
 imports as the acquire `theories`: a session released by another binding with
@@ -93,6 +96,21 @@ SPLIT_PASS = ("the file's fill job runs its split pass (pass 2): the file's sess
               "job's own text (its pass-1 patch with the split skeletons), not the file")
 
 
+def fill_ended_during_read(body: Dict[str, Any]) -> Dict[str, Any]:
+    """The answer of a read during which the file's fill job ended (M3): the session may then
+    have held the job's own text, so nothing is shown, and the read is not repeated for the
+    caller; the binding forgot the document, so the caller's next call loads the file first."""
+    return {"error": "fill_ended_during_call",
+            "detail": ("the file's fill job ended while this call read the file's session, which "
+                       "may then have held the job's own text, not the file; this call shows "
+                       "nothing of it"),
+            "state": "unchanged", "retry": "safe",
+            "fill": {k: body.get(k) for k in ("status", "pass", "done", "n")},
+            "advice": ["The MCP does not repeat the read for you. Your next call on the file "
+                       "loads the file first and reads it; isabelle_fill_status(file_path) "
+                       "shows the job's results."]}
+
+
 def _released_text(binding: "FileBinding") -> str:
     """A released file session in words (the idle-release notice, M8)."""
     out = f"file {binding.file_path}"
@@ -117,6 +135,8 @@ class FileBinding:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # a fill job was started and not yet seen to end: it owns the session's document (M8)
     fill_job: bool = False
+    # the server lost the session (a 404): the next call opens the file on a fresh one (M3)
+    lost: bool = False
 
     def forget_document(self) -> None:
         """The fill job is over, and the session's document may not be the file's text (its
@@ -179,7 +199,7 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
                 self.registry.unregister(binding.session_id)
                 await close_when_free(await self.client(), binding.session_id, binding.lease_id)
         self.registry.drop_owner(conn)
-        return [_released_text(b) for b in held]
+        return [_released_text(b) for b in held if not b.lost]  # a lost one held nothing (M3)
 
     def forget_connection(self, conn: Any) -> List[Dict[str, Any]]:
         """Drop every record of ``conn`` without a server call (M7: its session object was
@@ -189,7 +209,7 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
         for key in [k for k in self._creating if k[0] is conn]:
             self._creating.pop(key, None)
         rows = [{"session_id": b.session_id, "kind": KIND_BINDING, "for": b.file_path}
-                for b in held]
+                for b in held if not b.lost]
         seen = {b.session_id for b in held}
         rows += [{"session_id": e.session_id, "kind": e.kind, "for": e.label}
                  for e in self.registry.drop_owner(conn) if e.session_id not in seen]
@@ -265,7 +285,7 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
         async with self._bindings_lock:
             old = self._bindings.pop((conn, canon), None)
             self._bindings[(conn, canon)] = binding
-        if old is not None:
+        if old is not None and not old.lost:
             await self._safe_release(old)
         return binding
 
@@ -297,9 +317,12 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
         key = (self.conn_key(ctx), canon)  # another connection's binding is never this one (M3)
         async with self._bindings_lock:
             binding = self._bindings.get(key)
-            if binding is not None:
+            if binding is not None and not binding.lost:
                 self.registry.touch(binding.session_id)
                 return binding
+            if binding is not None:  # its session was lost (M3): a fresh one, same settings
+                task_group = task_group or binding.task_group
+                heap_session = binding.heap_session if heap_session is None else heap_session
             fut = self._creating.get(key)
             creator = fut is None
             if creator:
@@ -328,8 +351,9 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
         load_document(report=true). Returns True if a reload happened. An unchanged file
         is loaded again once a fill job started on the binding is over (M8).
 
-        On 404 (session evicted/closed server-side) the binding is recreated
-        once and the load retried. Raises FileNotFoundError for a missing file.
+        A 404 (the server lost the session) is not repeated (M3): the binding drops the
+        session and the 404 goes to the caller; its next call opens the file on a fresh
+        session. Raises FileNotFoundError for a missing file.
         """
         canon = binding.file_path
         if not os.path.isfile(canon):
@@ -346,19 +370,9 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
                     timeout=Config.LOAD_TIMEOUT, lease_id=binding.lease_id,
                 )
             except httpx.HTTPStatusError as e:
-                if not is_not_found(e):
-                    raise
-                # session evicted server-side: rebind once and retry
-                self.registry.unregister(binding.session_id)
-                fresh = await self._create_binding(
-                    canon, binding.task_group, binding.heap_session, None, binding.conn)
-                binding.session_id = fresh.session_id
-                binding.lease_id = fresh.lease_id
-                binding.cached_text = None
-                result = await c.load_document(
-                    binding.session_id, text, report=True,
-                    timeout=Config.LOAD_TIMEOUT, lease_id=binding.lease_id,
-                )
+                if is_not_found(e):
+                    self._lose(binding)
+                raise
             binding.last_report = result.get("report") or {}
             binding.last_load = {k: result.get(k) for k in LOAD_FIELDS if k in result}
             # cache the text only while the document holds it: a strict refusal or a reset-path
@@ -380,7 +394,7 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
 
     async def _job_status(self, binding: FileBinding) -> Dict[str, Any]:
         """The status of the binding's fill job; ``{}`` when the server has none (404/410: no
-        job, or no session, which the next load rebinds)."""
+        job, or no session, which the next load reports as ``session_gone``)."""
         try:
             return await (await self.client()).fill_status(
                 binding.session_id, lease_id=binding.lease_id)
@@ -395,47 +409,45 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
         pass: the split pass (status ``pass`` 2) loads its own text. A read is shown only when
         the job's status says pass 1 both before and after it (the pass only grows, so the read
         ran in pass 1); in pass 2 the answer is ``fill_in_flight`` and nothing is shown. A job
-        that ended meanwhile may have left its own text: the binding forgets it, loads the
-        file, and the read runs once more (on the file)."""
-        for _ in range(2):
-            following = binding.fill_job
-            if following:
-                before = await self._job_status(binding)
-                if _job_over(before):  # the job is over: read the file, not its last text
-                    binding.forget_document()
-                    await self.sync(binding)
-                    continue
-                if before.get("pass") != 1:
-                    return fill_owns_document(before, SPLIT_PASS)
-            out = await self.call(binding, fn)
-            if not (following or binding.fill_job):  # no job before, none started meanwhile
-                return out
-            after = await self._job_status(binding)
-            if not _job_over(after):
-                return out if after.get("pass") == 1 else fill_owns_document(after, SPLIT_PASS)
-            binding.forget_document()  # it ended during the read: load the file, read again
-            await self.sync(binding)
-        # only when fill jobs on the file start and end again during this one call
-        return fill_owns_document({}, "fill jobs on the file kept changing its session "
-                                      "during this call")
+        that was over before the read: the binding forgets its text and loads the file first.
+        A job that ended during the read may have left its own text: nothing is shown, the
+        binding forgets the document, and the read is not repeated (M3:
+        ``fill_ended_during_call``; the caller's next call loads the file and reads it)."""
+        following = binding.fill_job
+        if following:
+            before = await self._job_status(binding)
+            if _job_over(before):  # the job is over: read the file, not its last text
+                binding.forget_document()
+                await self.sync(binding)
+                following = False
+            elif before.get("pass") != 1:
+                return fill_owns_document(before, SPLIT_PASS)
+        out = await self.call(binding, fn)
+        if not (following or binding.fill_job):  # no job before, none started meanwhile
+            return out
+        after = await self._job_status(binding)
+        if not _job_over(after):
+            return out if after.get("pass") == 1 else fill_owns_document(after, SPLIT_PASS)
+        binding.forget_document()  # it ended during the read: the next call loads the file
+        return fill_ended_during_read(after)
 
     async def call(self, binding: FileBinding, fn, *args, **kwargs):
-        """Run a client call against a binding's session, rebinding once on 404."""
+        """Run a client call against a binding's session. A 404 (the server lost the session)
+        is not repeated (M3): the binding drops the session and the 404 goes to the caller."""
         c = await self.client()
         self.registry.touch(binding.session_id)
         try:
             return await fn(c, binding.session_id, *args, **kwargs)
         except httpx.HTTPStatusError as e:
-            if not is_not_found(e):
-                raise
+            if is_not_found(e):
+                self._lose(binding)
+            raise
+
+    def _lose(self, binding: FileBinding) -> None:
+        """The server lost the binding's session (a 404): nothing ran on it. The binding keeps
+        its settings; the caller's next call on the file opens it on a fresh session (M3)."""
         self.registry.unregister(binding.session_id)
-        fresh = await self._create_binding(
-            binding.file_path, binding.task_group, binding.heap_session, None, binding.conn)
-        binding.session_id = fresh.session_id
-        binding.lease_id = fresh.lease_id
-        binding.cached_text = None  # force reload on next sync
-        await self.sync(binding)
-        return await fn(c, binding.session_id, *args, **kwargs)
+        binding.lost, binding.cached_text = True, None
 
     async def close_binding(self, file_path: str, destroy: bool = False, ctx: Any = None) -> bool:
         return bool((await self.close_binding_reported(file_path, destroy, ctx))["closed"])
@@ -475,6 +487,8 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
 
     async def _safe_release(self, binding: FileBinding) -> Optional[Dict[str, Any]]:
         """None when released (or already gone); the server's refusal when it is busy."""
+        if binding.lost:  # the server lost it already
+            return None
         try:
             c = await self.client()
             await c.release_session(binding.session_id, lease_id=binding.lease_id)
@@ -491,6 +505,8 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
         """Sanctioned immediate teardown: DELETE the binding's own session
         (authorized by the binding's own lease). The rebind-on-404 path
         recovers transparently if the file is opened again afterwards."""
+        if binding.lost:  # the server lost it already
+            return None
         try:
             c = await self.client()
             await c.close_session(binding.session_id, lease_id=binding.lease_id)

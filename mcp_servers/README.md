@@ -115,9 +115,13 @@ time, expiry, attributed memory; `list_my_sessions` / `isabelle_list_sessions`).
 A call refused for memory comes back as `{"error": "memory_pressure",
 "your_sessions": [...], "others": {...}, "advice": [...]}`: release what you
 hold but do not use (`close_theory()`, `isabelle_release_idle()`,
-`isabelle_close(file, destroy=true)`), retry after `retry_after_s`, and when
-other clients, builds or external pressure hold the memory, stop and tell the
-user. At `warning` / `critical` every result carries a `memory_reminder`;
+`isabelle_close(file, destroy=true)`), and when other clients, builds or
+external pressure hold the memory, stop and tell the user. The memory answers
+say `retry: unknown` with no time (owner decision M3): whether and when to call
+again is the caller's choice, and neither MCP server ever repeats a call by
+itself. A call whose prover ran out of memory says what it left (`state:
+rolled_back`, a document load `reset`) and carries the server's `suspension`;
+`memory_state` is the tier. At `warning` / `critical` every result carries a `memory_reminder`;
 `memory_status` / `isabelle_memory_status` show who holds what. Rationale:
 [docs/DESIGN_CHOICES.md](../docs/DESIGN_CHOICES.md) §1.6 and §2.10.
 

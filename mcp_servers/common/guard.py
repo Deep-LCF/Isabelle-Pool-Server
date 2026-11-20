@@ -63,6 +63,7 @@ def make_guard(  # pylint: disable=too-many-arguments
 
     async def answer(fn: Callable[..., Awaitable[Any]], owner: Any, args: Tuple[Any, ...],
                      kwargs: Dict[str, Any]) -> Any:
+        streak = registry.memory_failures(owner)
         try:
             out = await fn(*args, **kwargs)
         except httpx.HTTPStatusError as exc:
@@ -70,7 +71,10 @@ def make_guard(  # pylint: disable=too-many-arguments
                 translate_http_error(exc, registry, owner, tools=tools, idle_s=idle_s),
                 default=str,
             )
-        registry.clear_memory_failures(owner)
+        # a call that answered a memory 503 itself (a multi_attempt candidate, a verify_batch
+        # item) keeps the streak; any other answer ends it (M3)
+        if registry.memory_failures(owner) <= streak:
+            registry.clear_memory_failures(owner)
         try:
             client = await get_client()
             state = getattr(client, "last_memory_state", "unknown")

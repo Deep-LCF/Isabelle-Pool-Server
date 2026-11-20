@@ -224,10 +224,11 @@ def test_d1_a_read_that_overlaps_the_switch_to_the_split_pass_is_not_shown(tmp_p
     assert _is_fill_refusal(out) and fake.reads == ["goals_at_line"] and sid
 
 
-def test_d1_a_job_that_ends_during_the_read_reads_the_file_again(tmp_path, doc):
+def test_d1_a_job_that_ends_during_the_read_is_not_read_again(tmp_path, doc):
     """The status says pass 1 before the read; the job ends while the read runs and leaves
-    its own text in the session: the read is dropped, the file is loaded, and the read runs
-    again on the file."""
+    its own text in the session: the read is dropped. Owner decision M3 (2026-11-20): the read
+    is not repeated for the caller (it used to load the file and read again); the answer says
+    the job ended and nothing is shown, and the caller's next call loads the file and reads."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     pool, fake = doc
     path = _thy(tmp_path, "Ends")
@@ -239,9 +240,13 @@ def test_d1_a_job_that_ends_during_the_read_reads_the_file_again(tmp_path, doc):
     loads = len(fake.loads)
     out = _call(lsp_app.isabelle_source(file_path=path))
     print("D1 ends during the read:", out, "| loads:", len(fake.loads) - loads)
-    assert out["document"] == open(path, encoding="utf-8").read()
-    assert len(fake.loads) == loads + 1 and fake.reads == ["source", "source"]
+    assert "subgoal sorry" not in json.dumps(out)
+    assert out["error"] == "fill_ended_during_call" and out["state"] == "unchanged"
+    assert len(fake.loads) == loads and fake.reads == ["source"]
     assert pool.peek_binding(path).fill_job is False and sid
+    again = _call(lsp_app.isabelle_source(file_path=path))  # the caller's next call
+    assert again["document"] == open(path, encoding="utf-8").read()
+    assert len(fake.loads) == loads + 1 and fake.reads == ["source", "source"]
 
 
 def test_d1_the_fill_advice_names_the_reads_refused_in_the_split_pass():

@@ -66,7 +66,10 @@ def test_verify_batch_item_carries_memory_pressure_and_advice():
     )
     a, b = sorted(out, key=lambda r: r["name"])
     assert a["success"] is True
-    assert b["error"] == "memory_pressure" and b["state"] == "critical"
+    # the tier is memory_state; state is what the call left (an older server's admission
+    # refusal: unchanged) — owner decision M3, 2026-11-20
+    assert b["error"] == "memory_pressure" and b["memory_state"] == "critical"
+    assert b["state"] == "unchanged"
     assert b["advice"] and any(
         "tell the user" in x or "Retry" in x for x in b["advice"]
     )

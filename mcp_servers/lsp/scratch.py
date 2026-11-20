@@ -3,7 +3,10 @@
 
 Scratch sessions are leased sessions keyed by context (task_group, heap_session, imports,
 field), kept warm and reused: each use is a load_document reset, so candidates never pollute
-each other. Every connection of the process shares them (registry ``SHARED_KINDS``).
+each other. Every connection of the process shares them (registry ``SHARED_KINDS``). A warm
+session the server lost (a 404) is dropped, and the call answers ``session_gone``
+(``scratch_gone``): the MCP never repeats a caller's call (owner decision M3); the caller's
+next call takes a fresh session.
 """
 from __future__ import annotations
 
@@ -12,10 +15,26 @@ import contextlib
 import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
-import httpx
-
-from ..common import KIND_SCRATCH, SessionRegistry, is_not_found
+from ..common import KIND_SCRATCH, SessionRegistry, ToolNames, is_not_found
+from ..common.memory_advice import contract_answer, parse_http_error
 from .config import Config
+
+SCRATCH_GONE = ("The warm scratch session this call took was gone (see detail): nothing ran on "
+                "it, and the MCP dropped it, so your next call takes a fresh one. The MCP does "
+                "not repeat the call for you: whether to call again is yours to decide.")
+
+
+def scratch_gone(exc: BaseException, tools: ToolNames) -> Dict[str, Any]:
+    """The answer of a scratch call whose warm session the server lost (a 404, M3): the
+    server's contract fields when it sent them, with the scratch advice."""
+    info = parse_http_error(exc)
+    if isinstance(info["body"].get("retry"), str):
+        out = contract_answer(info, tools)
+    else:
+        out = {"detail": info["detail"]}
+    out["error"] = out.get("error") or "session_gone"
+    out["advice"] = [SCRATCH_GONE]
+    return out
 
 
 class ScratchPoolMixin:
@@ -142,23 +161,15 @@ class ScratchPoolMixin:
             else:
                 await self.release_scratch(key, session_id, lease_id)
 
-    async def with_scratch(self, key: Tuple, fn, *, retries: int = 1):
-        """Run ``await fn(session_id, lease_id)`` on a scratch session of the
-        context; when the server answers 404/410 (the warm session was evicted,
-        its prover died, or a timed-out chunk took it down: nearAI_Isabelle
-        rep 1 saw eleven such calls, each one answered `session_gone` to an
-        agent that had asked for no session in particular), the bracket drops
-        it and the call is made once more on a fresh one. Any other error, and
-        a second not-found, propagate."""
-        for attempt in range(retries + 1):
-            try:
-                async with self.scratch_session(key) as (session_id, lease_id):
-                    return await fn(session_id, lease_id)
-            except httpx.HTTPStatusError as exc:
-                if attempt < retries and is_not_found(exc):
-                    continue
-                raise
-        raise RuntimeError("unreachable")  # pragma: no cover
+    async def with_scratch(self, key: Tuple, fn):
+        """Run ``await fn(session_id, lease_id)`` on a scratch session of the context, once.
+        When the server answers 404 (the warm session was evicted, its prover died, or a
+        timed-out chunk took it down), the bracket drops it and the error goes to the caller
+        (the tools answer ``scratch_gone``): the call is not repeated (owner decision M3,
+        2026-11-20; it used to run once more on a fresh session, which a heavy or a
+        memory-starved call must not do unasked). The caller's next call takes a fresh one."""
+        async with self.scratch_session(key) as (session_id, lease_id):
+            return await fn(session_id, lease_id)
 
     async def release_scratch(self, key: Tuple, session_id: str, lease_id: str) -> None:
         queue = self._scratch.get(key)

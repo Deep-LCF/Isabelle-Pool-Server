@@ -45,9 +45,14 @@ expiry and attributed memory. This server keeps a **registry** of what it holds 
 and lease stay private; the agent sees a display-only `ref`), turns a memory 503 into
 `{"error": "memory_pressure", "your_sessions": [...], "others": {...}, "advice": [...]}`, and
 attaches a `memory_reminder` to results while the server is at warning/critical. Advice, in
-order: release what you hold but do not use (`close_theory()`), retry after `retry_after_s`,
-and — when the memory is held by other clients, builds, or external pressure — stop and tell
-the user. Knob: `ISABELLE_MCP_ADVICE_IDLE_S` (default 120 s) — idle threshold for "not using".
+order: release what you hold but do not use (`close_theory()`), and — when the memory is held
+by other clients, builds, or external pressure — stop and tell the user. The memory answers say
+`retry: unknown` (owner decision M3): the server cannot tell whether a retry helps and names no
+time, nor does the MCP; nothing repeats a call for you. A chunk whose prover ran out of memory
+answers `memory_pressure` with `state: rolled_back` and the server's `suspension`: every
+session of the server is suspended; while the memory is critical a call that adds text is
+refused (`state: unchanged`), and the first such call after it drops below critical runs.
+`state` is what the call left, `memory_state` the tier. Knob: `ISABELLE_MCP_ADVICE_IDLE_S` (default 120 s) — idle threshold for "not using".
 ### Prompts
 `prove_theorem`.
 

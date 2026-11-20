@@ -78,8 +78,9 @@ async def isabelle_release_idle(max_idle_s: int = 0, ctx: Optional[Context] = No
     session that is idle (always), and with max_idle_s > 0 also releases
     open files whose session has not been used for that many seconds (their
     next query reloads the file — slower, so opt-in). The answer to a MEMORY
-    REMINDER or memory_pressure advice; then retry the failed call. Only your own
-    files are released, never another agent's."""
+    REMINDER or memory_pressure advice; then decide whether to repeat the failed
+    call (nothing repeats it for you). Only your own files are released, never
+    another agent's."""
     scratch = await pool.retire_idle_scratch(0.0)
     files = (
         await pool.release_idle_bindings(float(max_idle_s), ctx=ctx) if max_idle_s > 0 else []

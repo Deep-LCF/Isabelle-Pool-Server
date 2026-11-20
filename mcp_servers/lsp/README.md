@@ -19,8 +19,19 @@ two sessions, and neither sees, lists or releases the other's files (with stdio 
 has its own process). **Every
 file-scoped tool call first re-reads the file from disk**; if the text changed
 since the last sync, the new text is pushed via `load_document(report=true)`
-(the lean-lsp-mcp `reload_from_disk` analog). If the server evicted the session
-(404), the binding is recreated transparently and the file reloaded.
+(the lean-lsp-mcp `reload_from_disk` analog). If the server lost the session (404), the call
+answers `session_gone` and the file's next call opens it on a fresh session (see below).
+
+**The MCP never repeats a call for you** (owner decision M3, 2026-11-20): whether to call
+again is the caller's choice, since only the caller can judge whether a repeat would make
+things worse or is too heavy. A file call whose session the server lost (a 404: evicted,
+reaped, its prover died) answers `session_gone`; the file's next call opens it on a fresh
+session (with the task group and heap it had) and loads it. A scratch call whose warm session
+was gone answers `session_gone` (nothing ran; the MCP dropped it, so the next call takes a
+fresh one). A read during which the file's fill job ended answers `fill_ended_during_call`
+(nothing shown; the next call loads the file and reads it). What the MCP still repeats is its
+own cleanup, never your work: offering a busy session's close again (until the server accepts,
+within 60 s) and polling a running fill job's status.
 
 **When a connection ends.** Once a connection's MCP session ends (the client's `DELETE` under
 streamable HTTP, a closed stdio transport, the MCP's shutdown), the MCP releases every file
@@ -160,8 +171,16 @@ this MCP's to release) and never words advice; it reports **facts**: every 503 b
 "others": {...}, "advice": [...]}`, and while the server is at warning/critical attaches a
 `memory_reminder` to results and closes its idle warm scratch sessions first. Advice, in order:
 release what you hold but do not use (`isabelle_release_idle()`, `isabelle_close(file,
-destroy=true)`), retry after `retry_after_s`, and — when the memory is held by other clients,
-builds, or external pressure — stop and tell the user. Knobs: `ISABELLE_MCP_LSP_SCRATCH_IDLE_S`
+destroy=true)`), and — when the memory is held by other clients, builds, or external pressure —
+stop and tell the user. The memory answers say `retry: unknown` (owner decision M3): the server
+cannot tell whether a retry helps, gives no `retry_after_s`, and the MCP names no time of its
+own; decide from the facts. A call whose prover ran out of memory answers `memory_pressure` with
+`state: rolled_back` (a file load: `reset`) and the server's `suspension` (`since`, `cause`):
+every session of the server is suspended, fill jobs cancelled and background runs reset; while
+the memory is critical a call that adds text is refused (`state: unchanged`), and the first such
+call after it drops below critical runs. `state` is what the call left, `memory_state` the tier;
+`failures_in_a_row` counts the refusals in a row (also those a tool answers itself, such as a
+`multi_attempt` candidate's), and from the second the advice says to stop and tell the user. Knobs: `ISABELLE_MCP_LSP_SCRATCH_IDLE_S`
 (default 300 s, warm scratch TTL) and `ISABELLE_MCP_LSP_ADVICE_IDLE_S` (default 120 s).
 
 ### Sledgehammer on `sorry`s (fill_sorries)
@@ -191,8 +210,12 @@ checkpoint, history, last report) answers `fill_in_flight` (`state: unchanged`, 
 after_seconds`) and shows nothing of it; `isabelle_diagnostic_messages` (the file's own last
 report) and `isabelle_multi_attempt` (scratch sessions) still answer. A read during the job is
 shown only when the job's status says pass 1 before and after it, so a split pass that starts
-during the read is never shown as the file; a job that ends during the read makes the tool load
-the file and read again. The ATP processes a step spawns are attributed to the file's session as
+during the read is never shown as the file; a job that ends during the read answers
+`fill_ended_during_call` (`state: unchanged`, `retry: safe`; nothing shown, not repeated: the
+next call loads the file and reads it). A job the server stopped ends `status: "error"` and keeps
+its results; its untried rows say "not tried: the job stopped (…)", and the advice lists them as
+not tried (not as "prove by hand"). After a memory error it does not tell you to resubmit:
+whether a new job helps is unknown, so you decide from the memory facts. The ATP processes a step spawns are attributed to the file's session as
 `sledgehammer_mb` (the server's `/api/v1/memory` rows; `isabelle_list_sessions` shows it once a
 refresh has merged the rows, and `isabelle_memory_status` counts what other clients' running
 sledgehammers hold).
