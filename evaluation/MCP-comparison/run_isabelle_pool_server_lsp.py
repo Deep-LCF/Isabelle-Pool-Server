@@ -499,7 +499,7 @@ async def run_attempt(
                 f"error={verdict.get('error')} "
                 f"build_log={verdict.get('build_log', '')}"
             ))
-            record_verdict(result, verdict)  # the score with its mode and gate (audit F7)
+            record_verdict(result, verdict)  # the score with the server's mode (audit F7)
             if not result.arbiter_solved and result.error is None:
                 result.error = verdict.get("error")
         else:

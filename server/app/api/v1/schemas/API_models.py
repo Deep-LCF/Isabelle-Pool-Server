@@ -254,7 +254,6 @@ class CommandResponse(BaseModel):
     execution_time: float
     mode: str | None = None
     theory_verified: bool = False
-    gate: Optional[Dict[str, Any]] = Field(default=None, description="Big-step, both modes: {inside, findings}: whether the text holds ML, an axiom, an oracle or a path import (services/gate_scan.py; audit F7). A report, never a refusal")
     ml_mode: str = Field(default_factory=ml_mode, description=_ML_MODE)
     used_sorry: bool = Field(default=False, description=_USED_SORRY)
     oracles: Optional[List[OracleRow]] = Field(default_factory=list, description=_ORACLES)

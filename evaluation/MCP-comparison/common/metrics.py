@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -26,12 +26,10 @@ class AttemptResult:
 
     # Outcome
     arbiter_solved: bool = False         # ground truth — used in headline numbers
-    # With every score (review REVIEW_FULL_OPERATION §5, audit F7): the verifying server's mode,
-    # and whether the final file lies outside the gate (ML, an axiom, an oracle or a path import:
-    # on a permissive server such a file can forge its own verdict). Still scored; counted apart.
+    # With every score (review REVIEW_FULL_OPERATION §5, audit F7): the verifying server's mode
+    # (on a permissive server a final file with ML can forge its own verdict). None: the
+    # arbiter never reached the server.
     arbiter_ml_mode: str | None = None
-    arbiter_outside_gate: bool | None = None  # None: the arbiter never reached the server
-    arbiter_gate_findings: list[str] = field(default_factory=list)
     agent_claimed_solved: bool = False   # MCP's own signal (for agreement analysis)
 
     # Effort
@@ -109,6 +107,9 @@ def append_result(path: Path, result: AttemptResult) -> None:
         f.write(result.to_json() + "\n")
 
 
+_FIELDS = {f.name for f in fields(AttemptResult)}
+
+
 def load_results(path: Path) -> list[AttemptResult]:
     rows: list[AttemptResult] = []
     if not path.exists():
@@ -118,5 +119,7 @@ def load_results(path: Path) -> list[AttemptResult]:
             line = line.strip()
             if not line:
                 continue
-            rows.append(AttemptResult(**json.loads(line)))
+            row = json.loads(line)
+            # fields this version no longer has (the gate's, removed 2026-11-20) are dropped
+            rows.append(AttemptResult(**{k: v for k, v in row.items() if k in _FIELDS}))
     return rows
