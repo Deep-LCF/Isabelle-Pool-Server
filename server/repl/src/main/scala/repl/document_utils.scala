@@ -457,9 +457,12 @@ object Document_Utils {
 
   /** Shared core: a fresh stable snapshot of the node plus the command containing
    *  `line` (1-based, matching the chunk-report convention), resolved with jEdit
-   *  cursor semantics (Snapshot.current_command: the command at the line's start
-   *  offset, else the nearest non-ignored command before it — comment and blank
-   *  lines map to the preceding command). None when `line` is out of range. */
+   *  cursor semantics (Snapshot.current_command: the command at the line's first
+   *  non-blank column, else the nearest non-ignored command before it — comment and
+   *  blank lines map to the preceding command). Column 0 of an indented line lies in
+   *  the whitespace span before its command, an ignored span, so the lookup started
+   *  there answered the command before (verify M14, results round B1). None when
+   *  `line` is out of range. */
   private def command_containing_line(
       session: Headless.Session,
       node_name: Document.Node.Name,
@@ -469,8 +472,10 @@ object Document_Utils {
     else {
       val snapshot = current_node_snapshot(session, node_name)  // never the previous version (IR-34)
       val line_doc = Line.Document(snapshot.node.source)
+      val first_col = line_doc.lines.lift(line - 1)
+        .map(l => l.text.indexWhere(c => !Character.isWhitespace(c))).filter(_ >= 0).getOrElse(0)
       for {
-        offset <- line_doc.offset(Line.Position(line = line - 1, column = 0))
+        offset <- line_doc.offset(Line.Position(line = line - 1, column = first_col))
         command <- snapshot.current_command(node_name, offset)
         start_offset <- snapshot.node.command_start(command)
       } yield (snapshot, line_doc, command, start_offset)
