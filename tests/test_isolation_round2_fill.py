@@ -82,3 +82,67 @@ def test_c1_no_helper_is_acquired_after_max_total_s() -> None:
     assert not late  # no acquire starts after the deadline
     assert wall < job.max_total_s + 0.3  # at most the acquire in flight runs past it
     assert load_budgets and all(b <= job.max_total_s for b in load_budgets)  # bounded by what is left
+
+
+# --- C2 (FILL-2): work that max_total_s cuts never reads as tried and failed -------------------
+
+
+def test_c2_a_deadline_mid_pass_two_names_the_untried_leaf() -> None:
+    """Leaf 1's step outlasts max_total_s; leaf 2 is never tried."""
+    def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
+        if s.pass2:
+            time.sleep(0.4)
+        return NONE
+
+    async def go() -> Any:
+        mgr = _FMgr()
+        sess = _FSess(probes={0: CONJ}, hammer=hammer, reload_report=RELOAD_ONE)
+        job = _start(mgr, sess, ONE, ONE_CMDS, try0_s=1, split=True, max_total_s=0.3)
+        await _until_over(job)
+        return job.to_dict(), sess
+
+    body, sess = asyncio.run(go())
+    row = body["results"][0]
+    leaf_calls = [c for c in sess.calls if c[3]]
+    print("\nC2 row:", row["outcome"], row["stage"], repr(row["reason"]), "| leaves:", _leaves(row))
+    assert len(leaf_calls) == 1  # leaf 2 was never tried
+    assert "none proved" not in str(row["reason"]) or "not tried" in str(row["reason"])
+    assert "max_total_s" in str(row["reason"])  # the LSP's budget advice keys on it
+    assert _leaves(row)[1][:3] == (2, "skipped", None) and "max_total_s" in str(_leaves(row)[1][3])
+    assert "subgoal sorry" not in body["patched_text"]  # no proved leaf: the skeleton is reverted
+
+
+def test_c2_an_isar_retry_skipped_by_the_deadline_says_so() -> None:
+    """A prover found a proof that did not reconstruct; the isar retry would start after
+    max_total_s, so it is skipped: the row says why (atom goal: no split)."""
+    def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
+        time.sleep(0.4)
+        return {"found": True, "subgoals": 1,
+                "results": ["e: found a proof, but it could not be reconstructed"]}
+
+    async def go() -> Any:
+        mgr, sess = _FMgr(), _FSess(probes={0: ATOM}, hammer=hammer)
+        job = _start(mgr, sess, 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
+                     max_total_s=0.3, try0_s=1, isar=True)
+        await _until_over(job)
+        return job, sess
+
+    job, sess = asyncio.run(go())
+    row = job.to_dict()["results"][0]
+    print("\nC2 isar: calls", [c[1:] for c in sess.calls], "row:", row["outcome"], repr(row["reason"]))
+    assert len(sess.calls) == 1  # the isar retry never ran
+    assert row["outcome"] == "none" and "max_total_s" in str(row["reason"]) and "isar" in str(row["reason"])
+
+
+def test_c2_the_lsp_advises_calling_again_for_work_the_budget_cut() -> None:
+    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+    body = {"status": "done", "n": 3, "done": 3, "filled": 1, "patched_text": "…", "results": [
+        {"line": 2, "outcome": "proved", "method": "by simp", "reason": None},
+        {"line": 5, "outcome": "none", "method": None, "stage": "split",
+         "reason": "split into 2 leaves: 1 tried, none proved; 1 not tried (max_total_s ran out)"},
+        {"line": 8, "outcome": "none", "method": None, "reason": None},
+    ]}
+    advice = " ".join(fill_tools.shape(body, continuing=False)["advice"])
+    print("\nC2 LSP advice:", advice)
+    assert "prove by hand): line(s) [8]" in advice  # only the row that was tried and failed
+    assert "before line(s) [5]" in advice and "isabelle_fill_sorries again" in advice

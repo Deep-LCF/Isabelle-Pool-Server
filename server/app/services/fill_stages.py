@@ -46,9 +46,10 @@ from server.app.services import session_ops, strict_steps
 from server.app.services.backend_waits import (
     discard_if_poisoned, probe_wait_s, read_wait_s, report_call_wait_s, reraise_poisoned, reset_wait_s)
 from server.app.services.fill_splits import (  # noqa: F401  (re-exported: the split helpers' old home)
-    OUTCOME_FALSE, OUTCOME_SPLIT, SPLIT_INTRO, SPLIT_SHAPES, STAGE_HAMMER, STAGE_ISAR, STAGE_SPLIT,
-    STAGE_TRY0, finish_split, group_leaves, leaf_methods_by_split, mark_split, skeleton_spans,
-    split_leaves, split_skeleton, split_with_leaves, unsplit)
+    DEADLINE, OUTCOME_FALSE, OUTCOME_SKIPPED, OUTCOME_SPLIT, SPLIT_INTRO, SPLIT_SHAPES, STAGE_HAMMER,
+    STAGE_ISAR, STAGE_SPLIT, STAGE_TRY0, close_split, finish_split, group_leaves,
+    leaf_methods_by_split, mark_split, skeleton_spans, split_leaves, split_skeleton,
+    split_with_leaves, unsplit)
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.sledgehammer_budget import fill_probe_wait_s, http_wait_at_s
 from server.app.services.success_checker import SH_PROVED
@@ -185,7 +186,7 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
         return
     if reply and apply_nitpick(result):
         return
-    subgoal, methods = 1, []
+    subgoal, methods, cut = 1, [], None
     while True:
         if job.cancelled:
             return
@@ -199,17 +200,20 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
             if retry.outcome == SH_PROVED:
                 step = retry
                 result.stage = STAGE_ISAR
+            elif retry.outcome == OUTCOME_SKIPPED and retry.reason:  # it never ran (FILL-2)
+                cut = ("a prover found a proof that did not reconstruct; the isar retry was not "
+                       f"tried ({retry.reason})")
         result.per_subgoal.append(step)
         if step.outcome != SH_PROVED:
-            from server.app.services.fill_sorries import OUTCOME_PARTIAL, OUTCOME_SKIPPED, StepResult  # noqa: PLC0415
+            from server.app.services.fill_sorries import OUTCOME_PARTIAL, StepResult  # noqa: PLC0415
             for i in range(subgoal + 1, max(result.subgoals, 0) + 1):
                 result.per_subgoal.append(StepResult(i, OUTCOME_SKIPPED))
             result.outcome = step.outcome if subgoal == 1 else OUTCOME_PARTIAL
-            if step.reason:
-                result.reason = step.reason
+            if step.reason or cut:
+                result.reason = cut or step.reason
             if (result.outcome not in (OUTCOME_PARTIAL, OUTCOME_SKIPPED) and allow_split  # never a
-                    and job.split and result.stage != STAGE_ISAR):  # skipped target (J2)
-                mark_split(result)
+                    and job.split and result.stage != STAGE_ISAR and cut is None):  # skipped
+                mark_split(result)  # target (J2), nor one whose isar retry was cut (FILL-2)
             if result.stage is None:
                 result.stage = STAGE_HAMMER
             return
@@ -425,13 +429,17 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     splits = [r for r in job.results if r.stage == STAGE_SPLIT]
     job.leaves_by_split = group_leaves(splits, job.leaf_results, spans)  # reported per split (J4)
     await run_pass(manager, job, job.leaf_results, [session], slots, allow_split=False)
-    grouped = leaf_methods_by_split(splits, job.leaf_results, spans)
-    for r in splits:
-        mine = job.leaves_by_split.get(r.target.index, [])
-        if past_deadline(job) and all(lr.outcome == "skipped" for lr in mine):
-            unsplit(r)  # not one leaf tried: the budget ran out first (J12)
-        else:
-            finish_split(r, grouped.get(r.target.index, []), None)
+    grouped, cut = leaf_methods_by_split(splits, job.leaf_results, spans), cut_why(job)
+    for r in splits:  # not one leaf tried: the hammer's verdict (J12); some: says why (FILL-2)
+        close_split(r, job.leaves_by_split.get(r.target.index, []), grouped.get(r.target.index, []), cut)
+
+
+def cut_why(job: Any) -> Optional[str]:
+    """Why work of the job was left untried: its error, a cancel, the budget; None when nothing
+    cut it."""
+    if job.error:
+        return f"the job stopped ({job.error})"
+    return "the job was cancelled" if job.cancelled else DEADLINE if past_deadline(job) else None
 
 
 def past_deadline(job: Any) -> bool:

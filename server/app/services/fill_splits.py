@@ -17,6 +17,9 @@ STAGE_SPLIT = "split"
 OUTCOME_FALSE = "false"           # nitpick found a genuine counterexample
 OUTCOME_SPLIT = "split"           # replaced by a split skeleton with some leaves proved
 
+OUTCOME_SKIPPED = "skipped"       # fill_sorries.OUTCOME_SKIPPED: not tried (that module imports this one)
+DEADLINE = "max_total_s ran out"  # why work was not tried: the job's budget (the LSP keys on the word)
+
 SPLIT_SHAPES = ("conj", "all", "imp", "iff", "ball")
 SPLIT_INTRO = "apply (intro conjI impI allI ballI iffI)"
 
@@ -129,9 +132,34 @@ def finish_split(result: Any, leaf_methods: List[Optional[str]], first_fail_reas
     result.reason = f"split into {result.split_k} leaves, {proved} proved"
 
 
-def unsplit(result: Any) -> None:
-    """A split whose leaves were never tried: back to the hammer's verdict, which it was."""
+def unsplit(result: Any, why: str = DEADLINE) -> None:
+    """A split whose leaves were never tried: back to the hammer's verdict, which it was, with
+    the hammer step's own reason when it had one (re-audit FILL-7)."""
     step = result.per_subgoal[0] if result.per_subgoal else None
     result.stage, result.replacement = STAGE_HAMMER, None
     result.outcome = step.outcome if step is not None else "none"
-    result.reason = "the hammer found no proof; max_total_s ran out before its split leaves were tried"
+    hammer = step.reason if step is not None and step.reason else "the hammer found no proof"
+    result.reason = f"{hammer}; {why} before its split leaves were tried"
+
+
+def close_split(result: Any, leaves: List[Any], methods: List[Optional[str]],
+                why: Optional[str]) -> None:
+    """Close a split row once its pass has ended, or was cut (``why``: the budget, a cancel, the
+    job's error). No leaf tried: back to the hammer's verdict (``unsplit``). Else the skeleton is
+    kept with its proved leaves, or reverted when none was proved (``finish_split``). A leaf not
+    tried says why, and so does the row: a split with untried leaves never reads as "none
+    proved", which would mean tried and failed (re-audit FILL-2)."""
+    untried = [lr for lr in leaves if lr.outcome == OUTCOME_SKIPPED]
+    if why is None or not untried:
+        finish_split(result, methods, None)
+        return
+    for lr in untried:
+        lr.reason = lr.reason or f"{why} before this leaf was tried"
+    if len(untried) == len(leaves):
+        unsplit(result, why)
+        return
+    finish_split(result, methods, None)
+    k, n, proved = result.split_k, len(untried), result.split_proved
+    result.reason = (f"split into {k} leaves, {proved} proved; {n} not tried ({why})" if proved
+                     else f"split into {k} leaves: {len(leaves) - n} tried, none proved; "
+                          f"{n} not tried ({why})")

@@ -53,6 +53,10 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
         for r in out["results"]
         if r.get("outcome") not in ("proved", "false") or not r.get("method")
     ]
+    # work max_total_s cut (an untried row, leaf or isar retry) is "call again", not "by hand"
+    budget = [r["line"] for r in out["results"] if r["line"] in unsolved
+              and "max_total_s" in str(r.get("reason") or "")]
+    by_hand = [line for line in unsolved if line not in budget]
     false_rows = [r for r in out["results"] if r.get("outcome") == "false"]
     advice: List[str] = []
     if false_rows:
@@ -87,32 +91,28 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
             "Write patched_text to the file, then verify with "
             "isabelle_diagnostic_messages(file_path)."
         )
-        if unsolved:
-            advice.append(f"Still `sorry` (prove by hand): line(s) {unsolved}.")
+        if by_hand:
+            advice.append(f"Still `sorry` (prove by hand): line(s) {by_hand}.")
     elif body.get("status") == "cancelled":  # not "no sorry was closed": they were not tried (M21)
         advice.append(f"The job was cancelled before line(s) {unsolved} were tried.")
-    elif out["n"]:
+    elif out["n"] and by_hand:
         advice.append(
-            f"No sorry was closed (line(s) {unsolved}); prove them by hand, or "
+            f"No sorry was closed (line(s) {by_hand}); prove them by hand, or "
             "state intermediate `have` steps and call isabelle_fill_sorries again."
         )
+    elif out["n"]:
+        pass  # every open row was cut by max_total_s: the budget advice below says so
     elif body.get("load_success") is False:  # not "no sorry": the file did not load (M10)
         advice.append(f"The file could not be loaded ({body.get('load_error') or 'see its diagnostics'}); "
                       "no fill job was started: fix it (isabelle_diagnostic_messages) and try again.")
     else:
         advice.append("The file has no `sorry`; nothing to fill.")
-    budget = [
-        r["line"]
-        for r in out["results"]
-        if r.get("outcome") == "skipped"
-        and str(r.get("reason") or "").startswith("max_total_s")
-    ]
     if budget and not continuing:
         why = next(
             (
                 str(r.get("reason"))
                 for r in out["results"]
-                if str(r.get("reason") or "").startswith("max_total_s")
+                if r["line"] in budget
             ),
             "max_total_s",
         )
