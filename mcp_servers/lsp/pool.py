@@ -30,8 +30,6 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
-from client.async_client import PoolAsyncClient
-
 from ..common import (  # noqa: F401  (is_not_found re-exported)
     KIND_BINDING,
     KIND_SCRATCH,
@@ -40,54 +38,17 @@ from ..common import (  # noqa: F401  (is_not_found re-exported)
     is_not_found,
 )
 from .config import Config
+from .headers import (  # noqa: F401  (re-exported: they lived here until the size gate)
+    attempt_prefix,
+    field_for,
+    header_fields,
+    header_imports,
+    header_text,
+)
 
 
 def canonical_path(file_path: str) -> str:
     return os.path.realpath(os.path.expanduser(file_path))
-
-
-async def header_fields(
-    client: PoolAsyncClient, text: str,
-) -> Tuple[List[str], Optional[str]]:
-    """(imports, suggested_field) of a full .thy source's header.
-
-    Asks the server's canonical parser (`POST /api/v1/parse_theory_header`,
-    comments stripped first so a leading `(* TASK: ... *)` comment can never
-    pollute the imports — isabelle-pool-server-header-imports-issue.md). Going through
-    the endpoint keeps the MCP free of server code and guarantees it parses
-    headers, and picks the session image for them, exactly as the server it
-    talks to does (`suggested_field`: the largest distribution image named)."""
-    resp = await client.parse_theory_header(text)
-    return list(resp.get("imports") or []), resp.get("suggested_field") or None
-
-
-async def header_imports(client: PoolAsyncClient, text: str) -> List[str]:
-    """Import names from a full .thy source's header (quotes stripped)."""
-    imports, _ = await header_fields(client, text)
-    return imports
-
-
-def header_text(imports: List[str]) -> str:
-    """A one-line header naming `imports`, for the server's parser when a tool
-    gets an import list instead of a source (isabelle_run_code)."""
-    return "theory Scratch imports " + " ".join(f'"{i}"' for i in imports) + " begin"
-
-
-def field_for(suggested: Optional[str]) -> str:
-    """The field a binding or scratch session starts on: the server's
-    suggestion when Config.FIELD_FROM_IMPORTS is on and the header named a
-    session image, else Config.DEFAULT_FIELD (ISABELLE_MCP_LSP_FIELD, "HOL":
-    what the client sent on its own before the knob existed). An image the
-    server lacks is built on first use, inside the acquire."""
-    if Config.FIELD_FROM_IMPORTS and suggested:
-        return suggested
-    return Config.DEFAULT_FIELD
-
-
-def attempt_prefix(text: str, line: int) -> str:
-    """The file's text BEFORE 1-based `line` (multi_attempt prefix truncation)."""
-    lines = text.splitlines()
-    return "\n".join(lines[: line - 1]) + "\n"
 
 
 def _busy_refusal(exc: httpx.HTTPStatusError) -> Optional[Dict[str, Any]]:
@@ -108,6 +69,7 @@ def _busy_refusal(exc: httpx.HTTPStatusError) -> Optional[Dict[str, Any]]:
 
 LOAD_FIELDS = ("success", "error", "error_kind", "state", "retry", "note", "used_sorry", "oracles",
                "failed_proofs")
+FILL_TERMINAL = ("done", "cancelled", "error")  # a fill job in these states runs no more steps
 
 
 @dataclass
@@ -124,6 +86,14 @@ class FileBinding:
     # alone said success after a strict reset (caller-reporting M6)
     last_load: Dict[str, Any] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # a fill job was started and not yet seen to end: it owns the session's document (M8)
+    fill_job: bool = False
+
+    def forget_document(self) -> None:
+        """The fill job is over, and the session's document may not be the file's text (its
+        split pass loads its own patch and never loads the file back): the next sync loads the
+        file (verify finding M8)."""
+        self.fill_job, self.cached_text = False, None
 
 
 class LspPool(GymClientMixin):
@@ -283,7 +253,8 @@ class LspPool(GymClientMixin):
 
     async def sync(self, binding: FileBinding) -> bool:
         """Re-read the file from disk; if changed vs the cache, push it via
-        load_document(report=true). Returns True if a reload happened.
+        load_document(report=true). Returns True if a reload happened. An unchanged file
+        is loaded again once a fill job started on the binding is over (M8).
 
         On 404 (session evicted/closed server-side) the binding is recreated
         once and the load retried. Raises FileNotFoundError for a missing file.
@@ -294,7 +265,7 @@ class LspPool(GymClientMixin):
         with open(canon, encoding="utf-8") as f:
             text = f.read()
         async with binding.lock:
-            if text == binding.cached_text:
+            if text == binding.cached_text and not await self._fill_over(binding):
                 return False
             c = await self.client()
             try:
@@ -322,6 +293,25 @@ class LspPool(GymClientMixin):
             # timeout left it empty, so the next sync must load again (M7)
             binding.cached_text = text if result.get("state") in (None, "kept") else None
             return True
+
+    async def _fill_over(self, binding: FileBinding) -> bool:
+        """True once the fill job the binding follows is over (the server says so, or has no
+        job): the binding then forgets the document, so sync loads the file (M8, also when
+        nobody polled the job). False while the job runs, when it owns the document (a load
+        would replace that under it), and when the binding follows no job."""
+        if not binding.fill_job:
+            return False
+        try:
+            body = await (await self.client()).fill_status(
+                binding.session_id, lease_id=binding.lease_id)
+        except httpx.HTTPStatusError as e:  # no job, or no session (the load then rebinds)
+            if e.response is None or e.response.status_code not in (404, 410):
+                raise
+            body = {}
+        if body.get("status") not in (None, *FILL_TERMINAL):
+            return False
+        binding.forget_document()
+        return True
 
     async def call(self, binding: FileBinding, fn, *args, **kwargs):
         """Run a client call against a binding's session, rebinding once on 404."""

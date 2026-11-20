@@ -25,7 +25,7 @@ from mcp.server.fastmcp import Context
 from ..common import dump_json as _j
 from ..common import translate_http_error
 from .config import Config
-from .pool import attempt_prefix, field_for, header_fields, header_text
+from .headers import attempt_prefix, field_for, header_fields, header_text
 
 from . import fill_tools  # noqa: F401  (registers the fill_sorries tools on `mcp`)
 from . import memory_tools  # noqa: F401  (registers the memory tools on `mcp`)

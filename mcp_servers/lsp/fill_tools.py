@@ -16,9 +16,10 @@ from mcp.server.fastmcp import Context
 from ..common import dump_json as _j
 from ..common.memory_advice import parse_http_error
 from .config import Config
+from .pool import FILL_TERMINAL
 from .server import _bound_synced, pool, tool
 
-_TERMINAL = ("done", "cancelled", "error")
+_TERMINAL = FILL_TERMINAL
 _RESULT_KEYS = (
     "status",
     "n",
@@ -221,6 +222,9 @@ async def isabelle_fill_sorries(
                      ("split", split), ("parallel", parallel)):
         if val is not None:
             stages[key] = val
+    # From this call on the job owns the session's document, until the MCP sees it end (a
+    # poll, a cancel, or the next sync's check: M8); a refused call costs one reload at most.
+    binding.fill_job = True
     try:
         body = await pool.call(
             binding,
@@ -246,7 +250,7 @@ async def isabelle_fill_sorries(
             return _j(shape(body, continuing=True))
         await asyncio.sleep(Config.FILL_POLL_S)
         body = await _status(binding)
-    binding.cached_text = None  # the job loaded its own text: the next tool reloads the file (M12)
+    binding.forget_document()  # the job loaded its own text: the next tool reloads the file (M12)
     return _j(shape(body, continuing=False))
 
 
@@ -268,7 +272,7 @@ async def isabelle_fill_status(file_path: str, ctx: Optional[Context] = None) ->
             raise
         return _j(known)
     if body.get("status") in _TERMINAL:
-        binding.cached_text = None  # the job loaded its own text: the next tool reloads (M12)
+        binding.forget_document()  # the job loaded its own text: the next tool reloads (M12)
     return _j(shape(body, continuing=body.get("status") not in _TERMINAL))
 
 
@@ -289,10 +293,12 @@ async def isabelle_fill_cancel(file_path: str, ctx: Optional[Context] = None) ->
         if known is None:
             raise
         return _j(known)
+    binding.forget_document()  # no job runs on now: the next tool reloads the file (M8)
     if body.get("status") == "none":
         return _j(_no_fill_job())
     out = shape(body, continuing=body.get("status") not in _TERMINAL)
     out["cancelled"] = bool(body.get("cancelled"))
+    out.update({k: body[k] for k in ("state", "retry", "note") if k in body})  # N2: last step runs
     return _j(out)
 
 

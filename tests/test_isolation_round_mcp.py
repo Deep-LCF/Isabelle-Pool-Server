@@ -5,6 +5,9 @@ with fakes only (no server, no live call):
   keeps each connection's file bindings apart. Two connections on one path get two sessions;
   one connection's close, listing, memory advice and ``isabelle_release_idle`` see and touch
   only its own files.
+- B8 (verify finding M8, with N2): once a fill job is over (cancelled, or ended while nobody
+  polled), the next file tool loads the file again instead of reading the job's document;
+  while the job runs, a file tool loads nothing (the job owns the document).
 """
 
 from __future__ import annotations
@@ -49,6 +52,7 @@ class LspFake(FakeClient):
     def __init__(self) -> None:
         super().__init__()
         self.fill_state: dict = {}
+        self.status_calls = 0
 
     async def command_at_line(self, sid, line, lease_id=None):
         return {"found": True, "kind": "lemma"}
@@ -61,6 +65,7 @@ class LspFake(FakeClient):
         return _fill_body("running", text)
 
     async def fill_status(self, sid, lease_id=None):
+        self.status_calls += 1
         if sid not in self.fill_state:
             resp = httpx.Response(404, json={"error": "no_fill_job", "detail": "none",
                                              "state": "unchanged", "retry": "never"},
@@ -172,3 +177,45 @@ def test_a5_two_connections_of_one_lsp_process_are_isolated(tmp_path, lsp):
     # A cannot see, poll or cancel B's job by naming B's path: A holds no binding there
     assert _call(fill_tools.isabelle_fill_cancel(file_path=b_file, ctx=a_conn))["error"] == \
         "no_fill_job"
+
+
+# ---------------------------------------------------------------------------- B8 (M8, N2)
+def test_b8_cancel_drops_the_cache_so_the_next_tool_reloads(tmp_path, lsp):
+    """The split pass loads the pass-1 patch into the session and never loads the file back:
+    after a cancel, the next file tool must load the file, not read the job's document."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+    _, fake = lsp
+    path = _thy(tmp_path, "Fill")
+    _call(lsp_app.isabelle_open(file_path=path))
+    assert _call(fill_tools.isabelle_fill_sorries(file_path=path, patience_s=0.0))["continuing"]
+    cancel = _call(fill_tools.isabelle_fill_cancel(file_path=path))
+    loads = len(fake.loads)
+    _call(lsp_app.isabelle_goal(file_path=path, line=2))
+    assert len(fake.loads) == loads + 1                      # the file is loaded again
+    _call(lsp_app.isabelle_goal(file_path=path, line=2))
+    assert len(fake.loads) == loads + 1                      # then cached as before
+    # N2: the cancel answer keeps the server's state, retry and note (the last step still runs)
+    assert (cancel["state"], cancel["retry"], cancel["note"]) == \
+        ("unknown", "check_state", "the last step still runs")
+
+
+def test_b8_a_job_that_ends_unpolled_drops_the_cache(tmp_path, lsp):
+    """The agent gets `continuing: true` and never polls again. While the job runs, a file tool
+    loads nothing (a load would replace the job's document under it); once the server says the
+    job is over, the next file tool loads the file."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+    pool, fake = lsp
+    path = _thy(tmp_path, "Fill2")
+    _call(lsp_app.isabelle_open(file_path=path))
+    assert _call(fill_tools.isabelle_fill_sorries(file_path=path, patience_s=0.0))["continuing"]
+    loads = len(fake.loads)
+    _call(lsp_app.isabelle_goal(file_path=path, line=2))      # the job still runs
+    assert len(fake.loads) == loads
+    fake.fill_state[pool.peek_binding(path).session_id] = "done"   # it ends; nobody polls
+    _call(lsp_app.isabelle_command_at_line(file_path=path, line=2))
+    assert len(fake.loads) == loads + 1                      # the file is loaded again
+    polls = fake.status_calls
+    _call(lsp_app.isabelle_goal(file_path=path, line=2))
+    assert len(fake.loads) == loads + 1 and fake.status_calls == polls  # settled: no more polls
