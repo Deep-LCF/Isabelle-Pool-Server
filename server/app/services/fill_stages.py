@@ -269,7 +269,9 @@ async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int
     holding the job's text so command indices agree with the primary; a
     sibling whose load does not reproduce the command count is dropped.
     Bounded by the sledgehammer slots: a worker beyond the slot capacity
-    would only wait. Returns ``[(session, lease_id)]``."""
+    would only wait. Returns ``[(session, lease_id)]``. Nothing starts after ``max_total_s``,
+    and a helper's load gets only the time that is left (re-audit FILL-3): a helper acquired
+    once the budget is spent goes back unloaded."""
     want = max(0, int(job.parallel) - 1)
     slots = getattr(manager, "slots", None)
     if slots is not None:
@@ -277,6 +279,8 @@ async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int
     out: List[Tuple[Any, str]] = []
     try:
         for _ in range(want):
+            if past_deadline(job):
+                break
             try:
                 sib, _reused, lease = await manager.acquire_session(
                     theories=list(getattr(session, "theories", None) or []),
@@ -285,12 +289,15 @@ async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int
                 logger.info("fill: no sibling session (%s); continuing with %d", exc, 1 + len(out))
                 break
             out.append((sib, lease))  # ours from here on: a cancel releases it too (audit F5)
+            budget = min(job.load_timeout, job.created_at + job.max_total_s - time.time())
 
-            def load(s: Any = sib) -> Any:
-                return s.load_document(job.text, None, None, job.load_timeout, True)
+            def load(s: Any = sib, t: float = budget) -> Any:
+                return s.load_document(job.text, None, None, t, True)
 
             try:
-                await session_ops.run_op(sib, load, report_call_wait_s(job.load_timeout))
+                if budget <= 0:
+                    raise RuntimeError("max_total_s ran out before its load")
+                await session_ops.run_op(sib, load, report_call_wait_s(budget))
                 report = (getattr(sib, "last_chunk_report", None) or {}).get("report") or {}
                 if len(report.get("commands") or []) != n_commands:
                     raise RuntimeError("sibling command count differs")
