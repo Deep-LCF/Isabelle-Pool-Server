@@ -97,6 +97,10 @@ def document_outcome(success: bool, verdict: Any, override: Optional[str], repor
 
 
 RESET_EMPTY_TEXT = "the load reset the previous document first, so the document is empty now"
+#: A timed-out step's own words (Scala ``backend_chunk_ops``): true for a step, not for a load that
+#: reset the document first; a reset load's ``output`` says the latter (re-audit G6, z4 P1).
+STEP_UNCHANGED = "rolled back, the document is unchanged"
+RESET_OUTPUT = "rolled back; the load had reset the previous document first, so the document is empty now"
 RESET_TIMEOUT_TEXT = ("the load timed out: it reset the previous document first and its own text "
                       "was discarded, so the document is empty now; retry with a larger timeout")
 KEPT_RUNNING_NOTE = ("the load timed out and its text is kept: it still runs in the background "

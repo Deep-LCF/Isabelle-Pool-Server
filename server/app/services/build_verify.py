@@ -203,6 +203,12 @@ async def global_theories(isabelle_bin: str) -> FrozenSet[str]:
     return names
 
 
+def build_mode() -> str:
+    """Big-step's ``mode``: the build, named with the server's mode (it read ``build_strict`` in
+    both modes; re-audit G6)."""
+    return "build_permissive" if Server.ALLOW_ML_COMMANDS else "build_strict"
+
+
 class BuildVerifier:
     def __init__(
         self,
@@ -240,7 +246,7 @@ class BuildVerifier:
         except RuntimeError as exc:
             logger.error("big-step cannot read Isabelle's global theories: %s", exc)
             return BigStepExecuteResult(
-                success=False, execution_time=0.0, mode="build_strict", theory_verified=False,
+                success=False, execution_time=0.0, mode=build_mode(), theory_verified=False,
                 error=f"cannot check theory_name against Isabelle's global theories ({exc}); "
                       "nothing was checked, so this is no verdict on the text: retry later (G41)",
                 error_kind="check_unavailable", retry="safe")
@@ -311,7 +317,7 @@ class BuildVerifier:
                 success=False,
                 error="Could not extract theory name from submitted theory text.",
                 execution_time=0.0,
-                mode="build_strict",
+                mode=build_mode(),
                 theory_verified=False,
             )
         if declared != theory_name:
@@ -319,7 +325,7 @@ class BuildVerifier:
                 success=False,
                 error=f"Declared theory name '{declared}' does not match request theory_name '{theory_name}'.",
                 execution_time=0.0,
-                mode="build_strict",
+                mode=build_mode(),
                 theory_verified=False,
             )
 
@@ -398,7 +404,7 @@ class BuildVerifier:
                     error=f"isabelle build timed out after {timeout:.1f}s; nothing was verified: "
                           "retry with a larger timeout", retry="larger_timeout",
                     execution_time=time.perf_counter() - start,
-                    mode="build_strict",
+                    mode=build_mode(),
                     theory_verified=False,
                 )
 
@@ -416,7 +422,7 @@ class BuildVerifier:
                     or f"isabelle build failed with exit code {proc.returncode}"
                 ),
                 execution_time=time.perf_counter() - start,
-                mode="build_strict",
+                mode=build_mode(),
                 theory_verified=ok,
             )
         finally:

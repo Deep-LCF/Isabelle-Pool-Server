@@ -1,7 +1,8 @@
 """The evaluation scripts run against a strict server (owner MD2, 2026-11-16; SRV-32).
 
 Permissive is the server default (MD0): it lets a theory run ML, so a verdict can be forged.
-Strict (``ISABELLE_ALLOW_ML_COMMANDS=false``) is the mode for training and evaluation. Each
+Strict (``ISABELLE_ALLOW_ML_COMMANDS=false``) refuses ML, cheats and oracles, best effort with
+known holes (docs/ISSUES.md SRV-36, SRV-37; frozen, owner 2026-11-19). Each
 ``eval_*_server_client*`` script reads the mode from ``GET /`` before its first theory and
 stops unless the server is strict or ``--allow-permissive`` is given; the mode goes into the
 results file either way.

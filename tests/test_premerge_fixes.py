@@ -302,3 +302,47 @@ def test_g4_the_text_s_own_subgoal_sorry_on_the_split_line_takes_no_leaf() -> No
     rows = body["results"]
     assert rows[1]["outcome"] == "proved", rows[1]
     assert "subgoal by simp\nsubgoal by auto" in body["patched_text"], body["patched_text"]
+
+
+# ----- G6: two answers that said the wrong thing (the rest of G6 is docs) -----------------------
+
+from test_memory_api import api  # noqa: E402,F401  pylint: disable=unused-import,wrong-import-position
+
+
+def test_g6_a_reset_load_s_output_does_not_say_the_document_is_unchanged(api, monkeypatch) -> None:  # noqa: F811
+    """Re-audit z4 P1: a timed-out `report: false` load answered `state: reset`, but its `output`
+    (the step's own text) still ended "rolled back, the document is unchanged"."""
+    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
+
+    from server.app.core.config import Server  # pylint: disable=import-outside-toplevel
+    from test_memory_api import LEASE, SID, _Manager, _session  # pylint: disable=import-outside-toplevel
+
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", True)
+    s = _session()
+    step_output = ("proof (prove)\ngoal (1 subgoal):\n 1. True\ntheorem a: True\n*** Command timed out "
+                   "after 5000 ms (still running) — rolled back, the document is unchanged; retry with a "
+                   "larger timeout")
+    s.load_document = lambda *a, **k: SimpleNamespace(  # type: ignore[method-assign]
+        success=False, output=step_output, error="Command timed out after 5000 ms", timed_out=True,
+        inserted=True, in_node=False, execution_time=5.0)
+    s.last_chunk_report = None
+    body = api(_Manager(s)).put(f"/api/v1/sessions/{SID}/document", headers=LEASE, json={
+        "text": 'theory T imports Main begin\nlemma a: "True" by (sleep 9)', "timeout": 5,
+        "report": False}).json()
+    assert (body["state"], body["retry"]) == ("reset", "larger_timeout"), body
+    assert "unchanged" not in body["output"] and "empty" in body["output"], body["output"]
+    assert body["output"].startswith("proof (prove)"), body["output"]  # the rest is kept
+
+
+@pytest.mark.parametrize("allow_ml, mode", [(True, "build_permissive"), (False, "build_strict")])
+def test_g6_big_step_s_mode_names_the_server_s_mode(monkeypatch, tmp_path, allow_ml: bool, mode: str) -> None:
+    """Big-step's `mode` read `build_strict` in both modes (re-audit §3 G6)."""
+    from server.app.core.config import Server  # pylint: disable=import-outside-toplevel
+    from server.app.services import build_verify  # pylint: disable=import-outside-toplevel
+
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", allow_ml)
+    monkeypatch.setattr(build_verify, "_GLOBAL_THEORIES", frozenset({"Main"}))
+    v = build_verify.BuildVerifier(isabelle_bin="isabelle", temp_parent=tmp_path)
+    r = asyncio.run(v.verify(theory_name="T", theory_text="theory U imports Main begin\nend\n",
+                             dependencies=["Main"], field="HOL", timeout=60))  # a name mismatch: no build
+    assert r.mode == mode and r.theory_verified is False, r

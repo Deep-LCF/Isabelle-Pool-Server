@@ -302,9 +302,15 @@ python -m common.arbiter problems/Putnam_1988_B1.thy runs/isabelle_pool_server/P
 ```
 
 The arbiter checks:
-1. No `sorry`/`oops` in the final file.
-2. The target theorem name is present.
+1. No `sorry`, `oops` or `\<proof>` (Isabelle's dummy proof) in the final file, outside
+   `(* … *)` comments.
+2. A `theorem` or `lemma` with exactly the target name, outside comments. The statement is
+   not compared with the problem's (that comes with the checker, designed and frozen).
 3. `isabelle build` succeeds on a throwaway session importing the problem's imports.
+
+It records the verifying server's mode (`ml_mode`) with every score. On a permissive server a
+final file with ML can forge its own verdict, and nothing checks whether it did (the gate
+that tried was removed, owner 2026-11-19).
 
 ---
 
@@ -315,8 +321,9 @@ python evaluation/MCP-comparison/analyze.py
 ```
 
 Prints per-system summary tables (attempts, pass@1, mean rounds / productive rounds /
-wall_s / setup_s / first_tool_s / tokens, truncated & nudge rounds), a per-repeat wall_s
-table (warm/cold drift control), per-problem pass@1, and error classes.
+wall_s / setup_s / first_tool_s / tokens, truncated & nudge rounds), the arbiter servers'
+`ml_mode` per variant, a per-repeat wall_s table (warm/cold drift control), per-problem
+pass@1, and error classes.
 
 ---
 
@@ -345,12 +352,18 @@ Each runner appends one JSON line per `(system, problem, repeat)` to its `result
   "cached_tokens": 98000,
   "agent_claimed_solved": true,
   "arbiter_solved": true,
+  "arbiter_ml_mode": "strict",
   "final_thy_path": "evaluation/MCP-comparison/runs/isabelle_pool_server/mathd_algebra_276_rep0.thy",
   "error": null
 }
 ```
 
 Headline numbers use `arbiter_solved`. Field notes:
+
+- `arbiter_ml_mode` — the mode of the server whose big-step scored the attempt (`strict` or
+  `permissive`; `null` when the arbiter never reached it). Rows written 2026-11-19 may also
+  carry `arbiter_outside_gate` and `arbiter_gate_findings`; the gate was removed and
+  `analyze.py` ignores them.
 
 - `wall_s` — agent phase only (starts after setup); `setup_s` is recorded separately and
   is **not** a comparison metric (the three systems have fundamentally different setup

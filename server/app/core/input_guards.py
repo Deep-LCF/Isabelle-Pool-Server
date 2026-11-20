@@ -5,7 +5,7 @@ Three guards, one module, so the policy has a single source of truth:
 1. ``reject_code_execution(text)`` — refuse Isar text that could execute ML,
    touch the filesystem, or install ML-level hooks. **What it is for** (owner's ML-ban
    decision C, 2026-11-15/16): it is a *verdict-integrity filter for the strict mode*
-   (``ISABELLE_ALLOW_ML_COMMANDS=false``, used for training and evaluation), so that a
+   (``ISABELLE_ALLOW_ML_COMMANDS=false``), so that a
    submitted text cannot defeat the server's verdict checks with ML. It is NOT a security
    boundary: a denylist over Isabelle's open syntax cannot be one. Security comes from
    isolation in both modes (no secrets in a prover's environment; an API limited to its
@@ -233,7 +233,7 @@ def find_code_execution(text: str) -> Optional[str]:
 
 def ml_mode() -> str:
     """The server's code-execution mode, as responses report it (owner MD2): ``"strict"``
-    (``ISABELLE_ALLOW_ML_COMMANDS=false``; training and evaluation) or ``"permissive"``."""
+    (``ISABELLE_ALLOW_ML_COMMANDS=false``) or ``"permissive"``."""
     return "permissive" if Server.ALLOW_ML_COMMANDS else "strict"
 
 

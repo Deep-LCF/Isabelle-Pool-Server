@@ -23,7 +23,8 @@ from server.app.services.success_checker import ERROR_KIND_PROVER_DIED
 from server.app.services.theory_parsing import parse_theory_header, suggested_field
 
 from ..outcomes import (
-    KEPT_NOTE, KEPT_RUNNING_NOTE, RESET_EMPTY_TEXT, RESET_TIMEOUT_TEXT, chunk_failure_text, chunk_outcome,
+    KEPT_NOTE, KEPT_RUNNING_NOTE, RESET_EMPTY_TEXT, RESET_OUTPUT, RESET_TIMEOUT_TEXT, STEP_UNCHANGED,
+    chunk_failure_text, chunk_outcome,
     document_outcome, enter_note, session_note, step_outcome)
 from ..deps import LeasedSession, SessionManagerDep
 from ..memory_hooks import (
@@ -242,10 +243,13 @@ async def load_document(
         error = RESET_TIMEOUT_TEXT  # not the step's "rolled back, the document is unchanged" (G13)
     elif state == State.RESET.value and not verdict.error:  # nothing inserted (audit F12)
         error = f"{error or 'the load inserted nothing'}; {RESET_EMPTY_TEXT}"
+    output = getattr(result, "output", None)
+    if state == State.RESET.value and isinstance(output, str):  # the step's words (re-audit G6)
+        output = output.replace(STEP_UNCHANGED, RESET_OUTPUT)
     return DocumentLoadResponse(
         success=success,
         theory=theory,
-        output=getattr(result, "output", None),
+        output=output,
         error=error,
         error_kind=kind_for(error, session_manager, override=override),
         execution_time=float(getattr(result, "execution_time", 0.0) or 0.0),
