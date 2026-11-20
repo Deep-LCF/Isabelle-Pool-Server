@@ -9,7 +9,7 @@ from server.app.services.success_checker import get_error_message
 from server.app.services.session_ops import op_wait_s, run_op
 
 from ..answers import failure_response
-from ..deps import LeasedSession
+from ..deps import EditingSession, LeasedSession
 from ..schemas.API_models import StateCheckpoint
 
 router = APIRouter(tags=["checkpoints"])
@@ -32,7 +32,7 @@ async def save_checkpoint(session: LeasedSession):
 
 
 @router.post("/api/v1/sessions/{session_id}/checkpoints/{checkpoint_id}/restore")
-async def restore_checkpoint(checkpoint_id: int, session: LeasedSession):
+async def restore_checkpoint(checkpoint_id: int, session: EditingSession):
     logger.info("restoring checkpoint checkpoint_id=%s", checkpoint_id)
     success = await run_op(
         session, lambda: session.restore_checkpoint(checkpoint_id),
@@ -50,7 +50,7 @@ async def restore_checkpoint(checkpoint_id: int, session: LeasedSession):
 
 
 @router.post("/api/v1/sessions/{session_id}/rollback")
-async def rollback(session: LeasedSession):
+async def rollback(session: EditingSession):
     logger.info("rolling back latest command")
     result = await run_op(session, session.rollback, op_wait_s())
     output = result.total_output() if hasattr(result, "total_output") else ""

@@ -47,6 +47,13 @@ def _fill_job_ended(session: Any, task: Any) -> None:
         session.fill_job_active = False
 
 
+def fill_owns_document(session: Any) -> bool:
+    """A fill job runs on the session, or its POST loads the text (``fill_loading``): a call that
+    changes the document is refused meanwhile (``deps.editing_session``, verify J10)."""
+    own = vars(session) if hasattr(session, "__dict__") else {}
+    return bool(own.get("fill_job_active") or own.get("fill_loading"))
+
+
 def mark_fill_job(session: Any, task: "asyncio.Task[Any]") -> None:
     """The session carries a fill job until ``task`` ends (``busy_text``)."""
     session.fill_job_active, session.fill_job_task = True, task

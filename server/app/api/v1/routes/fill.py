@@ -49,10 +49,12 @@ async def fill_sorries(
     if sid in _LOADING or (old is not None and old.status in ("queued", "running")):
         return _in_flight()
     _LOADING.add(sid)
+    vars(session)["fill_loading"] = True  # the text is the job's from here (J10)
     try:
         return await _load_and_start(request, session, session_manager)
     finally:
         _LOADING.discard(sid)
+        vars(session).pop("fill_loading", None)
 
 
 async def _load_and_start(request: FillSorriesRequest, session: Any, session_manager: Any) -> Any:

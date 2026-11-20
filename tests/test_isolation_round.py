@@ -499,3 +499,43 @@ def test_b5_j4_current_stays_in_the_target_range_in_pass_two() -> None:
     seen = asyncio.run(go())
     assert all(cur < n for n, cur, _p in seen)
     assert any(p == 2 for _n, _c, p in seen)
+
+
+# --- B6 (J10): nothing changes the document under a running fill job --------------------------
+
+
+def test_b6_a_call_that_changes_the_document_is_refused_while_a_fill_job_runs(world: Any) -> None:
+    sm, sess = world
+    loads: list = []
+    plain_load = sess.load_document
+
+    def load_document(text: str, *a: Any, **k: Any) -> Any:
+        loads.append(text)
+        return plain_load(text, *a, **k)
+
+    def slow_hammer(*_a: Any, **_k: Any) -> Any:
+        time.sleep(0.4)
+        return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
+
+    sess.load_document = load_document  # type: ignore[method-assign]
+    sess.sledgehammer_at_command = slow_hammer  # type: ignore[method-assign]
+    with TestClient(app, raise_server_exceptions=False) as client:
+        a = _acquire(client)
+        sid, h = a["session_id"], {"X-Lease-Id": a["lease_id"]}
+        r = client.post(f"/api/v1/sessions/{sid}/fill_sorries",
+                        json={"text": A_TEXT, "try0_s": 0, "nitpick_s": 0, "split": False}, headers=h)
+        assert r.status_code == 202, r.text
+        put = _put_document(client, sid, a["lease_id"], "theory T imports Main begin\n" + B_TEXT)
+        assert put.status_code == 409 and put.json()["error"] == "fill_in_flight", put.text
+        assert put.json()["state"] == "unchanged" and put.json()["retry"] == "after_seconds"
+        step = client.post(f"/api/v1/sessions/{sid}/commands", json={"command": "lemma x: True"},
+                           headers=h)
+        assert step.status_code == 409 and step.json()["error"] == "fill_in_flight"
+        assert client.get(f"/api/v1/sessions/{sid}/history", headers=h).status_code == 200  # a read
+        assert loads == [A_TEXT]  # only the job's own load reached the document
+        for _ in range(100):
+            if client.get(f"/api/v1/sessions/{sid}/fill_sorries", headers=h).json()["status"] == "done":
+                break
+            time.sleep(0.05)
+        after = _put_document(client, sid, a["lease_id"], "theory T imports Main begin\n" + B_TEXT)
+        assert after.status_code != 409  # the job ended: the document is the client's again

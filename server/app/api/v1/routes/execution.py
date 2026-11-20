@@ -26,7 +26,7 @@ from ..outcomes import (
     KEPT_NOTE, KEPT_RUNNING_NOTE, RESET_EMPTY_TEXT, RESET_OUTPUT, RESET_TIMEOUT_TEXT, STEP_UNCHANGED,
     chunk_failure_text, chunk_outcome,
     document_outcome, enter_note, session_note, step_outcome)
-from ..deps import LeasedSession, SessionManagerDep
+from ..deps import EditingSession, LeasedSession, SessionManagerDep
 from ..memory_hooks import (
     PROVER_DIED_TEXT,
     first_error_text,
@@ -56,7 +56,7 @@ logger = get_logger(__name__)
 
 @router.post("/api/v1/sessions/{session_id}/commands", response_model=CommandResponse)
 async def execute_command(
-    request: CommandRequest, session: LeasedSession, session_manager: SessionManagerDep
+    request: CommandRequest, session: EditingSession, session_manager: SessionManagerDep
 ):
     logger.info(
         "executing command timeout=%s preview=%s",
@@ -107,7 +107,7 @@ async def execute_command(
 @router.post("/api/v1/sessions/{session_id}/verify_chunk", response_model=ChunkVerifyResponse)
 async def verify_chunk(
     request: ChunkVerifyRequest,
-    session: LeasedSession,
+    session: EditingSession,
     session_manager: SessionManagerDep,
 ):
     logger.info(
@@ -195,7 +195,7 @@ async def verify_chunk(
 @router.put("/api/v1/sessions/{session_id}/document", response_model=DocumentLoadResponse)
 async def load_document(
     request: DocumentLoadRequest,
-    session: LeasedSession,
+    session: EditingSession,
     session_manager: SessionManagerDep,
 ):
     """Replace the session's whole document with ``text`` (the file-sync primitive
@@ -278,7 +278,7 @@ async def get_last_report(session: LeasedSession):
 @router.post("/api/v1/sessions/{session_id}/enter_theory/{theory_name}")
 async def enter_theory(
     theory_name: str,
-    session: LeasedSession,
+    session: EditingSession,
     session_manager: SessionManagerDep,
     request: Optional[EnterTheoryRequest] = None,
 ):
