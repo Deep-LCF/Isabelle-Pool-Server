@@ -27,7 +27,7 @@ from server.app.core import metrics
 from server.app.core.logging import get_logger
 from server.app.errors import SessionBusyError
 from server.app.services.atp_attribution import AtpAttributionMixin
-from server.app.services import backend_waits, fill_results, fill_stages, session_ops
+from server.app.services import backend_waits, fill_results, fill_splits, fill_stages, session_ops
 from server.app.services.sledgehammer_budget import http_wait_at_s
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.sledgehammer_slots import SlotWaitExpired
@@ -235,7 +235,7 @@ class TargetResult:
             "stage": self.stage,
             "goal": self.goal,
             "shape": self.shape,
-            "split": {"k": self.split_k, "proved": self.split_proved} if self.stage == fill_stages.STAGE_SPLIT else None,
+            "split": {"k": self.split_k, "proved": self.split_proved} if self.stage == fill_splits.STAGE_SPLIT else None,
             "nitpick": self.nitpick or None,
             "probe_ms": self.probe_ms,
             "per_subgoal": [
@@ -459,7 +459,7 @@ class FillJobMixin(AtpAttributionMixin):
             sessions = [session] + [s for s, _ in siblings]
             job.parallel = len(sessions)  # report the parallelism that actually ran (D5)
             await fill_stages.run_pass(self, job, job.results, sessions, slots, allow_split=True)
-            if not job.cancelled and any(r.stage == fill_stages.STAGE_SPLIT for r in job.results):
+            if not job.cancelled and any(r.stage == fill_splits.STAGE_SPLIT for r in job.results):
                 await self._run_split_pass(job, session, slots)
             fill_stages.close_rows(job)  # status and every untried row's reason (IR-61, G19, G30)
         except asyncio.CancelledError:  # every untried row says why (J1)

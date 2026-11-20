@@ -29,7 +29,8 @@ a hard one. The stages below answer each of these in turn, cheapest first:
 
 Everything here is pure or takes the manager/session as parameters, so it is
 unit-testable with the fakes of tests/test_fill_routes.py. The module exists
-because fill_sorries.py sits at the repository's 600-line cap.
+because fill_sorries.py sits at the repository's 600-line cap; the split skeleton's helpers
+and the closing of a split row live in fill_splits.py (this module reached the cap too).
 """
 
 from __future__ import annotations
@@ -44,6 +45,10 @@ from server.app.errors import BackendRunningTimeout, State, StrictRefused
 from server.app.services import session_ops, strict_steps
 from server.app.services.backend_waits import (
     discard_if_poisoned, probe_wait_s, read_wait_s, report_call_wait_s, reraise_poisoned, reset_wait_s)
+from server.app.services.fill_splits import (  # noqa: F401  (re-exported: the split helpers' old home)
+    OUTCOME_FALSE, OUTCOME_SPLIT, SPLIT_INTRO, SPLIT_SHAPES, STAGE_HAMMER, STAGE_ISAR, STAGE_SPLIT,
+    STAGE_TRY0, finish_split, group_leaves, leaf_methods_by_split, mark_split, skeleton_spans,
+    split_leaves, split_skeleton, split_with_leaves, unsplit)
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.sledgehammer_budget import fill_probe_wait_s, http_wait_at_s
 from server.app.services.success_checker import SH_PROVED
@@ -51,15 +56,6 @@ from server.app.services.unicode_normaliser import ascii_output
 
 logger = get_logger(__name__)
 
-STAGE_TRY0 = "try0"
-STAGE_HAMMER = "sledgehammer"
-STAGE_ISAR = "isar"
-STAGE_SPLIT = "split"
-OUTCOME_FALSE = "false"           # nitpick found a genuine counterexample
-OUTCOME_SPLIT = "split"           # replaced by a split skeleton with some leaves proved
-
-SPLIT_SHAPES = ("conj", "all", "imp", "iff", "ball")
-SPLIT_INTRO = "apply (intro conjI impI allI ballI iffI)"
 
 _RECONSTRUCTION_FAILED_RE = re.compile(
     r"reconstruction failed|preplay|could not be reconstructed|found a proof", re.I
@@ -91,84 +87,6 @@ def nitpick_verdict(raw: Optional[str]) -> Tuple[str, str]:
         return "", ""
     head, _, text = str(raw).partition(":")
     return head.strip(), text.strip()
-
-
-def split_skeleton(k: int) -> str:
-    """The replacement for a sorry whose conclusion splits into ``k`` leaves:
-    the intro step, one ``subgoal sorry`` per leaf, ``done``. Each leaf is a
-    new sorry the second pass attacks; its host command is the ``subgoal``."""
-    k = max(1, int(k))
-    return "\n".join([SPLIT_INTRO] + ["subgoal sorry"] * k + ["done"])
-
-
-def split_with_leaves(k: int, methods: List[Optional[str]]) -> str:
-    """The split skeleton with the proved leaves closed: ``subgoal`` followed by the leaf's
-    proof, whatever its form (``by …``, ``using … by …``, an ``apply … done`` chain or an Isar
-    ``proof … qed``; continuation lines indented), ``subgoal sorry`` for the rest. ``methods``
-    is in leaf order and has ``k`` entries. Until audit F3 only ``by`` and ``using`` proofs
-    were written, so a leaf proved otherwise counted as proved and stayed ``sorry``."""
-    rows = [SPLIT_INTRO]
-    for i in range(max(1, int(k))):
-        m = str(methods[i] or "").strip() if i < len(methods) else ""
-        lines = m.split("\n") if m else ["sorry"]
-        rows.append("\n".join([f"subgoal {lines[0]}"] + [f"  {ln}" for ln in lines[1:]]))
-    rows.append("done")
-    return "\n".join(rows)
-
-
-def skeleton_spans(job: Any, bad: List[int]) -> Dict[int, Tuple[int, int]]:
-    """Where each split skeleton's leaves lie in the second pass's text (``job.patched_text()``):
-    ``{split target index: (first line, last line)}``, 1-based. A replacement moves every
-    target after it (document order) down by the lines it adds (audit F4). A skeleton's ``subgoal``
-    lines are the ones after the split ``sorry``'s own line, up to its ``done``: the text's own
-    ``subgoal sorry`` on that line (one-line apply style) is not a leaf (re-audit G4)."""
-    reps = {r.target.index: r.replacement for r in job.results if r.replacement}
-    splits = {r.target.index for r in job.results if r.stage == STAGE_SPLIT}
-    spans: Dict[int, Tuple[int, int]] = {}
-    shift = 0
-    for t in sorted(job.targets, key=lambda x: (x.line, x.col)):
-        rep = reps.get(t.index)
-        if rep is None or t.index in bad:
-            continue
-        added = rep.count("\n")
-        if t.index in splits:
-            spans[t.index] = (t.line + shift + 1, t.line + shift + added - 1)
-        shift += added
-    return spans
-
-
-def split_leaves(leaves: List[Any], spans: Dict[int, Tuple[int, int]]) -> List[Any]:
-    """The second pass's targets: the ``subgoal`` sorries inside a split skeleton. The text's
-    own ``subgoal sorry`` lines (first-pass targets) are not leaves (audit F4)."""
-    return [t for t in leaves if any(a <= t.line <= b for a, b in spans.values())]
-
-
-def leaf_methods_by_split(
-    split_results: List[Any], leaf_results: List[Any], spans: Dict[int, Tuple[int, int]]
-) -> Dict[int, List[Optional[str]]]:
-    """Each split target's leaf methods, from the leaves inside its own skeleton (``spans``),
-    in leaf order and padded to its K. Returns ``{split target index: [method or None] * K}``.
-    Until audit F4 the leaves were dealt out by count, so a text's own ``subgoal sorry`` lines
-    took a split's results."""
-    out: Dict[int, List[Optional[str]]] = {}
-    for sr in split_results:
-        k = max(1, int(getattr(sr, "split_k", 1) or 1))
-        chunk = group_leaves([sr], leaf_results, spans)[sr.target.index]
-        out[sr.target.index] = [
-            (lr.replacement if lr.outcome == SH_PROVED else None) for lr in chunk
-        ] + [None] * (k - len(chunk))
-    return out
-
-
-def group_leaves(split_results: List[Any], leaf_results: List[Any],
-                 spans: Dict[int, Tuple[int, int]]) -> Dict[int, List[Any]]:
-    """Each split target's own leaf results, by line (``spans``), in leaf order, at most K."""
-    out: Dict[int, List[Any]] = {}
-    for sr in split_results:
-        k = max(1, int(getattr(sr, "split_k", 1) or 1))
-        first, last = spans.get(sr.target.index, (0, -1))
-        out[sr.target.index] = [lr for lr in leaf_results if first <= lr.target.line <= last][:k]
-    return out
 
 
 # ------------------------------------------------------------- the stages
@@ -247,36 +165,6 @@ def apply_nitpick(result: Any) -> bool:
         )
         return True
     return False
-
-
-def mark_split(result: Any) -> bool:
-    """After the hammer failed: turn a splittable conclusion into the split
-    skeleton for the second pass. Returns True when the target was split."""
-    if result.shape not in SPLIT_SHAPES or result.split_k < 2:
-        return False
-    if result.subgoals > 1:
-        return False  # the intro step would act on several goals at once; keep it simple
-    result.stage = STAGE_SPLIT
-    result.outcome, result.replacement = OUTCOME_SPLIT, split_skeleton(result.split_k)
-    result.reason = f"split into {result.split_k} leaves for a second pass"
-    return True
-
-
-def finish_split(result: Any, leaf_methods: List[Optional[str]], first_fail_reason: Optional[str]) -> None:
-    """Close out a split target once its leaves were attacked: keep the
-    skeleton when at least one leaf was proved (the model gets a finer
-    skeleton and a verdict per leaf), revert to the single sorry otherwise."""
-    proved = sum(1 for m in leaf_methods if m)
-    result.split_proved = proved
-    if proved == 0:
-        result.outcome, result.replacement = "none", None
-        result.reason = f"split into {result.split_k} leaves, none proved" + (
-            f" ({first_fail_reason})" if first_fail_reason else ""
-        )
-        return
-    result.replacement = split_with_leaves(result.split_k, leaf_methods)
-    result.outcome = SH_PROVED if proved == result.split_k else OUTCOME_SPLIT
-    result.reason = f"split into {result.split_k} leaves, {proved} proved"
 
 
 # ------------------------------------------------------ the target runner
@@ -542,14 +430,6 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
 def past_deadline(job: Any) -> bool:
     """The job's ``max_total_s`` has run out: no step, probe or reload starts now (verify J12)."""
     return bool(time.time() - job.created_at > job.max_total_s)
-
-
-def unsplit(result: Any) -> None:
-    """A split whose leaves were never tried: back to the hammer's verdict, which it was."""
-    step = result.per_subgoal[0] if result.per_subgoal else None
-    result.stage, result.replacement = STAGE_HAMMER, None
-    result.outcome = step.outcome if step is not None else "none"
-    result.reason = "the hammer found no proof; max_total_s ran out before its split leaves were tried"
 
 
 def _probe_not_run(result: Any, why: str) -> Dict[str, Any]:

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from server.app.services import fill_stages
+from server.app.services import fill_splits, fill_stages
 from server.app.services.success_checker import SH_PROVED
 
 OUTCOME_SKIPPED = "skipped"  # fill_sorries.OUTCOME_SKIPPED (that module imports this one)
@@ -53,7 +53,7 @@ def status_body(job: Any, queue_wait_s: float = 0.0,
     rows = []
     for r in job.results:
         row = r.to_dict(running=not over)
-        if r.stage == fill_stages.STAGE_SPLIT and leaves_of(job, r):
+        if r.stage == fill_splits.STAGE_SPLIT and leaves_of(job, r):
             row["leaves"] = _leaf_rows(job, r, not over)
         rows.append(row)
     body: Dict[str, Any] = {
@@ -122,7 +122,7 @@ def late_step(job: Any, target: Any, subgoal: int, isar: bool, fut: Any) -> None
         rep = replacement_for(1, [step.method or ""])
         if rep is not None and not build_patch(_base_text(job, row), [target], {target.index: rep})[1]:
             row.outcome, row.replacement, row.reason = SH_PROVED, rep, None
-            row.stage = fill_stages.STAGE_ISAR if isar else fill_stages.STAGE_HAMMER
+            row.stage = fill_splits.STAGE_ISAR if isar else fill_splits.STAGE_HAMMER
             return
     row.reason = (f"cancelled while this sorry was tried; its last step (subgoal {subgoal}) "
                   f"answered {step.outcome}")
