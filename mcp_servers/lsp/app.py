@@ -8,7 +8,9 @@ SYNC MODEL (copied buffer): the MCP never writes files. Every file-scoped tool
 re-reads the file from disk first; if it changed on disk since the last sync,
 the new text is pushed to the file's session via load_document(report=true)
 before answering. Execution tools (multi_attempt/run_code) run on WARM SCRATCH
-sessions and never touch the file session.
+sessions and never touch the file session. A tool that reads the file session's
+document goes through ``pool.read``: in a fill job's split pass that document is the
+job's text, not the file, and the read answers ``fill_in_flight`` (re-audit MCP-4).
 
 POSITIONS: all lines/columns are 1-based; columns are UTF-16 units (LSP
 convention, same as editors and the server's report ranges).
@@ -161,7 +163,7 @@ async def isabelle_goal(file_path: str, line: int, ctx: Optional[Context] = None
     {found, command, goals_before, goals_after}. The right call before writing
     the next proof step. """
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.call(
+    return _j(await pool.read(
         binding, lambda c, sid: c.goals_at_line(sid, line, lease_id=binding.lease_id)))
 
 
@@ -170,7 +172,7 @@ async def isabelle_command_at_line(file_path: str, line: int, ctx: Optional[Cont
     """The command containing `line`: {found, kind, source, range} — jEdit cursor
     semantics (comment/blank lines map to the preceding command). """
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.call(
+    return _j(await pool.read(
         binding, lambda c, sid: c.command_at_line(sid, line, lease_id=binding.lease_id)))
 
 
@@ -179,7 +181,7 @@ async def isabelle_proof_state(file_path: str, ctx: Optional[Context] = None) ->
     """Tip proof state of the synced file: subgoals, proof_finished, pending_qed.
     """
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.call(
+    return _j(await pool.read(
         binding, lambda c, sid: c.get_proof_state(sid, lease_id=binding.lease_id)))
 
 
@@ -187,7 +189,7 @@ async def isabelle_proof_state(file_path: str, ctx: Optional[Context] = None) ->
 async def isabelle_source(file_path: str, ctx: Optional[Context] = None) -> str:
     """The theory source as the prover sees it (post-sync). """
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.call(
+    return _j(await pool.read(
         binding, lambda c, sid: c.get_source(sid, lease_id=binding.lease_id)))
 
 
@@ -201,7 +203,7 @@ async def isabelle_query(file_path: str, command: str, ctx: Optional[Context] = 
     setup, *_file, ...) are rejected. Transient: the proof script is untouched.
     """
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.call(
+    return _j(await pool.read(
         binding, lambda c, sid: c.diagnostic(sid, command, lease_id=binding.lease_id)))
 
 
@@ -210,7 +212,7 @@ async def isabelle_local_facts(file_path: str, ctx: Optional[Context] = None) ->
     """Facts visible in the current proof context at the file tip
     (empty outside a proof). """
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.call(
+    return _j(await pool.read(
         binding, lambda c, sid: c.get_local_facts(sid, lease_id=binding.lease_id)))
 
 
@@ -221,7 +223,7 @@ async def isabelle_global_facts(
     """Theory-level facts visible at the file tip, sorted by name, capped at
     `limit`. """
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.call(
+    return _j(await pool.read(
         binding, lambda c, sid: c.get_global_facts(sid, limit=limit, lease_id=binding.lease_id)))
 
 
@@ -233,7 +235,7 @@ async def isabelle_hover_info(
     e.g. `constant "List.list.hd" :: nat list ⇒ nat`, `fact "My.thy.lemma"`,
     `command "lemma"`. {found, range, contents}. """
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.call(
+    return _j(await pool.read(
         binding, lambda c, sid: c.hover_at(sid, line, column, lease_id=binding.lease_id)))
 
 
@@ -247,7 +249,7 @@ async def isabelle_definition(
     in-node line ranges (kind=node) for entities defined in this file.
     """
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.call(
+    return _j(await pool.read(
         binding, lambda c, sid: c.definition_at(sid, line, column, lease_id=binding.lease_id)))
 
 
@@ -264,9 +266,9 @@ async def isabelle_sledgehammer(
     """
     binding, _ = await _bound_synced(file_path, ctx)
     if line is None:
-        return _j(await pool.call(
+        return _j(await pool.read(
             binding, lambda c, sid: c.sledgehammer(sid, timeout_s=timeout_s, lease_id=binding.lease_id)))
-    return _j(await pool.call(
+    return _j(await pool.read(
         binding,
         lambda c, sid: c.sledgehammer_at(sid, line, subgoal=subgoal, timeout_s=timeout_s,
                                          lease_id=binding.lease_id)))
@@ -279,7 +281,7 @@ async def isabelle_checkpoint(file_path: str, ctx: Optional[Context] = None) -> 
     """Save a checkpoint of the file session's proof state; returns
     {checkpoint_id, timestamp}. """
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.call(
+    return _j(await pool.read(
         binding, lambda c, sid: c.save_checkpoint(sid, lease_id=binding.lease_id)))
 
 
@@ -312,7 +314,7 @@ async def isabelle_rollback(file_path: str, ctx: Optional[Context] = None) -> st
 async def isabelle_history(file_path: str, ctx: Optional[Context] = None) -> str:
     """Command history of the file session (commands executed since creation)."""
     binding = await pool.get_binding(file_path, ctx=ctx)
-    return _j(await pool.call(
+    return _j(await pool.read(
         binding, lambda c, sid: c.get_history(sid, lease_id=binding.lease_id)))
 
 
@@ -321,7 +323,7 @@ async def isabelle_last_report(file_path: str, ctx: Optional[Context] = None) ->
     """The retained report of the most recent sync/verification of this file
     (per-command status with ranges). """
     binding = await pool.get_binding(file_path, ctx=ctx)
-    return _j(await pool.call(
+    return _j(await pool.read(
         binding, lambda c, sid: c.get_last_report(sid, lease_id=binding.lease_id)))
 
 

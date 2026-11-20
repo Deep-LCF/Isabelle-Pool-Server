@@ -71,6 +71,27 @@ LOAD_FIELDS = ("success", "error", "error_kind", "state", "retry", "note", "used
 FILL_TERMINAL = ("done", "cancelled", "error")  # a fill job in these states runs no more steps
 
 
+def _job_over(body: Dict[str, Any]) -> bool:
+    """A fill status body (``{}``: the server has no job) of a job that runs no more steps."""
+    return body.get("status") in (None, *FILL_TERMINAL)
+
+
+def fill_owns_document(body: Dict[str, Any], why: str) -> Dict[str, Any]:
+    """The answer of a read the fill job refused (re-audit MCP-4): the session holds the job's
+    text, not the file, so nothing was read; the caller contract's fields, with the job's pass."""
+    return {"error": "fill_in_flight", "detail": f"{why}; this call shows nothing of it",
+            "state": "unchanged", "retry": "after_seconds", "retry_after_s": 5,
+            "fill": {k: body.get(k) for k in ("status", "pass", "done", "n")},
+            "advice": ["Poll isabelle_fill_status(file_path) until the job ends (or stop it with "
+                       "isabelle_fill_cancel(file_path)), then repeat this call; "
+                       "isabelle_diagnostic_messages(file_path) still shows the file's own "
+                       "diagnostics."]}
+
+
+SPLIT_PASS = ("the file's fill job runs its split pass (pass 2): the file's session holds the "
+              "job's own text (its pass-1 patch with the split skeletons), not the file")
+
+
 @dataclass
 class FileBinding:
     file_path: str  # canonical
@@ -296,17 +317,51 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
         would replace that under it), and when the binding follows no job."""
         if not binding.fill_job:
             return False
-        try:
-            body = await (await self.client()).fill_status(
-                binding.session_id, lease_id=binding.lease_id)
-        except httpx.HTTPStatusError as e:  # no job, or no session (the load then rebinds)
-            if e.response is None or e.response.status_code not in (404, 410):
-                raise
-            body = {}
-        if body.get("status") not in (None, *FILL_TERMINAL):
+        if not _job_over(await self._job_status(binding)):
             return False
         binding.forget_document()
         return True
+
+    async def _job_status(self, binding: FileBinding) -> Dict[str, Any]:
+        """The status of the binding's fill job; ``{}`` when the server has none (404/410: no
+        job, or no session, which the next load rebinds)."""
+        try:
+            return await (await self.client()).fill_status(
+                binding.session_id, lease_id=binding.lease_id)
+        except httpx.HTTPStatusError as e:
+            if e.response is None or e.response.status_code not in (404, 410):
+                raise
+            return {}
+
+    async def read(self, binding: FileBinding, fn) -> Any:
+        """``call`` for a tool that reads the session's document (re-audit MCP-4). While the
+        binding follows a fill job, that document is the file's text only in the job's first
+        pass: the split pass (status ``pass`` 2) loads its own text. A read is shown only when
+        the job's status says pass 1 both before and after it (the pass only grows, so the read
+        ran in pass 1); in pass 2 the answer is ``fill_in_flight`` and nothing is shown. A job
+        that ended meanwhile may have left its own text: the binding forgets it, loads the
+        file, and the read runs once more (on the file)."""
+        for _ in range(2):
+            following = binding.fill_job
+            if following:
+                before = await self._job_status(binding)
+                if _job_over(before):  # the job is over: read the file, not its last text
+                    binding.forget_document()
+                    await self.sync(binding)
+                    continue
+                if before.get("pass") != 1:
+                    return fill_owns_document(before, SPLIT_PASS)
+            out = await self.call(binding, fn)
+            if not (following or binding.fill_job):  # no job before, none started meanwhile
+                return out
+            after = await self._job_status(binding)
+            if not _job_over(after):
+                return out if after.get("pass") == 1 else fill_owns_document(after, SPLIT_PASS)
+            binding.forget_document()  # it ended during the read: load the file, read again
+            await self.sync(binding)
+        # only when fill jobs on the file start and end again during this one call
+        return fill_owns_document({}, "fill jobs on the file kept changing its session "
+                                      "during this call")
 
     async def call(self, binding: FileBinding, fn, *args, **kwargs):
         """Run a client call against a binding's session, rebinding once on 404."""

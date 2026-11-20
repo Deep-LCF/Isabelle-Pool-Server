@@ -74,7 +74,12 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
             "isabelle_fill_status(file_path) to collect it, or "
             "isabelle_fill_cancel(file_path) to stop it. Until it ends, a tool that "
             "changes this file's document answers `fill_in_flight`, and the others "
-            "answer `busy` while a step runs."
+            "answer `busy` while a step runs. In the job's split pass (its status says "
+            "`pass` 2) the file's session holds the job's own text, not your file: then "
+            "every tool that reads that session (goal, source, proof state, queries, facts, "
+            "hover, definition, sledgehammer, checkpoint, history, last report) answers "
+            "`fill_in_flight` and reads nothing; isabelle_diagnostic_messages and "
+            "isabelle_multi_attempt still work on the file's text."
         )
         eta = body.get("eta_s") or {}
         if body.get("parked"):
@@ -202,7 +207,9 @@ async def isabelle_fill_sorries(
     (reason `max_total_s while parked`) — call again later. `pending` is a
     sorry the running job has not reached yet (only with `continuing: true`). Until the job
     ends, a tool that changes this file's document answers `fill_in_flight` (results round B6),
-    and the others answer `busy` while a step runs. Stages per sorry (each row
+    and the others answer `busy` while a step runs; in the split pass (`pass` 2) a tool that
+    reads the file's session answers `fill_in_flight` too, since the session then holds the
+    job's text, not the file. Stages per sorry (each row
     says which one settled it, `stage`): cheap closers first (`try0_s` per
     method, default 5), then sledgehammer, then a structured retry when a
     proof did not reconstruct (`isar`), then -- for a conjunction / universal /

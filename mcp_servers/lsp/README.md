@@ -159,7 +159,15 @@ and the job's `queue_position` (−1 = not queued). The tool waits `ISABELLE_MCP
 answer `busy`. The job owns the file's session until it is over: a tool on the unchanged file
 loads nothing meanwhile, and once the job is over (collected, cancelled, or ended while nobody
 polled; the next tool asks the server) the next tool loads the file again, since the job's
-split pass leaves its own text in the session. The ATP processes a step spawns are attributed to the file's session as
+split pass leaves its own text in the session. While the split pass runs (the status says
+`pass` 2) the session holds that text, not the file: every tool that reads the file's session
+(goal, command at line, source, proof state, query, facts, hover, definition, sledgehammer,
+checkpoint, history, last report) answers `fill_in_flight` (`state: unchanged`, `retry:
+after_seconds`) and shows nothing of it; `isabelle_diagnostic_messages` (the file's own last
+report) and `isabelle_multi_attempt` (scratch sessions) still answer. A read during the job is
+shown only when the job's status says pass 1 before and after it, so a split pass that starts
+during the read is never shown as the file; a job that ends during the read makes the tool load
+the file and read again. The ATP processes a step spawns are attributed to the file's session as
 `sledgehammer_mb` (the server's `/api/v1/memory` rows; `isabelle_list_sessions` shows it once a
 refresh has merged the rows, and `isabelle_memory_status` counts what other clients' running
 sledgehammers hold).
