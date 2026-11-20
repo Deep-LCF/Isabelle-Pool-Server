@@ -265,6 +265,7 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     leaves_by_split: Dict[int, List["TargetResult"]] = field(default_factory=dict)  # J4
     pass2_text: Optional[str] = None  # the split pass's text; ``text`` stays the submitted (J3)
     splits_closed: bool = False  # the split pass closed its rows; else the job's end does (FILL-1)
+    split_started: bool = False  # the split pass's reload began: the document is not the text
     results: List[TargetResult] = field(default_factory=list)
     status: str = "queued"  # queued | running | done | cancelled | error
     current: int = 0  # index into targets of the step in progress

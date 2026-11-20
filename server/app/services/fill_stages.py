@@ -409,10 +409,12 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
                 raise StrictRefused([v.error], State.RESET)  # each reset the document, and says so
         return out
 
+    job.split_started = True  # the status says pass 2 from here: the document changes (MCP-4)
     try:
         await session_ops.run_op(session, load, report_call_wait_s(job.load_timeout),
                                  check=deadline_check(job))  # once the session is ours (FILL-4)
     except PastDeadline:
+        job.split_started = False  # nothing was loaded
         _unsplit_all(job)
         return
     except Exception as exc:  # pylint: disable=broad-exception-caught

@@ -308,3 +308,39 @@ def test_c4_an_error_before_the_split_pass_closes_the_split_rows() -> None:
     print("\nC4d status:", body["status"], "| row:", row["outcome"], row["stage"], repr(row["reason"]))
     assert body["status"] == "error"
     assert row["outcome"] != "split" and "apply (intro" not in body["patched_text"]
+
+
+# --- D1's server side (FILL-7, one part): `pass` is 2 from the start of the split-pass reload --
+
+
+def test_pass_reads_two_while_the_split_pass_reloads() -> None:
+    """The LSP MCP refuses file reads while the document is the split pass's (MCP-4); the
+    document changes at the reload, so the status must say so from then on."""
+    import threading  # pylint: disable=import-outside-toplevel
+    gate, seen = threading.Event(), []
+
+    class _Sess(_FSess):
+        def load_document(self, text: str, *a: Any, **k: Any) -> Any:
+            gate.wait(5)  # the reload runs until released
+            return super().load_document(text, *a, **k)
+
+    async def go() -> Any:
+        mgr = _FMgr()
+        sess = _Sess(probes={0: CONJ}, reload_report=RELOAD_ONE,
+                     hammer=lambda s, i, g, isar: NONE)
+        job = _start(mgr, sess, ONE, ONE_CMDS, try0_s=1, split=True)
+        seen.append(job.to_dict()["pass"])
+        for _ in range(200):  # until the reload holds the session
+            if session_ops.op_lock(sess).locked() and not sess.calls[1:] and sess.calls:
+                break
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.1)
+        seen.append(job.to_dict()["pass"])
+        gate.set()
+        await _until_over(job)
+        seen.append(job.to_dict()["pass"])
+        return job
+
+    asyncio.run(go())
+    print("\npass before, during and after the reload:", seen)
+    assert seen == [1, 2, 2]
