@@ -344,3 +344,97 @@ def test_pass_reads_two_while_the_split_pass_reloads() -> None:
     asyncio.run(go())
     print("\npass before, during and after the reload:", seen)
     assert seen == [1, 2, 2]
+
+
+# --- C5 (FILL-9): B7's deadline checks, each pinned on its own --------------------------------
+
+TWO_SUBGOALS = {"found": True, "subgoals": 2, "results": ["Try this: by simp (1 ms)"]}
+
+
+class _NoSlots(_FMgr):
+    """No sledgehammer slots: the check after a slot grant does not exist here."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.slots = None  # type: ignore[assignment]
+
+
+def test_c5_the_step_check_stops_a_later_subgoal_without_slots() -> None:
+    """Subgoal 1's step ends past max_total_s; subgoal 2's step must not start (the check
+    before a step; no slot, so no check after a grant)."""
+    def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
+        time.sleep(0.4)
+        return TWO_SUBGOALS
+
+    async def go() -> Any:
+        mgr, sess = _NoSlots(), _FSess(hammer=hammer)
+        job = _start(mgr, sess, 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
+                     max_total_s=0.3)
+        await _until_over(job)
+        return job, sess
+
+    job, sess = asyncio.run(go())
+    row = job.results[0]
+    print("\nC5 step check: calls", len(sess.calls), "| row:", row.outcome, row.reason)
+    assert len(sess.calls) == 1 and row.outcome == "partial" and "max_total_s" in str(row.reason)
+
+
+def test_c5_the_check_after_the_slot_grant_stops_a_step_that_waited_for_the_lock() -> None:
+    """The step passes its first check, then waits for the session past max_total_s."""
+    async def go() -> Any:
+        mgr, sess = _FMgr(), _FSess()
+        lock = session_ops.op_lock(sess)
+        await lock.acquire()  # another operation of the lease
+        job = _start(mgr, sess, 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
+                     max_total_s=0.3)  # try0_s 0, nitpick_s 0, no split: no probe
+        await asyncio.sleep(0.5)
+        lock.release()
+        await _until_over(job)
+        return job, sess
+
+    job, sess = asyncio.run(go())
+    row = job.results[0]
+    print("\nC5 post-grant check: calls", len(sess.calls), "| row:", row.outcome, row.reason)
+    assert not sess.calls and row.outcome == "skipped" and "max_total_s" in str(row.reason)
+
+
+def test_c5_the_probe_check_answers_at_once_past_the_deadline() -> None:
+    """A probe asked for after max_total_s does not even wait for the session."""
+    import types  # pylint: disable=import-outside-toplevel
+    from server.app.services import fill_stages  # pylint: disable=import-outside-toplevel
+
+    async def go() -> Any:
+        sess = _FSess()
+        lock = session_ops.op_lock(sess)
+        await lock.acquire()  # held for the whole test
+        job = types.SimpleNamespace(try0_s=1, nitpick_s=0, split=False, created_at=time.time() - 5,
+                                    max_total_s=1.0)
+        row = types.SimpleNamespace(target=types.SimpleNamespace(index=0, host_index=0))
+        try:
+            return await asyncio.wait_for(fill_stages.probe_target(_FMgr(), job, row, sess), 0.5)
+        finally:
+            lock.release()
+
+    assert asyncio.run(go()) == {}
+
+
+def test_c5_a_split_no_leaf_of_which_was_tried_returns_to_the_hammers_verdict() -> None:
+    """The reload ends past max_total_s: pass 2 tries no leaf, so the split is undone."""
+    class _Sess(_FSess):
+        def load_document(self, text: str, *a: Any, **k: Any) -> Any:
+            time.sleep(0.4)
+            return super().load_document(text, *a, **k)
+
+    async def go() -> Any:
+        mgr = _FMgr()
+        sess = _Sess(probes={0: CONJ}, hammer=lambda s, i, g, isar: NONE, reload_report=RELOAD_ONE)
+        job = _start(mgr, sess, ONE, ONE_CMDS, try0_s=1, split=True, max_total_s=0.3)
+        await _until_over(job)
+        return job.to_dict(), sess
+
+    body, sess = asyncio.run(go())
+    row = body["results"][0]
+    print("\nC5 unsplit: reloads", len(sess.loads), "| row:", row["outcome"], row["stage"], repr(row["reason"]))
+    assert len(sess.loads) == 1 and not [c for c in sess.calls if c[3]]  # no leaf step ran
+    assert row["stage"] == "sledgehammer" and row["outcome"] == "none" and "max_total_s" in row["reason"]
+    assert "apply (intro" not in body["patched_text"]
