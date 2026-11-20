@@ -176,3 +176,102 @@ def test_a2_a_put_that_passed_its_check_before_the_fill_post_runs_nothing() -> N
     assert (refused.status, refused.error_word) == (409, "fill_in_flight")  # nothing ran
     assert events == [("load", "A"), ("step", 2, "on A's text")]
     assert job.status == "done" and job.results[0].outcome == "proved"
+
+
+# --- A3 (ISO-3): the B6 guard on every route, the fill load's window, the fill POST's reset ---
+
+GUARDED = [  # every route that changes the document (method, path after the session, body)
+    ("post", "commands", {"command": "lemma x: True"}),
+    ("post", "verify_chunk", {"chunk": "lemma x: True by simp"}),
+    ("put", "document", {"text": "theory T imports Main begin\n" + tir.B_TEXT, "report": True}),
+    ("post", "enter_theory/T", None),
+    ("post", "checkpoints/1/restore", None),
+    ("post", "rollback", None),
+    ("post", "diagnostic", {"command": "thm conjI"}),
+]
+
+
+@pytest.mark.parametrize("method,path,body", GUARDED, ids=[p for _m, p, _b in GUARDED])
+def test_a3_every_document_route_is_refused_while_a_fill_job_runs(
+        world: Any, method: str, path: str, body: Any) -> None:
+    sm, sess = world
+    started = threading.Event()
+    release = threading.Event()
+
+    def held_hammer(*_a: Any, **_k: Any) -> Any:  # the job's step runs until released
+        started.set()
+        release.wait(5)
+        return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
+
+    sess.sledgehammer_at_command = held_hammer  # type: ignore[method-assign]
+    with TestClient(app, raise_server_exceptions=False) as client:
+        a = tir._acquire(client)  # pylint: disable=protected-access
+        sid, h = a["session_id"], {"X-Lease-Id": a["lease_id"]}
+        r = client.post(f"/api/v1/sessions/{sid}/fill_sorries",
+                        json={"text": tir.A_TEXT, "try0_s": 0, "nitpick_s": 0, "split": False}, headers=h)
+        assert r.status_code == 202, r.text
+        assert started.wait(5)
+        try:
+            kw = {"json": body} if body is not None else {}
+            got = getattr(client, method)(f"/api/v1/sessions/{sid}/{path}", headers=h, **kw)
+        finally:
+            release.set()
+        assert got.status_code == 409 and got.json()["error"] == "fill_in_flight", got.text
+        assert got.json()["state"] == "unchanged" and got.json()["retry"] == "after_seconds"
+
+
+def test_a3_a_put_checked_during_the_fill_load_is_refused() -> None:
+    """The reviewer's ISO-3 guard: the fill POST marks ``fill_loading`` before its load."""
+    async def go() -> Any:
+        sm, sess = _manager()
+        _s, _r, lease = await sm.acquire_session(theories=["Main"], field="HOL")
+        gate = threading.Event()
+        plain = sess.load_document
+
+        def load_document(text: str, *a: Any, **k: Any) -> Any:
+            gate.wait(5)
+            return plain(text, *a, **k)
+
+        sess.load_document = load_document  # type: ignore[method-assign]
+        fill = asyncio.create_task(fill_routes.fill_sorries(
+            FillSorriesRequest(text=tir.A_TEXT, try0_s=0, nitpick_s=0, split=False), sess, sm))
+        await asyncio.sleep(0.05)
+        try:
+            deps.editing_session(deps.leased_session(str(sess.session_id), lease, sm))
+            refused = False
+        except Refused:
+            refused = True
+        gate.set()
+        await fill
+        await _until_over(sm.fill_job(sess.session_id))
+        return refused
+
+    assert asyncio.run(go()) is True
+
+
+def test_a3_a_reused_sessions_first_fill_post_resets_once(world: Any) -> None:
+    """The fill POST's load resets by itself (``resets=True``): the reset owed to a new lease
+    does not run before it (two prover restarts)."""
+    _sm, sess = world
+    loads: List[int] = []
+
+    def load_document(text: str, *_a: Any, **_k: Any) -> Any:  # the reset path of a real load
+        from server.app.services import strict_steps  # pylint: disable=import-outside-toplevel
+        loads.append(sess.backend.resets)
+        strict_steps.reset_document(sess, "the load's reset", unrun_safe=True)
+        sess.last_chunk_report = {"report": tir.NO_SORRY_REPORT, "execution_time": 0.0, "timestamp": 0.0}
+        return type("R", (), {"success": True, "error": None, "output": ""})()
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        a = tir._acquire(client)  # pylint: disable=protected-access
+        sid = a["session_id"]
+        assert tir._put_document(client, sid, a["lease_id"], A_FULL).status_code == 200  # pylint: disable=protected-access
+        assert client.post(f"/api/v1/sessions/{sid}/release",
+                           headers={"X-Lease-Id": a["lease_id"]}).status_code == 200
+        b = tir._acquire(client)  # pylint: disable=protected-access
+        assert b["session_id"] == sid and b["reused"] is True
+        sess.load_document = load_document  # type: ignore[method-assign]
+        r = client.post(f"/api/v1/sessions/{sid}/fill_sorries", headers={"X-Lease-Id": b["lease_id"]},
+                        json={"text": tir.B_TEXT, "try0_s": 0, "nitpick_s": 0})
+        assert r.status_code == 200, r.text
+        assert loads == [0] and sess.backend.resets == 1  # the load's own reset, not two
