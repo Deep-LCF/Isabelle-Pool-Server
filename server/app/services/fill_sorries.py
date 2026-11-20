@@ -448,6 +448,7 @@ class FillJobMixin(AtpAttributionMixin):
 
     # --------------------------------------------------------------- runner
     async def _run_fill(self, job: FillJob, session: Any) -> None:
+        session_ops.no_request()  # the job's operations are its own, helpers included (ISO-2)
         job.status, job.started_at = "running", time.time()
         slots = getattr(self, "slots", None)
         siblings: List[Tuple[Any, str]] = []

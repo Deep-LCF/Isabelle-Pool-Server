@@ -10,11 +10,12 @@ Admin gating and path-segment validation live here too so the three
 destructive heap endpoints and the admin listing share one implementation.
 """
 import asyncio
+import functools
 import time
 from contextlib import asynccontextmanager
 from typing import Annotated, AsyncIterator, Awaitable, Callable, List, Optional
 
-from fastapi import Depends, Header
+from fastapi import Depends, Header, concurrency
 
 from server.app.errors import SessionPoisoned
 from server.app.services.backend_waits import POISONED_TEXT
@@ -28,7 +29,7 @@ from server.app.errors import Refused, Retry, SessionLeaseError, SlotsBusyError,
 from server.app.services.heap_pool import HeapPool
 from server.app.services.session import _Isabelle_Session
 from server.app.services.session_manager import SessionManager
-from server.app.services.session_ops import fill_owns_document
+from server.app.services.session_ops import claim_request, fill_owns_document
 from server.app.services.sledgehammer_slots import SlotWaitExpired
 
 logger = get_logger(__name__)
@@ -93,17 +94,40 @@ def leased_session(
         # any call under a lease counts as use: `acquire` with reuse_dirty=false then skips the
         # session, which enter_theory and verify_chunk used to leave looking clean (audit F13)
         session.__dict__["used"] = True
+    _claim(session_id, lease_id, session_manager)  # a direct caller's task (tests)
     return session
 
 
-LeasedSession = Annotated[_Isabelle_Session, Depends(leased_session)]
+def _claim(session_id: str, lease_id: str, session_manager: SessionManager) -> None:
+    """The request's operations check this lease again once they hold the session's lock: the old
+    holder's late request runs nothing on the next holder's session (re-audit ISO-2)."""
+    claim_request(lease_id, functools.partial(session_manager.get_session, session_id,
+                                              lease_id=lease_id, require_lease=True))
+
+
+async def leased_in_request(
+    session_id: str,
+    x_lease_id: Optional[str] = Header(None, alias="X-Lease-Id"),
+    session_manager: SessionManager = Depends(get_session_manager),
+) -> _Isabelle_Session:
+    """``leased_session`` in the thread pool (it takes the manager's lock), then its claim and log
+    tag in the request's own context: FastAPI runs a sync dependency in a copy of the context,
+    which the handler never sees, so both are set again here, where the handler sees them."""
+    session: _Isabelle_Session = await concurrency.run_in_threadpool(  # FastAPI's own pool
+        leased_session, session_id, x_lease_id, session_manager)
+    set_logging_context(session_id=session_id)
+    _claim(session_id, require_lease_id(x_lease_id), session_manager)
+    return session
+
+
+LeasedSession = Annotated[_Isabelle_Session, Depends(leased_in_request)]
 
 FILL_OWNS_TEXT = ("a fill_sorries job is running on this session and works on its document; "
                   "nothing was run: poll GET …/fill_sorries until it ends, or cancel it "
                   "(DELETE …/fill_sorries)")
 
 
-def editing_session(session: _Isabelle_Session = Depends(leased_session)) -> _Isabelle_Session:
+def editing_session(session: _Isabelle_Session = Depends(leased_in_request)) -> _Isabelle_Session:
     """A call that changes the session's document: refused (409 ``fill_in_flight``, nothing ran)
     while a fill job runs on the session or its POST loads the text, since the job's steps use
     the command indices of the document it loaded (verify J10, results round B6)."""

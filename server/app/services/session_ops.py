@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import contextvars
+from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Optional
 
 from server.app.core.config import Repl, Timeouts
@@ -85,6 +86,46 @@ def global_facts_wait_s() -> float:
     return float(Repl.GLOBAL_FACTS_TIMEOUT_MIN) * 60.0 + Timeouts.BACKEND_GRACE_S
 
 
+@dataclass(frozen=True)
+class RequestClaim:
+    """The lease a request was resolved under (``deps.leased_session``). Its operations check it
+    again once they hold the session's lock (re-audit ISO-2): the dependency's check runs before
+    the lock wait, and a release and another client's acquire can land in between."""
+
+    lease_id: str
+    recheck: Callable[[], Any]  # the dependency's own lease check: raises its answer
+
+
+_REQUEST: "contextvars.ContextVar[Optional[RequestClaim]]" = contextvars.ContextVar(
+    "ips_request_claim", default=None)
+
+
+def claim_request(lease_id: str, recheck: Callable[[], Any]) -> None:
+    """Record the request's lease in its own context (an async dependency or the handler's task:
+    FastAPI runs a sync dependency in a copy of the context, which the handler never sees)."""
+    _REQUEST.set(RequestClaim(lease_id, recheck))
+
+
+def current_claim() -> Optional[RequestClaim]:
+    return _REQUEST.get()
+
+
+def no_request() -> None:
+    """A task that outlives its request (the fill job) runs as no request: its operations are the
+    job's, on its own sessions and helpers, and its end is tied to the lease (release cancels it)."""
+    _REQUEST.set(None)
+
+
+def check_request(session: Any) -> None:
+    """With the session's lock held and the operation counted as ``in_use`` (so no release can
+    pass meanwhile): when the session is no longer under the request's lease (released, perhaps
+    acquired by another client), raise what the lease check answers now. Nothing runs."""
+    claim = _REQUEST.get()
+    if claim is None or getattr(session, "lease_id", claim.lease_id) == claim.lease_id:
+        return
+    claim.recheck()  # the manager's answer: 404 session_gone, or the lease error
+
+
 def _claim(session: Any, acquire: bool) -> None:
     fn = getattr(session, "_acquire_request" if acquire else "_release_request", None)
     if fn is not None:
@@ -109,7 +150,10 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
     the sweep still judges its prover (``mid_operation``; IR-43).
 
     A session that went to a new lease owes a reset of its document: ``fn`` runs after it, in
-    the same operation, unless ``fn`` is a whole-document load (``resets``; ``clean_start``, A3)."""
+    the same operation, unless ``fn`` is a whole-document load (``resets``; ``clean_start``, A3).
+
+    A request's operation checks its lease again here, with the lock held (``check_request``,
+    re-audit ISO-2): the old holder's late request never runs on the next holder's session."""
     lock = op_lock(session)
     try:
         await asyncio.wait_for(lock.acquire(), timeout=max(0.001, wait_s))
@@ -117,6 +161,7 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
         raise SessionBusyError(busy_text(session)) from None
     _claim(session, True)
     try:
+        check_request(session)  # in_use from here: a release (on the loop) now refuses
         if take_slot is not None:
             session.waiting_for_slot = True
             try:
