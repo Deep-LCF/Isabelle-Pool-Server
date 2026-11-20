@@ -48,7 +48,7 @@ from server.app.services.backend_waits import (
 from server.app.services.fill_splits import (  # noqa: F401  (re-exported: the split helpers' old home)
     DEADLINE, OUTCOME_FALSE, OUTCOME_SKIPPED, OUTCOME_SPLIT, SPLIT_INTRO, SPLIT_SHAPES, STAGE_HAMMER,
     STAGE_ISAR, STAGE_SPLIT, STAGE_TRY0, close_split, finish_split, group_leaves,
-    leaf_methods_by_split, mark_split, skeleton_spans, split_leaves, split_skeleton,
+    leaf_methods_by_split, mark_split, reclose, skeleton_spans, split_leaves, split_skeleton,
     split_with_leaves, unsplit)
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.sledgehammer_budget import fill_probe_wait_s, http_wait_at_s
@@ -424,6 +424,7 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
             if r.stage == STAGE_SPLIT:
                 finish_split(r, [], why)
         job.error = f"split pass: {why}; the splits were reverted"  # the job ends `error` (IR-61)
+        job.splits_closed = True
         return
     report = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
     spans = skeleton_spans(job, bad)  # each split's own leaves, by line (audit F4)
@@ -436,6 +437,7 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     grouped, cut = leaf_methods_by_split(splits, job.leaf_results, spans), cut_why(job)
     for r in splits:  # not one leaf tried: the hammer's verdict (J12); some: says why (FILL-2)
         close_split(r, job.leaves_by_split.get(r.target.index, []), grouped.get(r.target.index, []), cut)
+    job.splits_closed = True
 
 
 def cut_why(job: Any) -> Optional[str]:
@@ -450,6 +452,7 @@ def _unsplit_all(job: Any) -> None:
     for r in job.results:
         if r.stage == STAGE_SPLIT:
             unsplit(r)
+    job.splits_closed = True
 
 
 class PastDeadline(Exception):
@@ -496,7 +499,11 @@ def close_rows(job: Any, why: Optional[str] = None) -> None:
         job.status = "error" if job.error else "cancelled" if job.cancelled else "done"
         why = (f"not tried: the job stopped ({job.error})" if job.error and job.cancelled
                else "cancelled before this sorry was tried" if job.cancelled else None)
-    from server.app.services.fill_sorries import OUTCOME_SKIPPED  # noqa: PLC0415  (cycle)
+    if not job.splits_closed:  # a cancel or an error came first: close each split row (FILL-1)
+        for r in job.results:
+            if r.stage == STAGE_SPLIT:
+                reclose(job, r, cut_why(job) or "the job ended")
+        job.splits_closed = True
     for r in job.results:
         if r.outcome != OUTCOME_SKIPPED:
             continue

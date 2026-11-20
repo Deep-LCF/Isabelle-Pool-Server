@@ -149,7 +149,7 @@ def close_split(result: Any, leaves: List[Any], methods: List[Optional[str]],
     kept with its proved leaves, or reverted when none was proved (``finish_split``). A leaf not
     tried says why, and so does the row: a split with untried leaves never reads as "none
     proved", which would mean tried and failed (re-audit FILL-2)."""
-    untried = [lr for lr in leaves if lr.outcome == OUTCOME_SKIPPED]
+    untried = [lr for lr in leaves if not _tried(lr)]
     if why is None or not untried:
         finish_split(result, methods, None)
         return
@@ -163,3 +163,37 @@ def close_split(result: Any, leaves: List[Any], methods: List[Optional[str]],
     result.reason = (f"split into {k} leaves, {proved} proved; {n} not tried ({why})" if proved
                      else f"split into {k} leaves: {len(leaves) - n} tried, none proved; "
                           f"{n} not tried ({why})")
+
+
+def _tried(leaf: Any) -> bool:
+    """A leaf a step answered, also one whose answer came after a cancel (``late_step``)."""
+    return leaf.outcome != OUTCOME_SKIPPED or any(
+        st.outcome != OUTCOME_SKIPPED for st in getattr(leaf, "per_subgoal", []))
+
+
+def methods_of(result: Any, leaves: List[Any]) -> List[Optional[str]]:
+    """A split row's leaf proofs in leaf order, padded to its K (as ``leaf_methods_by_split``)."""
+    k = max(1, int(getattr(result, "split_k", 1) or 1))
+    out = [(lr.replacement if lr.outcome == SH_PROVED else None) for lr in leaves[:k]]
+    return out + [None] * (k - len(out))
+
+
+def reclose(job: Any, result: Any, why: str) -> None:
+    """Close (again) a split row with the leaves known now, its late results included: a cancel
+    or an error before the split pass closed it, or a leaf's step that answered after the cancel
+    (re-audit FILL-1). No leaf known (the reload never ran): back to the hammer's verdict, so
+    ``patched_text`` never holds a skeleton Isabelle did not check."""
+    leaves = list((getattr(job, "leaves_by_split", None) or {}).get(result.target.index, []))
+    if not leaves:
+        unsplit(result, why)
+        return
+    result.stage = STAGE_SPLIT
+    close_split(result, leaves, methods_of(result, leaves), why)
+
+
+def split_of(job: Any, leaf: Any) -> Any:
+    """The split row whose leaf ``leaf`` is, or None."""
+    for index, leaves in (getattr(job, "leaves_by_split", None) or {}).items():
+        if any(lr is leaf for lr in leaves):
+            return next((r for r in job.results if r.target.index == index), None)
+    return None

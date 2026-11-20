@@ -203,3 +203,108 @@ def test_c3_a_reload_that_waited_for_the_lock_past_the_deadline_does_not_run() -
     print("\nC3 reloads:", len(sess.loads), "| row:", row.outcome, row.stage, repr(row.reason))
     assert not sess.loads  # the reload never ran
     assert row.stage == "sledgehammer" and "max_total_s" in str(row.reason)  # the hammer's verdict
+
+
+# --- C4 (FILL-1): a cancel or an error during the split pass closes each split row ------------
+
+
+def test_c4_a_late_leaf_proof_after_a_cancel_is_on_the_split_row_and_in_patched_text() -> None:
+    """Leaf 1 fails, leaf 2's step is in flight when the job is cancelled and proves it."""
+    def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
+        if not s.pass2:
+            return NONE if i == 0 else {"found": True, "subgoals": 1,
+                                        "results": ["Try this: by simp (1 ms)"]}
+        if i == 4:
+            time.sleep(0.5)
+            return {"found": True, "subgoals": 1, "results": ["Try this: by auto (1 ms)"]}
+        return NONE
+
+    async def go() -> Any:
+        mgr = _FMgr()
+        sess = _FSess(probes={0: CONJ}, hammer=hammer, reload_report=RELOAD)
+        job = _start(mgr, sess, TWO, TWO_CMDS, try0_s=1, split=True)
+        while not (sess.calls and sess.calls[-1][1] == 4 and sess.calls[-1][3]):
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.05)
+        await mgr.cancel_job(sess.session_id, sess)
+        return job.to_dict()
+
+    body = asyncio.run(go())
+    row = body["results"][0]
+    print("\nC4 split row:", row["outcome"], row["split"], repr(row["reason"]), "| leaves:", _leaves(row))
+    print("C4 patched_text:", repr(body["patched_text"]))
+    assert body["status"] == "cancelled"
+    assert _leaves(row)[1][1:3] == ("proved", "by auto")  # the late proof is on the leaf
+    assert row["split"] == {"k": 2, "proved": 1}           # ... on the split row
+    assert "subgoal by auto" in body["patched_text"]       # ... and in patched_text
+
+
+def test_c4_a_cancelled_split_whose_leaves_failed_is_reverted_and_every_untried_leaf_says_why() -> None:
+    """Three leaves: leaf 1 fails, leaf 2 fails late (in flight at the cancel), leaf 3 untried."""
+    def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
+        if s.pass2 and i == 4:
+            time.sleep(0.4)
+        return NONE
+
+    async def go() -> Any:
+        mgr = _FMgr()
+        sess = _FSess(probes={0: CONJ3}, hammer=hammer, reload_report=RELOAD3)
+        job = _start(mgr, sess, ONE3, ONE_CMDS, try0_s=1, split=True)
+        while not (sess.calls and sess.calls[-1][1] == 4 and sess.calls[-1][3]):
+            await asyncio.sleep(0.01)
+        await mgr.cancel_job(sess.session_id, sess)
+        return job.to_dict()
+
+    body = asyncio.run(go())
+    row = body["results"][0]
+    print("\nC4b split row:", row["outcome"], row["split"], repr(row["reason"]), "| leaves:", _leaves(row))
+    print("C4b patched_text:", repr(body["patched_text"]))
+    assert row["outcome"] != "split" and "subgoal" not in body["patched_text"]  # reverted
+    assert all(lf[3] for lf in _leaves(row) if lf[1] == "skipped")  # each untried leaf says why
+    assert "cancelled" in str(row["reason"])
+
+
+def test_c4_a_cancel_before_the_reload_leaves_no_unchecked_skeleton() -> None:
+    """Target a is marked split; the cancel comes while target b runs: no reload ever ran."""
+    def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
+        if i == 2:
+            time.sleep(0.4)
+        return NONE
+
+    async def go() -> Any:
+        mgr = _FMgr()
+        sess = _FSess(probes={0: CONJ}, hammer=hammer, reload_report=RELOAD)
+        job = _start(mgr, sess, TWO, TWO_CMDS, try0_s=1, split=True)
+        while not (sess.calls and sess.calls[-1][1] == 2):
+            await asyncio.sleep(0.01)
+        await mgr.cancel_job(sess.session_id, sess)
+        return job.to_dict(), sess
+
+    body, sess = asyncio.run(go())
+    row = body["results"][0]
+    print("\nC4c rows:", [(r["outcome"], r["stage"], r["reason"]) for r in body["results"]])
+    print("C4c reloads:", len(sess.loads), "patched_text:", repr(body["patched_text"]))
+    assert not sess.loads and row["outcome"] != "split" and row["stage"] == "sledgehammer"
+    assert "cancelled" in str(row["reason"]) and "for a second pass" not in str(row["reason"])
+    assert "apply (intro" not in body["patched_text"]  # Isabelle never checked that skeleton
+
+
+def test_c4_an_error_before_the_split_pass_closes_the_split_rows() -> None:
+    """Target a is marked split; target b's step loses the session: the job ends `error`."""
+    def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
+        if i == 2:
+            raise RuntimeError("the gateway went away")
+        return NONE
+
+    async def go() -> Any:
+        mgr = _FMgr()
+        sess = _FSess(probes={0: CONJ}, hammer=hammer, reload_report=RELOAD)
+        job = _start(mgr, sess, TWO, TWO_CMDS, try0_s=1, split=True)
+        await _until_over(job)
+        return job.to_dict()
+
+    body = asyncio.run(go())
+    row = body["results"][0]
+    print("\nC4d status:", body["status"], "| row:", row["outcome"], row["stage"], repr(row["reason"]))
+    assert body["status"] == "error"
+    assert row["outcome"] != "split" and "apply (intro" not in body["patched_text"]

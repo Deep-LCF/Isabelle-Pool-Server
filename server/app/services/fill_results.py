@@ -123,9 +123,18 @@ def late_step(job: Any, target: Any, subgoal: int, isar: bool, fut: Any) -> None
         if rep is not None and not build_patch(_base_text(job, row), [target], {target.index: rep})[1]:
             row.outcome, row.replacement, row.reason = SH_PROVED, rep, None
             row.stage = fill_splits.STAGE_ISAR if isar else fill_splits.STAGE_HAMMER
+            _reclose_split(job, row)
             return
     row.reason = (f"cancelled while this sorry was tried; its last step (subgoal {subgoal}) "
                   f"answered {step.outcome}")
+    _reclose_split(job, row)
+
+
+def _reclose_split(job: Any, row: Any) -> None:
+    """A leaf's late result changes its split row: closed again with it (re-audit FILL-1)."""
+    split = fill_splits.split_of(job, row)
+    if split is not None:
+        fill_splits.reclose(job, split, fill_stages.cut_why(job) or "the job ended")
 
 
 def late_probe(job: Any, row: Any, fut: Any) -> None:
@@ -137,3 +146,4 @@ def late_probe(job: Any, row: Any, fut: Any) -> None:
     fill_stages.read_probe(row, reply)
     if fill_stages.apply_try0(row, reply) or fill_stages.apply_nitpick(row):
         row.reason = row.reason if row.outcome != SH_PROVED else None
+        _reclose_split(job, row)
