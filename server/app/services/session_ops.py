@@ -161,7 +161,8 @@ def _claim(session: Any, acquire: bool) -> None:
 
 async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
                    take_slot: Optional[Callable[[], Awaitable[Any]]] = None, *,
-                   resets: bool = False) -> "asyncio.Future[T]":
+                   resets: bool = False,
+                   check: Optional[Callable[[], None]] = None) -> "asyncio.Future[T]":
     """Take the lock (at most ``wait_s``), then ``take_slot`` if given, claim ``in_use``, start
     ``fn`` in a thread and return its future. The lock and the claim are released when that
     future is done.
@@ -180,7 +181,9 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
     the same operation, unless ``fn`` is a whole-document load (``resets``; ``clean_start``, A3).
 
     A request's operation checks its lease again here, with the lock held (``check_request``,
-    re-audit ISO-2): the old holder's late request never runs on the next holder's session."""
+    re-audit ISO-2): the old holder's late request never runs on the next holder's session.
+    ``check`` is the caller's own condition, also run once the lock is held: when it raises,
+    nothing runs (a fill job's probe or reload after ``max_total_s``, re-audit FILL-4)."""
     lock = op_lock(session)
     try:
         await asyncio.wait_for(lock.acquire(), timeout=max(0.001, wait_s))
@@ -189,6 +192,8 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
     _claim(session, True)
     try:
         check_request(session)  # in_use from here: a release (on the loop) now refuses
+        if check is not None:
+            check()
         if take_slot is not None:
             session.waiting_for_slot = True
             try:
@@ -213,10 +218,10 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
 
 async def run_op(session: Any, fn: Callable[[], T], wait_s: float,
                  take_slot: Optional[Callable[[], Awaitable[Any]]] = None, *,
-                 resets: bool = False) -> T:
+                 resets: bool = False, check: Optional[Callable[[], None]] = None) -> T:
     """``start_op`` and wait for the result. Shielded: a cancelled request leaves the thread
     (and so the lock) to finish, like ``asyncio.to_thread``'s thread."""
-    fut = await start_op(session, fn, wait_s, take_slot, resets=resets)
+    fut = await start_op(session, fn, wait_s, take_slot, resets=resets, check=check)
     return await asyncio.shield(fut)
 
 

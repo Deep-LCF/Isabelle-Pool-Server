@@ -146,3 +146,60 @@ def test_c2_the_lsp_advises_calling_again_for_work_the_budget_cut() -> None:
     print("\nC2 LSP advice:", advice)
     assert "prove by hand): line(s) [8]" in advice  # only the row that was tried and failed
     assert "before line(s) [5]" in advice and "isabelle_fill_sorries again" in advice
+
+
+# --- C3 (FILL-4): the probe and the reload check the deadline once they hold the lock ---------
+
+
+def test_c3_a_probe_that_waited_for_the_lock_past_the_deadline_does_not_run() -> None:
+    """Another operation of the lease holds the session from before the deadline to after it."""
+    probe_starts: List[float] = []
+
+    class _Sess(_FSess):
+        def fill_probe_at_command(self, *a: Any) -> Any:
+            probe_starts.append(time.time())
+            return super().fill_probe_at_command(*a)
+
+    async def go() -> Any:
+        mgr, sess = _FMgr(), _Sess()
+        lock = session_ops.op_lock(sess)
+        await lock.acquire()  # e.g. an interactive /sledgehammer of the same lease
+        job = _start(mgr, sess, 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
+                     max_total_s=0.3, try0_s=1)
+        await asyncio.sleep(0.5)
+        lock.release()
+        await _until_over(job)
+        return job, sess
+
+    job, sess = asyncio.run(go())
+    row = job.results[0]
+    print("\nC3 probe starts:", probe_starts, "| hammer steps:", len(sess.calls), "| row:",
+          row.outcome, row.reason)
+    assert not probe_starts and not sess.calls
+    assert row.outcome == "skipped" and "max_total_s" in str(row.reason)
+
+
+def test_c3_a_reload_that_waited_for_the_lock_past_the_deadline_does_not_run() -> None:
+    """Pass 1 ends before the deadline; another operation holds the session until after it."""
+    def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
+        time.sleep(0.25)
+        return NONE
+
+    async def go() -> Any:
+        mgr = _FMgr()
+        sess = _FSess(probes={0: CONJ}, hammer=hammer, reload_report=RELOAD_ONE)
+        job = _start(mgr, sess, ONE, ONE_CMDS, try0_s=1, split=True, max_total_s=0.4)
+        while not sess.calls:  # pass 1's step runs: queue up behind it for the session
+            await asyncio.sleep(0.005)
+        lock = session_ops.op_lock(sess)
+        await lock.acquire()  # ours once the step has ended, before the reload asks
+        await asyncio.sleep(max(0.0, job.created_at + job.max_total_s + 0.15 - time.time()))
+        lock.release()
+        await _until_over(job)
+        return job, sess
+
+    job, sess = asyncio.run(go())
+    row = job.results[0]
+    print("\nC3 reloads:", len(sess.loads), "| row:", row.outcome, row.stage, repr(row.reason))
+    assert not sess.loads  # the reload never ran
+    assert row.stage == "sledgehammer" and "max_total_s" in str(row.reason)  # the hammer's verdict

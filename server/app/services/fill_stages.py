@@ -38,7 +38,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import BackendRunningTimeout, State, StrictRefused
@@ -113,13 +113,15 @@ async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dic
     try:
         fut = await session_ops.start_op(  # one operation per session (SRV-26)
             session, lambda: run_with_memory_hooks(call, session, manager),
-            probe_wait_s() + job.try0_s + job.nitpick_s)
+            probe_wait_s() + job.try0_s + job.nitpick_s, check=deadline_check(job))  # FILL-4
         try:
             reply, override = await asyncio.shield(fut)
         except asyncio.CancelledError:  # the job was cancelled: a try0 proof still counts (J1)
             from server.app.services.fill_results import late_probe  # noqa: PLC0415  (cycle)
             fut.add_done_callback(lambda f: late_probe(job, result, f))
             raise
+    except PastDeadline:  # the lock wait used the rest: the hammer step says why it did not run
+        return {}
     except Exception as exc:  # pylint: disable=broad-exception-caught
         logger.warning("fill probe failed index=%s: %s", result.target.index, exc)
         return _probe_not_run(result, str(exc))
@@ -384,9 +386,7 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     close out each split target: kept with its proved leaves, or reverted. Nothing starts after
     ``max_total_s`` (verify J12): a split whose leaves were not tried is the hammer's verdict."""
     if past_deadline(job):
-        for r in job.results:
-            if r.stage == STAGE_SPLIT:
-                unsplit(r)
+        _unsplit_all(job)
         return
     patched, bad = job.patched_text()
 
@@ -410,7 +410,11 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
         return out
 
     try:
-        await session_ops.run_op(session, load, report_call_wait_s(job.load_timeout))
+        await session_ops.run_op(session, load, report_call_wait_s(job.load_timeout),
+                                 check=deadline_check(job))  # once the session is ours (FILL-4)
+    except PastDeadline:
+        _unsplit_all(job)
+        return
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)  # the job's handler discards the session
         why = "; ".join(exc.findings) if isinstance(exc, StrictRefused) else \
@@ -440,6 +444,25 @@ def cut_why(job: Any) -> Optional[str]:
     if job.error:
         return f"the job stopped ({job.error})"
     return "the job was cancelled" if job.cancelled else DEADLINE if past_deadline(job) else None
+
+
+def _unsplit_all(job: Any) -> None:
+    for r in job.results:
+        if r.stage == STAGE_SPLIT:
+            unsplit(r)
+
+
+class PastDeadline(Exception):
+    """``max_total_s`` ran out while an operation of the job waited for its session."""
+
+
+def deadline_check(job: Any) -> Callable[[], None]:
+    """``session_ops.start_op``'s ``check``: refuse to start once ``max_total_s`` has run out (the
+    probe and the reload, as ``take_slot`` does for a step; re-audit FILL-4)."""
+    def check() -> None:
+        if past_deadline(job):
+            raise PastDeadline()
+    return check
 
 
 def past_deadline(job: Any) -> bool:
