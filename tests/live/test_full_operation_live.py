@@ -90,6 +90,7 @@ def test_f12_a_load_that_times_out_says_the_document_is_empty(api: Api) -> None:
         assert (body["state"], body["retry"]) == ("reset", "larger_timeout"), body
         err = body["error"] or ""
         assert ("empty" in err or "reset" in err) and "the document is unchanged" not in err, body
+        assert "the document is unchanged" not in (body.get("output") or ""), body  # re-audit G6
         assert _source(s).strip() == "", "the answer said reset, so the source must be empty"
 
 
