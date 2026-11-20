@@ -8,7 +8,10 @@
   set by the caller), start sessions and load the workload one by one until
   the tool refuses (IPS: 503 ``memory_pressure``, admission) or a process is
   killed (``memory.events oom_kill`` grows, a prover disappears, a tool call
-  fails); then the time until the next session can be started again.
+  fails); then, after releasing half the sessions, one more session is asked
+  for once: ``recovery_s`` is its time, or None with ``recovery_refusal`` (the
+  server's answer) or ``recovery_error``. It is not asked for again (owner,
+  2026-11-20, E3; it used to be retried every 5 s for up to 300 s).
 - ``kill_probe`` (E4): with k loaded sessions, kill the newest session's
   prover (the highest-pid ``poly`` ≥ 64 MB under the tool's tree) and ask
   the other sessions for an answer within 30 s.
@@ -42,6 +45,21 @@ def _write(out: Path, body: Dict[str, Any]) -> Path:
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(body, fh, indent=1, default=str)
     return path
+
+
+def _refusal(exc: BaseException) -> Optional[Dict[str, Any]]:
+    """An HTTP refusal's ``status``, ``error``, ``detail``, ``state``, ``retry`` (the caller
+    contract); None for an error with no answer (a PIDE MCP failure, a timeout)."""
+    resp = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+    if resp is None:
+        return None
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    body = body if isinstance(body, dict) else {}
+    return {"status": resp.status_code,
+            **{k: body.get(k) for k in ("error", "detail", "state", "retry")}}
 
 
 # ------------------------------------------------------------------- E2
@@ -97,12 +115,11 @@ async def pressure(  # pylint: disable=too-many-locals,too-many-statements,too-m
     max_sessions: int = 64,
     patterns: Optional[List[str]] = None,
     cgroup_dir: Optional[str] = None,
-    recover_wait_s: float = 300.0,
 ) -> Dict[str, Any]:
     """E3: add a session and load the workload, again and again, until the
-    tool refuses or something dies; then wait for recovery and try once more.
-    The sampler records the whole run (``samples.jsonl``) with the limit's
-    cgroup when given."""
+    tool refuses or something dies; then release half and try once more (not
+    again: E3, module docstring). The sampler records the whole run
+    (``samples.jsonl``) with the limit's cgroup when given."""
     out.mkdir(parents=True, exist_ok=True)
     sampler = Sampler(
         str(out / "samples.jsonl"), patterns=patterns or [], cgroup_dir=cgroup_dir
@@ -225,14 +242,12 @@ async def pressure(  # pylint: disable=too-many-locals,too-many-statements,too-m
             if release is not None:
                 await release()
             recovered: Optional[float] = None
-            deadline = time.monotonic() + recover_wait_s
-            while time.monotonic() < deadline:
-                try:
-                    await driver.start_session(i)
-                    recovered = round(time.monotonic() - t_stop, 1)
-                    break
-                except Exception:  # pylint: disable=broad-exception-caught
-                    await asyncio.sleep(5.0)
+            try:  # once: a refusal is recorded, not retried
+                await driver.start_session(i)
+                recovered = round(time.monotonic() - t_stop, 1)
+            except Exception as exc:  # pylint: disable=broad-exception-caught
+                body["recovery_error"] = f"{type(exc).__name__}: {exc}"[:300]
+                body["recovery_refusal"] = _refusal(exc)
             body["recovery_s"] = recovered
             body["outcome"] = "ok"
         except asyncio.CancelledError:

@@ -281,8 +281,10 @@ def test_a_refused_acquire_is_recorded_and_the_census_goes_on(corpus_dir):
     assert cl.closed == ["s1"]
 
 
-def test_census_retries_a_busy_close(corpus_dir):
-    """Review 1d9d674 S2: each file's close goes through close_all."""
+def test_census_reports_a_busy_close(corpus_dir):
+    """Review 1d9d674 S2: each file's close goes through close_all. Since the
+    owner's E3 (2026-11-20) a refused close is not sent again: it is reported
+    with its lease, to be closed by hand."""
 
     class Busy(FakeClient):
         def __init__(self):
@@ -292,15 +294,16 @@ def test_census_retries_a_busy_close(corpus_dir):
         async def close_session(self, sid, lease_id=None):
             if sid == "s1":
                 self.tries += 1
-                if self.tries < 2:
-                    raise RuntimeError("409 SessionBusyError")
+                raise RuntimeError("409 SessionBusyError")
             return await super().close_session(sid, lease_id)
 
     files = corpus.load_corpus(str(corpus_dir))
     cl = Busy()
     left = []
     asyncio.run(census.run_census(cl, files, field="HOL", unclosed=left))
-    assert cl.closed == ["s1", "s2"] and cl.tries == 2 and left == []
+    assert cl.closed == ["s2"] and cl.tries == 1
+    assert [(u["session_id"], u["lease_id"]) for u in left] == [("s1", "l1")]
+    assert "SessionBusyError" in left[0]["error"] and left[0]["refusal"] is None
 
 
 def test_the_census_gate():

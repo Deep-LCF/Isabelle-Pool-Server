@@ -15,7 +15,9 @@ proved by a cold build?
 Cold builds run ``build_concurrency`` at a time; the server's cap
 (``ISABELLE_MAX_CONCURRENT_BIGSTEP_BUILDS``) is not reported, so the cell polls
 the builds in flight and records the most it saw (plan review S4). A refused
-build (503 memory_pressure / pool_full) waits Retry-After and is retried.
+build (503 memory_pressure / pool_full) is recorded with the server's answer
+(``refusal``: no cold verdict) and not sent again (owner, 2026-11-20, E3; it
+used to wait Retry-After and be retried).
 
     python -m trainmetrics.run_t4 [--local-smoke] [--ips-external]
 """
@@ -38,12 +40,18 @@ from .corpus import CorpusFile, corpus_sha, load_corpus, load_paths
 from .harness import cell_arg_parser, cli_extra, open_registry, run_cli_cell
 from .metrics_t4 import summarize_t4
 from .metrics_t5 import load_samples
-from .replay import RETRYABLE, SessionRef, _acquire_retrying, close_all, verify_in_file
+from .replay import (
+    SessionRef,
+    acquire_once,
+    answer_fields,
+    close_all,
+    refusal_of,
+    verify_in_file,
+)
 from .run_t1 import usable_stems
 from .spans import strip_comments
 from .t5_core import DEAD, classify
 
-BUILD_RETRIES = 12
 # the header: "theory NAME" at the start of a line, then "imports" (review
 # 51f1be2 S1: a markup command before it may contain the word "theory")
 THEORY_RE = re.compile(r'^\s*theory\s+"?([^\s"]+)"?\s+imports\b', re.M)
@@ -71,6 +79,7 @@ class VariantRecord:  # pylint: disable=too-many-instance-attributes
     in_session: Optional[Dict[str, Any]] = None
     cold: Optional[Dict[str, Any]] = None
     stopped: Optional[str] = None  # the file's session died before this variant
+    refusal: Optional[Dict[str, Any]] = None  # the server's answer to a refused acquire
 
 
 def _session_view(rec: Any, rolled_back: bool) -> Dict[str, Any]:
@@ -132,12 +141,13 @@ async def in_session_file(  # pylint: disable=too-many-arguments,too-many-locals
     checked at the sampled blocks; a session per file (D6)."""
     out: List[VariantRecord] = []
     rows = census_file.get("blocks") or []
-    try:
-        acq, _r, _w = await _acquire_retrying(client, cf, heap, "trainmetrics-t4")
+    try:  # asked for once: a refusal is recorded, not retried (E3)
+        acq = await acquire_once(client, cf, heap, "trainmetrics-t4")
     except Exception as exc:  # pylint: disable=broad-exception-caught
         why = f"acquire: {type(exc).__name__}: {exc}"[:200]
+        refusal = refusal_of(exc)
         return [
-            VariantRecord(cf.stem, i, v, True, stopped=why)
+            VariantRecord(cf.stem, i, v, True, stopped=why, refusal=refusal)
             for i in sorted(picks)
             for v in mutate.VARIANTS
         ]
@@ -198,57 +208,52 @@ async def cold_build(  # pylint: disable=too-many-arguments
     timeout_s: float,
     sem: asyncio.Semaphore,
 ) -> Dict[str, Any]:
-    """The cold verdict of ``text`` (theory ``stem``); a refusal waits
-    Retry-After and is retried."""
-    retries = 0
+    """The cold verdict of ``text`` (theory ``stem``), one build. A refused or
+    failed build (not 200) is no verdict (``accepted`` None) with the server's
+    answer in ``refusal``; it is not sent again (owner, 2026-11-20, E3).
+    ``retries`` stays 0, kept for the record schema."""
     async with sem:
         t0 = time.monotonic()
-        while True:
-            try:
-                r = await client.verify_bigstep_text(
-                    stem, text, field=heap, timeout=timeout_s
-                )
-            except Exception as exc:  # pylint: disable=broad-exception-caught
-                return {
-                    "accepted": None,
-                    "error": f"{type(exc).__name__}: {exc}"[:300],
-                    "wall_s": round(time.monotonic() - t0, 3),
-                    "retries": retries,
-                }
-            try:
-                body = r.json() if r.content else {}
-            except ValueError:
-                body = {}
-            if (
-                r.status_code == 503
-                and body.get("error") in RETRYABLE
-                and retries < BUILD_RETRIES
-            ):
-                retries += 1
-                await asyncio.sleep(max(1.0, float(r.headers.get("Retry-After", 5))))
-                continue
-            ok = r.status_code == 200
-            wall = round(time.monotonic() - t0, 3)
+        try:
+            r = await client.verify_bigstep_text(
+                stem, text, field=heap, timeout=timeout_s
+            )
+        except Exception as exc:  # pylint: disable=broad-exception-caught
             return {
-                "accepted": bool(body.get("success")) if ok else None,
-                "http": r.status_code,
-                "error": (
-                    None
-                    if body.get("success")
-                    else str(body.get("error") or body.get("detail") or "")[-300:]
-                ),
-                "server_s": body.get("execution_time"),
-                # the server keeps successful builds in a per-process cache and
-                # answers a hit with execution_time 0.0 (review a0ddeaa S1)
-                "cached": bool(
-                    ok
-                    and body.get("success")
-                    and body.get("execution_time") == 0.0
-                    and wall < 0.5
-                ),
-                "wall_s": wall,
-                "retries": retries,
+                "accepted": None,
+                "error": f"{type(exc).__name__}: {exc}"[:300],
+                "refusal": refusal_of(exc),
+                "wall_s": round(time.monotonic() - t0, 3),
+                "retries": 0,
             }
+        try:
+            body = r.json() if r.content else {}
+        except ValueError:
+            body = {}
+        body = body if isinstance(body, dict) else {}
+        ok = r.status_code == 200
+        wall = round(time.monotonic() - t0, 3)
+        return {
+            "accepted": bool(body.get("success")) if ok else None,
+            "http": r.status_code,
+            "error": (
+                None
+                if body.get("success")
+                else str(body.get("error") or body.get("detail") or "")[-300:]
+            ),
+            "refusal": None if ok else answer_fields(r),
+            "server_s": body.get("execution_time"),
+            # the server keeps successful builds in a per-process cache and
+            # answers a hit with execution_time 0.0 (review a0ddeaa S1)
+            "cached": bool(
+                ok
+                and body.get("success")
+                and body.get("execution_time") == 0.0
+                and wall < 0.5
+            ),
+            "wall_s": wall,
+            "retries": 0,
+        }
 
 
 def part_a_row(cf: CorpusFile, census_file: Dict[str, Any]) -> Dict[str, Any]:

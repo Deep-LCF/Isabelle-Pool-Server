@@ -124,7 +124,6 @@ def test_pressure_samples_the_tools_own_scope(tmp_path, monkeypatch):
             w,
             tmp_path / "p",
             max_sessions=5,
-            recover_wait_s=5,
             cgroup_dir="/sys/fs/cgroup/caller.scope",
         )
     )
@@ -149,7 +148,7 @@ def test_pressure_survives_sigterm_with_a_manifest(tmp_path, monkeypatch):
 
     drv = Terminating()
     body = asyncio.run(
-        experiments.pressure(drv, w, tmp_path / "p", max_sessions=5, recover_wait_s=5)
+        experiments.pressure(drv, w, tmp_path / "p", max_sessions=5)
     )
     m = json.load(open(tmp_path / "p" / "manifest.json"))
     assert body["outcome"] == "terminated" and m["outcome"] == "terminated"
@@ -196,7 +195,7 @@ def test_pressure_stops_at_the_refusal_and_measures_recovery(tmp_path, monkeypat
     monkeypatch.setattr(experiments, "_dmesg_oom", lambda: [])
     drv = FakeIPS(refuse_at=3)
     body = asyncio.run(
-        experiments.pressure(drv, w, tmp_path / "p", max_sessions=10, recover_wait_s=5)
+        experiments.pressure(drv, w, tmp_path / "p", max_sessions=10)
     )
     assert body["sessions_before_stop"] == 3 and body["stop_reason"].startswith(
         "http 503: memory_pressure"

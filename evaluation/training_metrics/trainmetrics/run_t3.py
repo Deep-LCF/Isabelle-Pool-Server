@@ -52,8 +52,9 @@ from .metrics_t3 import STRATA, summarize_t3
 from .replay import (
     BlockRecord,
     SessionRef,
-    _acquire_retrying,
+    acquire_once,
     open_session,
+    refusal_of,
     verify_in_file,
 )
 from .run_t1 import usable_stems
@@ -114,7 +115,8 @@ class StateRecord:  # pylint: disable=too-many-instance-attributes
     census_prefix_proved: int
     session_id: str = ""
     create_s: Optional[float] = None
-    create_retries: int = 0
+    create_refusal: Optional[Dict[str, Any]] = None  # the server's answer (refusal_of)
+    create_retries: int = 0  # always 0 since E3 (no retry); kept for the schema
     create_wait_s: float = 0.0
     fresh: Optional[Dict[str, Any]] = None  # (f) after the create
     save_s: Optional[float] = None
@@ -317,11 +319,10 @@ async def run_state(  # pylint: disable=too-many-arguments
     rec.t_start = time.time()
     t0 = time.monotonic()
     try:  # a stop (CancelledError) propagates; the create closes what it got
-        acq, rec.create_retries, rec.create_wait_s = await _acquire_retrying(
-            client, cf, heap, "trainmetrics-t3", create=True
-        )
+        acq = await acquire_once(client, cf, heap, "trainmetrics-t3", create=True)
     except Exception as exc:  # pylint: disable=broad-exception-caught
         rec.error = f"create: {type(exc).__name__}: {exc}"[:300]
+        rec.create_refusal = refusal_of(exc)  # not retried (owner, 2026-11-20, E3)
         rec.t_end = time.time()
         return rec
     rec.create_s = round(time.monotonic() - t0, 4)

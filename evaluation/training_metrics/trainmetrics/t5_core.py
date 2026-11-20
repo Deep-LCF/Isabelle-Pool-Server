@@ -20,8 +20,9 @@ from .corpus import CorpusFile, sha256_text
 from .replay import (
     BlockRecord,
     SessionRef,
-    _acquire_retrying,
+    acquire_once,
     close_all,
+    refusal_of,
     verify_block,
     verify_in_file,
 )
@@ -82,6 +83,7 @@ class T5FileRecord:  # pylint: disable=too-many-instance-attributes
     theory_name: str = ""
     acquire_s: float = 0.0
     acquire_error: Optional[str] = None
+    acquire_refusal: Optional[Dict[str, Any]] = None  # the server's answer, not retried (E3)
     enter_s: float = 0.0
     enter_error: Optional[str] = None
     prefix_blocks: int = 0
@@ -278,11 +280,10 @@ async def run_file(  # pylint: disable=too-many-arguments,too-many-locals
     rec = T5FileRecord(stem=cf.stem, worker=worker, t_start=time.time())
     t0 = time.monotonic()
     try:  # a stop (CancelledError) propagates; the acquire closes what it got
-        acq, _retries, _waited = await _acquire_retrying(
-            client, cf, heap, "trainmetrics-t5"
-        )
+        acq = await acquire_once(client, cf, heap, "trainmetrics-t5")
     except Exception as exc:  # pylint: disable=broad-exception-caught
         rec.acquire_error = f"{type(exc).__name__}: {exc}"[:300]
+        rec.acquire_refusal = refusal_of(exc)
         rec.t_end = time.time()
         return rec
     rec.acquire_s = round(time.monotonic() - t0, 4)

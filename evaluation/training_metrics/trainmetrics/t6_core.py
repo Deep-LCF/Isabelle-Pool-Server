@@ -8,7 +8,8 @@ Every call is an *event* ``{worker, stem, kind, t_start, wall_s, ...}`` in one
 list for the cell — kinds ``acquire``, ``enter``, ``advance`` (``phase``
 ``prefix`` before the file's first problem), ``checkpoint``, ``rollout``,
 ``restore``, ``integrity``, ``rollback`` (an advance kept unproved, undone
-before its retry) and ``close`` (the session's, review f0d85df S2) — so the
+before its retry: events written before 2026-11-20) and ``close`` (the
+session's, review f0d85df S2) — so the
 rates and time shares are computed from the timestamps
 (:mod:`trainmetrics.metrics_t6`).
 
@@ -17,9 +18,10 @@ rates and time shares are computed from the timestamps
   ``memory``, ``prover_died``, ``session_gone`` and ``error`` are their own
   classes outside the rollout counts. A dead session (prover died, or 404)
   stops the file, as does a restore that fails.
-- **Advance (S5):** a corpus block the census proved that does not prove is
-  retried once at the maximum budget (600 s); if it still does not prove the
-  file stops with ``advance_failed``.
+- **Advance (S5):** a corpus block the census proved that does not prove
+  stops the file with ``advance_failed``. It is not sent again (owner,
+  2026-11-20, E3: no automatic retry; it used to be retried once at the
+  maximum budget, 600 s, its event marked ``retried``).
 - **Integrity (S1, stage 6a):** the node source hash before the checkpoint
   and again at the group's end, after its last candidate (and restore): they
   must be equal, so any text a restore or a discard left behind shows; if not,
@@ -43,11 +45,11 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from . import mutate
 from .corpus import CorpusFile
 from .replay import (
-    BUDGET_MAX_S,
     BlockRecord,
     SessionRef,
-    _acquire_retrying,
+    acquire_once,
     open_session,
+    refusal_of,
     verify_block,
     verify_in_file,
 )
@@ -85,9 +87,10 @@ class FileRecord:  # pylint: disable=too-many-instance-attributes
     problems: List[int] = field(default_factory=list)
     groups_done: int = 0
     session_id: str = ""
-    acquire_retries: int = 0
+    acquire_retries: int = 0  # always 0 since E3 (no retry); kept for the schema
     acquire_wait_s: float = 0.0
     acquire_error: Optional[str] = None
+    acquire_refusal: Optional[Dict[str, Any]] = None  # the server's answer (refusal_of)
     enter_error: Optional[str] = None
     stopped: Optional[str] = None  # why the file stopped early
     t_start: float = 0.0
@@ -172,26 +175,7 @@ async def advance(ctx: FileCtx, i: int, phase: str) -> Optional[str]:
         return blk.error_kind
     if blk.proved or not row.get("proved"):
         return None
-    if classify(blk) == "kept":  # in the document but not proved: undo first
-        await ctx.call(
-            "rollback",
-            ctx.client.rollback(ctx.sess.session_id, lease_id=ctx.sess.lease_id),
-            index=i,
-        )
-    retry = await verify_block(
-        ctx.client,
-        ctx.sess,
-        ctx.cf.blocks[i],
-        stem=ctx.cf.stem,
-        index=i,
-        block_sha=ctx.cf.block_sha[i],
-        census_commands=row.get("n_commands"),
-        budget_s=BUDGET_MAX_S,
-    )
-    ctx.verify_event("advance", retry, phase=phase, census_proved=True, retried=True)
-    if retry.error_kind in DEAD:
-        return retry.error_kind
-    return None if retry.proved else "advance_failed"
+    return "advance_failed"  # not sent again (E3): the file stops, its session closes
 
 
 def candidates_t6a(block: str) -> List[Tuple[str, Optional[str]]]:
@@ -327,16 +311,17 @@ class CellCtx:  # pylint: disable=too-many-instance-attributes
 async def _acquire(
     cell: CellCtx, cf: CorpusFile, rec: FileRecord
 ) -> Optional[Dict[str, Any]]:
-    """The file's session (refusals retried, as T1), as an ``acquire`` event;
-    None when it could not be had."""
+    """The file's session, asked for once (a refusal is not retried, owner
+    2026-11-20, E3), as an ``acquire`` event; None when it could not be had."""
     t_start, t0 = time.time(), time.monotonic()
     acq: Optional[Dict[str, Any]] = None
     try:  # a stop (CancelledError) propagates; the acquire closes what it got
-        acq, rec.acquire_retries, rec.acquire_wait_s = await _acquire_retrying(
+        acq = await acquire_once(
             cell.client, cf, cell.heap, f"trainmetrics-t6-w{rec.worker}"
         )
     except Exception as exc:  # pylint: disable=broad-exception-caught
         rec.acquire_error = f"{type(exc).__name__}: {exc}"[:300]
+        rec.acquire_refusal = refusal_of(exc)
     cell.events.append(
         {
             "worker": rec.worker,
@@ -347,6 +332,7 @@ async def _acquire(
             "retries": rec.acquire_retries,
             "wait_s": rec.acquire_wait_s,
             "error": rec.acquire_error,
+            "refusal": rec.acquire_refusal,
         }
     )
     return acq

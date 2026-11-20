@@ -1,9 +1,10 @@
 """Training metrics stage 5: T3 branch cost — the stratified state sample, a
 cell on a fake server (create, replay, checkpoint, continue, restores each
 followed at once by the block, rollbacks each followed by a settled verify, a
-new node), a continuation that fails, a session that dies, a refused create
-retried, the summary (branch = restore + at once - settled, review 07120bc B1)
-and the T3 snippet."""
+new node), a continuation that fails, a session that dies, the summary (branch
+= restore + at once - settled, review 07120bc B1) and the T3 snippet. A refused
+create is not retried since the owner's E3 (2026-11-20):
+test_round2_decisions_eval.py."""
 
 from __future__ import annotations
 
@@ -124,10 +125,6 @@ def _setup(tmp_path, names=("Ta", "Tb")):
     return files, census
 
 
-async def _no_sleep(_s):
-    return None
-
-
 def test_states_are_stratified_seeded_and_have_a_proved_continuation(tmp_path):
     files, census = _setup(tmp_path)
     assert len(files[0].blocks) == N_BLOCKS
@@ -207,26 +204,6 @@ def test_a_failed_continuation_skips_restore_and_a_dead_prover_stops_the_state(
     assert srv.closed == ["s1", "s2"]
     s = metrics_t3.summarize_t3([asdict(rec)])
     assert s["complete"] == 0 and s["stopped"] == [("Ta", 7, "prover_died")]
-
-
-def test_a_refused_create_is_retried(tmp_path, monkeypatch):
-    monkeypatch.setattr(run_t3.asyncio, "sleep", _no_sleep)  # the Retry-After waits
-    files, census = _setup(tmp_path, names=("Ta",))
-    srv = Fake(refuse_creates=2)
-    rec = asyncio.run(
-        run_t3.run_state(
-            srv,
-            files[0],
-            1,
-            census["files"][0],
-            heap="HOL",
-            registry={},
-            on_change=lambda _r: None,
-            repeats=(1, 2),
-        )
-    )
-    assert rec.create_retries == 2 and rec.create_wait_s == 2.0 and rec.error is None
-    assert len(rec.restores) == 1 and len(rec.rollbacks) == 1
 
 
 BASE = {"success": True, "proved": True, "n_commands": 1, "statuses": {"ok": 1}}

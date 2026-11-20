@@ -91,6 +91,12 @@ LIMIT=48G HEAP=HOL-Analysis scripts/12_run_e3_pressure.sh   # refusal (IPS) vs k
 scripts/13_run_e4_kill.sh                    # kill one prover among 8; do the others answer?
 ```
 
+E3's recovery: after the stop, half the sessions are released and one more session is asked for
+once. `recovery_s` is the time from the stop to that session, or null with `recovery_refusal` (the
+server's `status`, `error`, `detail`, `state`, `retry`) or `recovery_error`. It is not asked for
+again (owner, 2026-11-20, E3: no automatic retry); runs before that retried every 5 s for up to
+300 s (`--recover-wait-s`, removed).
+
 ## 7. Analyse and hand over
 
 ```bash

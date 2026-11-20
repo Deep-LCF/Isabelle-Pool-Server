@@ -21,7 +21,6 @@ import shutil
 import sys
 import time as time_mod
 from pathlib import Path
-from typing import Any
 
 # Allow importing from repo root
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -222,30 +221,6 @@ async def warmup_lsp(session, cfg, logger, file_path: Path) -> None:
         logger.log_text("SETUP warmup_lsp", "ok")
     except Exception as e:  # noqa: BLE001 — warm-up is best-effort
         logger.log_text("SETUP warmup_lsp", f"warm-up failed (ignored): {e}")
-
-
-ARBITER_RETRIES = 4
-ARBITER_RETRY_S = 15.0
-
-
-async def _check_with_headroom(
-    problem, final_thy_path: Path, gym_url: str, logger
-) -> dict[str, Any]:
-    """`check` with retries on a memory 503: right after the attempt's session
-    is destroyed the cgroup still counts it for a few seconds and the
-    bigstep build admission refuses (seen in the fill_sorries smoke)."""
-    verdict: dict[str, Any] = {"solved": False, "error": "arbiter not run", "build_log": ""}
-    for attempt in range(ARBITER_RETRIES):
-        verdict = await check(problem, final_thy_path, gym_url=gym_url)
-        err = str(verdict.get("error") or "")
-        if verdict["solved"] or "503" not in err or attempt == ARBITER_RETRIES - 1:
-            return verdict
-        logger.log_text(
-            "ARBITER_RETRY",
-            f"503 from the arbiter server ({err[:80]}); retrying in {ARBITER_RETRY_S}s",
-        )
-        await asyncio.sleep(ARBITER_RETRY_S)
-    return verdict
 
 
 async def run_attempt(
@@ -488,12 +463,11 @@ async def run_attempt(
                 pass
         # Arbiter (must be before logger.close() to keep the file descriptor open).
         # The file session was just destroyed; its memory leaves the cgroup a few
-        # seconds later, and the arbiter's build is admitted against memory — a
-        # 503 memory_pressure here is retried while that settles (review ed2d751 S5).
+        # seconds later, and the arbiter's build is admitted against memory. A 503
+        # memory_pressure here is no verdict on the attempt: it is not sent again
+        # (owner, 2026-11-20, E3; review ed2d751 S5 used to retry it 4 x 15 s).
         if final_thy_path.exists():
-            verdict = await _check_with_headroom(
-                problem, final_thy_path, cfg.arbiter_gym_url, logger
-            )
+            verdict = await check(problem, final_thy_path, gym_url=cfg.arbiter_gym_url)
             logger.log_text("ARBITER_VERDICT", (
                 f"solved={verdict['solved']} "
                 f"error={verdict.get('error')} "

@@ -106,6 +106,17 @@ Ubuntu server; if the two differ, this README is right.
 - **Verified = proved** (`success ∧ ¬proof_open ∧ ¬used_sorry ∧ ¬timed_out`); every rate and p95 has a timeout
   column beside it.
 - **Outcome classes**: `memory`, `prover_died`, `session_gone` are their own classes; a dead session stops its file.
+- **No automatic retry (owner, 2026-11-20, E3)**: a call the server refuses or fails is sent once and recorded with
+  the server's `status`, `error`, `detail`, `state` and `retry` (`replay.refusal_of`), and the cell goes on without
+  it. A refused acquire or create skips its file (`acquire_refusal`, T3 `create_refusal`, T4 `refusal`, T6's
+  `acquire` event `refusal`); a refused cold build is no cold verdict (T4 `cold.refusal`); a refused close leaves the
+  session in `unclosed` / `open_sessions` with its lease and `refusal`, to be closed by hand; a T6 advance that does
+  not prove stops its file (`advance_failed`). The record fields `acquire_retries`, `acquire_wait_s`,
+  `create_retries`, `create_wait_s`, T4 `cold.retries` and T6 `advances.retried` stay, always 0 now; cells run
+  before 2026-11-20 retried a refused acquire, create or build after `Retry-After` (up to 12 times), a refused
+  close for 60 s, and a T6 advance once at 600 s. Kept: polls of a running call's state, waits for a server to come
+  up, T5's budget ladder (a seed that times out is run at the next budget: the measurement itself), and a census
+  rerun that you start, which runs the files whose acquire failed.
 - **Integrity**: T3, T6a and T6b check the node source at points where no restore's pending work can be absorbed (a
   source read waits for a stable snapshot); T5 hashes the source before a seed and after the attempt.
 - **Resolution**: `verify_chunk` re-reads the node every 0.1 s (`session.output_delay`); every latency steps by it;

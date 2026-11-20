@@ -7,6 +7,11 @@ cannot be scored, so it STOPS THE RUN: nothing more is scored. Before, it was "n
 run against an old server dropped every failure out of pass@1. The new ``retry`` word
 ``unknown`` is no verdict. A call that got no answer at all keeps today's handling.
 
+E3 (owner): the harnesses no longer repeat a refused or failed call on their own (acquire and
+create, cold build, close, T6's advance, the LSP runner's arbiter call, memscale's recovery
+start). The call is recorded with the server's error, detail, state and retry, and the harness
+goes on.
+
 No Isabelle, no server, no model, no MCP server: fake clients only."""
 
 from __future__ import annotations
@@ -253,3 +258,249 @@ def test_e9_the_entry_points_end_a_stopped_run_with_its_message(monkeypatch: Any
                      and ast.unparse(n.test) == "__name__ == '__main__'")
         calls = [ast.unparse(c.func) for c in ast.walk(guard) if isinstance(c, ast.Call)]
         assert "run_until_stopped" in calls and "asyncio.run" not in calls, (path.name, calls)
+
+
+# --- E3: the harnesses do not repeat a refused or failed call on their own ---------------------
+# Owner (2026-11-20): "it is up to the caller whether to retry, so no automatic retry should be
+# allowed". A refused or failed call is recorded with the server's error, detail, state and
+# retry, and the harness goes on.
+
+_TM = ROOT / "evaluation" / "training_metrics"
+_MEMSCALE = ROOT / "evaluation" / "memory_scaling"
+_THY = 'theory {name}\n  imports Main\nbegin\n\nlemma {name}_1: "True" by simp\n\nend\n'
+_BODY = {"error": "memory_pressure", "detail": "used 91% of 14336 MB", "state": "unchanged",
+         "retry": "unknown"}
+
+
+def _fields(status: int, body: Dict[str, Any]) -> Dict[str, Any]:
+    """The refusal as the harness records it."""
+    return {"status": status, **{k: body.get(k) for k in ("error", "detail", "state", "retry")}}
+
+
+def _refused(status: int, body: Dict[str, Any]) -> httpx.HTTPStatusError:
+    req = httpx.Request("POST", "http://x/api/v1/sessions")
+    return httpx.HTTPStatusError(f"{status} {body['error']}", request=req,
+                                 response=httpx.Response(status, json=body, request=req))
+
+
+class _Retried(BaseException):
+    """Raised by a fake on a second call: a BaseException, so no harness handler hides it."""
+
+
+def _tm(monkeypatch: Any) -> Any:
+    monkeypatch.syspath_prepend(str(_TM))
+    import trainmetrics  # pylint: disable=import-outside-toplevel
+    return trainmetrics
+
+
+def _cf(tmp_path: Path, name: str = "Ta") -> Any:
+    from trainmetrics import corpus  # pylint: disable=import-outside-toplevel
+    p = tmp_path / f"{name}.thy"
+    p.write_text(_THY.format(name=name), encoding="utf-8")
+    return corpus.load_file(p)
+
+
+def _no_sleep(monkeypatch: Any, module: Any) -> List[float]:
+    """``asyncio.sleep`` recorded, not slept (``module.asyncio`` is the shared asyncio)."""
+    waits: List[float] = []
+
+    async def no_sleep(s: float, *_a: Any) -> None:
+        waits.append(s)
+
+    monkeypatch.setattr(module.asyncio, "sleep", no_sleep)
+    return waits
+
+
+class _Refusing:
+    """A server that refuses every acquire and create with ``status`` and ``body``."""
+
+    def __init__(self, status: int = 503, body: Optional[Dict[str, Any]] = None) -> None:
+        self.status, self.body = status, dict(body or _BODY)
+        self.calls = 0
+
+    async def acquire_session(self, **_kw: Any) -> Any:
+        self.calls += 1
+        raise _refused(self.status, self.body)
+
+    async def create_session(self, **_kw: Any) -> Any:
+        self.calls += 1
+        raise _refused(self.status, self.body)
+
+
+@pytest.mark.parametrize("word", ["memory_pressure", "pool_full"])
+def test_e3_a_refused_acquire_is_recorded_not_retried(monkeypatch: Any, tmp_path: Path,
+                                                      word: str) -> None:
+    """The census and T1 path (``replay_file_fresh``): one acquire, the refusal recorded."""
+    _tm(monkeypatch)
+    from trainmetrics import replay  # pylint: disable=import-outside-toplevel
+    waits = _no_sleep(monkeypatch, replay)
+    srv = _Refusing(body=dict(_BODY, error=word))
+    rr = asyncio.run(replay.replay_file_fresh(srv, _cf(tmp_path), heap="HOL"))
+    assert srv.calls == 1 and waits == [], (srv.calls, waits)
+    assert word in rr.acquire_error and rr.blocks == []
+    assert getattr(rr, "acquire_refusal", None) == _fields(503, dict(_BODY, error=word))
+    assert rr.acquire_retries == 0 and rr.acquire_wait_s == 0.0  # kept in the schema, always 0
+
+
+def test_e3_the_t5_and_t6_acquires_record_the_refusal(monkeypatch: Any, tmp_path: Path) -> None:
+    _tm(monkeypatch)
+    from trainmetrics import replay, t5_core, t6_core  # pylint: disable=import-outside-toplevel
+    waits = _no_sleep(monkeypatch, replay)
+    srv = _Refusing()
+    rec5 = asyncio.run(t5_core.run_file(srv, _cf(tmp_path), [], None, {"blocks": []}, heap="HOL",
+                                        registry={}, on_change=lambda _r: None))
+    assert srv.calls == 1 and "memory_pressure" in rec5.acquire_error
+    assert getattr(rec5, "acquire_refusal", None) == _fields(503, _BODY)
+    srv = _Refusing(body=dict(_BODY, error="pool_full"))
+    cell = type("Cell", (), {"client": srv, "heap": "HOL", "events": []})()
+    rec6 = t6_core.FileRecord(worker=0, stem="Ta")
+    assert asyncio.run(t6_core._acquire(cell, _cf(tmp_path), rec6)) is None  # noqa: SLF001
+    assert srv.calls == 1 and waits == []
+    want = _fields(503, dict(_BODY, error="pool_full"))
+    assert getattr(rec6, "acquire_refusal", None) == want
+    event = cell.events[0]
+    assert event["kind"] == "acquire" and event.get("refusal") == want and event["retries"] == 0
+
+
+def test_e3_a_refused_create_is_recorded_not_retried(monkeypatch: Any, tmp_path: Path) -> None:
+    """T3 creates a session per state: one create, the refusal recorded."""
+    _tm(monkeypatch)
+    from tests.test_trainmetrics_t3 import _setup  # pylint: disable=import-outside-toplevel
+    from trainmetrics import replay, run_t3  # pylint: disable=import-outside-toplevel
+    waits = _no_sleep(monkeypatch, replay)
+    files, census = _setup(tmp_path, names=("Ta",))
+    srv = _Refusing(body=dict(_BODY, error="pool_full"))
+    rec = asyncio.run(run_t3.run_state(srv, files[0], 1, census["files"][0], heap="HOL",
+                                       registry={}, on_change=lambda _r: None))
+    assert srv.calls == 1 and waits == [] and rec.error.startswith("create: ")
+    assert getattr(rec, "create_refusal", None) == _fields(503, dict(_BODY, error="pool_full"))
+    assert rec.create_retries == 0 and rec.create_wait_s == 0.0
+
+
+def test_e3_t4_records_a_refused_acquire_and_a_refused_build(monkeypatch: Any,
+                                                            tmp_path: Path) -> None:
+    _tm(monkeypatch)
+    from trainmetrics import replay, run_t4  # pylint: disable=import-outside-toplevel
+    waits = _no_sleep(monkeypatch, replay)
+    cf = _cf(tmp_path)
+    srv = _Refusing()
+    rows = asyncio.run(run_t4.in_session_file(srv, cf, {0}, {"blocks": [{"proved": True}]},
+                                              heap="HOL", registry={}, on_change=lambda _r: None))
+    assert srv.calls == 1 and rows and all(r.stopped.startswith("acquire: ") for r in rows)
+    assert all(getattr(r, "refusal", None) == _fields(503, _BODY) for r in rows)
+
+    class Builds:
+        calls = 0
+
+        async def verify_bigstep_text(self, stem: str, text: str, **_kw: Any) -> Any:
+            Builds.calls += 1
+            if Builds.calls > 1:
+                raise _Retried("the refused build was sent again")
+            return _answer(503, dict(_BODY, error="pool_full"))
+
+    async def one() -> Any:
+        return await run_t4.cold_build(Builds(), "Ta", _THY.format(name="Ta"), heap="HOL", timeout_s=60,
+                                       sem=asyncio.Semaphore(1))
+
+    cold = asyncio.run(one())
+    assert Builds.calls == 1 and waits == [] and cold["accepted"] is None and cold["http"] == 503
+    assert cold.get("refusal") == _fields(503, dict(_BODY, error="pool_full"))
+    assert cold["retries"] == 0  # kept in the schema, always 0
+
+
+def test_e3_close_all_closes_each_session_once(monkeypatch: Any) -> None:
+    """A close the server refuses (409 session_busy) is reported with the lease and the server's
+    fields, so it can be closed by hand; it is not sent again."""
+    _tm(monkeypatch)
+    from trainmetrics import replay  # pylint: disable=import-outside-toplevel
+    busy = {"error": "session_busy", "detail": "another operation holds the session",
+            "state": "unchanged", "retry": "after_seconds"}
+
+    class Closer:
+        def __init__(self) -> None:
+            self.tries: Dict[str, int] = {}
+
+        async def close_session(self, sid: str, lease_id: Optional[str] = None) -> Any:
+            self.tries[sid] = self.tries.get(sid, 0) + 1
+            if self.tries[sid] > 1:
+                raise _Retried(f"the close of {sid} was sent again")
+            if sid == "busy":
+                raise _refused(409, busy)
+            if sid == "gone":
+                raise _refused(404, {"error": "session_gone", "detail": "…", "state": "discarded",
+                                     "retry": "new_session"})
+            return {}
+
+    cl = Closer()
+    sessions = [replay.SessionRef("busy", "l1"), replay.SessionRef("gone", "l2"),
+                replay.SessionRef("ok", "l3")]
+    left = asyncio.run(replay.close_all(cl, sessions))
+    assert cl.tries == {"busy": 1, "gone": 1, "ok": 1}
+    assert [(x["session_id"], x["lease_id"]) for x in left] == [("busy", "l1")]
+    assert "session_busy" in left[0]["error"] and left[0].get("refusal") == _fields(409, busy)
+
+
+def test_e3_a_failed_advance_stops_the_file_without_a_retry(tmp_path: Path) -> None:
+    """T6: a corpus block the census proved that does not prove stops the file at once
+    (``advance_failed``); it is not sent again at the maximum budget."""
+    from tests.test_trainmetrics_t6 import Fake, _cell, _events, _setup  # noqa: PLC0415
+    files, census, originals = _setup(tmp_path, names=("Ta",))
+    cf = files[0]
+    srv = Fake(originals, flaky={cf.blocks[0]: 2})  # the corpus candidate and the advance fail
+    body = _cell(tmp_path, srv, files, census, workers=1)
+    adv = [e for e in _events(tmp_path) if e["kind"] == "advance" and e.get("index", 0) == 0]
+    assert len(adv) == 1 and not adv[0].get("retried"), adv
+    assert all(t != 600.0 for chunk, t in srv.budgets if chunk == cf.blocks[0])
+    assert body["summary"]["stopped"] == [("Ta", 0, "advance_failed")]
+    assert body["summary"]["advances"]["retried"] == 0
+
+
+def test_e3_the_lsp_runner_scores_each_attempt_once(monkeypatch: Any, tmp_path: Path,
+                                                   capsys: Any) -> None:
+    """A 503 from the arbiter's server is no verdict on that attempt; it is not sent again."""
+    module = "run_isabelle_pool_server_lsp"
+    runner, _calls, results = _runner_world(monkeypatch, tmp_path, module, None)
+    # the removed retry waited 15 s; on a tree that still has it, the test must not wait
+    monkeypatch.setattr(runner, "ARBITER_RETRY_S", 0.0, raising=False)
+    calls: List[str] = []
+
+    async def fake_check(problem: Any, path: Path, gym_url: str, **_kw: Any) -> Dict[str, Any]:
+        calls.append(problem.name)
+        return {"solved": False, "error": "HTTP 503 memory_pressure: used 91%", "build_log": "",
+                "retry": "unknown", "no_verdict": True}
+
+    monkeypatch.setattr(runner, "check", fake_check)
+    asyncio.run(runner.main())
+    capsys.readouterr()
+    rows = _rows(results)
+    assert calls == ["P1", "P1", "P2", "P2"], calls
+    assert len(rows) == 4 and all(r.arbiter_no_verdict for r in rows)
+
+
+def test_e3_memscale_recovery_is_one_try(monkeypatch: Any, tmp_path: Path) -> None:
+    """E3 pressure: after the stop and the release, one more session is asked for once; a
+    refusal is recorded with the server's fields."""
+    monkeypatch.syspath_prepend(str(_MEMSCALE))
+    from memscale import experiments  # pylint: disable=import-outside-toplevel
+    from tests.test_memscale_experiments import FakeIPS, _workload  # noqa: PLC0415
+    monkeypatch.setattr(experiments, "_dmesg_oom", lambda: [])
+    _no_sleep(monkeypatch, experiments)
+
+    class StillRefusing(FakeIPS):
+        after: List[int] = []
+
+        async def start_session(self, i: int) -> None:
+            if self.released:
+                StillRefusing.after.append(i)
+                if len(StillRefusing.after) > 1:
+                    raise _Retried("the refused start was sent again")
+            if i >= 3:
+                raise _refused(503, _BODY)
+            self.started.append(i)
+
+    drv = StillRefusing()
+    body = asyncio.run(experiments.pressure(drv, _workload(tmp_path), tmp_path / "p",
+                                            max_sessions=10))
+    assert len(StillRefusing.after) == 1 and drv.released == 1  # one start after the release
+    assert body["outcome"] == "ok" and body["recovery_s"] is None
+    assert body.get("recovery_refusal") == _fields(503, _BODY)

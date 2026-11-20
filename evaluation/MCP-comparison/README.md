@@ -416,6 +416,13 @@ Headline numbers use `arbiter_solved`. Field notes:
   from an open goal, matching the file-based systems' starting state.
 - **Truncated rounds.** `finish_reason=length` rounds are nudged, not killed
   (`n_truncated_rounds` is informational).
+- **No automatic retry of a server call (owner, 2026-11-20, E3).** The harness sends the
+  arbiter's build once: a 503 (`memory_pressure` right after the attempt's session is
+  destroyed, for one) is no verdict on that attempt, not retried (the LSP runner used to
+  retry it 4 × 15 s). Whether to retry a tool call is the agent's choice: its prompt says
+  what to do on a failure. Kept: the MCP server's startup retry (a process coming up),
+  polls of an evaluation's status, and the model client's retries of the LLM API (not a
+  prover call).
 
 ---
 

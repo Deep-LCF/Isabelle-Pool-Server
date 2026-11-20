@@ -56,7 +56,6 @@ async def amain(args: argparse.Namespace) -> int:
             max_sessions=args.max_sessions,
             patterns=patterns,
             cgroup_dir=args.cgroup_dir,  # IPS: its own scope wins (pressure())
-            recover_wait_s=args.recover_wait_s,
         )
         print(
             f"stop: {body.get('stop_reason')} after {body.get('sessions_before_stop')} sessions; "
@@ -84,7 +83,6 @@ def main(argv: Any = None) -> int:
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--max-sessions", type=int, default=64)
     ap.add_argument("--answer-s", type=float, default=30.0)
-    ap.add_argument("--recover-wait-s", type=float, default=300.0)
     ap.add_argument(
         "--memory-max", default=None, help="IPS: MemoryMax of its scope (E3)"
     )
