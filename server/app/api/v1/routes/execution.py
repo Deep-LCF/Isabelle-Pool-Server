@@ -3,7 +3,7 @@ entry, the lease-free big-step build, and the stateless header parser."""
 import asyncio
 from typing import Any, Optional
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter
 
 from server.app.core.config import Logging
 from server.app.errors import (BackendRunningTimeout, ImportsNotCovered, Refused, Retry, SessionError,
@@ -17,16 +17,16 @@ from server.app.services.backend_waits import (
     discard_state_unknown,
 )
 from server.app.services.import_coverage import as_header_failed, uncovered_imports
-from server.app.services import strict_steps
+from server.app.services import memory_suspension, strict_steps
 from server.app.services.session_ops import op_wait_s, run_op
-from server.app.services.success_checker import ERROR_KIND_PROVER_DIED
+from server.app.services.success_checker import ERROR_KIND_MEMORY, ERROR_KIND_PROVER_DIED
 from server.app.services.theory_parsing import parse_theory_header, suggested_field
 
 from ..outcomes import (
-    KEPT_NOTE, KEPT_RUNNING_NOTE, MEMORY_RETRY_AFTER_S, RESET_EMPTY_TEXT, RESET_OUTPUT,
+    KEPT_NOTE, KEPT_RUNNING_NOTE, RESET_EMPTY_TEXT, RESET_OUTPUT,
     RESET_TIMEOUT_TEXT, STEP_UNCHANGED, bigstep_outcome, chunk_failure_text, chunk_outcome,
     document_outcome, enter_note, session_note, step_outcome)
-from ..deps import EditingSession, LeasedSession, SessionManagerDep
+from ..deps import AddingSession, LeasedSession, SessionManagerDep
 from ..memory_hooks import (
     PROVER_DIED_TEXT,
     first_error_text,
@@ -56,7 +56,7 @@ logger = get_logger(__name__)
 
 @router.post("/api/v1/sessions/{session_id}/commands", response_model=CommandResponse)
 async def execute_command(
-    request: CommandRequest, session: EditingSession, session_manager: SessionManagerDep
+    request: CommandRequest, session: AddingSession, session_manager: SessionManagerDep
 ):
     logger.info(
         "executing command timeout=%s preview=%s",
@@ -67,15 +67,21 @@ async def execute_command(
     # a dead prover can answer a step with stale output, so its result is
     # overridden to a failure and the session discarded.
     # U16: the strict door before the step, the oracle walk after it (strict_steps).
-    (result, override), verdict = await run_op(session, lambda: strict_steps.guarded(
-        session, request.command,
-        lambda: run_with_memory_hooks(
-            lambda: session.execute_command(request.command, request.timeout),
-            session, session_manager),
-        kept=lambda out: bool(getattr(out[0], "success", False)), ran=lambda out: out[1] is None,
-        ok=lambda out: bool(getattr(out[0], "success", False)),
-        in_node=lambda out: bool(getattr(out[0], "in_node", False))),
-        op_wait_s(request.timeout))
+    def step() -> Any:  # a memory error: the step is undone in its own operation (decision 1)
+        out, verdict = strict_steps.guarded(
+            session, request.command,
+            lambda: run_with_memory_hooks(
+                lambda: session.execute_command(request.command, request.timeout),
+                session, session_manager),
+            kept=lambda out: bool(getattr(out[0], "success", False)), ran=lambda out: out[1] is None,
+            ok=lambda out: bool(getattr(out[0], "success", False)),
+            in_node=lambda out: bool(getattr(out[0], "in_node", False)))
+        return out, verdict, memory_suspension.step_undone(session, session_manager, out, verdict)
+
+    (result, override), verdict, memory = await run_op(session, step, op_wait_s(request.timeout))
+    if memory is not None:  # 503, every session suspended (owner, round 2 decision 1)
+        raise await memory_suspension.failed(session_manager, what="a step", state=memory[0],
+                                             error_text=memory[1])
     logger.info(
         "command finished success=%s execution_time=%s",
         getattr(result, "success", False),
@@ -107,7 +113,7 @@ async def execute_command(
 @router.post("/api/v1/sessions/{session_id}/verify_chunk", response_model=ChunkVerifyResponse)
 async def verify_chunk(
     request: ChunkVerifyRequest,
-    session: EditingSession,
+    session: AddingSession,
     session_manager: SessionManagerDep,
 ):
     logger.info(
@@ -167,6 +173,10 @@ async def verify_chunk(
         error_text, session_manager, timed_out=timed_out, override=override
     )
     state, retry = chunk_outcome(success, report, override)
+    memory = None if success or override else memory_suspension.report_line(report, session_manager)
+    if memory is not None:  # the backend rolled the chunk back; 503 (round 2 decision 1)
+        raise await memory_suspension.failed(session_manager, what="a chunk",
+                                             state=State(state or "rolled_back"), error_text=memory)
     chunk_error = override_error(override, report.get("error") or (  # a failure says why (G11)
         None if success else chunk_failure_text(report, error_text)))
     if override == ERROR_KIND_SESSION_POISONED and chunk_error and POISONED_TEXT not in chunk_error:
@@ -195,7 +205,7 @@ async def verify_chunk(
 @router.put("/api/v1/sessions/{session_id}/document", response_model=DocumentLoadResponse)
 async def load_document(
     request: DocumentLoadRequest,
-    session: EditingSession,
+    session: AddingSession,
     session_manager: SessionManagerDep,
 ):
     """Replace the session's whole document with ``text`` (the file-sync primitive
@@ -217,6 +227,9 @@ async def load_document(
         except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
             strict_steps.ran_unchecked(session, exc)
         rep = (session.last_chunk_report or {}).get("report")
+        memory = memory_suspension.load_undone(session, session_manager, out, rep)  # reset
+        if memory is not None:  # (owner, round 2 decision 1)
+            return out, rep, session.entered_thy, memory
         verdict = (strict_steps.check_document(  # U16: the door and the walk, after the load
             session, own_sorry=bool((rep or {}).get("used_sorry")),
             ok=bool(getattr(out[0], "success", False)),
@@ -226,6 +239,9 @@ async def load_document(
 
     (result, override), report, theory, verdict = await run_op(  # a load resets by itself (A3)
         session, load_and_report, op_wait_s(request.timeout), resets=True)
+    if isinstance(verdict, str):  # out of memory: the document was reset (round 2 decision 1)
+        raise await memory_suspension.failed(session_manager, what="a document load",
+                                             state=State.RESET, error_text=verdict)
     logger.info(
         "load_document finished success=%s execution_time=%s",
         getattr(result, "success", False),
@@ -278,7 +294,7 @@ async def get_last_report(session: LeasedSession):
 @router.post("/api/v1/sessions/{session_id}/enter_theory/{theory_name}")
 async def enter_theory(
     theory_name: str,
-    session: EditingSession,
+    session: AddingSession,
     session_manager: SessionManagerDep,
     request: Optional[EnterTheoryRequest] = None,
 ):
@@ -304,6 +320,10 @@ async def enter_theory(
                 lambda: session.enter_thy(theory_name, timeout=budget, imports=imports),
                 session, session_manager), op_wait_s(budget))
     except SessionError as exc:  # a rejected header is the client's input: 422
+        own = type(exc) is SessionError  # pylint: disable=unidiomatic-typecheck  (the header's)
+        if own and memory_suspension.memory_error(str(exc), session_manager):  # (decision 1)
+            raise await memory_suspension.failed(session_manager, what="a theory entry",
+                                                 state=State.ROLLED_BACK, error_text=str(exc)) from None
         raise as_header_failed(exc) from None
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
         raise SessionPoisoned(POISONED_TEXT)
@@ -317,8 +337,7 @@ async def enter_theory(
 
 
 @router.post("/api/v1/sessions/bigstep", response_model=CommandResponse)
-async def execute_big_step(request: BigStepTheoryRequest, session_manager: SessionManagerDep,
-                           response: Response):
+async def execute_big_step(request: BigStepTheoryRequest, session_manager: SessionManagerDep):
     result = await session_manager.verify_big_step_build(
         theory_name=request.theory_name,
         theory=request.theory,
@@ -328,9 +347,10 @@ async def execute_big_step(request: BigStepTheoryRequest, session_manager: Sessi
     )
     failed = not result.success  # big-step keeps nothing: a failure leaves no state (G31)
     error_kind = result.error_kind or (kind_for(result.error, session_manager) if failed else None)
+    if error_kind == ERROR_KIND_MEMORY:  # no verdict: 503, every session suspended (decision 1)
+        raise await memory_suspension.failed(session_manager, what="a big-step build",
+                                             state=State.UNCHANGED, error_text=result.error)
     state, retry, note = bigstep_outcome(result.success, result.retry, error_kind)
-    if retry == Retry.AFTER_SECONDS.value:  # out of memory: no verdict, retry later (B2, P7)
-        response.headers["Retry-After"] = str(MEMORY_RETRY_AFTER_S)
     return CommandResponse(
         success=result.success,
         output=result.output,

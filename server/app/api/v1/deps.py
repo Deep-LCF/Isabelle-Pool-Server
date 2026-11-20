@@ -30,7 +30,7 @@ from server.app.services.heap_pool import HeapPool
 from server.app.services.session import _Isabelle_Session
 from server.app.services.session_manager import SessionManager
 from server.app.services.session_ops import (
-    claim_edits, claim_request, fill_in_flight, fill_owns_document)
+    claim_adds, claim_edits, claim_request, fill_in_flight, fill_owns_document)
 from server.app.services.sledgehammer_slots import SlotWaitExpired
 
 logger = get_logger(__name__)
@@ -145,6 +145,18 @@ async def editing_in_request(session: _Isabelle_Session = Depends(leased_in_requ
 
 
 EditingSession = Annotated[_Isabelle_Session, Depends(editing_in_request)]
+
+
+async def adding_in_request(session: _Isabelle_Session = Depends(editing_in_request)
+                            ) -> _Isabelle_Session:
+    """A call that adds text to the document (step, chunk, load, theory entry, diagnostic): on a
+    session a memory error suspended, its operation runs only when memory is no longer critical,
+    read once it holds the lock (``memory_suspension.admit``; owner, round 2 decision 1)."""
+    claim_adds()
+    return session
+
+
+AddingSession = Annotated[_Isabelle_Session, Depends(adding_in_request)]
 
 
 @asynccontextmanager

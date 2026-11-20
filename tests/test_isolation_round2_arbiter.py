@@ -145,9 +145,13 @@ def test_b1_a_200_answer_that_is_no_verdict_is_recorded_as_no_verdict(world: Any
         verdict = _verdict_for(monkeypatch, tmp_path, OK_TEXT, _answer(resp.status_code, body))
         print(f"\nB1 {name}: server {resp.status_code} error_kind={body.get('error_kind')} "
               f"retry={body.get('retry')} -> solved={verdict['solved']} no_verdict={verdict['no_verdict']}")
-        assert resp.status_code == 200 and verdict["solved"] is False and verdict["no_verdict"] is True
+        assert verdict["solved"] is False and verdict["no_verdict"] is True
+    assert seen["check_unavailable"].status_code == 200
     assert seen["check_unavailable"].json()["error_kind"] == "check_unavailable"
-    assert seen["memory"].json()["error_kind"] == "memory"
+    # a build that ran out of memory: 503 memory_pressure, retry unknown (round 2 decision 1)
+    assert seen["memory"].status_code == 503
+    assert seen["memory"].json()["error"] == "memory_pressure"
+    assert seen["memory"].json()["retry"] == "unknown"
 
 
 # --- One case per retry value, and the answers with none ---------------------------------------

@@ -1,0 +1,236 @@
+"""A memory error suspends every session's incremental work (owner, 2026-11-20, round 2 decision 1).
+
+The owner: "the rollback is necessary, but another auto action after a certain timeout is a no
+go. When memory error occurs, all incremental actions should be immediately suspended." With the
+owner's answers to the follow-up questions:
+
+- Any memory error is answered 503 ``memory_pressure`` with ``retry: unknown`` (``failed``): a
+  step, chunk, theory entry or document load whose prover ran out of memory (the text it ran is
+  rolled back; a load's document is reset, since a load cannot be rolled back), a fill job's
+  sledgehammer step, and a big-step build (it keeps nothing). The 503 says what was undone and
+  carries the memory facts and the ``suspension``.
+- The error suspends every session (``suspend_all``): each is marked suspended, every fill job is
+  stopped (``status: "error"``: the server stopped it, not its caller, as a lost session's job,
+  G19; its ``error`` and its untried rows say why; a step already in its thread finishes and
+  still records its proof) and every run kept in the background by an incremental document
+  load is reset (its reset note says why). Steps already running finish.
+- A suspended session refuses a call that adds text (``session_ops.claim_adds``: a step,
+  ``verify_chunk``, ``PUT …/document``, ``enter_theory``, ``POST …/fill_sorries``, a
+  diagnostic) with 503 ``memory_pressure``, nothing ran, while memory is critical. There is no
+  timer (no automatic action after a time): the caller's next such call reads the memory tier
+  once it holds the session (``admit``); below critical, the call runs and the session's
+  suspension ends. Rollback, checkpoint restore, reads, release and close are never refused.
+
+The cause names only what ran out of memory, never another session's id or text: every
+suspended caller sees it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+
+from server.app.core.config import Memory
+from server.app.core.logging import get_logger
+from server.app.errors import MemoryPressure, State
+from server.app.services.memory_hooks import kind_for
+from server.app.services.strict_steps import _rolled_back, reset_document
+from server.app.services.success_checker import ERROR_KIND_MEMORY
+
+logger = get_logger(__name__)
+
+#: What the caller is told about the suspension in every 503 it causes or meets.
+SUSPENDED_TEXT = ("a memory error suspends every session's work: every fill job was stopped, "
+                  "runs kept in the background were reset, and a call that adds text is refused "
+                  "while memory is critical")
+UNKNOWN_TEXT = ("whether a retry helps is unknown: the caller decides from the memory facts "
+                "(GET /api/v1/memory)")
+UNDONE = {
+    State.ROLLED_BACK: "the text was rolled back: the document is as before",
+    State.RESET: "the document was reset: it is empty now",
+    State.UNCHANGED: "nothing was kept",
+}
+
+
+@dataclass(frozen=True)
+class Suspension:
+    """One memory error's suspension: when, what ran out of memory, and how to read the memory
+    facts now (the manager's ``memory_facts``, which reads the tier)."""
+
+    since: float
+    cause: str
+    facts: Callable[[], Dict[str, Any]] = field(compare=False, repr=False)
+
+    def body(self) -> Dict[str, Any]:
+        return {"since": round(self.since, 3), "cause": self.cause}
+
+
+def memory_error(text: Optional[str], manager: Any, *, timed_out: bool = False) -> bool:
+    """True when ``text`` (Isabelle's error) says the prover ran out of memory."""
+    return kind_for(text, manager, timed_out=timed_out) == ERROR_KIND_MEMORY
+
+
+def _texts(messages: Any) -> List[str]:
+    out: List[str] = []
+    for m in messages or []:
+        t = m.get("text") if isinstance(m, dict) else (m if isinstance(m, str) else getattr(m, "text", None))
+        sev = m.get("sev") if isinstance(m, dict) else getattr(m, "sev", "error")
+        if t and sev in (None, "error"):
+            out.append(str(t))
+    return out
+
+
+def memory_line(texts: Iterable[Optional[str]], manager: Any, *, timed_out: bool = False) -> Optional[str]:
+    """The first of ``texts`` that says the prover ran out of memory, else None."""
+    for t in texts:
+        if t and memory_error(t, manager, timed_out=timed_out):
+            return t
+    return None
+
+
+def step_undone(session: Any, manager: Any, out: Any, verdict: Any) -> Optional[Tuple[State, str]]:
+    """In a step's operation: a failed step whose error says the prover ran out of memory is
+    rolled back when it stayed in the document (permissive keeps a failed step); returns the
+    state left and Isabelle's line, or None when it was no memory error."""
+    result, override = out
+    if override or result is None or getattr(result, "success", False):
+        return None
+    line = memory_line([getattr(result, "error", None), *_texts(getattr(result, "messages", None))],
+                       manager, timed_out=bool(getattr(result, "timed_out", False)))
+    if line is None:
+        return None
+    if getattr(result, "in_node", False) and not getattr(verdict, "rolled_back", False):
+        _rolled_back(session, "a memory error")  # a failed rollback: poisoned, 404 (IR-38)
+        return State.ROLLED_BACK, line
+    gone = getattr(result, "inserted", False) or getattr(verdict, "rolled_back", False)
+    return (State.ROLLED_BACK if gone else State.UNCHANGED), line
+
+
+def report_line(report: Optional[Dict[str, Any]], manager: Any, *extra: Optional[str]) -> Optional[str]:
+    """The memory line of a chunk or load report (any command's error, the report's own), or
+    None."""
+    rep = report or {}
+    texts: List[Optional[str]] = [rep.get("error"), *extra]
+    for c in rep.get("commands") or []:
+        texts.extend(_texts(c.get("messages")))
+    return memory_line(texts, manager, timed_out=bool(rep.get("timed_out")))
+
+
+def load_undone(session: Any, manager: Any, out: Any, report: Optional[Dict[str, Any]]) -> Optional[str]:
+    """In a document load's operation: a load whose error says the prover ran out of memory
+    resets the document (a load cannot be rolled back); returns Isabelle's line, or None."""
+    result, override = out
+    if override or result is None or getattr(result, "success", False):
+        return None
+    line = report_line(report, manager, getattr(result, "error", None))
+    if line is None:
+        return None
+    reset_document(session, "the reset after a memory error")  # failed: poisoned, 404 (IR-46)
+    return line
+
+
+def matched(text: Optional[str]) -> str:
+    """The pattern that made ``text`` a memory error: the cause's words (no other text)."""
+    lower = (text or "").lower()
+    for pat in Memory.ERROR_PATTERNS:
+        if pat.lower() in lower:
+            return pat
+    return "Interrupt while memory was critical"
+
+
+def sessions_of(manager: Any) -> List[Any]:
+    lock, lru = getattr(manager, "_lock", None), getattr(manager, "_lru", None)
+    if lru is None:
+        return []
+    if lock is None:
+        return list(lru.values())
+    with lock:
+        return list(lru.values())
+
+
+def _facts(manager: Any) -> Dict[str, Any]:
+    try:
+        return dict(manager.memory_facts(None))
+    except Exception:  # pylint: disable=broad-exception-caught
+        logger.exception("memory facts unavailable for a memory answer")
+        return {}
+
+
+def suspend_all(manager: Any, cause: str) -> Suspension:
+    """On the event loop: mark every session suspended, cancel every fill job, reset every run
+    kept in the background. Returns at once; the cancels and resets run as their own tasks
+    (each waits for its session's running step, which finishes)."""
+    s = Suspension(time.time(), cause, lambda: _facts(manager))
+    manager.memory_suspension = s
+    loop = asyncio.get_running_loop()
+    for session in sessions_of(manager):
+        vars(session)["memory_suspension"] = s
+        if getattr(session, "background_since", None) is not None:
+            loop.create_task(_reset_kept(manager, session, s))
+    jobs = getattr(manager, "_jobs", None)
+    for job in list((jobs() if callable(jobs) else {}).values()):
+        if job.status in ("queued", "running"):  # stopped by the server, not by its caller:
+            job.cancelled, job.error = True, (  # it ends "error", as a lost session's (G19)
+                f"stopped by a memory error ({cause}, at {_when(s)}): {SUSPENDED_TEXT}; the "
+                "results so far are kept")
+            task = getattr(job, "task", None)
+            if task is not None and not task.done():
+                task.cancel()  # a parked step stops now; a running one finishes in its thread
+    logger.error("memory error: every session suspended cause=%s", cause)
+    return s
+
+
+def _when(s: Suspension) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(s.since))
+
+
+async def _reset_kept(manager: Any, session: Any, s: Suspension) -> None:
+    from server.app.services import kept_runs, session_ops  # noqa: PLC0415  (cycle)
+    from server.app.services.backend_waits import discard_if_poisoned  # noqa: PLC0415
+    session_ops.no_request()
+    why = f"a memory error ({s.cause}) at {_when(s)} suspended every session, so the server reset the document"
+    try:
+        await session_ops.run_op(session, lambda: kept_runs.stop_kept_run(session, why),
+                                 session_ops.op_wait_s())
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        if not await asyncio.to_thread(discard_if_poisoned, exc, session, manager, "kept-run reset"):
+            logger.exception("resetting a kept run after a memory error failed session_id=%s",
+                             getattr(session, "session_id", "?"))
+
+
+async def failed(manager: Any, *, what: str, state: State, error_text: Optional[str]) -> MemoryPressure:
+    """The 503 for a call whose own work ran out of memory (its text already undone, as
+    ``state`` says), after suspending every session."""
+    s = suspend_all(manager, f"{what} ran out of memory ({matched(error_text)})")
+    facts = await asyncio.to_thread(s.facts)
+    line = (error_text or "").strip().splitlines()[0][:300] if (error_text or "").strip() else matched(error_text)
+    return MemoryPressure(
+        f"{what} ran out of memory: {line}; {UNDONE[state]}; this is no verdict on the text. "
+        f"{SUSPENDED_TEXT}. {UNKNOWN_TEXT}",
+        facts={**facts, "suspension": s.body()}, state=state)
+
+
+def suspended(session: Any) -> Optional[Suspension]:
+    own = vars(session) if hasattr(session, "__dict__") else {}
+    s = own.get("memory_suspension")
+    return s if isinstance(s, Suspension) else None
+
+
+async def admit(session: Any) -> None:
+    """With the session's lock held, for a call that adds text: a suspended session reads the
+    memory tier now; critical, 503 (nothing ran); otherwise its suspension ends here and the
+    call runs. No timer ends a suspension: only the caller's call does."""
+    s = suspended(session)
+    if s is None:
+        return
+    facts = await asyncio.to_thread(s.facts)
+    if facts.get("state") == "critical":
+        raise MemoryPressure(
+            f"this session is suspended since {_when(s)}: {s.cause}. {SUSPENDED_TEXT}; memory "
+            f"is still critical, so nothing ran. {UNKNOWN_TEXT}",
+            facts={**facts, "suspension": s.body()}, state=State.UNCHANGED)
+    vars(session).pop("memory_suspension", None)
+    logger.info("memory suspension ended by the caller's call session_id=%s tier=%s",
+                getattr(session, "session_id", "?"), facts.get("state"))

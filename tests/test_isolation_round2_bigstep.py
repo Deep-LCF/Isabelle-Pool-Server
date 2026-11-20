@@ -1,7 +1,7 @@
 """Isolation round 2, the big-step items (reviewer, 2026-11-20; BUILDER_BRIEF_ISOLATION_ROUND2).
 
-B2 (P7): a build that ran out of memory is no verdict on the text, so it answers
-``retry: after_seconds``, not ``change_input``. B3 (owner Q2 = (c)): a build that timed out after
+B2 (P7): a build that ran out of memory is no verdict on the text, so it never answers
+``change_input`` (owner, round 2 decision 1: it answers 503 ``memory_pressure``, ``retry: unknown``). B3 (owner Q2 = (c)): a build that timed out after
 the request's waits had used more than the setup allowance did not have its full time: a server
 error (503 ``bigstep_time_cut``), not the 200 timeout. The tests use a faked ``isabelle build``
 (``asyncio.create_subprocess_exec`` patched) and a real ``BuildVerifier``; Isabelle's global
@@ -130,29 +130,28 @@ def _post(client: TestClient, name: str = "Foo", timeout: float = 60) -> Any:
 # ------------------------------------------------------- B2 (P7): a memory failure is no verdict
 
 
-def test_p7_bigstep_memory_failure_answers_after_seconds(api, fake_build, tmp_path):
-    """The reviewer's scratch test, inverted: a build that fails with Isabelle's out-of-memory
-    line answers ``error_kind: memory`` with ``retry: after_seconds`` and ``Retry-After``."""
+def test_p7_bigstep_memory_failure_is_no_verdict(api, fake_build, tmp_path):
+    """The reviewer's scratch test, inverted, then the owner's decision 1 (2026-11-20): a build
+    that fails with Isabelle's out-of-memory line is no verdict: 503 memory_pressure, state
+    unchanged, retry unknown (no wait advised; B2's 200 after_seconds is replaced)."""
     fake_build["rc"] = 1
     fake_build["err"] = b"*** Out of memory\n"
     r = _post(api(_BigStepManager(tmp_path)))
     body = r.json()
-    assert r.status_code == 200, body
-    assert body["success"] is False and body["theory_verified"] is False
-    assert body["error_kind"] == "memory"
-    assert body["retry"] == "after_seconds" and body["state"] == "unchanged"
-    assert r.headers.get("Retry-After") == "5"
-    assert "no verdict" in (body["note"] or "")
+    assert r.status_code == 503 and body["error"] == "memory_pressure", body
+    assert body["retry"] == "unknown" and body["state"] == "unchanged"
+    assert "Retry-After" not in r.headers
+    assert "no verdict" in body["detail"]
 
 
-def test_p7_an_interrupt_at_critical_memory_answers_after_seconds(api, fake_build, tmp_path):
+def test_p7_an_interrupt_at_critical_memory_is_no_verdict(api, fake_build, tmp_path):
     """The route's classifier also calls a bare ``Interrupt`` at the ``critical`` tier memory:
     the same answer."""
     fake_build["rc"] = 1
     fake_build["err"] = b"*** Interrupt\n"
     r = _post(api(_BigStepManager(tmp_path, memory_state="critical")))
     body = r.json()
-    assert body["error_kind"] == "memory" and body["retry"] == "after_seconds", body
+    assert r.status_code == 503 and body["retry"] == "unknown", body
 
 
 def test_p7_a_proof_failure_still_answers_change_input(api, fake_build, tmp_path):

@@ -27,7 +27,8 @@ from server.app.core import metrics
 from server.app.core.logging import get_logger
 from server.app.errors import SessionBusyError
 from server.app.services.atp_attribution import AtpAttributionMixin
-from server.app.services import backend_waits, fill_results, fill_splits, fill_stages, session_ops
+from server.app.services import (backend_waits, fill_results, fill_splits, fill_stages,
+                                 memory_suspension, session_ops)
 from server.app.services.sledgehammer_budget import http_wait_at_s
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.sledgehammer_slots import SlotWaitExpired
@@ -574,6 +575,10 @@ class FillJobMixin(AtpAttributionMixin):
         if (reply or {}).get("outdated"):  # not tried: no verdict, no goal count (IR-53)
             return StepResult(subgoal, OUTCOME_SKIPPED, ms=ms, reason=fill_stages.OUTDATED_REASON)
         step = _classify_step(reply or {})
+        said = "\n".join([step.reason or "", *step.lines])
+        if step.outcome == SH_ERROR and memory_suspension.memory_error(said, self):  # decision 1
+            memory_suspension.suspend_all(self, "a fill job's sledgehammer step ran out of memory "
+                                          f"({memory_suspension.matched(said)})")
         step.subgoal, step.ms = subgoal, ms
         step.subgoals = int((reply or {}).get("subgoals", -1))
         metrics.fill_steps_total.labels(step.outcome).inc()
