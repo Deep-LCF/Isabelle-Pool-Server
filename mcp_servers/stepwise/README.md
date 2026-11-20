@@ -10,8 +10,12 @@ client wrappers added in Phase 0); it does **not** modify or patch Isabelle.
   each MCP connection gets its own isolated Isabelle session. When the connection's MCP
   session ends (the client's DELETE under streamable HTTP, a closed stdio transport), that
   session is closed (one still busy is closed once the server accepts, within 60 s); a
-  reconnect is a new MCP session and starts with `enter_theory`. A client that goes away
-  without ending its MCP session keeps it until the server's lease reaper. No record of the
+  reconnect is a new MCP session and starts with `enter_theory`. A connection that makes no
+  tool call for `ISABELLE_MCP_IDLE_RELEASE_S` seconds (default 1800, the server's session idle
+  timeout; `0` disables) has its theory session closed the same way, by a timer of the MCP
+  process, so a client that goes away without ending its MCP session holds it that long, not
+  until the server's lease reaper; its next call says so (`mcp_note`, or in the error: "call
+  enter_theory first") and starts fresh. No record of the
   MCP keeps a connection's MCP session object alive (a handle refers to it weakly): should the
   object be collected without that end, its session is closed the same way, or, when no
   release can run, the MCP forgets it and logs it as residue for the server's reaper.
@@ -78,7 +82,8 @@ ISABELLE_MCP_TRANSPORT=streamable-http ISABELLE_MCP_PORT=8848 python -m mcp_serv
 ## Config (env)
 `ISABELLE_MCP_SERVER_URL` (default `http://localhost:8000`), `ISABELLE_MCP_FIELD` (`HOL`),
 `ISABELLE_MCP_MAX_PARALLEL` (`4`), `ISABELLE_MCP_CHUNK_TIMEOUT` (`180`),
-`ISABELLE_MCP_HTTP_TIMEOUT` (`600`), `ISABELLE_MCP_TRANSPORT` (`stdio`|`streamable-http`),
+`ISABELLE_MCP_HTTP_TIMEOUT` (`600`), `ISABELLE_MCP_IDLE_RELEASE_S` (`1800`; `0` disables the
+idle release), `ISABELLE_MCP_TRANSPORT` (`stdio`|`streamable-http`),
 `ISABELLE_MCP_HOST`, `ISABELLE_MCP_PORT` (`8848`).
 
 ## Run an agent proof (Claude in the loop)

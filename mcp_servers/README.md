@@ -128,6 +128,7 @@ user. At `warning` / `critical` every result carries a `memory_reminder`;
 | `ISABELLE_MCP_SERVER_URL` | `http://localhost:8000` | The Pool Server (`ISABELLE_MCP_GYM_URL` still read) |
 | `ISABELLE_MCP_FIELD` | `HOL` | Default Isabelle session for new theories |
 | `ISABELLE_MCP_CHUNK_TIMEOUT` | `180` | Default wall budget (s) per `verify_chunk` |
+| `ISABELLE_MCP_IDLE_RELEASE_S` | `1800` | A connection with no tool call for this long has its sessions released (as when its MCP session ends); its next call says so in `mcp_note` and starts fresh; `0` disables (lsp: `ISABELLE_MCP_LSP_IDLE_RELEASE_S`) |
 | `ISABELLE_MCP_HTTP_TIMEOUT` | `600` | httpx timeout (must exceed the chunk timeout) |
 | `ISABELLE_MCP_MAX_PARALLEL` | `4` | Cap for `verify_batch` fan-out |
 | `ISABELLE_MCP_TRANSPORT` | `stdio` | `stdio` or `streamable-http` |

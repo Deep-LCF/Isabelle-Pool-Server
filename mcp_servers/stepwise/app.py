@@ -47,6 +47,7 @@ _guard = make_guard(
     get_client=pool.client,
     owner_of=_owner_of,
     idle_s=Config.ADVICE_IDLE_S,
+    connections=pool.connections,  # the idle release (M8): calls in flight, the notice
 )
 
 

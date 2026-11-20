@@ -97,7 +97,7 @@ def _released_text(binding: "FileBinding") -> str:
     """A released file session in words (the idle-release notice, M8)."""
     out = f"file {binding.file_path}"
     if binding.fill_job:
-        out += " (its fill job ended with it)"
+        out += " (its fill job, if it still ran, ended with the release)"
     return out
 
 
@@ -134,7 +134,11 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
         # The callers' connections, each a handle that holds its MCP session object only weakly
         # (M7): no record here keeps a session object alive; one collected without on_end is
         # released (or, without its loop, dropped and recorded as residue).
-        self.connections = Connections(self.release_connection, self.forget_connection)
+        self.connections = Connections(
+            self.release_connection, self.forget_connection, idle_s=Config.IDLE_RELEASE_S,
+            setting="ISABELLE_MCP_LSP_IDLE_RELEASE_S",
+            hint=("A file call opens its file again on a new session; call isabelle_open first "
+                  "to choose its task_group or heap_session again."))
         self._default_conn = self.connections.default  # a call without ctx (direct calls, tests)
         self._init_scratch()  # the warm scratch pool (scratch.py)
         # What this process holds on the server (bindings + scratch; session and

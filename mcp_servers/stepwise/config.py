@@ -39,6 +39,11 @@ class Config:
     # reminders after this many seconds without a tool call.
     ADVICE_IDLE_S: int = env_int(_P, "ADVICE_IDLE_S", 120)
 
+    # Idle release (owner decision M8): a connection with no tool call for this many seconds
+    # has its theory session closed (as when its MCP session ends); its next call says so.
+    # Default 1800 = the server's session idle timeout; 0 disables.
+    IDLE_RELEASE_S: float = env_float(_P, "IDLE_RELEASE_S", 1800.0)
+
     # Transport: "stdio" (local) or "streamable-http" (remote).
     TRANSPORT: str = env_str(_P, "TRANSPORT", "stdio")
     HOST: str = env_str(_P, "HOST", "127.0.0.1")

@@ -43,7 +43,10 @@ class SessionPool(GymClientMixin):
         # connection's MCP session ends, its session is closed (end_connection, re-audit
         # MCP-1); when its session object is collected without that, the handle's records go
         # (released on its loop, else dropped and recorded as residue).
-        self.connections = Connections(self.release_connection, self.forget_connection)
+        self.connections = Connections(
+            self.release_connection, self.forget_connection, idle_s=Config.IDLE_RELEASE_S,
+            setting="ISABELLE_MCP_IDLE_RELEASE_S",
+            hint="Call enter_theory(name, imports) to start a theory again.")
         self._current: Dict[Any, Current] = {}
         self._default_key = self.connections.default  # stable key for keyless calls
         self._lock = asyncio.Lock()

@@ -57,6 +57,9 @@ _guard = make_guard(
     on_reminder=lambda state: pool.retire_idle_scratch(
         0.0 if state == "critical" else float(Config.ADVICE_IDLE_S)
     ),
+    # counts each connection's calls in flight for the idle release, and tells its next call
+    # (owner decision M8)
+    connections=pool.connections,
 )
 
 

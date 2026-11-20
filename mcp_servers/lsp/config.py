@@ -51,6 +51,13 @@ class Config:
     # this many seconds without a tool call.
     ADVICE_IDLE_S: int = env_int(_P, "ADVICE_IDLE_S", 120)
 
+    # Idle release (owner decision M8): a connection with no tool call for this many seconds
+    # has its file sessions released (as when its MCP session ends; the server ends a fill job
+    # with the lease); its next call says so and starts fresh. Default 1800 = the server's
+    # session idle timeout; 0 disables. Over streamable HTTP a client that stops without a
+    # DELETE would otherwise keep its sessions leased until the server's lease reaper.
+    IDLE_RELEASE_S: float = env_float(_P, "IDLE_RELEASE_S", 1800.0)
+
     # When true, isabelle_close destroys the session (immediate teardown,
     # freeing memory) instead of the default warm release back to the pool.
     # The per-call `destroy` argument on isabelle_close overrides this.

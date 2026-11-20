@@ -23,7 +23,7 @@ does, and ``on_end`` removes every record the pool kept of the key (bindings, re
 the memory-failure streak), so no structure of the pool holds a session that has ended.
 
 A client that leaves without ending its MCP session (no DELETE) keeps its streamable-HTTP
-session open, so its sessions stay until the server's reaper, as before.
+session open; the idle release below lets its sessions go.
 
 Weak references, the second safety (owner decision M7, 2026-11-20): no structure of either
 pool keeps a caller's MCP session object alive. The pools key every record by a ``Conn``
@@ -36,6 +36,15 @@ residue (``Connections.residue``, a log warning), which the server's lease reape
 finalizer itself only queues the handle (it runs inside the garbage collector, where no dict
 of the pool may change); the drop runs at the next safe point: a loop callback, or the next
 ``key`` call.
+
+Idle release (owner decision M8, 2026-11-20): a connection with no tool call for ``idle_s``
+seconds (``ISABELLE_MCP_IDLE_RELEASE_S`` / ``ISABELLE_MCP_LSP_IDLE_RELEASE_S``, default 1800,
+the server's session idle timeout; 0 disables) is released through the same path as
+``on_end``, by a timer task of the MCP process itself (``Connections._tick``, started by the
+first call; no FastMCP attribute). The tool guard counts the calls in flight (``begin`` /
+``end``), so a connection is idle only while none runs. Its handle stays: the next call it makes
+gets the notice (``end`` returns it) that its sessions were released and that the call started
+fresh.
 """
 
 from __future__ import annotations
@@ -44,6 +53,7 @@ import asyncio
 import collections
 import functools
 import logging
+import time
 import weakref
 from contextvars import ContextVar
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple
@@ -57,6 +67,7 @@ log = logging.getLogger(__name__)
 
 END_BUDGET_S = 60.0  # wall bound of the release when one MCP session ends
 RETRY_EVERY_S = 5.0  # how often a session still busy is offered its close again
+IDLE_RELEASE_S = 1800.0  # the default idle release (M8): the server's session idle timeout
 
 _RUN: ContextVar[Optional[Set[Any]]] = ContextVar("ips_mcp_session_run", default=None)
 
@@ -73,14 +84,19 @@ class Conn:  # pylint: disable=too-few-public-methods
     connection (bindings or current theory, registry entries, the memory-failure streak) is
     keyed by it. It refers to the MCP session object only weakly (M7)."""
 
-    __slots__ = ("label", "loop", "ended", "finalizer", "session_ref", "__weakref__")
+    __slots__ = ("label", "loop", "ended", "finalizer", "session_ref", "last_call", "active",
+                 "idle_done", "notice", "__weakref__")
 
-    def __init__(self, label: str) -> None:
+    def __init__(self, label: str, now: float) -> None:
         self.label = label
         self.loop: Optional[asyncio.AbstractEventLoop] = None  # where its calls run
         self.ended = False  # its records were released or dropped for good
         self.finalizer: Optional[weakref.finalize] = None
         self.session_ref: Any = None  # weakref.ref of the session object, or its id()
+        self.last_call = now  # the clock when its last tool call ended (or it was created)
+        self.active = 0  # its tool calls in flight
+        self.idle_done = False  # this idle period was swept already (M8)
+        self.notice: Optional[str] = None  # told by its next call: an idle release (M8)
 
     def __repr__(self) -> str:
         return f"<MCP connection {self.label}>"
@@ -97,9 +113,16 @@ class Connections:
     with server calls); ``forget(conn)`` drops the pool's records of it without a server call
     and returns the sessions it held, as residue rows."""
 
-    def __init__(self, release: Release, forget: Forget) -> None:
+    def __init__(self, release: Release, forget: Forget, *, idle_s: float = 0.0,
+                 setting: str = "", hint: str = "") -> None:
         self._release = release
         self._forget = forget
+        self.idle_s = idle_s  # M8: 0 disables the idle release
+        self.setting = setting  # the env var that sets idle_s (named in the notice)
+        self.hint = hint  # how the caller starts again (the notice's last words)
+        self.clock: Callable[[], float] = time.monotonic  # tests give a fake one
+        self.every_s: Optional[float] = None  # the timer's period; None: from idle_s
+        self._timer: Optional["asyncio.Task[Any]"] = None
         self._by_session: "weakref.WeakKeyDictionary[Any, Conn]" = weakref.WeakKeyDictionary()
         # a session object that cannot be weakly referenced (no real MCP session does) is held
         # until its MCP session ends
@@ -107,7 +130,7 @@ class Connections:
         self._orphans: "collections.deque[Conn]" = collections.deque()
         self._tasks: Set["asyncio.Task[Any]"] = set()
         self._n = 0
-        self.default = Conn("default")  # a call without a session (direct calls, tests)
+        self.default = Conn("default", self.clock())  # a call without a session (tests)
         self.residue: List[Dict[str, Any]] = []  # sessions left to the server's lease reaper
 
     def key(self, session: Any) -> Conn:
@@ -136,7 +159,7 @@ class Connections:
         if conn is not None:
             return conn
         self._n += 1
-        conn = Conn(f"#{self._n}")
+        conn = Conn(f"#{self._n}", self.clock())
         if weak:
             self._by_session[session] = conn
             conn.session_ref = weakref.ref(session)
@@ -182,8 +205,11 @@ class Connections:
 
     def safe_point(self) -> None:
         """Handle the connections whose session object was collected: release them on their
-        own loop while it runs, else drop their records and record the residue."""
+        own loop while it runs, else drop their records and record the residue. Starts the idle
+        timer on a running loop (M8)."""
         loop = _running_loop()
+        if loop is not None:
+            self._ensure_timer(loop)
         while self._orphans:
             conn = self._orphans.popleft()
             if conn.ended:
@@ -208,6 +234,82 @@ class Connections:
             self.forget_key(conn)
         elif not conn.ended:
             self._drop(conn, "its release failed or ran out of time")
+
+    # ---------------------------------------------------------------- M8: the idle release
+    def begin(self, conn: Conn) -> None:
+        """A tool call of ``conn`` starts (the guard): it is not idle while one runs."""
+        conn.active += 1
+        conn.last_call = self.clock()
+        conn.idle_done = False
+
+    def end(self, conn: Conn, deliver: bool = True) -> Optional[str]:
+        """A tool call of ``conn`` ended; the notice its answer must carry (an idle release
+        since its previous call), once. A cancelled call delivers nothing: the next one does."""
+        conn.active = max(0, conn.active - 1)
+        conn.last_call = self.clock()
+        if not deliver:
+            return None
+        notice, conn.notice = conn.notice, None
+        return notice
+
+    def idle(self, now: Optional[float] = None) -> List[Conn]:
+        """The connections with no call in flight and none for ``idle_s`` (none when 0)."""
+        if self.idle_s <= 0:
+            return []
+        now = self.clock() if now is None else now
+        return [c for c in self.all() if c.active == 0 and not c.idle_done
+                and now - c.last_call >= self.idle_s]
+
+    async def release_idle(self, now: Optional[float] = None) -> List[Conn]:
+        """Release what each idle connection holds (the ``on_end`` path, its handle kept) and
+        leave the notice for its next call; the connections that held something."""
+        released: List[Conn] = []
+        for conn in self.idle(now):
+            if conn.active or conn.idle_done or conn.ended:  # a call came meanwhile
+                continue
+            conn.idle_done = True
+            idle_for = (self.clock() if now is None else now) - conn.last_call
+            try:
+                what = await self._release(conn)
+            except Exception:  # pylint: disable=broad-exception-caught
+                log.exception("the idle release of MCP connection %s failed", conn.label)
+                continue
+            if what:
+                conn.notice = self.notice(idle_for, list(what))
+                released.append(conn)
+                log.info("MCP connection %s made no call for %d s: released %s", conn.label,
+                         int(idle_for), what)
+        return released
+
+    def notice(self, idle_for: float, what: List[str]) -> str:
+        """What the caller is told on its next call after an idle release."""
+        setting = f" ({self.setting} = {self.idle_s:g} s)" if self.setting else ""
+        return (f"This connection made no call for {int(idle_for)} s{setting}, so the MCP "
+                f"released what it held on the prover server: {'; '.join(what)}. This call "
+                f"started fresh." + (f" {self.hint}" if self.hint else ""))
+
+    def period(self) -> float:
+        """How often the timer looks for idle connections."""
+        if self.every_s:
+            return self.every_s
+        return max(1.0, min(60.0, self.idle_s / 10.0))
+
+    def _ensure_timer(self, loop: asyncio.AbstractEventLoop) -> None:
+        if self.idle_s <= 0:
+            return
+        timer = self._timer
+        if timer is not None and not timer.done() and timer.get_loop() is loop:
+            return
+        self._timer = loop.create_task(self._tick())
+
+    async def _tick(self) -> None:
+        """The idle release's own timer (one task per process and loop)."""
+        while True:
+            await asyncio.sleep(self.period())
+            try:
+                await self.release_idle()
+            except Exception:  # pylint: disable=broad-exception-caught
+                log.exception("the idle release sweep failed")
 
     def _drop(self, conn: Conn, why: str) -> None:
         rows = self._forget(conn)
