@@ -68,8 +68,9 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
         advice.append(
             "The job keeps running server-side (until max_total_s); call "
             "isabelle_fill_status(file_path) to collect it, or "
-            "isabelle_fill_cancel(file_path) to stop it. Other tools on this "
-            "file answer `busy` while a step runs."
+            "isabelle_fill_cancel(file_path) to stop it. Until it ends, a tool that "
+            "changes this file's document answers `fill_in_flight`, and the others "
+            "answer `busy` while a step runs."
         )
         eta = body.get("eta_s") or {}
         if body.get("parked"):
@@ -199,13 +200,14 @@ async def isabelle_fill_sorries(
     stop it. `max_total_s` bounds the job INCLUDING time parked at critical
     memory: a job parked that long ends with its untried sorries `skipped`
     (reason `max_total_s while parked`) — call again later. `pending` is a
-    sorry the running job has not reached yet (only with `continuing: true`). While a step
-    runs, other tools on this file answer `busy`. Stages per sorry (each row
+    sorry the running job has not reached yet (only with `continuing: true`). Until the job
+    ends, a tool that changes this file's document answers `fill_in_flight` (results round B6),
+    and the others answer `busy` while a step runs. Stages per sorry (each row
     says which one settled it, `stage`): cheap closers first (`try0_s` per
     method, default 5), then sledgehammer, then a structured retry when a
     proof did not reconstruct (`isar`), then -- for a conjunction / universal /
     implication / iff goal -- a split into `intro` leaves attacked in a second
-    pass (`split`; rows carry `split: {k, proved}`). A sorry try0 cannot close
+    pass (`split`; rows carry `split: {k, proved}` and the leaves' verdicts, `leaves`). A sorry try0 cannot close
     is checked with nitpick (`nitpick_s`, default 10): outcome `false` with the
     counterexample means the STATEMENT is wrong, not the proof. Every failed
     row carries `goal`, the subgoal text. `parallel` sessions share the work."""
