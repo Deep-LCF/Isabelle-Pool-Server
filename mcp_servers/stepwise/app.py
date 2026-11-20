@@ -24,7 +24,7 @@ from .pool import SessionPool
 mcp = FastMCP("isabelle-pool-server", host=Config.HOST, port=Config.PORT)
 pool = SessionPool()
 # When a connection's MCP session ends, its theory session is closed (re-audit MCP-1).
-release_on_end(mcp._mcp_server, pool.release_connection)  # pylint: disable=protected-access
+release_on_end(mcp._mcp_server, pool.end_connection)  # pylint: disable=protected-access
 
 # Memory protocol (plan §2.C, owner decisions D3/D4): the server reports FACTS
 # (503 bodies with an `error` key, the X-Memory-State header, /api/v1/memory);

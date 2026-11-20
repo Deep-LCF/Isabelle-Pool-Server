@@ -11,7 +11,10 @@ client wrappers added in Phase 0); it does **not** modify or patch Isabelle.
   session ends (the client's DELETE under streamable HTTP, a closed stdio transport), that
   session is closed (one still busy is closed once the server accepts, within 60 s); a
   reconnect is a new MCP session and starts with `enter_theory`. A client that goes away
-  without ending its MCP session keeps it until the server's lease reaper.
+  without ending its MCP session keeps it until the server's lease reaper. No record of the
+  MCP keeps a connection's MCP session object alive (a handle refers to it weakly): should the
+  object be collected without that end, its session is closed the same way, or, when no
+  release can run, the MCP forgets it and logs it as residue for the server's reaper.
 - **Parallelism, both levels**:
   - intra-proof — `verify_chunk` checks a whole chunk with `parallel_proofs=2` and returns
     per-command status (`ok/failed/running/unprocessed`) under a **single** wall budget,

@@ -35,7 +35,7 @@ from ..common import (  # noqa: F401  (is_not_found re-exported)
     SessionRegistry,
     is_not_found,
 )
-from ..common.connections import close_when_free, note_connection
+from ..common.connections import Connections, close_when_free
 from .config import Config
 from .headers import (  # noqa: F401  (re-exported: they lived here until the size gate)
     attempt_prefix,
@@ -93,6 +93,14 @@ SPLIT_PASS = ("the file's fill job runs its split pass (pass 2): the file's sess
               "job's own text (its pass-1 patch with the split skeletons), not the file")
 
 
+def _released_text(binding: "FileBinding") -> str:
+    """A released file session in words (the idle-release notice, M8)."""
+    out = f"file {binding.file_path}"
+    if binding.fill_job:
+        out += " (its fill job ended with it)"
+    return out
+
+
 @dataclass
 class FileBinding:
     file_path: str  # canonical
@@ -123,7 +131,11 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
         self._bindings: Dict[Tuple[Any, str], FileBinding] = {}  # (connection, canonical path)
         self._bindings_lock = asyncio.Lock()
         self._creating: Dict[Tuple[Any, str], asyncio.Future] = {}  # in-flight creations (single-flight)
-        self._default_conn = object()  # the connection of a call without ctx (direct calls, tests)
+        # The callers' connections, each a handle that holds its MCP session object only weakly
+        # (M7): no record here keeps a session object alive; one collected without on_end is
+        # released (or, without its loop, dropped and recorded as residue).
+        self.connections = Connections(self.release_connection, self.forget_connection)
+        self._default_conn = self.connections.default  # a call without ctx (direct calls, tests)
         self._init_scratch()  # the warm scratch pool (scratch.py)
         # What this process holds on the server (bindings + scratch; session and
         # lease kept here, never shown to the agent) — plan §2.C.
@@ -132,23 +144,27 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
     # ---------------------------------------------------------- file bindings
 
     def conn_key(self, ctx: Any) -> Any:
-        """The caller's MCP connection, as stepwise finds it: ``ctx.session`` (one per HTTP
-        connection, the only one under stdio), else the pool's default (a call without ctx).
-        The connection is noted for release when its MCP session ends (MCP-1)."""
+        """The handle of the caller's MCP connection, as stepwise finds it: ``ctx.session`` (one
+        per HTTP connection, the only one under stdio), else the pool's default (a call without
+        ctx). The handle holds the session object weakly (M7) and is noted for release when its
+        MCP session ends (MCP-1)."""
         try:
             sess = ctx.session if ctx is not None else None
         except Exception:  # pylint: disable=broad-exception-caught  # outside a request
             sess = None
-        if sess is None:
-            return self._default_conn
-        note_connection(sess)
-        return sess
+        return self.connections.key(sess)
+
+    async def end_connection(self, conn: Any) -> None:
+        """``on_end``: the MCP session of ``conn`` ended; release what it held, then its handle."""
+        await self.release_connection(conn)
+        self.connections.forget_key(conn)
 
     async def release_connection(self, conn: Any) -> List[str]:
-        """The MCP session of ``conn`` ended (common.connections, re-audit MCP-1): release each
-        file session it held, as isabelle_close does (warm, or torn down with
+        """Release each file session ``conn`` held (its MCP session ended, common.connections,
+        re-audit MCP-1), as isabelle_close does (warm, or torn down with
         ``..._CLOSE_DESTROYS``); the server ends a fill job with its lease. A session still busy
-        is closed once the server accepts. The pool keeps nothing of ``conn``. The paths."""
+        is closed once the server accepts. The pool keeps nothing of ``conn``. What it released,
+        in words."""
         async with self._bindings_lock:
             keys = [k for k in self._bindings if k[0] is conn]
             held = [self._bindings.pop(k) for k in keys]
@@ -159,7 +175,21 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
                 self.registry.unregister(binding.session_id)
                 await close_when_free(await self.client(), binding.session_id, binding.lease_id)
         self.registry.drop_owner(conn)
-        return [b.file_path for b in held]
+        return [_released_text(b) for b in held]
+
+    def forget_connection(self, conn: Any) -> List[Dict[str, Any]]:
+        """Drop every record of ``conn`` without a server call (M7: its session object was
+        collected where no release could run); the sessions it held, as residue rows."""
+        keys = [k for k in self._bindings if k[0] is conn]
+        held = [self._bindings.pop(k) for k in keys]
+        for key in [k for k in self._creating if k[0] is conn]:
+            self._creating.pop(key, None)
+        rows = [{"session_id": b.session_id, "kind": KIND_BINDING, "for": b.file_path}
+                for b in held]
+        seen = {b.session_id for b in held}
+        rows += [{"session_id": e.session_id, "kind": e.kind, "for": e.label}
+                 for e in self.registry.drop_owner(conn) if e.session_id not in seen]
+        return rows
 
     async def _create_binding(
         self, canon: str, task_group: Optional[str], heap_session: Optional[str],

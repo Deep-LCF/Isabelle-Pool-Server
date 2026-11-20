@@ -1,17 +1,16 @@
 """Per-MCP-connection leased-session pool + concurrent batch fan-out.
 
-The "current session" is keyed by the MCP connection (``id(ctx.session)``) so concurrent
-Streamable-HTTP clients are isolated and never share Isabelle state — this is what keeps us
-from re-introducing the single-global-session limitation of other Isabelle MCP servers.
-All Isabelle access goes through one shared ``PoolAsyncClient`` (httpx is safe for
-concurrent requests on distinct sessions/leases).
+The "current session" is keyed by the MCP connection (a handle of ``ctx.session``,
+common.connections.Conn) so concurrent Streamable-HTTP clients are isolated and never share
+Isabelle state — this is what keeps us from re-introducing the single-global-session limitation
+of other Isabelle MCP servers. All Isabelle access goes through one shared ``PoolAsyncClient``
+(httpx is safe for concurrent requests on distinct sessions/leases).
 """
 from __future__ import annotations
 
 import asyncio
-import weakref
 from dataclasses import dataclass
-from typing import Any, List, MutableMapping, Optional
+from typing import Any, Dict, List, Optional
 
 import httpx
 
@@ -24,7 +23,7 @@ from ..common import (
     SessionRegistry,
     translate_http_error,
 )
-from ..common.connections import close_when_free, note_connection
+from ..common.connections import Connections, close_when_free
 from .config import TOOLS, Config
 
 
@@ -35,54 +34,59 @@ class Current:
     theory: str
 
 
-class _StdioKey:
-    """Weak-referenceable sentinel key for transports without a per-connection
-    session object (e.g. stdio). Held strongly by the pool, so its entry lives
-    for the pool's lifetime."""
-
-
 class SessionPool(GymClientMixin):
     def __init__(self) -> None:
         self._init_client(Config.GYM_URL, Config.HTTP_TIMEOUT, Config.SERVER_UDS)
-        # Keyed by the MCP session OBJECT (weakly): a dropped connection's
-        # entry vanishes with its session, and a recycled id() can never bind
-        # a new connection to a stale Current (the old id-string keys leaked
-        # and were recyclable). When a connection's MCP session ends, its
-        # session is closed (release_connection, re-audit MCP-1); one left
-        # behind otherwise is reclaimed by the server's abandoned-lease reaper.
-        self._current: "MutableMapping[Any, Current]" = weakref.WeakKeyDictionary()
-        self._default_key = _StdioKey()  # stable sentinel for keyless transports
+        # Keyed by the connection's handle (common.connections.Conn), which holds the MCP
+        # session object only weakly (M7): no record here keeps a session object alive, and a
+        # recycled id() can never bind a new connection to a stale Current. When a
+        # connection's MCP session ends, its session is closed (end_connection, re-audit
+        # MCP-1); when its session object is collected without that, the handle's records go
+        # (released on its loop, else dropped and recorded as residue).
+        self.connections = Connections(self.release_connection, self.forget_connection)
+        self._current: Dict[Any, Current] = {}
+        self._default_key = self.connections.default  # stable key for keyless calls
         self._lock = asyncio.Lock()
         # What this process holds on the server (session + lease kept here,
         # never shown to the agent) — the registration list of plan §2.C.
         self.registry = SessionRegistry()
 
     def conn_key(self, ctx: Any) -> Any:
-        """Per-connection key: the MCP session object itself (weak-keyed);
-        falls back to a pool-owned sentinel (e.g. stdio, or no ctx at all)."""
-        if ctx is None:
-            return self._default_key
+        """Per-connection key: the handle of the MCP session object (held weakly); the pool's
+        default handle without one (e.g. no ctx at all)."""
         try:
-            sess = ctx.session
-            if sess is not None:
-                weakref.ref(sess)  # verify weak-referenceable
-                note_connection(sess)  # released when its MCP session ends (MCP-1)
-                return sess
-        except Exception:
-            pass
-        return self._default_key
+            sess = ctx.session if ctx is not None else None
+        except Exception:  # pylint: disable=broad-exception-caught  # outside a request
+            sess = None
+        return self.connections.key(sess)
 
-    async def release_connection(self, key: Any) -> None:
-        """The MCP session of ``key`` ended (common.connections, re-audit MCP-1): close its
-        theory session, as close_theory does; a session still busy is closed once the server
-        accepts. The registry (whose entry held the session strongly, so the weak key never
-        let go) keeps nothing of ``key``."""
+    async def end_connection(self, key: Any) -> None:
+        """``on_end``: the MCP session of ``key`` ended; release what it held, then its handle."""
+        await self.release_connection(key)
+        self.connections.forget_key(key)
+
+    async def release_connection(self, key: Any) -> List[str]:
+        """Close the theory session ``key`` held (its MCP session ended, common.connections,
+        re-audit MCP-1), as close_theory does; a session still busy is closed once the server
+        accepts. The pool keeps nothing of ``key``. What it closed, in words."""
         async with self._lock:
             cur = self._current.pop(key, None)
         if cur is not None and await self._safe_close(cur) is not None:
             self.registry.unregister(cur.session_id)  # busy: an operation still runs on it
             await close_when_free(await self.client(), cur.session_id, cur.lease_id)
         self.registry.drop_owner(key)
+        return [f"theory {cur.theory} (its proof state is gone)"] if cur is not None else []
+
+    def forget_connection(self, key: Any) -> List[Dict[str, Any]]:
+        """Drop every record of ``key`` without a server call (M7: its session object was
+        collected where no release could run); the sessions it held, as residue rows."""
+        cur = self._current.pop(key, None)
+        rows = ([{"session_id": cur.session_id, "kind": KIND_THEORY, "for": f"theory {cur.theory}"}]
+                if cur is not None else [])
+        seen = {r["session_id"] for r in rows}
+        rows += [{"session_id": e.session_id, "kind": e.kind, "for": e.label}
+                 for e in self.registry.drop_owner(key) if e.session_id not in seen]
+        return rows
 
     async def _begin_theory(self, name: str, imports: List[str], field: str):
         """Acquire a leased session and enter+begin the theory. The SERVER builds the

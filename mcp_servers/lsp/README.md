@@ -31,7 +31,11 @@ its lease. **A reconnect is a new MCP session: it starts with new sessions and c
 earlier connection's files or fill job** (`isabelle_fill_status` answers `no_fill_job`), so
 collect a job's `patched_text` before you disconnect. A client that goes away without ending
 its MCP session (no `DELETE`) keeps its sessions until the server's lease reaper
-(`ISABELLE_MAX_LEASE_AGE`).
+(`ISABELLE_MAX_LEASE_AGE`). No record of the MCP keeps a connection's MCP session object
+alive (it keys them by a handle that refers to the object weakly): should the object be
+collected without that end, its sessions are released the same way, or, when no release can
+run (its event loop is gone), its records are dropped and the sessions it held are logged as
+residue for the server's reaper.
 
 **Security**: like the HTTP API it wraps, this server has NO authentication —
 the streamable-http transport binds 127.0.0.1 by default; deploy behind a

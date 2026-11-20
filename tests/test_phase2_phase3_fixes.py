@@ -12,6 +12,7 @@ from __future__ import annotations
 import concurrent.futures
 import gc
 import uuid
+import weakref
 
 import pytest
 
@@ -134,15 +135,23 @@ def test_mcp_pool_conn_key_is_weak_and_not_recyclable():
 
     sess = FakeSession()
     key = pool.conn_key(FakeCtx(sess))
-    assert key is sess
+    # M7 (2026-11-20): the key is the connection's handle, which holds the session object only
+    # weakly; the same object always gets the same handle
+    assert key is not sess and key is pool.conn_key(FakeCtx(sess))
     pool._current[key] = Current(session_id="s1", lease_id="l1", theory="T")
     assert pool._current.get(pool.conn_key(FakeCtx(sess))).session_id == "s1"
 
-    # When the connection's session object dies, its entry vanishes with it —
+    # When the connection's session object dies, its entry goes with it (at the pool's next
+    # access; no event loop runs here, so it is dropped and its session recorded as residue) —
     # a new connection can never inherit stale state via a recycled id().
-    del sess, key
+    ref = weakref.ref(sess)
+    del sess
     gc.collect()
+    assert ref() is None
+    pool.conn_key(None)
     assert len(pool._current) == 0
+    assert [r["session_id"] for r in pool.connections.residue] == ["s1"]
+    assert pool.conn_key(FakeCtx(FakeSession())) is not key
 
 
 def test_mcp_pool_falls_back_to_stable_sentinel():
