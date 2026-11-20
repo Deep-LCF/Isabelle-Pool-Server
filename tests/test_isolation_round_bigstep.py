@@ -1,15 +1,21 @@
 """Isolation round, Part B (reviewer, 2026-11-20): big-step answers that were wrong.
 
-B3 (P6): the cache key left out ``theory_name`` and had no cap. The tests use a faked
-``isabelle build`` (``asyncio.create_subprocess_exec`` patched) and a real ``BuildVerifier``;
-Isabelle's global theories come from tests/conftest.py's fixed table."""
+B3 (P6): the cache key left out ``theory_name`` and had no cap. B4 (P2): big-step answers carried
+the walk fields' clean values although no walk ran. The tests use a faked ``isabelle build``
+(``asyncio.create_subprocess_exec`` patched) and a real ``BuildVerifier``; Isabelle's global
+theories come from tests/conftest.py's fixed table."""
 from __future__ import annotations
 
 import asyncio
 from typing import Any, Dict
 
 import pytest
+from fastapi.testclient import TestClient
 
+from server.app.api.v1.schemas.API_models import CommandResponse
+from server.app.core.config import Server
+from server.app.dependencies import get_session_manager
+from server.app.main import app
 from server.app.services import build_verify
 from server.app.services.build_verify import BuildVerifier
 
@@ -132,3 +138,71 @@ def test_b3_cache_and_locks_are_bounded(fake_build, tmp_path, monkeypatch):
     asyncio.run(run(False, 10, 5))    # failures are not cached
     assert len(v._cache) == 3
     assert len(v._locks) == 0         # each lock went with its build
+
+
+# ------------------------------------------------- B4 (P2): no walk, so no walk values
+
+CHEAT = ('theory Cheat imports Main begin\ndeclare [[quick_and_dirty]]\n'
+         'lemma f: "False" sorry\nend\n')  # tests/live/verdict_corpus.py, declared_quick_and_dirty
+
+
+class _Monitor:
+    last_state = "ok"
+
+
+class _BigStepManager:
+    """Only what POST /bigstep touches: a real BuildVerifier over the faked build."""
+
+    def __init__(self, tmp_path, verifier=None):
+        self.memory = _Monitor()
+        self.verifier = verifier or BuildVerifier(isabelle_bin="isabelle", temp_parent=tmp_path)
+        self.seen = []
+
+    async def verify_big_step_build(self, *, theory_name, theory, dependencies=None, field,
+                                    timeout):
+        self.seen.append(timeout)
+        return await self.verifier.verify(theory_name=theory_name, theory_text=theory,
+                                          dependencies=dependencies, field=field or "HOL",
+                                          timeout=timeout)
+
+
+@pytest.fixture()
+def api():
+    def _make(manager):
+        app.dependency_overrides[get_session_manager] = lambda: manager
+        return TestClient(app, raise_server_exceptions=False)
+
+    try:
+        yield _make
+    finally:
+        app.dependency_overrides.pop(get_session_manager, None)
+
+
+WALK_FIELDS = ("used_sorry", "oracles", "failed_proofs")
+
+
+@pytest.mark.parametrize("rc", [0, 1])
+def test_b4_bigstep_answers_null_walk_fields(api, fake_build, tmp_path, monkeypatch, rc):
+    """A permissive build passes this cheat (faked here); the answer must not read "a walk ran
+    and found nothing". The cache hit (second call) answers the same."""
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", True, raising=False)
+    fake_build["rc"] = rc
+    client = api(_BigStepManager(tmp_path))
+    for _ in range(2):
+        r = client.post("/api/v1/sessions/bigstep",
+                        json={"theory_name": "Cheat", "theory": CHEAT, "timeout": 60})
+        body = r.json()
+        assert r.status_code == 200, body
+        assert body["success"] is (rc == 0)
+        assert {k: body[k] for k in WALK_FIELDS} == {k: None for k in WALK_FIELDS}, body
+
+
+def test_b4_small_step_defaults_and_field_docs():
+    """Step, chunk and document answers keep their values (the routes set them; the defaults
+    stay false / [] / []), and the field docs say what null means."""
+    plain = CommandResponse(success=True, subgoals=[], execution_time=0.0)
+    assert (plain.used_sorry, plain.oracles, plain.failed_proofs) == (False, [], [])
+    props = CommandResponse.model_json_schema()["properties"]
+    for k in WALK_FIELDS:
+        assert "null: no walk ran" in props[k]["description"], k
+        assert "big-step" in props[k]["description"], k

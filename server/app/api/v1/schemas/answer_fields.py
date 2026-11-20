@@ -7,5 +7,8 @@ ANSWER_ERROR = ("Why the call failed or did nothing; null on success (owner, 202
                 "is told why, the state left and whether a retry helps).")
 ANSWER_STATE = ("What the call left when it failed or did nothing: unchanged | rolled_back | kept | "
                 "reset | discarded | unknown; null on success.")
+NO_WALK = ("null: no walk ran, as in every big-step answer (a build runs none: in the strict mode "
+           "its check theory refuses sorry and every oracle; in the permissive mode the build's "
+           "own verdict holds, which the text can relax with quick_and_dirty; isolation B4).")
 ANSWER_RETRY = ("Whether a retry can help: safe | after_seconds | larger_timeout | change_input | "
                 "new_session | check_state | never; null on success.")

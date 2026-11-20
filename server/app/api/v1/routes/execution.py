@@ -335,6 +335,7 @@ async def execute_big_step(request: BigStepTheoryRequest, session_manager: Sessi
         execution_time=result.execution_time,
         mode=result.mode,
         theory_verified=result.theory_verified,
+        used_sorry=None, oracles=None, failed_proofs=None,  # no walk ran (isolation B4, P2)
         state=State.UNCHANGED.value if failed else None, retry=result.retry if failed else None,
     )
 

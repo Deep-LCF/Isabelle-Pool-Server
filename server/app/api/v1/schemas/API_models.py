@@ -18,7 +18,7 @@ from server.app.api.v1.schemas.heap_models import (  # noqa: F401  pylint: disab
     AvailableHeap, AvailableHeapsResponse, HeapBuildRequest, HeapEntryResponse, HeapGroupInfo,
     HeapGroupsResponse, HeapListResponse, HeapManifestResponse, HeapTheoryFile,
 )
-from .answer_fields import ANSWER_ERROR, ANSWER_NOTE, ANSWER_RETRY, ANSWER_STATE
+from .answer_fields import ANSWER_ERROR, ANSWER_NOTE, ANSWER_RETRY, ANSWER_STATE, NO_WALK
 
 
 def _opt_safe_name(what: str):
@@ -203,14 +203,14 @@ _USED_SORRY = ("True if a `sorry`/`oops` command is in the text, or a fact it ad
                "`sorry` (also one made earlier: the walk follows dependencies; U16, both modes), "
                "or, in the permissive mode, on a proof that failed (listed in failed_proofs). "
                "Such a theorem is NOT proved: genuinely proved means success, no open proof and "
-               "used_sorry false.")
+               f"used_sorry false. {NO_WALK}")
 _FAILED_PROOFS = ("The facts the text added that rest on a proof that failed (an earlier one "
                   "a permissive step or a document kept, or the text's own), each with "
-                  "Isabelle's error (round 3 review IR-44). null: no walk ran.")
+                  f"Isabelle's error (round 3 review IR-44). {NO_WALK}")
 _ORACLES = ("The facts the text added that rest on an oracle, with the oracles' names "
             "(`skip_proof` is sorry's); quickcheck's generator equations excluded. In the strict "
-            "mode any oracle but sorry's fails the text (error_kind 'oracle'). null: no walk "
-            "ran (or it failed; used_sorry is then true).")
+            f"mode any oracle but sorry's fails the text (error_kind 'oracle'). {NO_WALK} A walk "
+            "that failed is null too (used_sorry is then true).")
 
 
 class DocumentLoadResponse(BaseModel):
@@ -255,7 +255,7 @@ class CommandResponse(BaseModel):
     mode: str | None = None
     theory_verified: bool = False
     ml_mode: str = Field(default_factory=ml_mode, description=_ML_MODE)
-    used_sorry: bool = Field(default=False, description=_USED_SORRY)
+    used_sorry: Optional[bool] = Field(default=False, description=_USED_SORRY)
     oracles: Optional[List[OracleRow]] = Field(default_factory=list, description=_ORACLES)
     failed_proofs: Optional[List[FailedProofRow]] = Field(default_factory=list,
                                                           description=_FAILED_PROOFS)
