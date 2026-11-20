@@ -153,11 +153,21 @@ def leaf_methods_by_split(
     out: Dict[int, List[Optional[str]]] = {}
     for sr in split_results:
         k = max(1, int(getattr(sr, "split_k", 1) or 1))
-        first, last = spans.get(sr.target.index, (0, -1))
-        chunk = [lr for lr in leaf_results if first <= lr.target.line <= last][:k]
+        chunk = group_leaves([sr], leaf_results, spans)[sr.target.index]
         out[sr.target.index] = [
             (lr.replacement if lr.outcome == SH_PROVED else None) for lr in chunk
         ] + [None] * (k - len(chunk))
+    return out
+
+
+def group_leaves(split_results: List[Any], leaf_results: List[Any],
+                 spans: Dict[int, Tuple[int, int]]) -> Dict[int, List[Any]]:
+    """Each split target's own leaf results, by line (``spans``), in leaf order, at most K."""
+    out: Dict[int, List[Any]] = {}
+    for sr in split_results:
+        k = max(1, int(getattr(sr, "split_k", 1) or 1))
+        first, last = spans.get(sr.target.index, (0, -1))
+        out[sr.target.index] = [lr for lr in leaf_results if first <= lr.target.line <= last][:k]
     return out
 
 
@@ -182,9 +192,15 @@ async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dic
         )
 
     try:
-        reply, override = await session_ops.run_op(  # one operation per session (SRV-26)
+        fut = await session_ops.start_op(  # one operation per session (SRV-26)
             session, lambda: run_with_memory_hooks(call, session, manager),
             probe_wait_s() + job.try0_s + job.nitpick_s)
+        try:
+            reply, override = await asyncio.shield(fut)
+        except asyncio.CancelledError:  # the job was cancelled: a try0 proof still counts (J1)
+            from server.app.services.fill_results import late_probe  # noqa: PLC0415  (cycle)
+            fut.add_done_callback(lambda f: late_probe(job, result, f))
+            raise
     except Exception as exc:  # pylint: disable=broad-exception-caught
         logger.warning("fill probe failed index=%s: %s", result.target.index, exc)
         return _probe_not_run(result, str(exc))
@@ -193,6 +209,11 @@ async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dic
         return reply  # run_target skips the target with OUTDATED_REASON (IR-53)
     if override or not isinstance(reply, dict) or not reply.get("ok"):
         return _probe_not_run(result, override or str((reply or {}).get("error") or "no answer"))
+    return read_probe(result, reply)
+
+
+def read_probe(result: Any, reply: Dict[str, Any]) -> Dict[str, Any]:
+    """Record what a probe saw on the row: goal, shape, split count, nitpick, subgoals."""
     result.goal = str(ascii_output(str(reply.get("goal") or "")))[:400]
     result.shape = str(reply.get("shape") or "atom")
     result.split_k = int(reply.get("split") or 1)
@@ -298,7 +319,8 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
             result.outcome = step.outcome if subgoal == 1 else OUTCOME_PARTIAL
             if step.reason:
                 result.reason = step.reason
-            if result.outcome != OUTCOME_PARTIAL and allow_split and job.split and result.stage != STAGE_ISAR:
+            if (result.outcome not in (OUTCOME_PARTIAL, OUTCOME_SKIPPED) and allow_split  # never a
+                    and job.split and result.stage != STAGE_ISAR):  # skipped target (J2)
                 mark_split(result)
             if result.stage is None:
                 result.stage = STAGE_HAMMER
@@ -310,7 +332,8 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
     from server.app.services.fill_sorries import OUTCOME_PARTIAL, build_patch, replacement_for  # noqa: PLC0415
     rep = replacement_for(max(result.subgoals, 1), methods)
     if rep is not None:
-        _text, bad = build_patch(job.text, [result.target], {result.target.index: rep})
+        base = job.text if allow_split else (job.pass2_text or job.text)  # a leaf: pass 2's (J3)
+        _text, bad = build_patch(base, [result.target], {result.target.index: rep})
         if bad:
             rep = None
     if rep is None:
@@ -336,7 +359,8 @@ async def run_pass(manager: Any, job: Any, results: List[Any], sessions: List[An
                 r = queue.get_nowait()
             except asyncio.QueueEmpty:
                 return
-            job.current = max(job.current, results.index(r))
+            if results is job.results:  # an index into the job's targets, never a leaf's (J4)
+                job.current = max(job.current, results.index(r))
             await run_target(manager, job, r, sess, slots, allow_split=allow_split)
 
     tasks = [asyncio.ensure_future(worker(s)) for s in sessions]
@@ -496,12 +520,10 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     spans = skeleton_spans(job, bad)  # each split's own leaves, by line (audit F4)
     leaves = split_leaves(new_leaf_targets(report.get("commands") or []), spans)
     job.leaf_results = [result_cls(target=t) for t in leaves]
-    saved_text, job.text = job.text, patched   # leaf patches are located in the new text
-    try:
-        await run_pass(manager, job, job.leaf_results, [session], slots, allow_split=False)
-    finally:
-        job.text = saved_text
+    job.pass2_text = patched  # leaf patches are located here; job.text stays the submitted (J3)
     splits = [r for r in job.results if r.stage == STAGE_SPLIT]
+    job.leaves_by_split = group_leaves(splits, job.leaf_results, spans)  # reported per split (J4)
+    await run_pass(manager, job, job.leaf_results, [session], slots, allow_split=False)
     grouped = leaf_methods_by_split(splits, job.leaf_results, spans)
     for r in splits:
         finish_split(r, grouped.get(r.target.index, []), None)

@@ -1,0 +1,139 @@
+"""What a fill job reports (the §3.2 status body), split out of fill_sorries.py at its 600-line
+cap, with the results round's corrections (isolation round B5; verify J1–J4, 2026-11-20):
+
+- J1: a step that ends after its job was cancelled still has its proof recorded (``late_step``,
+  ``late_probe``): the cancel waits for that step, so its answer carries the proof.
+- J3: ``patched_text`` is built from the submitted text in every pass; the split pass keeps its
+  own text in ``job.pass2_text`` (it used to replace ``job.text`` while it ran, and the status
+  applied the first pass's replacements to that text, at the first pass's lines).
+- J4: each split row lists its leaves (``leaves``: leaf number, outcome, method, reason, stage,
+  goal, nitpick); ``current`` stays an index into the job's targets, and ``pass`` says which
+  pass runs; the leaves still to try count in the ETA.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from server.app.services import fill_stages
+from server.app.services.success_checker import SH_PROVED
+
+OUTCOME_SKIPPED = "skipped"  # fill_sorries.OUTCOME_SKIPPED (that module imports this one)
+
+
+def leaves_of(job: Any, row: Any) -> List[Any]:
+    """The leaf results of one split row, in leaf order (``job.leaves_by_split``, J4)."""
+    return list((getattr(job, "leaves_by_split", None) or {}).get(row.target.index, []))
+
+
+def remaining_steps(job: Any) -> int:
+    """Steps still to run: one per unresolved subgoal of the targets not passed yet, and one per
+    leaf of the split pass not tried yet (J4)."""
+    n = 0
+    for i, r in enumerate(job.results):
+        if i < job.current and r.outcome != OUTCOME_SKIPPED:
+            continue
+        n += max(1, r.subgoals if r.subgoals > 0 else 1)
+    if job.status in ("queued", "running"):
+        n += sum(1 for lr in job.leaf_results if lr.outcome == OUTCOME_SKIPPED and lr.reason is None)
+    return n
+
+
+def _leaf_rows(job: Any, row: Any, running: bool) -> List[Dict[str, Any]]:
+    keys = ("outcome", "method", "reason", "stage", "goal", "nitpick")
+    return [{"leaf": i, **{k: d[k] for k in keys}}
+            for i, d in enumerate((lr.to_dict(running=running) for lr in leaves_of(job, row)), 1)]
+
+
+def status_body(job: Any, queue_wait_s: float = 0.0,
+                extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """The §3.2 status body (was ``FillJob.to_dict``)."""
+    patched, _unpatchable = job.patched_text()
+    over = job.status in ("done", "cancelled", "error")
+    rows = []
+    for r in job.results:
+        row = r.to_dict(running=not over)
+        if r.stage == fill_stages.STAGE_SPLIT and leaves_of(job, r):
+            row["leaves"] = _leaf_rows(job, r, not over)
+        rows.append(row)
+    body: Dict[str, Any] = {
+        "status": job.status,
+        "n": len(job.targets),
+        "done": sum(1 for r in job.results if r.outcome != OUTCOME_SKIPPED or over),
+        "filled": sum(1 for r in job.results if r.outcome == SH_PROVED and r.replacement),
+        "current": job.current,
+        "pass": 2 if job.leaf_results else 1,
+        "queue_position": job.queue_position,
+        "parked": bool(job.parked_reason),
+        "parked_reason": job.parked_reason,
+        "parked_since": job.parked_since,
+        "elapsed_s": job.elapsed_s(),
+        "eta_s": job.eta(queue_wait_s),
+        "results": rows,
+        "patched_text": patched,
+        "error": job.error,
+        "sledgehammer_peak_mb": round(job.peak_rss_bytes / (1024.0 * 1024.0), 1),
+        "stages": job.stage_counts(),
+        "parallel": job.parallel,
+    }
+    if extra:
+        body.update(extra)
+    return body
+
+
+# ---- J1: a step that ended after its job was cancelled -----------------------------------------
+
+
+def _row_of(job: Any, target: Any) -> Any:
+    for r in list(job.results) + list(job.leaf_results):
+        if r.target is target:
+            return r
+    return None
+
+
+def _base_text(job: Any, row: Any) -> str:
+    """The text a row's replacement is located in: the split pass's for a leaf (J3)."""
+    leaf = any(row is lr for lr in job.leaf_results)
+    return str((getattr(job, "pass2_text", None) or job.text) if leaf else job.text)
+
+
+def _finished(fut: Any) -> Any:
+    """The (reply, override) of a step's future, or None when it gave none."""
+    if fut.cancelled() or fut.exception() is not None:
+        return None
+    reply, override = fut.result()
+    return None if override or not isinstance(reply, dict) else reply
+
+
+def late_step(job: Any, target: Any, subgoal: int, isar: bool, fut: Any) -> None:
+    """Done-callback of a hammer step whose job was cancelled while it ran (J1): a proof of a
+    one-subgoal target is the row's result; any other answer is said in the row's reason."""
+    from server.app.services.fill_sorries import (  # noqa: PLC0415  (cycle)
+        _classify_step, build_patch, replacement_for)
+    reply, row = _finished(fut), _row_of(job, target)
+    if reply is None or row is None or row.outcome != OUTCOME_SKIPPED:
+        return
+    step = _classify_step(reply)
+    step.subgoal, step.subgoals = subgoal, int(reply.get("subgoals", -1))
+    row.per_subgoal.append(step)
+    if row.subgoals < 0:
+        row.subgoals = step.subgoals
+    if step.outcome == SH_PROVED and subgoal == 1 and max(row.subgoals, 1) == 1:
+        rep = replacement_for(1, [step.method or ""])
+        if rep is not None and not build_patch(_base_text(job, row), [target], {target.index: rep})[1]:
+            row.outcome, row.replacement, row.reason = SH_PROVED, rep, None
+            row.stage = fill_stages.STAGE_ISAR if isar else fill_stages.STAGE_HAMMER
+            return
+    row.reason = (f"cancelled while this sorry was tried; its last step (subgoal {subgoal}) "
+                  f"answered {step.outcome}")
+
+
+def late_probe(job: Any, row: Any, fut: Any) -> None:
+    """Done-callback of a try0/nitpick probe whose job was cancelled while it ran (J1): a try0
+    proof, or a genuine counterexample, is the row's result."""
+    reply = _finished(fut)
+    if reply is None or not reply.get("ok") or row.outcome != OUTCOME_SKIPPED:
+        return
+    fill_stages.read_probe(row, reply)
+    if fill_stages.apply_try0(row, reply) or fill_stages.apply_nitpick(row):
+        row.reason = row.reason if row.outcome != SH_PROVED else None

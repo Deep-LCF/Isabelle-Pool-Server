@@ -27,7 +27,7 @@ from server.app.core import metrics
 from server.app.core.logging import get_logger
 from server.app.errors import SessionBusyError
 from server.app.services.atp_attribution import AtpAttributionMixin
-from server.app.services import backend_waits, fill_stages, session_ops
+from server.app.services import backend_waits, fill_results, fill_stages, session_ops
 from server.app.services.sledgehammer_budget import http_wait_at_s
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.sledgehammer_slots import SlotWaitExpired
@@ -262,6 +262,8 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     parallel: int = 1          # sessions working the targets (bounded by the sledgehammer slots)
     load_timeout: float = 120.0
     leaf_results: List["TargetResult"] = field(default_factory=list)   # the split pass's targets
+    leaves_by_split: Dict[int, List["TargetResult"]] = field(default_factory=dict)  # J4
+    pass2_text: Optional[str] = None  # the split pass's text; ``text`` stays the submitted (J3)
     results: List[TargetResult] = field(default_factory=list)
     status: str = "queued"  # queued | running | done | cancelled | error
     current: int = 0  # index into targets of the step in progress
@@ -283,13 +285,8 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
 
     # --- derived -----------------------------------------------------------
     def remaining_steps(self) -> int:
-        """Sledgehammer steps still to run (one per unresolved subgoal)."""
-        n = 0
-        for i, r in enumerate(self.results):
-            if i < self.current and r.outcome != OUTCOME_SKIPPED:
-                continue
-            n += max(1, r.subgoals if r.subgoals > 0 else 1)
-        return n
+        """Sledgehammer steps still to run (one per unresolved subgoal, and per untried leaf)."""
+        return fill_results.remaining_steps(self)
 
     def elapsed_s(self) -> float:
         """Wall time since submission, parking included (plan review S7)."""
@@ -320,33 +317,8 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     def to_dict(
         self, queue_wait_s: float = 0.0, extra: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
-        """The §3.2 status body."""
-        patched, _unpatchable = self.patched_text()
-        over = self.status in ("done", "cancelled", "error")
-        body: Dict[str, Any] = {
-            "status": self.status,
-            "n": len(self.targets),
-            "done": sum(1 for r in self.results if r.outcome != OUTCOME_SKIPPED or over),
-            "filled": sum(
-                1 for r in self.results if r.outcome == SH_PROVED and r.replacement
-            ),
-            "current": self.current,
-            "queue_position": self.queue_position,
-            "parked": bool(self.parked_reason),
-            "parked_reason": self.parked_reason,
-            "parked_since": self.parked_since,
-            "elapsed_s": self.elapsed_s(),
-            "eta_s": self.eta(queue_wait_s),
-            "results": [r.to_dict(running=not over) for r in self.results],
-            "patched_text": patched,
-            "error": self.error,
-            "sledgehammer_peak_mb": round(self.peak_rss_bytes / (1024.0 * 1024.0), 1),
-            "stages": self.stage_counts(),
-            "parallel": self.parallel,
-        }
-        if extra:
-            body.update(extra)
-        return body
+        """The §3.2 status body (``fill_results``)."""
+        return fill_results.status_body(self, queue_wait_s, extra)
 
 
 def _classify_step(reply: Dict[str, Any]) -> StepResult:
@@ -489,8 +461,9 @@ class FillJobMixin(AtpAttributionMixin):
             if not job.cancelled and any(r.stage == fill_stages.STAGE_SPLIT for r in job.results):
                 await self._run_split_pass(job, session, slots)
             fill_stages.close_rows(job)  # status and every untried row's reason (IR-61, G19, G30)
-        except asyncio.CancelledError:
-            job.status = "cancelled"
+        except asyncio.CancelledError:  # every untried row says why (J1)
+            job.cancelled = True
+            fill_stages.close_rows(job)
             raise
         except Exception as exc:  # pylint: disable=broad-exception-caught
             logger.exception("fill job failed session=%s", job.session_id)
@@ -577,6 +550,7 @@ class FillJobMixin(AtpAttributionMixin):
                         clear()
                     if s is not None:
                         asyncio.get_running_loop().create_task(s.release())
+                    fill_results.late_step(job, target, subgoal, isar, _f)  # its proof counts (J1)
 
                 fut.add_done_callback(_done_later)
             elif slots is not None:
