@@ -22,6 +22,8 @@ def _arbiter(monkeypatch: Any, answer: Dict[str, Any]) -> Any:
     from common import arbiter  # pylint: disable=import-outside-toplevel
 
     class _Resp:
+        status_code = 200  # the arbiter reads the answer's status (round 2 B1)
+
         def raise_for_status(self) -> None:
             return None
 

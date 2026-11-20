@@ -366,9 +366,19 @@ Headline numbers use `arbiter_solved`. Field notes:
   `permissive`; `null` when the arbiter never reached it). Rows written 2026-11-19 may also
   carry `arbiter_outside_gate` and `arbiter_gate_findings`; the gate was removed and
   `analyze.py` ignores them.
-- `arbiter_no_verdict` — the arbiter's server call gave no verdict (a non-2xx answer such as a
-  503 or a 409 `bigstep_busy`, a timeout, a connection error). Such an attempt is not
-  "unsolved": `analyze.py` leaves it out of pass@1 and counts it apart (results round B2).
+- `arbiter_no_verdict` — the arbiter's server call gave no verdict on the text. Such an
+  attempt is not "unsolved": `analyze.py` leaves it out of pass@1 and counts it apart
+  (results round B2). The server's answer decides, by its `retry` (the caller contract), for
+  a 200 answer and an error answer alike (`common/arbiter.py`, `verdict_of`; re-audit FILL-5,
+  FILL-6):
+
+  | The answer | Score |
+  |---|---|
+  | `theory_verified: true` | solved |
+  | `retry: change_input` (the text must change: a failed proof, a strict server's 422 refusal of a cheat) | unsolved |
+  | `retry: larger_timeout` (a build that had its whole budget and timed out) | unsolved |
+  | `retry: safe`, `after_seconds`, `check_state`, `new_session`, `never`, or no `retry` (a 200 `check_unavailable` or memory failure, a 409 `bigstep_busy`, a 503 `bigstep_time_cut` or `memory_pressure`) | no verdict |
+  | a timeout, a connection error, a body that cannot be read | no verdict |
 
 - `wall_s` — agent phase only (starts after setup); `setup_s` is recorded separately and
   is **not** a comparison metric (the three systems have fundamentally different setup

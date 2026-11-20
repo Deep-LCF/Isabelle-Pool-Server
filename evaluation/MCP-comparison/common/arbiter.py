@@ -53,12 +53,37 @@ def states_target(text: str, name: str) -> bool:
     return re.search(pattern, strip_comments(text)) is not None
 
 
+#: The answers that are a verdict on the text, by the caller contract's ``retry`` (re-audit
+#: FILL-5, FILL-6): the text must change, or the proof needs more time than it was given (a
+#: build that had its whole budget). Every other unsolved answer says nothing about the text:
+#: ``safe``, ``after_seconds``, ``check_state``, ``new_session`` (and ``never``, or none at
+#: all), a timeout, a connection error, a body that cannot be read.
+VERDICT_RETRIES = frozenset({"change_input", "larger_timeout"})
+
+
+def verdict_of(status: int, data: Any) -> dict[str, Any]:
+    """The arbiter's verdict from the server's big-step answer, whatever its HTTP status: solved
+    (2xx, ``theory_verified``), unsolved (its ``retry`` is in ``VERDICT_RETRIES``, so a strict
+    server's 422 refusal of a cheat is unsolved), or no verdict (every other answer: a 200
+    ``check_unavailable`` or a memory failure, a 409 ``bigstep_busy``, a 503)."""
+    body = data if isinstance(data, dict) else {}
+    solved = 200 <= status < 300 and bool(body.get("theory_verified"))
+    retry = body.get("retry")
+    word, why = body.get("error"), body.get("detail")
+    error = None if solved else (
+        (f"{word}: {why}" if word and why else word or why) or f"HTTP {status}: no readable answer")
+    return {"solved": solved, "error": error, "build_log": str(body or data),
+            "ml_mode": body.get("ml_mode"), "retry": retry,
+            "no_verdict": not solved and retry not in VERDICT_RETRIES}
+
+
 def record_verdict(result: Any, verdict: dict[str, Any]) -> None:
     """Put a verdict on an attempt's result: the score and, with it, the verifying server's mode
     (review §5, audit F7). A permissive server's score may rest on ML in the final file; no
     check of the file says whether it does (the gate was removed, owner 2026-11-19). An arbiter
     that gave no answer (``no_verdict``: the server refused, failed or did not answer in time)
-    is no score at all: the attempt is left out of pass@1 (results round B2, verify M-N3)."""
+    is no score at all: the attempt is left out of pass@1 (results round B2, verify M-N3; which
+    answers are no verdict: ``verdict_of``, re-audit FILL-5, FILL-6)."""
     result.arbiter_solved = bool(verdict["solved"])
     result.arbiter_ml_mode = verdict.get("ml_mode")
     result.arbiter_no_verdict = bool(verdict.get("no_verdict"))
@@ -71,8 +96,9 @@ async def check(
     field: str = "HOL",
 ) -> dict[str, object]:
     """Return {"solved": bool, "error": str|None, "build_log": str, "ml_mode": str|None,
-    "no_verdict": bool}: ``no_verdict`` when the server gave no verdict (a non-2xx answer such as
-    a 503 or a 409 ``bigstep_busy``, a timeout, a connection error), which is not "unsolved".
+    "no_verdict": bool}: ``no_verdict`` when the server gave no verdict on the text, which is
+    not "unsolved". The answer decides by its ``retry``, 2xx or not (``verdict_of``); a
+    timeout, a connection error and a body that cannot be read are no verdict.
 
     Submits the theory to the Isabelle Pool Server's bigstep endpoint
     (POST /api/v1/sessions/bigstep), a fresh build: review §5's condition 2.
@@ -129,15 +155,11 @@ async def check(
                 field=effective_field,
                 timeout=build_budget,
             )
-            resp.raise_for_status()
-            data = resp.json()
-            solved = bool(data.get("theory_verified", False))
-            return {
-                "solved": solved,
-                "error": None if solved else data.get("error", "bigstep verification failed"),
-                "build_log": str(data),
-                "ml_mode": data.get("ml_mode"),
-            }
+            try:
+                data = resp.json()
+            except ValueError:
+                data = None  # no readable answer: no verdict
+            return verdict_of(resp.status_code, data)
     except Exception as e:
         # Include the exception TYPE: httpx.ReadTimeout etc. often have an empty
         # str(), which used to yield an undiagnosable "gym arbiter: " error.
