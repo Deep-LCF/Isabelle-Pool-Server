@@ -29,7 +29,8 @@ from server.app.errors import Refused, Retry, SessionLeaseError, SlotsBusyError,
 from server.app.services.heap_pool import HeapPool
 from server.app.services.session import _Isabelle_Session
 from server.app.services.session_manager import SessionManager
-from server.app.services.session_ops import claim_request, fill_owns_document
+from server.app.services.session_ops import (
+    claim_edits, claim_request, fill_in_flight, fill_owns_document)
 from server.app.services.sledgehammer_slots import SlotWaitExpired
 
 logger = get_logger(__name__)
@@ -122,22 +123,28 @@ async def leased_in_request(
 
 LeasedSession = Annotated[_Isabelle_Session, Depends(leased_in_request)]
 
-FILL_OWNS_TEXT = ("a fill_sorries job is running on this session and works on its document; "
-                  "nothing was run: poll GET …/fill_sorries until it ends, or cancel it "
-                  "(DELETE …/fill_sorries)")
-
 
 def editing_session(session: _Isabelle_Session = Depends(leased_in_request)) -> _Isabelle_Session:
     """A call that changes the session's document: refused (409 ``fill_in_flight``, nothing ran)
     while a fill job runs on the session or its POST loads the text, since the job's steps use
-    the command indices of the document it loaded (verify J10, results round B6)."""
+    the command indices of the document it loaded (verify J10, results round B6). The claim says
+    so, and its operations check it again once they hold the session's lock (re-audit ISO-1): a
+    fill POST that arrives after this check and before the lock is seen there."""
     if fill_owns_document(session):
-        raise Refused(409, "fill_in_flight", FILL_OWNS_TEXT, State.UNCHANGED, Retry.AFTER_SECONDS,
-                      retry_after_s=5)
+        raise fill_in_flight()
+    claim_edits()  # a direct caller's task (tests)
     return session
 
 
-EditingSession = Annotated[_Isabelle_Session, Depends(editing_session)]
+async def editing_in_request(session: _Isabelle_Session = Depends(leased_in_request)
+                             ) -> _Isabelle_Session:
+    """``editing_session`` in the request's own context, where the handler sees its claim."""
+    editing_session(session)  # flags only: no I/O, so on the event loop
+    claim_edits()
+    return session
+
+
+EditingSession = Annotated[_Isabelle_Session, Depends(editing_in_request)]
 
 
 @asynccontextmanager

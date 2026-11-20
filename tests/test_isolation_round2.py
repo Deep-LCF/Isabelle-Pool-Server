@@ -9,6 +9,8 @@ the lease dependencies before the handler reaches ``run_op``, so other requests 
 from __future__ import annotations
 
 import asyncio
+import contextvars
+import threading
 import time
 from typing import Any, List, Tuple
 
@@ -20,7 +22,7 @@ from server.app.api.v1.routes import execution as exec_routes
 from server.app.api.v1.routes import fill as fill_routes
 from server.app.api.v1.schemas.API_models import DocumentLoadRequest
 from server.app.api.v1.schemas.fill_models import FillSorriesRequest
-from server.app.errors import SessionLeaseError
+from server.app.errors import Refused, SessionLeaseError
 from server.app.main import app
 from server.app.services import session_ops
 from server.app.services.session_manager import SessionManager
@@ -121,3 +123,56 @@ def test_a1_the_claim_reaches_the_operation_through_fastapi(world: Any, monkeypa
         assert r.status_code == 200, r.text
     assert len(seen) == 2 and all(c is not None and c.lease_id == lease for c in seen), seen
 
+
+# --- A2 (ISO-1): fill_in_flight is checked under the same lock as the document change ----------
+
+
+def test_a2_a_put_that_passed_its_check_before_the_fill_post_runs_nothing() -> None:
+    async def go() -> Any:
+        sm, sess = _manager()
+        _s, _r, lease = await sm.acquire_session(theories=["Main"], field="HOL")
+        events: List[Tuple[Any, ...]] = []
+        gate = threading.Event()
+        plain = sess.load_document
+        doc = {"text": ""}
+
+        def load_document(text: str, *a: Any, **k: Any) -> Any:
+            if "secret_of_A" in text:
+                gate.wait(5)  # the fill POST's load holds the lock until released
+            doc["text"] = text
+            events.append(("load", "A" if "secret_of_A" in text else "B"))
+            return plain(text, *a, **k)
+
+        def hammer(index: int, subgoal: int, *_a: Any, **_k: Any) -> Any:
+            events.append(("step", index, "on A's text" if "secret_of_A" in doc["text"] else "on B's text"))
+            return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
+
+        sess.load_document = load_document  # type: ignore[method-assign]
+        sess.sledgehammer_at_command = hammer  # type: ignore[method-assign]
+
+        # PUT …/document: its dependencies pass now (no job, no fill_loading); its own context
+        put_sess = deps.editing_session(deps.leased_session(str(sess.session_id), lease, sm))
+        put_ctx = contextvars.copy_context()
+        # the fill POST arrives in its own request: fill_loading, the lock, its load starts
+        deps.leased_session(str(sess.session_id), lease, sm)
+        fill = asyncio.create_task(fill_routes.fill_sorries(
+            FillSorriesRequest(text=tir.A_TEXT, try0_s=0, nitpick_s=0, split=False), sess, sm))
+        await asyncio.sleep(0.05)
+        # the PUT's handler runs: run_op waits for the lock behind the fill load
+        put = asyncio.create_task(exec_routes.load_document(
+            DocumentLoadRequest(text=B_FULL, report=True), put_sess, sm), context=put_ctx)
+        await asyncio.sleep(0.05)
+        gate.set()
+        body = await fill
+        with pytest.raises(Refused) as refused:
+            await put
+        job = sm.fill_job(sess.session_id)
+        await _until_over(job)
+        return events, body, refused.value, job
+
+    events, body, refused, job = asyncio.run(go())
+    print("A2 events:", events, "| PUT:", refused.status, refused.error_word)
+    assert body.get("status") in ("queued", "running", "done")
+    assert (refused.status, refused.error_word) == (409, "fill_in_flight")  # nothing ran
+    assert events == [("load", "A"), ("step", 2, "on A's text")]
+    assert job.status == "done" and job.results[0].outcome == "proved"

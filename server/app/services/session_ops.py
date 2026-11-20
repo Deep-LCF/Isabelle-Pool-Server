@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Optional
 
 from server.app.core.config import Repl, Timeouts
-from server.app.errors import SessionBusyError
+from server.app.errors import Refused, Retry, SessionBusyError, State
 from server.app.services import clean_start
 from server.app.services.backend_waits import probe_wait_s, report_call_wait_s
 from server.app.services.threaded_backend import T
@@ -50,9 +50,21 @@ def _fill_job_ended(session: Any, task: Any) -> None:
 
 def fill_owns_document(session: Any) -> bool:
     """A fill job runs on the session, or its POST loads the text (``fill_loading``): a call that
-    changes the document is refused meanwhile (``deps.editing_session``, verify J10)."""
+    changes the document is refused meanwhile (``deps.editing_session``, verify J10; and again
+    under the session's lock, ``check_request``, re-audit ISO-1)."""
     own = vars(session) if hasattr(session, "__dict__") else {}
-    return bool(own.get("fill_job_active") or own.get("fill_loading"))
+    return bool(own.get("fill_loading") or own.get("fill_job_active"))
+
+
+FILL_OWNS_TEXT = ("a fill_sorries job is running on this session and works on its document; "
+                  "nothing was run: poll GET …/fill_sorries until it ends, or cancel it "
+                  "(DELETE …/fill_sorries)")
+
+
+def fill_in_flight() -> Refused:
+    """409 ``fill_in_flight``: the call would change the document a fill job works on."""
+    return Refused(409, "fill_in_flight", FILL_OWNS_TEXT, State.UNCHANGED, Retry.AFTER_SECONDS,
+                   retry_after_s=5)
 
 
 def mark_fill_job(session: Any, task: "asyncio.Task[Any]") -> None:
@@ -94,6 +106,7 @@ class RequestClaim:
 
     lease_id: str
     recheck: Callable[[], Any]  # the dependency's own lease check: raises its answer
+    edits: bool = False  # the request changes the document (``deps.editing_session``)
 
 
 _REQUEST: "contextvars.ContextVar[Optional[RequestClaim]]" = contextvars.ContextVar(
@@ -104,6 +117,14 @@ def claim_request(lease_id: str, recheck: Callable[[], Any]) -> None:
     """Record the request's lease in its own context (an async dependency or the handler's task:
     FastAPI runs a sync dependency in a copy of the context, which the handler never sees)."""
     _REQUEST.set(RequestClaim(lease_id, recheck))
+
+
+def claim_edits() -> None:
+    """The request changes the session's document: its operations are refused while a fill job
+    owns the document, checked once they hold the lock (re-audit ISO-1)."""
+    claim = _REQUEST.get()
+    if claim is not None:
+        _REQUEST.set(RequestClaim(claim.lease_id, claim.recheck, edits=True))
 
 
 def current_claim() -> Optional[RequestClaim]:
@@ -119,11 +140,17 @@ def no_request() -> None:
 def check_request(session: Any) -> None:
     """With the session's lock held and the operation counted as ``in_use`` (so no release can
     pass meanwhile): when the session is no longer under the request's lease (released, perhaps
-    acquired by another client), raise what the lease check answers now. Nothing runs."""
+    acquired by another client), raise what the lease check answers now; when the request
+    changes the document and a fill job owns it (a job, or a fill POST's load, that came after
+    the request's own dependency check), 409 ``fill_in_flight``. Nothing runs. The flags are
+    written on the event loop only, so this check and the operation's start are one step."""
     claim = _REQUEST.get()
-    if claim is None or getattr(session, "lease_id", claim.lease_id) == claim.lease_id:
+    if claim is None:
         return
-    claim.recheck()  # the manager's answer: 404 session_gone, or the lease error
+    if getattr(session, "lease_id", claim.lease_id) != claim.lease_id:
+        claim.recheck()  # the manager's answer: 404 session_gone, or the lease error
+    if claim.edits and fill_owns_document(session):
+        raise fill_in_flight()
 
 
 def _claim(session: Any, acquire: bool) -> None:
