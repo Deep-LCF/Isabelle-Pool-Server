@@ -6,7 +6,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Coroutine
 
 # Repo root must be importable BEFORE the client import (this previously sat
 # below it, so `python -m common.arbiter` always died with ModuleNotFoundError).
@@ -55,20 +55,51 @@ def states_target(text: str, name: str) -> bool:
 
 #: The answers that are a verdict on the text, by the caller contract's ``retry`` (re-audit
 #: FILL-5, FILL-6): the text must change, or the proof needs more time than it was given (a
-#: build that had its whole budget). Every other unsolved answer says nothing about the text:
-#: ``safe``, ``after_seconds``, ``check_state``, ``new_session`` (and ``never``, or none at
-#: all), a timeout, a connection error, a body that cannot be read.
+#: build that had its whole budget). Every other ``retry`` says nothing about the text:
+#: ``safe``, ``after_seconds``, ``unknown``, ``check_state``, ``new_session``, ``never``; nor do
+#: a timeout and a connection error. A failed answer with no ``retry`` stops the run.
 VERDICT_RETRIES = frozenset({"change_input", "larger_timeout"})
+
+
+class ArbiterStop(BaseException):
+    """The arbiter's server gave a failed answer with no ``retry``: a server older than the
+    caller contract (``main`` at c723e06 is one) or a body that is not an IPS answer (a proxy's
+    error page). Its failures cannot be scored, so the run stops and nothing more is scored
+    (owner, 2026-11-20, E9 (b)): scored on, every failure would drop out of pass@1. A
+    ``BaseException``, as ``KeyboardInterrupt``: it passes ``check``'s ``except Exception``, and
+    no runner's ``except Exception`` can record it as one attempt's failure."""
+
+
+def _unscorable(status: int, data: Any) -> str:
+    seen = (f"error={data.get('error')!r}, detail={str(data.get('detail'))[:200]!r}"
+            if isinstance(data, dict) else f"a body that is not a JSON object: {str(data)[:200]!r}")
+    return (f"the arbiter server's answer (HTTP {status}) has no `retry` (it predates the caller "
+            f"contract, or is not an IPS answer): its failures cannot be scored; nothing more is "
+            f"scored. The answer: {seen}")
+
+
+def run_until_stopped(main: Coroutine[Any, Any, Any]) -> None:
+    """``asyncio.run(main)`` for an entry point: an ``ArbiterStop`` ends the run with its message
+    and exit status 2, not a traceback."""
+    try:
+        asyncio.run(main)
+    except ArbiterStop as stop:
+        print(f"\nSTOPPED: {stop}", file=sys.stderr)
+        raise SystemExit(2) from None
 
 
 def verdict_of(status: int, data: Any) -> dict[str, Any]:
     """The arbiter's verdict from the server's big-step answer, whatever its HTTP status: solved
     (2xx, ``theory_verified``), unsolved (its ``retry`` is in ``VERDICT_RETRIES``, so a strict
-    server's 422 refusal of a cheat is unsolved), or no verdict (every other answer: a 200
-    ``check_unavailable`` or a memory failure, a 409 ``bigstep_busy``, a 503)."""
+    server's 422 refusal of a cheat is unsolved), or no verdict (any other ``retry``: a 200
+    ``check_unavailable``, a 409 ``bigstep_busy``, a 503 ``memory_pressure``, ``pool_full`` or
+    ``bigstep_time_cut``). A failed answer with no ``retry`` (none, or null; a body that is not
+    a JSON object) raises ``ArbiterStop``."""
     body = data if isinstance(data, dict) else {}
     solved = 200 <= status < 300 and bool(body.get("theory_verified"))
     retry = body.get("retry")
+    if not solved and retry is None:
+        raise ArbiterStop(_unscorable(status, data))
     word, why = body.get("error"), body.get("detail")
     error = None if solved else (
         (f"{word}: {why}" if word and why else word or why) or f"HTTP {status}: no readable answer")
@@ -98,7 +129,9 @@ async def check(
     """Return {"solved": bool, "error": str|None, "build_log": str, "ml_mode": str|None,
     "no_verdict": bool}: ``no_verdict`` when the server gave no verdict on the text, which is
     not "unsolved". The answer decides by its ``retry``, 2xx or not (``verdict_of``); a
-    timeout, a connection error and a body that cannot be read are no verdict.
+    timeout and a connection error (no answer at all) are no verdict, and the run goes on. A
+    failed answer with no ``retry``, a body that is not JSON included, raises ``ArbiterStop``:
+    the run stops (owner, 2026-11-20, E9).
 
     Submits the theory to the Isabelle Pool Server's bigstep endpoint
     (POST /api/v1/sessions/bigstep), a fresh build: review §5's condition 2.
@@ -158,8 +191,8 @@ async def check(
             try:
                 data = resp.json()
             except ValueError:
-                data = None  # no readable answer: no verdict
-            return verdict_of(resp.status_code, data)
+                data = resp.text  # not JSON (a proxy's page): no `retry`, the run stops
+            return verdict_of(resp.status_code, data)  # ArbiterStop passes the handler below
     except Exception as e:
         # Include the exception TYPE: httpx.ReadTimeout etc. often have an empty
         # str(), which used to yield an undiagnosable "gym arbiter: " error.
@@ -188,4 +221,4 @@ if __name__ == "__main__":
         if verdict["error"]:
             print(f"error={verdict['error']}")
 
-    asyncio.run(_main())
+    run_until_stopped(_main())

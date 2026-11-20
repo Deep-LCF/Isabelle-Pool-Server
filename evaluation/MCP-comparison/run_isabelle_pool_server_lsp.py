@@ -26,7 +26,7 @@ from typing import Any
 # Allow importing from repo root
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from common.arbiter import check, record_verdict
+from common.arbiter import check, record_verdict, run_until_stopped
 from common.config import Config, MCPServerConfig, load, load_raw
 from common.metrics import AttemptResult, Timer, TokenAggregator, append_result
 from common.problems import load_problems, sanitize_for_isabelle
@@ -564,4 +564,4 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    run_until_stopped(main())

@@ -178,8 +178,8 @@ CASES = [  # (name, answer, solved, no_verdict)
                                       "retry": "check_state"}), False, True),
     ("403 never", _answer(403, {"error": "admin_token_required", "detail": "…", "state": "unchanged",
                                 "retry": "never"}), False, True),
-    ("500 no retry", _answer(500, {"error": "internal_error", "detail": "…"}), False, True),
-    ("200 unreadable", _answer(200, raw=b"<html>proxy error</html>"), False, True),
+    # A failed answer with no `retry` ("500 no retry", "200 unreadable") stops the run since
+    # the owner's E9 (b), 2026-11-20: tests/test_round2_decisions_eval.py.
     ("timeout", httpx.ReadTimeout("read timed out"), False, True),
     ("connection error", httpx.ConnectError("connection refused"), False, True),
 ]

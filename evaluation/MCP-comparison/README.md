@@ -377,14 +377,23 @@ Headline numbers use `arbiter_solved`. Field notes:
   | `theory_verified: true` | solved |
   | `retry: change_input` (the text must change: a failed proof, a strict server's 422 refusal of a cheat) | unsolved |
   | `retry: larger_timeout` (a build that had its whole budget and timed out) | unsolved |
-  | `retry: safe`, `after_seconds`, `check_state`, `new_session`, `never`, or no `retry` (a 200 `check_unavailable` or memory failure, a 409 `bigstep_busy`, a 503 `bigstep_time_cut` or `memory_pressure`) | no verdict |
-  | a timeout, a connection error, a body that cannot be read | no verdict |
+  | `retry: safe`, `after_seconds`, `unknown`, `check_state`, `new_session`, `never` (a 200 `check_unavailable`, a 409 `bigstep_busy`, a 503 `memory_pressure`, `pool_full` or `bigstep_time_cut`, a build that ran out of memory) | no verdict |
+  | no answer at all: a timeout, a connection error | no verdict; the run goes on |
+  | a failed answer with no `retry` (none, or `null`), or a body that is not a JSON object (a proxy's error page) | **the run stops** |
+
+  A failed answer with no `retry` comes from a server older than the caller contract (`main`
+  at c723e06 is one) or from something that is not the server. Such failures cannot be scored,
+  and scored as no verdict they would all drop out of pass@1, leaving only the successes. So
+  the arbiter stops the run (owner, 2026-11-20, E9 (b)): the runner exits with status 2 and
+  ``STOPPED: the arbiter server's answer (HTTP <status>) has no `retry` …; nothing more is
+  scored``. The attempt being scored gets no row; the rows before it stay. Point
+  `arbiter.gym_url` at a server with the caller contract and run again.
 
   Rows written before this rule (2026-11-20) keep the score they were given: no old result is
   rewritten. Before 2026-11-20 (results round B2) every arbiter failure, and every non-2xx
   answer, was "unsolved"; from B2 to this rule every non-2xx answer was "no verdict" (so a
   strict server's refused cheat was left out of pass@1) and every 200 answer was solved or
-  unsolved.
+  unsolved; until E9 (same day) a failed answer with no `retry` was no verdict.
 
 - `wall_s` — agent phase only (starts after setup); `setup_s` is recorded separately and
   is **not** a comparison metric (the three systems have fundamentally different setup

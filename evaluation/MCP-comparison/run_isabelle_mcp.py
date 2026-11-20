@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from common.arbiter import check, record_verdict
+from common.arbiter import check, record_verdict, run_until_stopped
 from common.config import Config, load
 from common.mcp_client import call_tool, list_tools, mcp_session_startup_retry
 from common.metrics import AttemptResult, Timer, TokenAggregator, append_result
@@ -534,4 +534,4 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    run_until_stopped(main())
