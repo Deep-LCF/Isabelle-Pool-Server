@@ -171,10 +171,10 @@ class MemoryPolicyMixin:
         facts = self.memory_facts(snap)
         raise MemoryPressure(
             f"cannot start {kind}: memory is critical "
-            f"({snap.pressure_pct:.0f}%, {snap.available_mb:.0f}MB available). "
-            f"Release idle sessions or try again later.",
+            f"({snap.pressure_pct:.0f}%, {snap.available_mb:.0f}MB available); nothing ran. "
+            f"Whether a retry helps is unknown: the facts here (GET /api/v1/memory) are for "
+            f"the caller to decide; releasing idle sessions frees memory.",
             facts=facts,
-            retry_after_s=int(facts["retry_after_s"]),
         )
 
     # ----- size-aware eviction (batch 3) -------------------------------------
@@ -310,7 +310,6 @@ class MemoryPolicyMixin:
                 "pressure_pct": round(snap.pressure_pct, 1),
                 "source": snap.source,
             },
-            "retry_after_s": 5,
             "builds_in_flight": self.builds_in_flight(),
             "sledgehammer_inflight": int(metrics.sledgehammer_inflight_value()),
             "external_pressure": snap.external_pressure,
@@ -344,10 +343,10 @@ class MemoryPolicyMixin:
         return MemoryPressure(
             f"{where}: cannot create session: memory pressure too high "
             f"({snap.pressure_pct:.0f}%, {snap.available_mb:.0f}MB available) "
-            f"and no idle sessions to evict. Try again later or raise the "
-            f"container memory limit / ISABELLE_MEMORY_PRESSURE_THRESHOLD.",
+            f"and no idle sessions to evict; nothing was created. Whether a retry helps is "
+            f"unknown: the caller decides from these facts (or raises the container memory "
+            f"limit / ISABELLE_MEMORY_PRESSURE_THRESHOLD).",
             facts=facts,
-            retry_after_s=int(facts["retry_after_s"]),  # one source for body + header
         )
 
     def log_capacity_warnings(
@@ -414,11 +413,11 @@ class MemoryPolicyMixin:
         facts = self.memory_facts(snap)
         raise MemoryPressure(
             f"cannot start {kind} build: memory pressure too high "
-            f"({snap.pressure_pct:.0f}%, {snap.available_mb:.0f}MB available). "
-            f"Try again later, close idle sessions, or raise the container memory "
-            f"limit / ISABELLE_MEMORY_PRESSURE_THRESHOLD.",
+            f"({snap.pressure_pct:.0f}%, {snap.available_mb:.0f}MB available); nothing was "
+            f"built. Whether a retry helps is unknown: the caller decides from these facts "
+            f"(closing idle sessions frees memory; or raise the container memory limit / "
+            f"ISABELLE_MEMORY_PRESSURE_THRESHOLD).",
             facts=facts,
-            retry_after_s=int(facts["retry_after_s"]),
         )
 
     def _admission_executor(self) -> concurrent.futures.ThreadPoolExecutor:

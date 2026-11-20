@@ -154,15 +154,15 @@ class SledgehammerSlots:
                 getattr(self._manager.memory, "last_snapshot", None)
             )
         except Exception:  # pylint: disable=broad-exception-caught
-            facts = {"state": "critical", "retry_after_s": 5}
+            facts = {"state": "critical"}
         why = ("other processes on this host hold the memory (external_pressure), not this "
                "server's sessions" if self.parked_reason() == "external_pressure"
                else "memory is critical")  # the cause the caller can act on (G32)
         return MemoryPressure(
-            f"cannot start sledgehammer: {why}; nothing ran: release idle sessions, wait, "
-            "or use fill_sorries, which waits for capacity",
+            f"cannot start sledgehammer: {why}; nothing ran. Whether a retry helps is unknown: "
+            "the caller decides from these facts (releasing idle sessions frees memory; "
+            "fill_sorries waits for capacity)",
             facts=facts,
-            retry_after_s=int(facts.get("retry_after_s", 5) or 5),
         )
 
     def snapshot(self) -> Dict[str, Any]:

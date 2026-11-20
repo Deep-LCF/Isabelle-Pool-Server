@@ -205,8 +205,8 @@ def test_b3_a_build_cut_by_the_slot_wait_answers_bigstep_time_cut(fake_build, tm
     body = b.json()
     assert b.status_code == 503, body
     assert body["error"] == "bigstep_time_cut" and body["state"] == "unchanged"
-    assert body["retry"] == "after_seconds" and body["retry_after_s"] > 0
-    assert b.headers["Retry-After"] == str(body["retry_after_s"])
+    assert body["retry"] == "unknown" and "retry_after_s" not in body  # round 2 decision 3
+    assert "Retry-After" not in b.headers
     detail = body["detail"]
     assert "nothing was verified" in detail and "no verdict" in detail, detail
     assert re.search(r"ran \d+\.\d s", detail) and re.search(r"took \d+\.\d s", detail), detail
@@ -403,7 +403,7 @@ def test_e2_no_memory_room_is_refused_before_it_queues(fake_build, tmp_path, mon
     print(f"\nB refused after {waited:.2f} s; A still building then: {a_running}; "
           f"checks {calls}")
     assert a_running and waited < 0.5, (waited, a_running)
-    assert exc.state is State.UNCHANGED and exc.retry is Retry.AFTER_SECONDS
+    assert exc.state is State.UNCHANGED and exc.retry is Retry.UNKNOWN  # round 2 decision 3
     assert calls == ["bigstep", "bigstep", "bigstep"]  # A's two checks, B's first
     assert a_res.success and fake_build["tracker"].total == 1  # B never built
     assert sm.build_verifier.inflight == 0 and sm.build_verifier._locks == {}

@@ -340,8 +340,9 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                     await asyncio.to_thread(session.close)
                     raise PoolExhausted(
                         f"Session pool is full ({self.pool_size} sessions) "
-                        f"and all sessions are actively processing requests or leased. "
-                        f"Try again later or increase ISABELLE_POOL_SIZE."
+                        f"and all sessions are actively processing requests or leased; nothing "
+                        f"was created. Whether a retry helps is unknown: the caller decides (or "
+                        f"raises ISABELLE_POOL_SIZE)."
                     )
                 # Close evicted sessions OUTSIDE the lock.
                 for oldest_id, oldest in evict_targets:

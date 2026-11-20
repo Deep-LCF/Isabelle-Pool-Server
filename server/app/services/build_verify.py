@@ -241,8 +241,9 @@ def _time_cut(ran: float, waited: float, budget: float) -> BigStepTimeCut:
         f"{waited:.1f} s of the request's timeout ({budget:.1f} s: a build slot, the same text's "
         "earlier build, the memory admission, Isabelle's global-theory table), more than the "
         f"{Timeouts.BIGSTEP_SETUP_ALLOWANCE_S:g} s the request's own setup may take: the build did "
-        "not have its full time; nothing was verified and this is no verdict on the text: retry "
-        f"after {BigStepTimeCut.retry_after_s} s", build_s=ran, waited_s=waited, timeout_s=budget)
+        "not have its full time; nothing was verified and this is no verdict on the text; "
+        "whether a retry helps is unknown (the waits come from other requests): the caller "
+        "decides", build_s=ran, waited_s=waited, timeout_s=budget)
 
 
 async def _wait_until(acquire: Callable[[], Awaitable[Any]], deadline: float, timeout: float,

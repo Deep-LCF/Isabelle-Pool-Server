@@ -31,6 +31,8 @@ class Retry(str, Enum):
     NEW_SESSION = "new_session"        # this session is gone: open a new one
     CHECK_STATE = "check_state"        # read the session's state before repeating anything
     NEVER = "never"                    # no retry can help
+    UNKNOWN = "unknown"                # the server cannot tell whether a retry helps (memory):
+    #                                    the caller decides from the facts, no wait is advised
 
 
 CONTRACT_FIELDS = ("error", "detail", "state", "retry", "retry_after_s")
@@ -267,8 +269,7 @@ class PoolExhausted(SessionError):
     status = 503
     error_word = "pool_full"
     state = State.UNCHANGED
-    retry = Retry.AFTER_SECONDS
-    retry_after_s: Optional[int] = 5
+    retry = Retry.UNKNOWN  # no wait advised: the caller decides (owner, round 2 decision 3)
 
 
 class MemoryPressure(PoolExhausted):
@@ -279,19 +280,17 @@ class MemoryPressure(PoolExhausted):
     status = 503
     error_word = "memory_pressure"
     state = State.UNCHANGED
-    retry = Retry.AFTER_SECONDS
+    retry = Retry.UNKNOWN  # no wait advised: the caller decides (owner, round 2 decision 3)
 
     def __init__(
         self,
         message: str | None = None,
         *,
         facts: dict[str, object] | None = None,
-        retry_after_s: int = 5,
         **kwargs: object,
     ) -> None:
         super().__init__(message, **kwargs)  # type: ignore[arg-type]
         self.facts: dict[str, object] = dict(facts or {})
-        self.retry_after_s = retry_after_s
 
     def extra(self) -> Dict[str, Any]:
         """The memory facts; their tier is ``memory_state`` here, since ``state`` is the
@@ -350,8 +349,7 @@ class BigStepTimeCut(SessionError):
     status = 503
     error_word = "bigstep_time_cut"
     state = State.UNCHANGED
-    retry = Retry.AFTER_SECONDS
-    retry_after_s: Optional[int] = 5
+    retry = Retry.UNKNOWN  # no wait advised: the caller decides (owner, round 2 decision 3)
 
     def __init__(self, message: str, *, build_s: float | None = None,
                  waited_s: float | None = None, timeout_s: float | None = None) -> None:

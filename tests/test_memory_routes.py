@@ -1,7 +1,8 @@
 """HTTP contract of the memory facts (plan §3.1 / §3.1a, batch 2):
 
 - every 503 body carries an ``error`` key (memory_pressure / pool_full /
-  gateway_unavailable) and a Retry-After header;
+  gateway_unavailable); a Retry-After header where the retry waits (gateway_unavailable;
+  memory_pressure and pool_full say ``retry: unknown``, round 2 decision 3);
 - a raised ``MemoryPressure`` resolves to ITS handler (structured facts), not
   the parent PoolExhausted prose body (plan-review S8);
 - every response carries ``X-Memory-State`` from the monitor's cached tier.
@@ -25,7 +26,6 @@ FACTS = {
         "pressure_pct": 88.0,
         "source": "cgroup_v2",
     },
-    "retry_after_s": 5,
     "evictable": [
         {
             "session_id": "e1",
@@ -85,7 +85,7 @@ def test_memory_pressure_resolves_to_structured_body(client):
     assert body["leased"][0]["label"] == "mine"
     assert body["builds_in_flight"] == {"bigstep": 1, "heap": 0}
     assert "memory pressure too high" in body["detail"]
-    assert resp.headers["Retry-After"] == "5"
+    assert body["retry"] == "unknown" and "Retry-After" not in resp.headers  # round 2 decision 3
     # the parent handler's prose-only shape must NOT have won
     assert "evictable" in body
 
@@ -99,7 +99,7 @@ def test_pool_full_body_has_error_key(client):
     resp = client.get("/__test_pool_full")
     assert resp.status_code == 503
     assert resp.json()["error"] == "pool_full"
-    assert resp.headers["Retry-After"] == "5"
+    assert resp.json()["retry"] == "unknown" and "Retry-After" not in resp.headers
 
 
 def test_gateway_unavailable_body_has_error_key(client):

@@ -97,7 +97,8 @@ class ServerError(httpx.HTTPStatusError):
     """A failure answer of the server, with its fields (the caller contract, 2026-11-17):
     ``error`` (a word), ``detail`` (why), ``state`` (what the call left: unchanged,
     rolled_back, kept, reset, discarded, unknown), ``retry`` (safe, after_seconds,
-    larger_timeout, change_input, new_session, check_state, never), ``retry_after_s``.
+    larger_timeout, change_input, new_session, check_state, never, unknown: the server cannot
+    tell, the caller decides), ``retry_after_s``.
     An ``httpx.HTTPStatusError`` still, so existing handlers keep working (caller-reporting
     M22: the fields lived only on ``exc.response``)."""
 

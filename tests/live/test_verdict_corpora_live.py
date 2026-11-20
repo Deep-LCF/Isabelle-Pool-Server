@@ -11,7 +11,6 @@ with no `sorry` and no oracle; big-step's is `theory_verified`; a 422 is "not pr
 from __future__ import annotations
 
 import re
-import time
 from typing import Iterator
 
 import pytest
@@ -54,19 +53,15 @@ def _small(s: LiveSession, text: str) -> bool:
 
 
 def _big(api: Api, name: str, text: str) -> bool:
-    """The build's verdict. A 503 the server says to retry after a while (memory: the live layer
-    shares one container) is retried as told; still refused after 3 min, the case is skipped as
-    inconclusive, never counted (the caller contract: `retry: after_seconds`)."""
-    deadline = time.monotonic() + 180
-    while True:
-        r = api.http.post("/api/v1/sessions/bigstep", timeout=900,
-                          json={"theory_name": name, "theory": text, "field": "HOL", "timeout": 600})
-        body = r.json() if r.status_code == 503 else {}
-        if r.status_code != 503 or body.get("retry") != "after_seconds":
-            break
-        if time.monotonic() > deadline:
-            pytest.skip(f"inconclusive: the build was refused for 3 min: {body.get('detail')}")
-        time.sleep(float(body.get("retry_after_s") or 5))
+    """The build's verdict. A 503 (memory: the live layer shares one container) is no verdict:
+    the case is skipped as inconclusive, never counted, and not retried (owner, round 2 decision
+    3: no automatic retry; the memory answers say `retry: unknown`)."""
+    r = api.http.post("/api/v1/sessions/bigstep", timeout=900,
+                      json={"theory_name": name, "theory": text, "field": "HOL", "timeout": 600})
+    if r.status_code == 503:
+        body = r.json()
+        pytest.skip(f"inconclusive: the build answered 503 {body.get('error')}: "
+                    f"{body.get('detail')}")
     if r.status_code == 422:
         return False
     assert r.status_code == 200, r.text[:300]

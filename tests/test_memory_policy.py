@@ -1,7 +1,7 @@
 """Memory policy for non-session work and the startup capacity check (batch 1 of
 the memory-awareness plan, items 1.2 and 1.3).
 
-- big-step and heap-pool builds are refused with 503 (Retry-After) while the
+- big-step and heap-pool builds are refused with 503 (``retry: unknown``) while the
   memory gate has no room, instead of bypassing it;
 - the big-step build concurrency comes from ISABELLE_MAX_CONCURRENT_BIGSTEP_BUILDS,
   not from pool_size // 2;
@@ -159,7 +159,7 @@ def test_heap_build_route_refused_under_pressure(pressured_client):
         json={"task_group": "alpha", "project": project},
     )
     assert resp.status_code == 503
-    assert resp.headers.get("Retry-After") == "5"
+    assert resp.json()["retry"] == "unknown" and "Retry-After" not in resp.headers
     assert "heap build" in resp.json()["detail"]
 
 

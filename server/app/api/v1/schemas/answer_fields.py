@@ -23,7 +23,8 @@ BIGSTEP_TIMEOUT = (
     f"{Timeouts.BIGSTEP_SETUP_ALLOWANCE_S:g} s (the request's own setup), the build had its full "
     "time: 200, success false, state unchanged, retry larger_timeout (the text did not build in "
     "this time). When they took more, the build did not have its full time: 503 "
-    "bigstep_time_cut, state unchanged, retry after_seconds with Retry-After; its detail says how "
+    "bigstep_time_cut, state unchanged, retry unknown (no wait advised); its detail says how "
     "long the build ran and the waits took; nothing was verified, so it is no verdict on the text.")
 ANSWER_RETRY =("Whether a retry can help: safe | after_seconds | larger_timeout | change_input | "
-                "new_session | check_state | never; null on success.")
+                "new_session | check_state | never | unknown (the server cannot tell; the caller "
+                "decides from the facts); null on success.")
