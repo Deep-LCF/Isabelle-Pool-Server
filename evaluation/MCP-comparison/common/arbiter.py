@@ -18,11 +18,39 @@ from client.async_client import PoolAsyncClient
 
 from .problems import Problem
 
-_SORRY_RE = re.compile(r"\b(sorry|oops)\b")
+# A proof left open: `sorry`, `oops`, or `\<proof>`, Isabelle's dummy proof (Pure.thy: "dummy
+# proof (quick-and-dirty mode only!)"). Searched outside comments (re-audit G2).
+_SORRY_RE = re.compile(r"\b(sorry|oops)\b|\\<proof>")
+
+
+def strip_comments(text: str) -> str:
+    """Remove Isabelle's nested ``(* … *)`` comments, keeping their newlines: the rule of the
+    server's canonical parse (``theory_parsing.strip_theory_comments``), copied because the
+    evaluation may import the client only; a test pins the two together."""
+    out: list[str] = []
+    depth, i, n = 0, 0, len(text)
+    while i < n:
+        if text.startswith("(*", i):
+            depth, i = depth + 1, i + 2
+        elif depth and text.startswith("*)", i):
+            depth, i = depth - 1, i + 2
+        else:
+            if not depth or text[i] == "\n":
+                out.append(text[i])
+            i += 1
+    return "".join(out)
 
 
 def _contains_sorry_parsed(text: str) -> bool:
-    return bool(_SORRY_RE.search(text))
+    return bool(_SORRY_RE.search(strip_comments(text)))
+
+
+def states_target(text: str, name: str) -> bool:
+    """A ``theorem`` or ``lemma`` named exactly ``name``, outside comments (re-audit G2: a
+    substring test passed a name that only began with the target's, or one in a comment). The
+    statement itself is not compared with the problem's: that comes with the checker."""
+    pattern = rf"(?<![\w'])(?:theorem|lemma)\s+{re.escape(name)}(?![\w'.])"
+    return re.search(pattern, strip_comments(text)) is not None
 
 
 def record_verdict(result: Any, verdict: dict[str, Any]) -> None:
@@ -53,12 +81,12 @@ async def check(
 
     final_text = final_thy_path.read_text(encoding="utf-8")
 
-    # 1. No sorry/oops
+    # 1. No sorry/oops/\<proof> outside comments
     if _contains_sorry_parsed(final_text):
         return {"solved": False, "error": "file still contains sorry/oops", "build_log": ""}
 
-    # 2. Target theorem present
-    if f"theorem {problem.theorem_name}" not in final_text:
+    # 2. Target theorem present, by its exact name and outside comments
+    if not states_target(final_text, problem.theorem_name):
         return {
             "solved": False,
             "error": f"target theorem {problem.theorem_name} not found",

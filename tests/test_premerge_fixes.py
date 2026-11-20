@@ -100,3 +100,35 @@ def test_g1_no_gate_anywhere_and_the_arbiter_keeps_the_mode(monkeypatch, tmp_pat
     if "permissive" not in out:
         problems.append("analyze does not show the servers' ml_mode")
     assert not problems, problems
+
+
+# ----- G2: the arbiter matches the exact target name outside comments; `\<proof>` is a cheat ----
+
+_PROVED = 'theory P imports Main begin\ntheorem t: "True" by simp\nend\n'
+
+
+@pytest.mark.parametrize("text, theorem, solved, why", [
+    (_PROVED, "t", True, "the real name passes"),
+    (_PROVED.replace("theorem t:", "lemma t [simp]:"), "t", True, "a lemma of that name passes"),
+    (_PROVED.replace("theorem t:", "theorem t_extra:"), "t", False, "a name that only begins with it"),
+    ('theory P imports Main begin\n(* theorem t: "True" *)\ntheorem u: "True" by simp\nend\n', "t", False,
+     "the name only in a comment"),
+    (_PROVED.replace("by simp", "\\<proof>"), "t", False, "Isabelle's dummy proof"),
+    (_PROVED.replace("by simp", "by simp (* sorry, oops *)"), "t", True, "a sorry only in a comment"),
+])
+def test_g2_the_arbiter_finds_the_target_and_the_cheats_outside_comments(
+        monkeypatch, tmp_path, text: str, theorem: str, solved: bool, why: str) -> None:
+    arbiter = _arbiter(monkeypatch, {"theory_verified": True, "ml_mode": "permissive"})
+    verdict = _check(arbiter, tmp_path, text, theorem)
+    assert verdict["solved"] is solved, (why, verdict)
+
+
+def test_g2_the_arbiter_strips_comments_as_the_server_s_canonical_parse(monkeypatch) -> None:
+    """The arbiter may import the client only (tests/test_dependency_rules.py), so it keeps its
+    own copy of the comment rule; this pins it to the server's."""
+    from server.app.services.theory_parsing import strip_theory_comments  # pylint: disable=import-outside-toplevel
+
+    arbiter = _arbiter(monkeypatch, {})
+    for text in ["a (* b *) c", "a (* b (* nested *) still *) c\nd", "(* open", "x *) y", "\"(*\" z *)",
+                 "theorem t (* one\ntwo *) : x"]:
+        assert arbiter.strip_comments(text) == strip_theory_comments(text), text
