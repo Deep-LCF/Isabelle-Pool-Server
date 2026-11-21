@@ -13,7 +13,7 @@ from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
 from server.app.errors import GatewayUnavailable, PoolExhausted, SessionBusyError, SessionStartError
 from server.app.services.backend_reaper import BackendReaperMixin
-from server.app.services import clean_start
+from server.app.services import clean_start, oom_ranking
 from server.app.services.memory_monitor import MemoryMonitor
 from server.app.services.fill_sorries import FillJobMixin
 from server.app.services.memory_policy import MemoryPolicyMixin
@@ -432,6 +432,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
             if not session.try_acquire_lease(lease_id):
                 continue
             clean_start.new_lease(self, session)  # the previous holder's state, a suspension's mark
+            oom_ranking.rank_session(session)  # leased: 500 (L10, F3)
             self._lru.move_to_end(sid, last=True)
             logger.info(
                 "found existing session and leased it atomically session_id=%s dependency_key=%s lease_id=%s",
@@ -527,6 +528,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
             self.forget_job(sid)  # the job was this lease's: the next holder never reads it (J11)
             session.release_lease()
             self._lru.move_to_end(sid, last=True)
+            oom_ranking.rank_session(session)  # no lease: 800 (L10, F3)
         with logging_context(session_id=sid, field=session.field):
             logger.info("releasing session lease back to pool")
         return True

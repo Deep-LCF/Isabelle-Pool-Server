@@ -20,6 +20,7 @@ from server.app.core.config import Heap, RegularExp, Server, Timeouts
 from server.app.errors import BigStepBusy, BigStepTimeCut, TheoryNameRefused
 from server.app.services.internal_models import BigStepExecuteResult
 from server.app.services import strict_check
+from server.app.services import oom_ranking
 from server.app.services.build_memory import build_memory_line
 from server.app.services.success_checker import ERROR_KIND_MEMORY
 from server.repl.src.python import process_tree
@@ -543,6 +544,7 @@ class BuildVerifier:
                 env=env,
                 start_new_session=True,   # its own process group: see kill_build_tree
             )
+            oom_ranking.mark_build(proc)  # 900, inherited by its JVM and Poly/ML (L10, F3)
 
             try:
                 stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)

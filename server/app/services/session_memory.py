@@ -34,7 +34,7 @@ from server.app.services.internal_models import SessionStatus
 from server.app.services.memory_monitor import proc_matches, read_starttime
 from server.app.services.session import _Isabelle_Session
 from server.app.services.threaded_backend import T, ThreadedBackend
-from server.app.services import sledgehammer_budget
+from server.app.services import oom_ranking, sledgehammer_budget
 from server.repl.src.python import process_tree
 
 logger = get_logger(__name__)
@@ -151,6 +151,7 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         if pid.isdigit() and int(pid) != self.ml_pid:
             self.ml_pid = int(pid)
             self.ml_starttime = read_starttime(self.ml_pid)
+            oom_ranking.rank_session(self)  # its prover is first seen (L10, F3)
         self.mem_sampled_at = now
         if "error" in facts:
             self.mem_probe_error = str(facts["error"])[:200]

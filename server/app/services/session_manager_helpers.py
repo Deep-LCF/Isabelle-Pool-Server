@@ -27,7 +27,7 @@ from server.app.core import metrics
 from server.app.errors import (
     GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone, SessionNotFound, SessionStartError)
 from server.app.services.session import SessionStatus, _Isabelle_Session
-from server.app.services import kept_runs, session_ops
+from server.app.services import kept_runs, oom_ranking, session_ops
 from server.app.services.session_memory import expiry_fields, memory_fields
 
 # Single global lock guarding gateway (re)creation across all manager operations.
@@ -447,6 +447,9 @@ class SessionManagerHelpersMixin:
             await asyncio.to_thread(self.sample_sessions_rss)
         except Exception:  # the sweep must never die
             logger.exception("rss sampling failed")
+        # The kernel's ranking follows the ladder (L10, F3): every session by its state, the
+        # gateway's other provers and solvers. Best effort; never raises.
+        await asyncio.to_thread(oom_ranking.rank_pool, self)
 
         # Proactively reclaim idle sessions if the container is under memory
         # pressure, independent of the idle-timeout sweep above.

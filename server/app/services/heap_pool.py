@@ -48,6 +48,7 @@ from server.app.core.input_guards import (
     validate_safe_name,
 )
 from server.app.core.logging import get_logger
+from server.app.services import oom_ranking
 from server.app.services.heap_errors import (  # re-exported: callers import them from here
     HeapBuildFailed, HeapBuildInProgress, HeapCrossGroup, HeapNotFound, HeapNotReady, HeapPoolError,
     HeapRejected)
@@ -356,6 +357,7 @@ class HeapPool:
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env,
                 start_new_session=True,   # its own process group: killed whole on timeout
             )
+            oom_ranking.mark_build(proc)  # 900, inherited by its JVM and Poly/ML (L10, F3)
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=Heap.BUILD_TIMEOUT_S)
             log = (stdout + stderr).decode("utf-8", errors="replace")
             ok = proc.returncode == 0

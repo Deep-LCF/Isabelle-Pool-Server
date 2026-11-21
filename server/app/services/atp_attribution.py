@@ -16,7 +16,8 @@ import contextlib
 from typing import Any, Optional
 
 from server.app.core.config import Memory
-from server.app.services.memory_monitor import gateway_children_rss
+from server.app.services import oom_ranking
+from server.app.services.memory_monitor import atp_rss, gateway_descendants
 
 
 class AtpAttributionMixin:
@@ -28,7 +29,8 @@ class AtpAttributionMixin:
 
     def sample_sledgehammer_rss(self) -> Optional[int]:
         """Bytes held right now by the gateway's descendants that are neither
-        plumbing nor a session's poly (the ATPs); None without a gateway."""
+        plumbing nor a session's poly (the ATPs); None without a gateway. The
+        same walk ranks them for the kernel (L10: solvers 1000, ``oom_ranking``)."""
         gw = getattr(self, "gateway", None)
         proc = getattr(gw, "process", None)
         if proc is None:
@@ -43,7 +45,9 @@ class AtpAttributionMixin:
                 ]
         except AttributeError:
             provers = []
-        total, _count = gateway_children_rss(int(root), provers)
+        tree = gateway_descendants(int(root), provers)
+        oom_ranking.rank_gateway_tree(tree)  # best effort, never raises (F3)
+        total, _count = atp_rss(tree)
         return total
 
     @contextlib.asynccontextmanager

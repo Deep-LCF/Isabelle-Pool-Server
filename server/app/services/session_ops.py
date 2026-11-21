@@ -29,6 +29,7 @@ from typing import Any, Awaitable, Callable, Optional
 from server.app.core.config import Repl, Timeouts
 from server.app.errors import Refused, Retry, SessionBusyError, State
 from server.app.services import clean_start, memory_suspension
+from server.app.services import oom_ranking
 from server.app.services.backend_waits import probe_wait_s, report_call_wait_s
 from server.app.services.threaded_backend import T
 
@@ -168,6 +169,7 @@ def _claim(session: Any, acquire: bool) -> None:
     fn = getattr(session, "_acquire_request" if acquire else "_release_request", None)
     if fn is not None:
         fn()
+    oom_ranking.rank_session(session)  # leased with an operation 300, idle 500 (L10, F3)
 
 
 async def start_op(session: Any, fn: Callable[[], T], wait_s: float,

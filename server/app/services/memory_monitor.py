@@ -196,6 +196,11 @@ def _host_mem_used_bytes() -> Optional[int]:
     return max(0, fields["MemTotal"] - fields["MemAvailable"])
 
 
+def proc_root() -> str:
+    """The process table root (``/proc``; a fake tree in tests)."""
+    return _PROC_ROOT
+
+
 def proc_alive(pid: int) -> bool:
     """True while the process table lists ``pid`` (the ML process of a session)."""
     return os.path.isdir(f"{_PROC_ROOT}/{pid}")
@@ -304,25 +309,23 @@ ATP_EXCLUDED_COMMS = frozenset(
 )
 
 
-def gateway_children_rss(
+def gateway_descendants(
     root_pid: int, exclude_pids: Iterable[int] = ()
-) -> Tuple[int, int]:
-    """``(bytes, count)`` of the gateway's descendants that are not plumbing
-    (launcher/bash/JVM/bash_process) and not under a prover: the ATP and SMT
-    solvers sledgehammer runs (fill_sorries §1.6). ML's bash goes through
-    Scala, so they hang off the JVM — `bash_process` runs each script in a
-    NEW session (own pgrp/sid), so the walk follows parent links from
-    ``root_pid``, not the process group. Subtrees rooted at ``exclude_pids``
-    (the sessions' polys) are skipped whole."""
+) -> List[Tuple[int, str]]:
+    """``(pid, comm)`` of every descendant of ``root_pid`` (the gateway) outside the
+    subtrees rooted at ``exclude_pids`` (the sessions' polys), the root left out. ML's
+    bash goes through Scala, so the solvers hang off the JVM — `bash_process` runs each
+    script in a NEW session (own pgrp/sid), so the walk follows parent links from
+    ``root_pid``, not the process group. One /proc scan."""
     excluded = set(int(p) for p in exclude_pids)
     procs = pgrp_map()
     children: Dict[int, List[int]] = {}
     for pid, (ppid, _pgrp, _comm) in procs.items():
         children.setdefault(ppid, []).append(pid)
-    total, count = 0, 0
     root_pid = int(root_pid)
     if root_pid not in procs:
-        return 0, 0
+        return []
+    out: List[Tuple[int, str]] = []
     stack, seen = [root_pid], set()
     while stack:
         pid = stack.pop()
@@ -330,13 +333,33 @@ def gateway_children_rss(
             continue
         seen.add(pid)
         stack.extend(children.get(pid, []))
-        if pid == root_pid or procs[pid][2] in ATP_EXCLUDED_COMMS:
+        if pid != root_pid:
+            out.append((pid, procs[pid][2]))
+    return out
+
+
+def atp_rss(tree: Iterable[Tuple[int, str]]) -> Tuple[int, int]:
+    """``(bytes, count)`` of the processes of ``gateway_descendants`` that are not plumbing
+    (launcher/bash/JVM/bash_process, ``ATP_EXCLUDED_COMMS``): the ATP and SMT solvers."""
+    total, count = 0, 0
+    for pid, comm in tree:
+        if comm in ATP_EXCLUDED_COMMS:
             continue
         rss = read_rss(pid)
         if rss:
             total += rss
             count += 1
     return total, count
+
+
+def gateway_children_rss(
+    root_pid: int, exclude_pids: Iterable[int] = ()
+) -> Tuple[int, int]:
+    """``(bytes, count)`` of the gateway's descendants that are not plumbing
+    (launcher/bash/JVM/bash_process) and not under a prover: the ATP and SMT
+    solvers sledgehammer runs (fill_sorries §1.6). Subtrees rooted at
+    ``exclude_pids`` (the sessions' polys) are skipped whole."""
+    return atp_rss(gateway_descendants(root_pid, exclude_pids))
 
 
 def rss_tree(root_pids: Iterable[int]) -> Dict[int, Optional[int]]:
