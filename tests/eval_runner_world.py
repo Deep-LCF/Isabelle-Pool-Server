@@ -58,8 +58,8 @@ UNSOLVED = answer(200, {"success": False, "theory_verified": False, "error": "Fa
 
 def client_answering(answers: Any, calls: List[Dict[str, Any]]) -> Any:
     """A ``PoolAsyncClient`` whose big-step calls answer from ``answers``: one answer (an
-    ``httpx.Response``, or an exception to raise) for every call, or a list taken in order.
-    Each call is appended to ``calls``."""
+    ``httpx.Response``, or an exception to raise) for every call, a list taken in order, or a
+    function of the request's keywords. Each call is appended to ``calls``."""
 
     class _Client:
         def __init__(self, **kw: Any) -> None:
@@ -73,7 +73,10 @@ def client_answering(answers: Any, calls: List[Dict[str, Any]]) -> Any:
 
         async def verify_bigstep_text(self, **kw: Any) -> Any:
             calls.append(kw)
-            ans = answers[len(calls) - 1] if isinstance(answers, list) else answers
+            if callable(answers) and not isinstance(answers, (httpx.Response, BaseException)):
+                ans = answers(kw)  # an answer chosen by the request
+            else:
+                ans = answers[len(calls) - 1] if isinstance(answers, list) else answers
             if isinstance(ans, BaseException):
                 raise ans
             return ans
@@ -147,9 +150,11 @@ class World:
 
 
 def runner_world(monkeypatch: Any, tmp_path: Path, module: str, answers: Any, *,
-                 agent: str = "setup_crash", stale: bool = True) -> World:
+                 agent: str = "setup_crash", stale: bool = True, preflight: bool = False) -> World:
     """``module``'s ``main`` over two problems x two repeats, with the arbiter's client answering
-    ``answers``. ``stale``: final files of an earlier run lie in ``runs/<system>/``."""
+    ``answers``. ``stale``: final files of an earlier run lie in ``runs/<system>/``.
+    ``preflight``: the real preflight runs (its probes go to the same fake client); else it
+    passes without a probe."""
     pytest.importorskip("openai", reason="the harness imports the OpenAI SDK")
     pytest.importorskip("mcp", reason="the harness imports the MCP SDK")
     monkeypatch.syspath_prepend(str(MCP_CMP))
@@ -219,6 +224,14 @@ def runner_world(monkeypatch: Any, tmp_path: Path, module: str, answers: Any, *,
                     "stable": {k: root.get(k) for k in rundir.STABLE_FACTS}}
 
         monkeypatch.setattr(rundir, "read_server_facts", server_facts)
+    if importlib.util.find_spec("common.preflight") is not None and not preflight:
+        from common import preflight as pre  # pylint: disable=import-outside-toplevel
+
+        async def passed(url: str, problems: List[Any], **_k: Any) -> Dict[str, Any]:
+            return {"server": await rundir.read_server_facts(url), "probes": [], "skipped": [],
+                    "light_host": False}
+
+        monkeypatch.setattr(pre, "run_preflight", passed)
     problems = tmp_path / "problems"
     problems.mkdir()
     out = tmp_path / "runs" / RUNNERS[module]

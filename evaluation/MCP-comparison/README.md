@@ -59,6 +59,29 @@ run never writes into an earlier run's folder, so no earlier final file can be s
 The agents' own work folders stay where they were: `runs/autocorrode/work` (jEdit keeps its
 buffers open there: never move or edit it behind I/Q's back) and `runs/isabelle_mcp/work`.
 
+**The preflight.** Before a run's first attempt (and before its folder is made) the runner
+checks the arbiter server once (`common/preflight.py`; decision 9). Each probe is sent once,
+never again:
+
+1. `GET /` must give an IPS answer with `ml_mode` (else: no server at `arbiter.gym_url`, a
+   wrong path, another service, or a server older than the caller contract);
+2. a known-bad theory (`lemma "False" by simp`) must score unsolved by `retry: change_input`,
+   and a known-good one (`lemma "True" by simp`) solved. The probes carry the run's own
+   `ARBITER_BUILD_TIMEOUT_S`, so a budget above the server's `ISABELLE_REQUEST_TIMEOUT_CAP` is
+   refused here;
+3. one probe per distinct problem header (its imports, with the arbiter's `field`) must build:
+   this finds a parent session the server lacks and a problem that imports from two sessions
+   (the arbiter sends one; such a problem would score unsolved in every system), and it builds
+   a missing parent heap before any agent's clock runs.
+
+Any other answer (a probe with no verdict included: the server busy or short of memory) and
+the runner refuses to start: `REFUSED (nothing ran): <why>`, exit status 3, no run folder, no
+model call. The probes' results go into the manifest (`preflight`). **On macOS** a header probe
+is sent only when every session it needs is HOL or HOL-Library (their heaps exist on the
+owner's Mac); the others (HOL-Analysis, for one) are skipped, the runner prints a line for each
+and the manifest lists them under `preflight.skipped`: the first arbiter call for such a
+problem builds its heap, as before. On Linux every header is probed.
+
 `analyze.py` reads every `results.jsonl` under `runs/` and shows **each run on its own row**
 (the Variant column is the run's folder). It **refuses a run that is not complete** and names
 it; `--include-incomplete` shows it too, marked with its status. A `results.jsonl` with no

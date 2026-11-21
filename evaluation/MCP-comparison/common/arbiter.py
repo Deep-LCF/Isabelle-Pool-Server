@@ -132,14 +132,63 @@ def setup_fault(status: int, data: Any) -> str | None:
     return None
 
 
+class PreflightRefused(Exception):
+    """The check before the first attempt (``common.preflight``) found the run's setup wrong:
+    the run does not start, and nothing is scored (decision 9, 9d). The message says what to
+    fix."""
+
+
 def run_until_stopped(main: Coroutine[Any, Any, Any]) -> None:
     """``asyncio.run(main)`` for an entry point: an ``ArbiterStop`` ends the run with its message
-    and exit status 2, not a traceback."""
+    and exit status 2, a ``PreflightRefused`` with its message and exit status 3, not a
+    traceback."""
     try:
         asyncio.run(main)
     except ArbiterStop as stop:
         print(f"\nSTOPPED: {stop}", file=sys.stderr)
         raise SystemExit(2) from None
+    except PreflightRefused as refused:
+        print(f"\nREFUSED (nothing ran): {refused}", file=sys.stderr)
+        raise SystemExit(3) from None
+
+
+def build_budget_s() -> float:
+    """The arbiter's build budget (``ARBITER_BUILD_TIMEOUT_S``, default 900 s)."""
+    return float(os.environ.get("ARBITER_BUILD_TIMEOUT_S", "900"))
+
+
+def build_target(imports: list[str], field: str = "HOL") -> tuple[str, list[str]]:
+    """The parent session (``field``) and the other sessions a theory with these imports needs:
+    the sessions of its dotted imports (``HOL-Computational_Algebra.Computational_Algebra``),
+    the first of them as the parent. Complex_Main and other HOL-internal imports stay with
+    ``field``. Only the parent is sent: a theory that imports from two sessions does not build
+    (the server's ROOT has no ``sessions`` clause; EVAL-D9-1), which the preflight's header
+    probe shows before any attempt."""
+    deps: list[str] = []
+    for imp in imports:
+        if "." in imp:
+            parent = imp.split(".")[0]
+            if parent and parent not in deps and parent != "Main":
+                deps.append(parent)
+    return (deps[0] if deps else field), deps
+
+
+async def submit(gym_url: str, theory_name: str, text: str, field: str) -> tuple[int, Any]:
+    """One big-step request (never sent again): the answer's status and its body (the JSON, or
+    the raw text when it is not JSON, which ``verdict_of`` stops on). A timeout or a connection
+    error raises."""
+    # Budget note: the FIRST arbiter call for a problem importing a heavy session
+    # (e.g. HOL-Computational_Algebra) also builds that parent session; the preflight's header
+    # probe pays it before any attempt (decision 9). Pre-building once
+    # (`isabelle build -b HOL-Computational_Algebra` in the container) avoids it entirely.
+    budget = build_budget_s()
+    async with PoolAsyncClient(base_url=gym_url, timeout=budget + 60.0) as client:
+        resp = await client.verify_bigstep_text(
+            theory_name=theory_name, theory_text=text, field=field, timeout=budget)
+        try:
+            return resp.status_code, resp.json()
+        except ValueError:
+            return resp.status_code, resp.text  # not JSON (a proxy's page): no `retry`
 
 
 def verdict_of(status: int, data: Any) -> dict[str, Any]:
@@ -215,42 +264,11 @@ async def check(
             "build_log": "",
         }
 
-    # 3. Derive parent session (field) and dependencies from imports
-    # that live in non-HOL sessions (only imports with a dot like
-    # "HOL-Computational_Algebra.Computational_Algebra").
-    deps: list[str] = []
-    effective_field = field
-    for imp in problem.imports:
-        if "." in imp:
-            parent = imp.split(".")[0]
-            if parent and parent not in deps and parent != "Main":
-                deps.append(parent)
-    # If there are external session imports, use the first as parent (field).
-    # Complex_Main and other HOL-internal imports stay with field="HOL".
-    if deps:
-        effective_field = deps[0]
-
-    # 4. Send to the Isabelle Pool Server via async client.
-    # Budget note: the FIRST arbiter call for a problem importing a heavy session
-    # (e.g. HOL-Computational_Algebra) also builds that parent session; 300 s was
-    # not enough and produced false "unsolved" verdicts with an empty ReadTimeout.
-    # Later calls reuse the cached heap and are fast. Pre-building once
-    # (`isabelle build -b HOL-Computational_Algebra` in the container) avoids
-    # paying this during scoring at all.
-    build_budget = float(os.environ.get("ARBITER_BUILD_TIMEOUT_S", "900"))
+    # 3. The parent session (field) from the imports (build_target), then one request.
+    effective_field, _deps = build_target(problem.imports, field)
     try:
-        async with PoolAsyncClient(base_url=gym_url, timeout=build_budget + 60.0) as client:
-            resp = await client.verify_bigstep_text(
-                theory_name=problem.name,
-                theory_text=final_text,
-                field=effective_field,
-                timeout=build_budget,
-            )
-            try:
-                data = resp.json()
-            except ValueError:
-                data = resp.text  # not JSON (a proxy's page): no `retry`, the run stops
-            return verdict_of(resp.status_code, data)  # ArbiterStop passes the handler below
+        status, data = await submit(gym_url, problem.name, final_text, effective_field)
+        return verdict_of(status, data)  # ArbiterStop passes the handler below
     except Exception as e:
         # Include the exception TYPE: httpx.ReadTimeout etc. often have an empty
         # str(), which used to yield an undiagnosable "gym arbiter: " error.
