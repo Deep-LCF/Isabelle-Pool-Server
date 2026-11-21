@@ -1,0 +1,172 @@
+"""Round 2 fixes, Part A (reviewer's brief BUILDER_BRIEF_ROUND2_FIXES.md, 2026-11-21): decision 1
+revised. The reviewer's scratch tests (``r2audit_MEM/snap/tests/test_mem2_scratch.py`` S1–S3,
+S9, S9c; ``r2audit_FILL``; ``r2audit_BIG``) assert the behaviour found on ``d727f23``; here each is
+copied with its assertion inverted.
+
+A1 (H1): the server-wide part of a suspension runs only when the memory tier is critical at that
+moment, and a pattern counts only at the head of an error message, never inside a printed goal;
+``Interrupt`` only as the whole message.
+"""
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any
+
+from server.app.services import memory_suspension
+from server.app.services.internal_models import SmallStepExecuteResult
+from server.app.services import success_checker
+from server.app.services.success_checker import classify_error_kind
+from tests.test_isolation_round2_bigstep import _BigStepManager, fake_build  # noqa: F401
+from tests.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
+from tests.test_round2_decisions_memory import _Job, _Manager, _other, _step, _undo_session
+
+# An ordinary failed proof: Isabelle prints the goal in the error, and this goal quotes a string.
+HONEST_FAIL = ("Failed to finish proof⌂:\ngoal (1 subgoal):\n"
+               " 1. error_text Oom = ''Out of memory''")
+# An ordinary failed proof whose goal names a constant with the word `interrupt`.
+INTERRUPT_GOAL = ("Failed to apply initial proof method⌂:\ngoal (1 subgoal):\n"
+                  " 1. interrupt_enabled s ⟹ handler_ok s")
+OOM = "Out of memory"
+
+
+def _two_clients(tier: str = "ok"):
+    s, other = _undo_session(), _other()
+    mgr = _Manager(s, other)
+    mgr.tier = tier
+    mgr.jobs = {str(other.session_id): _Job()}  # the other client's fill job runs
+    return s, other, mgr
+
+
+def _untouched(mgr: Any, other: Any) -> None:
+    job = mgr.jobs[str(other.session_id)]
+    assert job.cancelled is False and job.error is None, job.error
+    assert memory_suspension.suspended(other) is None
+
+
+# ---- A1: the matching rule -------------------------------------------------------------------
+
+
+def test_a1_a_pattern_counts_only_at_the_head_of_a_message():
+    assert classify_error_kind("Out of memory") == "memory"
+    assert classify_error_kind("*** Run out of store - interrupting threads") == "memory"
+    assert classify_error_kind('exception Size raised (line 12 of "x.ML")') == "memory"
+    assert classify_error_kind('Foo.thy:3:5: Out of memory') == "memory"
+    assert classify_error_kind(HONEST_FAIL) is None
+    assert classify_error_kind("Failed: ''Out of memory'' is not a fact") is None
+    assert classify_error_kind("out of memory") is None  # Poly/ML's own spelling only
+
+
+def test_a1_interrupt_counts_only_as_the_whole_message_at_critical():
+    assert classify_error_kind("Interrupt", memory_state="critical") == "memory"
+    assert classify_error_kind("Interrupt", memory_state="ok") is None
+    assert classify_error_kind(INTERRUPT_GOAL, memory_state="critical") is None
+    assert classify_error_kind("Undefined fact: interrupt_handler", memory_state="critical") is None
+
+
+def test_a1_a_log_line_counts_only_unindented():
+    log_memory_line = success_checker.log_memory_line
+    log = "*** " + HONEST_FAIL.replace("\n", "\n*** ")
+    assert log_memory_line(log) is None
+    assert log_memory_line(log + "\n*** Out of memory") == "*** Out of memory"
+
+
+# ---- A1: S1–S3 inverted: a quoted pattern is a plain failed proof ---------------------------
+
+
+def test_a1_s1_an_honest_failed_proof_quoting_the_words_is_a_plain_failure(api):
+    s, other, mgr = _two_clients()
+    s.canned_step = SmallStepExecuteResult(success=False, error=HONEST_FAIL, subgoals=[],
+                                           execution_time=0.1, in_node=True, inserted=True)
+    r = _step(api(mgr))
+    body = r.json()
+    assert r.status_code == 200 and body["retry"] == "change_input", body
+    assert s.backend.raw.calls == []  # kept, as any failed permissive step
+    _untouched(mgr, other)
+
+
+def test_a1_s1b_the_same_failure_in_a_chunk_is_a_plain_failure(api):
+    s, other, mgr = _two_clients()
+    s.canned_chunk = {"report": {"success": False, "timed_out": False, "commands": [
+        {"i": 0, "line": 1, "kind": "lemma", "status": "ok", "messages": []},
+        {"i": 1, "line": 2, "kind": "by", "status": "failed",
+         "messages": [{"sev": "error", "text": HONEST_FAIL}]}]}, "execution_time": 0.2}
+    r = api(mgr).post(f"/api/v1/sessions/{SID}/verify_chunk",
+                      json={"chunk": "lemma x: \"error_text Oom = ''Out of memory''\" by simp"},
+                      headers=LEASE)
+    assert r.status_code == 200 and r.json()["retry"] == "change_input", r.json()
+    _untouched(mgr, other)
+
+
+def test_a1_s1c_a_memory_error_below_critical_resets_no_other_kept_run():
+    s, other, mgr = _two_clients("ok")
+    other.background_since = time.time() - 5
+
+    async def run() -> Any:
+        exc = await memory_suspension.failed(mgr, what="a step",
+                                             state=memory_suspension.State.UNCHANGED,
+                                             error_text=OOM)
+        await asyncio.sleep(0.2)
+        return exc
+
+    exc = asyncio.run(run())
+    assert exc.status == 503 and "suspension" not in exc.extra()
+    assert "not critical" in str(exc) and "only this call" in str(exc)
+    assert other.backend.raw.calls == [] and other.background_since is not None
+    _untouched(mgr, other)
+
+
+def test_a1_s2_a_goal_naming_interrupt_at_the_critical_tier_is_a_plain_failure(api):
+    s, other, mgr = _two_clients("critical")
+    mgr.memory.last_state = "critical"
+    s.canned_step = SmallStepExecuteResult(success=False, error=INTERRUPT_GOAL, subgoals=[],
+                                           execution_time=0.1, in_node=True, inserted=True)
+    r = _step(api(mgr))
+    assert r.status_code == 200 and r.json()["retry"] == "change_input", r.json()
+    _untouched(mgr, other)
+
+
+def test_a1_s3_a_bigstep_whose_proof_fails_on_such_a_goal_is_unsolved(api, fake_build, tmp_path):
+    s, other, _ = _two_clients()
+
+    class _Big(_BigStepManager, _Manager):
+        def __init__(self) -> None:
+            _Manager.__init__(self, s, other)
+            _BigStepManager.__init__(self, tmp_path)
+
+    mgr = _Big()
+    mgr.jobs = {str(other.session_id): _Job()}
+    fake_build["rc"] = 1
+    fake_build["err"] = ("*** " + HONEST_FAIL.replace("\n", "\n*** ") +
+                         "\n*** At command \"by\" (line 3 of \"Foo.thy\")\n").encode()
+    from tests.test_isolation_round2_bigstep import _post  # noqa: PLC0415
+    r = _post(api(mgr))
+    body = r.json()
+    assert r.status_code == 200 and body["retry"] == "change_input", body
+    _untouched(mgr, other)
+
+
+# ---- A1: a real memory error: only the failing call below critical, everyone at critical -----
+
+
+def test_a1_a_real_memory_error_at_ok_affects_only_the_failing_call(api):
+    s, other, mgr = _two_clients("ok")
+    s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
+                                           execution_time=0.1, in_node=True, inserted=True)
+    r = _step(api(mgr))
+    body = r.json()
+    assert r.status_code == 503 and body["error"] == "memory_pressure", body
+    assert body["state"] == "rolled_back" and s.backend.raw.calls == ["rollback"]
+    assert "suspension" not in body and memory_suspension.suspended(s) is None
+    _untouched(mgr, other)
+
+
+def test_a1_a_real_memory_error_at_critical_suspends_every_session(api):
+    s, other, mgr = _two_clients("critical")
+    s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
+                                           execution_time=0.1)
+    r = _step(api(mgr))
+    body = r.json()
+    assert r.status_code == 503 and body["suspension"]["cause"].startswith("a step"), body
+    assert mgr.jobs[str(other.session_id)].cancelled is True
+    assert memory_suspension.suspended(other) is not None

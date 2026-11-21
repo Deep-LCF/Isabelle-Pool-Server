@@ -77,6 +77,12 @@ def uncovered_imports(session: _BackendHolder, imports: Sequence[str]) -> List[s
     return [line for line in lines if not line.startswith(UNJUDGED_PREFIX)]
 
 
+def header_error_text(msg: str) -> str:
+    """Isabelle's own message of a failed header: the text after the server's prefix
+    (``HEADER_FAILED_PREFIX``), so that a memory message keeps its head (round 2 fixes A1)."""
+    return msg[len(HEADER_FAILED_PREFIX):].lstrip(": ") if msg.startswith(HEADER_FAILED_PREFIX) else msg
+
+
 def as_header_failed(exc: SessionError, reset: bool = False) -> SessionError:
     """A header Isabelle rejected (an import it cannot load, a malformed name)
     becomes HeaderFailed (422); a timeout or a memory failure while loading, and
@@ -86,7 +92,7 @@ def as_header_failed(exc: SessionError, reset: bool = False) -> SessionError:
     plain = type(exc) is SessionError  # pylint: disable=unidiomatic-typecheck
     if not plain or not msg.startswith(HEADER_FAILED_PREFIX):
         return exc
-    if "timed out" in msg.lower() or classify_error_kind(msg) is not None:
+    if "timed out" in msg.lower() or classify_error_kind(header_error_text(msg)) is not None:
         return exc
     if reset:  # a document load reset the document before its header failed (G13)
         return HeaderFailed(error=f"{msg}; the load reset the document first, so it is empty now: "

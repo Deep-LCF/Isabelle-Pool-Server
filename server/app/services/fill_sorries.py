@@ -575,10 +575,10 @@ class FillJobMixin(AtpAttributionMixin):
         if (reply or {}).get("outdated"):  # not tried: no verdict, no goal count (IR-53)
             return StepResult(subgoal, OUTCOME_SKIPPED, ms=ms, reason=fill_stages.OUTDATED_REASON)
         step = _classify_step(reply or {})
-        said = "\n".join([step.reason or "", *step.lines])
-        if step.outcome == SH_ERROR and memory_suspension.memory_error(said, self):  # decision 1
-            memory_suspension.suspend_all(self, "a fill job's sledgehammer step ran out of memory "
-                                          f"({memory_suspension.matched(said)})")
+        said = memory_suspension.memory_line([step.reason, *step.lines], self)
+        if step.outcome == SH_ERROR and said is not None:  # suspends only at critical (A1)
+            await memory_suspension.on_memory_error(self, "a fill job's sledgehammer step ran out "
+                                                    f"of memory ({memory_suspension.matched(said)})")
         step.subgoal, step.ms = subgoal, ms
         step.subgoals = int((reply or {}).get("subgoals", -1))
         metrics.fill_steps_total.labels(step.outcome).inc()

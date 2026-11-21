@@ -58,7 +58,7 @@ class _Manager:
     def __init__(self, *sessions: Any) -> None:
         from tests.test_memory_api import _Monitor  # noqa: PLC0415
         self.memory = _Monitor()
-        self.tier = "ok"
+        self.tier = "critical"  # a suspension needs it (round 2 fixes, decision 1 (a))
         self._lock = threading.Lock()
         self._lru = OrderedDict((str(s.session_id), s) for s in sessions)
         self.jobs: Dict[str, _Job] = {}
@@ -297,6 +297,7 @@ def test_r1_a_fill_step_that_ran_out_of_memory_stops_the_job():
                (6, 1): {"found": True, "subgoals": 1, "results": ["Try this: by auto (1 ms)"]}}
     s = _Session(replies)
     mgr = _JobMgr()
+    mgr.memory_facts = lambda snap=None: {"state": "critical"}  # type: ignore[method-assign]
 
     async def go() -> Any:
         job = mgr.start_fill(s, text='lemma a: "A" sorry\nlemma b: "B" sorry\n', commands=cmds,

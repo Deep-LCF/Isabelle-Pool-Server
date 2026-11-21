@@ -16,7 +16,7 @@ from server.app.services.backend_waits import (
     POISONED_TEXT,
     discard_state_unknown,
 )
-from server.app.services.import_coverage import as_header_failed, uncovered_imports
+from server.app.services.import_coverage import as_header_failed, header_error_text, uncovered_imports
 from server.app.services import memory_suspension, strict_steps
 from server.app.services.session_ops import op_wait_s, run_op
 from server.app.services.success_checker import ERROR_KIND_MEMORY, ERROR_KIND_PROVER_DIED
@@ -321,7 +321,7 @@ async def enter_theory(
                 session, session_manager), op_wait_s(budget))
     except SessionError as exc:  # a rejected header is the client's input: 422
         own = type(exc) is SessionError  # pylint: disable=unidiomatic-typecheck  (the header's)
-        if own and memory_suspension.memory_error(str(exc), session_manager):  # (decision 1)
+        if own and memory_suspension.memory_error(header_error_text(str(exc)), session_manager):
             raise await memory_suspension.failed(session_manager, what="a theory entry",
                                                  state=State.ROLLED_BACK, error_text=str(exc)) from None
         raise as_header_failed(exc) from None

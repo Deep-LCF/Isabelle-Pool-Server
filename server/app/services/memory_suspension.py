@@ -4,12 +4,17 @@ The owner: "the rollback is necessary, but another auto action after a certain t
 go. When memory error occurs, all incremental actions should be immediately suspended." With the
 owner's answers to the follow-up questions:
 
+- The server-wide part runs only when the memory tier is ``critical`` at the moment the error is
+  seen (``on_memory_error``; owner, round 2 fixes, decision 1 (a): "when I decide I did not bound
+  the range"). Below critical, a memory error is the failing call's own: its undo and its 503,
+  nothing else. What counts as a memory error: ``success_checker.classify_error_kind`` (a
+  message's own head, never a printed goal; round 2 fixes A1).
 - Any memory error is answered 503 ``memory_pressure`` with ``retry: unknown`` (``failed``): a
   step, chunk, theory entry or document load whose prover ran out of memory (the text it ran is
   rolled back; a load's document is reset, since a load cannot be rolled back), a fill job's
   sledgehammer step, and a big-step build (it keeps nothing). The 503 says what was undone and
   carries the memory facts and the ``suspension``.
-- The error suspends every session (``suspend_all``): each is marked suspended, every fill job is
+- At critical, the error suspends every session (``suspend_all``): each is marked suspended, every fill job is
   stopped (``status: "error"``: the server stopped it, not its caller, as a lost session's job,
   G19; its ``error`` and its untried rows say why; a step already in its thread finishes and
   still records its proof) and every run kept in the background by an incremental document
@@ -45,6 +50,8 @@ logger = get_logger(__name__)
 SUSPENDED_TEXT = ("a memory error suspends every session's work: every fill job was stopped, "
                   "runs kept in the background were reset, and a call that adds text is refused "
                   "while memory is critical")
+LOCAL_TEXT = ("the server's memory was not critical, so only this call was affected: no other "
+              "session's work was stopped")
 UNKNOWN_TEXT = ("whether a retry helps is unknown: the caller decides from the memory facts "
                 "(GET /api/v1/memory)")
 UNDONE = {
@@ -200,16 +207,30 @@ async def _reset_kept(manager: Any, session: Any, s: Suspension) -> None:
                              getattr(session, "session_id", "?"))
 
 
+async def on_memory_error(manager: Any, cause: str) -> "tuple[Dict[str, Any], Optional[Suspension]]":
+    """A memory error was seen: read the tier once, now; only at ``critical`` does the
+    server-wide part run (``suspend_all``; owner, round 2 fixes decision 1 (a)). Below it the
+    error is the failing call's own (a prover at its own heap cap while the server has room).
+    Returns the memory facts read and the suspension, if one started."""
+    facts = await asyncio.to_thread(_facts, manager)
+    if facts.get("state") != "critical":
+        logger.warning("memory error below the critical tier (%s): no suspension cause=%s",
+                       facts.get("state"), cause)
+        return facts, None
+    return facts, suspend_all(manager, cause)
+
+
 async def failed(manager: Any, *, what: str, state: State, error_text: Optional[str]) -> MemoryPressure:
     """The 503 for a call whose own work ran out of memory (its text already undone, as
-    ``state`` says), after suspending every session."""
-    s = suspend_all(manager, f"{what} ran out of memory ({matched(error_text)})")
-    facts = await asyncio.to_thread(s.facts)
+    ``state`` says); every session is suspended only when the tier is critical now."""
+    facts, s = await on_memory_error(manager, f"{what} ran out of memory ({matched(error_text)})")
     line = (error_text or "").strip().splitlines()[0][:300] if (error_text or "").strip() else matched(error_text)
+    reach = f"{SUSPENDED_TEXT}" if s is not None else LOCAL_TEXT
+    extra = {"suspension": s.body()} if s is not None else {}
     return MemoryPressure(
         f"{what} ran out of memory: {line}; {UNDONE[state]}; this is no verdict on the text. "
-        f"{SUSPENDED_TEXT}. {UNKNOWN_TEXT}",
-        facts={**facts, "suspension": s.body()}, state=state)
+        f"{reach}. {UNKNOWN_TEXT}",
+        facts={**facts, **extra}, state=state)
 
 
 def suspended(session: Any) -> Optional[Suspension]:

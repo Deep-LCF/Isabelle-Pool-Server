@@ -215,8 +215,10 @@ class Memory:
     WARNING_SWEEP_INTERVAL_S: Final = float(
         os.getenv("ISABELLE_MEMORY_WARNING_SWEEP_INTERVAL_S", "10")
     )
-    # Substrings ("|"-separated, case-insensitive) of an error message that mean
-    # the ML runtime ran out of memory (success_checker.classify_error_kind).
+    # The heads ("|"-separated, case-sensitive) of an error message that mean the ML
+    # runtime ran out of memory: a message counts only when its own first line begins with
+    # one, never when a printed goal or term contains it (success_checker.classify_error_kind;
+    # round 2 fixes A1).
     ERROR_PATTERNS: Final = tuple(
         p
         for p in os.getenv(
