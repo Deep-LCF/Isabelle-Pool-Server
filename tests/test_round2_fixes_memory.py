@@ -257,3 +257,48 @@ def test_a3_a_marked_session_acquired_by_another_lease_runs_its_first_call_at_cr
     assert got is s and memory_suspension.suspended(s) is None
     r = _step(api(mgr))
     assert r.status_code == 200 and r.json()["success"] is True, r.json()
+
+
+# ---- A7 (BIG2-2): a build killed by signal 9 is no verdict; the whole log is read -------------
+
+
+def _big_mgr(tmp_path: Any, tier: str = "ok") -> Any:
+    s, other, _ = _two_clients(tier)
+
+    class _Big(_BigStepManager, _Manager):
+        def __init__(self) -> None:
+            _Manager.__init__(self, s, other)
+            _BigStepManager.__init__(self, tmp_path)
+
+    mgr = _Big()
+    mgr.tier = tier
+    mgr.jobs = {str(other.session_id): _Job()}
+    return mgr, other
+
+
+def test_a7_a_build_that_exits_137_is_no_verdict_and_suspends_nothing_at_ok(api, fake_build,
+                                                                             tmp_path):
+    from tests.test_isolation_round2_bigstep import _post  # noqa: PLC0415
+    mgr, other = _big_mgr(tmp_path, "ok")
+    fake_build["rc"] = 137
+    fake_build["err"] = b"Foo FAILED\n"
+    r = _post(api(mgr))
+    body = r.json()
+    assert r.status_code == 503 and body["error"] == "memory_pressure", body
+    assert body["state"] == "unchanged" and body["retry"] == "unknown", body
+    assert "signal 9" in body["detail"] or "KILL" in body["detail"], body
+    assert "suspension" not in body
+    _untouched(mgr, other)
+
+
+def test_a7_a_memory_line_past_the_log_tail_counts(api, fake_build, tmp_path):
+    from tests.test_isolation_round2_bigstep import _post  # noqa: PLC0415
+    mgr, other = _big_mgr(tmp_path, "ok")
+    fake_build["rc"] = 1
+    fake_build["err"] = ("*** Run out of store - interrupting threads\n" +
+                         "*** some later output line\n" * 400).encode()
+    r = _post(api(mgr))
+    body = r.json()
+    assert r.status_code == 503 and body["error"] == "memory_pressure", body
+    assert "Run out of store" in body["detail"], body
+    _untouched(mgr, other)

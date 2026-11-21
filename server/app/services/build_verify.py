@@ -20,6 +20,8 @@ from server.app.core.config import Heap, RegularExp, Server, Timeouts
 from server.app.errors import BigStepBusy, BigStepTimeCut, TheoryNameRefused
 from server.app.services.internal_models import BigStepExecuteResult
 from server.app.services import strict_check
+from server.app.services.build_memory import build_memory_line
+from server.app.services.success_checker import ERROR_KIND_MEMORY
 from server.repl.src.python import process_tree
 
 try:
@@ -563,6 +565,12 @@ class BuildVerifier:
             stderr = stderr_b.decode("utf-8", errors="replace")
             ok = proc.returncode == 0
 
+            memory = None if ok else build_memory_line(proc.returncode, stdout + "\n" + stderr)
+            if memory is not None:  # no verdict on the text (round 2 fixes A7, BIG2-2)
+                return BigStepExecuteResult(
+                    success=False, output=(stdout[-4000:] or None), error=memory,
+                    error_kind=ERROR_KIND_MEMORY, execution_time=time.perf_counter() - start,
+                    mode=build_mode(), theory_verified=False)
             checked = None if ok else strict_check.check_error(
                 stdout + "\n" + stderr, extra[0] if extra else "", theory_name)
             return BigStepExecuteResult(
