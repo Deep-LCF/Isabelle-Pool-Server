@@ -396,3 +396,43 @@ def test_the_lsp_advice_names_the_sorry_lemmas_and_the_job_s_own_proofs():
     assert out["results"][3]["depends_on"] == [7]
     by_hand = next(a for a in out["advice"] if a.startswith("Still `sorry`"))
     assert "[3]" in by_hand and "5" not in by_hand  # line 5 needs m2_false proved first
+
+
+# ---- review fixes: the split pass's own document; the cancel's wait --------------------------------
+
+
+def test_a_leaf_s_local_lemma_is_never_matched_to_a_first_pass_target_by_its_key():
+    """The split pass reloads another text: a command index and offsets of the first pass name
+    nothing there, so a leaf's local culprit with the same key is not that target's proof."""
+    from server.app.services import fill_checks  # pylint: disable=import-outside-toplevel
+    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    targets = fs.extract_targets(tir.THREE_CMDS)  # pylint: disable=protected-access
+    job = fs.FillJob(session_id="s", text="", timeout_s=5, max_total_s=60.0, provers="", targets=targets)
+    first = job.results[0]
+    pass1 = {"checked": True, "sorry": [], "sorry_local": [], "sorry_unnamed": False, "proves": [],
+             "proves_local": [{"name": "h", "key": "cmd:10;offset:6;end_offset:7"}]}
+    assert fill_checks.judge(job, first, pass1, "by simp", "try0") is None
+    first.outcome, first.replacement = "proved", "by simp"
+    leaf = fs.TargetResult(target=fs.SorryTarget(index=10, host_index=9, line=4, node_line=4, col=12,
+                                                 end_col=17, host_kind="subgoal"))
+    job.leaf_results = [leaf]
+    pass2 = {"checked": True, "sorry": [], "sorry_unnamed": False, "proves": [], "proves_local": [],
+             "sorry_local": [{"name": "h", "key": "cmd:10;offset:6;end_offset:7"}]}
+    why = fill_checks.judge(job, leaf, pass2, "using h by simp", "sledgehammer")
+    assert why is not None and "h" in why and leaf.rests_on == ["h"] and leaf.depends_on == []
+    # the same key in the first pass's document is that target's proof
+    second = job.results[1]
+    assert fill_checks.judge(job, second, dict(pass2), "using h by simp", "sledgehammer") is None
+    assert second.depends_on == [first.target.index]
+
+
+def test_a_cancel_waits_for_the_check_in_the_step_s_operation(monkeypatch):
+    """The step's operation holds the session for the hammer and then the check (audit F11's
+    bound); the first load's term is set aside here, since its reset allowance is larger."""
+    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
+    from server.app.services.backend_waits import fill_check_wait_s  # pylint: disable=import-outside-toplevel
+    from server.app.services.sledgehammer_budget import fill_check_s, http_wait_at_s  # pylint: disable=import-outside-toplevel
+    for name in ("reset_wait_s", "report_call_wait_s", "read_wait_s"):
+        monkeypatch.setattr(fill_stages, name, lambda *a, **k: 0.0)
+    job = SimpleNamespace(timeout_s=30, try0_s=5, nitpick_s=10, load_timeout=1.0)
+    assert fill_stages.job_wait_s(job) >= http_wait_at_s(30) + fill_check_wait_s(fill_check_s(30))

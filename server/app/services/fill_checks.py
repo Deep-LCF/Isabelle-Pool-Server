@@ -102,19 +102,26 @@ def proved(row: Any) -> bool:
     return row is not None and row.outcome == SH_PROVED and row.replacement is not None
 
 
-def proves_of(check: Dict[str, Any]) -> List[Tuple[str, str]]:
-    """``(matching key, base name)`` for each name the target's statement stores."""
+def doc_tag(job: Any, row: Any) -> str:
+    """Which document a row's checks ran in: the split pass reloads another text, so a local
+    key (a command index and offsets) of the first pass names nothing in the second."""
+    return "p2" if any(row is lr for lr in getattr(job, "leaf_results", None) or []) else "p1"
+
+
+def proves_of(check: Dict[str, Any], tag: str = "p1") -> List[Tuple[str, str]]:
+    """``(matching key, base name)`` for each name the target's statement stores. A theory
+    fact's qualified name is the same in both passes; a local fact's key is not."""
     out = [(f"fact:{p['name']}", str(p["name"]).rsplit(".", 1)[-1])
            for p in check.get("proves") or [] if p.get("name")]
-    return out + [(f"local:{p['key']}", str(p.get("name"))) for p in check.get("proves_local") or []
-                  if p.get("key")]
+    return out + [(f"local:{tag}:{p['key']}", str(p.get("name")))
+                  for p in check.get("proves_local") or [] if p.get("key")]
 
 
-def culprits(check: Dict[str, Any]) -> List[Tuple[Optional[str], str]]:
+def culprits(check: Dict[str, Any], tag: str = "p1") -> List[Tuple[Optional[str], str]]:
     """``(key or None, label)`` for each lemma the proof rests on that contains sorry."""
     out: List[Tuple[Optional[str], str]] = [
         (f"fact:{c.get('name')}", str(c.get("short") or c.get("name"))) for c in check.get("sorry") or []]
-    out += [(f"local:{c['key']}" if c.get("key") else None, str(c.get("name")))
+    out += [(f"local:{tag}:{c['key']}" if c.get("key") else None, str(c.get("name")))
             for c in check.get("sorry_local") or []]
     return out + ([(None, UNNAMED)] if check.get("sorry_unnamed") else [])
 
@@ -128,15 +135,16 @@ def judge(job: Any, row: Any, check: Optional[Dict[str, Any]], text: str, who: s
     """May ``text``, the proof ``who`` found for ``row``, be used? None: yes, and the row's
     ``depends_on`` names the job's targets it rests on. Else the reason it is not used; the row's
     ``rests_on`` names the lemmas. ``check`` must be the check of exactly ``text``."""
-    if isinstance(check, dict) and proves_of(check):
-        row.proves = proves_of(check)
+    tag = doc_tag(job, row)
+    if isinstance(check, dict) and proves_of(check, tag):
+        row.proves = proves_of(check, tag)
     if not isinstance(check, dict) or not check.get("checked"):
         why = (check or {}).get("error") if isinstance(check, dict) else None
         return (f"{who} found a proof ({brief(text)}) that could not be checked for sorry "
                 f"({why or 'no check ran'}); it is not used")
     deps: List[int] = []
     blocking: List[str] = []
-    for key, label in culprits(check):
+    for key, label in culprits(check, tag):
         owners = [r for r in rows(job)
                   if r is not row and key is not None and key in {k for k, _ in r.proves}]
         held = [r.target.index for r in owners if proved(r)]

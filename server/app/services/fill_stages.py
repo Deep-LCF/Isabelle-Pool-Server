@@ -44,14 +44,15 @@ from server.app.core.logging import get_logger
 from server.app.errors import BackendRunningTimeout, State, StrictRefused
 from server.app.services import fill_checks, session_ops, strict_steps
 from server.app.services.backend_waits import (
-    discard_if_poisoned, probe_wait_s, read_wait_s, report_call_wait_s, reraise_poisoned, reset_wait_s)
+    discard_if_poisoned, fill_check_wait_s, probe_wait_s, read_wait_s, report_call_wait_s, reraise_poisoned,
+    reset_wait_s)
 from server.app.services.fill_splits import (  # noqa: F401  (re-exported: the split helpers' old home)
     DEADLINE, OUTCOME_FALSE, OUTCOME_SKIPPED, OUTCOME_SPLIT, SPLIT_INTRO, SPLIT_SHAPES, STAGE_HAMMER,
     STAGE_ISAR, STAGE_SPLIT, STAGE_TRY0, close_split, finish_split, group_leaves,
     leaf_methods_by_split, mark_split, reclose, skeleton_spans, split_leaves, split_skeleton,
     split_with_leaves, unsplit)
 from server.app.services.memory_hooks import run_with_memory_hooks
-from server.app.services.sledgehammer_budget import fill_probe_wait_s, http_wait_at_s
+from server.app.services.sledgehammer_budget import fill_check_s, fill_probe_wait_s, http_wait_at_s
 from server.app.services.success_checker import SH_PROVED
 from server.app.services.unicode_normaliser import ascii_output
 
@@ -342,7 +343,9 @@ def job_wait_s(job: Any) -> float:
     the bound). It is reached only by an operation that hangs; a free session ends the wait."""
     first_load = (reset_wait_s() + report_call_wait_s(job.load_timeout)
                   + 2 * read_wait_s(job.load_timeout, "enter_thy"))
-    return max(http_wait_at_s(job.timeout_s), fill_probe_wait_s(job.try0_s, job.nitpick_s), first_load)
+    check = fill_check_wait_s(fill_check_s(job.timeout_s))  # a found proof's check, same operation
+    return max(http_wait_at_s(job.timeout_s) + check, fill_probe_wait_s(job.try0_s, job.nitpick_s) + check,
+               first_load)
 
 
 #: Helpers waiting for their operation to end before their release (strong references).
