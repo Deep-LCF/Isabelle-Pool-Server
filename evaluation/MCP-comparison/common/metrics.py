@@ -33,6 +33,10 @@ class AttemptResult:
     # The arbiter gave no verdict (a refused or failed server call, a timeout): not "unsolved",
     # and left out of pass@1 (results round B2, verify M-N3).
     arbiter_no_verdict: bool = False
+    # The attempt crashed before the agent's first round (the timer never started): no
+    # verdict on the system, counted apart and left out of pass@1 (owner, 2026-11-21,
+    # decision 9; re-audit EVAL2-2). The arbiter is not asked.
+    setup_failed: bool = False
     agent_claimed_solved: bool = False   # MCP's own signal (for agreement analysis)
 
     # Effort

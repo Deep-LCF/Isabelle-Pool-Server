@@ -395,6 +395,16 @@ Headline numbers use `arbiter_solved`. Field notes:
   strict server's refused cheat was left out of pass@1) and every 200 answer was solved or
   unsolved; until E9 (same day) a failed answer with no `retry` was no verdict.
 
+- `setup_failed` — the attempt crashed before the agent's first round (the runner's timer
+  never started: the MCP server did not come up, the I/Q token was refused, the IPS session
+  could not be made). The arbiter is not asked; `analyze.py` counts the row apart (its own
+  column and error class) and leaves it out of pass@1, as it does a row with no verdict
+  (owner, 2026-11-21, decision 9; re-audit EVAL2-2). Every runner deletes its final `.thy`
+  when an attempt starts, so a final file is always the attempt's own; the I/Q and
+  Isabelle-MCP runners keep the agent's work file on a failure only once the agent ran.
+  Before 2026-11-21 a crashed attempt of the two IPS runners was scored from an earlier run's
+  final file when one was there (a false "solved"), and a setup crash of the other two was
+  "unsolved". A pass@1 with no judged attempt prints `-`.
 - `wall_s` — agent phase only (starts after setup); `setup_s` is recorded separately and
   is **not** a comparison metric (the three systems have fundamentally different setup
   models: warm jEdit vs fresh session vs LSP launch).

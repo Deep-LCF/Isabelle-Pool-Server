@@ -49,6 +49,11 @@ def _mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
 
+def _setup_failed(row: object) -> bool:
+    """The attempt crashed before the agent's first round (decision 9): not scored."""
+    return bool(getattr(row, "setup_failed", False))
+
+
 def _sledgehammer_counts(variant_dir: Path, rows: list) -> dict[int, int]:
     """rep index -> number of sledgehammer invocations, from session logs.
 
@@ -95,14 +100,19 @@ def summarize(runs_dir: Path) -> None:
         (system, variant), _ = item
         return (SYSTEMS.index(system), "old" in variant, variant)
 
-    print("| System | Variant | attempts | no verdict | pass@1 | solved | mean rounds (solved) | mean productive rounds (solved) | mean wall_s (solved) | mean setup_s | mean first_tool_s | mean total tok (solved) | mean sh calls | attempts w/ sh | trunc | nudges |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    print("| System | Variant | attempts | no verdict | pass@1 | solved | setup failed | mean rounds (solved) | mean productive rounds (solved) | mean wall_s (solved) | mean setup_s | mean first_tool_s | mean total tok (solved) | mean sh calls | attempts w/ sh | trunc | nudges |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     per_variant_sh: dict[tuple[str, str], dict[int, int]] = {}
     for (system, variant), (path, rs) in sorted(groups.items(), key=variant_key):
         attempts = len(rs)
         solved = [r for r in rs if r.arbiter_solved]
         no_verdict = sum(1 for r in rs if r.arbiter_no_verdict)  # out of pass@1 (B2, M-N3)
-        pass_at_1 = len(solved) / (attempts - no_verdict) if attempts > no_verdict else 0.0
+        # an attempt that crashed before the agent's first round: apart, out of pass@1
+        # (decision 9, re-audit EVAL2-2)
+        setup_failed = sum(1 for r in rs if _setup_failed(r))
+        judged = attempts - no_verdict - setup_failed
+        # no judged attempt at all: "-", not 0.00 (FILL-8, re-audit EVAL2-6)
+        pass_at_1 = len(solved) / judged if judged > 0 else None
         mean_rounds = sum(r.rounds for r in solved) / len(solved) if solved else None
         # productive rounds = rounds minus harness nudges (fairness: nudges
         # measure model chattiness/infra, not the prover interface)
@@ -121,7 +131,8 @@ def summarize(runs_dir: Path) -> None:
         per_variant_sh[(system, variant)] = sh_counts
         mean_sh = _mean([float(c) for c in sh_counts.values()]) if sh_counts else None
         attempts_sh = sum(1 for c in sh_counts.values() if c > 0)
-        print(f"| {system} | {variant} | {attempts} | {no_verdict} | {pass_at_1:.2f} | {len(solved)} | "
+        print(f"| {system} | {variant} | {attempts} | {no_verdict} | {_fmt(pass_at_1, '.2f')} | "
+              f"{len(solved)} | {setup_failed} | "
               f"{_fmt(mean_rounds, '.1f')} | {_fmt(mean_prod, '.1f')} | {_fmt(mean_wall, '.1f')} | "
               f"{_fmt(mean_setup, '.1f')} | {_fmt(mean_first, '.1f')} | "
               f"{_fmt(mean_tok, '.0f')} | {_fmt(mean_sh, '.1f')} | {attempts_sh}/{len(sh_counts) or 0} | "
@@ -162,18 +173,22 @@ def summarize(runs_dir: Path) -> None:
     for problem in problems:
         parts = []
         for (system, variant), (_, rs) in sorted(groups.items(), key=variant_key):
-            prs = [r for r in rs if r.problem == problem and not r.arbiter_no_verdict]
+            prs = [r for r in rs if r.problem == problem and not r.arbiter_no_verdict
+                   and not _setup_failed(r)]
             solved = sum(1 for r in prs if r.arbiter_solved)
             parts.append(f"{system}/{variant}={solved}/{len(prs)}")
         print(f"  {problem}: {', '.join(parts)}")
 
-    print("\nError classes (unsolved attempts; no verdict counted apart):")
+    print("\nError classes (unsolved attempts; no verdict and setup failed counted apart):")
     classes: dict[str, int] = defaultdict(int)
     for r in all_rows:
         if r.arbiter_solved:
             continue
         if r.arbiter_no_verdict:
             classes["no verdict (the arbiter's server call failed)"] += 1
+            continue
+        if _setup_failed(r):
+            classes["setup failed (crashed before the agent's first round; not scored)"] += 1
             continue
         err = (r.error or "none recorded").splitlines()[0]
         if "truncated at max_tokens" in err:

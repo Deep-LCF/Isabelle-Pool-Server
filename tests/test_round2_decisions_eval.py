@@ -18,15 +18,13 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import dataclasses
-import importlib
-import sys
-from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import httpx
 import pytest
+
+from tests.eval_runner_world import RUNNERS, runner_world
 
 ROOT = Path(__file__).resolve().parents[1]
 _MCP_CMP = ROOT / "evaluation" / "MCP-comparison"
@@ -148,70 +146,21 @@ def test_e9_no_answer_at_all_keeps_today_s_handling(monkeypatch: Any, tmp_path: 
 
 # --- E9 in every runner: the stop is not caught as one attempt's failure ------------------------
 
-_RUNNERS = {  # module -> its results folder under runs/
-    "run_isabelle_pool_server": "isabelle_pool_server",
-    "run_isabelle_pool_server_lsp": "isabelle_pool_server_lsp",
-    "run_isabelle_mcp": "isabelle_mcp",
-    "run_autocorrode_iq": "autocorrode",
-}
-# the problem parser wants `theorem … sorry`; the arbiter strips comments, so this file is
-# sorry-free for it and reaches the (fake) server even when a runner copies it as the final file
-_PROBLEM = 'theory {name} imports Main begin\ntheorem {thm}: "True" by simp (* sorry *)\nend\n'
+_RUNNERS = RUNNERS  # module -> its results folder under runs/ (tests/eval_runner_world.py)
 
 
 def _runner_world(monkeypatch: Any, tmp_path: Path, module: str, answer: Any) -> Any:
-    """``module``'s ``main`` over two problems x two repeats, with no MCP server and no model
-    (each attempt fails at its start, as a dead MCP server would), its final files present, and
-    the arbiter's client answering ``answer``. Returns (runner, arbiter calls, results path)."""
-    pytest.importorskip("openai", reason="the harness imports the OpenAI SDK")
-    pytest.importorskip("mcp", reason="the harness imports the MCP SDK")
-    monkeypatch.syspath_prepend(str(_MCP_CMP))
-    runner = importlib.import_module(module)
-    from common import arbiter, mcp_client, model  # pylint: disable=import-outside-toplevel
-    from common import config as cfgmod  # pylint: disable=import-outside-toplevel
-
-    base = cfgmod.load()
-    cfg = dataclasses.replace(
-        base, paths=dataclasses.replace(base.paths, runs_dir=tmp_path / "runs"),
-        isabelle_mcp_container=dataclasses.replace(base.isabelle_mcp_container, host_work_dir=None),
-        arbiter_gym_url="http://arbiter.invalid")
-    monkeypatch.setattr(runner, "load", lambda: cfg)
-
-    @asynccontextmanager
-    async def no_mcp(*_a: Any, **_k: Any) -> Any:
-        raise RuntimeError("no MCP server in this test")
-        yield  # pragma: no cover  pylint: disable=unreachable
-
-    class NoModel:
-        def __init__(self, *_a: Any, **_k: Any) -> None:
-            pass
-
-    for mod in (runner, mcp_client):
-        for name in ("mcp_session", "mcp_session_startup_retry"):
-            if hasattr(mod, name):
-                monkeypatch.setattr(mod, name, no_mcp)
-    for mod in (runner, model):
-        if hasattr(mod, "ModelClient"):
-            monkeypatch.setattr(mod, "ModelClient", NoModel)
-    monkeypatch.delenv("IQ_MCP_ALLOWED_ROOTS", raising=False)
-    calls: List[Dict[str, Any]] = []
-    monkeypatch.setattr(arbiter, "PoolAsyncClient", _client_answering(answer, calls))
-    problems = tmp_path / "problems"
-    problems.mkdir()
-    out = tmp_path / "runs" / _RUNNERS[module]
-    out.mkdir(parents=True)
-    for name in ("P1", "P2"):
-        text = _PROBLEM.format(name=name, thm=name.lower())
-        (problems / f"{name}.thy").write_text(text, encoding="utf-8")
-        for rep in range(2):
-            (out / f"{name}_rep{rep}.thy").write_text(text, encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", [module, "--thy-dir", str(problems), "--repeats", "2"])
-    return runner, calls, out / "results.jsonl"
+    """``module``'s ``main`` over two problems x two repeats, with no MCP server and a model that
+    answers DONE at once (each runner writes its final file), and the arbiter's client answering
+    ``answer``. Returns (runner, arbiter calls, world). Since round 4 (D1) an attempt that fails
+    at its start is setup failed and never reaches the arbiter, so these tests let the agent
+    run (``tests/eval_runner_world.py``)."""
+    world = runner_world(monkeypatch, tmp_path, module, answer, agent="done", stale=False)
+    return world.runner, world.calls, world
 
 
-def _rows(results: Path) -> List[Any]:
-    from common.metrics import load_results  # pylint: disable=import-outside-toplevel
-    return load_results(results) if results.exists() else []
+def _rows(world: Any) -> List[Any]:
+    return world.rows()
 
 
 @pytest.mark.parametrize("module", list(_RUNNERS))

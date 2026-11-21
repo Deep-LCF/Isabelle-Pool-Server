@@ -26,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from common.arbiter import check, record_verdict, run_until_stopped
+from common.attempt_end import finish_attempt, start_final_file
 from common.config import Config, MCPServerConfig, load, load_raw
 from common.metrics import AttemptResult, Timer, TokenAggregator, append_result
 from common.problems import load_problems, sanitize_for_isabelle
@@ -260,12 +261,13 @@ async def run_attempt(
     )
     workdir = runs_dir / "work" / f"{problem.name}_rep{repeat}"
     runs_dir.mkdir(parents=True, exist_ok=True)
+    final_thy_path = runs_dir / f"{problem.name}_rep{repeat}.thy"
+    start_final_file(final_thy_path)  # only this attempt writes it (re-audit EVAL2-2)
     if workdir.exists():
         shutil.rmtree(workdir)
     workdir.mkdir(parents=True)
     target_path = workdir / problem.path.name
     target_path.write_text(problem.full_text, encoding="utf-8")
-    final_thy_path = runs_dir / f"{problem.name}_rep{repeat}.thy"
     logger = SessionLogger(
         SYSTEM, problem.name, repeat, cfg.paths.runs_dir, variant=variant
     )
@@ -461,30 +463,15 @@ async def run_attempt(
                 )  # leave nothing warm behind (review bb1ec6b S5)
             except Exception:
                 pass
-        # Arbiter (must be before logger.close() to keep the file descriptor open).
-        # The file session was just destroyed; its memory leaves the cgroup a few
-        # seconds later, and the arbiter's build is admitted against memory. A 503
-        # memory_pressure here is no verdict on the attempt: it is not sent again
-        # (owner, 2026-11-20, E3; review ed2d751 S5 used to retry it 4 x 15 s).
-        if final_thy_path.exists():
-            verdict = await check(problem, final_thy_path, gym_url=cfg.arbiter_gym_url)
-            logger.log_text("ARBITER_VERDICT", (
-                f"solved={verdict['solved']} "
-                f"error={verdict.get('error')} "
-                f"build_log={verdict.get('build_log', '')}"
-            ))
-            record_verdict(result, verdict)  # the score with the server's mode (audit F7)
-            if not result.arbiter_solved and result.error is None:
-                result.error = verdict.get("error")
-        else:
-            result.arbiter_solved = False
-            if result.error is None:
-                result.error = "no final theory file available for arbiter"
-
-        append_result(results_path, result)
-        logger.close()
-        print(f"{problem.name} rep{repeat}: rounds={result.rounds} wall={result.wall_s}s "
-              f"tok={result.total_tokens} arbiter={result.arbiter_solved}")
+        # Arbiter, row, log (common.attempt_end): setup failed when the timer never started.
+        # The file session was just destroyed; its memory leaves the cgroup a few seconds
+        # later, and the arbiter's build is admitted against memory. A 503 memory_pressure
+        # here is no verdict on the attempt: it is not sent again (owner, 2026-11-20, E3;
+        # review ed2d751 S5 used to retry it 4 x 15 s).
+        await finish_attempt(result, problem, final_thy_path, gym_url=cfg.arbiter_gym_url,
+                             logger=logger, results_path=results_path,
+                             agent_ran=timer.t0 is not None, check=check,
+                             record_verdict=record_verdict)
 
 
 async def main() -> None:
@@ -533,6 +520,7 @@ async def main() -> None:
                     model_temperature=cfg.model.temperature,
                     variant=variant or "baseline",
                     error=str(e),
+                    setup_failed=True,  # before the attempt's own handler: no agent round
                 )
                 append_result(results_path, res)
 

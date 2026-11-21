@@ -718,24 +718,34 @@ _RUNNERS = ["run_isabelle_pool_server.py", "run_isabelle_pool_server_lsp.py", "r
 def test_g5_f7_every_runner_records_the_score_with_the_server_s_mode(runner: str) -> None:
     """Mutation M7b: a runner that set `arbiter_solved` itself dropped `ml_mode`. Each runner
     passes the arbiter's verdict to record_verdict, and sets the score nowhere else (only False,
-    when there is no final file to check)."""
+    when there is no final file to check). Since round 4 (D1) the four runners end an attempt
+    through one helper, ``common.attempt_end.finish_attempt``, which they give their own
+    ``check`` and ``record_verdict``: the helper records the arbiter's verdict."""
     import ast  # pylint: disable=import-outside-toplevel
     from pathlib import Path  # pylint: disable=import-outside-toplevel
 
-    tree = ast.parse((Path(__file__).resolve().parents[1] / "evaluation" / "MCP-comparison" / runner)
-                     .read_text(encoding="utf-8"))
-    recorded = [f for f in ast.walk(tree) if isinstance(f, ast.AsyncFunctionDef)
+    cmp_dir = Path(__file__).resolve().parents[1] / "evaluation" / "MCP-comparison"
+    tree = ast.parse((cmp_dir / runner).read_text(encoding="utf-8"))
+    ends = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+            and ast.unparse(n.func) == "finish_attempt"]
+    assert len(ends) == 1, f"{runner}: finish_attempt is called {len(ends)} times"
+    kw = {k.arg: ast.unparse(k.value) for k in ends[0].keywords}
+    assert kw.get("check") == "check" and kw.get("record_verdict") == "record_verdict", kw
+    helper = ast.parse((cmp_dir / "common" / "attempt_end.py").read_text(encoding="utf-8"))
+    recorded = [f for f in ast.walk(helper) if isinstance(f, ast.AsyncFunctionDef)
                 and any(isinstance(n, ast.Call) and ast.unparse(n) == "record_verdict(result, verdict)"
                         for n in ast.walk(f))]
-    assert len(recorded) == 1, f"{runner}: record_verdict(result, verdict) is called {len(recorded)} times"
+    assert len(recorded) == 1, f"record_verdict(result, verdict) is called {len(recorded)} times"
     assert any(isinstance(n, ast.Assign) and [ast.unparse(t) for t in n.targets] == ["verdict"]
                and isinstance(n.value, ast.Await) for n in ast.walk(recorded[0])), \
-        f"{runner}: the recorded verdict is not the arbiter's"
-    for n in ast.walk(tree):
-        if isinstance(n, (ast.Assign, ast.AnnAssign)):
-            targets = n.targets if isinstance(n, ast.Assign) else [n.target]
-            if any(ast.unparse(t) in ("result.arbiter_solved", "result.arbiter_ml_mode") for t in targets):
-                assert ast.unparse(n.value) == "False", f"{runner}: {ast.unparse(n)}"
+        "the recorded verdict is not the arbiter's"
+    for t in (tree, helper):
+        for n in ast.walk(t):
+            if isinstance(n, (ast.Assign, ast.AnnAssign)):
+                targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+                if any(ast.unparse(x) in ("result.arbiter_solved", "result.arbiter_ml_mode")
+                       for x in targets):
+                    assert ast.unparse(n.value) == "False", f"{runner}: {ast.unparse(n)}"
 
 
 _ACCEPTING_ERROR_TEXTS = _FAILED_STEP_TEXTS[:3]
