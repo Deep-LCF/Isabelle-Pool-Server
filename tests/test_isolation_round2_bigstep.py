@@ -214,21 +214,36 @@ def test_b3_a_build_cut_by_the_slot_wait_answers_bigstep_time_cut(fake_build, tm
 
 
 def test_b3_the_global_theory_read_counts_as_a_wait(fake_build, tmp_path, monkeypatch):
-    """The first read of Isabelle's global-theory table (a JVM start) is one of the waits."""
+    """The first read of Isabelle's global-theory table (a JVM start) is one of the waits. The
+    answer's own accounting says so (round 2 fixes E3: a wall-clock bound on the whole call
+    failed under CPU load): the table read is in ``waited_s``, and the build got only what the
+    1.2 s left, never its full time after the read (1.2 s: a margin of 0.8 s for a stalled
+    event loop before the waits use the whole timeout)."""
     monkeypatch.setattr(Timeouts, "BIGSTEP_SETUP_ALLOWANCE_S", 0.2, raising=False)
+    builds: list = []
 
     async def slow_table(_bin: str):
         await asyncio.sleep(0.4)
         return frozenset({"Main", "Pure"})
 
+    real_wait_for = asyncio.wait_for
+
+    async def wait_for(aw, timeout=None):  # the build's own time limit, as verify gives it
+        if getattr(aw, "__qualname__", "").endswith("communicate"):
+            builds.append(timeout)
+        return await real_wait_for(aw, timeout)
+
     monkeypatch.setattr(build_verify, "global_theories", slow_table)
+    monkeypatch.setattr(build_verify.asyncio, "wait_for", wait_for)
     fake_build["delay"] = 5.0
     v = BuildVerifier(isabelle_bin="isabelle", temp_parent=tmp_path)
-    t0 = time.perf_counter()
     with pytest.raises(SessionError) as exc:
-        asyncio.run(v.verify(theory_name="A", theory_text=_text("A"), field="HOL", timeout=0.8))
-    assert time.perf_counter() - t0 < 0.8 + GRACE
+        asyncio.run(v.verify(theory_name="A", theory_text=_text("A"), field="HOL", timeout=1.2))
     assert exc.value.error_word == "bigstep_time_cut" and exc.value.status == 503
+    facts = exc.value.facts
+    assert facts["timeout_s"] == 1.2 and facts["waited_s"] >= 0.4  # the table read counted
+    (given,) = builds
+    assert abs(given + facts["waited_s"] - 1.2) < 1e-6  # the build got the rest, not 1.2 s more
     assert v._locks == {} and v.inflight == 0 and v._sem._value == v.max_concurrent_builds
 
 

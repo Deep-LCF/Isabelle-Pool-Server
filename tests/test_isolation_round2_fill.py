@@ -16,6 +16,7 @@ from server.app.services import session_ops
 from tests import test_isolation_round as tir
 
 _cmd, _FSess, _FMgr, _start, CONJ, ATOM = tir._cmd, tir._FSess, tir._FMgr, tir._start, tir.CONJ, tir.ATOM  # pylint: disable=protected-access
+FakeClock = tir.FakeClock  # the deadline tests run on it (round 2 fixes E3)
 
 TWO = tir.TWO            # 'lemma a: "C & D"\n  sorry\nlemma b: "B"\n  sorry\n'
 TWO_CMDS = tir.TWO_CMDS
@@ -47,10 +48,9 @@ def _leaves(row: Dict[str, Any]) -> List[Any]:
 # --- C1 (FILL-3): no parallel helper is acquired or loaded after max_total_s -------------------
 
 
-def test_c1_no_helper_is_acquired_after_max_total_s() -> None:
-    """parallel=4: each helper session takes 0.3 s to acquire; max_total_s 0.4."""
-    starts: List[float] = []
-    load_budgets: List[float] = []
+def _helpers_world(clock: Any, starts: List[float], load_budgets: List[float],
+                   released: List[Any]) -> Any:
+    """parallel=4: each helper session takes 0.3 s of the fake clock to acquire."""
 
     class _Sib(_FSess):
         def load_document(self, text: str, *a: Any, **k: Any) -> Any:
@@ -60,26 +60,38 @@ def test_c1_no_helper_is_acquired_after_max_total_s() -> None:
     class _Mgr(_FMgr):
         async def acquire_session(self, **kw: Any) -> Any:
             starts.append(time.time())
-            await asyncio.sleep(0.3)  # a new session's prover start, scaled down
+            clock.advance(0.3)  # a new session's prover start, scaled down
+            await asyncio.sleep(0)
             sib = _Sib(reload_report={"success": True, "commands": tir.THREE_CMDS})
             return sib, False, uuid.uuid4().hex[:12]
 
         def release_session(self, sid: Any, lease: str) -> None:
-            return None
+            released.append(sid)
 
     async def go() -> Any:
         mgr, sess = _Mgr(n_slots=4), _FSess()
-        job = _start(mgr, sess, tir.THREE, tir.THREE_CMDS, parallel=4, max_total_s=0.4)
+        job = clock.sync(_start(mgr, sess, tir.THREE, tir.THREE_CMDS, parallel=4, max_total_s=0.4))
         await _until_over(job)
         return job
 
-    job = asyncio.run(go())
+    with clock:
+        return asyncio.run(go())
+
+
+def test_c1_no_helper_is_acquired_after_max_total_s() -> None:
+    """parallel=4: each helper session takes 0.3 s to acquire; max_total_s 0.4. On a fake clock
+    (round 2 fixes E3): only the acquires take time."""
+    starts: List[float] = []
+    load_budgets: List[float] = []
+    clock = FakeClock()
+    job = _helpers_world(clock, starts, load_budgets, [])
     deadline = job.created_at + job.max_total_s
     late = [round(t - deadline, 2) for t in starts if t > deadline]
     wall = job.finished_at - job.created_at
     print("\nC1 helper acquires after the deadline:", late, "| wall", round(wall, 2),
           "| helper load budgets:", [round(b, 2) for b in load_budgets])
     assert not late  # no acquire starts after the deadline
+    assert len(starts) == 2  # at 0.0 s and 0.3 s; the next one (0.6 s) never started
     assert wall < job.max_total_s + 0.3  # at most the acquire in flight runs past it
     assert load_budgets and all(b <= job.max_total_s for b in load_budgets)  # bounded by what is left
 
@@ -88,20 +100,24 @@ def test_c1_no_helper_is_acquired_after_max_total_s() -> None:
 
 
 def test_c2_a_deadline_mid_pass_two_names_the_untried_leaf() -> None:
-    """Leaf 1's step outlasts max_total_s; leaf 2 is never tried."""
+    """Leaf 1's step outlasts max_total_s; leaf 2 is never tried. On a fake clock (round 2
+    fixes E3): leaf 1's step takes 0.4 s of it, nothing else takes any."""
+    clock = FakeClock()
+
     def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
         if s.pass2:
-            time.sleep(0.4)
+            clock.advance(0.4)
         return NONE
 
     async def go() -> Any:
         mgr = _FMgr()
         sess = _FSess(probes={0: CONJ}, hammer=hammer, reload_report=RELOAD_ONE)
-        job = _start(mgr, sess, ONE, ONE_CMDS, try0_s=1, split=True, max_total_s=0.3)
+        job = clock.sync(_start(mgr, sess, ONE, ONE_CMDS, try0_s=1, split=True, max_total_s=0.3))
         await _until_over(job)
         return job.to_dict(), sess
 
-    body, sess = asyncio.run(go())
+    with clock:
+        body, sess = asyncio.run(go())
     row = body["results"][0]
     leaf_calls = [c for c in sess.calls if c[3]]
     print("\nC2 row:", row["outcome"], row["stage"], repr(row["reason"]), "| leaves:", _leaves(row))
@@ -114,20 +130,25 @@ def test_c2_a_deadline_mid_pass_two_names_the_untried_leaf() -> None:
 
 def test_c2_an_isar_retry_skipped_by_the_deadline_says_so() -> None:
     """A prover found a proof that did not reconstruct; the isar retry would start after
-    max_total_s, so it is skipped: the row says why (atom goal: no split)."""
+    max_total_s, so it is skipped: the row says why (atom goal: no split). On a fake clock
+    (round 2 fixes E3): the step takes 0.4 s of it."""
+    clock = FakeClock()
+
     def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
-        time.sleep(0.4)
+        clock.advance(0.4)
         return {"found": True, "subgoals": 1,
                 "results": ["e: found a proof, but it could not be reconstructed"]}
 
     async def go() -> Any:
         mgr, sess = _FMgr(), _FSess(probes={0: ATOM}, hammer=hammer)
-        job = _start(mgr, sess, 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
-                     max_total_s=0.3, try0_s=1, isar=True)
+        job = clock.sync(_start(mgr, sess, 'lemma a: "A" sorry\n',
+                                [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
+                                max_total_s=0.3, try0_s=1, isar=True))
         await _until_over(job)
         return job, sess
 
-    job, sess = asyncio.run(go())
+    with clock:
+        job, sess = asyncio.run(go())
     row = job.to_dict()["results"][0]
     print("\nC2 isar: calls", [c[1:] for c in sess.calls], "row:", row["outcome"], repr(row["reason"]))
     assert len(sess.calls) == 1  # the isar retry never ran
@@ -180,27 +201,49 @@ def test_c3_a_probe_that_waited_for_the_lock_past_the_deadline_does_not_run() ->
 
 
 def test_c3_a_reload_that_waited_for_the_lock_past_the_deadline_does_not_run() -> None:
-    """Pass 1 ends before the deadline; another operation holds the session until after it."""
+    """Pass 1 ends before the deadline; another operation holds the session until after it.
+    On a fake clock (round 2 fixes E3): pass 1's step takes 0.25 s of it, and the clock passes
+    the deadline only once the reload waits for the lock, so the check under the lock is the
+    one that refuses it (not the check before the wait)."""
+    import threading  # pylint: disable=import-outside-toplevel
+    clock = FakeClock()
+    queued = threading.Event()
+
     def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
-        time.sleep(0.25)
+        queued.wait(5)  # the other operation is queued for the session before this step ends
+        clock.advance(0.25)
         return NONE
 
     async def go() -> Any:
         mgr = _FMgr()
         sess = _FSess(probes={0: CONJ}, hammer=hammer, reload_report=RELOAD_ONE)
-        job = _start(mgr, sess, ONE, ONE_CMDS, try0_s=1, split=True, max_total_s=0.4)
-        while not sess.calls:  # pass 1's step runs: queue up behind it for the session
+        job = clock.sync(_start(mgr, sess, ONE, ONE_CMDS, try0_s=1, split=True, max_total_s=0.4))
+        for _ in range(1000):  # pass 1's step runs
+            if sess.calls:
+                break
             await asyncio.sleep(0.005)
         lock = session_ops.op_lock(sess)
-        await lock.acquire()  # ours once the step has ended, before the reload asks
-        await asyncio.sleep(max(0.0, job.created_at + job.max_total_s + 0.15 - time.time()))
+        ours = asyncio.ensure_future(lock.acquire())  # queued behind the step (FIFO)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        queued.set()
+        await ours  # the step has ended; the reload asks for the session next
+        for _ in range(2000):  # until the reload waits for the lock, its first check passed
+            if job.split_started and any(not w.done() for w in (lock._waiters or ())):  # pylint: disable=protected-access
+                break
+            await asyncio.sleep(0.002)
+        seen = (job.split_started, time.time() - job.created_at)
+        clock.advance(0.3)  # 0.55 s: past max_total_s while the reload waits
         lock.release()
         await _until_over(job)
-        return job, sess
+        return job, sess, seen
 
-    job, sess = asyncio.run(go())
+    with clock:
+        job, sess, seen = asyncio.run(go())
     row = job.results[0]
-    print("\nC3 reloads:", len(sess.loads), "| row:", row.outcome, row.stage, repr(row.reason))
+    print("\nC3 reloads:", len(sess.loads), "| row:", row.outcome, row.stage, repr(row.reason),
+          "| reload waiting at", seen)
+    assert seen[0] is True and abs(seen[1] - 0.25) < 1e-6  # it waited for the lock before the deadline
     assert not sess.loads  # the reload never ran
     assert row.stage == "sledgehammer" and "max_total_s" in str(row.reason)  # the hammer's verdict
 

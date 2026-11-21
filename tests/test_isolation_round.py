@@ -295,6 +295,7 @@ def test_a4_an_eviction_prunes_the_fill_registry(world: Any) -> None:
 # whose probe, hammer and load answer from tables.
 
 import asyncio  # noqa: E402
+import threading  # noqa: E402
 from typing import Callable, List, Optional  # noqa: E402
 
 from server.app.services import fill_sorries as fs  # noqa: E402
@@ -377,6 +378,41 @@ class _FMgr(fs.FillJobMixin):
 
     def discard_dead(self, sid: Any, reason: str = "prover_died") -> bool:
         return True
+
+
+class FakeClock:
+    """``time.time`` that moves only when a fake advances it (round 2 fixes E3): a deadline test
+    then gives the same answer however loaded the machine is, since the job, its threads and the
+    fakes read this clock. Use it as a context manager around ``asyncio.run``; ``sync(job)`` sets
+    now to the job's ``created_at`` (``FillJob``'s default factory holds the real ``time.time``),
+    before the job's task first runs."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self._real: Any = None
+        self._lock = threading.Lock()
+
+    def time(self) -> float:
+        with self._lock:
+            return self.now
+
+    def advance(self, seconds: float) -> None:
+        with self._lock:
+            self.now += seconds
+
+    def sync(self, job: Any) -> Any:
+        with self._lock:
+            self.now = float(job.created_at)
+        return job
+
+    def __enter__(self) -> "FakeClock":
+        self._real = time.time
+        self.now = self._real()
+        time.time = self.time  # type: ignore[assignment]
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        time.time = self._real  # type: ignore[assignment]
 
 
 def _start(mgr: _FMgr, sess: _FSess, text: str, cmds: List[Dict[str, Any]], **kw: Any) -> fs.FillJob:
@@ -545,44 +581,54 @@ def test_b6_a_call_that_changes_the_document_is_refused_while_a_fill_job_runs(wo
 
 
 def test_b7_no_step_starts_after_max_total_s() -> None:
-    """The reviewer's case: a target with three subgoals, 0.3 s per step, a 0.4 s budget."""
+    """The reviewer's case: a target with three subgoals, 0.3 s per step, a 0.4 s budget. On a
+    fake clock (round 2 fixes E3): each step takes 0.3 s of it, nothing else takes any."""
     three = {"ok": True, "subgoals": 3, "goal": "A", "shape": "atom", "split": 1, "try0": ""}
+    clock = FakeClock()
 
     def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
-        time.sleep(0.3)
+        clock.advance(0.3)
         return {"found": True, "subgoals": 3, "results": ["Try this: by simp (1 ms)"]}
 
     async def go() -> Any:
         mgr, sess = _FMgr(), _FSess(probes={0: three}, hammer=hammer)
-        job = _start(mgr, sess, 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
-                     max_total_s=0.4, try0_s=1)
+        job = clock.sync(_start(mgr, sess, 'lemma a: "A" sorry\n',
+                                [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)], max_total_s=0.4, try0_s=1))
         while job.status not in ("done", "cancelled", "error"):
             await asyncio.sleep(0.02)
         return job, sess
 
-    job, sess = asyncio.run(go())
+    with clock:
+        job, sess = asyncio.run(go())
     deadline = job.created_at + job.max_total_s
     assert not [t for t, *_ in sess.calls if t > deadline]  # no step started after the budget
+    assert len(sess.calls) == 2  # the steps at 0.0 s and 0.3 s; the third (0.6 s) never started
     assert job.finished_at - job.created_at < job.max_total_s + 0.35  # at most the step in flight
     row = job.to_dict()["results"][0]
     assert row["outcome"] == "partial" and "max_total_s" in str(row["reason"])
 
 
 def test_b7_no_split_reload_after_max_total_s() -> None:
-    """A split target whose hammer step ends after the budget: no reload, the hammer's verdict."""
+    """A split target whose hammer step ends after the budget: no reload, the hammer's verdict.
+    On a fake clock (round 2 fixes E3): the step takes 0.5 s of it."""
+    clock = FakeClock()
+
     def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
-        time.sleep(0.5)
+        clock.advance(0.5)
         return {"found": True, "subgoals": 1, "results": ["No proof found"]}
 
     async def go() -> Any:
         mgr, sess = _FMgr(), _FSess(probes={0: CONJ}, hammer=hammer)
-        job = _start(mgr, sess, 'lemma a: "C & D"\n  sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 2, 3)],
-                     max_total_s=0.3, try0_s=1, split=True)
+        job = clock.sync(_start(mgr, sess, 'lemma a: "C & D"\n  sorry\n',
+                                [_cmd(0, "lemma", 1), _cmd(1, "sorry", 2, 3)],
+                                max_total_s=0.3, try0_s=1, split=True))
         while job.status not in ("done", "cancelled", "error"):
             await asyncio.sleep(0.02)
         return job, sess
 
-    job, sess = asyncio.run(go())
+    with clock:
+        job, sess = asyncio.run(go())
+    assert len(sess.calls) == 1  # the hammer step started (before the budget ran out)
     assert not sess.loads  # the split pass's reload never started
     row = job.to_dict()["results"][0]
     assert row["outcome"] == "none" and row["stage"] == "sledgehammer"
