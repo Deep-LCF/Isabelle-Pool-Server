@@ -56,6 +56,43 @@ LOCAL_TEXT = ("the server's memory was not critical, so only this call was affec
               "session's work was stopped")
 UNKNOWN_TEXT = ("whether a retry helps is unknown: the caller decides from the memory facts "
                 "(GET /api/v1/memory)")
+#: Which memory ran out (round 2 fixes B1, owner decision 3: "the caller should call memory check
+#: endpoint to confirm the retry is safe"), and what each scope means for a caller.
+SCOPES = {
+    "prover_cap": ("one prover reached its own ML heap limit (--maxheap) while the server had "
+                   "room: the same text fails again; change or split it"),
+    "container": ("the server's memory was short (the tier was critical, or the kernel's OOM "
+                  "killer stopped a process): the call can work once memory frees; read "
+                  "GET /api/v1/memory first"),
+    "unknown": "the server cannot tell which memory ran out",
+}
+
+
+def _oom_rose(manager: Any) -> bool:
+    """The cgroup's OOM-kill count rose since the server last read it (``memory_facts``), where
+    it can be read; else False."""
+    read = getattr(getattr(manager, "memory", None), "oom_kills", None)
+    try:
+        now = read() if callable(read) else None
+    except Exception:  # pylint: disable=broad-exception-caught
+        now = None
+    prev = getattr(manager, "_oom_kills_seen", None)
+    if now is not None:
+        manager._oom_kills_seen = now  # pylint: disable=protected-access
+    return prev is not None and now is not None and now > prev
+
+
+def scope_of(manager: Any, facts: Dict[str, Any], hint: Optional[str] = None,
+             rose: bool = False) -> str:
+    """``memory_scope`` from the facts the server has: ``container`` when the tier was critical,
+    the OOM-kill count rose, or the caller's own fact says so (``hint``: a build killed by
+    signal 9); ``prover_cap`` when the tier was below critical; else ``unknown``."""
+    tier = facts.get("state")
+    if tier == "critical" or rose or hint == "container":
+        return "container"
+    return "prover_cap" if tier in ("ok", "warning") else "unknown"
+
+
 UNDONE = {
     State.ROLLED_BACK: "the text was rolled back: the document is as before",
     State.RESET: "the document was reset: it is empty now",
@@ -244,8 +281,10 @@ async def on_memory_error(manager: Any, cause: str) -> "tuple[Dict[str, Any], Op
     """A memory error was seen: read the tier once, now; only at ``critical`` does the
     server-wide part run (``suspend_all``; owner, round 2 fixes decision 1 (a)). Below it the
     error is the failing call's own (a prover at its own heap cap while the server has room).
-    Returns the memory facts read and the suspension, if one started."""
-    facts = await asyncio.to_thread(_facts, manager)
+    Returns the memory facts read (with ``oom_rose``: the OOM-kill count rose) and the
+    suspension, if one started."""
+    rose = await asyncio.to_thread(_oom_rose, manager)
+    facts = {**await asyncio.to_thread(_facts, manager), "oom_rose": rose}
     if facts.get("state") != "critical":
         logger.warning("memory error below the critical tier (%s): no suspension cause=%s",
                        facts.get("state"), cause)
@@ -253,10 +292,14 @@ async def on_memory_error(manager: Any, cause: str) -> "tuple[Dict[str, Any], Op
     return facts, suspend_all(manager, cause)
 
 
-async def failed(manager: Any, *, what: str, state: State, error_text: Optional[str]) -> MemoryPressure:
+async def failed(manager: Any, *, what: str, state: State, error_text: Optional[str],
+                 scope_hint: Optional[str] = None) -> MemoryPressure:
     """The 503 for a call whose own work ran out of memory (its text already undone, as
-    ``state`` says); every session is suspended only when the tier is critical now."""
+    ``state`` says); every session is suspended only when the tier is critical now. It says
+    which memory ran out (``memory_scope``, ``SCOPES``; B1)."""
     facts, s = await on_memory_error(manager, f"{what} ran out of memory ({matched(error_text)})")
+    rose = bool(facts.pop("oom_rose", False))
+    facts["memory_scope"] = scope_of(manager, facts, scope_hint, rose)
     line = (error_text or "").strip().splitlines()[0][:300] if (error_text or "").strip() else matched(error_text)
     reach = f"{SUSPENDED_TEXT}" if s is not None else LOCAL_TEXT
     extra = {"suspension": s.body()} if s is not None else {}
@@ -269,7 +312,7 @@ async def failed(manager: Any, *, what: str, state: State, error_text: Optional[
 async def post_stopped(manager: Any, s: Suspension) -> MemoryPressure:
     """The 503 for a fill POST whose load ran when a suspension began: no job starts; the text
     it loaded stays in the document (round 2 fixes A5, FILL2-2)."""
-    facts = await asyncio.to_thread(s.facts)
+    facts = {**await asyncio.to_thread(s.facts), "memory_scope": "container"}  # at critical only
     return MemoryPressure(
         f"a memory error suspended every session while this POST loaded its text ({s.cause}, at "
         f"{_when(s)}): no fill job was started; the text stays loaded. {SUSPENDED_TEXT}. "
@@ -290,6 +333,7 @@ async def admit(session: Any) -> None:
     if s is None:
         return
     facts = await asyncio.to_thread(s.facts)
+    facts["memory_scope"] = scope_of(None, facts)
     if facts.get("state") == "critical":
         raise MemoryPressure(
             f"this session is suspended since {_when(s)}: {s.cause}. {SUSPENDED_TEXT}; memory "

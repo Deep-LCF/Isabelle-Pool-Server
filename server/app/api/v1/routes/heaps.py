@@ -71,7 +71,7 @@ async def build_heap(
                 f"the memory admission check (is there room for another build?) did not finish "
                 f"within {Heap.ADMISSION_WAIT_S:g} s; nothing was built. Whether a retry helps is "
                 "unknown: GET /api/v1/memory shows the server's memory"),
-                State.UNCHANGED, Retry.UNKNOWN) from None
+                State.UNCHANGED, Retry.UNKNOWN, memory_scope="unknown") from None  # B1
         entry = await heap_pool.build(
             request.task_group, request.project, request.session_name,
             built_by=request.task_group, admit=lambda: session_manager.build_admit("heap"),

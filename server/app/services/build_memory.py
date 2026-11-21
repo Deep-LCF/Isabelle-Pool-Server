@@ -13,6 +13,12 @@ from server.app.services.success_checker import log_memory_line
 KILL_SIGNAL = re.compile(r"\bKILL SIGNAL\b|return code 137\b")
 
 
+#: The answer's words for a build killed by signal 9: the server's memory was short (B1:
+#: ``memory_scope: container``).
+KILLED_TEXT = ("the build's process was killed by signal 9 (KILL SIGNAL, exit 137), as the "
+               "out-of-memory killer does")
+
+
 def build_memory_line(returncode: Optional[int], log: str) -> Optional[str]:
     """Why a failed build ran out of memory, from the build process's own facts and its whole
     log, or None (round 2 fixes A7, BIG2-2): an exit by signal 9 (137, -9, or Isabelle's "KILL
@@ -22,6 +28,5 @@ def build_memory_line(returncode: Optional[int], log: str) -> Optional[str]:
     if line is not None:
         return line
     if returncode in (137, -9) or KILL_SIGNAL.search(log):
-        return ("the build's process was killed by signal 9 (KILL SIGNAL, exit 137), as the "
-                "out-of-memory killer does")
+        return KILLED_TEXT
     return None

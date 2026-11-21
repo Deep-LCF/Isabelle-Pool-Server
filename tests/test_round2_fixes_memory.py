@@ -302,3 +302,67 @@ def test_a7_a_memory_line_past_the_log_tail_counts(api, fake_build, tmp_path):
     assert r.status_code == 503 and body["error"] == "memory_pressure", body
     assert "Run out of store" in body["detail"], body
     _untouched(mgr, other)
+
+
+# ---- B1 (M1): which memory ran out: memory_scope ---------------------------------------------
+
+
+def _scope_of_step(api: Any, tier: str, **mgr_attrs: Any) -> dict:
+    s, other, mgr = _two_clients(tier)
+    for k, v in mgr_attrs.items():
+        setattr(mgr, k, v)
+    s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
+                                           execution_time=0.1)
+    r = _step(api(mgr))
+    assert r.status_code == 503, r.json()
+    return r.json()
+
+
+def test_b1_a_prover_at_its_own_cap_below_critical_is_prover_cap(api):
+    assert _scope_of_step(api, "ok")["memory_scope"] == "prover_cap"
+    assert _scope_of_step(api, "warning")["memory_scope"] == "prover_cap"
+
+
+def test_b1_a_memory_error_at_critical_is_container(api):
+    assert _scope_of_step(api, "critical")["memory_scope"] == "container"
+
+
+def test_b1_a_tier_that_cannot_be_read_is_unknown(api):
+    def no_facts(*a: Any, **k: Any) -> dict:
+        raise OSError("no memory reading")
+    assert _scope_of_step(api, "ok", memory_facts=no_facts)["memory_scope"] == "unknown"
+
+
+def test_b1_a_build_killed_by_signal_9_is_container(api, fake_build, tmp_path):
+    from tests.test_isolation_round2_bigstep import _post  # noqa: PLC0415
+    mgr, _other_s = _big_mgr(tmp_path, "ok")
+    fake_build["rc"] = 137
+    fake_build["err"] = b"Foo FAILED\n"
+    assert _post(api(mgr)).json()["memory_scope"] == "container"
+
+
+def test_b1_an_admission_refusal_is_container():
+    from server.app.errors import MemoryPressure  # noqa: PLC0415
+    body = MemoryPressure("no room", facts={"state": "critical"}).extra()
+    assert body["memory_scope"] == "container"
+
+
+def test_b1_the_scope_is_documented_for_callers():
+    from server.app.services import memory_suspension as ms  # noqa: PLC0415
+    doc = getattr(ms, "SCOPES", {})
+    assert set(doc) == {"prover_cap", "container", "unknown"}, doc
+    assert "fails again" in doc["prover_cap"] and "frees" in doc["container"]
+
+
+def test_b1_heap_busy_says_unknown(monkeypatch):
+    import time as _t  # noqa: PLC0415
+
+    from server.app.core.config import Heap  # noqa: PLC0415
+    from tests.test_round2_decisions import _heap_client, _heap_post  # noqa: PLC0415
+    monkeypatch.setattr(Heap, "ADMISSION_WAIT_S", 0.2, raising=False)
+    client, _started, app = _heap_client(lambda kind: _t.sleep(1.0))
+    try:
+        body = _heap_post(client).json()
+    finally:
+        app.dependency_overrides.clear()
+    assert body["error"] == "heap_busy" and body["memory_scope"] == "unknown", body

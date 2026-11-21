@@ -334,6 +334,10 @@ class MemoryPolicyMixin:
                 leased=leased,
                 leased_truncated=le_cut,
             )
+        oom = getattr(self.memory, "oom_kills", None)  # the OOM-kill baseline, where readable
+        seen = oom() if callable(oom) else None
+        if seen is not None:
+            self._oom_kills_seen = seen  # memory_suspension._oom_rose compares with it (B1)
         return facts
 
     def create_refused(self, where: str, snap: MemorySnapshot) -> MemoryPressure:

@@ -28,6 +28,7 @@ logger = get_logger(__name__)
 _CG_V2_CURRENT = "/sys/fs/cgroup/memory.current"
 _CG_V2_MAX = "/sys/fs/cgroup/memory.max"
 _CG_V2_STAT = "/sys/fs/cgroup/memory.stat"
+_CG_V2_EVENTS = "/sys/fs/cgroup/memory.events"  # its `oom_kill` count (round 2 fixes B1)
 _CG_V1_USAGE = "/sys/fs/cgroup/memory/memory.usage_in_bytes"
 _CG_V1_LIMIT = "/sys/fs/cgroup/memory/memory.limit_in_bytes"
 _CG_V1_STAT = "/sys/fs/cgroup/memory/memory.stat"
@@ -440,6 +441,20 @@ class MemoryMonitor:  # pylint: disable=too-many-instance-attributes
         if limit is None or limit <= 0:
             limit = self.fallback_limit_bytes
         return limit
+
+    def oom_kills(self) -> Optional[int]:
+        """The cgroup's count of processes the kernel's OOM killer stopped (``memory.events``,
+        ``oom_kill``), or None where it cannot be read (cgroup v1, another OS): an optional
+        signal with a fallback (round 2 fixes B1; the owner's universality rule)."""
+        try:
+            with open(_in_own_cgroup(_CG_V2_EVENTS, self.cgroup_dir), encoding="utf-8") as f:
+                for line in f:
+                    key, _, value = line.partition(" ")
+                    if key == "oom_kill":
+                        return int(value)
+        except (OSError, ValueError):
+            return None
+        return None
 
     def read(self) -> MemorySnapshot:
         used = self._read_used()  # sets last_source

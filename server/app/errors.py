@@ -299,6 +299,7 @@ class MemoryPressure(PoolExhausted):
         facts = {k: v for k, v in self.facts.items() if k not in ("state", "retry_after_s")}
         if "state" in self.facts:
             facts["memory_state"] = self.facts["state"]
+        facts.setdefault("memory_scope", "container")  # an admission refusal: no room (B1)
         return facts
 
 
