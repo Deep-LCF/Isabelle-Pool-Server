@@ -176,10 +176,10 @@ CASES = [  # (name, answer, solved, no_verdict)
                                       "retry": "new_session"}), False, True),
     ("504 check_state", _answer(504, {"error": "backend_timeout", "detail": "…", "state": "unknown",
                                       "retry": "check_state"}), False, True),
-    ("403 never", _answer(403, {"error": "admin_token_required", "detail": "…", "state": "unchanged",
-                                "retry": "never"}), False, True),
     # A failed answer with no `retry` ("500 no retry", "200 unreadable") stops the run since
-    # the owner's E9 (b), 2026-11-20: tests/test_round2_decisions_eval.py.
+    # the owner's E9 (b), 2026-11-20: tests/test_round2_decisions_eval.py. `retry: never` (a
+    # path the server does not serve) stops it too since decision 9, 2026-11-21:
+    # tests/test_round2_fixes_eval_d2.py.
     ("timeout", httpx.ReadTimeout("read timed out"), False, True),
     ("connection error", httpx.ConnectError("connection refused"), False, True),
 ]

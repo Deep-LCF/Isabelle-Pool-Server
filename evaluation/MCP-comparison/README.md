@@ -377,17 +377,22 @@ Headline numbers use `arbiter_solved`. Field notes:
   | `theory_verified: true` | solved |
   | `retry: change_input` (the text must change: a failed proof, a strict server's 422 refusal of a cheat) | unsolved |
   | `retry: larger_timeout` (a build that had its whole budget and timed out) | unsolved |
-  | `retry: safe`, `after_seconds`, `unknown`, `check_state`, `new_session`, `never` (a 200 `check_unavailable`, a 409 `bigstep_busy`, a 503 `memory_pressure`, `pool_full` or `bigstep_time_cut`, a build that ran out of memory) | no verdict |
-  | no answer at all: a timeout, a connection error | no verdict; the run goes on |
-  | a failed answer with no `retry` (none, or `null`), or a body that is not a JSON object (a proxy's error page) | **the run stops** |
+  | `retry: safe`, `after_seconds`, `unknown`, `check_state`, `new_session` (a 200 `check_unavailable`, a 409 `bigstep_busy`, a 503 `memory_pressure`, `pool_full` or `bigstep_time_cut`, a build that ran out of memory, a 500) | no verdict |
+  | no answer at all: a timeout, a connection error | no verdict; the run goes on (a timeout never stops a run) |
+  | an answer that proves the run's setup wrong: a failed answer with no `retry` (none, or `null`); a body that is not a JSON object (a proxy's error page); `retry: never` (a path the server does not serve); a 422 `invalid_request` on the arbiter's own input (an error `loc` other than `body.theory`: `body.timeout`, `body.field`, `body.theory_name`, `body.dependencies`); a 422 `theory_name_refused` | **the run stops** |
 
   A failed answer with no `retry` comes from a server older than the caller contract (`main`
-  at c723e06 is one) or from something that is not the server. Such failures cannot be scored,
-  and scored as no verdict they would all drop out of pass@1, leaving only the successes. So
-  the arbiter stops the run (owner, 2026-11-20, E9 (b)): the runner exits with status 2 and
-  ``STOPPED: the arbiter server's answer (HTTP <status>) has no `retry` …; nothing more is
-  scored``. The attempt being scored gets no row; the rows before it stay. Point
-  `arbiter.gym_url` at a server with the caller contract and run again.
+  at c723e06 is one) or from something that is not the server; `retry: never` comes from a
+  wrong `arbiter.gym_url`; a 422 on the arbiter's own input from `ARBITER_BUILD_TIMEOUT_S`
+  above the server's `ISABELLE_REQUEST_TIMEOUT_CAP` or a field or theory name the server
+  refuses; `theory_name_refused` from a problem named after a global theory. Every later
+  attempt would meet the same answer, so the arbiter stops the run (owner, 2026-11-20, E9 (b);
+  narrowed 2026-11-21, decision 9): the runner exits with status 2 and `STOPPED: <why>;
+  nothing more is scored`. A 422 whose every error `loc` is `body.theory` is a refusal of the
+  attempt's text (a strict server's refusal of ML) and scores unsolved. The attempt being
+  scored gets no row; the rows before it stay. Fix what the message names and run again.
+  Before 2026-11-21 a `never` answer was no verdict and a 422 on the arbiter's own input or a
+  `theory_name_refused` was unsolved (re-audit EVAL2-1).
 
   Rows written before this rule (2026-11-20) keep the score they were given: no old result is
   rewritten. Before 2026-11-20 (results round B2) every arbiter failure, and every non-2xx

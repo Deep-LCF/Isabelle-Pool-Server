@@ -56,18 +56,29 @@ def states_target(text: str, name: str) -> bool:
 #: The answers that are a verdict on the text, by the caller contract's ``retry`` (re-audit
 #: FILL-5, FILL-6): the text must change, or the proof needs more time than it was given (a
 #: build that had its whole budget). Every other ``retry`` says nothing about the text:
-#: ``safe``, ``after_seconds``, ``unknown``, ``check_state``, ``new_session``, ``never``; nor do
-#: a timeout and a connection error. A failed answer with no ``retry`` stops the run.
+#: ``safe``, ``after_seconds``, ``unknown``, ``check_state``, ``new_session``; nor do a timeout
+#: and a connection error. An answer that proves the run's setup wrong stops the run
+#: (``setup_fault``).
 VERDICT_RETRIES = frozenset({"change_input", "larger_timeout"})
+
+#: The one part of a big-step request that is the attempt's text. Every other input
+#: (``timeout``, ``field``, ``theory_name``, ``dependencies``) the arbiter writes itself
+#: (re-audit EVAL2-1): a 422 on it is the run's setup, not the attempt.
+TEXT_LOC = ("body", "theory")
 
 
 class ArbiterStop(BaseException):
-    """The arbiter's server gave a failed answer with no ``retry``: a server older than the
-    caller contract (``main`` at c723e06 is one) or a body that is not an IPS answer (a proxy's
-    error page). Its failures cannot be scored, so the run stops and nothing more is scored
-    (owner, 2026-11-20, E9 (b)): scored on, every failure would drop out of pass@1. A
-    ``BaseException``, as ``KeyboardInterrupt``: it passes ``check``'s ``except Exception``, and
-    no runner's ``except Exception`` can record it as one attempt's failure."""
+    """The arbiter's server gave an answer that proves the run's setup is wrong, so no later
+    attempt can be scored either (owner, 2026-11-20, E9 (b); narrowed 2026-11-21, decision 9):
+    a failed answer with no ``retry`` (a server older than the caller contract, such as ``main``
+    at c723e06), a body that is not an IPS answer (a proxy's error page), ``retry: never`` (a
+    path the server does not serve: a wrong ``arbiter.gym_url``), a 422 on the arbiter's own
+    input (its ``loc`` is not the text: ``ARBITER_BUILD_TIMEOUT_S`` above the server's cap, a
+    field or theory name the schema refuses), or ``theory_name_refused`` (a problem named after
+    a global theory). The run stops and nothing more is scored. Every other failure is no
+    verdict, and the run goes on. A ``BaseException``, as ``KeyboardInterrupt``: it passes
+    ``check``'s ``except Exception``, and no runner's ``except Exception`` can record it as one
+    attempt's failure."""
 
 
 def _unscorable(status: int, data: Any) -> str:
@@ -76,6 +87,44 @@ def _unscorable(status: int, data: Any) -> str:
     return (f"the arbiter server's answer (HTTP {status}) has no `retry` (it predates the caller "
             f"contract, or is not an IPS answer): its failures cannot be scored; nothing more is "
             f"scored. The answer: {seen}")
+
+
+def _own_input_errors(status: int, body: dict[str, Any]) -> list[str]:
+    """The errors of a 422 ``invalid_request`` that refuse an input the arbiter wrote itself
+    (each error's ``loc`` names the input; only ``body.theory`` is the attempt's text). Empty
+    when every error is on the text, or the answer is not such a 422."""
+    detail = body.get("detail")
+    if status != 422 or body.get("error") != "invalid_request" or not isinstance(detail, list):
+        return []
+    own = []
+    for err in detail:
+        loc = tuple(str(x) for x in err.get("loc", ())) if isinstance(err, dict) else ()
+        if loc[:2] != TEXT_LOC:
+            msg = err.get("msg") if isinstance(err, dict) else err
+            own.append(f"{'.'.join(loc) or '?'}: {str(msg)[:160]}")
+    return own
+
+
+def setup_fault(status: int, data: Any) -> str | None:
+    """Why a failed answer proves the run's setup wrong (the ``ArbiterStop`` message), or None
+    when it is a verdict on the text or no verdict (decision 9, the narrowed stop)."""
+    if not isinstance(data, dict) or data.get("retry") is None:
+        return _unscorable(status, data)
+    if data["retry"] == "never":
+        return (f"the arbiter server answered HTTP {status} with `retry: never` "
+                f"(error={data.get('error')!r}, detail={str(data.get('detail'))[:200]!r}): a "
+                f"path it does not serve, so `arbiter.gym_url` is wrong; nothing more is scored.")
+    own = _own_input_errors(status, data)
+    if own:
+        return (f"the arbiter server refused the arbiter's own request (HTTP 422 on "
+                f"{'; '.join(own)}): the run's setup is wrong (ARBITER_BUILD_TIMEOUT_S above the "
+                f"server's ISABELLE_REQUEST_TIMEOUT_CAP, a field or theory name it refuses), not "
+                f"the attempt's text; nothing more is scored.")
+    if status == 422 and data.get("error") == "theory_name_refused":
+        return (f"the arbiter server refused the problem's theory name (HTTP 422 "
+                f"theory_name_refused: {str(data.get('detail'))[:200]}): rename the problem; "
+                f"nothing more is scored.")
+    return None
 
 
 def run_until_stopped(main: Coroutine[Any, Any, Any]) -> None:
@@ -91,15 +140,17 @@ def run_until_stopped(main: Coroutine[Any, Any, Any]) -> None:
 def verdict_of(status: int, data: Any) -> dict[str, Any]:
     """The arbiter's verdict from the server's big-step answer, whatever its HTTP status: solved
     (2xx, ``theory_verified``), unsolved (its ``retry`` is in ``VERDICT_RETRIES``, so a strict
-    server's 422 refusal of a cheat is unsolved), or no verdict (any other ``retry``: a 200
-    ``check_unavailable``, a 409 ``bigstep_busy``, a 503 ``memory_pressure``, ``pool_full`` or
-    ``bigstep_time_cut``). A failed answer with no ``retry`` (none, or null; a body that is not
-    a JSON object) raises ``ArbiterStop``."""
+    server's 422 refusal of a cheat, whose ``loc`` is the text, is unsolved), or no verdict (any
+    other ``retry``: a 200 ``check_unavailable``, a 409 ``bigstep_busy``, a 503
+    ``memory_pressure``, ``pool_full`` or ``bigstep_time_cut``, a 500). A failed answer that
+    proves the run's setup wrong (``setup_fault``) raises ``ArbiterStop``."""
     body = data if isinstance(data, dict) else {}
     solved = 200 <= status < 300 and bool(body.get("theory_verified"))
+    if not solved:
+        fault = setup_fault(status, data)
+        if fault is not None:
+            raise ArbiterStop(fault)
     retry = body.get("retry")
-    if not solved and retry is None:
-        raise ArbiterStop(_unscorable(status, data))
     word, why = body.get("error"), body.get("detail")
     error = None if solved else (
         (f"{word}: {why}" if word and why else word or why) or f"HTTP {status}: no readable answer")
@@ -129,9 +180,10 @@ async def check(
     """Return {"solved": bool, "error": str|None, "build_log": str, "ml_mode": str|None,
     "no_verdict": bool}: ``no_verdict`` when the server gave no verdict on the text, which is
     not "unsolved". The answer decides by its ``retry``, 2xx or not (``verdict_of``); a
-    timeout and a connection error (no answer at all) are no verdict, and the run goes on. A
-    failed answer with no ``retry``, a body that is not JSON included, raises ``ArbiterStop``:
-    the run stops (owner, 2026-11-20, E9).
+    timeout and a connection error (no answer at all) are no verdict, and the run goes on: a
+    timeout never stops a run. An answer that proves the run's setup wrong (``setup_fault``; a
+    body that is not JSON included) raises ``ArbiterStop``: the run stops (owner, 2026-11-20,
+    E9; narrowed 2026-11-21, decision 9).
 
     Submits the theory to the Isabelle Pool Server's bigstep endpoint
     (POST /api/v1/sessions/bigstep), a fresh build: review §5's condition 2.
