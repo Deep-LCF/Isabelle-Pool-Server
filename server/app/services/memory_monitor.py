@@ -442,6 +442,18 @@ class MemoryMonitor:  # pylint: disable=too-many-instance-attributes
             limit = self.fallback_limit_bytes
         return limit
 
+    def headroom_bytes(self, snapshot: MemorySnapshot, extra_bytes: int = 0) -> Optional[int]:
+        """How far ``can_admit(snapshot, extra_bytes)`` is from refusing, in bytes (negative: it
+        refuses), by the same threshold and floor; None with no known limit (round 2 fixes B3)."""
+        if snapshot.limit_bytes <= 0:
+            return None
+        projected = snapshot.used_bytes + max(0, extra_bytes)
+        room = min(snapshot.limit_bytes * self.pressure_threshold / 100.0 - projected,
+                   snapshot.limit_bytes - projected - self.min_available_bytes)
+        if snapshot.host_available_bytes is not None:
+            room = min(room, snapshot.host_available_bytes - self.min_available_bytes)
+        return int(room)
+
     def oom_kills(self) -> Optional[int]:
         """The cgroup's count of processes the kernel's OOM killer stopped (``memory.events``,
         ``oom_kill``), or None where it cannot be read (cgroup v1, another OS): an optional

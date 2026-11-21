@@ -7,6 +7,7 @@ import asyncio
 from fastapi import APIRouter
 
 from server.app.core.logging import get_logger
+from server.app.services import memory_suspension
 
 from ..deps import SessionManagerDep
 
@@ -41,10 +42,16 @@ async def memory_status(session_manager: SessionManagerDep):
     """Memory facts: ``state`` (ok / warning / critical), ``memory`` (used,
     limit, available, pressure, source), ``builds_in_flight``,
     ``sledgehammer_inflight``, ``evictable`` / ``leased`` (capped, by RSS) and
-    ``sessions`` (every pool session: expiry + rss_mb / heap_mb). The same
-    facts a memory 503 carries, readable at any time."""
+    ``sessions`` (every pool session: expiry + rss_mb / heap_mb, and ``suspended``). The same
+    facts a memory 503 carries, readable at any time; also ``admission`` (whether the server's
+    own rule would admit a new session per field, or a build, now, with the headroom) and
+    ``suspension`` (round 2 fixes B3). Facts only: the check under the lock decides a call."""
     facts = await asyncio.to_thread(session_manager.memory_facts)
     listing = await asyncio.to_thread(session_manager.list_sessions)
-    facts["sessions"] = [{k: e.get(k) for k in _SESSION_FIELDS} for e in listing]
+    suspension = memory_suspension.suspension_facts(session_manager)  # B3, A9
+    marked = set(suspension.pop("marked"))
+    facts["suspension"] = suspension
+    facts["sessions"] = [{**{k: e.get(k) for k in _SESSION_FIELDS},
+                          "suspended": e.get("session_id") in marked} for e in listing]
     logger.debug("memory status state=%s sessions=%s", facts.get("state"), len(listing))
     return facts

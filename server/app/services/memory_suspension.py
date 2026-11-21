@@ -331,6 +331,17 @@ async def post_stopped(manager: Any, s: Suspension) -> MemoryPressure:
         f"{UNKNOWN_TEXT}", facts={**facts, "suspension": s.body()}, state=State.KEPT)
 
 
+def suspension_facts(manager: Any) -> Dict[str, Any]:
+    """``GET /api/v1/memory``'s ``suspension`` (round 2 fixes B3, A9, MEM2-7): whether any
+    session is marked now, the latest suspension's time and cause, how many sessions are
+    marked; ``marked`` (their ids) is for the rows' ``suspended`` flag, not the summary."""
+    marks = [(x, m) for x in sessions_of(manager) if (m := suspended(x)) is not None]
+    last = max((m for _x, m in marks), key=lambda m: m.since, default=None)
+    return {"active": last is not None, "since": round(last.since, 3) if last else None,
+            "cause": last.cause if last else None, "sessions_marked": len(marks),
+            "marked": [str(getattr(x, "session_id", "")) for x, _m in marks]}
+
+
 def suspended(session: Any) -> Optional[Suspension]:
     own = vars(session) if hasattr(session, "__dict__") else {}
     s = own.get(clean_start.SUSPENSION_MARK)

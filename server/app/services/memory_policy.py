@@ -18,7 +18,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from server.app.core import metrics
-from server.app.core.config import Memory
+from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
 from server.app.services.session_ops import mid_operation
@@ -150,6 +150,26 @@ class MemoryPolicyMixin:
             return False
         extra = self.session_budget_bytes(field) if extra_bytes is None else extra_bytes
         return self.memory.can_admit(snapshot, extra_bytes=extra)
+
+    def admission_facts(self, snapshot: MemorySnapshot) -> Dict[str, Any]:
+        """Whether the server's own admission rule would admit a new session (per field with an
+        estimate, and the default field) or a build now, and the headroom in MB (round 2 fixes
+        B3, M3): facts, no advice; the check under the lock still decides the real call."""
+        room_of = getattr(self.memory, "headroom_bytes", None)  # a monitor without it: null
+
+        def mb(extra: int) -> Optional[float]:
+            room = room_of(snapshot, extra) if callable(room_of) else None
+            return None if room is None else round(room / (1024.0 * 1024.0), 1)
+
+        on = self.memory_management_enabled
+        fields = sorted({*SESSION_ESTIMATES_MB, Server.DEFAULT_FIELD})
+        build_extra = self.reserved_bytes() + Memory.BUILD_ESTIMATE_MB * 1024 * 1024
+        return {
+            "enforced": on,
+            "sessions": {f: {"admit": (not on) or self.admits_session(snapshot, f),
+                             "headroom_mb": mb(self.session_budget_bytes(f))} for f in fields},
+            "build": {"admit": (not on) or self.admits_build(snapshot), "headroom_mb": mb(build_extra)},
+        }
 
     def admits_build(self, snapshot: MemorySnapshot) -> bool:
         """Budget rule for one more `isabelle build` process."""
@@ -334,6 +354,7 @@ class MemoryPolicyMixin:
                 leased=leased,
                 leased_truncated=le_cut,
             )
+        facts["admission"] = self.admission_facts(snap)  # B3
         oom = getattr(self.memory, "oom_kills", None)  # the OOM-kill baseline, where readable
         seen = oom() if callable(oom) else None
         if seen is not None:

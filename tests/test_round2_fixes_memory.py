@@ -428,3 +428,64 @@ def test_b5_the_slot_and_lock_reasons_keep_after_seconds():
     for why in ("slot", "lock", "start"):
         exc = _busy(why, 1.0)
         assert exc.retry is Retry.AFTER_SECONDS and exc.retry_after_s == 5, why
+
+
+# ---- B3 (M3): GET /api/v1/memory says whether the server would admit a call now --------------
+
+
+def _memory_manager(used_mb: float, limit_mb: float = 14336.0) -> Any:
+    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from tests.test_memory_batch3 import _monitor, _snap  # noqa: PLC0415
+    sm = SessionManager()
+    sm.memory = _monitor()
+    sm.memory.read = lambda: _snap(used_mb, limit_mb)  # type: ignore[method-assign]
+    sm.memory_management_enabled = True
+    return sm
+
+
+def _memory_get(sm: Any) -> dict:
+    from fastapi.testclient import TestClient  # noqa: PLC0415
+
+    from server.app.dependencies import get_session_manager  # noqa: PLC0415
+    from server.app.main import app  # noqa: PLC0415
+    app.dependency_overrides[get_session_manager] = lambda: sm
+    try:
+        return TestClient(app, raise_server_exceptions=False).get("/api/v1/memory").json()
+    finally:
+        app.dependency_overrides.pop(get_session_manager, None)
+
+
+def test_b3_with_room_the_endpoint_says_admit_with_its_headroom():
+    sm = _memory_manager(2000)
+    body = _memory_get(sm)
+    adm = body["admission"]
+    snap = sm.memory.read()
+    for field, fact in adm["sessions"].items():
+        assert fact["admit"] is sm.admits_session(snap, field), field
+        assert fact["headroom_mb"] > 0, (field, fact)
+    assert adm["build"]["admit"] is sm.admits_build(snap) is True
+    assert {"HOL", "HOL-Library", "HOL-Analysis"} <= set(adm["sessions"]), adm
+
+
+def test_b3_with_no_room_the_endpoint_says_refuse_as_admission_would():
+    sm = _memory_manager(12800)  # 89 %: above the 85 % threshold
+    body = _memory_get(sm)
+    snap = sm.memory.read()
+    for field, fact in body["admission"]["sessions"].items():
+        assert fact["admit"] is False and sm.admits_session(snap, field) is False, field
+        assert fact["headroom_mb"] <= 0
+    assert body["admission"]["build"]["admit"] is False
+
+
+def test_b3_a_suspension_shows_with_its_marked_sessions():
+    sm = _memory_manager(2000)
+    s = _undo_session()
+    sm._lru[s.session_id] = s
+    from tests.test_round2_decisions_memory import _suspended  # noqa: PLC0415
+    _suspended(sm, s)
+    sm.list_sessions = lambda **k: [{"session_id": str(s.session_id)}]  # type: ignore[method-assign]
+    body = _memory_get(sm)
+    sus = body["suspension"]
+    assert sus["active"] is True and sus["sessions_marked"] == 1 and sus["cause"], sus
+    assert body["sessions"][0]["suspended"] is True
+    assert "marked" not in sus  # the ids live on the rows, not in the summary
