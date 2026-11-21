@@ -174,3 +174,30 @@ def test_a5_s4_a_suspension_while_the_fill_post_loads_starts_no_job(monkeypatch:
 
 
 # --- 2. Errors and lost sessions in pass 2 -----------------------------------------------------
+
+
+# --- E2 (FILL S2): a suspension stops a parked step at once --------------------------------------
+
+
+def test_e2_s2_a_suspension_stops_a_parked_step_at_once() -> None:
+    """At critical every sledgehammer step parks for a slot. A suspension must stop the job at
+    once (its task is cancelled), not leave the parked step until ``max_total_s``."""
+    from tests.test_fill_job import _JobMgr, _Mon, _Session  # noqa: PLC0415
+    from tests.test_fill_job import _cmd as _jcmd  # noqa: PLC0415
+    mgr = _JobMgr()
+    mgr.memory = _Mon("critical")
+    sess = _Session({(2, 1): PROVED})
+
+    async def go() -> Any:
+        job = mgr.start_fill(sess, text='lemma a: "A" sorry\n',
+                             commands=[_jcmd(2, "lemma", 1), _jcmd(4, "sorry", 1, col=11)],
+                             timeout_s=20, max_total_s=600, provers="", try0_s=0, nitpick_s=0)
+        await _until(lambda: bool(job.parked_reason))
+        t0 = time.time()
+        memory_suspension.suspend_all(mgr, "a step ran out of memory (Out of memory)")
+        await _until(lambda: job.status in ("done", "cancelled", "error"), limit=3.0)
+        return job, time.time() - t0
+
+    job, took = asyncio.run(go())
+    assert job.status == "error" and "memory error" in (job.error or ""), (job.status, job.error)
+    assert took < 3.0 and sess.calls == [], (took, sess.calls)
