@@ -11,6 +11,11 @@ the right one.
   session's close again within that grace; a session whose operation outlasts it stays leased
   until the server's lease reaper, and the MCP's log says so. A real child process
   (``tests/mcp_stdio_child.py``) with a fake prover-server client.
+- F4 (and MCP2-8): the idle release is off by default (``0``); a value set turns it on; no
+  text calls it "the server's idle timeout".
+- E2, MCP part: tests that kill the reviewer's surviving mutants D1-e (a fill status without
+  ``pass`` counted as pass 1; also after the read) and D2-d (``release_connection`` without
+  ``registry.drop_owner``: an ended connection's memory-failure streak stayed).
 """
 
 from __future__ import annotations
@@ -408,3 +413,111 @@ def test_f4_no_text_calls_the_idle_release_the_servers_idle_timeout():
                     if wrong.search(fh.read()):
                         hits.append(os.path.relpath(path, REPO))
     assert hits == []
+
+
+# ---------------------------------------------------------- E2: the surviving MCP mutants
+class _NoPassFake(DocFake):
+    """A fill status without ``pass`` (an older server, or a body cut short) while
+    ``drop_pass`` is set."""
+
+    def __init__(self):
+        super().__init__()
+        self.drop_pass = False
+
+    async def fill_status(self, sid, lease_id=None):
+        body = await super().fill_status(sid, lease_id)
+        if self.drop_pass:
+            body.pop("pass", None)
+        return body
+
+
+def test_e2_d1_a_status_without_pass_before_the_read_counts_as_not_pass_one(tmp_path, doc):
+    """Mutant D1-e (``before.get("pass", 1)``): the job's status says nothing of its pass, so
+    the session may hold the split pass's text. The read is refused before it runs: nothing is
+    read on the server, and the answer is fill_in_flight."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    from test_isolation_round2_mcp import _start_job  # pylint: disable=import-outside-toplevel
+    pool, _ = doc
+    fake = _NoPassFake()
+    pool._client = fake  # pylint: disable=protected-access
+    f = _thy(tmp_path, "NoPassBefore")
+    _start_job(pool, fake, f)
+    fake.drop_pass = True
+    out = _call(lsp_app.isabelle_source(file_path=f))
+    print("E2 D1 before:", out, fake.reads)
+    assert out["error"] == "fill_in_flight" and "document" not in out
+    assert "does not say which pass" in out["detail"]  # not "pass 2": the status did not say
+    assert fake.reads == []
+
+
+def test_e2_d1_a_status_without_pass_after_the_read_hides_the_read(tmp_path, doc):
+    """The same rule after the read (``after.get("pass", 1)``): pass 1 before, a status with no
+    pass after; the read ran, but it is not shown."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    from test_isolation_round2_mcp import _start_job  # pylint: disable=import-outside-toplevel
+    pool, _ = doc
+    fake = _NoPassFake()
+    pool._client = fake  # pylint: disable=protected-access
+    f = _thy(tmp_path, "NoPassAfter")
+    _start_job(pool, fake, f)
+
+    def lose_pass(_sid):
+        fake.drop_pass = True
+    fake.on_read = lose_pass
+    out = _call(lsp_app.isabelle_source(file_path=f))
+    print("E2 D1 after:", out, fake.reads)
+    assert fake.reads == ["source"]
+    assert out["error"] == "fill_in_flight" and "document" not in out
+    assert "does not say which pass" in out["detail"]
+
+
+def test_e2_d2_lsp_an_ended_connection_leaves_no_memory_failure_streak(tmp_path, doc):
+    """Mutant D2-d (``release_connection`` without ``registry.drop_owner``): a connection whose
+    load answered a memory 503 (its streak is 1) ends. Nothing of it stays in the registry: no
+    entry and no streak keyed by its handle."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    pool, _ = doc
+    fake = _FailingLoadFake(lambda: _err(503, OOM_RESET))
+    pool._client = fake  # pylint: disable=protected-access
+    ctx = _Ctx(_Sess())
+    f = _thy(tmp_path, "Streak")
+    with open(f, encoding="utf-8") as fh:
+        fake.bad_text = fh.read()
+    out = _call(lsp_app.isabelle_open(file_path=f, ctx=ctx))
+    conn = pool.conn_key(ctx)
+    assert out["error"] == "memory_pressure" and pool.registry.memory_failures(conn) == 1
+    asyncio.run(pool.end_connection(conn))
+    print("E2 D2 lsp: streaks", pool.registry._memory_failures,  # pylint: disable=protected-access
+          "entries", pool.registry.all())
+    assert pool.registry.memory_failures(conn) == 0
+    assert conn not in pool.registry._memory_failures  # pylint: disable=protected-access
+    assert [e for e in pool.registry.all() if e.owner is conn] == []
+
+
+def test_e2_d2_stepwise_an_ended_connection_leaves_no_memory_failure_streak():
+    """The same in stepwise (``release_connection`` there ends with ``drop_owner`` too)."""
+    from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
+    from test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
+
+    class _OomChunk(_StepwiseFake):
+        async def verify_chunk(self, sid, text, timeout=None, lease_id=None):
+            raise _err(503, {**OOM_RESET, "state": "rolled_back"}, "POST")
+
+    fake, saved = _OomChunk(), sw.pool._client  # pylint: disable=protected-access
+    sw.pool._client = fake  # pylint: disable=protected-access
+    ctx = _Ctx(_Sess())
+    try:
+        assert "entered theory" in asyncio.run(sw.enter_theory(name="T", ctx=ctx))
+        out = json.loads(asyncio.run(sw.verify_chunk(text="lemma x: True by simp", ctx=ctx)))
+        key = sw.pool.conn_key(ctx)
+        assert out["error"] == "memory_pressure" and sw.pool.registry.memory_failures(key) == 1
+        asyncio.run(sw.pool.end_connection(key))
+        print("E2 D2 stepwise: closed", fake.closed, "streaks",
+              sw.pool.registry._memory_failures)  # pylint: disable=protected-access
+        assert fake.closed == ["t1"] and sw.pool.registry.memory_failures(key) == 0
+        assert key not in sw.pool.registry._memory_failures  # pylint: disable=protected-access
+    finally:
+        sw.pool._client = saved  # pylint: disable=protected-access
+        sw.pool.registry._entries.clear()  # pylint: disable=protected-access
+        sw.pool.registry._memory_failures.clear()  # pylint: disable=protected-access
+        sw.pool._current.clear()  # pylint: disable=protected-access

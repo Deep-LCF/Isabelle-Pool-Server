@@ -108,6 +108,13 @@ def fill_owns_document(body: Dict[str, Any], why: str) -> Dict[str, Any]:
 
 SPLIT_PASS = ("the file's fill job runs its split pass (pass 2): the file's session holds the "
               "job's own text (its pass-1 patch with the split skeletons), not the file")
+NO_PASS = ("the file's fill job runs, and its status does not say which pass: the file's session "
+           "may hold the job's own text (its split pass), not the file")
+
+
+def _not_pass_one(body: Dict[str, Any]) -> str:
+    """Why a read is refused while the job's status does not say pass 1."""
+    return NO_PASS if body.get("pass") is None else SPLIT_PASS
 
 
 def fill_ended_during_read(body: Dict[str, Any]) -> Dict[str, Any]:
@@ -447,13 +454,13 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
                 await self.sync(binding)
                 following = False
             elif before.get("pass") != 1:
-                return fill_owns_document(before, SPLIT_PASS)
+                return fill_owns_document(before, _not_pass_one(before))
         out = await self.call(binding, fn)
         if not (following or binding.fill_job):  # no job before, none started meanwhile
             return out
         after = await self._job_status(binding)
         if not _job_over(after):
-            return out if after.get("pass") == 1 else fill_owns_document(after, SPLIT_PASS)
+            return out if after.get("pass") == 1 else fill_owns_document(after, _not_pass_one(after))
         binding.forget_document()  # it ended during the read: the next call loads the file
         return fill_ended_during_read(after)
 
