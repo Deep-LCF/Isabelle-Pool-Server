@@ -27,7 +27,7 @@ from server.app.core import metrics
 from server.app.core.logging import get_logger
 from server.app.errors import SessionBusyError
 from server.app.services.atp_attribution import AtpAttributionMixin
-from server.app.services import (backend_waits, fill_results, fill_splits, fill_stages,
+from server.app.services import (backend_waits, fill_checks, fill_results, fill_splits, fill_stages,
                                  memory_suspension, session_ops)
 from server.app.services.sledgehammer_budget import http_wait_at_s
 from server.app.services.memory_hooks import run_with_memory_hooks
@@ -198,6 +198,7 @@ class StepResult:
     lines: List[str] = field(default_factory=list)
     subgoals: int = -1  # the host goal's subgoal count as the backend reported it
     reason: Optional[str] = None  # for a skipped step: why (e.g. max_total_s while parked)
+    checked: Optional[str] = None  # the whole replacement its check accepted (FILL2-10)
 
 
 @dataclass
@@ -219,6 +220,9 @@ class TargetResult:
     nitpick: str = ""                 # genuine | quasi_genuine | potential | none | unknown | error
     nitpick_text: str = ""
     probe_ms: int = 0
+    depends_on: List[int] = field(default_factory=list)  # FILL2-10 (fill_checks): the job's proofs it uses
+    rests_on: List[str] = field(default_factory=list)  # lemmas with sorry its found proofs used
+    proves: List[Tuple[str, str]] = field(default_factory=list)  # (key, name) its statement stores
 
     def to_dict(self, running: bool = False) -> Dict[str, Any]:
         """The §3.2 row for this target. While the job runs, a target it has not
@@ -238,7 +242,7 @@ class TargetResult:
             "shape": self.shape,
             "split": {"k": self.split_k, "proved": self.split_proved} if self.stage == fill_splits.STAGE_SPLIT else None,
             "nitpick": self.nitpick or None,
-            "probe_ms": self.probe_ms,
+            "probe_ms": self.probe_ms, **fill_checks.row_fields(self),
             "per_subgoal": [
                 {"i": s.subgoal, "outcome": s.outcome, "method": s.method, "ms": s.ms}
                 for s in self.per_subgoal
@@ -520,12 +524,11 @@ class FillJobMixin(AtpAttributionMixin):
                     await slots.release()
                     raise SlotWaitExpired(None)
 
-        def call() -> Any:
-            if isar:
-                return session.sledgehammer_at_command(
-                    target.host_index, subgoal, job.timeout_s, 1, job.provers, isar=True)
-            return session.sledgehammer_at_command(
-                target.host_index, subgoal, job.timeout_s, 1, job.provers)
+        def call() -> Any:  # a proof it finds is checked in the same operation (FILL2-10)
+            reply = (session.sledgehammer_at_command(target.host_index, subgoal, job.timeout_s, 1,
+                                                     job.provers, isar=True) if isar else
+                     session.sledgehammer_at_command(target.host_index, subgoal, job.timeout_s, 1, job.provers))
+            return fill_checks.with_step_check(session, job, target, subgoal, reply, replacement_for, _classify_step)
 
         t0 = time.time()
         try:  # the lock, then the slot; both held until the thread ends (SRV-26, FILL-4)
@@ -580,7 +583,7 @@ class FillJobMixin(AtpAttributionMixin):
             return StepResult(subgoal, SH_ERROR, lines=[f"{what} ({override})"], ms=ms)
         if (reply or {}).get("outdated"):  # not tried: no verdict, no goal count (IR-53)
             return StepResult(subgoal, OUTCOME_SKIPPED, ms=ms, reason=fill_stages.OUTDATED_REASON)
-        step = _classify_step(reply or {})
+        step = fill_checks.judge_step(job, target, _classify_step(reply or {}), reply, isar)
         said = memory_suspension.memory_line([step.reason, *step.lines], self)
         if step.outcome == SH_ERROR and said is not None:  # suspends only at critical (A1)
             await memory_suspension.on_memory_error(self, "a fill job's sledgehammer step ran out "

@@ -42,7 +42,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import BackendRunningTimeout, State, StrictRefused
-from server.app.services import session_ops, strict_steps
+from server.app.services import fill_checks, session_ops, strict_steps
 from server.app.services.backend_waits import (
     discard_if_poisoned, probe_wait_s, read_wait_s, report_call_wait_s, reraise_poisoned, reset_wait_s)
 from server.app.services.fill_splits import (  # noqa: F401  (re-exported: the split helpers' old home)
@@ -105,10 +105,9 @@ async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dic
         return {}  # past max_total_s: the hammer step says why it did not run (J12)
     t0 = time.time()
 
-    def call() -> Any:
-        return session.fill_probe_at_command(
-            result.target.host_index, 1, job.try0_s, job.nitpick_s
-        )
+    def call() -> Any:  # a try0 proof is checked in the same operation (FILL2-10)
+        return fill_checks.with_try0_check(session, result.target.host_index, session.fill_probe_at_command(
+            result.target.host_index, 1, job.try0_s, job.nitpick_s), job.timeout_s, try0_text)
 
     try:
         fut = await session_ops.start_op(  # one operation per session (SRV-26)
@@ -147,13 +146,26 @@ def read_probe(result: Any, reply: Dict[str, Any]) -> Dict[str, Any]:
     return reply
 
 
-def apply_try0(result: Any, reply: Dict[str, Any]) -> bool:
+def try0_text(command: str) -> str:
+    """The replacement a try0 command becomes (and the text its check replays)."""
+    return str(ascii_output(str(command or ""))).strip()
+
+
+def apply_try0(result: Any, reply: Dict[str, Any], job: Any = None) -> bool:
     """A try0 command closes every remaining goal of the host: it is the
-    replacement. Returns True when the target is settled here."""
-    cmd = str(ascii_output(str(reply.get("try0") or ""))).strip()
+    replacement, once its check finds it rests on no sorry the job did not prove (FILL2-10;
+    refused, the next stages run and the row's reason says why). Returns True when the target
+    is settled here."""
+    cmd = try0_text(str(reply.get("try0") or ""))
     if not cmd:
         return False
+    check = reply.get("check") if reply.get("check_text") == cmd else None
+    why = fill_checks.judge(job, result, check, cmd, "try0")
+    if why is not None:
+        result.reason = why
+        return False
     result.outcome, result.replacement, result.stage = SH_PROVED, cmd, STAGE_TRY0
+    fill_checks.mark_proved(job, result)
     return True
 
 
@@ -184,7 +196,7 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
     if reply.get("outdated"):  # not tried; a later job sees the settled document (IR-53)
         result.reason = OUTDATED_REASON
         return
-    if reply and apply_try0(result, reply):
+    if reply and apply_try0(result, reply, job):
         return
     if reply and apply_nitpick(result):
         return
@@ -230,9 +242,11 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
         _text, bad = build_patch(base, [result.target], {result.target.index: rep})
         if bad:
             rep = None
+    last = result.per_subgoal[-1].checked if result.per_subgoal else None
     if rep is None:
         result.outcome, result.reason = OUTCOME_PARTIAL, "unpatchable"
-    else:
+    elif fill_checks.accept(job, result, rep, last,  # checked as this exact text (FILL2-10)
+                            "the isar retry" if result.stage == STAGE_ISAR else "sledgehammer"):
         result.outcome, result.replacement = SH_PROVED, rep
     if result.stage is None:
         result.stage = STAGE_HAMMER
@@ -440,6 +454,7 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     for r in splits:  # not one leaf tried: the hammer's verdict (J12); some: says why (FILL-2)
         close_split(r, job.leaves_by_split.get(r.target.index, []), grouped.get(r.target.index, []), cut)
     job.splits_closed = True
+    fill_checks.drop_unsupported(job)  # a proof resting on a reverted one goes too (FILL2-10)
 
 
 def cut_why(job: Any) -> Optional[str]:
@@ -455,6 +470,7 @@ def _unsplit_all(job: Any) -> None:
         if r.stage == STAGE_SPLIT:
             unsplit(r)
     job.splits_closed = True
+    fill_checks.drop_unsupported(job)
 
 
 class PastDeadline(Exception):
@@ -507,6 +523,7 @@ def close_rows(job: Any, why: Optional[str] = None) -> None:
             if r.stage == STAGE_SPLIT:
                 reclose(job, r, cut_why(job) or "the job ended")
         job.splits_closed = True
+    fill_checks.drop_unsupported(job)  # i = (a): only while the proofs it rests on stay (FILL2-10)
     for r in job.results:
         if r.outcome != OUTCOME_SKIPPED:
             continue

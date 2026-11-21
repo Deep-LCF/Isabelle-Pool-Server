@@ -48,6 +48,10 @@ class _Session:
         self.probes.append((host_index, subgoal, try0_s, nitpick_s))
         return self.probe
 
+    def fill_check_at_command(self, host_index, text, check_s):  # FILL2-10: no sorry under the proof
+        self.checks = getattr(self, "checks", []) + [(host_index, text)]
+        return {"checked": True, "sorry": [], "sorry_local": [], "sorry_unnamed": False, "proves": [], "proves_local": []}
+
 
 def run(coro):
     return asyncio.get_event_loop().run_until_complete(coro) if False else asyncio.run(coro)
@@ -107,7 +111,8 @@ def test_genuine_counterexample_marks_the_target_false_and_skips_the_hammer():
 def test_hammer_runs_after_try0_fails_and_isar_retry_is_asked_once():
     job = _job(); r = job.results[0]
     failed = fs.StepResult(1, "none", lines=["e: One-line proof reconstruction failed"], subgoals=1)
-    isar_ok = fs.StepResult(1, "proved", method="proof -\n  show ?thesis by simp\nqed", subgoals=1)
+    isar_ok = fs.StepResult(1, "proved", method="proof -\n  show ?thesis by simp\nqed", subgoals=1,
+                            checked="proof -\n  show ?thesis by simp\nqed")  # its check accepted it
     m = _Manager([failed, isar_ok])
     s = _Session({"ok": True, "subgoals": 1, "goal": "g", "shape": "atom", "split": 1, "try0": "", "nitpick": "none"})
     run(st.run_target(m, job, r, s, None))
@@ -189,7 +194,7 @@ def test_run_split_pass_reloads_and_closes_out(monkeypatch):
         def fill_probe_at_command(self, *a):
             return {"ok": True, "subgoals": 1, "goal": "g", "shape": "atom", "split": 1, "try0": "", "nitpick": ""}
 
-    m = _Manager([fs.StepResult(1, "proved", method="by simp", subgoals=1),
+    m = _Manager([fs.StepResult(1, "proved", method="by simp", subgoals=1, checked="by simp"),
                   fs.StepResult(1, "none", lines=["No proof found"], subgoals=1)])
     monkeypatch.setattr(st, "run_with_memory_hooks", lambda call, sess, mgr: (call(), None))
     run(st.run_split_pass(m, job, S(), None, fs.TargetResult))

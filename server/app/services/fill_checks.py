@@ -1,0 +1,229 @@
+"""No fill may rest on ``sorry`` (FILL2-10, round 2 fixes E4; owner, 2026-11-21: "a lemma should
+never be proven by some lemma that contains sorry"; details i = (a)).
+
+Every proof a fill job finds (try0, sledgehammer, the isar retry, a split leaf) is checked before
+its row says ``proved``: the exact text ``patched_text`` would hold is replayed at the target's
+host, in the same session operation as the step that found it, and Isabelle's record of the
+theorem's dependencies is walked (REPL.ML ``fill_check``; Scala ``fill_check_at_command_json``).
+The check answers the lemmas the proof rests on that still contain ``sorry`` and the names the
+target's own statement stores (``proves``).
+
+- A proof that rests on no sorry is used.
+- One that rests only on targets THIS job proved is used too (i = (a)): the row's
+  ``depends_on`` lists their indices, and it counts only while each of them is proved in
+  ``patched_text``; ``drop_unsupported`` drops it otherwise, repeatedly until stable.
+- Any other proof is not used: the row is not proved, ``rests_on`` and the reason name the
+  lemmas, and ``patched_text`` never holds it. A check that could not run counts as a proof
+  that could not be checked (integrity first).
+
+A lemma is matched to a target by what Isabelle names, never by the text: a theory fact by its
+qualified name, a local fact by where its name was bound (Scala turns the command id into the
+report index, so a parallel job's helpers agree). A ``sorry`` reached through no named fact
+(a local fact used through the simpset) matches no target.
+
+The checks of proofs that arrive after a cancel (``fill_results.late_step``, ``late_probe``) ran
+in the same operation as their step, so they are judged as any other.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
+
+from server.app.services.backend_waits import java_error_line, reraise_poisoned
+from server.app.services.sledgehammer_budget import fill_check_s
+from server.app.services.success_checker import SH_PROVED
+
+OUTCOME_RESTS_ON_SORRY = "rests_on_sorry"
+S = TypeVar("S")  # fill_sorries.StepResult (that module imports this one)
+UNNAMED = "a fact proved by sorry that has no name"
+
+
+# --------------------------------------------------------- in the operation's thread
+
+
+def run_check(session: Any, host_index: int, text: str, timeout_s: float) -> Dict[str, Any]:
+    """The backend's check of ``text`` at ``host_index``. Runs in the operation's thread, right
+    after the step that found the proof. A poisoned session still ends the job (SRV-28); any
+    other failure is a check that could not run."""
+    try:
+        return dict(session.fill_check_at_command(int(host_index), str(text), fill_check_s(timeout_s)))
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        reraise_poisoned(exc)
+        return {"checked": False, "error": java_error_line(exc)}
+
+
+def with_try0_check(session: Any, host_index: int, reply: Any, timeout_s: float,
+                    text_of: Callable[[str], str]) -> Any:
+    """A probe's reply with the check of its try0 command (``check``, ``check_text``)."""
+    if isinstance(reply, dict) and reply.get("ok") and reply.get("try0"):
+        text = text_of(str(reply["try0"]))
+        reply["check"], reply["check_text"] = run_check(session, host_index, text, timeout_s), text
+    return reply
+
+
+def with_step_check(session: Any, job: Any, target: Any, subgoal: int, reply: Any,
+                    compose: Callable[[int, List[str]], Optional[str]],
+                    classify: Callable[[Dict[str, Any]], Any]) -> Any:
+    """A hammer step's reply with the check of the target's whole replacement, when this step
+    proved its last subgoal: ``compose`` builds the text from the earlier subgoals' methods
+    (``replacement_for``), as ``run_target`` will."""
+    if not isinstance(reply, dict):
+        return reply
+    step = classify(reply)
+    if step.outcome != SH_PROVED:
+        return reply
+    row = row_of(job, target)
+    n = max(int(getattr(row, "subgoals", -1) or -1), int(reply.get("subgoals", -1) or -1), 1)
+    if subgoal < n:
+        return reply  # the replacement is checked once every subgoal has a method
+    prior = [str(s.method or "") for s in (row.per_subgoal if row is not None else [])][: n - 1]
+    text = compose(n, prior + [str(step.method or "")])
+    if text is not None:
+        reply["check"], reply["check_text"] = run_check(session, target.host_index, text, job.timeout_s), text
+    return reply
+
+
+# ------------------------------------------------------------------ on the loop
+
+
+def rows(job: Any) -> List[Any]:
+    """Every row of the job: the targets, then the split pass's leaves."""
+    if job is None:
+        return []
+    return list(job.results) + list(getattr(job, "leaf_results", []) or [])
+
+
+def row_of(job: Any, target: Any) -> Any:
+    return next((r for r in rows(job) if r.target is target), None)
+
+
+def proved(row: Any) -> bool:
+    """The row's proof is in ``patched_text``."""
+    return row is not None and row.outcome == SH_PROVED and row.replacement is not None
+
+
+def proves_of(check: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """``(matching key, base name)`` for each name the target's statement stores."""
+    out = [(f"fact:{p['name']}", str(p["name"]).rsplit(".", 1)[-1])
+           for p in check.get("proves") or [] if p.get("name")]
+    return out + [(f"local:{p['key']}", str(p.get("name"))) for p in check.get("proves_local") or []
+                  if p.get("key")]
+
+
+def culprits(check: Dict[str, Any]) -> List[Tuple[Optional[str], str]]:
+    """``(key or None, label)`` for each lemma the proof rests on that contains sorry."""
+    out: List[Tuple[Optional[str], str]] = [
+        (f"fact:{c.get('name')}", str(c.get("short") or c.get("name"))) for c in check.get("sorry") or []]
+    out += [(f"local:{c['key']}" if c.get("key") else None, str(c.get("name")))
+            for c in check.get("sorry_local") or []]
+    return out + ([(None, UNNAMED)] if check.get("sorry_unnamed") else [])
+
+
+def brief(text: str, limit: int = 120) -> str:
+    one = " ".join(str(text).split())
+    return one if len(one) <= limit else one[: limit - 3] + "..."
+
+
+def judge(job: Any, row: Any, check: Optional[Dict[str, Any]], text: str, who: str) -> Optional[str]:
+    """May ``text``, the proof ``who`` found for ``row``, be used? None: yes, and the row's
+    ``depends_on`` names the job's targets it rests on. Else the reason it is not used; the row's
+    ``rests_on`` names the lemmas. ``check`` must be the check of exactly ``text``."""
+    if isinstance(check, dict) and proves_of(check):
+        row.proves = proves_of(check)
+    if not isinstance(check, dict) or not check.get("checked"):
+        why = (check or {}).get("error") if isinstance(check, dict) else None
+        return (f"{who} found a proof ({brief(text)}) that could not be checked for sorry "
+                f"({why or 'no check ran'}); it is not used")
+    deps: List[int] = []
+    blocking: List[str] = []
+    for key, label in culprits(check):
+        owners = [r for r in rows(job)
+                  if r is not row and key is not None and key in {k for k, _ in r.proves}]
+        held = [r.target.index for r in owners if proved(r)]
+        if held:
+            deps += held
+        else:
+            blocking.append(label)
+    if blocking:
+        row.rests_on = sorted(set(row.rests_on) | set(blocking))
+        return (f"{who} found a proof ({brief(text)}) that rests on {', '.join(sorted(set(blocking)))}, "
+                "which still contains sorry; it is not used")
+    row.depends_on = sorted(set(deps))
+    return None
+
+
+def judge_step(job: Any, target: Any, step: S, reply: Any, isar: bool = False) -> S:
+    """On the loop, once a hammer step answered: a proof whose reply carries the check of the
+    target's whole replacement is judged; refused, the step is no proof (``rests_on_sorry``, or
+    ``error`` when the check could not run)."""
+    st: Any = step
+    if st.outcome != SH_PROVED or not isinstance(reply, dict) or "check_text" not in reply:
+        return step
+    row, check = row_of(job, target), reply.get("check")
+    if row is None:
+        return step
+    why = judge(job, row, check, reply["check_text"], "the isar retry" if isar else "sledgehammer")
+    if why is None:
+        st.checked = reply["check_text"]
+    else:
+        ran = isinstance(check, dict) and bool(check.get("checked"))
+        st.outcome, st.reason = (OUTCOME_RESTS_ON_SORRY if ran else "error"), why
+    return step
+
+
+def accept(job: Any, row: Any, text: str, checked: Optional[str], who: str) -> bool:
+    """``run_target``'s last word on a composed replacement: used only when it is the text the
+    step's check accepted; else the row says it could not be checked."""
+    if checked is not None and checked == text:
+        mark_proved(job, row)
+        return True
+    row.outcome, row.reason = "error", (f"{who} found a proof ({brief(text)}) that could not be "
+                                        "checked for sorry; it is not used")
+    return False
+
+
+def mark_proved(job: Any, row: Any) -> None:
+    """A row whose checked proof is used: the reason says what it rests on, if anything."""
+    row.rests_on, row.reason = [], depends_reason(job, row)
+
+
+def depends_reason(job: Any, row: Any) -> Optional[str]:
+    """The reason a proved row that rests on the job's own proofs carries."""
+    if not row.depends_on:
+        return None
+    lines = [str(r.target.line) for r in rows(job) if r.target.index in row.depends_on]
+    return ("rests on this job's own proof of the sorry at line " + ", ".join(lines) +
+            "; it is dropped if that proof is dropped")
+
+
+def drop_unsupported(job: Any) -> List[Any]:
+    """Drop every proved row whose ``depends_on`` names a target whose proof is not in
+    ``patched_text``, until nothing changes (i = (a)). Returns the dropped rows."""
+    dropped: List[Any] = []
+    changed = True
+    while changed:
+        changed = False
+        by_index = {r.target.index: r for r in job.results}
+        for r in rows(job):
+            lost = [i for i in r.depends_on if not proved(by_index.get(i))] if proved(r) else []
+            if lost:
+                where = ", ".join(str(by_index[i].target.line) for i in lost if i in by_index)
+                r.outcome, r.replacement = OUTCOME_RESTS_ON_SORRY, None
+                r.reason = (f"its proof rested on this job's proof of the sorry at line {where}, "
+                            "which was dropped, so it is dropped too")
+                r.rests_on = sorted(set(r.rests_on) | {f"line {by_index[i].target.line}"
+                                                       for i in lost if i in by_index})
+                dropped.append(r)
+                changed = True
+    return dropped
+
+
+def keep_names(job: Any) -> List[str]:
+    """The lemma names of the targets the job proved: sledgehammer keeps them among its facts
+    (part 2 of E4: the other facts that rest on sorry are ``del:``)."""
+    return sorted({name for r in rows(job) if proved(r) for _, name in r.proves})
+
+
+def row_fields(row: Any) -> Dict[str, Sequence[Any]]:
+    """The row's FILL2-10 fields for the status body."""
+    return {"depends_on": list(row.depends_on), "rests_on": list(row.rests_on)}

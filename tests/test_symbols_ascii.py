@@ -41,7 +41,9 @@ def test_fill_method_try0_and_goal_are_ascii(table):
     step = fs._classify_step({"results": ["Try this: using N_def ‹x ≤ a n› by (metis LeastI_ex) (34 ms)"]})
     assert step.outcome == "proved" and "≤" not in step.method and "\\<le>" in step.method
     r = fs.TargetResult(target=fs.SorryTarget(index=3, host_index=2, line=2, node_line=2, col=3, end_col=8, host_kind="have"))
-    assert st.apply_try0(r, {"try0": "by (simp add: ‹x ≤ y›)"}) is True
+    ascii_cmd = "by (simp add: \\<open>x \\<le> y\\<close>)"  # the text the check replayed (FILL2-10)
+    clean = {"checked": True, "sorry": [], "sorry_local": [], "sorry_unnamed": False}
+    assert st.apply_try0(r, {"try0": "by (simp add: ‹x ≤ y›)", "check": clean, "check_text": ascii_cmd}) is True
     assert r.replacement == "by (simp add: \\<open>x \\<le> y\\<close>)"
     assert fs.replacement_for(1, [step.method]) == step.method
 

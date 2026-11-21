@@ -943,9 +943,11 @@ object Document_Utils {
   /** The fill job's check of a found proof (FILL2-10, round 2 fixes E4), hosted like
    *  `fill_probe_at_command_json`: runs the `isabelle_pool_server_fill_check` op, which
    *  replays `text` from the command's state with a `check_s` timeout and walks the
-   *  theorems its derivation uses. JSON: {checked: true, sorry: [qualified names],
-   *  sorry_local: [names], sorry_unnamed} (empty lists: the proof rests on no sorry) or
-   *  {checked: false, error} (the proof could not be checked). */
+   *  theorems its derivation uses. JSON: {checked: true, sorry: [{name, short}],
+   *  sorry_local: [{name, key}], sorry_unnamed, proves: [{name, short}], proves_local:
+   *  [{name, key}]} (empty `sorry*`: the proof rests on no sorry; `proves*`: the names the
+   *  target's statement stores) or {checked: false, error, proves, proves_local} (the proof
+   *  could not be checked). A local fact's `key` is where its name was bound. */
   def fill_check_at_command_json(
       session: Headless.Session,
       node_name: Document.Node.Name,
@@ -970,6 +972,24 @@ object Document_Utils {
           List(check_s.toString, text), budget)
         def values(key: String): List[String] =
           content.collect { case l if l.startsWith(key + "=") => l.stripPrefix(key + "=") }
+        // a local key names its statement's command by id; the report index is the same in
+        // every session holding this text (a parallel job's helpers), the id is not
+        val index_of_id: Map[Long, Int] =
+          commands.zipWithIndex.map { case ((c, _), i) => c.id -> i }.toMap
+        def stable(key: String): String =
+          space_explode(';', key).map { kv =>
+            if (kv.startsWith("id:"))
+              kv.stripPrefix("id:").toLongOption.flatMap(index_of_id.get).map(i => s"cmd:$i").getOrElse(kv)
+            else kv
+          }.mkString(";")
+        def pairs(key: String, second: String): List[JSON.T] =
+          values(key).map { v =>
+            val name = v.takeWhile(_ != '\t')
+            val rest = v.dropWhile(_ != '\t').drop(1)
+            JSON.Object("name" -> name, second -> (if (second == "key") stable(rest) else rest))
+          }
+        val proves = JSON.Object("proves" -> pairs("proves", "short"),
+          "proves_local" -> pairs("proves_local", "key"))
         if (!done)
           JSON.Format(JSON.Object("checked" -> false,
             "error" -> s"the check timed out (budget ${budget / 1000L}s)"))
@@ -979,15 +999,15 @@ object Document_Utils {
                           s"no open goal at command $index"
                         else errors.head)))
         else if (values("error").nonEmpty)
-          JSON.Format(JSON.Object("checked" -> false, "error" -> values("error").head))
+          JSON.Format(proves ++ JSON.Object("checked" -> false, "error" -> values("error").head))
         else if (values("check").isEmpty && values("sorry").isEmpty &&
                  values("sorry_local").isEmpty && values("sorry_unnamed").isEmpty)
-          JSON.Format(JSON.Object("checked" -> false, "error" -> "the check gave no answer"))
+          JSON.Format(proves ++ JSON.Object("checked" -> false, "error" -> "the check gave no answer"))
         else
-          JSON.Format(JSON.Object(
+          JSON.Format(proves ++ JSON.Object(
             "checked" -> true,
-            "sorry" -> values("sorry"),
-            "sorry_local" -> values("sorry_local"),
+            "sorry" -> pairs("sorry", "short"),
+            "sorry_local" -> pairs("sorry_local", "key"),
             "sorry_unnamed" -> values("sorry_unnamed").nonEmpty))
       }
     }

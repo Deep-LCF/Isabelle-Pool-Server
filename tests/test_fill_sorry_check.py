@@ -94,3 +94,173 @@ def test_the_query_is_registered_where_scala_calls_it():
     # the answer keys Scala reads are the ones ML writes
     for key in ("check=ok", "sorry=", "sorry_local=", "sorry_unnamed=1", "error="):
         assert key in ml
+
+
+# ---- part 2: the fill job uses only proofs that rest on no sorry it did not prove ----------------
+
+import asyncio  # noqa: E402
+import time  # noqa: E402
+from typing import Any, Callable, Dict, List, Optional  # noqa: E402
+
+from server.app.services import fill_splits, fill_stages, session_ops  # noqa: E402
+from tests import test_isolation_round as tir  # noqa: E402
+
+RESTS = "rests_on_sorry"  # RESTS
+
+
+def _fact(name: str) -> Dict[str, str]:
+    return {"name": f"Scratch.{name}", "short": name}
+
+
+def _answer(proves: List[str], rests: List[str] = ()) -> Dict[str, Any]:  # type: ignore[assignment]
+    return {"checked": True, "sorry": [_fact(n) for n in rests], "sorry_local": [], "sorry_unnamed": False,
+            "proves": [_fact(n) for n in proves], "proves_local": []}
+
+
+class _CheckSess(tir._FSess):  # pylint: disable=protected-access
+    """The isolation round's fill fake, whose check answers from a table keyed by (host, text):
+    what Isabelle's walk would say of that proof there. It records each check and whether the
+    session's operation was held while it ran."""
+
+    def __init__(self, checks: Dict[Any, Dict[str, Any]], **kw: Any) -> None:
+        super().__init__(**kw)
+        self.checks_table, self.checks = checks, []  # type: ignore[var-annotated]
+
+    def fill_check_at_command(self, index: int, text: str, check_s: int) -> Any:
+        self.checks.append((index, text, session_ops.op_lock(self).locked()))
+        return self.checks_table.get((index, text)) or {"checked": False, "error": f"no answer for {text!r}"}
+
+
+def _hammer(table: Dict[int, str]) -> Callable[..., Any]:
+    def hammer(_s: Any, index: int, _g: int, _isar: bool) -> Any:
+        method = table.get(index)
+        return {"found": True, "subgoals": 1,
+                "results": [f"Try this: {method} (2 ms)"] if method else ["No proof found"]}
+    return hammer
+
+
+def _two(a: str, b: str) -> Any:
+    text = f"{a}\n{b}\n"
+    cmds = [tir._cmd(0, "lemma", 1), tir._cmd(1, "sorry", 1, a.index("sorry") + 1),  # pylint: disable=protected-access
+            tir._cmd(2, "lemma", 2), tir._cmd(3, "sorry", 2, b.index("sorry") + 1)]  # pylint: disable=protected-access
+    return text, cmds
+
+
+def _run_job(sess: _CheckSess, text: str, cmds: List[Dict[str, Any]], **kw: Any) -> Any:
+    async def go() -> Any:
+        mgr = tir._FMgr()  # pylint: disable=protected-access
+        job = tir._start(mgr, sess, text, cmds, **kw)  # pylint: disable=protected-access
+        while job.status not in ("done", "cancelled", "error"):
+            await asyncio.sleep(0.02)
+        return job
+    return asyncio.run(go())
+
+
+def test_m2_a_proof_from_a_still_sorry_target_is_not_proved_and_names_it():
+    """EVAL_D8b §12 M2 run 1: sledgehammer proved a later target `using m2_false by auto`,
+    m2_false an earlier target that is false and still sorry; the row said `proved`."""
+    text, cmds = _two('lemma m2_false: "(1::nat) = 2" sorry', 'lemma t: "(1::nat) = 2 | False" sorry')
+    sess = _CheckSess({(2, "using m2_false by auto"): _answer(["t"], rests=["m2_false"])},
+                      hammer=_hammer({2: "using m2_false by auto"}))
+    job = _run_job(sess, text, cmds)
+    body = job.to_dict()
+    row = body["results"][1]
+    assert row["outcome"] == RESTS and row["method"] is None
+    assert "m2_false" in row["reason"] and row["rests_on"] == ["m2_false"]
+    assert "using m2_false" not in body["patched_text"] and body["filled"] == 0
+    assert sess.checks == [(2, "using m2_false by auto", True)]  # in the step's own operation
+
+
+def test_a_proof_from_a_target_this_job_proved_is_proved_with_depends_on():
+    text, cmds = _two('lemma a: "A" sorry', 'lemma b: "B" sorry')
+    sess = _CheckSess({(0, "by simp"): _answer(["a"]), (2, "using a by simp"): _answer(["b"], rests=["a"])},
+                      probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM},
+                      hammer=_hammer({2: "using a by simp"}))
+    job = _run_job(sess, text, cmds, try0_s=1)
+    body = job.to_dict()
+    a, b = body["results"]
+    assert a["outcome"] == "proved" and a["stage"] == "try0" and a["depends_on"] == []
+    assert b["outcome"] == "proved" and b["depends_on"] == [1] and "line 1" in b["reason"]
+    assert "using a by simp" in body["patched_text"] and body["filled"] == 2
+
+
+def test_a_dropped_proof_drops_the_rows_that_rest_on_it_until_stable():
+    """i = (a): a row counts as proved only while the target it rests on is proved in
+    patched_text; here A's proof goes when its split is reverted (``unsplit``, as
+    ``_unsplit_all`` does), B rests on A and C on B."""
+    text = 'lemma a: "A" sorry\nlemma b: "B" sorry\nlemma c: "C" sorry\n'
+    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    targets = fs.extract_targets(tir.THREE_CMDS)  # pylint: disable=protected-access
+    job = fs.FillJob(session_id="s", text=text, timeout_s=5, max_total_s=60.0, provers="", targets=targets)
+    a, b, c = job.results
+    a.stage, a.outcome, a.replacement = fill_splits.STAGE_SPLIT, "proved", fill_splits.split_with_leaves(2, ["by simp", "by simp"])
+    a.per_subgoal = [fs.StepResult(1, "none")]
+    b.outcome, b.replacement, b.depends_on = "proved", "using a by simp", [a.target.index]
+    c.outcome, c.replacement, c.depends_on = "proved", "using b by simp", [b.target.index]
+    fill_splits.unsplit(a, "the job was cancelled")
+    fill_stages.close_rows(job)
+    rows = job.to_dict()["results"]
+    assert [r["outcome"] for r in rows] == ["none", RESTS, RESTS]
+    assert "line 1" in rows[1]["reason"] and "line 2" in rows[2]["reason"]
+    assert "using a by simp" not in job.patched_text()[0] and "using b by simp" not in job.patched_text()[0]
+
+
+def test_a_simp_sorry_lemma_that_try0_s_auto_picks_up_is_caught():
+    text, cmds = _two('lemma bad [simp]: "f x = 0" sorry', 'lemma t: "f 3 = 0" sorry')
+    sess = _CheckSess({(2, "by auto"): _answer(["t"], rests=["bad"])},
+                      probes={0: tir.ATOM, 2: dict(tir.ATOM, try0="by auto")}, hammer=_hammer({}))
+    job = _run_job(sess, text, cmds, try0_s=1)
+    body = job.to_dict()
+    row = body["results"][1]
+    assert row["outcome"] != "proved" and row["method"] is None
+    assert "bad" in row["reason"] and row["rests_on"] == ["bad"]
+    assert "by auto" not in body["patched_text"]
+    assert [c[:2] for c in sess.checks] == [(2, "by auto")] and all(c[2] for c in sess.checks)
+    assert any(call[1] == 2 for call in sess.calls)  # the hammer still had its turn
+
+
+def test_a_proof_whose_check_could_not_run_is_not_proved():
+    text, cmds = _two('lemma a: "A" sorry', 'lemma b: "B" sorry')
+    sess = _CheckSess({}, hammer=_hammer({0: "by blast"}))  # no answer: the check failed
+    job = _run_job(sess, text, cmds)
+    row = job.to_dict()["results"][0]
+    assert row["outcome"] == "error" and row["method"] is None and "could not be checked" in row["reason"]
+
+
+def test_a_multi_subgoal_replacement_is_checked_once_as_patched():
+    text = 'lemma a: "A & B"\n  apply (rule conjI)\n  sorry\n'
+    cmds = [tir._cmd(0, "lemma", 1), tir._cmd(1, "apply", 2), tir._cmd(2, "sorry", 3, 3)]  # pylint: disable=protected-access
+
+    def hammer(_s: Any, index: int, g: int, _isar: bool) -> Any:
+        return {"found": True, "subgoals": 2, "results": [f"Try this: by {'simp' if g == 1 else 'auto'} (1 ms)"]}
+
+    composed = "apply simp\napply auto\ndone"
+    sess = _CheckSess({(1, composed): _answer(["a"])}, hammer=hammer)
+    job = _run_job(sess, text, cmds)
+    row = job.to_dict()["results"][0]
+    assert row["outcome"] == "proved" and row["method"] == composed
+    assert sess.checks == [(1, composed, True)]
+
+
+def test_a_late_proof_after_a_cancel_is_judged_by_its_own_check():
+    """J1 keeps the proof of the step a cancel waited for; its check ran in that step's operation,
+    so a late proof that rests on a sorry is not counted either."""
+    def slow(_s: Any, index: int, _g: int, _isar: bool) -> Any:
+        time.sleep(0.3)
+        return {"found": True, "subgoals": 1, "results": ["Try this: using b by simp (1 ms)"]}
+
+    text, cmds = _two('lemma a: "A" sorry', 'lemma b: "B" sorry')
+    sess = _CheckSess({(0, "using b by simp"): _answer(["a"], rests=["b"])}, hammer=slow)
+
+    async def go() -> Any:
+        mgr = tir._FMgr()  # pylint: disable=protected-access
+        job = tir._start(mgr, sess, text, cmds)  # pylint: disable=protected-access
+        await asyncio.sleep(0.1)
+        await mgr.cancel_job(sess.session_id, sess)
+        await asyncio.sleep(0.05)
+        return job
+
+    job = asyncio.run(go())
+    row = job.to_dict()["results"][0]
+    assert row["outcome"] != "proved" and row["method"] is None and "b" in row["rests_on"]
+    assert "using b by simp" not in job.patched_text()[0]

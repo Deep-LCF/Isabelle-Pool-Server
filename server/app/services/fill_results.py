@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from server.app.services import fill_splits, fill_stages
+from server.app.services import fill_checks, fill_splits, fill_stages
 from server.app.services.success_checker import SH_PROVED
 
 OUTCOME_SKIPPED = "skipped"  # fill_sorries.OUTCOME_SKIPPED (that module imports this one)
@@ -40,7 +40,7 @@ def remaining_steps(job: Any) -> int:
 
 
 def _leaf_rows(job: Any, row: Any, running: bool) -> List[Dict[str, Any]]:
-    keys = ("outcome", "method", "reason", "stage", "goal", "nitpick")
+    keys = ("outcome", "method", "reason", "stage", "goal", "nitpick", "rests_on")
     return [{"leaf": i, **{k: d[k] for k in keys}}
             for i, d in enumerate((lr.to_dict(running=running) for lr in leaves_of(job, row)), 1)]
 
@@ -113,20 +113,22 @@ def late_step(job: Any, target: Any, subgoal: int, isar: bool, fut: Any) -> None
     reply, row = _finished(fut), _row_of(job, target)
     if reply is None or row is None or row.outcome != OUTCOME_SKIPPED:
         return
-    step = _classify_step(reply)
+    step = fill_checks.judge_step(job, target, _classify_step(reply), reply, isar)  # its check (FILL2-10)
     step.subgoal, step.subgoals = subgoal, int(reply.get("subgoals", -1))
     row.per_subgoal.append(step)
     if row.subgoals < 0:
         row.subgoals = step.subgoals
     if step.outcome == SH_PROVED and subgoal == 1 and max(row.subgoals, 1) == 1:
         rep = replacement_for(1, [step.method or ""])
-        if rep is not None and not build_patch(_base_text(job, row), [target], {target.index: rep})[1]:
-            row.outcome, row.replacement, row.reason = SH_PROVED, rep, None
+        if (rep is not None and step.checked == rep
+                and not build_patch(_base_text(job, row), [target], {target.index: rep})[1]):
+            row.outcome, row.replacement = SH_PROVED, rep
+            fill_checks.mark_proved(job, row)
             row.stage = fill_splits.STAGE_ISAR if isar else fill_splits.STAGE_HAMMER
             _reclose_split(job, row)
             return
     row.reason = (f"cancelled while this sorry was tried; its last step (subgoal {subgoal}) "
-                  f"answered {step.outcome}")
+                  f"answered {step.outcome}" + (f": {step.reason}" if step.reason else ""))
     _reclose_split(job, row)
 
 
@@ -135,6 +137,7 @@ def _reclose_split(job: Any, row: Any) -> None:
     split = fill_splits.split_of(job, row)
     if split is not None:
         fill_splits.reclose(job, split, fill_stages.cut_why(job) or "the job ended")
+    fill_checks.drop_unsupported(job)
 
 
 def late_probe(job: Any, row: Any, fut: Any) -> None:
@@ -144,6 +147,6 @@ def late_probe(job: Any, row: Any, fut: Any) -> None:
     if reply is None or not reply.get("ok") or row.outcome != OUTCOME_SKIPPED:
         return
     fill_stages.read_probe(row, reply)
-    if fill_stages.apply_try0(row, reply) or fill_stages.apply_nitpick(row):
-        row.reason = row.reason if row.outcome != SH_PROVED else None
+    if fill_stages.apply_try0(row, reply, job) or fill_stages.apply_nitpick(row):
+        row.reason = row.reason if row.outcome != SH_PROVED else fill_checks.depends_reason(job, row)
         _reclose_split(job, row)

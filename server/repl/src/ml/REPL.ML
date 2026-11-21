@@ -35,11 +35,14 @@
      isabelle_pool_server_fill_probe    [try0_s, subgoal, nitpick_s]
                                                    "key=value" lines: subgoals, goal,
                                                    shape, split, try0, nitpick
-     isabelle_pool_server_fill_check    [timeout_s, text]  "check=ok", or one "sorry=",
-                                                   "sorry_local=" or "sorry_unnamed="
-                                                   line per lemma the proof `text`
-                                                   rests on that contains sorry, or
-                                                   "error=..." (FILL2-10)
+     isabelle_pool_server_fill_check    [timeout_s, text]  "proves=" / "proves_local="
+                                                   lines (the names the statement
+                                                   stores), then "check=ok", or one
+                                                   "sorry=", "sorry_local=" or
+                                                   "sorry_unnamed=" line per lemma
+                                                   the proof `text` rests on that
+                                                   contains sorry, or "error=..."
+                                                   (FILL2-10)
    Serves BOTH MCP workflows: the chunk-centric one queries the document tip,
    the LSP-like one hosts sledgehammer on the command at a given line, and the
    fill_sorries job hosts sledgehammer_fill / fill_probe on the command before
@@ -163,6 +166,20 @@ fun sorry_walker () =
 fun local_facts thy ctxt =
   Facts.dest_static false [Global_Theory.facts_of thy] (Proof_Context.facts_of ctxt);
 
+(* A local fact's identity: where its name was bound (the statement's token: a command id and
+   offsets under PIDE). Two proofs may both have an `h1`; the fill job matches a local lemma a
+   proof uses to the target whose statement binds it by this key, never by the name alone. *)
+fun local_key ctxt name =
+  (case try (Name_Space.the_entry (Facts.space_of (Proof_Context.facts_of ctxt))) name of
+    SOME entry =>
+      Position.properties_of (Name_Space.entry_pos entry)
+      |> filter (fn (k, _) => member (op =) ["id", "file", "line", "offset", "end_offset"] k)
+      |> map (fn (k, v) => k ^ ":" ^ v) |> space_implode ";"
+  | NONE => "");
+
+fun short_name thy name =
+  the_default name (try (unprefix (Context.theory_base_name thy ^ Long_Name.separator)) name);
+
 (* a fact whose proof failed makes the walk raise (IPS_Strict, IR-21): no answer for it *)
 fun walk_of walk thy ths = (case Exn.result (walk thy) ths of Exn.Res r => SOME r | Exn.Exn _ => NONE);
 
@@ -177,7 +194,8 @@ fun mark_locals walk st =
         let val base = Long_Name.base_name name in
           if base = Auto_Bind.thisN orelse walk_of walk thy ths <> SOME ["?"] then NONE
           else SOME (base, ths, map_index (fn (j, th) =>
-            Thm.name_derivation ((local_mark ^ base, j + 1), Position.none) (Thm.transfer thy th)) ths)
+            Thm.name_derivation ((local_mark ^ base ^ "\t" ^ local_key ctxt name, j + 1),
+              Position.none) (Thm.transfer thy th)) ths)
         end);
     val pairs = maps (fn (_, ths, ths') => ths ~~ ths') marked;
     fun rename th =
@@ -257,20 +275,63 @@ fun first_line exn =
     l :: _ => translate_string (fn "\t" => " " | c => c) l
   | [] => "failed");
 
-fun culprit_line name =
+(* "sorry=<name>\t<short name>", "sorry_local=<name>\t<key>", "sorry_unnamed=1" *)
+fun culprit_line thy name =
   if name = "?" then "sorry_unnamed=1"
   else if String.isPrefix local_mark name then "sorry_local=" ^ unprefix local_mark name
-  else "sorry=" ^ name;
+  else "sorry=" ^ name ^ "\t" ^ short_name thy name;
 
-(* the fill job's check of one found replacement text (query isabelle_pool_server_fill_check) *)
+(* The names the host's statement stores, read by closing it with `sorry` here (not the proof:
+   an unnamed lemma stores none): "proves=<name>\t<short name>" for a theory fact,
+   "proves_local=<name>\t<key>" for a local one. The fill job credits a later proof that uses
+   one of them to this target once this target is proved (owner, i = (a)). *)
+fun statement_names st =
+  let
+    val thy = Proof_Context.theory_of (Toplevel.context_of st);
+    val sorry_tr = (case Outer_Syntax.parse_text thy (fn () => {skip_theory = false, theory = thy})
+        Position.none "sorry" of [tr] => tr | _ => error "no sorry command");
+    val st' = Interactive.setmp true (Toplevel.command_exception sorry_tr) st;
+  in
+    if Toplevel.is_proof st' then
+      let
+        val ctxt = Proof.context_of (Toplevel.proof_of st);
+        val ctxt' = Proof.context_of (Toplevel.proof_of st');
+        val before_facts = local_facts thy ctxt;
+        fun is_new (name, ths) =
+          Long_Name.base_name name <> Auto_Bind.thisN andalso
+          (case AList.lookup (op =) before_facts name of
+            SOME ths0 => not (eq_list Thm.eq_thm (ths0, ths))
+          | NONE => true);
+      in
+        local_facts (Proof.theory_of (Toplevel.proof_of st')) ctxt' |> filter is_new
+        |> map (fn (name, _) =>
+          "proves_local=" ^ Long_Name.base_name name ^ "\t" ^ local_key ctxt' name)
+      end
+    else
+      let
+        val thy' = Toplevel.theory_of st';
+        val old = Symtab.make_set (map #1 (IPS_Strict.own_facts thy));
+      in
+        IPS_Strict.own_facts thy' |> map #1 |> filter_out (Symtab.defined old)
+        |> map (fn name => "proves=" ^ name ^ "\t" ^ short_name thy' name)
+      end
+  end;
+
+(* the fill job's check of one found replacement text (query isabelle_pool_server_fill_check):
+   the statement's names (when they can be read), then the walk's answer *)
 fun fill_check timeout_s text st =
   if not (Toplevel.is_proof st) then ["error=Unknown proof context"]
   else
-    (case Exn.result (fn () =>
-        Timeout.apply (Time.fromSeconds timeout_s) (sorry_culprits true 1 text) st) () of
-      Exn.Res [] => ["check=ok"]
-    | Exn.Res names => map culprit_line (sort_strings names)
-    | Exn.Exn exn => ["error=" ^ first_line exn]);
+    let
+      val thy = Proof_Context.theory_of (Toplevel.context_of st);
+      val proves = (case Exn.result statement_names st of Exn.Res ls => ls | Exn.Exn _ => []);
+      val answer =
+        (case Exn.result (fn () =>
+            Timeout.apply (Time.fromSeconds timeout_s) (sorry_culprits true 1 text) st) () of
+          Exn.Res [] => ["check=ok"]
+        | Exn.Res names => map (culprit_line thy) (sort_strings names)
+        | Exn.Exn exn => ["error=" ^ first_line exn]);
+    in proves @ answer end;
 
 (* === Open subgoals === *)
 

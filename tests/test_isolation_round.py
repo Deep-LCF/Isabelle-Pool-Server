@@ -74,6 +74,7 @@ def _session(sm: SessionManager) -> MemoryAwareSession:
         "found": True, "subgoals": 1, "results": ["Try this: by (simp add: A_private_fact) (1 ms)"]}
     s.check_prover_dead = lambda *a, **k: False  # type: ignore[method-assign]
     s.maybe_probe_mem = lambda *a, **k: False  # type: ignore[method-assign]
+    s.fill_check_at_command = lambda *a, **k: {"checked": True, "sorry": [], "sorry_local": [], "sorry_unnamed": False, "proves": [], "proves_local": []}  # type: ignore[method-assign]  # FILL2-10
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
     return s
@@ -350,6 +351,9 @@ class _FSess:
                                 provers: str, isar: bool = False) -> Any:
         self.calls.append((time.time(), index, subgoal, self.pass2))
         return self.hammer(self, index, subgoal, isar)
+
+    def fill_check_at_command(self, index: int, text: str, check_s: int) -> Any:  # FILL2-10
+        return {"checked": True, "sorry": [], "sorry_local": [], "sorry_unnamed": False, "proves": [], "proves_local": []}
 
     def load_document(self, text: str, *_a: Any, **_k: Any) -> Any:
         self.loads.append(time.time())

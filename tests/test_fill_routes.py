@@ -71,6 +71,9 @@ class _Session:
         _t.sleep(self.delay)
         return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
 
+    def fill_check_at_command(self, index, text, check_s):  # FILL2-10: no sorry under the proof
+        return {"checked": True, "sorry": [], "sorry_local": [], "sorry_unnamed": False, "proves": [], "proves_local": []}
+
     def prover_alive(self):
         return None
 
