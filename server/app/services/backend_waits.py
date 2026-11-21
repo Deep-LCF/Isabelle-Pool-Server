@@ -67,6 +67,14 @@ SNAPSHOT_WAIT_S = 10.0
 SNAPSHOT_WAITS_PER_READ = 2
 
 
+def fill_check_wait_s(check_s: float) -> float:
+    """The wait for one fill check (FILL2-10): its JVM budget (the replay's timeout and the
+    margin, ``sledgehammer_budget.fill_check_budget_s``), the snapshot waits, the grace."""
+    from server.app.services.sledgehammer_budget import fill_check_budget_s  # pylint: disable=import-outside-toplevel
+    return (fill_check_budget_s(check_s) + SNAPSHOT_WAITS_PER_READ * SNAPSHOT_WAIT_S
+            + Timeouts.BACKEND_GRACE_S)
+
+
 def probe_wait_s() -> float:
     """One overlay probe outside a report (open_subgoals after a step)."""
     return probe_budget_s() + SNAPSHOT_WAITS_PER_READ * SNAPSHOT_WAIT_S + Timeouts.BACKEND_GRACE_S
@@ -103,6 +111,7 @@ WAITS: Dict[str, str] = {
     "node_settled": "kept_runs.SETTLED_CHECK_MS (the kept-run sweep's settled check)",
     "sledgehammer_at_command": "Timeouts.SLEDGEHAMMER_MAX_S + grace (a fill step, Isar retry too)",
     "fill_probe_at_command": "sledgehammer_budget.fill_probe_wait_s at the request maxima",
+    "fill_check_at_command": "sledgehammer_budget.fill_check_wait_s at the step maximum (FILL2-10)",
     "enter_thy": "none: bookkeeping and a perspective edit, no wait in the JVM",
     # round 2 fixes F2, F1
     "store_lines_since": "none: a list read in the JVM, off the worker, bounded as the phase read",
@@ -124,6 +133,7 @@ BUDGET_OF: Dict[str, str] = {
     "node_settled": "node_settled", "sledgehammer_at_command": "sledgehammer",
     "fill_probe_at_command": "fill_probe", "enter_thy": "enter_thy",
     "store_lines_since": "session_phase", "full_gc": "session_phase",
+    "fill_check_at_command": "fill_check",
 }
 
 # Every backend method the server calls (``….raw.<method>(``), with the row of WAITS that
@@ -143,6 +153,7 @@ ROW_OF_METHOD: Dict[str, str] = {
     "sledgehammer_at_command": "sledgehammer_at_command",
     "sledgehammer_at_command_isar": "sledgehammer_at_command",
     "fill_probe_at_command": "fill_probe_at_command", "node_settled": "node_settled",
+    "fill_check_at_command": "fill_check_at_command",
     "enter_thy": "enter_thy", "seal_document_load": "enter_thy",
     "strict_before": "strict_walk", "strict_after": "strict_walk",
     "exit": "exit", "store_lines_since": "store_lines_since", "full_gc": "full_gc",
@@ -169,7 +180,8 @@ def jvm_budgets_s() -> Dict[str, Optional[float]]:
     read, covered by the margin; the reset's Python allowance is SESSION_CREATE."""
     from server.app.services.import_coverage import COVERAGE_TIMEOUT_S  # pylint: disable=import-outside-toplevel
     from server.app.services.kept_runs import SETTLED_CHECK_MS  # pylint: disable=import-outside-toplevel
-    from server.app.services.sledgehammer_budget import fill_probe_wait_s, grace_s  # pylint: disable=import-outside-toplevel
+    from server.app.services.sledgehammer_budget import (  # pylint: disable=import-outside-toplevel
+        fill_check_budget_s, fill_probe_wait_s, grace_s)
 
     return {
         "report_call": Timeouts.REQUEST_CAP_S + 2 * probe_budget_s(),
@@ -187,6 +199,7 @@ def jvm_budgets_s() -> Dict[str, Optional[float]]:
         "mem_stats": float(Repl.MEM_TIMEOUT_S),
         "sledgehammer": Timeouts.SLEDGEHAMMER_MAX_S + grace_s(Timeouts.SLEDGEHAMMER_MAX_S),
         "fill_probe": fill_probe_wait_s(Timeouts.FILL_TRY0_MAX_S, Timeouts.FILL_NITPICK_MAX_S),
+        "fill_check": fill_check_budget_s(Timeouts.SLEDGEHAMMER_MAX_S),
         "node_settled": SETTLED_CHECK_MS / 1000.0,
         "enter_thy": None,
         "exit": Repl.BACKEND_EXIT_TIMEOUT,

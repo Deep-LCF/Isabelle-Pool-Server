@@ -35,3 +35,21 @@ def fill_probe_wait_s(try0_s: float, nitpick_s: float) -> float:
     """The fill probe's wait: try0 tries four methods, then nitpick, then the overlay's own
     margin (session_memory.fill_probe_at_command; backend_waits' table, IR-32)."""
     return float(try0_s) * 4.0 + float(nitpick_s) + 45.0
+
+
+#: The fill check's replay timeout: never below this (a found proof is replayed once more).
+FILL_CHECK_MIN_S = 10
+#: Scala ``Document_Utils.fill_check_budget_ms``: the replay's timeout and this margin.
+FILL_CHECK_MARGIN_S = 30.0
+
+
+def fill_check_s(timeout_s: float, cap_s: float = 300.0) -> int:
+    """The replay timeout of the fill job's check of a proof it found (FILL2-10): the job's
+    per-step budget, at least ``FILL_CHECK_MIN_S``, at most ``cap_s``."""
+    return int(max(FILL_CHECK_MIN_S, min(float(timeout_s), cap_s)))
+
+
+def fill_check_budget_s(check_s: float) -> float:
+    """The JVM's overlay budget for one check (Scala ``fill_check_budget_ms``)."""
+    return float(check_s) + FILL_CHECK_MARGIN_S
+

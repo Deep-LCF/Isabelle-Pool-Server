@@ -35,6 +35,11 @@
      isabelle_pool_server_fill_probe    [try0_s, subgoal, nitpick_s]
                                                    "key=value" lines: subgoals, goal,
                                                    shape, split, try0, nitpick
+     isabelle_pool_server_fill_check    [timeout_s, text]  "check=ok", or one "sorry=",
+                                                   "sorry_local=" or "sorry_unnamed="
+                                                   line per lemma the proof `text`
+                                                   rests on that contains sorry, or
+                                                   "error=..." (FILL2-10)
    Serves BOTH MCP workflows: the chunk-centric one queries the document tip,
    the LSP-like one hosts sledgehammer on the command at a given line, and the
    fill_sorries job hosts sledgehammer_fill / fill_probe on the command before
@@ -49,6 +54,8 @@ sig
   val sledgehammer_results: int -> int -> Toplevel.state -> string list
   val sledgehammer_fill: int -> int -> int -> string -> bool -> Toplevel.state -> string list
   val fill_probe: int -> int -> int -> Toplevel.state -> string list
+  val sorry_culprits: bool -> int -> string -> Toplevel.state -> string list
+  val fill_check: int -> string -> Toplevel.state -> string list
   val mem_stats: unit -> string list
 end;
 
@@ -85,6 +92,185 @@ fun outcome_lines outcome methods printed =
         SOME l => if String.isSubstring "timed out)" l then ["preplay=timed_out"] else []
       | NONE => [])
   | [] => []);
+
+(* === The check of a found proof (FILL2-10; owner, 2026-11-21: "a lemma should never be
+   proven by some lemma that contains sorry"; round 2 fixes E4) ===
+
+   The check reads Isabelle's record of the theorem's dependencies, not the proof's text.
+   A found proof is replayed from the state it continues (its host) and the theorems its
+   derivation uses are walked: every `sorry` is the oracle `skip_proof`, and the walk names
+   the closest named theorem above it ("?" when no named theorem is above it). The proof's
+   commands run as Isar transitions, except the last: a `by` is applied as `apply` and the
+   finishing step of `qed`, so the goal thm is read before the proof closes and stores its
+   theorem (an unnamed lemma stores none, so its facts could not be read); `done` and `qed`
+   run (they validate) and the goal thm before them is read. The local facts of the host's
+   proof context that `sorry` closed get named derivations first ("ips_local:<name>"), so a
+   proof that uses one by name, as `this` or as a chained fact, can name it; through the
+   simpset it stays "?". What the host goal already rested on is the user's, not the proof's.
+   Quickcheck's generator equations (cheat_tac by construction) are skipped (IPS_Strict,
+   IR-36). The facts are walked as IPS_Strict walks them: memoised by serial, so the library
+   below a proof is walked once per call (measured: 5-90 ms per check, HOL). *)
+
+val local_mark = "ips_local:";
+val generator_heads =
+  ["Quickcheck_Exhaustive.full_exhaustive_class.full_exhaustive",
+   "Quickcheck_Narrowing.narrowing_class.narrowing"];
+
+fun is_sorry_oracle (((name, _), _): Proofterm.oracle) = Long_Name.base_name name = "skip_proof";
+
+fun eq_lhs_head t =
+  (case t of
+    Const ("Pure.eq", _) $ l $ _ => SOME (Term.head_of l)
+  | Const ("HOL.Trueprop", _) $ (Const ("HOL.eq", _) $ l $ _) => SOME (Term.head_of l)
+  | _ => NONE);
+
+(* IPS_Strict.is_generator_equation on a theorem node: the name shape and the left-hand head *)
+fun generator_node node =
+  (case rev (Long_Name.explode (#1 (Proofterm.thm_node_name node))) of
+    "simps" :: g :: t :: _ =>
+      (g = "full_exhaustive_" ^ t orelse g = "narrowing_" ^ t) andalso
+      (case eq_lhs_head (Proofterm.thm_node_prop node) of
+        SOME (Const (c, _)) => member (op =) generator_heads c
+      | _ => false)
+  | _ => false);
+
+(* the closest named theorems above every `sorry` under the given thms *)
+fun sorry_walker () =
+  let
+    val cache = Unsynchronized.ref (Inttab.empty: string list Inttab.table);
+    fun of_body (Proofterm.PBody {oracles, thms, ...}) =
+      let
+        val _ = Proofterm.join_thms thms;
+        val direct = if exists is_sorry_oracle oracles then ["?"] else [];
+      in fold (fn th => union (op =) (of_node th)) thms direct end
+    and of_node (i, node) =
+      (case Inttab.lookup (! cache) i of
+        SOME r => r
+      | NONE =>
+          let
+            val below = of_body (Future.join (Proofterm.thm_node_body node));
+            val name = #1 (Proofterm.thm_node_name node);
+            val r =
+              if null below orelse generator_node node then []
+              else if name = "" then below
+              else [name];
+          in cache := Inttab.update (i, r) (! cache); r end);
+  in
+    fn thy => fn ths =>
+      fold (fn th => union (op =) (of_body (Thm.proof_body_of (Thm.transfer thy th)))) ths []
+  end;
+
+fun local_facts thy ctxt =
+  Facts.dest_static false [Global_Theory.facts_of thy] (Proof_Context.facts_of ctxt);
+
+(* a fact whose proof failed makes the walk raise (IPS_Strict, IR-21): no answer for it *)
+fun walk_of walk thy ths = (case Exn.result (walk thy) ths of Exn.Res r => SOME r | Exn.Exn _ => NONE);
+
+(* the host's local facts that `sorry` closed, renamed in its context, `this` and its chained
+   facts; the backward mode as the sledgehammer query has it *)
+fun mark_locals walk st =
+  let
+    val ctxt = Proof.context_of st;
+    val thy = Proof.theory_of st;
+    val marked =
+      local_facts thy ctxt |> map_filter (fn (name, ths) =>
+        let val base = Long_Name.base_name name in
+          if base = Auto_Bind.thisN orelse walk_of walk thy ths <> SOME ["?"] then NONE
+          else SOME (base, ths, map_index (fn (j, th) =>
+            Thm.name_derivation ((local_mark ^ base, j + 1), Position.none) (Thm.transfer thy th)) ths)
+        end);
+    val pairs = maps (fn (_, ths, ths') => ths ~~ ths') marked;
+    fun rename th =
+      (case find_first (fn (a, _) => Thm.eq_thm (a, th)) pairs of SOME (_, b) => b | NONE => th);
+    val this_name = Long_Name.localN ^ Long_Name.separator ^ Auto_Bind.thisN;
+    val ctxt' = fold (fn (base, _, ths') => Proof_Context.put_thms false (base, SOME ths')) marked ctxt;
+    val ctxt'' =
+      (case Facts.lookup (Context.Proof ctxt) (Proof_Context.facts_of ctxt) this_name of
+        SOME {thms, dynamic = false} =>
+          Proof_Context.put_thms false (Auto_Bind.thisN, SOME (map rename thms)) ctxt'
+      | _ => ctxt');
+  in
+    st |> Proof.enter_backward |> Proof.map_context (K ctxt'')
+    |> Proof.using_facts (map rename (#facts (Proof.raw_goal st)))
+  end;
+
+fun span_name span =
+  (case Command_Span.kind span of Command_Span.Command_Span {name, ...} => name | _ => "");
+
+fun parse_span thy = Outer_Syntax.parse_span thy (fn () => {skip_theory = false, theory = thy});
+
+fun goal_of st = #goal (Proof.raw_goal (Toplevel.proof_of st));
+
+(* the goal thm of the proof's last command, before the proof closes; `closed`: the proof must
+   close the host goal (the fill job); else it may leave goals (an interactive suggestion for
+   subgoal `i`, which is tried first) *)
+fun closing closed i thy st span =
+  let
+    val toks = filter Token.is_proper (Command_Span.content span);
+    fun validate () =
+      if closed then ignore (Toplevel.command_exception (parse_span thy (Command_Span.content span)) st)
+      else ();
+  in
+    (case span_name span of
+      "by" =>
+        let
+          val (m1, m2) =
+            (case Scan.read Token.stopper (Method.parse -- Scan.option Method.parse) (tl toks) of
+              SOME ms => ms
+            | NONE => error "malformed `by`");
+          val p =
+            Toplevel.proof_of st |> (if i > 1 then Proof.prefer i else I)
+            |> Proof.apply m1
+            |> Seq.maps_results (Proof.refine (Method.finish_text (Option.map #1 m2, true)))
+            |> Seq.the_result "the proof's methods failed";
+          val g = #goal (Proof.raw_goal p);
+        in
+          if not closed orelse Thm.no_prems g then g
+          else error "the proof does not close the goal"
+        end
+    | "done" => (validate (); goal_of st)
+    | "qed" =>
+        if length toks = 1 then (validate (); goal_of st)
+        else error "cannot check a proof that ends with `qed <method>`"
+    | name => error ("cannot check a proof that ends with " ^ quote name))
+  end;
+
+fun sorry_culprits closed i text st =
+  let
+    val thy = Proof_Context.theory_of (Toplevel.context_of st);
+    val keywords = Thy_Header.get_keywords thy;
+    val spans =
+      Token.explode keywords Position.none text
+      |> Outer_Syntax.parse_spans (Keyword.command_kind keywords)
+      |> filter_out Command_Span.is_ignored;
+    val _ = if null spans then error "no proof text" else ();
+    val (init, last) = split_last spans;
+    val walk = sorry_walker ();
+    val prior = walk thy [goal_of st];
+    val st0 = Toplevel.command_exception (Toplevel.proof (mark_locals walk) Toplevel.empty) st;
+    val st1 = fold (Toplevel.command_exception o parse_span thy o Command_Span.content) init st0;
+    val g = closing closed i thy st1 last;
+  in subtract (op =) prior (walk (Proof_Context.theory_of (Toplevel.context_of st1)) [g]) end;
+
+fun first_line exn =
+  (case split_lines (XML.content_of (YXML.parse_body (Runtime.exn_message exn))) of
+    l :: _ => translate_string (fn "\t" => " " | c => c) l
+  | [] => "failed");
+
+fun culprit_line name =
+  if name = "?" then "sorry_unnamed=1"
+  else if String.isPrefix local_mark name then "sorry_local=" ^ unprefix local_mark name
+  else "sorry=" ^ name;
+
+(* the fill job's check of one found replacement text (query isabelle_pool_server_fill_check) *)
+fun fill_check timeout_s text st =
+  if not (Toplevel.is_proof st) then ["error=Unknown proof context"]
+  else
+    (case Exn.result (fn () =>
+        Timeout.apply (Time.fromSeconds timeout_s) (sorry_culprits true 1 text) st) () of
+      Exn.Res [] => ["check=ok"]
+    | Exn.Res names => map culprit_line (sort_strings names)
+    | Exn.Exn exn => ["error=" ^ first_line exn]);
 
 (* === Open subgoals === *)
 
@@ -413,6 +599,14 @@ val _ =
         val provers = (case drop 3 args of [] => "" | p :: _ => p);
         val isar = (case drop 4 args of [] => false | f :: _ => f = "1");
       in List.app writeln_result (Repl.sledgehammer_fill timeout_s i max_proofs provers isar st) end);
+
+val _ =
+  Query_Operation.register {name = "isabelle_pool_server_fill_check", pri = 0}
+    (fn {state = st, args, writeln_result, ...} =>
+      let
+        val timeout_s = the_default 30 (Int.fromString (nth args 0));
+        val text = (case drop 1 args of [] => "" | t :: _ => t);
+      in List.app writeln_result (Repl.fill_check timeout_s text st) end);
 
 val _ =
   Query_Operation.register {name = "isabelle_pool_server_fill_probe", pri = 0}

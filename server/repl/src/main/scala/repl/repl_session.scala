@@ -320,6 +320,14 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
       case None    => Json_Reports.line_query_not_found("no theory entered")
     }
 
+  /** The fill job's check of a found proof, hosted on the command with the given report index. */
+  def fill_check_at_command(index: Int, text: String, check_s: Int): String =
+    current_thy_info match {
+      case Some(_) =>
+        Document_Utils.fill_check_at_command_json(session, current_thy_node_name, index, text, check_s)
+      case None    => JSON.Format(JSON.Object("checked" -> false, "error" -> "no theory entered"))
+    }
+
   /** The fill job's probe (try0 / shape / nitpick) hosted on the command with the given report index. */
   def fill_probe_at_command(index: Int, subgoal: Int, try0_s: Int, nitpick_s: Int): String =
     current_thy_info match {

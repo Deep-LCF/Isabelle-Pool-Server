@@ -940,6 +940,63 @@ object Document_Utils {
     }
   }
 
+  /** The fill job's check of a found proof (FILL2-10, round 2 fixes E4), hosted like
+   *  `fill_probe_at_command_json`: runs the `isabelle_pool_server_fill_check` op, which
+   *  replays `text` from the command's state with a `check_s` timeout and walks the
+   *  theorems its derivation uses. JSON: {checked: true, sorry: [qualified names],
+   *  sorry_local: [names], sorry_unnamed} (empty lists: the proof rests on no sorry) or
+   *  {checked: false, error} (the proof could not be checked). */
+  def fill_check_at_command_json(
+      session: Headless.Session,
+      node_name: Document.Node.Name,
+      index: Int,
+      text: String,
+      check_s: Int
+  ): String = {
+    val snapshot = node_snapshot(session, node_name)
+    val commands = snapshot.node.command_iterator().toList
+    if (snapshot.is_outdated)  // the index would name a command of the previous version (IR-34)
+      JSON.Format(JSON.Object("checked" -> false, "outdated" -> true, "error" -> OUTDATED_SNAPSHOT))
+    else if (index < 0 || index >= commands.length)
+      JSON.Format(JSON.Object("checked" -> false, "error" -> s"no command with index $index"))
+    else {
+      val (command, _) = commands(index)
+      if (command.is_ignored)
+        JSON.Format(JSON.Object("checked" -> false, "error" -> s"command $index is not a proper command"))
+      else {
+        val budget = fill_check_budget_ms(check_s)
+        val (done, content, errors) = overlay_query(
+          session, node_name, command, "isabelle_pool_server_fill_check_query",
+          List(check_s.toString, text), budget)
+        def values(key: String): List[String] =
+          content.collect { case l if l.startsWith(key + "=") => l.stripPrefix(key + "=") }
+        if (!done)
+          JSON.Format(JSON.Object("checked" -> false,
+            "error" -> s"the check timed out (budget ${budget / 1000L}s)"))
+        else if (errors.nonEmpty)
+          JSON.Format(JSON.Object("checked" -> false,
+            "error" -> (if (errors.head.contains("Unknown proof context"))
+                          s"no open goal at command $index"
+                        else errors.head)))
+        else if (values("error").nonEmpty)
+          JSON.Format(JSON.Object("checked" -> false, "error" -> values("error").head))
+        else if (values("check").isEmpty && values("sorry").isEmpty &&
+                 values("sorry_local").isEmpty && values("sorry_unnamed").isEmpty)
+          JSON.Format(JSON.Object("checked" -> false, "error" -> "the check gave no answer"))
+        else
+          JSON.Format(JSON.Object(
+            "checked" -> true,
+            "sorry" -> values("sorry"),
+            "sorry_local" -> values("sorry_local"),
+            "sorry_unnamed" -> values("sorry_unnamed").nonEmpty))
+      }
+    }
+  }
+
+  /** The fill check's overlay budget: the replay's own timeout and a margin for the walk,
+   *  the snapshot and an interrupt that reaches a busy tactic late (measured: 10 s for 3). */
+  def fill_check_budget_ms(check_s: Int): Long = (check_s.toLong + 30L) * 1000L
+
   def node_source(session: Headless.Session, node_name: Document.Node.Name): String =
     current_node_snapshot(session, node_name).node.source  // never the previous version (REPL-38)
 }

@@ -19,7 +19,7 @@ import isabelle._
  *  `goals_at_line`) and the position queries (`hover_at`, `definition_at`) are
  *  snapshot-based — no edits, no ML — so they work at any document position,
  *  including past a trailing theory `end`; `sledgehammer_at` and the fill job's
- *  `sledgehammer_at_command{,_isar}` / `fill_probe_at_command` are overlay
+ *  `sledgehammer_at_command{,_isar}` / `fill_probe_at_command` / `fill_check_at_command` are overlay
  *  queries on a chosen command (Document_Utils.overlay_query).
  *
  *  Semantics: on BUDGET TIMEOUT the chunk IS discarded (to cancel a runaway
@@ -175,6 +175,15 @@ trait Backend_File_Ops { this: ReplBackend =>
   def sledgehammer_at_command_isar(index: Int, subgoal: Int, timeout_s: Int, max_proofs: Int, provers: String): String = {
     Repl_Output.reset()
     repl_session.sledgehammer_at_command(index, subgoal, timeout_s, max_proofs, provers, true)
+  }
+
+  /** The fill job's check of a found proof (FILL2-10): `text` replayed from the state of the
+   *  command with report index `index` (`check_s` timeout), and the theorems its derivation
+   *  uses walked for `sorry`. JSON: {checked, sorry, sorry_local, sorry_unnamed} or
+   *  {checked:false, error}. */
+  def fill_check_at_command(index: Int, text: String, check_s: Int): String = {
+    Repl_Output.reset()
+    repl_session.fill_check_at_command(index, text, check_s)
   }
 
   /** The fill job's probe before the hammer: try0, goal shape, nitpick (2026-11-10). */

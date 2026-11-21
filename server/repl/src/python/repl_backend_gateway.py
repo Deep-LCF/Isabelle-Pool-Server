@@ -152,6 +152,8 @@ class ReplBackend(Protocol):
     def fill_probe_at_command(
         self, index: int, subgoal: int, try0_s: int, nitpick_s: int
     ) -> str: ...
+    # fill_sorries' check of a found proof (FILL2-10): the lemmas resting on sorry it uses; JSON.
+    def fill_check_at_command(self, index: int, text: str, check_s: int) -> str: ...
 
 
 class ReplBackendGatewayEntry(Protocol):

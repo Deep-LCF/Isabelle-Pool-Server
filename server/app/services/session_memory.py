@@ -34,7 +34,7 @@ from server.app.services.internal_models import SessionStatus
 from server.app.services.memory_monitor import proc_matches, read_starttime
 from server.app.services.session import _Isabelle_Session
 from server.app.services.threaded_backend import T, ThreadedBackend
-from server.app.services import oom_ranking, sledgehammer_budget
+from server.app.services import backend_waits, oom_ranking, sledgehammer_budget
 from server.repl.src.python import process_tree
 
 logger = get_logger(__name__)
@@ -375,6 +375,33 @@ class SessionFillMixin:  # pylint: disable=too-few-public-methods
             if not isinstance(parsed, dict):
                 return {"ok": False, "subgoals": -1, "error": "unparseable backend reply"}
             parsed.setdefault("subgoals", -1)
+            return parsed
+        finally:
+            self._release_request()
+
+
+    def fill_check_at_command(self, index: int, text: str, check_s: int = 10,
+                              http_timeout: Optional[float] = None) -> Dict[str, Any]:
+        """The fill job's check of a proof it found (FILL2-10): ``text`` replayed from the
+        state of the command with report index ``index`` (the target's host), and the
+        theorems its derivation uses walked. ``{checked: True, sorry, sorry_local,
+        sorry_unnamed}`` (empty: the proof rests on no sorry) or ``{checked: False, error}``
+        (it could not be checked). Runs in the caller's operation, after the step that found
+        the proof (fill_checks.py)."""
+        self.update_activity()
+        self._acquire_request()
+        try:
+            logger.info("running fill_check_at_command index=%s check_s=%s", index, check_s)
+            result = self._call_backend(
+                lambda: self.backend.raw.fill_check_at_command(int(index), str(text), int(check_s)),
+                timeout=http_timeout or backend_waits.fill_check_wait_s(check_s),
+            )
+            try:
+                parsed = json.loads(result) if result else None
+            except (ValueError, TypeError):
+                parsed = None
+            if not isinstance(parsed, dict):
+                return {"checked": False, "error": "unparseable backend reply"}
             return parsed
         finally:
             self._release_request()
