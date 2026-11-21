@@ -69,6 +69,36 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
 
   private def session: Headless.Session = session_data.session
 
+  /* Poly/ML's out-of-store lines (round 2 fixes F2; EVAL_D8b L9). At its heap cap Poly/ML prints
+   * "Run out of store - interrupting threads" (and, if it cannot recover, "Failed to recover")
+   * on the prover's stderr, which the PIDE session posts to `syslog_messages`. A client's text
+   * cannot write there (only ML code could, which the strict mode refuses). The newest
+   * STORE_LINES_KEEP lines are kept with their time; the Python side reads those since an
+   * operation began. Attached to every prover this wrapper starts (`watch_store`). */
+  private val STORE_LINES_KEEP = 20
+  private val store_lines = Synchronized(List.empty[(Long, String)])
+  private val store_consumer: Session.Consumer[Prover.Output] =
+    Session.Consumer[Prover.Output]("ips_store_lines") { output =>
+      val text = XML.content(output.message)
+      if (text.contains("Run out of store") || text.contains("Failed to recover"))
+        store_lines.change(lines =>
+          ((System.currentTimeMillis(), text.trim.take(300)) :: lines).take(STORE_LINES_KEEP))
+    }
+  private def watch_store(s: Headless.Session): Unit = s.syslog_messages += store_consumer
+  watch_store(session_data.session)
+
+  /** The out-of-store lines seen at or after `since_ms` (epoch ms), oldest first, each as
+   *  "<epoch ms>\t<line>", joined by newlines; "" when none. */
+  def store_lines_since(since_ms: Long): String =
+    store_lines.value.filter(_._1 >= since_ms).reverse
+      .map { case (t, line) => t.toString + "\t" + line }.mkString("\n")
+
+  /** A full garbage collection of this session's ML heap, by the PIDE protocol command jEdit's
+   *  memory monitor sends (`ML_Heap.full_gc`, src/Pure/PIDE/protocol.ML): it edits no document.
+   *  The command is asynchronous; the caller measures the heap after it (round 2 fixes F1,
+   *  EVAL_D8b L1). */
+  def full_gc(): Unit = session.protocol_command("ML_Heap.full_gc")
+
   /** Isabelle session phase as text (`Ready`, `Terminated(...)`, ...): the
    *  prover-level sign, if any, that the ML process is gone. */
   def phase_string: String = session.phase.toString
@@ -550,6 +580,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
     vector_env = None
     
     session_data = new_session_data
+    watch_store(new_session_data.session)  // the new prover's stderr too (F2)
   }
   def stop(): Unit = session_manager.remove_session_async(session_data)
   

@@ -104,6 +104,9 @@ WAITS: Dict[str, str] = {
     "sledgehammer_at_command": "Timeouts.SLEDGEHAMMER_MAX_S + grace (a fill step, Isar retry too)",
     "fill_probe_at_command": "sledgehammer_budget.fill_probe_wait_s at the request maxima",
     "enter_thy": "none: bookkeeping and a perspective edit, no wait in the JVM",
+    # round 2 fixes F2, F1
+    "store_lines_since": "none: a list read in the JVM, off the worker, bounded as the phase read",
+    "full_gc": "none: a protocol command sent (the GC runs in the prover); the sweep's op waits",
 }
 
 # Which budget of `jvm_budgets_s` covers each row of WAITS (SRV-30): the invariant test
@@ -120,6 +123,7 @@ BUDGET_OF: Dict[str, str] = {
     "header_imports": "header_imports", "rollback": "rollback", "strict_walk": "subgoals",
     "node_settled": "node_settled", "sledgehammer_at_command": "sledgehammer",
     "fill_probe_at_command": "fill_probe", "enter_thy": "enter_thy",
+    "store_lines_since": "session_phase", "full_gc": "session_phase",
 }
 
 # Every backend method the server calls (``….raw.<method>(``), with the row of WAITS that
@@ -141,7 +145,7 @@ ROW_OF_METHOD: Dict[str, str] = {
     "fill_probe_at_command": "fill_probe_at_command", "node_settled": "node_settled",
     "enter_thy": "enter_thy", "seal_document_load": "enter_thy",
     "strict_before": "strict_walk", "strict_after": "strict_walk",
-    "exit": "exit",
+    "exit": "exit", "store_lines_since": "store_lines_since", "full_gc": "full_gc",
 }
 
 # The Protocol's methods the server never calls, each with why (round 3 review IR-54): with

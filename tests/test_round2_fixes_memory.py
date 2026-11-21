@@ -566,3 +566,51 @@ def test_b4_the_ledger_ends_when_the_reading_shows_the_release_or_its_bound_pass
     import server.app.services.memory_policy as mpol  # noqa: PLC0415
     monkeypatch.setattr(mpol.time, "time", lambda: 10 ** 10)
     assert sm.pending_release_bytes(_snap(11500, 14336)) == 0  # past its bound
+
+
+# ---- F2 (L9): Poly/ML's out-of-store line, read from the prover's stderr ---------------------
+
+
+STORE = "Run out of store - interrupting threads"
+
+
+def _with_store_line(s: Any, line: str = STORE) -> None:
+    s.store_lines_since = lambda since: [line]  # type: ignore[method-assign]
+
+
+def test_f2_a_failed_step_whose_prover_printed_the_line_is_a_memory_error(api):
+    s, other, mgr = _two_clients("ok")
+    _with_store_line(s)
+    s.canned_step = SmallStepExecuteResult(success=False, error="Interrupt", subgoals=[],
+                                           execution_time=0.1, in_node=True, inserted=True)
+    r = _step(api(mgr))
+    body = r.json()
+    assert r.status_code == 503 and body["error"] == "memory_pressure", body
+    assert body["memory_scope"] == "prover_cap" and STORE in body["detail"], body
+    assert body["state"] == "rolled_back" and s.backend.raw.calls == ["rollback"]
+
+
+def test_f2_a_prover_that_died_after_the_line_answers_as_a_memory_error(api, tmp_path, monkeypatch):
+    from server.app.services import memory_monitor as mm  # noqa: PLC0415
+    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
+    (tmp_path / "proc-empty").mkdir()
+    s, other, mgr = _two_clients("ok")
+    s.record_mem_stats({"pid": "999", "size_heap": "1"})  # pid known, process gone
+    _with_store_line(s, "Failed to recover - exiting")
+    r = _step(api(mgr))
+    body = r.json()
+    assert r.status_code == 503 and body["error"] == "memory_pressure", body
+    assert body["state"] == "discarded" and body["retry"] == "new_session", body
+    assert body["memory_scope"] == "prover_cap" and "Failed to recover" in body["detail"], body
+    assert mgr.discarded == [SID]
+
+
+def test_f2_a_dead_prover_without_the_line_keeps_its_answer(api, tmp_path, monkeypatch):
+    from server.app.services import memory_monitor as mm  # noqa: PLC0415
+    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
+    (tmp_path / "proc-empty").mkdir()
+    s, other, mgr = _two_clients("ok")
+    s.record_mem_stats({"pid": "999", "size_heap": "1"})
+    s.store_lines_since = lambda since: []  # type: ignore[method-assign]
+    body = _step(api(mgr)).json()
+    assert body.get("error_kind") == "prover_died", body

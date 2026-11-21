@@ -26,7 +26,7 @@ import concurrent.futures
 import json
 import threading
 import time
-from typing import Any, Callable, Dict, Mapping, Optional, Protocol
+from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol
 
 from server.app.core.config import Memory, Repl, Timeouts
 from server.app.core.logging import get_logger
@@ -51,6 +51,7 @@ class _CallBackend(Protocol):  # pylint: disable=too-few-public-methods
 # session's worker (a field read, instant even on a corpse), bounded by this pool's future.
 _PHASE_READS = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="phase-read")
 _PHASE_CAP = 4  # reads in flight at most: one per worker
+STORE_READ_S = 5.0  # the bound on reading the out-of-store lines (round 2 fixes F2)
 _phase_lock = threading.Lock()
 PHASE_READS = {"in_flight": 0, "abandoned": 0}  # counted (SRV-31)
 
@@ -256,6 +257,15 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
             return False  # unknown (a timeout, or every worker held): never "dead" on a guess
         self.ml_phase = phase
         return phase.startswith("Terminated")
+
+    def store_lines_since(self, since: float) -> List[str]:
+        """Poly/ML's out-of-store lines on this prover's stderr at or after ``since`` (epoch s):
+        "Run out of store …" / "Failed to recover …", oldest first (round 2 fixes F2). Read in
+        the JVM, off the worker and bounded like the phase read, so it works while an
+        operation runs and after the prover died; [] when none or unreadable."""
+        got = read_phase(lambda: self.backend.raw.store_lines_since(int(since * 1000)),
+                         STORE_READ_S)
+        return [ln.split("\t", 1)[-1] for ln in (got or "").splitlines() if ln.strip()]
 
     def memory_fields(self) -> Dict[str, Any]:
         """Listing / facts fields (never the pid: it is an internal handle)."""

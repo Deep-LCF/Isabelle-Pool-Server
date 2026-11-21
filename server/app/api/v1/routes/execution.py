@@ -1,6 +1,7 @@
 """Execution: small-step commands, verify_chunk, whole-document load, theory
 entry, the lease-free big-step build, and the stateless header parser."""
 import asyncio
+import time
 from typing import Any, Optional
 
 from fastapi import APIRouter
@@ -55,6 +56,19 @@ router = APIRouter(tags=["execution"])
 logger = get_logger(__name__)
 
 
+async def _died_of_memory(session: Any, manager: Any, override: Optional[str], began: float,
+                          what: str) -> None:
+    """A prover that died after Poly/ML's out-of-store line: a memory error, its session
+    discarded (round 2 fixes F2, L9); otherwise the call keeps its prover_died answer."""
+    if override != ERROR_KIND_PROVER_DIED:
+        return
+    line = await asyncio.to_thread(memory_suspension.store_line, session, began)
+    if line is not None:
+        raise await memory_suspension.failed(manager, what=what, state=State.DISCARDED,
+                                             error_text=line, session=session,
+                                             retry=Retry.NEW_SESSION)
+
+
 @router.post("/api/v1/sessions/{session_id}/commands", response_model=CommandResponse)
 async def execute_command(
     request: CommandRequest, session: AddingSession, session_manager: SessionManagerDep
@@ -68,6 +82,8 @@ async def execute_command(
     # a dead prover can answer a step with stale output, so its result is
     # overridden to a failure and the session discarded.
     # U16: the strict door before the step, the oracle walk after it (strict_steps).
+    began = time.time()  # the prover's out-of-store lines since then are this call's (F2)
+
     def step() -> Any:  # a memory error: the step is undone in its own operation (decision 1)
         out, verdict = strict_steps.guarded(
             session, request.command,
@@ -77,12 +93,14 @@ async def execute_command(
             kept=lambda out: bool(getattr(out[0], "success", False)), ran=lambda out: out[1] is None,
             ok=lambda out: bool(getattr(out[0], "success", False)),
             in_node=lambda out: bool(getattr(out[0], "in_node", False)))
-        return out, verdict, memory_suspension.step_undone(session, session_manager, out, verdict)
+        return out, verdict, memory_suspension.step_undone(session, session_manager, out, verdict,
+                                                           since=began)
 
     (result, override), verdict, memory = await run_op(session, step, op_wait_s(request.timeout))
     if memory is not None:  # 503, every session suspended (owner, round 2 decision 1)
         raise await memory_suspension.failed(session_manager, what="a step", state=memory[0],
                                              error_text=memory[1], session=session)
+    await _died_of_memory(session, session_manager, override, began, "a step")
     logger.info(
         "command finished success=%s execution_time=%s",
         getattr(result, "success", False),
@@ -122,6 +140,8 @@ async def verify_chunk(
         request.timeout,
         preview(request.chunk, Logging.COMMAND_PREVIEW_CHARS),
     )
+    began = time.time()  # the prover's out-of-store lines since then are this call's (F2)
+
     def chunk_kept(out: Any) -> bool:  # a failing chunk was rolled back by the backend
         rep = (out[0] or {}).get("report", {}) or {}
         return bool(rep.get("success")) and not rep.get("error")
@@ -174,7 +194,10 @@ async def verify_chunk(
         error_text, session_manager, timed_out=timed_out, override=override
     )
     state, retry = chunk_outcome(success, report, override)
-    memory = None if success or override else memory_suspension.report_line(report, session_manager)
+    await _died_of_memory(session, session_manager, override, began, "a chunk")
+    memory = None if success or override else (  # the prover's own line first (F2)
+        await asyncio.to_thread(memory_suspension.store_line, session, began)
+        or memory_suspension.report_line(report, session_manager))
     if memory is not None:  # the backend rolled the chunk back; 503 (round 2 decision 1)
         raise await memory_suspension.failed(session_manager, what="a chunk", session=session,
                                              state=State(state or "rolled_back"), error_text=memory)
@@ -220,6 +243,8 @@ async def load_document(
         request.report,
         preview(request.text, Logging.COMMAND_PREVIEW_CHARS),
     )
+    began = time.time()  # the prover's out-of-store lines since then are this call's (F2)
+
     def load_and_report() -> Any:  # the report is read inside the operation (SRV-31)
         try:
             out = run_with_memory_hooks(lambda: session.load_document(
@@ -228,7 +253,7 @@ async def load_document(
         except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
             strict_steps.ran_unchecked(session, exc)
         rep = (session.last_chunk_report or {}).get("report")
-        memory = memory_suspension.load_undone(session, session_manager, out, rep)  # reset
+        memory = memory_suspension.load_undone(session, session_manager, out, rep, since=began)
         if memory is not None:  # (owner, round 2 decision 1)
             return out, rep, session.entered_thy, memory
         verdict = (strict_steps.check_document(  # U16: the door and the walk, after the load
@@ -243,6 +268,7 @@ async def load_document(
     if isinstance(verdict, str):  # out of memory: the document was reset (round 2 decision 1)
         raise await memory_suspension.failed(session_manager, what="a document load",
                                              state=State.RESET, error_text=verdict, session=session)
+    await _died_of_memory(session, session_manager, override, began, "a document load")
     logger.info(
         "load_document finished success=%s execution_time=%s",
         getattr(result, "success", False),

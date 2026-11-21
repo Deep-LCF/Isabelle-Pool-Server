@@ -40,7 +40,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from server.app.core.config import Memory
 from server.app.core.logging import get_logger
-from server.app.errors import MEMORY_CHECK, MemoryPressure, State
+from server.app.errors import MEMORY_CHECK, MemoryPressure, Retry, State
 from server.app.services import clean_start
 from server.app.services.memory_hooks import kind_for
 from server.app.services.strict_steps import _rolled_back, reset_document
@@ -97,6 +97,7 @@ UNDONE = {
     State.ROLLED_BACK: "the text was rolled back: the document is as before",
     State.RESET: "the document was reset: it is empty now",
     State.UNCHANGED: "nothing was kept",
+    State.DISCARDED: "the prover died and the session was discarded: open a new session",
 }
 
 
@@ -136,15 +137,32 @@ def memory_line(texts: Iterable[Optional[str]], manager: Any, *, timed_out: bool
     return None
 
 
-def step_undone(session: Any, manager: Any, out: Any, verdict: Any) -> Optional[Tuple[State, str]]:
+def store_line(session: Any, since: Optional[float]) -> Optional[str]:
+    """The newest of Poly/ML's out-of-store lines on the session's prover stderr since ``since``
+    (epoch s), the signal a client's text cannot write (round 2 fixes F2, A1); None when there
+    is none, or it cannot be read. Blocks up to ``session_memory.STORE_READ_S``: call it in a
+    worker thread."""
+    read = getattr(session, "store_lines_since", None)
+    if since is None or not callable(read):
+        return None
+    try:
+        lines = read(since)
+    except Exception:  # pylint: disable=broad-exception-caught
+        return None
+    return str(lines[-1]) if lines else None
+
+
+def step_undone(session: Any, manager: Any, out: Any, verdict: Any,
+                since: Optional[float] = None) -> Optional[Tuple[State, str]]:
     """In a step's operation: a failed step whose error says the prover ran out of memory is
     rolled back when it stayed in the document (permissive keeps a failed step); returns the
     state left and Isabelle's line, or None when it was no memory error."""
     result, override = out
     if override or result is None or getattr(result, "success", False):
         return None
-    line = memory_line([getattr(result, "error", None), *_texts(getattr(result, "messages", None))],
-                       manager, timed_out=_flag(result, "timed_out"))
+    line = store_line(session, since) or memory_line(  # the prover's own line first (F2)
+        [getattr(result, "error", None), *_texts(getattr(result, "messages", None))],
+        manager, timed_out=_flag(result, "timed_out"))
     if line is None:
         return None
     if getattr(result, "in_node", False) and not getattr(verdict, "rolled_back", False):
@@ -174,14 +192,16 @@ def report_line(report: Optional[Dict[str, Any]], manager: Any, *extra: Optional
     return memory_line(texts, manager, timed_out=late)
 
 
-def load_undone(session: Any, manager: Any, out: Any, report: Optional[Dict[str, Any]]) -> Optional[str]:
+def load_undone(session: Any, manager: Any, out: Any, report: Optional[Dict[str, Any]],
+                since: Optional[float] = None) -> Optional[str]:
     """In a document load's operation: a load whose error says the prover ran out of memory
     resets the document (a load cannot be rolled back); returns Isabelle's line, or None."""
     result, override = out
     if override or result is None or getattr(result, "success", False):
         return None
     timed_out = bool((report or {}).get("timed_out")) or _flag(result, "timed_out")
-    line = report_line(report, manager, getattr(result, "error", None), timed_out=timed_out)
+    line = store_line(session, since) or report_line(  # the prover's own line first (F2)
+        report, manager, getattr(result, "error", None), timed_out=timed_out)
     if line is None:
         return None
     reset_document(session, "the reset after a memory error")  # failed: poisoned, 404 (IR-46)
@@ -304,7 +324,8 @@ def probe_facts(session: Any) -> Dict[str, Any]:
 
 
 async def failed(manager: Any, *, what: str, state: State, error_text: Optional[str],
-                 scope_hint: Optional[str] = None, session: Any = None) -> MemoryPressure:
+                 scope_hint: Optional[str] = None, session: Any = None,
+                 retry: Optional[Retry] = None) -> MemoryPressure:
     """The 503 for a call whose own work ran out of memory (its text already undone, as
     ``state`` says); every session is suspended only when the tier is critical now. It says
     which memory ran out (``memory_scope``, ``SCOPES``; B1)."""
@@ -318,7 +339,7 @@ async def failed(manager: Any, *, what: str, state: State, error_text: Optional[
     return MemoryPressure(
         f"{what} ran out of memory: {line}; {UNDONE[state]}; this is no verdict on the text. "
         f"{reach}. {UNKNOWN_TEXT}",
-        facts={**facts, **extra}, state=state)
+        facts={**facts, **extra}, state=state, retry=retry)
 
 
 async def post_stopped(manager: Any, s: Suspension) -> MemoryPressure:
