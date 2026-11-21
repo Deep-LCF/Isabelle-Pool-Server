@@ -267,6 +267,7 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     pass2_text: Optional[str] = None  # the split pass's text; ``text`` stays the submitted (J3)
     splits_closed: bool = False  # the split pass closed its rows; else the job's end does (FILL-1)
     split_started: bool = False  # the split pass's reload began: the document is not the text
+    stopping: bool = False  # a stop waits for its steps: the status stays until they left (A4)
     results: List[TargetResult] = field(default_factory=list)
     status: str = "queued"  # queued | running | done | cancelled | error
     current: int = 0  # index into targets of the step in progress
@@ -386,7 +387,8 @@ class FillJobMixin(AtpAttributionMixin):
         session_ops.mark_fill_job(session, job.task)  # a 409 on the session names it (IR-31)
         return job
 
-    async def cancel_job(self, session_id: Any, session: Any = None) -> bool:
+    async def cancel_job(self, session_id: Any, session: Any = None,
+                         why: Optional[str] = None) -> bool:
         """Cancel (and await) the session's job, if any (review B2: before the backend is
         stopped), then wait until its last step has left the session, so every caller (the
         cancel, release and both closes) may release or close it at once. A step runs in a
@@ -394,9 +396,10 @@ class FillJobMixin(AtpAttributionMixin):
         ``inflight``, so the wait is on the session's lock, bounded by the longest wait a step
         of this job has (audit F11). Returns True when a job was cancelled."""
         job = self._jobs().get(str(session_id))
-        if job is None or job.status not in ("queued", "running"):
+        if job is None or job.status not in ("queued", "running") or job.stopping:
             return False
-        job.cancelled = True
+        job.cancelled, job.stopping = True, True  # terminal only once its steps left (A4)
+        job.error = why or job.error  # a stop by the server, not the caller, ends "error" (G19)
         if job.task is not None and not job.task.done():
             job.task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -410,8 +413,10 @@ class FillJobMixin(AtpAttributionMixin):
             await session_ops.wait_free(sess, wait_s)
         job.inflight = None
         await asyncio.sleep(0)  # let the slot's done-callback run (review S2)
-        job.status, job.finished_at = "cancelled", time.time()
-        metrics.fill_jobs_total.labels("cancelled").inc()
+        job.stopping = False  # every row's reason, then the status: one that never ran too (A6)
+        fill_stages.close_rows(job)
+        job.finished_at = time.time()
+        metrics.fill_jobs_total.labels(job.status).inc()
         return True
 
     def forget_job(self, session_id: Any) -> None:
@@ -478,7 +483,8 @@ class FillJobMixin(AtpAttributionMixin):
             await fill_stages.release_siblings(self, siblings, fill_stages.job_wait_s(job))
             job.finished_at = time.time()
             job.parked_reason, job.queue_position = None, -1
-            metrics.fill_jobs_total.labels(job.status).inc()
+            if not job.stopping:  # a stop counts its own end (cancel_job)
+                metrics.fill_jobs_total.labels(job.status).inc()
 
     async def _run_split_pass(self, job: FillJob, session: Any, slots: Any) -> None:
         """Second pass (2026-11-10): the split skeletons' leaves (fill_stages)."""

@@ -497,8 +497,9 @@ def close_rows(job: Any, why: Optional[str] = None) -> None:
     """End a fill job: its status, and a reason on every row that was not tried (caller-reporting
     G19, G30). A job stopped by a lost session, or one whose split-pass reload failed (IR-61),
     ends ``error``; one its caller cancelled, ``cancelled``; else ``done``."""
-    if why is None:
+    if why is None and not getattr(job, "stopping", False):  # a stop sets it once its steps left
         job.status = "error" if job.error else "cancelled" if job.cancelled else "done"
+    if why is None:
         why = (f"not tried: the job stopped ({job.error})" if job.error and job.cancelled
                else "cancelled before this sorry was tried" if job.cancelled else None)
     if not job.splits_closed:  # a cancel or an error came first: close each split row (FILL-1)

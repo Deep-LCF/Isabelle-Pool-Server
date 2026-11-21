@@ -69,9 +69,10 @@ class _Manager:
     def _jobs(self) -> Dict[str, _Job]:
         return self.jobs
 
-    async def cancel_job(self, sid: Any, session: Any = None) -> bool:
+    async def cancel_job(self, sid: Any, session: Any = None, why: Any = None) -> bool:
         self.cancelled.append(str(sid))
-        self.jobs[str(sid)].status = "cancelled"
+        job = self.jobs[str(sid)]
+        job.cancelled, job.error, job.status = True, why or job.error, "error"
         return True
 
     def get_session(self, session_id, lease_id=None, require_lease=True):
@@ -183,8 +184,8 @@ def test_r1_a_memory_error_suspends_every_session_and_stops_every_fill_job(api):
     assert memory_suspension.suspended(s) is not None
     assert memory_suspension.suspended(other) is not None
     job = mgr.jobs[str(other.session_id)]
-    assert job.cancelled is True  # its loop stops; it ends "error": the server stopped it (G19)
-    assert "ran out of memory" in job.error and str(SID) not in job.error
+    assert "ran out of memory" in job.error and str(SID) not in job.error  # said at once
+    assert job.status in ("running", "error")  # "error" once its stop has waited for its steps
 
 
 def test_r1_a_kept_background_run_is_reset_by_the_suspension():

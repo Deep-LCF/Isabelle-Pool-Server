@@ -14,11 +14,12 @@ owner's answers to the follow-up questions:
   rolled back; a load's document is reset, since a load cannot be rolled back), a fill job's
   sledgehammer step, and a big-step build (it keeps nothing). The 503 says what was undone and
   carries the memory facts and the ``suspension``.
-- At critical, the error suspends every session (``suspend_all``): each is marked suspended, every fill job is
-  stopped (``status: "error"``: the server stopped it, not its caller, as a lost session's job,
-  G19; its ``error`` and its untried rows say why; a step already in its thread finishes and
-  still records its proof) and every run kept in the background by an incremental document
-  load is reset (its reset note says why). Steps already running finish.
+- At critical, the error suspends every session (``suspend_all``): each is marked suspended, every
+  fill job is stopped as a DELETE stops it (``_stop_job``, ``cancel_job``: ``status: "error"``,
+  the server stopped it, not its caller, as a lost session's job, G19; its ``error`` and its
+  untried rows say why; the status turns terminal only once its last step has left the session,
+  round 2 fixes A4, A6) and every run kept in the background by an incremental document load is
+  reset (its reset note says why). Steps already running finish.
 - A suspended session refuses a call that adds text (``session_ops.claim_adds``: a step,
   ``verify_chunk``, ``PUT …/document``, ``enter_theory``, ``POST …/fill_sorries``, a
   diagnostic) with 503 ``memory_pressure``, nothing ran, while memory is critical. There is no
@@ -187,18 +188,38 @@ def suspend_all(manager: Any, cause: str) -> Suspension:
     for session in sessions_of(manager):
         vars(session)[clean_start.SUSPENSION_MARK] = s
         if getattr(session, "background_since", None) is not None:
-            loop.create_task(_reset_kept(manager, session, s))
+            _spawn(loop, _reset_kept(manager, session, s))
     jobs = getattr(manager, "_jobs", None)
-    for job in list((jobs() if callable(jobs) else {}).values()):
-        if job.status in ("queued", "running"):  # stopped by the server, not by its caller:
-            job.cancelled, job.error = True, (  # it ends "error", as a lost session's (G19)
-                f"stopped by a memory error ({cause}, at {_when(s)}): {SUSPENDED_TEXT}; the "
-                "results so far are kept")
-            task = getattr(job, "task", None)
-            if task is not None and not task.done():
-                task.cancel()  # a parked step stops now; a running one finishes in its thread
+    for sid, job in list((jobs() if callable(jobs) else {}).items()):
+        if job.status in ("queued", "running") and not getattr(job, "stopping", False):
+            why = (f"stopped by a memory error ({cause}, at {_when(s)}): {SUSPENDED_TEXT}; the "
+                   "results so far are kept")
+            job.error = why  # said at once; it ends "error", as a lost session's job (G19)
+            _spawn(loop, _stop_job(manager, sid, why))
     logger.error("memory error: every session suspended cause=%s", cause)
     return s
+
+
+_TASKS: "set[asyncio.Task[Any]]" = set()  # the stops and resets in flight (kept referenced)
+
+
+def _spawn(loop: asyncio.AbstractEventLoop, coro: Any) -> None:
+    task = loop.create_task(coro)
+    _TASKS.add(task)
+    task.add_done_callback(_TASKS.discard)
+
+
+async def _stop_job(manager: Any, sid: str, why: str) -> None:
+    """A suspension's stop of one fill job, as a DELETE does (``cancel_job``): its status turns
+    terminal only once its last step has left the session, so a late result never changes the
+    rows or ``patched_text`` after it (round 2 fixes A4); a job whose task never ran ends
+    ``error`` with every row's reason (A6). A parked step stops at once."""
+    from server.app.services import session_ops  # noqa: PLC0415  (cycle)
+    session_ops.no_request()  # the server's stop, not the triggering request's
+    try:
+        await manager.cancel_job(sid, why=why)
+    except Exception:  # pylint: disable=broad-exception-caught
+        logger.exception("stopping a fill job after a memory error failed session_id=%s", sid)
 
 
 def _when(s: Suspension) -> str:

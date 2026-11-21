@@ -1,0 +1,110 @@
+"""Round 2 fixes A4–A6 (reviewer's brief BUILDER_BRIEF_ROUND2_FIXES.md): a suspension's stop of
+fill jobs. The reviewer's scratch tests (``r2audit_FILL/test_fill_r2.py`` S1, S4, S8) assert the
+behaviour found on ``d727f23``; here each is copied with its assertion inverted.
+
+A4 (FILL2-1): the stop waits for the job's last step to leave the session before the status
+turns terminal. A5 (FILL2-2): a fill POST whose load runs when a suspension starts starts no job.
+A6 (FILL2-3): a job stopped before its task first runs ends ``error`` with every row's reason,
+and a new fill POST is accepted.
+"""
+from __future__ import annotations
+
+import asyncio
+import threading
+import time
+from types import SimpleNamespace
+from typing import Any, Dict, List
+
+import pytest
+
+from server.app.services import fill_sorries as fs
+from server.app.services import fill_stages, memory_suspension, session_ops
+from tests import test_isolation_round as tir
+from tests import test_isolation_round2_fill as t2
+
+_cmd, _FSess, _FMgr, _start, CONJ = tir._cmd, tir._FSess, tir._FMgr, tir._start, tir.CONJ
+TWO, TWO_CMDS, RELOAD = tir.TWO, tir.TWO_CMDS, tir.RELOAD
+ONE, ONE_CMDS, RELOAD_ONE = t2.ONE, t2.ONE_CMDS, t2.RELOAD_ONE
+NONE = t2.NONE
+PROVED = {"found": True, "subgoals": 1, "results": ["Try this: by auto (1 ms)"]}
+
+
+def _leaves(row: Dict[str, Any]) -> List[Any]:
+    return [(lf["leaf"], lf["outcome"], lf["method"], lf["reason"]) for lf in row.get("leaves") or []]
+
+
+async def _until(pred: Any, limit: float = 5.0) -> None:
+    t0 = time.time()
+    while not pred():
+        if time.time() - t0 > limit:
+            raise AssertionError("timed out waiting")
+        await asyncio.sleep(0.005)
+
+
+# --- A4–A6 ------------------------------------------------------------------------------------
+
+
+def test_a4_s1_a_stopped_job_turns_terminal_only_after_its_last_step_left() -> None:
+    """Leaf 1 fails; leaf 2's step runs (0.5 s) and proves it. Another session's memory error
+    suspends every session while leaf 2 runs. The job reads `error` at once; the late proof
+    arrives after the terminal status and changes rows and patched_text."""
+    def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
+        if not s.pass2:
+            return NONE if i == 0 else {"found": True, "subgoals": 1,
+                                        "results": ["Try this: by simp (1 ms)"]}
+        if i == 4:
+            time.sleep(0.5)
+            return PROVED
+        return NONE
+
+    async def go() -> Any:
+        mgr = _FMgr()
+        sess = _FSess(probes={0: CONJ}, hammer=hammer, reload_report=RELOAD)
+        job = _start(mgr, sess, TWO, TWO_CMDS, try0_s=1, split=True)
+        await _until(lambda: sess.calls and sess.calls[-1][1] == 4 and sess.calls[-1][3])
+        await asyncio.sleep(0.05)
+        memory_suspension.suspend_all(mgr, "a step ran out of memory (Out of memory)")
+        await _until(lambda: job.status in ("done", "cancelled", "error"))
+        first = job.to_dict()
+        busy_at_terminal = session_ops.op_lock(sess).locked()
+        await session_ops.wait_free(sess, 5)
+        await asyncio.sleep(0.05)
+        return first, busy_at_terminal, job.to_dict()
+
+    first, busy, later = asyncio.run(go())
+    r1, r2 = first["results"][0], later["results"][0]
+    print("\nS1 first terminal read: status", first["status"], "| session busy:", busy,
+          "| split", r1["split"], repr(r1["reason"])[:120], "| leaves", _leaves(r1))
+    print("S1 later read:          status", later["status"], "| split", r2["split"],
+          repr(r2["reason"])[:120], "| leaves", _leaves(r2))
+    print("S1 patched_text first:", repr(first["patched_text"]))
+    print("S1 patched_text later:", repr(later["patched_text"]))
+    assert first["status"] == "error" and not busy  # terminal only once the step has left
+    assert later == first  # nothing changes after the terminal status
+    assert "memory error" in (first["error"] or "")
+
+
+
+def test_a6_s8_a_job_stopped_before_its_task_runs_ends_error_with_reasons() -> None:
+    """start_fill creates the task; a suspension in the same event-loop turn (before the task's
+    first step) cancels it before `_run_fill` runs: no close_rows, status stays `queued`."""
+    async def go() -> Any:
+        mgr, sess = _FMgr(), _FSess()
+        job = _start(mgr, sess, tir.THREE, tir.THREE_CMDS)
+        memory_suspension.suspend_all(mgr, "a step ran out of memory (Out of memory)")
+        await asyncio.sleep(0.3)
+        try:
+            mgr.start_fill(sess, text=tir.THREE, commands=tir.THREE_CMDS, timeout_s=5, max_total_s=60,
+                           provers="")
+            second = "started"
+        except ValueError as exc:
+            second = f"refused ({exc})"
+        return job, second, sess
+
+    job, second, sess = asyncio.run(go())
+    print("\nS8 status", job.status, "| task done", job.task.done(), "| cancelled", job.cancelled,
+          "| error", (job.error or "")[:50], "| a second start_fill:", second,
+          "| rows", [(r.outcome, r.reason) for r in job.results], "| steps", len(sess.calls))
+    assert job.status == "error" and job.task.done() and second == "started"
+    assert all(r.reason for r in job.results), [(r.outcome, r.reason) for r in job.results]
+    assert "memory error" in (job.error or "")

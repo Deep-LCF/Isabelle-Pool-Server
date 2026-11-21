@@ -168,7 +168,7 @@ def test_a1_a_real_memory_error_at_critical_suspends_every_session(api):
     r = _step(api(mgr))
     body = r.json()
     assert r.status_code == 503 and body["suspension"]["cause"].startswith("a step"), body
-    assert mgr.jobs[str(other.session_id)].cancelled is True
+    assert "memory error" in (mgr.jobs[str(other.session_id)].error or "")
     assert memory_suspension.suspended(other) is not None
 
 
