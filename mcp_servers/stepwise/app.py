@@ -233,7 +233,9 @@ async def sledgehammer(ctx: Context, timeout_s: int = 30) -> str:
     Requires an OPEN goal (call after verify_chunk reports proof_open=True).
     Paste the returned suggestion verbatim into your next verify_chunk — do not
     paraphrase it. timeout_s (default 30) bounds the search; on timeout retry
-    once on a smaller sub-goal rather than inventing your own solver call."""
+    once on a smaller sub-goal rather than inventing your own solver call.
+    A suggestion that rests on a lemma still containing `sorry` is no proof: it is listed in
+    `rests_on_sorry` ({method, lemmas}), and `success` is false unless another one rests on none."""
     c = await pool.client()
     cur = pool.require_current(ctx)
     return json.dumps(await c.sledgehammer(cur.session_id, timeout_s=timeout_s, lease_id=cur.lease_id), default=str)

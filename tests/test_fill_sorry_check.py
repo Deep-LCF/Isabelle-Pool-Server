@@ -371,3 +371,28 @@ def test_the_interactive_query_checks_each_found_method():
     ml = REPL_ML.read_text(encoding="utf-8")
     tip = ml[ml.index("fun sledgehammer_results"):ml.index("fun sledgehammer_fill")]
     assert "checked_outcome_lines outcome i state (! methods) printed" in tip
+
+
+# ---- part 6: the LSP MCP's advice --------------------------------------------------------------
+
+
+def test_the_lsp_advice_names_the_sorry_lemmas_and_the_job_s_own_proofs():
+    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+    rows = [
+        {"index": 4, "line": 3, "outcome": "none", "method": None, "reason": None, "rests_on": [], "depends_on": []},
+        {"index": 9, "line": 5, "outcome": RESTS, "method": None, "rests_on": ["m2_false"], "depends_on": [],
+         "reason": "sledgehammer found a proof (using m2_false by auto) that rests on m2_false, which "
+                   "still contains sorry; it is not used"},
+        {"index": 12, "line": 7, "outcome": "proved", "method": "by simp", "reason": None,
+         "rests_on": [], "depends_on": []},
+        {"index": 15, "line": 9, "outcome": "proved", "method": "using a by simp", "rests_on": [],
+         "depends_on": [12], "reason": "rests on this job's own proof of the sorry at line 7; ..."},
+    ]
+    body = {"status": "done", "n": 4, "filled": 2, "results": rows, "patched_text": "", "error": None}
+    out = fill_tools.shape(body, continuing=False)
+    text = " ".join(out["advice"])
+    assert "[5]" in text and "m2_false" in text and "not used" in text
+    assert "Line(s) [9]" in text and "[7]" in text  # depends_on in lines, as agents act
+    assert out["results"][3]["depends_on"] == [7]
+    by_hand = next(a for a in out["advice"] if a.startswith("Still `sorry`"))
+    assert "[3]" in by_hand and "5" not in by_hand  # line 5 needs m2_false proved first

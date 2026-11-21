@@ -265,6 +265,8 @@ async def isabelle_sledgehammer(
     suggestions; paste a suggestion verbatim into the file (or test it first
     with isabelle_multi_attempt). {found, results} or {found:false, error:'no
     open goal at line N'}. The server bounds concurrent sledgehammers globally.
+    A suggestion that rests on a lemma still containing `sorry` is no proof: it is listed in
+    `rests_on_sorry` ({method, lemmas}) and `found` is false unless another one rests on none.
     """
     binding, _ = await _bound_synced(file_path, ctx)
     if line is None:

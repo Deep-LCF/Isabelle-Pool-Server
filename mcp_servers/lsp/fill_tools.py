@@ -39,8 +39,37 @@ _RESULT_KEYS = (
 
 
 def _rows(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """§3.3: the §3.2 rows without the command index (agents act by line)."""
-    return [{k: v for k, v in r.items() if k != "index"} for r in results]
+    """§3.3: the §3.2 rows without the command index (agents act by line); ``depends_on``
+    names lines too (FILL2-10)."""
+    line_of = {r.get("index"): r.get("line") for r in results}
+    out = []
+    for r in results:
+        row = {k: v for k, v in r.items() if k != "index"}
+        if row.get("depends_on"):
+            row["depends_on"] = [line_of.get(i, i) for i in row["depends_on"]]
+        out.append(row)
+    return out
+
+
+def _sorry_advice(rows: List[Dict[str, Any]]) -> List[str]:
+    """FILL2-10: a proof found that rests on a lemma still containing sorry is not used (owner:
+    a lemma is never proved from one); a proof that rests on the job's own proofs is used."""
+    advice: List[str] = []
+    blocked = [r for r in rows if r.get("rests_on") and r.get("outcome") != "proved"]
+    if blocked:
+        names = sorted({n for r in blocked for n in r["rests_on"]})
+        advice.append(
+            f"A proof was found for line(s) {[r['line'] for r in blocked]}, but it rests on "
+            f"{', '.join(names)}, which still contain(s) sorry, so it was not used (no lemma is "
+            "proved from a sorry lemma). Prove those first, or fix them (a false lemma makes "
+            "anything provable), then call isabelle_fill_sorries again.")
+    leaning = [r for r in rows if r.get("outcome") == "proved" and r.get("depends_on")]
+    if leaning:
+        advice.append(
+            f"Line(s) {[r['line'] for r in leaning]} were proved with this job's own proofs of "
+            f"line(s) {sorted({d for r in leaning for d in r['depends_on']})}: write patched_text as "
+            "a whole; if you change one of those proofs, check these lines again.")
+    return advice
 
 
 def _stopped(body: Dict[str, Any], rows: List[Dict[str, Any]]) -> List[int]:
@@ -69,6 +98,7 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
     out["continuing"] = continuing
     out["results"] = _rows(body.get("results") or [])
     stopped = _stopped(body, out["results"])
+    blocked = [r["line"] for r in out["results"] if r.get("rests_on") and r.get("outcome") != "proved"]
     unsolved = [
         r["line"]
         for r in out["results"]
@@ -78,9 +108,11 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
     budget = [r["line"] for r in out["results"] if r["line"] in unsolved
               and "max_total_s" in str(r.get("reason") or "")]
     # rows the server stopped before trying are neither "by hand" nor "call again" (M3)
-    by_hand = [line for line in unsolved if line not in budget and line not in stopped]
+    by_hand = [line for line in unsolved if line not in budget and line not in stopped
+               and line not in blocked]  # those need their sorry lemmas proved first (FILL2-10)
     false_rows = [r for r in out["results"] if r.get("outcome") == "false"]
     advice: List[str] = []
+    advice += _sorry_advice(out["results"])
     if false_rows:
         advice.append(
             "nitpick found a counterexample at line(s) "
@@ -127,6 +159,8 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
             f"No sorry was closed (line(s) {by_hand}); prove them by hand, or "
             "state intermediate `have` steps and call isabelle_fill_sorries again."
         )
+    elif out["n"] and blocked:
+        pass  # the sorry lemmas they rest on come first: _sorry_advice says so
     elif out["n"]:
         pass  # every open row was cut by max_total_s or the stop: the advice below says so
     elif body.get("load_success") is False:  # not "no sorry": the file did not load (M10)
@@ -221,7 +255,8 @@ async def isabelle_fill_sorries(
     them globally by memory tier (2 at ok, 1 at warning, parked at critical —
     `queue_position` -1 = not queued; `parked` with the reason). Result:
     {filled, n, continuing, results: [{line, host_kind, subgoals, outcome
-    (proved|none|timeout|error|false|split|pending|skipped), method, reason, per_subgoal}],
+    (proved|none|timeout|error|false|split|rests_on_sorry|pending|skipped), method, reason,
+    rests_on, depends_on, per_subgoal}],
     patched_text, eta_s: {typical, worst}, queue_position, advice}. The tool
     returns after `patience_s` (default 240) with `continuing: true` and the
     partial state — the job KEEPS RUNNING server-side until max_total_s; call
@@ -241,7 +276,12 @@ async def isabelle_fill_sorries(
     pass (`split`; rows carry `split: {k, proved}` and the leaves' verdicts, `leaves`). A sorry try0 cannot close
     is checked with nitpick (`nitpick_s`, default 10): outcome `false` with the
     counterexample means the STATEMENT is wrong, not the proof. Every failed
-    row carries `goal`, the subgoal text. `parallel` sessions share the work."""
+    row carries `goal`, the subgoal text. `parallel` sessions share the work.
+    No sorry is proved from a lemma that still contains `sorry`: every proof found is checked
+    against Isabelle's record of its dependencies; one that rests on such a lemma is not used
+    (outcome `rests_on_sorry`, or `error` when it could not be checked; `rests_on` names the
+    lemmas). A proof that rests on another sorry this job proved is used, and `depends_on` names
+    that sorry's line: it counts only while that proof stays in `patched_text`."""
     binding, _ = await _bound_synced(file_path, ctx)
     text = binding.cached_text
     if text is None:

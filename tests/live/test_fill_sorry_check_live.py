@@ -2,9 +2,9 @@
 lemma that contains sorry"): a fill job's try0 proof that rests on a false ``[simp]`` lemma left
 as ``sorry`` is not used, and the row names the lemma; a proof that rests on no sorry is used.
 
-Light: the main server, one HOL session, no build. The verdict needs no solver: try0 settles the
-two provable targets; the job's hammer gets ``timeout_s: 1`` for the rest. Mode-neutral (the fill
-input is refused in the strict mode, IR-47), so it runs in the permissive pass.
+Light: the main server, one HOL session at a time, no build. No verdict needs a solver: try0
+settles the provable targets; the job's hammer gets ``timeout_s: 1`` for the rest. Mode-neutral,
+so it runs in the permissive pass.
 """
 
 from __future__ import annotations
@@ -12,11 +12,7 @@ from __future__ import annotations
 import time
 from typing import Any, Dict
 
-import pytest
-
 from .support import Api, LiveSession
-
-pytestmark = pytest.mark.permissive
 
 TEXT = "\n".join([
     "theory FillSorryCheck imports Main begin",

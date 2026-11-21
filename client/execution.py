@@ -224,7 +224,13 @@ class ExecutionMixin(ClientBase):
         """Run Isabelle's sledgehammer on the current proof goal.
 
         Returns a dict with keys: success (bool), suggestions (list of strings),
-        raw_output (str), execution_time (float).
+        raw_output (str), execution_time (float), outcome, method, rests_on_sorry.
+
+        ``success`` and ``outcome == "proved"`` only for a suggestion that rests on no
+        ``sorry`` (Isabelle's record of its dependencies is walked, FILL2-10); ``method`` is
+        the first such one. Suggestions that rest on a lemma still containing ``sorry`` are
+        listed in ``rests_on_sorry`` (``[{method, lemmas, reason}]``); when every suggestion
+        does, ``outcome`` is ``"rests_on_sorry"`` and ``error`` names the lemmas.
 
         The session must already be in an active proof state.
         """
@@ -246,7 +252,9 @@ class ExecutionMixin(ClientBase):
         lease_id: str | None = None,
     ) -> dict[str, Any]:
         """Position-explicit sledgehammer (overlay; no text edits):
-        ``{found, results}`` or ``{found: False, error}``."""
+        ``{found, results, outcome, method, rests_on_sorry}`` or ``{found: False, error}``.
+        ``found`` only for a suggestion that rests on no ``sorry``; the others are in
+        ``rests_on_sorry``, as for :meth:`sledgehammer`."""
         response = await self._request(
             "POST", f"{BASE_URL}/{session_id}/sledgehammer_at",
             json_body={"line": int(line), "subgoal": int(subgoal), "timeout_s": int(timeout_s)},
@@ -277,7 +285,13 @@ class ExecutionMixin(ClientBase):
         """Start the server-side sledgehammer job on every ``sorry`` of ``text``
         (``POST …/fill_sorries``, 202). Returns the initial job state: ``status``,
         ``n``, ``eta_s``, ``queue_position``; poll with :meth:`fill_status`.
-        409 ``fill_in_flight`` while a job runs on the session."""
+        409 ``fill_in_flight`` while a job runs on the session.
+
+        No row says ``proved`` for a proof that rests on a lemma still containing ``sorry``
+        (FILL2-10): such a row is ``rests_on_sorry`` (``error`` when the check could not run)
+        and ``rests_on`` names the lemmas; ``patched_text`` never holds that proof. A proof
+        that rests on another target this job proved is used, and ``depends_on`` lists that
+        target's ``index``; it counts only while that proof stays in ``patched_text``."""
         body: dict[str, Any] = {
             "text": text,
             "mode": mode,
@@ -304,8 +318,9 @@ class ExecutionMixin(ClientBase):
     async def fill_status(
         self, session_id: str, *, lease_id: str | None = None
     ) -> dict[str, Any]:
-        """The job state (``GET …/fill_sorries``): status, per-sorry results,
-        ``patched_text``, ``eta_s``, ``queue_position``, parked flags."""
+        """The job state (``GET …/fill_sorries``): status, per-sorry results (with
+        ``rests_on`` and ``depends_on``, see :meth:`fill_sorries`), ``patched_text``,
+        ``eta_s``, ``queue_position``, parked flags."""
         return await self._get_json(
             f"{BASE_URL}/{session_id}/fill_sorries", lease_id=lease_id
         )
