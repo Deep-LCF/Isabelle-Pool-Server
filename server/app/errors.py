@@ -58,6 +58,7 @@ class SessionError(Exception):
     state = State.UNKNOWN
     retry = Retry.CHECK_STATE
     retry_after_s: Optional[int] = None
+    timed_out = False  # the failing step's own budget expired (a header step's; round 2 fixes A2)
 
     def __init__(
         self,

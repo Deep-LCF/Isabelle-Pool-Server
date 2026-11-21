@@ -105,7 +105,7 @@ def step_undone(session: Any, manager: Any, out: Any, verdict: Any) -> Optional[
     if override or result is None or getattr(result, "success", False):
         return None
     line = memory_line([getattr(result, "error", None), *_texts(getattr(result, "messages", None))],
-                       manager, timed_out=bool(getattr(result, "timed_out", False)))
+                       manager, timed_out=_flag(result, "timed_out"))
     if line is None:
         return None
     if getattr(result, "in_node", False) and not getattr(verdict, "rolled_back", False):
@@ -115,14 +115,24 @@ def step_undone(session: Any, manager: Any, out: Any, verdict: Any) -> Optional[
     return (State.ROLLED_BACK if gone else State.UNCHANGED), line
 
 
-def report_line(report: Optional[Dict[str, Any]], manager: Any, *extra: Optional[str]) -> Optional[str]:
+def _flag(result: Any, name: str) -> bool:
+    """A result's step flag: a backend method (``Repl_Result``) or a plain field (the internal
+    models)."""
+    v = getattr(result, name, False)
+    return bool(v() if callable(v) else v)
+
+
+def report_line(report: Optional[Dict[str, Any]], manager: Any, *extra: Optional[str],
+                timed_out: Optional[bool] = None) -> Optional[str]:
     """The memory line of a chunk or load report (any command's error, the report's own), or
-    None."""
+    None. ``timed_out``: the call's own flag when the report has none (a ``report: false`` load,
+    round 2 fixes A2); a timed-out call is no memory error."""
     rep = report or {}
     texts: List[Optional[str]] = [rep.get("error"), *extra]
     for c in rep.get("commands") or []:
         texts.extend(_texts(c.get("messages")))
-    return memory_line(texts, manager, timed_out=bool(rep.get("timed_out")))
+    late = bool(rep.get("timed_out")) if timed_out is None else timed_out
+    return memory_line(texts, manager, timed_out=late)
 
 
 def load_undone(session: Any, manager: Any, out: Any, report: Optional[Dict[str, Any]]) -> Optional[str]:
@@ -131,7 +141,8 @@ def load_undone(session: Any, manager: Any, out: Any, report: Optional[Dict[str,
     result, override = out
     if override or result is None or getattr(result, "success", False):
         return None
-    line = report_line(report, manager, getattr(result, "error", None))
+    timed_out = bool((report or {}).get("timed_out")) or _flag(result, "timed_out")
+    line = report_line(report, manager, getattr(result, "error", None), timed_out=timed_out)
     if line is None:
         return None
     reset_document(session, "the reset after a memory error")  # failed: poisoned, 404 (IR-46)

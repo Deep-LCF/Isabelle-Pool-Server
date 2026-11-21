@@ -34,7 +34,7 @@ from .internal_models import (
 )
 from .theory_chunks import preview_text
 from . import strict_steps
-from .import_coverage import as_header_failed, begun_with
+from .import_coverage import as_header_failed, begun_with, header_failure
 from .theory_parsing import build_theory_header, parse_theory_header
 
 logger = get_logger(__name__)
@@ -342,8 +342,7 @@ class _Isabelle_Session:
                 return result
             hdr = self.step(header, timeout=timeout, rollback_failed=True)  # server text (F14)
             if not is_syntax_successful(hdr):
-                raise SessionError(
-                    error=f"theory header failed: {self._result_error(hdr)}", execution_time=0.0)
+                raise header_failure(self._result_error(hdr), hdr)  # with its timed_out (A2)
         return result
 
     def _reset_bookkeeping(self) -> None:

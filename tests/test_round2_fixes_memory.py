@@ -170,3 +170,56 @@ def test_a1_a_real_memory_error_at_critical_suspends_every_session(api):
     assert r.status_code == 503 and body["suspension"]["cause"].startswith("a step"), body
     assert mgr.jobs[str(other.session_id)].cancelled is True
     assert memory_suspension.suspended(other) is not None
+
+
+# ---- A2 (MEM2-2): the timeout exclusion on every classifier call ----------------------------
+
+
+def test_a2_s9_a_timed_out_report_false_load_at_critical_is_a_timeout(api):
+    s, other, mgr = _two_clients("critical")
+    mgr.memory.last_state = "critical"
+    s.canned_step = SmallStepExecuteResult(success=False, subgoals=[], execution_time=30.0,
+                                           error="Interrupt", timed_out=True, inserted=True)
+    r = api(mgr).put(f"/api/v1/sessions/{SID}/document",
+                     json={"text": "theory T imports Main begin lemma x: True by auto end",
+                           "report": False}, headers=LEASE)
+    body = r.json()
+    assert r.status_code == 200 and body["retry"] == "larger_timeout", body
+    _untouched(mgr, other)
+
+
+def test_a2_s9c_a_timed_out_theory_header_at_critical_is_no_memory_error(api):
+    from server.app.errors import SessionError  # noqa: PLC0415
+    s, other, mgr = _two_clients("critical")
+    mgr.memory.last_state = "critical"
+
+    def header(*a: Any, **k: Any) -> Any:
+        err = SessionError("theory header failed: Interrupt")
+        err.timed_out = True  # the header step's own flag
+        raise err
+
+    s.enter_thy = header  # type: ignore[method-assign]
+    r = api(mgr).post(f"/api/v1/sessions/{SID}/enter_theory/T", headers=LEASE)
+    assert r.status_code != 503 and r.json().get("error") != "memory_pressure", r.json()
+    _untouched(mgr, other)
+
+
+def test_a2_the_header_step_carries_its_timeout_flag(monkeypatch):
+    """``enter_thy`` puts the header step's own ``timed_out`` on its error."""
+    import server.app.services.session as sess_mod  # noqa: PLC0415
+    from server.app.errors import SessionError  # noqa: PLC0415
+    from tests.test_memory_api import _session  # noqa: PLC0415
+    s = _session()
+    hdr = type("Hdr", (), {"timed_out": lambda self: True, "in_node": lambda self: False,
+                           "inserted": lambda self: True})()
+    s.backend.raw.enter_thy = lambda name: None
+    s.step = lambda *a, **k: hdr  # type: ignore[method-assign]
+    monkeypatch.setattr(s, "_result_error", lambda r: "Interrupt" if r is hdr else None)
+    monkeypatch.setattr(sess_mod, "begun_with", lambda *a, **k: False)
+    monkeypatch.setattr(sess_mod, "is_syntax_successful", lambda r: r is not hdr)
+    try:
+        s.enter_thy("T", imports=["Main"])
+    except SessionError as exc:
+        assert getattr(exc, "timed_out", None) is True, vars(exc)
+    else:
+        raise AssertionError("the header did not fail")

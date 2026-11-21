@@ -20,7 +20,7 @@ from typing import Any, List, Optional, Protocol, Sequence
 from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import HeaderFailed, Refused, Retry, SessionError, State
-from server.app.services.success_checker import classify_error_kind
+from server.app.services.success_checker import classify_error_kind, step_flags
 from server.app.services.threaded_backend import ThreadedBackend
 
 logger = get_logger(__name__)
@@ -75,6 +75,14 @@ def uncovered_imports(session: _BackendHolder, imports: Sequence[str]) -> List[s
                 line,
             )
     return [line for line in lines if not line.startswith(UNJUDGED_PREFIX)]
+
+
+def header_failure(error: Optional[str], hdr: Any) -> SessionError:
+    """The error of a header step that failed, carrying the step's own ``timed_out``, which the
+    memory classifier reads (round 2 fixes A2)."""
+    err = SessionError(error=f"{HEADER_FAILED_PREFIX}: {error}", execution_time=0.0)
+    err.timed_out = step_flags(hdr)["timed_out"]
+    return err
 
 
 def header_error_text(msg: str) -> str:

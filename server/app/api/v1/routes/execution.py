@@ -321,7 +321,8 @@ async def enter_theory(
                 session, session_manager), op_wait_s(budget))
     except SessionError as exc:  # a rejected header is the client's input: 422
         own = type(exc) is SessionError  # pylint: disable=unidiomatic-typecheck  (the header's)
-        if own and memory_suspension.memory_error(header_error_text(str(exc)), session_manager):
+        if own and memory_suspension.memory_error(header_error_text(str(exc)), session_manager,
+                                                  timed_out=bool(exc.timed_out)):  # A2
             raise await memory_suspension.failed(session_manager, what="a theory entry",
                                                  state=State.ROLLED_BACK, error_text=str(exc)) from None
         raise as_header_failed(exc) from None
