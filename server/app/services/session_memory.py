@@ -274,6 +274,8 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
             "heap_mb": self.heap_mb,
             "mem_sampled_at": self.mem_sampled_at or None,
             "mem_probe_error": self.mem_probe_error,
+            "last_gc_at": vars(self).get("last_gc_at"),  # the idle GC (round 2 fixes F1)
+            "gc_freed_mb": vars(self).get("gc_freed_mb"),
             "sledgehammer_mb": (
                 _mb(self.sledgehammer_rss_bytes) if self.sledgehammer_rss_bytes else 0.0
             ),
