@@ -266,6 +266,7 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     split: bool = True         # intro-split a failed splittable goal; second pass on the leaves
     parallel: int = 1          # sessions working the targets (bounded by the sledgehammer slots)
     load_timeout: float = 120.0
+    n_commands: int = -1  # the first load's command count (a helper's load must match it)
     leaf_results: List["TargetResult"] = field(default_factory=list)   # the split pass's targets
     leaves_by_split: Dict[int, List["TargetResult"]] = field(default_factory=dict)  # J4
     pass2_text: Optional[str] = None  # the split pass's text; ``text`` stays the submitted (J3)

@@ -31,9 +31,9 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
 
 from server.app.services.backend_waits import java_error_line, reraise_poisoned
 from server.app.services.sledgehammer_budget import fill_check_s
-from server.app.services.success_checker import SH_PROVED
+from server.app.services.success_checker import SH_PROVED, SH_RESTS_ON_SORRY
 
-OUTCOME_RESTS_ON_SORRY = "rests_on_sorry"
+OUTCOME_RESTS_ON_SORRY = SH_RESTS_ON_SORRY  # the interactive answers' outcome too
 S = TypeVar("S")  # fill_sorries.StepResult (that module imports this one)
 UNNAMED = "a fact proved by sorry that has no name"
 

@@ -4,7 +4,7 @@ the server package 2026-09-27 so the server has no dependency outside itself).
 """
 import json
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from server.app.core.config import Memory
 from server.repl.src.python.repl_backend_gateway import ReplResult
@@ -16,6 +16,7 @@ SH_NONE = "none"
 SH_TIMEOUT = "timeout"
 SH_ERROR = "error"
 SH_NOT_RUN = "not_run"  # no open goal: sledgehammer did not run (caller-reporting G3)
+SH_RESTS_ON_SORRY = "rests_on_sorry"  # every proof found rests on a sorry (FILL2-10, ii = (a))
 
 # "Try this: by (metis foo) (12 ms)" / "(0.4 ms)" / "(1.2 s)": the trailing timing
 # is not part of the method text that gets pasted into a proof.
@@ -23,21 +24,46 @@ _TRY_THIS_RE = re.compile(r"Try this:\s*(.+?)\s*(?:\(\s*[\d.]+\s*(?:ms|s)\s*\))?
 
 
 _SH_FIELDS = ("outcome=", "method=", "preplay=", "reason=")
+#: REPL.ML's checked suggestions (FILL2-10): "<key>=<lemmas or reason>\t<method>", one per proof
+_SH_RESTING = ("rests_on_sorry=", "unchecked=")
 
 
 def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str, str]]:
     """Split a sledgehammer answer into the printed lines (what clients see) and the
-    structured ``key=value`` lines REPL.ML appends (REPL-29): outcome, method, preplay."""
+    structured ``key=value`` lines REPL.ML appends (REPL-29): outcome, method, preplay. The
+    checked suggestions' lines are neither (``sledgehammer_resting``)."""
     shown: List[str] = []
     fields: Dict[str, str] = {}
     for line in lines or []:
         text = str(line).strip()
+        if text.startswith(_SH_RESTING):
+            continue
         key = next((k for k in _SH_FIELDS if text.startswith(k)), None)
         if key is None:
             shown.append(line)
         else:
             fields.setdefault(key[:-1], text[len(key):].strip())
     return shown, fields
+
+
+def sledgehammer_resting(lines: Optional[List[str]]) -> List[Dict[str, Any]]:
+    """The proofs sledgehammer found that are no success (FILL2-10, owner ii = (a)): each
+    ``{method, lemmas, reason}``; ``lemmas`` names the lemmas still containing sorry it rests
+    on, ``reason`` says why one could not be checked."""
+    out: List[Dict[str, Any]] = []
+    for line in lines or []:
+        text = str(line).strip()
+        if not text.startswith(_SH_RESTING):
+            continue
+        key, _, rest = text.partition("=")
+        what, _, method = rest.partition("\t")
+        if key == "rests_on_sorry":
+            out.append({"method": method.strip(), "lemmas": [n.strip() for n in what.split(",") if n.strip()],
+                        "reason": None})
+        else:
+            out.append({"method": method.strip(), "lemmas": [],
+                        "reason": f"it could not be checked for sorry ({what.strip()})"})
+    return out
 
 
 def classify_sledgehammer(
@@ -51,10 +77,16 @@ def classify_sledgehammer(
     empty answer that carried an error. An empty list is ``none``.
     Note: a false goal prints BOTH "No proof found" and "Timed out" — that is
     ``none`` (sledgehammer's own verdict), not ``timeout``.
+    The interactive query checks each proof it found (FILL2-10, owner ii = (a)): ``proved``
+    names the first that rests on no sorry; when none does, ``rests_on_sorry`` (some rest on
+    a lemma still containing sorry) or ``error`` (none could be checked), and no method.
     """
     shown, fields = sledgehammer_fields(lines)
+    resting = sledgehammer_resting(lines)
     rows = [str(l).strip() for l in shown if str(l).strip()]
     outcome = fields.get("outcome")
+    if resting and not fields.get("method"):  # every proof found is no success (FILL2-10)
+        return (SH_RESTS_ON_SORRY if any(r["lemmas"] for r in resting) else SH_ERROR), None
     if outcome is not None:  # Sledgehammer's own verdict (REPL-29); the text is a fallback
         if outcome == "some":
             method = fields.get("method")
@@ -88,6 +120,17 @@ def classify_sledgehammer(
     if any("timed out" in r or "timeout" in r for r in lowered):
         return SH_TIMEOUT, None
     return SH_NONE, None
+
+
+def resting_error(resting: List[Dict[str, Any]]) -> str:
+    """Why no proof found is a success (FILL2-10): the lemmas still containing sorry, or the
+    check that could not run."""
+    lemmas = sorted({n for r in resting for n in r["lemmas"]})
+    if lemmas:
+        return (f"every proof found rests on {', '.join(lemmas)}, which still contains sorry "
+                "(see rests_on_sorry): prove that first, or use the proof as a step (it reports "
+                "used_sorry)")
+    return "no proof found could be checked for sorry: " + "; ".join(str(r["reason"]) for r in resting)
 
 
 ERROR_KIND_MEMORY = "memory"

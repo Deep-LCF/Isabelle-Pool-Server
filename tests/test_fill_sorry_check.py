@@ -309,3 +309,65 @@ def test_the_fill_hammer_has_del_and_the_interactive_one_does_not():
     assert "(sorry_fact_override keep bwd_state)" in fill
     assert "Sledgehammer_Fact.no_fact_override" in tip
     assert 'val keep = (case drop 5 args' in ml
+
+
+# ---- part 4: the interactive answers follow the same rule (owner, ii = (a)) -----------------------
+
+from server.app.services import success_checker as sc  # noqa: E402
+
+M2_LINES = [  # what REPL.ML's checked sledgehammer query prints for the M2 goal
+    "simp: Try this: using m2_false by simp (0.3 ms)", "metis: Try this: by (metis m2_false) (2 ms)",
+    "outcome=some",
+    "rests_on_sorry=m2_false\tusing m2_false by simp", "rests_on_sorry=m2_false\tby (metis m2_false)"]
+
+
+def test_a_suggestion_resting_on_sorry_is_no_success_and_listed_apart():
+    outcome, method = sc.classify_sledgehammer(M2_LINES)
+    assert (outcome, method) == ("rests_on_sorry", None)
+    resting = sc.sledgehammer_resting(M2_LINES)
+    assert resting == [{"method": "using m2_false by simp", "lemmas": ["m2_false"], "reason": None},
+                       {"method": "by (metis m2_false)", "lemmas": ["m2_false"], "reason": None}]
+    shown, _fields = sc.sledgehammer_fields(M2_LINES)
+    assert shown == M2_LINES[:2]  # the check's lines are not shown as printed text
+
+
+def test_a_clean_suggestion_still_wins_and_the_others_are_listed():
+    lines = M2_LINES[:2] + ["Try this: by simp (1 ms)", "outcome=some", "method=by simp", M2_LINES[3]]
+    assert sc.classify_sledgehammer(lines) == ("proved", "by simp")
+    assert [r["method"] for r in sc.sledgehammer_resting(lines)] == ["using m2_false by simp"]
+
+
+def test_found_proofs_that_could_not_be_checked_are_no_success():
+    lines = ["Try this: by (metis foo) (> 1.0 s, timed out)", "outcome=some",
+             "unchecked=Timeout after 10.0s\tby (metis foo)"]
+    assert sc.classify_sledgehammer(lines) == ("error", None)
+    assert "could not be checked" in sc.sledgehammer_resting(lines)[0]["reason"]
+
+
+def test_the_routes_say_why_a_found_proof_is_no_success():
+    from fastapi.testclient import TestClient  # pylint: disable=import-outside-toplevel
+    from server.app.dependencies import get_session_manager  # pylint: disable=import-outside-toplevel
+    from server.app.main import app  # pylint: disable=import-outside-toplevel
+    from tests import test_fill_stage1a as t1  # pylint: disable=import-outside-toplevel
+
+    app.dependency_overrides[get_session_manager] = lambda: t1._Manager(  # pylint: disable=protected-access
+        t1._Session(M2_LINES, at={"found": True, "results": list(M2_LINES)}))  # pylint: disable=protected-access
+    try:
+        client = TestClient(app, raise_server_exceptions=False)
+        tip = client.post(f"/api/v1/sessions/{t1.SID}/sledgehammer", json={"timeout_s": 5},
+                          headers=t1.LEASE).json()
+        at = client.post(f"/api/v1/sessions/{t1.SID}/sledgehammer_at",
+                         json={"line": 3, "subgoal": 1, "timeout_s": 5}, headers=t1.LEASE).json()
+    finally:
+        app.dependency_overrides.pop(get_session_manager, None)
+    assert tip["success"] is False and tip["outcome"] == "rests_on_sorry" and tip["method"] is None
+    assert tip["rests_on_sorry"][0] == {"method": "using m2_false by simp", "lemmas": ["m2_false"], "reason": None}
+    assert "m2_false" in tip["error"] and (tip["state"], tip["retry"]) == ("unchanged", "change_input")
+    assert at["found"] is False and at["outcome"] == "rests_on_sorry" and at["method"] is None
+    assert at["rests_on_sorry"][1]["method"] == "by (metis m2_false)" and "m2_false" in at["error"]
+
+
+def test_the_interactive_query_checks_each_found_method():
+    ml = REPL_ML.read_text(encoding="utf-8")
+    tip = ml[ml.index("fun sledgehammer_results"):ml.index("fun sledgehammer_fill")]
+    assert "checked_outcome_lines outcome i state (! methods) printed" in tip

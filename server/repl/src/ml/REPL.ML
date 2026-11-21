@@ -23,7 +23,12 @@
                                                    chunk; empty outside a proof
      isabelle_pool_server_sledgehammer  [timeout_s, subgoal] every line sledgehammer prints;
                                                    error "Unknown proof context"
-                                                   outside a proof
+                                                   outside a proof; each found
+                                                   method is checked (FILL2-10):
+                                                   "method=" names the first that
+                                                   rests on no sorry, the others
+                                                   are "rests_on_sorry=" or
+                                                   "unchecked=" lines
      isabelle_pool_server_mem           []                  "pid=N" (where /proc exists) and
                                                    the Poly/ML statistics, one
                                                    "key=value" line each
@@ -336,6 +341,39 @@ fun fill_check timeout_s text st =
         | Exn.Exn exn => ["error=" ^ first_line exn]);
     in proves @ answer end;
 
+fun culprit_name thy name =
+  if name = "?" then "a fact proved by sorry that has no name"
+  else if String.isPrefix local_mark name then hd (space_explode "\t" (unprefix local_mark name))
+  else short_name thy name;
+
+(* the interactive answers' check (owner, ii = (a)): each found method, replayed from the host
+   state on subgoal `i` (it need not close the goal), within 10 s in all: the grace of the
+   overlay budget is at least 30 s *)
+fun checked_methods i st methods =
+  let
+    val thy = Proof_Context.theory_of (Toplevel.context_of st);
+    val deadline = Time.now () + Time.fromSeconds 10;
+    fun check m =
+      let val left = deadline - Time.now () in
+        if left <= Time.zeroTime then ("unchecked", "no time was left to check it")
+        else
+          (case Exn.result (fn () => Timeout.apply left (sorry_culprits false i m) st) () of
+            Exn.Res [] => ("clean", "")
+          | Exn.Res names => ("rests_on_sorry", commas (map (culprit_name thy) (sort_strings names)))
+          | Exn.Exn exn => ("unchecked", first_line exn))
+      end;
+  in map (fn m => (m, check m)) (distinct (op =) methods) end;
+
+(* "method=" (and "preplay=") for the first method that rests on no sorry; a
+   "rests_on_sorry=<lemmas>\t<method>" or "unchecked=<reason>\t<method>" line for each other *)
+fun checked_outcome_lines outcome i st methods printed =
+  let
+    val checked = checked_methods i st methods;
+    val clean = map #1 (filter (fn (_, (k, _)) => k = "clean") checked);
+    val others = map_filter (fn (m, (k, why)) =>
+      if k = "clean" then NONE else SOME (k ^ "=" ^ why ^ "\t" ^ m)) checked;
+  in outcome_lines outcome clean printed @ others end;
+
 (* the facts sledgehammer is told to leave out (`del:`; E4 part 2, no solver time on a proof the
    job could not use): the theory's own facts and the proof's local facts that rest on sorry,
    but those named in `keep` (the targets the fill job proved) and `this` *)
@@ -462,7 +500,7 @@ fun sledgehammer_results timeout_s i state =
             (SOME on_output) i Sledgehammer_Fact.no_fact_override bwd_state;
         val extra = if message = "" then [] else [clean_string message];
         val printed = ! collected @ extra;
-      in printed @ outcome_lines outcome (! methods) printed end);
+      in printed @ checked_outcome_lines outcome i state (! methods) printed end);
 
 (* === Sledgehammer for the server-side `fill_sorries` job (plan 2026-10-18 §1.1):
    like sledgehammer_results, hosted on the command BEFORE a `sorry`, but with

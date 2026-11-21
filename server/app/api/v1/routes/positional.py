@@ -8,7 +8,8 @@ from fastapi import APIRouter, Query
 from server.app.core.logging import get_logger
 from server.app.services.session_ops import read_wait_s, run_op
 from server.app.services.sledgehammer_budget import http_wait_at_s
-from server.app.services.success_checker import SH_PROVED, classify_sledgehammer, sledgehammer_fields
+from server.app.services.success_checker import (
+    SH_PROVED, classify_sledgehammer, resting_error, sledgehammer_fields, sledgehammer_resting)
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
 from ..memory_hooks import track_atps
@@ -18,9 +19,8 @@ from ..schemas.API_models import (
     DefinitionTarget,
     GoalsResponse,
     HoverResponse,
-    SledgehammerAtRequest,
-    SledgehammerAtResponse,
 )
+from ..schemas.automation_models import SledgehammerAtRequest, SledgehammerAtResponse
 from ..serializers import parse_command_range, parse_located_command, to_ascii
 
 router = APIRouter(tags=["positional"])
@@ -106,13 +106,15 @@ async def sledgehammer_at(
     # `found` used to copy the backend's flag, which is true whenever the overlay
     # answered — including "No proof found". A proof is found only on "Try this:".
     outcome, method = classify_sledgehammer(results, error=result.get("error"))
+    resting = sledgehammer_resting(results)  # found, but no success (FILL2-10, ii = (a))
     results, fields = sledgehammer_fields(results)  # structured lines are not shown
     return SledgehammerAtResponse(
         found=outcome == SH_PROVED,
         preplay=fields.get("preplay"),
         results=results,
-        error=result.get("error"),
+        error=result.get("error") or (resting_error(resting) if resting and outcome != SH_PROVED else None),
         execution_time=time.time() - start,
         outcome=outcome,
         method=method,
+        rests_on_sorry=resting,
     )

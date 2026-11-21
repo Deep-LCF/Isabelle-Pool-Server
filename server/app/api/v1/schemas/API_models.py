@@ -20,6 +20,9 @@ from server.app.api.v1.schemas.heap_models import (  # noqa: F401  pylint: disab
 )
 from .answer_fields import (ANSWER_ERROR, ANSWER_NOTE, ANSWER_RETRY, ANSWER_STATE, BIGSTEP_TIMEOUT,
                             NO_WALK)
+# The sledgehammer models live in automation_models.py (size gate); re-exported for older imports.
+from .automation_models import (  # noqa: F401  pylint: disable=unused-import
+    SledgehammerAtRequest, SledgehammerAtResponse, SledgehammerRequest, SledgehammerResponse)
 
 
 def _opt_safe_name(what: str):
@@ -330,36 +333,6 @@ class BigStepTheoryRequest(BaseModel):
         return reject_code_execution(v, what="theory text")
 
 
-class SledgehammerRequest(BaseModel):
-    timeout_s: int = Field(
-        default=30,
-        ge=1,
-        le=Timeouts.SLEDGEHAMMER_MAX_S,
-        description="Isabelle sledgehammer timeout in seconds (1–300).",
-    )
-
-
-class SledgehammerResponse(BaseModel):
-    success: bool = Field(
-        description="True only when a proof was found (a 'Try this:' line)."
-    )
-    suggestions: List[str]
-    raw_output: str
-    execution_time: float
-    outcome: Optional[str] = Field(
-        default=None, description="proved | none | timeout | error | not_run (no open goal: "
-                                  "sledgehammer did not run; `error` says why)"
-    )
-    preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out (REPL-29)
-    method: Optional[str] = Field(
-        default=None, description="The first 'Try this:' method text, timing cut."
-    )
-    error: Optional[str] = Field(default=None, description=ANSWER_ERROR)
-    error_kind: Optional[str] = None
-    state: Optional[str] = Field(default=None, description=ANSWER_STATE)
-    retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
-
-
 class DiagnosticRequest(BaseModel):
     command: str = Field(
         description="A single READ-ONLY Isabelle diagnostic command: thm, term, prop, typ, "
@@ -480,30 +453,6 @@ class DefinitionResponse(BaseModel):
     found: bool
     targets: List[DefinitionTarget] = Field(default_factory=list)
     error: Optional[str] = None
-
-
-class SledgehammerAtRequest(BaseModel):
-    line: int = Field(ge=1, description="1-based line whose open goal to attack "
-                                        "(jEdit cursor semantics: the command containing the line).")
-    subgoal: int = Field(default=1, ge=1, description="1-based subgoal index.")
-    timeout_s: int = Field(default=30, ge=1, le=Timeouts.SLEDGEHAMMER_MAX_S,
-                           description="Isabelle sledgehammer timeout in seconds (1–300).")
-
-
-class SledgehammerAtResponse(BaseModel):
-    found: bool = Field(
-        description="True only when a proof was found (a 'Try this:' line)."
-    )
-    results: List[str] = Field(default_factory=list)
-    error: Optional[str] = None
-    execution_time: float = 0.0
-    outcome: Optional[str] = Field(
-        default=None, description="proved | none | timeout | error"
-    )
-    preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out (REPL-29)
-    method: Optional[str] = Field(
-        default=None, description="The first 'Try this:' method text, timing cut."
-    )
 
 
 class ChunkVerifyRequest(BaseModel):
