@@ -113,6 +113,8 @@ class Fake:
                 "success": ok,
                 "error": None if ok else "*** Failed",
                 "execution_time": 1.0,
+                # the caller contract's word on a failed build (T4 reads it, EVAL2-4)
+                "retry": None if ok else "change_input",
             },
         )
 
@@ -304,6 +306,7 @@ def test_a_refusal_before_building_is_not_a_cache_hit():
                     "success": False,
                     "error": "Declared theory name",
                     "execution_time": 0.0,
+                    "retry": "change_input",
                 },
             )
 

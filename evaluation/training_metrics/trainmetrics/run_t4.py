@@ -199,6 +199,36 @@ async def in_session_file(  # pylint: disable=too-many-arguments,too-many-locals
     return out
 
 
+#: The answers that are a cold verdict on the text, by the caller contract's ``retry``, read as
+#: the MCP-comparison arbiter reads them (re-audit EVAL2-4): the text must change, or the proof
+#: needs more time than its whole budget. Every other ``retry`` (``safe``: a 200
+#: ``check_unavailable``; ``after_seconds``, ``unknown``, ``check_state``, ``never``) and an
+#: answer with none is no cold verdict.
+VERDICT_RETRIES = ("change_input", "larger_timeout")
+TEXT_LOC = ("body", "theory")  # the one request input that is the text (EVAL2-1)
+
+
+def cold_verdict(status: int, body: Dict[str, Any]) -> Optional[bool]:
+    """True (a 2xx success), False (a verdict that rejects the text: ``retry`` in
+    ``VERDICT_RETRIES``, a strict server's 422 on ``body.theory`` included), or None: no cold
+    verdict, such as a 200 ``check_unavailable`` (before, any 200 that was not a success
+    counted as a cold rejection: a false ``in_session_only``), a refusal, a 422 on T4's own
+    input (``timeout``, ``field``, ``theory_name``) or ``theory_name_refused``."""
+    if 200 <= status < 300 and body.get("success"):
+        return True
+    if body.get("retry") not in VERDICT_RETRIES:
+        return None
+    detail = body.get("detail")
+    if status == 422 and body.get("error") == "invalid_request" and isinstance(detail, list):
+        locs = [tuple(str(x) for x in e.get("loc", ())) if isinstance(e, dict) else ()
+                for e in detail]
+        if any(loc[:2] != TEXT_LOC for loc in locs):
+            return None  # T4's own request was refused, not the text
+    if status == 422 and body.get("error") == "theory_name_refused":
+        return None
+    return False
+
+
 async def cold_build(  # pylint: disable=too-many-arguments
     client: Any,
     stem: str,
@@ -208,10 +238,11 @@ async def cold_build(  # pylint: disable=too-many-arguments
     timeout_s: float,
     sem: asyncio.Semaphore,
 ) -> Dict[str, Any]:
-    """The cold verdict of ``text`` (theory ``stem``), one build. A refused or
-    failed build (not 200) is no verdict (``accepted`` None) with the server's
-    answer in ``refusal``; it is not sent again (owner, 2026-11-20, E3).
-    ``retries`` stays 0, kept for the record schema."""
+    """The cold verdict of ``text`` (theory ``stem``), one build, read by its
+    ``retry`` (``cold_verdict``). An answer that is no verdict (``accepted``
+    None: a refused or failed build, a 200 ``check_unavailable``) carries the
+    server's answer in ``refusal``; it is not sent again (owner, 2026-11-20,
+    E3). ``retries`` stays 0, kept for the record schema."""
     async with sem:
         t0 = time.monotonic()
         try:
@@ -233,15 +264,16 @@ async def cold_build(  # pylint: disable=too-many-arguments
         body = body if isinstance(body, dict) else {}
         ok = r.status_code == 200
         wall = round(time.monotonic() - t0, 3)
+        accepted = cold_verdict(r.status_code, body)
         return {
-            "accepted": bool(body.get("success")) if ok else None,
+            "accepted": accepted,
             "http": r.status_code,
             "error": (
                 None
                 if body.get("success")
                 else str(body.get("error") or body.get("detail") or "")[-300:]
             ),
-            "refusal": None if ok else answer_fields(r),
+            "refusal": None if accepted is not None else answer_fields(r),
             "server_s": body.get("execution_time"),
             # the server keeps successful builds in a per-process cache and
             # answers a hit with execution_time 0.0 (review a0ddeaa S1)

@@ -117,6 +117,13 @@ Ubuntu server; if the two differ, this README is right.
   close for 60 s, and a T6 advance once at 600 s. Kept: polls of a running call's state, waits for a server to come
   up, T5's budget ladder (a seed that times out is run at the next budget: the measurement itself), and a census
   rerun that you start, which runs the files whose acquire failed.
+- **T4's cold verdict reads `retry`** (re-audit EVAL2-4, 2026-11-21), as the MCP-comparison arbiter does
+  (`run_t4.cold_verdict`): accepted for a 2xx success; rejected when `retry` is `change_input` or `larger_timeout`
+  (a strict server's 422 on the text included); no cold verdict (`cold.accepted` null, the answer in
+  `cold.refusal`) for every other answer: a 200 `check_unavailable` (`retry: safe`), a failure with no `retry`, a
+  422 on T4's own request (`timeout`, `field`, `theory_name`), `theory_name_refused`, a 409 or 503. Cells run before
+  2026-11-21 counted every 200 that was not a success as a cold rejection (a 200 `check_unavailable` showed as a
+  false `in_session_only` safety finding) and every non-200 as no verdict.
 - **Integrity**: T3, T6a and T6b check the node source at points where no restore's pending work can be absorbed (a
   source read waits for a stable snapshot); T5 hashes the source before a seed and after the attempt.
 - **Resolution**: `verify_chunk` re-reads the node every 0.1 s (`session.output_delay`); every latency steps by it;
