@@ -41,8 +41,10 @@ class Config:
 
     # Idle release (owner decision M8): a connection with no tool call for this many seconds
     # has its theory session closed (as when its MCP session ends); its next call says so.
-    # Default 1800 = the server's session idle timeout; 0 disables.
-    IDLE_RELEASE_S: float = env_float(_P, "IDLE_RELEASE_S", 1800.0)
+    # Default 0 = off (owner, 2026-11-21: off until the soft release with resume, D5, replaces
+    # it). Off, a held lease lives until the server's lease reaper (ISABELLE_MAX_LEASE_AGE
+    # after its last use, 7200 s by default).
+    IDLE_RELEASE_S: float = env_float(_P, "IDLE_RELEASE_S", 0.0)
 
     # Transport: "stdio" (local) or "streamable-http" (remote).
     TRANSPORT: str = env_str(_P, "TRANSPORT", "stdio")

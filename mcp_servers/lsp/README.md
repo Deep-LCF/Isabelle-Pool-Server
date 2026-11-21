@@ -50,11 +50,13 @@ that is not closed: it stays leased until the server's lease reaper (`ISABELLE_M
 earlier connection's files or fill job** (`isabelle_fill_status` answers `no_fill_job`), so
 collect a job's `patched_text` before you disconnect.
 
-**Idle release.** A connection that makes no tool call for `ISABELLE_MCP_LSP_IDLE_RELEASE_S`
-seconds (default 1800, the server's session idle timeout; `0` disables) has its file sessions
-released the same way, by a timer of the MCP process (a call in flight keeps its connection
-from being idle). So a client that stops without ending its MCP session (a crash, no `DELETE`)
-holds its leases for that long, not until the server's lease reaper (`ISABELLE_MAX_LEASE_AGE`).
+**Idle release (off by default).** With `ISABELLE_MCP_LSP_IDLE_RELEASE_S` set to a number of
+seconds (default `0`, off: owner, 2026-11-21, until a soft release with resume replaces it), a
+connection that makes no tool call for that long has its file sessions released the same way,
+by a timer of the MCP process (a call in flight keeps its connection from being idle). Off, a
+client that stops without ending its MCP session (a crash, no `DELETE`) holds its leases until
+the server's lease reaper (`ISABELLE_MAX_LEASE_AGE`, 7200 s after the last use; the server's
+`ISABELLE_IDLE_TIMEOUT` applies only to sessions with no lease); on, it holds them that long.
 The connection's next call starts fresh (a file call opens its file again on a new session;
 call `isabelle_open` first to choose a task group or heap again), and its answer says so in
 `mcp_note` (an `MCP NOTE:` paragraph after a non-object answer, or in the error): how long the
@@ -136,7 +138,7 @@ parser (client wrapper: `async_client.parse_theory_header`).
 | `..._MAX_PARALLEL` | 4 | multi_attempt fan-out cap |
 | `..._SCRATCH_POOL_SIZE` | 4 | warm scratch sessions per context |
 | `..._CLOSE_DESTROYS` | false | `isabelle_close` destroys (teardown) instead of warm-releasing |
-| `..._IDLE_RELEASE_S` | 1800 | a connection with no tool call for this long has its file sessions released (as when its MCP session ends); its next call says so in `mcp_note` and starts fresh; `0` disables |
+| `..._IDLE_RELEASE_S` | 0 (off) | when set: a connection with no tool call for this long has its file sessions released (as when its MCP session ends); its next call says so in `mcp_note` and starts fresh; `0` disables |
 | `..._FILL_TIMEOUT_S` / `..._FILL_MAX_TOTAL_S` | 30 / 600 | fill_sorries: sledgehammer budget per `sorry` / wall budget per job (server defaults `ISABELLE_FILL_*`) |
 | `..._FILL_PATIENCE_S` / `..._FILL_POLL_S` | 240 / 3 | how long `isabelle_fill_sorries` waits before returning `continuing: true` (keep ≤ the MCP client's tool timeout − 60) / poll interval |
 | `..._TRANSPORT` | `stdio` | `stdio` or `streamable-http` |

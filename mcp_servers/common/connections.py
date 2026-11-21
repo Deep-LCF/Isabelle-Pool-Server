@@ -48,9 +48,9 @@ of the pool may change); the drop runs at the next safe point: a loop callback, 
 ``key`` call.
 
 Idle release (owner decision M8, 2026-11-20): a connection with no tool call for ``idle_s``
-seconds (``ISABELLE_MCP_IDLE_RELEASE_S`` / ``ISABELLE_MCP_LSP_IDLE_RELEASE_S``, default 1800,
-the server's session idle timeout; 0 disables) is released through the same path as
-``on_end``, by a timer task of the MCP process itself (``Connections._tick``, started by the
+seconds (``ISABELLE_MCP_IDLE_RELEASE_S`` / ``ISABELLE_MCP_LSP_IDLE_RELEASE_S``; default 0, off,
+owner 2026-11-21, until the soft release with resume, D5, replaces it) is released through the
+same path as ``on_end``, by a timer task of the MCP process itself (``Connections._tick``, started by the
 first call; no FastMCP attribute). The tool guard counts the calls in flight (``begin`` /
 ``end``), so a connection is idle only while none runs. Its handle stays: the next call it makes
 gets the notice (``end`` returns it) that its sessions were released and that the call started
@@ -86,7 +86,7 @@ CLOSE_SOON_FOR_S = 5.0
 # what a SIGTERM under stdio leaves the release before the process ends (below the 2 s after
 # which mcp's own stdio client sends SIGKILL)
 TERM_BUDGET_S = 1.5
-IDLE_RELEASE_S = 1800.0  # the default idle release (M8): the server's session idle timeout
+IDLE_RELEASE_S = 0.0  # the default idle release (M8): off (owner, 2026-11-21; D5 replaces it)
 
 _RUN: ContextVar[Optional[Set[Any]]] = ContextVar("ips_mcp_session_run", default=None)
 # the end releases running now (``_end``): a SIGTERM waits for them within its budget

@@ -340,3 +340,71 @@ def test_e1_stepwise_a_sigterm_with_stdin_open_closes_the_theory_first(tmp_path)
     print("E1 SIGTERM stepwise:", rows, code)
     assert "close t1: ok" in rows, err[-2000:]
     assert code == -signal.SIGTERM
+
+
+# ---------------------------------------------------------------------------- F4 (MCP2-8)
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+IDLE_VARS = ("ISABELLE_MCP_IDLE_RELEASE_S", "ISABELLE_MCP_LSP_IDLE_RELEASE_S")
+
+
+def _idle_release_setting(server: str, **env) -> float:
+    """``Config.IDLE_RELEASE_S`` of a fresh process with exactly ``env`` for the two vars."""
+    import subprocess  # pylint: disable=import-outside-toplevel
+    full = {k: v for k, v in os.environ.items() if k not in IDLE_VARS}
+    full.update(env, PYTHONPATH=REPO, PYTHONDONTWRITEBYTECODE="1")
+    out = subprocess.run([sys.executable, "-c", f"from mcp_servers.{server}.config import Config;"
+                          " print(Config.IDLE_RELEASE_S)"], env=full, cwd=REPO, check=True,
+                         capture_output=True, text=True, timeout=60)
+    return float(out.stdout.strip())
+
+
+@pytest.mark.parametrize("server", ["lsp", "stepwise"])
+def test_f4_the_idle_release_is_off_by_default_and_a_value_turns_it_on(server):
+    """Owner, decision 8 re-decided (2026-11-21): the idle release defaults to 0 (off) until
+    D5 replaces it; a value set in the environment still turns it on."""
+    var = "ISABELLE_MCP_LSP_IDLE_RELEASE_S" if server == "lsp" else "ISABELLE_MCP_IDLE_RELEASE_S"
+    assert _idle_release_setting(server) == 0.0
+    assert _idle_release_setting(server, **{var: "1800"}) == 1800.0
+
+
+def test_f4_off_releases_nothing_and_starts_no_timer(tmp_path):
+    """With the default, a connection idle for a very long time keeps its sessions, and the
+    first call starts no timer task."""
+    from mcp_servers.common.connections import Connections  # pylint: disable=import-outside-toplevel
+    from mcp_servers.lsp.config import Config  # pylint: disable=import-outside-toplevel
+    if any(v in os.environ for v in IDLE_VARS):
+        pytest.skip("the idle release is set in this environment")
+    released = []
+
+    async def release(conn):
+        released.append(conn)
+        return ["something"]
+
+    conns = Connections(release, lambda conn: [], idle_s=Config.IDLE_RELEASE_S)
+    now = [0.0]
+    conns.clock = lambda: now[0]
+
+    async def run():
+        conn = conns.key(object())
+        now[0] += 10 ** 9
+        return conn, await conns.release_idle(), conns._timer  # pylint: disable=protected-access
+
+    _, swept, timer = asyncio.run(run())
+    assert swept == [] and released == [] and timer is None
+
+
+def test_f4_no_text_calls_the_idle_release_the_servers_idle_timeout():
+    """MCP2-8: the server's ISABELLE_IDLE_TIMEOUT applies to sessions with no lease; a held
+    lease lives until ISABELLE_MAX_LEASE_AGE. No README or config comment of the MCP servers
+    may call the idle release "the server's (session) idle timeout"."""
+    import re  # pylint: disable=import-outside-toplevel
+    wrong = re.compile(r"server's\s+(session\s+)?idle\s+timeout", re.I)
+    hits = []
+    for top, _, files in os.walk(os.path.join(REPO, "mcp_servers")):
+        for name in files:
+            if name.endswith((".py", ".md")):
+                path = os.path.join(top, name)
+                with open(path, encoding="utf-8") as fh:
+                    if wrong.search(fh.read()):
+                        hits.append(os.path.relpath(path, REPO))
+    assert hits == []

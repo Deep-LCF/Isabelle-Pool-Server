@@ -15,12 +15,13 @@ client wrappers added in Phase 0); it does **not** modify or patch Isabelle.
   that is seconds (mcp's own client sends SIGTERM 2 s after it closes stdin and SIGKILL 2 s
   later; on SIGTERM the MCP waits at most 1.5 s more), so a session whose operation outlasts
   that stays leased until the server's lease reaper (`ISABELLE_MAX_LEASE_AGE`, 7200 s after
-  its last use), and the MCP's log names it. A connection that makes no
-  tool call for `ISABELLE_MCP_IDLE_RELEASE_S` seconds (default 1800, the server's session idle
-  timeout; `0` disables) has its theory session closed the same way, by a timer of the MCP
-  process, so a client that goes away without ending its MCP session holds it that long, not
-  until the server's lease reaper; its next call says so (`mcp_note`, or in the error: "call
-  enter_theory first") and starts fresh. No record of the
+  its last use), and the MCP's log names it. With `ISABELLE_MCP_IDLE_RELEASE_S` set to a
+  number of seconds (default `0`, off: owner, 2026-11-21, until a soft release with resume
+  replaces it), a connection that makes no tool call for that long has its theory session
+  closed the same way, by a timer of the MCP process; its next call says so (`mcp_note`, or in
+  the error: "call enter_theory first") and starts fresh. Off, a client that goes away without
+  ending its MCP session holds its session until the server's lease reaper
+  (`ISABELLE_MAX_LEASE_AGE`, 7200 s after the last use). No record of the
   MCP keeps a connection's MCP session object alive (a handle refers to it weakly): should the
   object be collected without that end, its session is closed the same way, or, when no
   release can run, the MCP forgets it and logs it as residue for the server's reaper.
@@ -92,8 +93,8 @@ ISABELLE_MCP_TRANSPORT=streamable-http ISABELLE_MCP_PORT=8848 python -m mcp_serv
 ## Config (env)
 `ISABELLE_MCP_SERVER_URL` (default `http://localhost:8000`), `ISABELLE_MCP_FIELD` (`HOL`),
 `ISABELLE_MCP_MAX_PARALLEL` (`4`), `ISABELLE_MCP_CHUNK_TIMEOUT` (`180`),
-`ISABELLE_MCP_HTTP_TIMEOUT` (`600`), `ISABELLE_MCP_IDLE_RELEASE_S` (`1800`; `0` disables the
-idle release), `ISABELLE_MCP_TRANSPORT` (`stdio`|`streamable-http`),
+`ISABELLE_MCP_HTTP_TIMEOUT` (`600`), `ISABELLE_MCP_IDLE_RELEASE_S` (`0`: the idle release is
+off; a number of seconds turns it on), `ISABELLE_MCP_TRANSPORT` (`stdio`|`streamable-http`),
 `ISABELLE_MCP_HOST`, `ISABELLE_MCP_PORT` (`8848`).
 
 ## Run an agent proof (Claude in the loop)
