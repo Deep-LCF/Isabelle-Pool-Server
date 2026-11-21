@@ -243,6 +243,9 @@ class Memory:
     # snapshot; a create then decides on that one reading (no re-reads before a
     # refusal: owner, round 2 decision 3).
     EVICTION_SETTLE_S: Final    = float(os.getenv("ISABELLE_MEMORY_EVICTION_SETTLE_S", "2.0"))
+    # A closed session's memory (its last RSS reading) counts as free for admission until the
+    # reading shows it freed, at most this long (round 2 fixes B4: no re-read, no retry).
+    RELEASE_LEDGER_S: Final = float(os.getenv("ISABELLE_MEMORY_RELEASE_LEDGER_S", "20"))
 
 
 class Timeouts:

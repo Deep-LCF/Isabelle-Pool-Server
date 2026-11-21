@@ -489,3 +489,80 @@ def test_b3_a_suspension_shows_with_its_marked_sessions():
     assert sus["active"] is True and sus["sessions_marked"] == 1 and sus["cause"], sus
     assert body["sessions"][0]["suspended"] is True
     assert "marked" not in sus  # the ids live on the rows, not in the summary
+
+
+# ---- B4 (M5, MEM2-10): a create right after a close is admitted on one reading ---------------
+
+
+def test_b4_a_create_right_after_a_close_is_admitted_on_one_reading():
+    """The cgroup still shows a session that was just closed (accounting lags the prover's
+    exit); its memory counts as free until the reading shows it, so the create is admitted on
+    its one reading, with no re-read and no wait."""
+    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from tests.test_memory_batch3 import _FakeGateway, _monitor, _snap  # noqa: PLC0415
+    from tests.test_memory_api import _session  # noqa: PLC0415
+    from tests.test_memory_batch3 import mp  # noqa: PLC0415
+    import uuid as _uuid  # noqa: PLC0415
+
+    old = mp.SESSION_ESTIMATES_MB.copy()
+    mp.SESSION_ESTIMATES_MB["HOL"] = 2048
+    try:
+        sm = SessionManager()
+        sm.memory = _monitor()
+        sm.memory.read = lambda: _snap(11500, 14336)  # type: ignore[method-assign]  # 80 %: +2 GB is refused
+        sm.memory_management_enabled = True
+        sm.gateway = _FakeGateway()
+        sm._ensure_gateway = lambda: None  # type: ignore[method-assign]
+
+        class _Thy:
+            created_files: list = []
+
+            def gen_file(self, name: str, deps: Any) -> Any:
+                return type("R", (), {"data": f"{name}.thy", "err": None})()
+
+        sm.thy_init = _Thy()
+        closing = _session()
+        closing.session_id = _uuid.uuid4()
+        closing.rss_bytes = 3000 * 1024 * 1024  # its last RSS reading
+        closing.acquire_lease("L0")
+        sm._lru[closing.session_id] = closing
+        sm.close_session(closing.session_id, lease_id="L0")
+        reads: list = []
+        real = sm._relieve_memory_pressure
+
+        def relieve(where: str, extra: int = 0) -> Any:
+            reads.append(where)
+            return real(where, extra)
+
+        sm._relieve_memory_pressure = relieve  # type: ignore[method-assign]
+
+        async def create() -> Any:
+            try:
+                return await sm._create_session(["Main"], "HOL", lease_id="L1")
+            except Exception as exc:  # pylint: disable=broad-exception-caught
+                return exc
+
+        got = asyncio.run(create())
+        assert type(got).__name__ == "MemoryAwareSession", got
+        assert len(reads) == 1, reads
+        got.close()
+    finally:
+        mp.SESSION_ESTIMATES_MB.clear()
+        mp.SESSION_ESTIMATES_MB.update(old)
+
+
+def test_b4_the_ledger_ends_when_the_reading_shows_the_release_or_its_bound_passes(monkeypatch):
+    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from tests.test_memory_batch3 import _monitor, _snap  # noqa: PLC0415
+    sm = SessionManager()
+    sm.memory = _monitor()
+    sm.memory.last_snapshot = _snap(11500, 14336)
+    s = _undo_session()
+    s.rss_bytes = 3000 * 1024 * 1024
+    sm.note_release(s)
+    assert sm.pending_release_bytes(_snap(11500, 14336)) == s.rss_bytes
+    assert sm.pending_release_bytes(_snap(8400, 14336)) == 0  # the reading shows it: gone
+    sm.note_release(s)
+    import server.app.services.memory_policy as mpol  # noqa: PLC0415
+    monkeypatch.setattr(mpol.time, "time", lambda: 10 ** 10)
+    assert sm.pending_release_bytes(_snap(11500, 14336)) == 0  # past its bound

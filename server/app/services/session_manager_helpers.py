@@ -99,7 +99,11 @@ class SessionManagerHelpersMixin:
     def pop_ended_locked(self, sid: uuid.UUID, reason: str) -> Any:
         """Take a session out of the pool and record why. Caller holds ``_lock``."""
         self.note_ended(sid, reason)
-        return self._lru.pop(sid, None)
+        session = self._lru.pop(sid, None)
+        note = getattr(self, "note_release", None)  # its memory counts as freed (round 2 fixes B4)
+        if session is not None and note is not None:
+            note(session)
+        return session
 
     def missing(self, sid: uuid.UUID, lease_id: Optional[str] = None) -> SessionNotFound:
         """The 404 for an id not in the pool: why it ended, if this server ended it. Session ids

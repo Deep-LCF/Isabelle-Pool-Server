@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import dataclasses
 import contextvars
 import threading
 import time
@@ -146,19 +147,61 @@ class MemoryPolicyMixin:
         S2): the plain rule, then used + ``extra_bytes`` (reserved in-flight
         work + the field's estimate; computed here unless the caller already
         has it) under the threshold and the floor."""
+        snapshot = self.admission_snapshot(snapshot)  # ended sessions count as freed (B4)
         if not self.memory.can_admit(snapshot):
             return False
         extra = self.session_budget_bytes(field) if extra_bytes is None else extra_bytes
         return self.memory.can_admit(snapshot, extra_bytes=extra)
+
+    # ----- pending releases (round 2 fixes B4, M5) --------------------------------------------
+
+    def _ledger(self) -> "Tuple[threading.Lock, List[Tuple[int, Optional[int], float]]]":
+        held = self.__dict__.get("_release_ledger")
+        if held is None:
+            held = self.__dict__["_release_ledger"] = (threading.Lock(), [])
+        return held
+
+    def note_release(self, session: Any) -> None:
+        """A session ended: its last RSS reading counts as free for admission until the memory
+        reading shows it freed (below the reading at its end by that much), at most
+        ``Memory.RELEASE_LEDGER_S``. A session never measured adds nothing."""
+        rss = getattr(session, "rss_bytes", None)
+        if not rss:
+            return
+        last = getattr(self.memory, "last_snapshot", None)
+        before = getattr(last, "used_bytes", None)
+        lock, ledger = self._ledger()
+        with lock:
+            ledger.append((int(rss), before, time.time() + Memory.RELEASE_LEDGER_S))
+
+    def pending_release_bytes(self, snapshot: MemorySnapshot) -> int:
+        """The memory of ended sessions that ``snapshot`` does not yet show as freed."""
+        now, total = time.time(), 0
+        lock, ledger = self._ledger()
+        with lock:
+            keep = [(rss, before, until) for rss, before, until in ledger
+                    if now < until and not (before is not None
+                                            and snapshot.used_bytes <= before - rss)]
+            ledger[:] = keep
+            total = sum(rss for rss, _b, _u in keep)
+        return total
+
+    def admission_snapshot(self, snapshot: MemorySnapshot) -> MemorySnapshot:
+        """``snapshot`` with the pending releases counted as free: the reading admission uses."""
+        pending = self.pending_release_bytes(snapshot)
+        if not pending:
+            return snapshot
+        return dataclasses.replace(snapshot, used_bytes=max(0, snapshot.used_bytes - pending))
 
     def admission_facts(self, snapshot: MemorySnapshot) -> Dict[str, Any]:
         """Whether the server's own admission rule would admit a new session (per field with an
         estimate, and the default field) or a build now, and the headroom in MB (round 2 fixes
         B3, M3): facts, no advice; the check under the lock still decides the real call."""
         room_of = getattr(self.memory, "headroom_bytes", None)  # a monitor without it: null
+        seen = self.admission_snapshot(snapshot)  # the reading admission uses (B4)
 
         def mb(extra: int) -> Optional[float]:
-            room = room_of(snapshot, extra) if callable(room_of) else None
+            room = room_of(seen, extra) if callable(room_of) else None
             return None if room is None else round(room / (1024.0 * 1024.0), 1)
 
         on = self.memory_management_enabled
@@ -173,6 +216,7 @@ class MemoryPolicyMixin:
 
     def admits_build(self, snapshot: MemorySnapshot) -> bool:
         """Budget rule for one more `isabelle build` process."""
+        snapshot = self.admission_snapshot(snapshot)  # ended sessions count as freed (B4)
         if not self.memory.can_admit(snapshot):
             return False
         extra = self.reserved_bytes() + Memory.BUILD_ESTIMATE_MB * 1024 * 1024
@@ -232,6 +276,7 @@ class MemoryPolicyMixin:
             if job is not None and job.get("status") in ("queued", "running"):
                 job = {**job, "status": "error", "error": f"the job stopped: {why}"}
             session = self._lru.pop(session_id)
+            self.note_release(session)  # its memory counts as freed until the reading shows it
             if hasattr(self, "note_ended"):  # its next caller learns why (G22); the job stops and
                 # is forgotten there (B2, J-N2); the job goes to the holder's lease only (J11b)
                 self.note_ended(session_id, why, getattr(session, "lease_id", None),
