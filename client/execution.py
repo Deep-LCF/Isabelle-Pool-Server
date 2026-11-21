@@ -37,6 +37,15 @@ def sledgehammer_wait_s(timeout_s: float) -> float:
     return 2 * one + HOOKS_MARGIN_S
 
 
+
+#: How long past a big-step request's own ``timeout`` the client waits for its answer (round 2
+#: fixes C1, re-audit BIG2-4). The server answers a build that timed out only after it has
+#: killed the build's process group and reaped it (``build_verify.kill_build_tree``: SIGTERM,
+#: then SIGKILL, then a reap bounded by 30 s), and the answer (200 ``larger_timeout``, 503
+#: ``bigstep_time_cut``) must reach the caller instead of a client timeout. At least that kill
+#: bound, with room for the request's own setup.
+BIGSTEP_ANSWER_GRACE_S = 60.0
+
 class ExecutionMixin(ClientBase):
     async def execute_command(
         self,
@@ -330,11 +339,11 @@ class ExecutionMixin(ClientBase):
         }
         if dependencies:
             payload["dependencies"] = dependencies
-        return await self._request(
+        return await self._request(  # the server answers a timed-out build after its kill (C1)
             "POST",
             f"{BASE_URL}/bigstep",
             json_body=payload,
-            timeout=timeout,
+            timeout=timeout + BIGSTEP_ANSWER_GRACE_S,
         )
 
     async def verify_bigstep_file(
