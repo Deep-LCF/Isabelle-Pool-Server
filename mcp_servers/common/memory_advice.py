@@ -20,15 +20,34 @@ and leaves the choice to the caller; nothing here (or anywhere in the MCP) repea
 A step whose prover ran out of memory answers the memory 503 with ``state`` ``rolled_back``
 (a document load: ``reset``) and a ``suspension``: the advice says what the call left and that
 a memory error suspended the server's sessions.
+
+Which memory ran out (owner decision 3, Part B, 2026-11-21): the server's memory answers (the
+503 ``memory_pressure`` of a step, chunk, load, ``enter_theory``, fill POST or big-step; 409
+``bigstep_busy`` for its memory check; 409 ``heap_busy``) carry ``memory_scope``
+(``prover_cap``: one prover reached its own ML heap limit while the server had room, so the
+same text fails again; ``container``: the server as a whole ran out, so the call can work once
+memory frees; ``unknown``), the failing prover's last probe (``heap_mb``, ``rss_mb``,
+``probe_age_s``) and ``check`` (the server's memory endpoint). The MCP passes them through,
+words the advice by scope, and names its own memory tool as ``check`` (never a server path).
+``GET /api/v1/memory`` adds ``admission`` (would the server admit a new session per field, or a
+build, now; with the headroom) and ``suspension``: the memory status tool shows them and names
+them in its advice as facts. Nothing names a time to wait (no timer: the caller checks first).
 """
 
 from __future__ import annotations
 
 import json
-import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from .memory_facts import (  # noqa: F401  (SCOPE_TEXT, probe_line re-exported)
+    SCOPE_FIELDS,
+    SCOPE_TEXT,
+    _when,
+    admission_lines,
+    probe_line,
+    scope_lines,
+)
 from .registry import KIND_SCRATCH, KIND_THEORY, Entry, SessionRegistry
 
 MEMORY_PRESSURE = "memory_pressure"
@@ -124,22 +143,19 @@ def retry_line(body: Dict[str, Any], retry_after_s: Any, tools: "ToolNames") -> 
 def contract_answer(info: Dict[str, Any], tools: "ToolNames") -> Dict[str, Any]:
     """The agent-facing form of a failure that carries the server's contract fields: the word,
     why, the state left, the retry and its advice; other fields of the body (findings, uncovered
-    imports, a lost session's fill job) pass through (caller-reporting M1-M3)."""
+    imports, a lost session's fill job, a memory answer's scope and probe) pass through
+    (caller-reporting M1-M3); ``check`` names the MCP's own memory tool."""
     body = info["body"]
     out = {k: body.get(k) for k in CONTRACT_FIELDS if body.get(k) is not None}
     out.update({k: v for k, v in body.items() if k not in out and k != "detail"})
     out["detail"] = info["detail"]
-    line = retry_line(body, info["retry_after_s"], tools)
-    if line:
-        out["advice"] = [line]
+    if "check" in body:
+        out["check"] = tools.memory_status
+    lines = [ln for ln in (retry_line(body, info["retry_after_s"], tools),) if ln]
+    lines += scope_lines(body, tools)
+    if lines:
+        out["advice"] = lines
     return out
-
-
-def _when(since: Any) -> str:
-    try:
-        return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(float(since)))
-    except (TypeError, ValueError, OverflowError):
-        return "an earlier time"
 
 
 def suspension_line(suspension: Any) -> Optional[str]:
@@ -386,8 +402,10 @@ def memory_answer(  # pylint: disable=too-many-arguments
                  if facts.get("suspension") else
                  "Nothing ran: the server admitted nothing under this memory pressure.")]
     lines += [ln for ln in (suspension_line(facts.get("suspension")),) if ln]
-    lines += advise({**facts, "retry_after_s": seconds}, owned, tools=tools,
-                    failures=failures, idle_s=idle_s, now=now)
+    lines += scope_lines(facts, tools)
+    if facts.get("memory_scope") != "prover_cap":  # releasing sessions frees no prover's own cap
+        lines += advise({**facts, "retry_after_s": seconds}, owned, tools=tools,
+                        failures=failures, idle_s=idle_s, now=now)
     out: Dict[str, Any] = {
         "error": MEMORY_PRESSURE,
         "detail": info["detail"],
@@ -404,8 +422,41 @@ def memory_answer(  # pylint: disable=too-many-arguments
     for key in ("suspension", "note"):
         if facts.get(key) is not None:
             out[key] = facts[key]
+    out.update({k: facts[k] for k in SCOPE_FIELDS if k in facts})  # a null probe passes too
+    if "check" in facts:  # the server's memory endpoint: the agent calls the MCP's own tool
+        out["check"] = tools.memory_status
     if seconds:
         out["retry_after_s"] = seconds
+    return out
+
+
+def memory_status_answer(  # pylint: disable=too-many-arguments
+    facts: Dict[str, Any],
+    owned: List[Entry],
+    *,
+    tools: ToolNames,
+    idle_s: float = 120.0,
+    now: Optional[float] = None,
+) -> Dict[str, Any]:
+    """The memory status tool's answer from ``GET /api/v1/memory`` (both MCP servers): the
+    tier, the numbers, the caller's sessions and what others hold, the server's ``admission``
+    and ``suspension`` facts, and the advice: the release advice while memory is tight, and
+    the admission and suspension facts in words whenever the server gives them."""
+    state = facts.get("state")
+    memory = facts.get("memory") or {}
+    advice = (advise(facts, owned, tools=tools, idle_s=idle_s, now=now)
+              if state in ("warning", "critical") else [])
+    out: Dict[str, Any] = {
+        "state": state,
+        "memory": {k: memory.get(k)
+                   for k in ("used_mb", "limit_mb", "available_mb", "pressure_pct")},
+        "your_sessions": [e.to_agent(now) for e in owned],
+        "others": others_summary(facts, {e.session_id for e in owned}),
+        "advice": advice + admission_lines(facts),
+    }
+    for key in ("admission", "suspension"):
+        if facts.get(key) is not None:
+            out[key] = facts[key]
     return out
 
 

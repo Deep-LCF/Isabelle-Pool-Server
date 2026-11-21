@@ -84,7 +84,7 @@ Memory (see "Memory protocol" below):
 | Tool | What it does |
 |---|---|
 | `isabelle_list_sessions()` | What this MCP holds for you (your open files + its warm scratch sessions, which every connection shares): idle time, expiry, memory per session (`ref` is display-only) |
-| `isabelle_memory_status()` | Server memory state, used/limit, what you hold vs. what others hold (other connections' files included), advice |
+| `isabelle_memory_status()` | Server memory state, used/limit, what you hold vs. what others hold (other connections' files included), whether the server would admit a new session (per field) or a build now (`admission`), an active `suspension`, advice |
 | `isabelle_release_idle(max_idle_s?)` | Close idle warm scratch sessions; with `max_idle_s > 0` also release your idle open files, never another connection's (opt-in: next query reloads) |
 
 Read-only (each syncs first):
@@ -185,10 +185,11 @@ destroy=true)`), and — when the memory is held by other clients, builds, or ex
 stop and tell the user. The memory answers say `retry: unknown` (owner decision M3): the server
 cannot tell whether a retry helps, gives no `retry_after_s`, and the MCP names no time of its
 own; decide from the facts. A call whose prover ran out of memory answers `memory_pressure` with
-`state: rolled_back` (a file load: `reset`) and the server's `suspension` (`since`, `cause`):
-every session of the server is suspended, fill jobs cancelled and background runs reset; while
+`state: rolled_back` (a file load: `reset`) and, when the server suspended its sessions (at
+the critical tier only), its `suspension` (`since`, `cause`): every session of the server is
+suspended, fill jobs cancelled and background runs reset; while
 the memory is critical a call that adds text is refused (`state: unchanged`), and the first such
-call after it drops below critical runs. `state` is what the call left, `memory_state` the tier;
+call after it drops below critical runs. `state` is what the call left, `memory_state` the tier. Each memory answer (the 503 `memory_pressure`; 409 `bigstep_busy` for its memory check; 409 `heap_busy`) also says which memory ran out, `memory_scope`: `prover_cap` (this call's own prover reached its ML heap cap while the server had room: the same text fails again, so change it or split it; the advice then names no release), `container` (the server as a whole ran out: the call may work once memory frees; read `isabelle_memory_status()` first), or `unknown`. It carries the prover's last probe (`heap_mb`, `rss_mb`, `probe_age_s`, each may be null) and `check`, which names `isabelle_memory_status()`. That tool shows the server's `admission` (would it admit a new session for each field, or a build, right now, with the headroom in MB) and an active `suspension`, as facts; nothing names a time to wait.
 `failures_in_a_row` counts the refusals in a row (also those a tool answers itself, such as a
 `multi_attempt` candidate's), and from the second the advice says to stop and tell the user. Knobs: `ISABELLE_MCP_LSP_SCRATCH_IDLE_S`
 (default 300 s, warm scratch TTL) and `ISABELLE_MCP_LSP_ADVICE_IDLE_S` (default 120 s).

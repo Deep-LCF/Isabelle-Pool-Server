@@ -15,9 +15,9 @@ from mcp.server.fastmcp import Context, FastMCP
 
 from client.async_client import PoolAsyncClient
 
-from ..common import advise, make_guard, others_summary
+from ..common import make_guard
 from ..common.connections import release_on_end, run_stdio
-from ..common.memory_advice import translate_http_error
+from ..common.memory_advice import memory_status_answer, translate_http_error
 from .config import TOOLS, Config
 from .pool import SessionPool
 
@@ -327,33 +327,18 @@ async def list_my_sessions(ctx: Context) -> str:
 async def memory_status(ctx: Context) -> str:
     """Prover-server memory: state (ok / warning / critical), used vs limit,
     what this connection holds, what others hold (sessions, task groups,
-    builds, external pressure), and advice when memory is tight. Call it
-    after a memory_pressure error or a MEMORY REMINDER; if the advice says
-    the memory is held by others, stop and tell the user."""
+    builds, external pressure), whether the server would admit a new session
+    (per field) or a build right now (`admission`), an active memory
+    suspension, and advice when memory is tight. Call it after a
+    memory_pressure error or a MEMORY REMINDER, before you call again; if the
+    advice says the memory is held by others, stop and tell the user."""
     c = await pool.client()
     owner = pool.conn_key(ctx)
     facts = await c.memory_status()
     pool.registry.merge(facts.get("sessions") or [])
     owned = pool.registry.owned(owner)
-    state = facts.get("state")
-    memory = facts.get("memory") or {}
-    return json.dumps(
-        {
-            "state": state,
-            "memory": {
-                k: memory.get(k)
-                for k in ("used_mb", "limit_mb", "available_mb", "pressure_pct")
-            },
-            "your_sessions": [e.to_agent() for e in owned],
-            "others": others_summary(facts, {e.session_id for e in owned}),
-            "advice": (
-                advise(facts, owned, tools=TOOLS, idle_s=Config.ADVICE_IDLE_S)
-                if state in ("warning", "critical")
-                else []
-            ),
-        },
-        default=str,
-    )
+    return json.dumps(memory_status_answer(facts, owned, tools=TOOLS,
+                                           idle_s=Config.ADVICE_IDLE_S), default=str)
 
 
 # ----------------------------------------------------------------------- resources

@@ -8,9 +8,8 @@ from typing import Optional
 
 from mcp.server.fastmcp import Context
 
-from ..common import advise
 from ..common import dump_json as _j
-from ..common import others_summary
+from ..common.memory_advice import memory_status_answer
 from .config import Config
 from .server import TOOLS, pool, tool
 
@@ -45,31 +44,16 @@ async def isabelle_list_sessions(ctx: Optional[Context] = None) -> str:
 async def isabelle_memory_status(ctx: Optional[Context] = None) -> str:
     """Prover-server memory: state (ok / warning / critical), used vs limit,
     what you hold, what others hold (sessions, task groups, builds,
-    external pressure), and advice when memory is tight. Call it after a
-    memory_pressure error or a MEMORY REMINDER; if the advice says the memory
+    external pressure), whether the server would admit a new session (per
+    field) or a build right now (`admission`), an active memory suspension,
+    and advice when memory is tight. Call it after a memory_pressure error or
+    a MEMORY REMINDER, before you call again; if the advice says the memory
     is held by others, stop and tell the user."""
     c = await pool.client()
     facts = await c.memory_status()
     pool.registry.merge(facts.get("sessions") or [])
     owned = pool.registry.owned(pool.conn_key(ctx))  # yours: another agent's are "others" (M3)
-    state = facts.get("state")
-    memory = facts.get("memory") or {}
-    return _j(
-        {
-            "state": state,
-            "memory": {
-                k: memory.get(k)
-                for k in ("used_mb", "limit_mb", "available_mb", "pressure_pct")
-            },
-            "your_sessions": [e.to_agent() for e in owned],
-            "others": others_summary(facts, {e.session_id for e in owned}),
-            "advice": (
-                advise(facts, owned, tools=TOOLS, idle_s=Config.ADVICE_IDLE_S)
-                if state in ("warning", "critical")
-                else []
-            ),
-        }
-    )
+    return _j(memory_status_answer(facts, owned, tools=TOOLS, idle_s=Config.ADVICE_IDLE_S))
 
 
 @tool()

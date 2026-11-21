@@ -496,12 +496,22 @@ async def isabelle_build_heap(
     try:
         return _j(await c.heap_build(task_group, project, session_name=session_name))
     except httpx.HTTPStatusError as e:
-        if e.response is not None and e.response.status_code == 503:  # memory: its contract (M3)
+        if e.response is not None and (e.response.status_code == 503 or _has_contract(e)):
+            # memory 503, 409 heap_busy (with its memory_scope): their contract (M3, B1)
             return _j(translate_http_error(e, pool.registry, pool.conn_key(ctx), tools=TOOLS,
                                            idle_s=Config.ADVICE_IDLE_S))
         return _j(_heap_error(e))
     except Exception as e:  # noqa: BLE001
         return _j(_heap_error(e))
+
+
+def _has_contract(e: httpx.HTTPStatusError) -> bool:
+    """The failure carries the caller contract's ``retry`` word (409 ``heap_busy``, ...)."""
+    try:
+        body = e.response.json()
+    except Exception:  # pylint: disable=broad-exception-caught
+        return False
+    return isinstance(body, dict) and isinstance(body.get("retry"), str)
 
 
 def _heap_error(e: Exception) -> Dict[str, Any]:

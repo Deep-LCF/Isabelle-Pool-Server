@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import signal
 import sys
 
@@ -402,7 +403,6 @@ def test_f4_no_text_calls_the_idle_release_the_servers_idle_timeout():
     """MCP2-8: the server's ISABELLE_IDLE_TIMEOUT applies to sessions with no lease; a held
     lease lives until ISABELLE_MAX_LEASE_AGE. No README or config comment of the MCP servers
     may call the idle release "the server's (session) idle timeout"."""
-    import re  # pylint: disable=import-outside-toplevel
     wrong = re.compile(r"server's\s+(session\s+)?idle\s+timeout", re.I)
     hits = []
     for top, _, files in os.walk(os.path.join(REPO, "mcp_servers")):
@@ -521,3 +521,252 @@ def test_e2_d2_stepwise_an_ended_connection_leaves_no_memory_failure_streak():
         sw.pool.registry._entries.clear()  # pylint: disable=protected-access
         sw.pool.registry._memory_failures.clear()  # pylint: disable=protected-access
         sw.pool._current.clear()  # pylint: disable=protected-access
+
+
+# ------------------------------------------- B1/B2/B3, MCP side: which memory ran out
+WAIT_TIME = re.compile(r"\b(retry|repeat|again|wait)\b[^.;]*\b\d+(\.\d+)? s\b", re.I)
+SCOPE_FACTS = {"memory_state": "ok",
+               "memory": {"used_mb": 6100.0, "limit_mb": 14336.0, "available_mb": 8236.0,
+                          "pressure_pct": 42.5, "source": "cgroup"},
+               "evictable": [], "leased": [], "builds_in_flight": {"bigstep": 0, "heap": 0},
+               "external_pressure": False}
+
+
+def _scoped(scope: str, **over) -> dict:
+    """The server's memory 503 of a step that ran out of memory, with B1/B2's fields: which
+    memory ran out, the failing prover's last probe and where to look."""
+    body = {"error": "memory_pressure", "state": "rolled_back", "retry": "unknown",
+            "detail": "Isabelle ran out of memory on this step (Out of memory); it was rolled "
+                      "back; no verdict on the text", **SCOPE_FACTS,
+            "memory_scope": scope, "heap_mb": 1900.4, "rss_mb": 2304.0, "probe_age_s": 12.2,
+            "check": "/api/v1/memory"}
+    body.update(over)
+    return body
+
+
+def _translate(status: int, body: dict) -> dict:
+    from mcp_servers.common import SessionRegistry  # pylint: disable=import-outside-toplevel
+    from mcp_servers.common.memory_advice import (  # pylint: disable=import-outside-toplevel
+        translate_http_error,
+    )
+    from mcp_servers.lsp.server import TOOLS  # pylint: disable=import-outside-toplevel
+    return translate_http_error(_err(status, body, "POST"), SessionRegistry(), "conn",
+                                tools=TOOLS)
+
+
+def _passes_the_scope_through(out: dict, scope: str) -> None:
+    assert out["memory_scope"] == scope
+    assert out["heap_mb"] == 1900.4 and out["rss_mb"] == 2304.0 and out["probe_age_s"] == 12.2
+    assert out["check"] == "isabelle_memory_status()"  # the MCP's tool, never a server path
+    text = " ".join(out["advice"])
+    assert "/api/v1" not in json.dumps(out)
+    assert "ML heap 1900 MB" in text and "RSS 2304 MB" in text and "12 s before" in text
+    assert not WAIT_TIME.search(text), text
+
+
+def test_b1_prover_cap_says_the_same_text_fails_again():
+    """prover_cap: one prover reached its own heap limit while the server had room. The same
+    text fails again: change it or split it. No release advice (freeing other sessions does not
+    raise a prover's own cap) and no "tell the user the server is out of memory"."""
+    out = _translate(503, _scoped("prover_cap"))
+    print("B1 prover_cap:", out["advice"])
+    _passes_the_scope_through(out, "prover_cap")
+    text = " ".join(out["advice"])
+    assert "same text will fail again" in text and "split it" in text
+    assert "Release" not in text and "tell the user" not in text
+    assert out["state"] == "rolled_back" and out["retry"] == "unknown"
+
+
+def test_b1_container_says_it_may_work_once_memory_frees_and_to_check_first():
+    """container: the server as a whole ran out. The call may work once memory frees; the
+    advice says to read the memory status tool first; the usual release advice stays."""
+    out = _translate(503, _scoped("container", memory_state="critical"))
+    print("B1 container:", out["advice"])
+    _passes_the_scope_through(out, "container")
+    text = " ".join(out["advice"])
+    assert "may work once memory frees" in text and "isabelle_memory_status() first" in text
+    assert "same text will fail again" not in text
+
+
+def test_b1_unknown_says_the_server_cannot_tell():
+    """unknown: the server cannot tell which memory ran out, and the advice says so."""
+    out = _translate(503, _scoped("unknown", memory_state="warning", heap_mb=None,
+                                  rss_mb=None, probe_age_s=None))
+    print("B1 unknown:", out["advice"])
+    assert out["memory_scope"] == "unknown" and out["check"] == "isabelle_memory_status()"
+    assert out["heap_mb"] is None and out["rss_mb"] is None  # a null probe passes through
+    text = " ".join(out["advice"])
+    assert "cannot tell which memory ran out" in text
+    assert "last showed" not in text and not WAIT_TIME.search(text)
+
+
+@pytest.mark.parametrize("word, why", [
+    ("bigstep_busy", "the memory admission check (is there room for another build?) did not "
+                     "finish within the request's timeout; nothing was built"),
+    ("heap_busy", "the memory admission check (is there room for another build?) did not "
+                  "finish within 30 s; nothing was built"),
+])
+def test_b1_the_409s_of_a_memory_check_carry_the_scope_and_its_advice(word, why):
+    """409 bigstep_busy for its memory reason and 409 heap_busy: retry unknown, no
+    Retry-After, the scope and check, through the caller contract's answer."""
+    body = {"error": word, "detail": why, "state": "unchanged", "retry": "unknown",
+            "memory_scope": "container", "heap_mb": None, "rss_mb": None, "probe_age_s": None,
+            "check": "/api/v1/memory"}
+    out = _translate(409, body)
+    print("B1", word, out)
+    assert out["error"] == word and out["retry"] == "unknown"
+    assert out["memory_scope"] == "container" and out["check"] == "isabelle_memory_status()"
+    text = " ".join(out["advice"])
+    assert "may work once memory frees" in text and not WAIT_TIME.search(text)
+
+
+class _ScopedLsp(DocFake):
+    """A load and a heap build that answer a configured server error."""
+
+    def __init__(self):
+        super().__init__()
+        self.load_error = None
+        self.heap_error = None
+
+    async def load_document(self, session_id, text, **kw):
+        if self.load_error is not None:
+            exc, self.load_error = self.load_error, None
+            raise exc
+        return await super().load_document(session_id, text, **kw)
+
+    async def heap_build(self, task_group, project, session_name=None):
+        raise self.heap_error
+
+
+def test_b2_lsp_tools_pass_the_scope_and_probe_through(tmp_path, doc):
+    """A file tool whose load answered the scoped memory 503 (prover_cap), and the heap tool's
+    409 heap_busy (it used to keep only the detail and status): both carry the fields."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    pool, _ = doc
+    fake = _ScopedLsp()
+    pool._client = fake  # pylint: disable=protected-access
+    f = _thy(tmp_path, "Scoped")
+    fake.load_error = _err(503, _scoped("prover_cap", state="reset"))
+    out = _call(lsp_app.isabelle_source(file_path=f))
+    print("B2 lsp load:", out)
+    _passes_the_scope_through(out, "prover_cap")
+    assert out["state"] == "reset"
+    fake.heap_error = _err(409, {"error": "heap_busy", "detail": "the memory check did not "
+                                 "finish within 30 s; nothing was built", "state": "unchanged",
+                                 "retry": "unknown", "memory_scope": "unknown",
+                                 "heap_mb": None, "rss_mb": None, "probe_age_s": None,
+                                 "check": "/api/v1/memory"}, "POST")
+    heap = _call(lsp_app.isabelle_build_heap(task_group="g", project=str(tmp_path)))
+    print("B2 lsp heap:", heap)
+    assert heap["error"] == "heap_busy" and heap["retry"] == "unknown"
+    assert heap["memory_scope"] == "unknown" and heap["check"] == "isabelle_memory_status()"
+    assert "cannot tell which memory ran out" in " ".join(heap["advice"])
+
+
+def test_b2_stepwise_verify_chunk_passes_the_scope_and_probe_through():
+    """The stepwise chunk tool: the same fields through the guard."""
+    from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
+    from test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
+
+    class _ScopedChunk(_StepwiseFake):
+        async def verify_chunk(self, sid, text, timeout=None, lease_id=None):
+            raise _err(503, _scoped("prover_cap"), "POST")
+
+    fake, saved = _ScopedChunk(), sw.pool._client  # pylint: disable=protected-access
+    sw.pool._client = fake  # pylint: disable=protected-access
+    ctx = _Ctx(_Sess())
+    try:
+        assert "entered theory" in asyncio.run(sw.enter_theory(name="T", ctx=ctx))
+        out = json.loads(asyncio.run(sw.verify_chunk(text="lemma x: True by auto", ctx=ctx)))
+        print("B2 stepwise:", out)
+        assert out["memory_scope"] == "prover_cap" and out["check"] == "memory_status()"
+        assert out["heap_mb"] == 1900.4 and out["probe_age_s"] == 12.2
+        assert "same text will fail again" in " ".join(out["advice"])
+    finally:
+        sw.pool._client = saved  # pylint: disable=protected-access
+        sw.pool.registry._entries.clear()  # pylint: disable=protected-access
+        sw.pool.registry._memory_failures.clear()  # pylint: disable=protected-access
+        sw.pool._current.clear()  # pylint: disable=protected-access
+
+
+MEMORY_FACTS = {
+    "state": "ok",
+    "memory": {"used_mb": 9100.0, "limit_mb": 14336.0, "available_mb": 5236.0,
+               "pressure_pct": 63.5, "source": "cgroup"},
+    "sessions": [], "evictable": [], "leased": [], "builds_in_flight": {"bigstep": 0, "heap": 0},
+    "admission": {"sessions": {"HOL": {"admit": True, "headroom_mb": 3188.0},
+                               "HOL-Analysis": {"admit": False, "headroom_mb": -860.0}},
+                  "build": {"admit": True, "headroom_mb": 1140.0}},
+    "suspension": {"active": True, "since": 1795000000.0,
+                   "cause": "a step ran out of memory at the critical tier",
+                   "sessions_marked": 3},
+}
+
+
+def _memory_status_checks(out: dict) -> None:
+    assert out["admission"] == MEMORY_FACTS["admission"]
+    assert out["suspension"] == MEMORY_FACTS["suspension"]
+    text = " ".join(out["advice"])
+    assert "would admit a new session for HOL (headroom 3188 MB)" in text
+    assert "would not admit a new session for HOL-Analysis (headroom -860 MB)" in text
+    assert "would admit a theory build (headroom 1140 MB)" in text
+    assert "suspension is active" in text and "3 session(s) are marked" in text
+    assert not WAIT_TIME.search(text), text
+
+
+def test_b3_the_lsp_memory_status_names_admission_and_suspension_as_facts(tmp_path, doc):
+    """GET /api/v1/memory's ``admission`` and ``suspension``: passed through and said as facts
+    (also at tier ok, where there is no release advice), with no time to wait. A row's
+    ``suspended`` flag shows on the caller's own session."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    from mcp_servers.lsp import memory_tools  # pylint: disable=import-outside-toplevel
+    pool, fake = doc
+    marked, plain = _thy(tmp_path, "Marked"), _thy(tmp_path, "Plain")
+    _call(lsp_app.isabelle_open(file_path=marked))
+    _call(lsp_app.isabelle_open(file_path=plain))
+    sid = pool.peek_binding(marked).session_id
+
+    async def facts():
+        return {**MEMORY_FACTS, "sessions": [{"session_id": sid, "suspended": True}]}
+    fake.memory_status = facts
+    out = _call(memory_tools.isabelle_memory_status())
+    print("B3 lsp:", out["advice"], out["your_sessions"])
+    _memory_status_checks(out)
+    rows = {s["for"]: s for s in out["your_sessions"]}
+    assert rows["file Marked.thy"]["suspended"] is True
+    assert "suspended" not in rows["file Plain.thy"]  # the server said nothing of it
+
+
+def test_b3_the_stepwise_memory_status_names_admission_and_suspension_as_facts():
+    """The same in stepwise's memory_status."""
+    from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
+    from test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
+
+    class _Facts(_StepwiseFake):
+        async def memory_status(self):
+            return dict(MEMORY_FACTS)
+
+    fake, saved = _Facts(), sw.pool._client  # pylint: disable=protected-access
+    sw.pool._client = fake  # pylint: disable=protected-access
+    try:
+        out = json.loads(asyncio.run(sw.memory_status(ctx=_Ctx(_Sess()))))
+        print("B3 stepwise:", out["advice"])
+        _memory_status_checks(out)
+    finally:
+        sw.pool._client = saved  # pylint: disable=protected-access
+
+
+def test_b3_an_older_server_without_the_new_fields_answers_as_before():
+    """No ``memory_scope``, ``admission`` or ``suspension``: no new line, no new key."""
+    from mcp_servers.common.memory_advice import (  # pylint: disable=import-outside-toplevel
+        memory_status_answer,
+    )
+    from mcp_servers.lsp.server import TOOLS  # pylint: disable=import-outside-toplevel
+    old = {k: v for k, v in MEMORY_FACTS.items() if k not in ("admission", "suspension")}
+    status = memory_status_answer(old, [], tools=TOOLS)
+    assert status["advice"] == [] and "admission" not in status and "suspension" not in status
+    out = _translate(503, {k: v for k, v in _scoped("container").items()
+                           if k not in ("memory_scope", "heap_mb", "rss_mb", "probe_age_s",
+                                        "check")})
+    assert "memory_scope" not in out and "check" not in out
+    assert not any("memory_scope" in line for line in out["advice"])
