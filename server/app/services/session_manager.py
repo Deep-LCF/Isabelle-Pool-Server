@@ -431,8 +431,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 continue  # history, or any call under a lease (audit F13)
             if not session.try_acquire_lease(lease_id):
                 continue
-            if clean_start.used(session):  # the previous holder's state never reaches this one (A3)
-                clean_start.clear_records(self, session)
+            clean_start.new_lease(self, session)  # the previous holder's state, a suspension's mark
             self._lru.move_to_end(sid, last=True)
             logger.info(
                 "found existing session and leased it atomically session_id=%s dependency_key=%s lease_id=%s",

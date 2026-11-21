@@ -223,3 +223,37 @@ def test_a2_the_header_step_carries_its_timeout_flag(monkeypatch):
         assert getattr(exc, "timed_out", None) is True, vars(exc)
     else:
         raise AssertionError("the header did not fail")
+
+
+# ---- A3 (1-ii (a), MEM2-3): a new lease clears the session's suspension mark ------------------
+
+
+def test_a3_s5_a_clean_start_for_a_new_lease_clears_the_suspension():
+    from server.app.services import clean_start  # noqa: PLC0415
+    from tests.test_round2_decisions_memory import _suspended  # noqa: PLC0415
+    s = _undo_session()
+    mgr = _Manager(s)
+    _suspended(mgr, s)
+    new_lease = getattr(clean_start, "new_lease", None)
+    assert new_lease is not None, "clean_start has no new-lease step"
+    new_lease(mgr, s)
+    assert memory_suspension.suspended(s) is None
+
+
+def test_a3_a_marked_session_acquired_by_another_lease_runs_its_first_call_at_critical(api):
+    """Released and acquired by another lease (the manager's own acquire path): the new
+    holder's first adding call at critical runs the normal path, not the suspension's 503."""
+    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from tests.test_round2_decisions_memory import _suspended  # noqa: PLC0415
+    s = _undo_session()
+    mgr = _Manager(s)
+    mgr.tier = "critical"
+    _suspended(mgr, s)
+    s.release_lease(s.lease_id) if s.leased else None
+    real = SessionManager.__new__(SessionManager)
+    real._lru = mgr._lru  # type: ignore[attr-defined]
+    real.build_dependency_key = lambda *a, **k: s.dependency_key  # type: ignore[method-assign]
+    got = SessionManager._find_and_lease_session_locked(real, lease_id="lease-1")
+    assert got is s and memory_suspension.suspended(s) is None
+    r = _step(api(mgr))
+    assert r.status_code == 200 and r.json()["success"] is True, r.json()

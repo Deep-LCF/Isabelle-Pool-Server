@@ -40,6 +40,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from server.app.core.config import Memory
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure, State
+from server.app.services import clean_start
 from server.app.services.memory_hooks import kind_for
 from server.app.services.strict_steps import _rolled_back, reset_document
 from server.app.services.success_checker import ERROR_KIND_MEMORY
@@ -184,7 +185,7 @@ def suspend_all(manager: Any, cause: str) -> Suspension:
     manager.memory_suspension = s
     loop = asyncio.get_running_loop()
     for session in sessions_of(manager):
-        vars(session)["memory_suspension"] = s
+        vars(session)[clean_start.SUSPENSION_MARK] = s
         if getattr(session, "background_since", None) is not None:
             loop.create_task(_reset_kept(manager, session, s))
     jobs = getattr(manager, "_jobs", None)
@@ -246,7 +247,7 @@ async def failed(manager: Any, *, what: str, state: State, error_text: Optional[
 
 def suspended(session: Any) -> Optional[Suspension]:
     own = vars(session) if hasattr(session, "__dict__") else {}
-    s = own.get("memory_suspension")
+    s = own.get(clean_start.SUSPENSION_MARK)
     return s if isinstance(s, Suspension) else None
 
 
@@ -263,6 +264,6 @@ async def admit(session: Any) -> None:
             f"this session is suspended since {_when(s)}: {s.cause}. {SUSPENDED_TEXT}; memory "
             f"is still critical, so nothing ran. {UNKNOWN_TEXT}",
             facts={**facts, "suspension": s.body()}, state=State.UNCHANGED)
-    vars(session).pop("memory_suspension", None)
+    vars(session).pop(clean_start.SUSPENSION_MARK, None)
     logger.info("memory suspension ended by the caller's call session_id=%s tier=%s",
                 getattr(session, "session_id", "?"), facts.get("state"))
