@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
+import importlib.util
 import json
 import sys
 from contextlib import asynccontextmanager
@@ -48,6 +49,9 @@ def answer(status: int, body: Any = None, raw: Optional[bytes] = None) -> httpx.
 
 
 SOLVED = answer(200, {"success": True, "theory_verified": True, "ml_mode": "strict"})
+#: The arbiter server's GET / in these worlds (a server with the caller contract).
+SERVER_ROOT = {"service": "Isabelle Pool Server", "version": "0.1.0", "status": "healthy",
+               "ml_mode": "strict", "gateway_alive": True, "max_pool_size": 3}
 UNSOLVED = answer(200, {"success": False, "theory_verified": False, "error": "Failed",
                         "retry": "change_input", "ml_mode": "strict"})
 
@@ -133,7 +137,13 @@ class World:
         return out
 
     def finals(self) -> List[Path]:
-        return sorted(p for p in self.system_dir.rglob("*_rep*.thy") if "work" not in p.parts)
+        """The final files in the folders that hold a results.jsonl (runs/<system>/ before
+        decision 9's run folders, each run's folder after)."""
+        return sorted(p for f in self.results_files() for p in f.parent.glob("*_rep*.thy"))
+
+    def run_dirs(self) -> List[Path]:
+        """The run folders (decision 9): those with a manifest."""
+        return sorted(p.parent for p in self.system_dir.rglob("manifest.json"))
 
 
 def runner_world(monkeypatch: Any, tmp_path: Path, module: str, answers: Any, *,
@@ -200,6 +210,15 @@ def runner_world(monkeypatch: Any, tmp_path: Path, module: str, answers: Any, *,
             monkeypatch.setattr(runner, name, 0.0)
     calls: List[Dict[str, Any]] = []
     monkeypatch.setattr(arbiter, "PoolAsyncClient", client_answering(answers, calls))
+    if importlib.util.find_spec("common.rundir") is not None:  # decision 9's run folders
+        from common import rundir  # pylint: disable=import-outside-toplevel
+
+        async def server_facts(url: str, *_a: Any, **_k: Any) -> Dict[str, Any]:
+            root = dict(SERVER_ROOT)
+            return {"url": url, "read_at": "t", "ok": True, "root": root, "error": None,
+                    "stable": {k: root.get(k) for k in rundir.STABLE_FACTS}}
+
+        monkeypatch.setattr(rundir, "read_server_facts", server_facts)
     problems = tmp_path / "problems"
     problems.mkdir()
     out = tmp_path / "runs" / RUNNERS[module]

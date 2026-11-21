@@ -25,16 +25,46 @@ MCP-comparison/
 │   ├── model.py                 # OpenAI-compatible chat client + no-tool-call policy
 │   ├── mcp_client.py            # MCP stdio client (captures vendor instructions)
 │   ├── problems.py              # parse .thy files
-│   ├── metrics.py               # result schema, JSONL, timing
-│   └── arbiter.py               # neutral isabelle build checker
+│   ├── metrics.py               # result schema, JSONL, timing, manifest reader
+│   ├── arbiter.py               # neutral isabelle build checker
+│   ├── attempt_end.py           # the end of an attempt: score, row, log (setup failed)
+│   ├── rundir.py                # one folder per run, with its manifest
+│   └── run_driver.py            # every runner's main loop over problems x repeats
 ├── problems/                    # benchmark .thy files (theorem … sorry)
 ├── run_isabelle_pool_server.py           # Isabelle Pool Server runner
 ├── run_isabelle_pool_server_lsp.py       # Isabelle Pool Server LSP-MCP runner (file-sync workflow)
 ├── run_isabelle_mcp.py          # Isabelle-MCP runner
 ├── run_autocorrode_iq.py        # AutoCorrode I/Q runner
 ├── analyze.py                   # print summary tables
-└── runs/                        # results + final .thy artifacts (per system)
+└── runs/                        # one folder per run (below); untracked
 ```
+
+### Runs: one folder per run
+
+Each start of a runner is a **run** with its own folder (owner, 2026-11-21, decision 9):
+
+```
+runs/<system>[/<variant>]/<run_id>/     # run_id = UTC start time + 6 hex digits
+├── manifest.json     # status, start/end, stop reason, the arbiter server's GET / facts,
+│                     # ml_mode, the arbiter's rule, the config and its hash, argv
+├── results.jsonl     # one row per attempt (each with run_id, recorded_at, arbiter_rule)
+├── <problem>_rep<N>.thy                # the attempts' final files
+├── logs/<problem>_rep<N>.log           # the session transcripts
+└── work/             # (LSP runner) the per-attempt work copies
+```
+
+The manifest's `status` is `running` while the run goes, then `complete`, `stopped` (the
+arbiter stopped the run; `stop_reason` says why), `interrupted` (Ctrl-C) or `crashed`. A new
+run never writes into an earlier run's folder, so no earlier final file can be scored for it.
+The agents' own work folders stay where they were: `runs/autocorrode/work` (jEdit keeps its
+buffers open there: never move or edit it behind I/Q's back) and `runs/isabelle_mcp/work`.
+
+`analyze.py` reads every `results.jsonl` under `runs/` and shows **each run on its own row**
+(the Variant column is the run's folder). It **refuses a run that is not complete** and names
+it; `--include-incomplete` shows it too, marked with its status. A `results.jsonl` with no
+manifest beside it (rows written before 2026-11-21, such as `runs/<system>/results.jsonl`)
+is shown as `(legacy)`: no run identity, the arbiter's rule unknown (see the periods under
+`arbiter_no_verdict` below); nothing is rewritten or moved.
 
 ---
 
@@ -298,7 +328,7 @@ default 900 s). You can also run it manually:
 
 ```bash
 cd evaluation/MCP-comparison   # `common` is imported relative to the harness directory
-python -m common.arbiter problems/Putnam_1988_B1.thy runs/isabelle_pool_server/Putnam_1988_B1_rep0.thy
+python -m common.arbiter problems/Putnam_1988_B1.thy runs/isabelle_pool_server/<run_id>/Putnam_1988_B1_rep0.thy
 ```
 
 The arbiter checks:
@@ -317,11 +347,12 @@ that tried was removed, owner 2026-11-19).
 ## Analyze results
 
 ```bash
-python evaluation/MCP-comparison/analyze.py
+python evaluation/MCP-comparison/analyze.py                        # complete runs (and legacy rows)
+python evaluation/MCP-comparison/analyze.py --include-incomplete   # also stopped/running runs
 ```
 
-Prints per-system summary tables (attempts, attempts with no verdict, pass@1 over the attempts
-with a verdict, mean rounds / productive rounds /
+Prints per-run summary tables (attempts, attempts with no verdict, pass@1 over the attempts
+with a verdict, solved, setup failed, mean rounds / productive rounds /
 wall_s / setup_s / first_tool_s / tokens, truncated & nudge rounds), the arbiter servers'
 `ml_mode` per variant, a per-repeat wall_s table (warm/cold drift control), per-problem
 pass@1, and error classes.
@@ -330,7 +361,7 @@ pass@1, and error classes.
 
 ## Output schema
 
-Each runner appends one JSON line per `(system, problem, repeat)` to its `results.jsonl`:
+Each runner appends one JSON line per `(system, problem, repeat)` to its run's `results.jsonl`:
 
 ```json
 {
@@ -355,8 +386,12 @@ Each runner appends one JSON line per `(system, problem, repeat)` to its `result
   "arbiter_solved": true,
   "arbiter_ml_mode": "strict",
   "arbiter_no_verdict": false,
-  "final_thy_path": "evaluation/MCP-comparison/runs/isabelle_pool_server/mathd_algebra_276_rep0.thy",
-  "error": null
+  "setup_failed": false,
+  "final_thy_path": "evaluation/MCP-comparison/runs/isabelle_pool_server/20261121T100000Z-a1b2c3/mathd_algebra_276_rep0.thy",
+  "error": null,
+  "run_id": "20261121T100000Z-a1b2c3",
+  "recorded_at": "2026-11-21T10:14:02Z",
+  "arbiter_rule": "2026-11-21 (retry decides; stop on setup faults; setup failed apart)"
 }
 ```
 

@@ -28,8 +28,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.arbiter import check, record_verdict, run_until_stopped
 from common.attempt_end import finish_attempt, start_final_file
 from common.config import Config, MCPServerConfig, load, load_raw
-from common.metrics import AttemptResult, Timer, TokenAggregator, append_result
+from common.metrics import AttemptResult, Timer, TokenAggregator
 from common.problems import load_problems, sanitize_for_isabelle
+from common.run_driver import drive
 from common.session_logger import SessionLogger
 
 # NOTE: common.mcp_client (needs the `mcp` package) and common.model (needs
@@ -254,11 +255,8 @@ async def run_attempt(
     tool_times: list[float] = []
     round_latencies: list[float] = []
 
-    runs_dir = (
-        cfg.paths.runs_dir / SYSTEM / variant
-        if variant
-        else cfg.paths.runs_dir / SYSTEM
-    )
+    # the run's folder (decision 9, common.rundir): runs/<system>[/<variant>]/<run_id>/
+    runs_dir = Path(results_path).parent
     workdir = runs_dir / "work" / f"{problem.name}_rep{repeat}"
     runs_dir.mkdir(parents=True, exist_ok=True)
     final_thy_path = runs_dir / f"{problem.name}_rep{repeat}.thy"
@@ -269,7 +267,8 @@ async def run_attempt(
     target_path = workdir / problem.path.name
     target_path.write_text(problem.full_text, encoding="utf-8")
     logger = SessionLogger(
-        SYSTEM, problem.name, repeat, cfg.paths.runs_dir, variant=variant
+        SYSTEM, problem.name, repeat, cfg.paths.runs_dir, variant=variant,
+        log_dir=runs_dir / "logs",
     )
 
     messages = [
@@ -482,7 +481,7 @@ async def main() -> None:
     parser.add_argument(
         "--prompt-variant",
         default=None,
-        help="Name under `prompts:` in config.yaml; results/logs go to runs/<system>/<name>/ "
+        help="Name under `prompts:` in config.yaml; runs go to runs/<system>/<name>/<run_id>/ "
         "and rows carry variant=<name>. Omit for the byte-identical baseline prompt.",
     )
     args = parser.parse_args()
@@ -495,34 +494,10 @@ async def main() -> None:
 
     variant = args.prompt_variant or None
     _variant_prompt(variant, Path("x"))  # fail early on an unknown name
-    out_dir = (
-        cfg.paths.runs_dir / SYSTEM / variant
-        if variant
-        else cfg.paths.runs_dir / SYSTEM
-    )
-    results_path = out_dir / "results.jsonl"
-    results_path.parent.mkdir(parents=True, exist_ok=True)
-
-    for problem in problems:
-        for repeat in range(repeats):
-            try:
-                await run_attempt(problem, repeat, results_path, variant=variant)
-            except Exception as e:
-                import traceback
-                traceback.print_exc()
-                print(f"FAILED {problem.name} rep{repeat}: {e}")
-                res = AttemptResult(
-                    system=SYSTEM,
-                    problem=problem.name,
-                    repeat=repeat,
-                    model_id=cfg.model.model_id,
-                    model_provider=cfg.model.provider,
-                    model_temperature=cfg.model.temperature,
-                    variant=variant or "baseline",
-                    error=str(e),
-                    setup_failed=True,  # before the attempt's own handler: no agent round
-                )
-                append_result(results_path, res)
+    # one folder per run, with its manifest (decision 9): runs/<system>[/<variant>]/<run_id>/
+    await drive(system=SYSTEM, variant=variant, prompt=variant, cfg=cfg, problems=problems,
+                repeats=repeats,
+                attempt=lambda p, r, path: run_attempt(p, r, path, variant=variant))
 
 
 if __name__ == "__main__":

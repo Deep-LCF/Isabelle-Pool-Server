@@ -61,6 +61,11 @@ def states_target(text: str, name: str) -> bool:
 #: (``setup_fault``).
 VERDICT_RETRIES = frozenset({"change_input", "larger_timeout"})
 
+#: The arbiter's scoring rule, recorded with each run and each row (re-audit EVAL2-5): the
+#: answer's ``retry`` decides (B1), a setup fault stops the run (E9, narrowed by decision 9),
+#: a crash before the agent's first round is setup failed (decision 9).
+RULE = "2026-11-21 (retry decides; stop on setup faults; setup failed apart)"
+
 #: The one part of a big-step request that is the attempt's text. Every other input
 #: (``timeout``, ``field``, ``theory_name``, ``dependencies``) the arbiter writes itself
 #: (re-audit EVAL2-1): a 422 on it is the run's setup, not the attempt.
@@ -169,6 +174,7 @@ def record_verdict(result: Any, verdict: dict[str, Any]) -> None:
     result.arbiter_solved = bool(verdict["solved"])
     result.arbiter_ml_mode = verdict.get("ml_mode")
     result.arbiter_no_verdict = bool(verdict.get("no_verdict"))
+    result.arbiter_rule = RULE
 
 
 async def check(

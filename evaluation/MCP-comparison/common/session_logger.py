@@ -24,11 +24,13 @@ class SessionLogger:
         runs_dir: Path,
         console: bool = True,
         variant: str | None = None,
+        log_dir: Path | None = None,
     ):
         self.console = console
-        # a prompt variant keeps its own results/logs folder under the system
+        # ``log_dir``: the run folder's logs/ (decision 9: each run writes its own folder).
+        # Without it, a prompt variant keeps its own results/logs folder under the system
         # (runs/<system>/<variant>/…), which analyze.py reports as a variant row
-        self.log_dir = (
+        self.log_dir = log_dir or (
             runs_dir / system / variant if variant else runs_dir / system
         ) / "logs"
         self.log_dir.mkdir(parents=True, exist_ok=True)

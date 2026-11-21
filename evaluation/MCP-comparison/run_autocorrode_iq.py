@@ -18,9 +18,10 @@ from common.arbiter import check, record_verdict, run_until_stopped
 from common.attempt_end import finish_attempt, start_final_file
 from common.config import load
 from common.mcp_client import call_tool, list_tools, mcp_session
-from common.metrics import AttemptResult, Timer, TokenAggregator, append_result
+from common.metrics import AttemptResult, Timer, TokenAggregator
 from common.model import ModelClient, no_tool_call_action
 from common.problems import load_problems, sanitize_for_isabelle
+from common.run_driver import drive
 from common.session_logger import SessionLogger
 
 # ── IQ prompt variants ─────────────────────────────────────────────────
@@ -340,7 +341,8 @@ async def run_attempt(problem, repeat: int, results_path: Path, prompt_name: str
     content = body_fn(thy_path)
     messages = [{"role": "user", "content": content}]
 
-    logger = SessionLogger("autocorrode", problem.name, repeat, cfg.paths.runs_dir)
+    logger = SessionLogger("autocorrode", problem.name, repeat, cfg.paths.runs_dir,
+                           log_dir=Path(results_path).parent / "logs")
     if system_prompt:
         logger.log_text("SYSTEM_PROMPT", system_prompt)
     logger.log_message(messages[0])
@@ -358,7 +360,7 @@ async def run_attempt(problem, repeat: int, results_path: Path, prompt_name: str
     tokens = TokenAggregator()
     tool_times: list[float] = []
     round_latencies: list[float] = []
-    final_thy_path = cfg.paths.runs_dir / "autocorrode" / f"{problem.name}_rep{repeat}.thy"
+    final_thy_path = Path(results_path).parent / f"{problem.name}_rep{repeat}.thy"  # the run's folder
     start_final_file(final_thy_path)  # only this attempt writes it (re-audit EVAL2-2)
 
     try:
@@ -645,28 +647,11 @@ async def main() -> None:
     else:
         print(f"I/Q auth token: {token_source} (re-read each attempt)")
 
-    results_path = cfg.paths.runs_dir / "autocorrode" / "results.jsonl"
-    results_path.parent.mkdir(parents=True, exist_ok=True)
-
-    for problem in problems:
-        for repeat in range(repeats):
-            try:
-                await run_attempt(problem, repeat, results_path, prompt_name=args.prompt)
-            except Exception as e:
-                import traceback
-                traceback.print_exc()
-                print(f"FAILED {problem.name} rep{repeat}: {e}")
-                res = AttemptResult(
-                    system="autocorrode",
-                    problem=problem.name,
-                    repeat=repeat,
-                    model_id=cfg.model.model_id,
-                    model_provider=cfg.model.provider,
-                    model_temperature=cfg.model.temperature,
-                    error=str(e),
-                    setup_failed=True,  # before the attempt's own handler: no agent round
-                )
-                append_result(results_path, res)
+    # one folder per run, with its manifest (decision 9): runs/autocorrode/<run_id>/; the
+    # agent's work folder stays under runs/autocorrode/work
+    await drive(system="autocorrode", variant=None, prompt=args.prompt, cfg=cfg,
+                problems=problems, repeats=repeats,
+                attempt=lambda p, r, path: run_attempt(p, r, path, prompt_name=args.prompt))
 
 
 if __name__ == "__main__":

@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Read MCP-comparison/runs/**/results.jsonl and print summary tables.
 
-Results may live directly under runs/<system>/ or in per-experiment subfolders
-(e.g. runs/isabelle_pool_server/segment_prompt/results.jsonl) — each such folder is
-reported as a separate variant row.
+Each run writes its own folder, runs/<system>[/<variant>]/<run_id>/, with a manifest.json
+(decision 9, common/rundir.py): each run is one row, never summed with another. A run whose
+manifest does not say ``complete`` (``running``, ``stopped``, ``interrupted``, ``crashed``) is
+refused and named, unless ``--include-incomplete`` is given; it then shows its status beside
+its id. A results.jsonl with no manifest beside it holds legacy rows (written before
+2026-11-21: no run identity, arbiter rule unknown): shown, marked "(legacy)", never rewritten.
+Each such folder (runs/<system>/ itself, or a subfolder such as segment_prompt/) is one row.
 
 Sledgehammer usage is counted per attempt from the session logs
 (<variant>/logs/<problem>_rep<N>.log):
@@ -22,7 +26,7 @@ from pathlib import Path
 sys = __import__("sys")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from common.metrics import load_results
+from common.metrics import load_results, read_manifest
 
 SYSTEMS = ["isabelle_pool_server", "isabelle_mcp", "autocorrode", "isabelle_pool_server_lsp"]
 # Pre-rename system keys (the project's name before 2026-10-05): runs/ folders and
@@ -76,9 +80,11 @@ def _sledgehammer_counts(variant_dir: Path, rows: list) -> dict[int, int]:
     return counts
 
 
-def summarize(runs_dir: Path) -> None:
+def summarize(runs_dir: Path, include_incomplete: bool = False) -> None:
     # (system, variant) -> (results_path, rows)
     groups: dict[tuple[str, str], tuple[Path, list]] = {}
+    labels: dict[tuple[str, str], str] = {}  # the Variant cell: legacy and status marks
+    refused: list[str] = []
     for system in SYSTEMS:
         legacy = [k for k, v in LEGACY_SYSTEMS.items() if v == system]
         for folder in [system, *legacy]:
@@ -87,11 +93,27 @@ def summarize(runs_dir: Path) -> None:
                 continue
             for path in sorted(system_dir.rglob("results.jsonl")):
                 variant = str(path.parent.relative_to(system_dir)) or "."
+                manifest = read_manifest(path.parent)
+                status = None if manifest is None else manifest.get("status")
+                if manifest is not None and status != "complete":
+                    if not include_incomplete:
+                        refused.append(f"{system}/{variant}: {status}"
+                                       + (f" ({manifest.get('stop_reason')})"
+                                          if manifest.get("stop_reason") else ""))
+                        continue
+                    labels[(system, variant)] = f"{variant} [{status}]"
+                elif manifest is None:
+                    labels[(system, variant)] = f"{variant} (legacy)"
                 rows = load_results(path)
                 for r in rows:
                     r.system = LEGACY_SYSTEMS.get(r.system, r.system)
                 groups.setdefault((system, variant), (path, []))[1].extend(rows)
 
+    if refused:
+        print("Refused (the run is not complete; pass --include-incomplete to show it):")
+        for line in refused:
+            print(f"  {line[:300]}")
+        print()
     if not groups:
         print(f"No results found under {runs_dir}")
         return
@@ -131,7 +153,8 @@ def summarize(runs_dir: Path) -> None:
         per_variant_sh[(system, variant)] = sh_counts
         mean_sh = _mean([float(c) for c in sh_counts.values()]) if sh_counts else None
         attempts_sh = sum(1 for c in sh_counts.values() if c > 0)
-        print(f"| {system} | {variant} | {attempts} | {no_verdict} | {_fmt(pass_at_1, '.2f')} | "
+        print(f"| {system} | {labels.get((system, variant), variant)} | {attempts} | {no_verdict} | "
+              f"{_fmt(pass_at_1, '.2f')} | "
               f"{len(solved)} | {setup_failed} | "
               f"{_fmt(mean_rounds, '.1f')} | {_fmt(mean_prod, '.1f')} | {_fmt(mean_wall, '.1f')} | "
               f"{_fmt(mean_setup, '.1f')} | {_fmt(mean_first, '.1f')} | "
@@ -212,8 +235,11 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs-dir", type=Path,
                         default=Path(__file__).resolve().parent / "runs")
+    parser.add_argument("--include-incomplete", action="store_true",
+                        help="also show runs whose manifest is not complete (stopped, running, "
+                             "interrupted, crashed), each marked with its status")
     args = parser.parse_args()
-    summarize(args.runs_dir)
+    summarize(args.runs_dir, include_incomplete=args.include_incomplete)
 
 
 if __name__ == "__main__":

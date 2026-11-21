@@ -23,9 +23,10 @@ from common.arbiter import check, record_verdict, run_until_stopped
 from common.attempt_end import finish_attempt, start_final_file
 from common.config import Config, load
 from common.mcp_client import call_tool, list_tools, mcp_session_startup_retry
-from common.metrics import AttemptResult, Timer, TokenAggregator, append_result
+from common.metrics import AttemptResult, Timer, TokenAggregator
 from common.model import ModelClient, no_tool_call_action
 from common.problems import Problem, derive_session, load_problems, sanitize_for_isabelle
+from common.run_driver import drive
 from common.session_logger import SessionLogger
 
 
@@ -225,7 +226,8 @@ async def run_attempt(problem: Problem, repeat: int, results_path: Path, prompt_
         )},
     ]
 
-    logger = SessionLogger("isabelle_mcp", problem.name, repeat, cfg.paths.runs_dir)
+    logger = SessionLogger("isabelle_mcp", problem.name, repeat, cfg.paths.runs_dir,
+                           log_dir=Path(results_path).parent / "logs")
     if system_prompt:
         logger.log_text("SYSTEM_PROMPT", system_prompt)
     logger.log_message(messages[0])
@@ -243,7 +245,7 @@ async def run_attempt(problem: Problem, repeat: int, results_path: Path, prompt_
     tokens = TokenAggregator()
     tool_times: list[float] = []
     round_latencies: list[float] = []
-    final_thy_path = cfg.paths.runs_dir / "isabelle_mcp" / f"{problem.name}_rep{repeat}.thy"
+    final_thy_path = Path(results_path).parent / f"{problem.name}_rep{repeat}.thy"  # the run's folder
     start_final_file(final_thy_path)  # only this attempt writes it (re-audit EVAL2-2)
 
     try:
@@ -498,28 +500,11 @@ async def main() -> None:
     if args.select:
         problems = [p for p in problems if args.select in p.name]
 
-    results_path = cfg.paths.runs_dir / "isabelle_mcp" / "results.jsonl"
-    results_path.parent.mkdir(parents=True, exist_ok=True)
-
-    for problem in problems:
-        for repeat in range(repeats):
-            try:
-                await run_attempt(problem, repeat, results_path, prompt_name=args.prompt)
-            except Exception as e:
-                import traceback
-                traceback.print_exc()
-                print(f"FAILED {problem.name} rep{repeat}: {e}")
-                res = AttemptResult(
-                    system="isabelle_mcp",
-                    problem=problem.name,
-                    repeat=repeat,
-                    model_id=cfg.model.model_id,
-                    model_provider=cfg.model.provider,
-                    model_temperature=cfg.model.temperature,
-                    error=str(e),
-                    setup_failed=True,  # before the attempt's own handler: no agent round
-                )
-                append_result(results_path, res)
+    # one folder per run, with its manifest (decision 9): runs/isabelle_mcp/<run_id>/; the
+    # agent's work folder stays under runs/isabelle_mcp/work
+    await drive(system="isabelle_mcp", variant=None, prompt=args.prompt, cfg=cfg,
+                problems=problems, repeats=repeats,
+                attempt=lambda p, r, path: run_attempt(p, r, path, prompt_name=args.prompt))
 
 
 if __name__ == "__main__":

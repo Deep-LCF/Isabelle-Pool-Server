@@ -64,6 +64,11 @@ class AttemptResult:
     # Bookkeeping
     final_thy_path: str | None = None
     error: str | None = None
+    # Which run, when, and under which arbiter rule (re-audit EVAL2-5; decision 9's run
+    # folders): None on rows written before 2026-11-21 (legacy rows).
+    run_id: str | None = None
+    recorded_at: str | None = None
+    arbiter_rule: str | None = None
 
     def finalize(self) -> None:
         """Recompute derived fields after all primary fields are populated."""
@@ -108,8 +113,33 @@ class TokenAggregator:
         self.cached_tokens += usage.get("cached_tokens", 0)
 
 
+#: A run folder's manifest (decision 9, ``common.rundir``), beside its ``results.jsonl``.
+MANIFEST = "manifest.json"
+
+
+def read_manifest(folder: Path) -> dict[str, Any] | None:
+    """The manifest of a run folder; None for a folder with none (legacy rows)."""
+    path = Path(folder) / MANIFEST
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"status": "unreadable"}
+    return data if isinstance(data, dict) else {"status": "unreadable"}
+
+
 def append_result(path: Path, result: AttemptResult) -> None:
+    """Append the row, stamped with the time it was written and, in a run folder (a
+    ``manifest.json`` beside ``path``), with the run's id."""
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    if result.recorded_at is None:
+        result.recorded_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    if result.run_id is None:
+        manifest = read_manifest(path.parent)
+        if manifest is not None:
+            result.run_id = manifest.get("run_id")
     with open(path, "a", encoding="utf-8") as f:
         f.write(result.to_json() + "\n")
 
