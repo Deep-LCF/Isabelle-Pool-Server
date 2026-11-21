@@ -389,19 +389,9 @@ def test_e3_close_all_closes_each_session_once(monkeypatch: Any) -> None:
     assert "session_busy" in left[0]["error"] and left[0].get("refusal") == _fields(409, busy)
 
 
-def test_e3_a_failed_advance_stops_the_file_without_a_retry(tmp_path: Path) -> None:
-    """T6: a corpus block the census proved that does not prove stops the file at once
-    (``advance_failed``); it is not sent again at the maximum budget."""
-    from tests.test_trainmetrics_t6 import Fake, _cell, _events, _setup  # noqa: PLC0415
-    files, census, originals = _setup(tmp_path, names=("Ta",))
-    cf = files[0]
-    srv = Fake(originals, flaky={cf.blocks[0]: 2})  # the corpus candidate and the advance fail
-    body = _cell(tmp_path, srv, files, census, workers=1)
-    adv = [e for e in _events(tmp_path) if e["kind"] == "advance" and e.get("index", 0) == 0]
-    assert len(adv) == 1 and not adv[0].get("retried"), adv
-    assert all(t != 600.0 for chunk, t in srv.budgets if chunk == cf.blocks[0])
-    assert body["summary"]["stopped"] == [("Ta", 0, "advance_failed")]
-    assert body["summary"]["advances"]["retried"] == 0
+# T6's failed advance: since round 4 (B6, owner 2026-11-21, decision 3 M6) it is tried once more
+# at the maximum budget, after the server's memory facts say it would run the step (not on a
+# timer): tests/test_round2_fixes_eval_b6.py. The E3 test that pinned "no try" is gone.
 
 
 def test_e3_the_lsp_runner_scores_each_attempt_once(monkeypatch: Any, tmp_path: Path,

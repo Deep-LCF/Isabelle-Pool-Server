@@ -91,11 +91,22 @@ LIMIT=48G HEAP=HOL-Analysis scripts/12_run_e3_pressure.sh   # refusal (IPS) vs k
 scripts/13_run_e4_kill.sh                    # kill one prover among 8; do the others answer?
 ```
 
-E3's recovery: after the stop, half the sessions are released and one more session is asked for
-once. `recovery_s` is the time from the stop to that session, or null with `recovery_refusal` (the
-server's `status`, `error`, `detail`, `state`, `retry`) or `recovery_error`. It is not asked for
-again (owner, 2026-11-20, E3: no automatic retry); runs before that retried every 5 s for up to
-300 s (`--recover-wait-s`, removed).
+E3's recovery (owner, 2026-11-21, decision 3, M6): after the stop, half the sessions are released;
+on IPS the server's memory facts (`GET /api/v1/memory`) are then read until the server says it
+would admit a session of the workload's field (`admission.sessions[<heap>].admit`; a read every
+`--admit-poll-s`, default `memscale.admission.ADMIT_POLL_S` = 5 s, for at most `--admit-max-s`,
+default `ADMIT_MAX_S` = 600 s), and one more session is asked for **once**. The read is a poll of
+the facts, not a retry of the start. `recovery_s` is the time from the stop to that session: the
+wait for the server's word plus the one try (`recovery_admit_s`, `recovery_try_s`); null with
+`recovery_refusal` (the server's `status`, `error`, `detail`, `state`, `retry`) or
+`recovery_error`. `recovery_gate` records the wait: `decision` (`admitted`; `bound_reached`: the
+server did not say it would admit within the bound, and the session was not asked for;
+`no_admission_facts`: a server older than these facts, asked once at once; `no_endpoint`: PIDE,
+asked once at once), `polls`, `read_errors`, `waited_s` and the last facts read.
+
+**These `recovery_s` series differ from the runs before `f74d582` (2026-11-20)**, which retried
+the start every 5 s for up to 300 s (`--recover-wait-s`, removed), and from the runs between
+`f74d582` and this change, which asked once at once: compare only runs with a `recovery_gate`.
 
 ## 7. Analyse and hand over
 

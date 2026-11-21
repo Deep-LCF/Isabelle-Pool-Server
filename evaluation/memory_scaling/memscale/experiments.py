@@ -8,10 +8,18 @@
   set by the caller), start sessions and load the workload one by one until
   the tool refuses (IPS: 503 ``memory_pressure``, admission) or a process is
   killed (``memory.events oom_kill`` grows, a prover disappears, a tool call
-  fails); then, after releasing half the sessions, one more session is asked
-  for once: ``recovery_s`` is its time, or None with ``recovery_refusal`` (the
-  server's answer) or ``recovery_error``. It is not asked for again (owner,
-  2026-11-20, E3; it used to be retried every 5 s for up to 300 s).
+  fails); then, after releasing half the sessions, the recovery: on IPS the
+  server's memory facts (``GET /api/v1/memory``) are read until it says it
+  would admit a session of the workload's field (``memscale.admission``, a poll
+  every ``ADMIT_POLL_S`` for at most ``ADMIT_MAX_S``: facts, not a timer), and
+  then one more session is asked for **once** (owner, 2026-11-21, decision 3
+  M6). ``recovery_s`` is the time from the stop to that session: the wait for
+  the server's word plus the one try (``recovery_admit_s``, ``recovery_try_s``,
+  ``recovery_gate``); None with ``recovery_refusal`` (the server's answer) or
+  ``recovery_error``, or when the bound was reached (not tried). A tool with
+  no memory endpoint (PIDE) is asked once at once. Runs between f74d582 and
+  this change asked once at once on IPS too; runs before f74d582 retried every
+  5 s for up to 300 s.
 - ``kill_probe`` (E4): with k loaded sessions, kill the newest session's
   prover (the highest-pid ``poly`` ≥ 64 MB under the tool's tree) and ask
   the other sessions for an answer within 30 s.
@@ -32,6 +40,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from . import procs
+from .admission import ADMIT_MAX_S, ADMIT_POLL_S, session_admits, wait_until_admitted
 from .phases import environment_block
 from .sampler import Sampler
 from .workload import Workload, with_theory_name
@@ -60,6 +69,12 @@ def _refusal(exc: BaseException) -> Optional[Dict[str, Any]]:
     body = body if isinstance(body, dict) else {}
     return {"status": resp.status_code,
             **{k: body.get(k) for k in ("error", "detail", "state", "retry")}}
+
+
+def _facts_reader(driver: Any) -> Any:
+    """The driver's memory facts (IPS: ``GET /api/v1/memory``); None for a tool
+    with no memory endpoint."""
+    return getattr(driver, "memory_rows", None)
 
 
 # ------------------------------------------------------------------- E2
@@ -115,11 +130,14 @@ async def pressure(  # pylint: disable=too-many-locals,too-many-statements,too-m
     max_sessions: int = 64,
     patterns: Optional[List[str]] = None,
     cgroup_dir: Optional[str] = None,
+    admit_poll_s: float = ADMIT_POLL_S,
+    admit_max_s: float = ADMIT_MAX_S,
 ) -> Dict[str, Any]:
     """E3: add a session and load the workload, again and again, until the
-    tool refuses or something dies; then release half and try once more (not
-    again: E3, module docstring). The sampler records the whole run
-    (``samples.jsonl``) with the limit's cgroup when given."""
+    tool refuses or something dies; then release half, wait for the server's
+    word that it would admit a session, and try once (module docstring). The
+    sampler records the whole run (``samples.jsonl``) with the limit's cgroup
+    when given."""
     out.mkdir(parents=True, exist_ok=True)
     sampler = Sampler(
         str(out / "samples.jsonl"), patterns=patterns or [], cgroup_dir=cgroup_dir
@@ -242,12 +260,29 @@ async def pressure(  # pylint: disable=too-many-locals,too-many-statements,too-m
             if release is not None:
                 await release()
             recovered: Optional[float] = None
-            try:  # once: a refusal is recorded, not retried
-                await driver.start_session(i)
-                recovered = round(time.monotonic() - t_stop, 1)
-            except Exception as exc:  # pylint: disable=broad-exception-caught
-                body["recovery_error"] = f"{type(exc).__name__}: {exc}"[:300]
-                body["recovery_refusal"] = _refusal(exc)
+            gate = await wait_until_admitted(
+                _facts_reader(driver),
+                lambda facts: session_admits(facts, workload.heap),
+                poll_s=admit_poll_s,
+                max_s=admit_max_s,
+            )
+            body["recovery_gate"] = gate.as_dict()
+            body["recovery_admit_s"] = round(time.monotonic() - t_stop, 1)
+            if gate.try_call:
+                t_try = time.monotonic()
+                try:  # once: a refusal is recorded, not retried
+                    await driver.start_session(i)
+                    recovered = round(time.monotonic() - t_stop, 1)
+                except Exception as exc:  # pylint: disable=broad-exception-caught
+                    body["recovery_error"] = f"{type(exc).__name__}: {exc}"[:300]
+                    body["recovery_refusal"] = _refusal(exc)
+                body["recovery_try_s"] = round(time.monotonic() - t_try, 3)
+            else:
+                body["recovery_admit_s"] = None
+                body["recovery_error"] = (
+                    f"the server did not say it would admit a {workload.heap} session "
+                    f"within {admit_max_s:.0f} s (bound reached): not tried"
+                )
             body["recovery_s"] = recovered
             body["outcome"] = "ok"
         except asyncio.CancelledError:

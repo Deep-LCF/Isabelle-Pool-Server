@@ -8,8 +8,8 @@ Rates (S2), defined once:
 - *loop rate* = sum over workers of rollouts_w / loop_w, per hour, where
   loop_w is worker w's wall time from its first checkpoint to the end of its
   last loop call, minus the acquire, enter, prefix, advance, rollback,
-  integrity and close time that started inside that span (the close: review
-  f0d85df S2, a worker's span covers its file switches).
+  admit_wait (B6), integrity and close time that started inside that span
+  (the close: review f0d85df S2, a worker's span covers its file switches).
 
 Integrity reads sit at a group's or path's start and end, never between loop
 calls (:mod:`trainmetrics.t6_core`, :mod:`trainmetrics.t6b`), so excluding
@@ -34,7 +34,7 @@ from .metrics_t12 import p50, p95
 from .t6_core import COUNTED, KEPT
 
 LOOP = ("checkpoint", "rollout", "restore", "step", "alternative")
-OUTSIDE = ("acquire", "enter", "advance", "rollback", "integrity", "close")
+OUTSIDE = ("acquire", "enter", "advance", "rollback", "admit_wait", "integrity", "close")
 ROLLOUT = ("rollout", "path")
 VERIFY = ("rollout", "advance", "step", "alternative")
 
@@ -191,6 +191,21 @@ def _matched(events: Sequence[Dict[str, Any]], stems: Sequence[str]) -> Dict[str
     }
 
 
+def _admit_waits(events: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """The waits for the server's word before an advance's larger-budget try,
+    by decision (``memscale.admission.Gate``), with their wall times."""
+    waits = [e for e in events if e["kind"] == "admit_wait"]
+    by: Dict[str, int] = {}
+    for e in waits:
+        by[str(e.get("decision"))] = by.get(str(e.get("decision")), 0) + 1
+    return {
+        "n": len(waits),
+        "by_decision": by,
+        "bound_reached": by.get("bound_reached", 0),
+        "wait": _stats([float(e["wall_s"]) for e in waits]),
+    }
+
+
 def _counts(events: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     """Integrity checks, advances, alternatives, and the outcomes outside the
     rollouts."""
@@ -230,6 +245,8 @@ def _counts(events: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
                 1 for e in adv if bool(e.get("proved")) == bool(e.get("census_proved"))
             ),
             "retried": sum(1 for e in adv if e.get("retried")),
+            # the waits for the server's word before a larger-budget try (B6)
+            "admit_waits": _admit_waits(events),
         },
         "alternatives": {
             "n": len(alts),

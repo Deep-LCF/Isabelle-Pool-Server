@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .admission import ADMIT_MAX_S, ADMIT_POLL_S
 from .experiments import kill_probe, pressure, warm_hit
 from .run_cell import HERE, REPO_ROOT, load_config, make_driver
 from .workload import load_workload
@@ -56,6 +57,8 @@ async def amain(args: argparse.Namespace) -> int:
             max_sessions=args.max_sessions,
             patterns=patterns,
             cgroup_dir=args.cgroup_dir,  # IPS: its own scope wins (pressure())
+            admit_poll_s=args.admit_poll_s,
+            admit_max_s=args.admit_max_s,
         )
         print(
             f"stop: {body.get('stop_reason')} after {body.get('sessions_before_stop')} sessions; "
@@ -83,6 +86,18 @@ def main(argv: Any = None) -> int:
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--max-sessions", type=int, default=64)
     ap.add_argument("--answer-s", type=float, default=30.0)
+    ap.add_argument(
+        "--admit-poll-s",
+        type=float,
+        default=ADMIT_POLL_S,
+        help="E3 recovery: read the server's memory facts this often (s)",
+    )
+    ap.add_argument(
+        "--admit-max-s",
+        type=float,
+        default=ADMIT_MAX_S,
+        help="E3 recovery: wait at most this long for the server's word (s)",
+    )
     ap.add_argument(
         "--memory-max", default=None, help="IPS: MemoryMax of its scope (E3)"
     )

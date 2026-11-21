@@ -111,12 +111,23 @@ Ubuntu server; if the two differ, this README is right.
   it. A refused acquire or create skips its file (`acquire_refusal`, T3 `create_refusal`, T4 `refusal`, T6's
   `acquire` event `refusal`); a refused cold build is no cold verdict (T4 `cold.refusal`); a refused close leaves the
   session in `unclosed` / `open_sessions` with its lease and `refusal`, to be closed by hand; a T6 advance that does
-  not prove stops its file (`advance_failed`). The record fields `acquire_retries`, `acquire_wait_s`,
-  `create_retries`, `create_wait_s`, T4 `cold.retries` and T6 `advances.retried` stay, always 0 now; cells run
+  not prove is tried once more only after the server's word (below), else stops its file (`advance_failed`). The
+  record fields `acquire_retries`, `acquire_wait_s`, `create_retries`, `create_wait_s` and T4 `cold.retries` stay,
+  always 0 now (T6 `advances.retried` counts the gated larger-budget tries again, since 2026-11-21); cells run
   before 2026-11-20 retried a refused acquire, create or build after `Retry-After` (up to 12 times), a refused
   close for 60 s, and a T6 advance once at 600 s. Kept: polls of a running call's state, waits for a server to come
   up, T5's budget ladder (a seed that times out is run at the next budget: the measurement itself), and a census
   rerun that you start, which runs the files whose acquire failed.
+- **T6's larger-budget try, gated by the server's facts (owner, 2026-11-21, decision 3, M6)**: a corpus block the
+  census proved that does not prove is tried once more at the maximum budget (600 s; its `advance` event `retried`),
+  but only after `GET /api/v1/memory` says the server would run a step on the file's session (the session not marked
+  by a suspension, the tier not critical: `memscale.admission.step_admits`; a read every `ADMIT_POLL_S` = 5 s for at
+  most `ADMIT_MAX_S` = 600 s). The wait is an `admit_wait` event (outside the loop time) with its `decision`
+  (`admitted`, `bound_reached`: not tried, the file stops with `advance_failed`; `no_admission_facts`: a server older
+  than these facts, tried at once), `polls` and `read_errors`; `summary.advances.admit_waits` counts them. The read
+  is a poll of the facts, not a retry of the step. **T6 cells differ from those run before `f74d582` (2026-11-20)**,
+  which retried a failed advance at once at 600 s, and from those run between `f74d582` and this change, which
+  stopped the file at the first failed advance. The 60 s close retry stays removed.
 - **T4's cold verdict reads `retry`** (re-audit EVAL2-4, 2026-11-21), as the MCP-comparison arbiter does
   (`run_t4.cold_verdict`): accepted for a 2xx success; rejected when `retry` is `change_input` or `larger_timeout`
   (a strict server's 422 on the text included); no cold verdict (`cold.accepted` null, the answer in
