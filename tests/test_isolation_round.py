@@ -348,8 +348,9 @@ class _FSess:
         return self.probes.get(("p2", index) if self.pass2 else index, ATOM)
 
     def sledgehammer_at_command(self, index: int, subgoal: int, timeout_s: int, max_proofs: int,
-                                provers: str, isar: bool = False) -> Any:
+                                provers: str, isar: bool = False, keep: Any = ()) -> Any:
         self.calls.append((time.time(), index, subgoal, self.pass2))
+        self.keeps = getattr(self, "keeps", []) + [list(keep)]  # FILL2-10: the `del:` exceptions
         return self.hammer(self, index, subgoal, isar)
 
     def fill_check_at_command(self, index: int, text: str, check_s: int) -> Any:  # FILL2-10

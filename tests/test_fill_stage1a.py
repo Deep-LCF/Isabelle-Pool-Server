@@ -64,8 +64,9 @@ class _Raw:
         self.reply = reply
         self.calls = []
 
-    def sledgehammer_at_command(self, index, subgoal, timeout_s, max_proofs, provers):
+    def sledgehammer_at_command(self, index, subgoal, timeout_s, max_proofs, provers, keep):
         self.calls.append((index, subgoal, timeout_s, max_proofs, provers))
+        self.keep = keep  # FILL2-10: the job's proved targets, space-separated
         return self.reply
 
     def mem_stats(self):

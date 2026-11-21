@@ -524,10 +524,12 @@ class FillJobMixin(AtpAttributionMixin):
                     await slots.release()
                     raise SlotWaitExpired(None)
 
+        kw = fill_checks.keep_kw(job)  # FILL2-10: the other facts resting on sorry are `del:`
+
         def call() -> Any:  # a proof it finds is checked in the same operation (FILL2-10)
             reply = (session.sledgehammer_at_command(target.host_index, subgoal, job.timeout_s, 1,
-                                                     job.provers, isar=True) if isar else
-                     session.sledgehammer_at_command(target.host_index, subgoal, job.timeout_s, 1, job.provers))
+                                                     job.provers, isar=True, **kw) if isar else
+                     session.sledgehammer_at_command(target.host_index, subgoal, job.timeout_s, 1, job.provers, **kw))
             return fill_checks.with_step_check(session, job, target, subgoal, reply, replacement_for, _classify_step)
 
         t0 = time.time()

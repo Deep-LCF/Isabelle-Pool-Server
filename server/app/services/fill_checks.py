@@ -233,6 +233,13 @@ def keep_names(job: Any) -> List[str]:
     return sorted({name for r in rows(job) if proved(r) for _, name in r.proves})
 
 
+def keep_kw(job: Any) -> Dict[str, List[str]]:
+    """``sledgehammer_at_command``'s ``keep`` when the job has proved a named target (read on the
+    loop, before the step's operation starts); empty, the default."""
+    keep = keep_names(job)
+    return {"keep": keep} if keep else {}
+
+
 def row_fields(row: Any) -> Dict[str, Sequence[Any]]:
     """The row's FILL2-10 fields for the status body."""
     return {"depends_on": list(row.depends_on), "rests_on": list(row.rests_on)}

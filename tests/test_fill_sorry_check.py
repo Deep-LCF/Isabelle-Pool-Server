@@ -277,3 +277,35 @@ def test_a_later_stage_s_own_reason_does_not_hide_the_refused_lemma():
     row = _run_job(sess, text, cmds, try0_s=1).to_dict()["results"][1]
     assert row["outcome"] == "error" and "the provers failed" in row["reason"]
     assert "bad" in row["reason"] and row["rests_on"] == ["bad"]
+
+
+# ---- part 3: sledgehammer leaves out the facts that rest on sorry, but the job's proved targets ---
+
+
+def test_the_job_keeps_its_proved_targets_among_sledgehammer_s_facts():
+    text, cmds = _two('lemma a: "A" sorry', 'lemma b: "B" sorry')
+    sess = _CheckSess({(0, "by simp"): _answer(["a"]), (2, "using a by simp"): _answer(["b"], rests=["a"])},
+                      probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM},
+                      hammer=_hammer({2: "using a by simp"}))
+    _run_job(sess, text, cmds, try0_s=1)
+    assert sess.keeps == [["a"]]  # b's step: a is proved, so sledgehammer may use it
+
+
+def test_session_passes_keep_to_the_backend_as_one_string():
+    from tests.test_fill_stage1a import _session as stage1a_session  # pylint: disable=import-outside-toplevel
+    s = stage1a_session(json.dumps({"found": True, "subgoals": 1, "results": []}))
+    s.sledgehammer_at_command(3, 1, 10, 1, "", keep=["a", "h1"])
+    assert s.backend.raw.keep == "a h1"
+    s.sledgehammer_at_command(3, 1, 10, 1, "")
+    assert s.backend.raw.keep == ""  # none: only the default `del:` of every sorry fact
+
+
+def test_the_fill_hammer_has_del_and_the_interactive_one_does_not():
+    """``del:`` is the fill job's (part 2 of E4); the interactive answers are checked instead,
+    so a caller still sees a suggestion that rests on sorry, listed apart (ii = (a))."""
+    ml = REPL_ML.read_text(encoding="utf-8")
+    fill = ml[ml.index("fun sledgehammer_fill"):ml.index("fun shape_of")]
+    tip = ml[ml.index("fun sledgehammer_results"):ml.index("fun sledgehammer_fill")]
+    assert "(sorry_fact_override keep bwd_state)" in fill
+    assert "Sledgehammer_Fact.no_fact_override" in tip
+    assert 'val keep = (case drop 5 args' in ml

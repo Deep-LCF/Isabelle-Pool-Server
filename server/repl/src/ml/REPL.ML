@@ -28,10 +28,12 @@
                                                    the Poly/ML statistics, one
                                                    "key=value" line each
      isabelle_pool_server_sledgehammer_fill
-                                        [timeout_s, subgoal, max_proofs, provers, isar]
+                                        [timeout_s, subgoal, max_proofs, provers, isar, keep]
                                                    "subgoals=N", then every line
                                                    sledgehammer prints; an
-                                                   "error=..." line instead of raising
+                                                   "error=..." line instead of raising;
+                                                   the facts resting on sorry, but
+                                                   `keep`, are sledgehammer's `del:`
      isabelle_pool_server_fill_probe    [try0_s, subgoal, nitpick_s]
                                                    "key=value" lines: subgoals, goal,
                                                    shape, split, try0, nitpick
@@ -55,7 +57,8 @@ sig
   val global_facts: Toplevel.state -> int -> string list
   val proof_state: Toplevel.state -> string list
   val sledgehammer_results: int -> int -> Toplevel.state -> string list
-  val sledgehammer_fill: int -> int -> int -> string -> bool -> Toplevel.state -> string list
+  val sledgehammer_fill:
+    int -> int -> int -> string -> bool -> string list -> Toplevel.state -> string list
   val fill_probe: int -> int -> int -> Toplevel.state -> string list
   val sorry_culprits: bool -> int -> string -> Toplevel.state -> string list
   val fill_check: int -> string -> Toplevel.state -> string list
@@ -333,6 +336,25 @@ fun fill_check timeout_s text st =
         | Exn.Exn exn => ["error=" ^ first_line exn]);
     in proves @ answer end;
 
+(* the facts sledgehammer is told to leave out (`del:`; E4 part 2, no solver time on a proof the
+   job could not use): the theory's own facts and the proof's local facts that rest on sorry,
+   but those named in `keep` (the targets the fill job proved) and `this` *)
+fun sorry_fact_override keep bwd_state =
+  let
+    val ctxt = Proof.context_of bwd_state;
+    val thy = Proof.theory_of bwd_state;
+    val walk = sorry_walker ();
+    val kept = Symtab.make_set keep;
+    fun wanted (name, ths) =
+      let val base = Long_Name.base_name name in
+        base <> Auto_Bind.thisN andalso not (Symtab.defined kept base) andalso
+        not (null (the_default [] (walk_of walk thy ths))) andalso
+        can (Proof_Context.get_fact ctxt) (Facts.named name)
+      end;
+    val del = map (fn (name, _) => (Facts.named name, [])) (filter wanted
+      (IPS_Strict.own_facts thy @ local_facts thy ctxt));
+  in {add = [], del = del, only = false} end;
+
 (* === Open subgoals === *)
 
 fun open_subgoals state =
@@ -451,9 +473,11 @@ fun sledgehammer_results timeout_s i state =
    "subgoals=N" (N = premises of the goal the sorry would close) so the server
    knows how many subgoals to attack. Outside a proof, or for a subgoal index
    beyond N, it answers "subgoals=0"/"subgoals=N" plus an "error=..." line
-   instead of raising, so the server reports `error` rather than a timeout. === *)
+   instead of raising, so the server reports `error` rather than a timeout.
+   `keep`: the fill job's proved targets; every other fact resting on sorry is left out
+   (`del:`, FILL2-10: no solver time on a proof the job could not use). === *)
 
-fun sledgehammer_fill timeout_s i max_proofs provers isar state =
+fun sledgehammer_fill timeout_s i max_proofs provers isar keep state =
   (case try Toplevel.proof_of state of
     NONE => ["subgoals=0", "error=Unknown proof context"]
   | SOME proof_state =>
@@ -481,7 +505,7 @@ fun sledgehammer_fill timeout_s i max_proofs provers isar state =
               (collected := ! collected @ [clean_string s]; methods := ! methods @ sendback_texts s);
             val (_, (outcome, message)) =
               Sledgehammer.run_sledgehammer params Sledgehammer_Prover.Normal
-                (SOME on_output) i Sledgehammer_Fact.no_fact_override bwd_state;
+                (SOME on_output) i (sorry_fact_override keep bwd_state) bwd_state;
             val extra_lines = if message = "" then [] else [clean_string message];
             val printed = ! collected @ extra_lines;
           in ("subgoals=" ^ string_of_int n) :: (printed @ outcome_lines outcome (! methods) printed) end
@@ -659,7 +683,8 @@ val _ =
         val max_proofs = the_default 1 (Int.fromString (nth args 2));
         val provers = (case drop 3 args of [] => "" | p :: _ => p);
         val isar = (case drop 4 args of [] => false | f :: _ => f = "1");
-      in List.app writeln_result (Repl.sledgehammer_fill timeout_s i max_proofs provers isar st) end);
+        val keep = (case drop 5 args of [] => [] | k :: _ => space_explode " " k |> filter_out (fn s => s = ""));
+      in List.app writeln_result (Repl.sledgehammer_fill timeout_s i max_proofs provers isar keep st) end);
 
 val _ =
   Query_Operation.register {name = "isabelle_pool_server_fill_check", pri = 0}

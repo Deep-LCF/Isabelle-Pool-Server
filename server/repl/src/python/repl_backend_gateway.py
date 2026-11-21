@@ -141,12 +141,13 @@ class ReplBackend(Protocol):
     def definition_at(self, line: int, col: int) -> str: ...
     def sledgehammer_at(self, line: int, subgoal: int, timeout_s: int) -> str: ...
     # fill_sorries: host = the command with report index `index`; JSON with subgoals.
+    # `keep`: the job's proved targets (space-separated); the other sorry facts are `del:`.
     def sledgehammer_at_command(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, index: int, subgoal: int, timeout_s: int, max_proofs: int, provers: str
+        self, index: int, subgoal: int, timeout_s: int, max_proofs: int, provers: str, keep: str
     ) -> str: ...
     # The same with isar_proofs on: a structured proof when the one-liner fails.
     def sledgehammer_at_command_isar(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, index: int, subgoal: int, timeout_s: int, max_proofs: int, provers: str
+        self, index: int, subgoal: int, timeout_s: int, max_proofs: int, provers: str, keep: str
     ) -> str: ...
     # fill_sorries' probe before the hammer (try0, goal shape, nitpick); JSON.
     def fill_probe_at_command(
