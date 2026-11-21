@@ -82,7 +82,7 @@ async def execute_command(
     (result, override), verdict, memory = await run_op(session, step, op_wait_s(request.timeout))
     if memory is not None:  # 503, every session suspended (owner, round 2 decision 1)
         raise await memory_suspension.failed(session_manager, what="a step", state=memory[0],
-                                             error_text=memory[1])
+                                             error_text=memory[1], session=session)
     logger.info(
         "command finished success=%s execution_time=%s",
         getattr(result, "success", False),
@@ -176,7 +176,7 @@ async def verify_chunk(
     state, retry = chunk_outcome(success, report, override)
     memory = None if success or override else memory_suspension.report_line(report, session_manager)
     if memory is not None:  # the backend rolled the chunk back; 503 (round 2 decision 1)
-        raise await memory_suspension.failed(session_manager, what="a chunk",
+        raise await memory_suspension.failed(session_manager, what="a chunk", session=session,
                                              state=State(state or "rolled_back"), error_text=memory)
     chunk_error = override_error(override, report.get("error") or (  # a failure says why (G11)
         None if success else chunk_failure_text(report, error_text)))
@@ -242,7 +242,7 @@ async def load_document(
         session, load_and_report, op_wait_s(request.timeout), resets=True)
     if isinstance(verdict, str):  # out of memory: the document was reset (round 2 decision 1)
         raise await memory_suspension.failed(session_manager, what="a document load",
-                                             state=State.RESET, error_text=verdict)
+                                             state=State.RESET, error_text=verdict, session=session)
     logger.info(
         "load_document finished success=%s execution_time=%s",
         getattr(result, "success", False),
@@ -324,7 +324,7 @@ async def enter_theory(
         own = type(exc) is SessionError  # pylint: disable=unidiomatic-typecheck  (the header's)
         if own and memory_suspension.memory_error(header_error_text(str(exc)), session_manager,
                                                   timed_out=bool(exc.timed_out)):  # A2
-            raise await memory_suspension.failed(session_manager, what="a theory entry",
+            raise await memory_suspension.failed(session_manager, what="a theory entry", session=session,
                                                  state=State.ROLLED_BACK, error_text=str(exc)) from None
         raise as_header_failed(exc) from None
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)

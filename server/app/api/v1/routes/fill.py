@@ -88,7 +88,7 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
         session, load_and_report, op_wait_s(request.load_timeout), resets=True)  # A3
     if isinstance(verdict, str):  # out of memory: reset, no job, 503 (round 2 decision 1)
         raise await memory_suspension.failed(session_manager, what="a fill_sorries load",
-                                             state=State.RESET, error_text=verdict)
+                                             state=State.RESET, error_text=verdict, session=session)
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
         raise SessionPoisoned(POISONED_TEXT)
     if override:

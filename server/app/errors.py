@@ -36,6 +36,7 @@ class Retry(str, Enum):
 
 
 CONTRACT_FIELDS = ("error", "detail", "state", "retry", "retry_after_s")
+MEMORY_CHECK = "/api/v1/memory"  # where a memory answer's caller reads the memory (round 2 fixes B2)
 
 
 def failure_body(error: str, detail: Any, state: State, retry: Retry,
@@ -300,6 +301,7 @@ class MemoryPressure(PoolExhausted):
         if "state" in self.facts:
             facts["memory_state"] = self.facts["state"]
         facts.setdefault("memory_scope", "container")  # an admission refusal: no room (B1)
+        facts.setdefault("check", MEMORY_CHECK)  # B2
         return facts
 
 

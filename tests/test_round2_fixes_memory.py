@@ -366,3 +366,31 @@ def test_b1_heap_busy_says_unknown(monkeypatch):
     finally:
         app.dependency_overrides.clear()
     assert body["error"] == "heap_busy" and body["memory_scope"] == "unknown", body
+
+
+# ---- B2 (M2): what the call used, and where to look ------------------------------------------
+
+
+def test_b2_a_memory_answer_carries_the_provers_last_probe_and_its_age(api):
+    s, other, mgr = _two_clients("ok")
+    s.ml_heap = {"size_heap": 1536 * 1024 * 1024}
+    s.rss_bytes = 2048 * 1024 * 1024
+    s.mem_sampled_at = time.time() - 12.0
+    s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
+                                           execution_time=0.1)
+    body = _step(api(mgr)).json()
+    assert body["heap_mb"] == 1536.0 and body["rss_mb"] == 2048.0, body
+    assert 11.0 <= body["probe_age_s"] <= 30.0, body
+    assert body["check"] == "/api/v1/memory", body
+
+
+def test_b2_a_probe_without_readings_says_null_and_every_memory_answer_names_the_check(api):
+    from server.app.errors import MemoryPressure  # noqa: PLC0415
+    s, other, mgr = _two_clients("ok")
+    s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
+                                           execution_time=0.1)
+    s.mem_sampled_at = 0.0
+    body = _step(api(mgr)).json()  # the request's hook probes after the step: no heap reading
+    assert body["heap_mb"] is None and body["rss_mb"] is None, body
+    assert body["check"] == "/api/v1/memory"
+    assert MemoryPressure("no room", facts={"state": "critical"}).extra()["check"] == "/api/v1/memory"

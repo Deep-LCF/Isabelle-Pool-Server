@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, Header, Query
 from server.app.core.config import Heap
 from server.app.core.logging import get_logger, logging_context
 from server.app.dependencies import get_heap_pool, get_session_manager
-from server.app.errors import Refused, Retry, State
+from server.app.errors import MEMORY_CHECK, Refused, Retry, State
 from server.app.services.heap_pool import HeapBuildInProgress
 from server.app.services.session_manager import SessionManager
 
@@ -71,7 +71,8 @@ async def build_heap(
                 f"the memory admission check (is there room for another build?) did not finish "
                 f"within {Heap.ADMISSION_WAIT_S:g} s; nothing was built. Whether a retry helps is "
                 "unknown: GET /api/v1/memory shows the server's memory"),
-                State.UNCHANGED, Retry.UNKNOWN, memory_scope="unknown") from None  # B1
+                State.UNCHANGED, Retry.UNKNOWN, memory_scope="unknown",  # B1
+                check=MEMORY_CHECK) from None  # B2
         entry = await heap_pool.build(
             request.task_group, request.project, request.session_name,
             built_by=request.task_group, admit=lambda: session_manager.build_admit("heap"),

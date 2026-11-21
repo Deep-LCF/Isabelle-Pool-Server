@@ -40,7 +40,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from server.app.core.config import Memory
 from server.app.core.logging import get_logger
-from server.app.errors import MemoryPressure, State
+from server.app.errors import MEMORY_CHECK, MemoryPressure, State
 from server.app.services import clean_start
 from server.app.services.memory_hooks import kind_for
 from server.app.services.strict_steps import _rolled_back, reset_document
@@ -292,14 +292,26 @@ async def on_memory_error(manager: Any, cause: str) -> "tuple[Dict[str, Any], Op
     return facts, suspend_all(manager, cause)
 
 
+def probe_facts(session: Any) -> Dict[str, Any]:
+    """What the failing prover used, as its last memory probe saw it (``heap_mb``, ``rss_mb``,
+    ``probe_age_s``; None where never probed), and where to read the memory now (``check``;
+    round 2 fixes B2)."""
+    sampled = float(getattr(session, "mem_sampled_at", 0.0) or 0.0) if session is not None else 0.0
+    return {"heap_mb": getattr(session, "heap_mb", None) if sampled else None,
+            "rss_mb": getattr(session, "rss_mb", None) if sampled else None,
+            "probe_age_s": round(time.time() - sampled, 1) if sampled else None,
+            "check": MEMORY_CHECK}
+
+
 async def failed(manager: Any, *, what: str, state: State, error_text: Optional[str],
-                 scope_hint: Optional[str] = None) -> MemoryPressure:
+                 scope_hint: Optional[str] = None, session: Any = None) -> MemoryPressure:
     """The 503 for a call whose own work ran out of memory (its text already undone, as
     ``state`` says); every session is suspended only when the tier is critical now. It says
     which memory ran out (``memory_scope``, ``SCOPES``; B1)."""
     facts, s = await on_memory_error(manager, f"{what} ran out of memory ({matched(error_text)})")
     rose = bool(facts.pop("oom_rose", False))
     facts["memory_scope"] = scope_of(manager, facts, scope_hint, rose)
+    facts.update(probe_facts(session))
     line = (error_text or "").strip().splitlines()[0][:300] if (error_text or "").strip() else matched(error_text)
     reach = f"{SUSPENDED_TEXT}" if s is not None else LOCAL_TEXT
     extra = {"suspension": s.body()} if s is not None else {}
