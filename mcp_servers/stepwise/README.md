@@ -8,9 +8,14 @@ client wrappers added in Phase 0); it does **not** modify or patch Isabelle.
 
 - **Auto-managed, per-connection sessions** — the agent never handles `session_id`/leases;
   each MCP connection gets its own isolated Isabelle session. When the connection's MCP
-  session ends (the client's DELETE under streamable HTTP, a closed stdio transport), that
-  session is closed (one still busy is closed once the server accepts, within 60 s); a
-  reconnect is a new MCP session and starts with `enter_theory`. A connection that makes no
+  session ends (the client's DELETE under streamable HTTP, a closed stdio transport, a
+  SIGTERM under stdio), that session is closed; a reconnect is a new MCP session and starts
+  with `enter_theory`. One still busy (an operation still runs on it) is offered its close
+  again until the server accepts, for at most 60 s while the MCP process lives; under stdio
+  that is seconds (mcp's own client sends SIGTERM 2 s after it closes stdin and SIGKILL 2 s
+  later; on SIGTERM the MCP waits at most 1.5 s more), so a session whose operation outlasts
+  that stays leased until the server's lease reaper (`ISABELLE_MAX_LEASE_AGE`, 7200 s after
+  its last use), and the MCP's log names it. A connection that makes no
   tool call for `ISABELLE_MCP_IDLE_RELEASE_S` seconds (default 1800, the server's session idle
   timeout; `0` disables) has its theory session closed the same way, by a timer of the MCP
   process, so a client that goes away without ending its MCP session holds it that long, not

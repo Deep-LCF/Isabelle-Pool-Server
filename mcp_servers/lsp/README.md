@@ -31,14 +31,22 @@ was gone answers `session_gone` (nothing ran; the MCP dropped it, so the next ca
 fresh one). A read during which the file's fill job ended answers `fill_ended_during_call`
 (nothing shown; the next call loads the file and reads it). What the MCP still repeats is its
 own cleanup, never your work: offering a busy session's close again (until the server accepts,
-within 60 s) and polling a running fill job's status.
+for at most 60 s while the MCP process lives) and polling a running fill job's status.
 
 **When a connection ends.** Once a connection's MCP session ends (the client's `DELETE` under
 streamable HTTP, a closed stdio transport, the MCP's shutdown), the MCP releases every file
 session that connection held, as `isabelle_close` would (warm; torn down with
-`ISABELLE_MCP_LSP_CLOSE_DESTROYS`); one still busy is closed once the server accepts (within
-60 s), and the MCP keeps nothing of the connection. The server ends a running fill job with
-its lease. **A reconnect is a new MCP session: it starts with new sessions and cannot reach an
+`ISABELLE_MCP_LSP_CLOSE_DESTROYS`), and the MCP keeps nothing of the connection. The server
+ends a running fill job with its lease. A session still busy (an operation the connection
+started still runs on the server) is offered its close again, every 0.5 s for the first 5 s,
+then every 5 s, until the server accepts, for at most 60 s while the MCP process lives.
+**Under stdio the process does not live that long:** mcp's own stdio client (the one the
+MCP-comparison harness uses) sends SIGTERM 2 s after it closes stdin, and SIGKILL 2 s after
+that. On SIGTERM (with or without a closed stdin) the MCP releases what is left and waits at
+most 1.5 s more for the closes still offered, then ends. **A session whose operation outlasts
+that is not closed: it stays leased until the server's lease reaper (`ISABELLE_MAX_LEASE_AGE`,
+7200 s after its last use), and the MCP's log (stderr) names it.** Without a SIGTERM handler
+(Windows) a SIGTERM ends the process at once. **A reconnect is a new MCP session: it starts with new sessions and cannot reach an
 earlier connection's files or fill job** (`isabelle_fill_status` answers `no_fill_job`), so
 collect a job's `patched_text` before you disconnect.
 

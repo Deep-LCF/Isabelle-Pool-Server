@@ -6,12 +6,20 @@ the right one.
 - A8 (MCP2-2): a load that failed without leaving the document as it was (a memory error
   resets it: 503 ``memory_pressure``, ``state: reset``) makes the LSP forget its cached text for
   the file, so the next sync loads the file again.
+- E1 (MCP2-4): under stdio, mcp's own client closes stdin, sends SIGTERM 2 s later and SIGKILL
+  2 s after that. The MCP releases what the process holds on either, and offers a busy
+  session's close again within that grace; a session whose operation outlasts it stays leased
+  until the server's lease reaper, and the MCP's log says so. A real child process
+  (``tests/mcp_stdio_child.py``) with a fake prover-server client.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import os
+import signal
+import sys
 
 import httpx
 import pytest
@@ -142,3 +150,193 @@ def test_a8_a_load_refused_with_nothing_changed_keeps_the_cache(tmp_path, doc):
     first, loads, shown, server_doc, t1 = _revert_after_failed_load(tmp_path, pool, fake)
     assert first["state"] == "unchanged"
     assert loads == 0 and shown == t1 and server_doc == t1
+
+
+# ---------------------------------------------------------------------------- E1 (MCP2-4)
+CHILD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp_stdio_child.py")
+needs_posix = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+
+
+def _child_env() -> dict:
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("ISABELLE_MCP_TRANSPORT", "ISABELLE_MCP_LSP_TRANSPORT")}
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
+
+
+def _log_rows(path) -> list:
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as fh:
+        return [json.loads(line)["what"] for line in fh if line.strip()]
+
+
+async def _sdk_session_then_end(server: str, busy_s: float, tool: str, args: dict, tmp_path):
+    """mcp's own stdio client (the MCP-comparison harness's client): one tool call, then the
+    session ends (stdin closed, SIGTERM after 2 s, SIGKILL after 2 s more). The child's log
+    rows and its stderr."""
+    from mcp import ClientSession  # pylint: disable=import-outside-toplevel
+    from mcp.client.stdio import (  # pylint: disable=import-outside-toplevel
+        StdioServerParameters,
+        stdio_client,
+    )
+    log, err = tmp_path / "child.log", tmp_path / "child.err"
+    params = StdioServerParameters(command=sys.executable,
+                                   args=[CHILD, server, str(log), str(busy_s)], env=_child_env())
+    with open(err, "w", encoding="utf-8") as errlog:
+        async with stdio_client(params, errlog=errlog) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                res = await session.call_tool(tool, args)
+                assert not res.isError, res
+    return _log_rows(log), err.read_text(encoding="utf-8")
+
+
+async def _raw_session_then_sigterm(server: str, tool: str, args: dict, tmp_path):
+    """A client that stops the MCP with SIGTERM and never closes its stdin (memscale's
+    StdioMCP.close does so): newline JSON-RPC by hand. The child's log rows, stderr and exit
+    code."""
+    from mcp.types import LATEST_PROTOCOL_VERSION  # pylint: disable=import-outside-toplevel
+    log, err = tmp_path / "child.log", tmp_path / "child.err"
+    with open(err, "w", encoding="utf-8") as errlog:
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, CHILD, server, str(log), "0", stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE, stderr=errlog, env=_child_env(),
+            start_new_session=True)
+        try:
+            async def send(msg):
+                proc.stdin.write((json.dumps(msg) + "\n").encode())
+                await proc.stdin.drain()
+
+            async def answer(rid):
+                while True:
+                    line = await asyncio.wait_for(proc.stdout.readline(), 60)
+                    assert line, "the child closed its stdout"
+                    msg = json.loads(line)
+                    if msg.get("id") == rid:
+                        return msg
+
+            await send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": LATEST_PROTOCOL_VERSION, "capabilities": {},
+                "clientInfo": {"name": "e1", "version": "0"}}})
+            await answer(1)
+            await send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+            await send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                        "params": {"name": tool, "arguments": args}})
+            assert "result" in await answer(2)
+            proc.send_signal(signal.SIGTERM)  # stdin stays open
+            code = await asyncio.wait_for(proc.wait(), 30)
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+    return _log_rows(log), err.read_text(encoding="utf-8"), code
+
+
+class _Sess:  # pylint: disable=too-few-public-methods
+    """A weakly referenceable stand-in for FastMCP's ``ServerSession`` (``ctx.session``)."""
+
+
+class _Ctx:  # pylint: disable=too-few-public-methods
+    def __init__(self, session) -> None:
+        self.session = session
+
+
+class _OneBusyFake(DocFake):
+    """The operation on s1 runs on (its release and close are refused 409); s2 is free."""
+
+    @staticmethod
+    def _busy():
+        req = httpx.Request("POST", "http://t/api/v1/sessions/s1/release")
+        resp = httpx.Response(409, json={"error": "session_busy", "detail": "busy",
+                                         "state": "unchanged", "retry": "after_seconds",
+                                         "retry_after_s": 5}, request=req)
+        return httpx.HTTPStatusError("409", request=req, response=resp)
+
+    async def release_session(self, session_id, lease_id=None):
+        if session_id == "s1":
+            raise self._busy()
+        return await super().release_session(session_id, lease_id)
+
+    async def close_session(self, session_id, lease_id=None):
+        if session_id == "s1":
+            raise self._busy()
+        return await super().close_session(session_id, lease_id)
+
+
+def test_e1_one_busy_file_does_not_hold_back_the_release_of_the_others(tmp_path, doc):
+    """A connection that ends holds two files; the first one's session is still busy. The
+    second is released at once (it waited for the first one's close offers, up to 60 s, so the
+    process ended before it was even offered its release)."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    from test_isolation_round2_mcp import _until  # pylint: disable=import-outside-toplevel
+    pool, _ = doc
+    fake = _OneBusyFake()
+    pool._client = fake  # pylint: disable=protected-access
+    ctx = _Ctx(_Sess())
+    _call(lsp_app.isabelle_open(file_path=_thy(tmp_path, "Busy"), ctx=ctx))
+    _call(lsp_app.isabelle_open(file_path=_thy(tmp_path, "Free"), ctx=ctx))
+    conn = pool.conn_key(ctx)
+
+    async def run():
+        task = asyncio.ensure_future(pool.release_connection(conn))
+        released = await _until(lambda: "s2" in fake.released, 1.0)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        return released
+
+    released = asyncio.run(run())
+    print("E1 two files: released", fake.released)
+    assert released is True and "s1" not in fake.released
+
+
+@needs_posix
+def test_e1_a_session_busy_at_the_end_is_closed_within_the_stdio_clients_grace(tmp_path):
+    """Reviewer's stdio check, mode busy, inverted: the connection's session still runs an
+    operation for 0.3 s when the client ends the session. The release is refused (409); the
+    close is offered again within the client's grace and accepted, before the client kills the
+    process (before the fix the first offer came after 5 s; the process was killed at 2 s)."""
+    thy = _thy(tmp_path, "T")
+    rows, err = asyncio.run(_sdk_session_then_end("lsp", 0.3, "isabelle_open",
+                                                  {"file_path": thy}, tmp_path))
+    print("E1 busy 0.3 s:", rows)
+    assert "release s1: 409 session_busy" in rows
+    assert "close s1: ok" in rows, err[-2000:]
+
+
+@needs_posix
+def test_e1_a_session_busy_beyond_the_grace_is_left_to_the_reaper_and_logged(tmp_path):
+    """The operation outlasts the grace (30 s): the session cannot be closed before the
+    process ends. The MCP says so in its log (it stays leased until the server's lease
+    reaper), the case the READMEs now describe."""
+    thy = _thy(tmp_path, "T")
+    rows, err = asyncio.run(_sdk_session_then_end("lsp", 30.0, "isabelle_open",
+                                                  {"file_path": thy}, tmp_path))
+    print("E1 busy 30 s:", rows, err[-600:])
+    assert "release s1: 409 session_busy" in rows and "close s1: ok" not in rows
+    assert "s1" in err and "lease reaper" in err
+
+
+@needs_posix
+def test_e1_lsp_a_sigterm_with_stdin_open_releases_before_the_process_ends(tmp_path):
+    """SIGTERM with no stdin EOF ran no release at all: the MCP now releases the file's
+    session first, then ends as a SIGTERM would."""
+    thy = _thy(tmp_path, "T")
+    rows, err, code = asyncio.run(_raw_session_then_sigterm("lsp", "isabelle_open",
+                                                            {"file_path": thy}, tmp_path))
+    print("E1 SIGTERM lsp:", rows, code)
+    assert "release s1: ok" in rows, err[-2000:]
+    assert code == -signal.SIGTERM
+
+
+@needs_posix
+def test_e1_stepwise_a_sigterm_with_stdin_open_closes_the_theory_first(tmp_path):
+    """The same in stepwise: its theory session is closed before the process ends."""
+    rows, err, code = asyncio.run(_raw_session_then_sigterm("stepwise", "enter_theory",
+                                                            {"name": "T"}, tmp_path))
+    print("E1 SIGTERM stepwise:", rows, code)
+    assert "close t1: ok" in rows, err[-2000:]
+    assert code == -signal.SIGTERM

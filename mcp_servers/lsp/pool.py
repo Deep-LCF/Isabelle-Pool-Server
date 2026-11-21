@@ -200,18 +200,25 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
     async def release_connection(self, conn: Any) -> List[str]:
         """Release each file session ``conn`` held (its MCP session ended, common.connections,
         re-audit MCP-1), as isabelle_close does (warm, or torn down with
-        ``..._CLOSE_DESTROYS``); the server ends a fill job with its lease. A session still busy
-        is closed once the server accepts. The pool keeps nothing of ``conn``. What it released,
-        in words."""
+        ``..._CLOSE_DESTROYS``); the server ends a fill job with its lease. Every session is
+        offered its release first; those still busy are then closed together, each once the
+        server accepts (a stdio client gives the process seconds: one busy file must not hold
+        back the others, MCP2-4). The pool keeps nothing of ``conn``. What it released, in
+        words."""
         async with self._bindings_lock:
             keys = [k for k in self._bindings if k[0] is conn]
             held = [self._bindings.pop(k) for k in keys]
+        busy = []
         for binding in held:
             refused = await (self._safe_destroy(binding) if Config.CLOSE_DESTROYS
                              else self._safe_release(binding))
             if refused is not None:  # busy: an operation it started still runs server-side
                 self.registry.unregister(binding.session_id)
-                await close_when_free(await self.client(), binding.session_id, binding.lease_id)
+                busy.append(binding)
+        if busy:
+            client = await self.client()
+            await asyncio.gather(*(close_when_free(client, b.session_id, b.lease_id)
+                                   for b in busy))
         self.registry.drop_owner(conn)
         return [_released_text(b) for b in held if not b.lost]  # a lost one held nothing (M3)
 

@@ -25,6 +25,16 @@ the memory-failure streak), so no structure of the pool holds a session that has
 A client that leaves without ending its MCP session (no DELETE) keeps its streamable-HTTP
 session open; the idle release below lets its sessions go.
 
+stdio (re-audit MCP2-4): a stdio client gives the process seconds. mcp's own client sends
+SIGTERM 2 s after it closes stdin and SIGKILL 2 s after that; memscale's sends SIGTERM alone.
+``run_stdio`` serves stdio with a SIGTERM handler: it releases what no end released yet, gives
+the end releases already running the rest of ``TERM_BUDGET_S``, names in the log each session
+still busy (it stays leased until the server's lease reaper), then ends the process as the
+SIGTERM would have. ``close_when_free`` offers a busy session's close every ``CLOSE_SOON_S``
+for its first ``CLOSE_SOON_FOR_S``, so a session whose operation ends within the grace is
+closed in it. One whose operation outlasts the grace cannot be: the server refuses to close a
+busy session, and the process ends first.
+
 Weak references, the second safety (owner decision M7, 2026-11-20): no structure of either
 pool keeps a caller's MCP session object alive. The pools key every record by a ``Conn``
 handle (``Connections.key``), which holds the session object only weakly; a
@@ -53,6 +63,8 @@ import asyncio
 import collections
 import functools
 import logging
+import os
+import signal
 import time
 import weakref
 from contextvars import ContextVar
@@ -67,9 +79,20 @@ log = logging.getLogger(__name__)
 
 END_BUDGET_S = 60.0  # wall bound of the release when one MCP session ends
 RETRY_EVERY_S = 5.0  # how often a session still busy is offered its close again
+# ... but more often at first: a stdio client gives the process only seconds after it closes
+# stdin (mcp's own client: SIGTERM 2 s later, SIGKILL 2 s after that; re-audit MCP2-4)
+CLOSE_SOON_S = 0.5
+CLOSE_SOON_FOR_S = 5.0
+# what a SIGTERM under stdio leaves the release before the process ends (below the 2 s after
+# which mcp's own stdio client sends SIGKILL)
+TERM_BUDGET_S = 1.5
 IDLE_RELEASE_S = 1800.0  # the default idle release (M8): the server's session idle timeout
 
 _RUN: ContextVar[Optional[Set[Any]]] = ContextVar("ips_mcp_session_run", default=None)
+# the end releases running now (``_end``): a SIGTERM waits for them within its budget
+_ENDING: Set["asyncio.Future[None]"] = set()
+# the sessions whose close ``close_when_free`` is offering again (session id -> loop time)
+BUSY_CLOSING: Dict[str, float] = {}
 
 
 def _running_loop() -> Optional[asyncio.AbstractEventLoop]:
@@ -173,6 +196,16 @@ class Connections:
         """Every live handle (the default one included)."""
         conns = list(self._by_session.values()) + [c for _, c in list(self._by_id.values())]
         return [c for c in conns + [self.default] if not c.ended]
+
+    async def end_all(self) -> None:
+        """Release what every live connection holds, as ``on_end`` does (a SIGTERM under
+        stdio, ``run_stdio``)."""
+        for conn in self.all():
+            try:
+                await self._release(conn)
+            except Exception:  # pylint: disable=broad-exception-caught
+                log.exception("releasing the sessions of MCP connection %s failed", conn.label)
+            self.forget_key(conn)
 
     def forget_key(self, conn: Conn) -> None:
         """The connection's MCP session ended and the pool released what it held: the handle
@@ -357,34 +390,132 @@ async def _end(keys: Set[Any], on_end: Callable[[Any], Awaitable[Any]],
                budget_s: float) -> None:
     if not keys:
         return
-    # the run may end by cancellation (shutdown, the memory transport): the release still runs
-    with anyio.CancelScope(shield=True):
-        with anyio.move_on_after(budget_s):
-            for key in list(keys):
-                try:
-                    await on_end(key)
-                except Exception:  # pylint: disable=broad-exception-caught
-                    log.exception("releasing the sessions of an ended MCP session failed")
+    done: "asyncio.Future[None]" = asyncio.get_running_loop().create_future()
+    _ENDING.add(done)  # a SIGTERM that comes meanwhile waits for this release (run_stdio)
+    try:
+        # the run may end by cancellation (shutdown, the memory transport): the release still
+        # runs
+        with anyio.CancelScope(shield=True):
+            with anyio.move_on_after(budget_s):
+                for key in list(keys):
+                    try:
+                        await on_end(key)
+                    except Exception:  # pylint: disable=broad-exception-caught
+                        log.exception("releasing the sessions of an ended MCP session failed")
+    finally:
+        _ENDING.discard(done)
+        done.set_result(None)
     keys.clear()
+
+
+LEFT_TO_REAPER = ("stays leased until the server's lease reaper (ISABELLE_MAX_LEASE_AGE after "
+                  "its last use)")
 
 
 async def close_when_free(client: Any, session_id: str, lease_id: Optional[str],
                           budget_s: float = END_BUDGET_S) -> bool:
     """Close a session the server refused to release because an operation still runs on it
-    (409): offer the close again every ``RETRY_EVERY_S`` until it is accepted, the session is
-    gone, or ``budget_s`` ends (then the server's reaper takes it). True once closed or gone."""
+    (409): offer the close again, every ``CLOSE_SOON_S`` for the first ``CLOSE_SOON_FOR_S``
+    (a stdio client ends the process seconds after it closes stdin), then every
+    ``RETRY_EVERY_S``, until it is accepted, the session is gone, or ``budget_s`` ends (then
+    the server's lease reaper takes it, and the log says so). True once closed or gone."""
     loop = asyncio.get_running_loop()
-    end = loop.time() + budget_s
-    while loop.time() < end:
-        await asyncio.sleep(RETRY_EVERY_S)
-        try:
-            await client.close_session(session_id, lease_id=lease_id)
-            return True
-        except httpx.HTTPStatusError as exc:
-            if is_not_found(exc):
-                return True
-            if exc.response is None or exc.response.status_code != 409:
+    start = loop.time()
+    end = start + budget_s
+    BUSY_CLOSING[session_id] = start
+    try:
+        while True:
+            now = loop.time()
+            if now >= end:
+                log.warning("session %s is still busy after %g s: it %s", session_id, budget_s,
+                            LEFT_TO_REAPER)
                 return False
-        except Exception:  # pylint: disable=broad-exception-caught  # the server is away
-            return False
-    return False
+            every = CLOSE_SOON_S if now - start < CLOSE_SOON_FOR_S else RETRY_EVERY_S
+            await asyncio.sleep(min(every, RETRY_EVERY_S, end - now))
+            try:
+                await client.close_session(session_id, lease_id=lease_id)
+                return True
+            except httpx.HTTPStatusError as exc:
+                if is_not_found(exc):
+                    return True
+                if exc.response is None or exc.response.status_code != 409:
+                    return False
+            except Exception:  # pylint: disable=broad-exception-caught  # the server is away
+                return False
+    except asyncio.CancelledError:
+        log.warning("the close of busy session %s was cut (the MCP process ends): it %s",
+                    session_id, LEFT_TO_REAPER)
+        raise
+    finally:
+        BUSY_CLOSING.pop(session_id, None)
+
+
+# ------------------------------------------------------- stdio: a SIGTERM releases first
+def run_stdio(mcp: Any, connections: Connections) -> None:
+    """Serve ``mcp`` over stdio, as ``mcp.run(transport="stdio")`` does, and release what the
+    process holds when a SIGTERM comes (re-audit MCP2-4). A stdio client ends the process with
+    a closed stdin (the end hook releases), a SIGTERM, or both: mcp's own client sends SIGTERM
+    2 s after it closes stdin, and SIGKILL 2 s after that; memscale's sends SIGTERM alone."""
+    anyio.run(_serve_stdio, mcp, connections)
+
+
+async def _serve_stdio(mcp: Any, connections: Connections) -> None:
+    loop = asyncio.get_running_loop()
+    installed = on_sigterm(loop, connections.end_all, _exit_by_sigterm(loop))
+    try:
+        await mcp.run_stdio_async()
+    finally:
+        if installed:
+            try:
+                loop.remove_signal_handler(signal.SIGTERM)
+            except Exception:  # pylint: disable=broad-exception-caught
+                pass
+
+
+def on_sigterm(loop: asyncio.AbstractEventLoop, release_all: Callable[[], Awaitable[Any]],
+               exit_now: Callable[[], None]) -> bool:
+    """Install the SIGTERM handler: release (``terminate``), then ``exit_now``. False where the
+    platform offers none (Windows): a SIGTERM then ends the process at once, as before."""
+    started: List["asyncio.Task[Any]"] = []
+
+    def handler() -> None:
+        if not started:  # a second SIGTERM: the first one's release still runs
+            started.append(loop.create_task(terminate(release_all, exit_now)))
+
+    try:
+        loop.add_signal_handler(signal.SIGTERM, handler)
+    except (NotImplementedError, RuntimeError, ValueError, AttributeError) as exc:
+        log.info("no SIGTERM handler here (%s): a SIGTERM ends the MCP at once", exc)
+        return False
+    return True
+
+
+async def terminate(release_all: Callable[[], Awaitable[Any]], exit_now: Callable[[], None],
+                    budget_s: Optional[float] = None) -> None:
+    """A SIGTERM came: release what no end has released yet, and give the end releases already
+    running (a closed stdin) the rest of the budget (``TERM_BUDGET_S``); then name each session
+    still busy, which stays leased until the server's lease reaper, and end the process."""
+    with anyio.move_on_after(TERM_BUDGET_S if budget_s is None else budget_s):
+        try:
+            await release_all()
+        except Exception:  # pylint: disable=broad-exception-caught
+            log.exception("the release at SIGTERM failed")
+        pending = [f for f in _ENDING if not f.done()]
+        if pending:
+            await asyncio.wait(pending)
+    for session_id in sorted(BUSY_CLOSING):  # an end release's close, not yet accepted
+        log.warning("the MCP ends on SIGTERM while session %s is still busy: it %s", session_id,
+                    LEFT_TO_REAPER)
+    exit_now()
+
+
+def _exit_by_sigterm(loop: asyncio.AbstractEventLoop) -> Callable[[], None]:
+    """End the process as the SIGTERM would have without the handler."""
+    def exit_now() -> None:
+        try:
+            loop.remove_signal_handler(signal.SIGTERM)
+        except Exception:  # pylint: disable=broad-exception-caught
+            pass
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGTERM)
+    return exit_now

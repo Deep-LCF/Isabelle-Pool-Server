@@ -16,7 +16,7 @@ from mcp.server.fastmcp import Context, FastMCP
 from client.async_client import PoolAsyncClient
 
 from ..common import advise, make_guard, others_summary
-from ..common.connections import release_on_end
+from ..common.connections import release_on_end, run_stdio
 from ..common.memory_advice import translate_http_error
 from .config import TOOLS, Config
 from .pool import SessionPool
@@ -406,8 +406,8 @@ def main() -> None:
     transport = Config.TRANSPORT
     if transport == "streamable-http":
         mcp.run(transport="streamable-http")
-    else:
-        mcp.run(transport="stdio")
+    else:  # stdio; a SIGTERM closes the theory session first (re-audit MCP2-4)
+        run_stdio(mcp, pool.connections)
 
 
 if __name__ == "__main__":
