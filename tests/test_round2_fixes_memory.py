@@ -394,3 +394,37 @@ def test_b2_a_probe_without_readings_says_null_and_every_memory_answer_names_the
     assert body["heap_mb"] is None and body["rss_mb"] is None, body
     assert body["check"] == "/api/v1/memory"
     assert MemoryPressure("no room", facts={"state": "critical"}).extra()["check"] == "/api/v1/memory"
+
+
+# ---- B5 (3-i): bigstep_busy for the memory check says unknown, as heap_busy does ---------------
+
+
+def test_b5_bigstep_busy_for_the_memory_check_says_unknown(fake_build, tmp_path):
+    from fastapi.testclient import TestClient  # noqa: PLC0415
+
+    from server.app.dependencies import get_session_manager  # noqa: PLC0415
+    from server.app.main import app  # noqa: PLC0415
+    from tests.test_isolation_round2_bigstep import (OK_MEMORY, _manager, _slow_check,  # noqa: PLC0415
+                                                     _text)
+    sm = _manager([OK_MEMORY], 1, tmp_path)
+    _slow_check(sm, {1}, seconds=1.0)
+    app.dependency_overrides[get_session_manager] = lambda: sm
+    try:
+        big = TestClient(app, raise_server_exceptions=False).post(
+            "/api/v1/sessions/bigstep", json={"theory_name": "A", "theory": _text("A"), "timeout": 0.3})
+    finally:
+        app.dependency_overrides.pop(get_session_manager, None)
+    bb = big.json()
+    assert big.status_code == 409 and bb["error"] == "bigstep_busy", bb
+    assert bb["retry"] == "unknown" and "retry_after_s" not in bb, bb
+    assert big.headers.get("retry-after") is None
+    assert bb["memory_scope"] == "unknown" and bb["check"] == "/api/v1/memory", bb
+    assert "memory admission check" in bb["detail"] and "retry later" not in bb["detail"], bb
+
+
+def test_b5_the_slot_and_lock_reasons_keep_after_seconds():
+    from server.app.errors import Retry  # noqa: PLC0415
+    from server.app.services.build_verify import _busy  # noqa: PLC0415
+    for why in ("slot", "lock", "start"):
+        exc = _busy(why, 1.0)
+        assert exc.retry is Retry.AFTER_SECONDS and exc.retry_after_s == 5, why

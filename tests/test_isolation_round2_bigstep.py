@@ -285,7 +285,7 @@ def _manager(snaps, slots, tmp_path) -> SessionManager:
 def _assert_memory_busy(exc: BigStepBusy) -> None:
     text = str(exc)
     assert exc.status == 409 and exc.error_word == "bigstep_busy", text
-    assert exc.state is State.UNCHANGED and exc.retry is Retry.AFTER_SECONDS, text
+    assert exc.state is State.UNCHANGED and exc.retry is Retry.UNKNOWN, text  # round 2 fixes B5
     assert "memory" in text and "build slot" not in text, text
     assert "nothing was built" in text, text
 

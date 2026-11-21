@@ -342,6 +342,18 @@ class BigStepBusy(SessionBusyError):
     retry = Retry.AFTER_SECONDS
     retry_after_s: Optional[int] = 5
 
+    def __init__(self, message: str, *, memory: bool = False) -> None:
+        """``memory``: the memory admission check did not finish in time, a memory answer:
+        ``retry: unknown`` with its scope and where to look, no wait (round 2 fixes B5, 3-i);
+        the slot and lock reasons keep ``after_seconds``."""
+        super().__init__(message, retry=Retry.UNKNOWN if memory else None)
+        self.memory = memory
+        if memory:
+            self.retry_after_s = None
+
+    def extra(self) -> Dict[str, Any]:
+        return {"memory_scope": "unknown", "check": MEMORY_CHECK} if self.memory else {}
+
 
 class BigStepTimeCut(SessionError):
     """A big-step build timed out after the request's waits (a build slot, the same text's

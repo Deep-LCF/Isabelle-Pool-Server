@@ -230,6 +230,11 @@ _BUSY_WHY = {
 
 
 def _busy(why: str, timeout: float) -> BigStepBusy:
+    if why == "memory":  # a memory answer: no wait advised (round 2 fixes B5)
+        return BigStepBusy(f"this request's timeout ({timeout:.1f} s) ran out before its build "
+                           f"could start: {_BUSY_WHY[why]}; nothing was built. Whether a retry "
+                           "helps is unknown: GET /api/v1/memory shows the server's memory",
+                           memory=True)
     return BigStepBusy(f"this request's timeout ({timeout:.1f} s) ran out before its build could "
                        f"start: {_BUSY_WHY[why]}; nothing was built: retry later, or with a "
                        "larger timeout")
