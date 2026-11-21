@@ -96,6 +96,21 @@ def test_c1_no_helper_is_acquired_after_max_total_s() -> None:
     assert load_budgets and all(b <= job.max_total_s for b in load_budgets)  # bounded by what is left
 
 
+def test_c1c_a_helper_acquired_with_no_time_left_goes_back_unloaded() -> None:
+    """The second helper's acquire ends at 0.6 s, past max_total_s (0.4 s): it gets no load with
+    a time limit of zero or less; it goes back unloaded (re-audit FILL-3; round 2 fixes E2,
+    the reviewer's mutant C1c)."""
+    starts: List[float] = []
+    load_budgets: List[float] = []
+    released: List[Any] = []
+    clock = FakeClock()
+    job = _helpers_world(clock, starts, load_budgets, released)
+    print("\nC1c helper load budgets:", load_budgets, "| released:", len(released))
+    assert [round(b, 3) for b in load_budgets] == [0.1]  # the first helper: the 0.1 s left
+    assert all(b > 0 for b in load_budgets)  # never a load with no time left
+    assert len(released) == 2  # the unloaded one at once, the loaded one when the job ends
+
+
 # --- C2 (FILL-2): work that max_total_s cuts never reads as tried and failed -------------------
 
 
@@ -204,7 +219,8 @@ def test_c3_a_reload_that_waited_for_the_lock_past_the_deadline_does_not_run() -
     """Pass 1 ends before the deadline; another operation holds the session until after it.
     On a fake clock (round 2 fixes E3): pass 1's step takes 0.25 s of it, and the clock passes
     the deadline only once the reload waits for the lock, so the check under the lock is the
-    one that refuses it (not the check before the wait)."""
+    one that refuses it (not the check before the wait). The refused reload loaded nothing, so
+    ``pass`` reads 1 again (``split_started`` undone; round 2 fixes E2, the reviewer's mutant P2)."""
     import threading  # pylint: disable=import-outside-toplevel
     clock = FakeClock()
     queued = threading.Event()
@@ -246,6 +262,7 @@ def test_c3_a_reload_that_waited_for_the_lock_past_the_deadline_does_not_run() -
     assert seen[0] is True and abs(seen[1] - 0.25) < 1e-6  # it waited for the lock before the deadline
     assert not sess.loads  # the reload never ran
     assert row.stage == "sledgehammer" and "max_total_s" in str(row.reason)  # the hammer's verdict
+    assert job.to_dict()["pass"] == 1 and job.split_started is False  # nothing was loaded
 
 
 # --- C4 (FILL-1): a cancel or an error during the split pass closes each split row ------------
