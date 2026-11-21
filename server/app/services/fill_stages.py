@@ -225,6 +225,7 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
             result.outcome = step.outcome if subgoal == 1 else OUTCOME_PARTIAL
             if step.reason or cut:
                 result.reason = cut or step.reason
+            fill_checks.keep_rests_note(result)  # a refused proof stays named (FILL2-10)
             if (result.outcome not in (OUTCOME_PARTIAL, OUTCOME_SKIPPED) and allow_split  # never a
                     and job.split and result.stage != STAGE_ISAR and cut is None):  # skipped
                 mark_split(result)  # target (J2), nor one whose isar retry was cut (FILL-2)

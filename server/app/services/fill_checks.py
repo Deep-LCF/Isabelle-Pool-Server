@@ -182,6 +182,15 @@ def accept(job: Any, row: Any, text: str, checked: Optional[str], who: str) -> b
     return False
 
 
+def keep_rests_note(row: Any) -> None:
+    """A row left unproved after a refused proof: its reason still names the lemmas, whatever a
+    later stage wrote."""
+    missing = [n for n in row.rests_on if n not in str(row.reason or "")]
+    if missing:
+        row.reason = ((f"{row.reason}; " if row.reason else "") + "a proof found earlier rests on "
+                      f"{', '.join(missing)}, which still contains sorry")
+
+
 def mark_proved(job: Any, row: Any) -> None:
     """A row whose checked proof is used: the reason says what it rests on, if anything."""
     row.rests_on, row.reason = [], depends_reason(job, row)

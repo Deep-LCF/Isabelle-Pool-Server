@@ -264,3 +264,16 @@ def test_a_late_proof_after_a_cancel_is_judged_by_its_own_check():
     row = job.to_dict()["results"][0]
     assert row["outcome"] != "proved" and row["method"] is None and "b" in row["rests_on"]
     assert "using b by simp" not in job.patched_text()[0]
+
+
+def test_a_later_stage_s_own_reason_does_not_hide_the_refused_lemma():
+    text, cmds = _two('lemma bad [simp]: "f x = 0" sorry', 'lemma t: "f 3 = 0" sorry')
+
+    def broken(_s: Any, index: int, _g: int, _isar: bool) -> Any:
+        return {"found": False, "subgoals": 1, "error": "the provers failed (stand-in)"}
+
+    sess = _CheckSess({(2, "by auto"): _answer(["t"], rests=["bad"])},
+                      probes={0: tir.ATOM, 2: dict(tir.ATOM, try0="by auto")}, hammer=broken)
+    row = _run_job(sess, text, cmds, try0_s=1).to_dict()["results"][1]
+    assert row["outcome"] == "error" and "the provers failed" in row["reason"]
+    assert "bad" in row["reason"] and row["rests_on"] == ["bad"]
