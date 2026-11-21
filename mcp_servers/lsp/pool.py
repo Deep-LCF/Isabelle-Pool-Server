@@ -75,6 +75,20 @@ LOAD_FIELDS = ("success", "error", "error_kind", "state", "retry", "note", "used
 FILL_TERMINAL = ("done", "cancelled", "error")  # a fill job in these states runs no more steps
 
 
+def _left_unchanged(exc: BaseException) -> bool:
+    """True for a failed load whose answer says the document is as it was (``state:
+    unchanged``: an admission refusal, a fill job that owns the document, a busy session).
+    Any other failure may have changed it: a memory error resets it (503 ``memory_pressure``,
+    ``state: reset``), a step-like failure rolls back, and a timeout, a lost answer or a body
+    without the contract's ``state`` leaves it unknown (re-audit MCP2-2)."""
+    resp = getattr(exc, "response", None) if isinstance(exc, httpx.HTTPStatusError) else None
+    try:
+        body = resp.json() if resp is not None else None
+    except Exception:  # pylint: disable=broad-exception-caught
+        body = None
+    return isinstance(body, dict) and body.get("state") == "unchanged"
+
+
 def _job_over(body: Dict[str, Any]) -> bool:
     """A fill status body (``{}``: the server has no job) of a job that runs no more steps."""
     return body.get("status") in (None, *FILL_TERMINAL)
@@ -353,7 +367,10 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
 
         A 404 (the server lost the session) is not repeated (M3): the binding drops the
         session and the 404 goes to the caller; its next call opens the file on a fresh
-        session. Raises FileNotFoundError for a missing file.
+        session. A load that failed with any answer but ``state: unchanged`` (a memory error
+        resets the document, MCP2-2; a timeout leaves it unknown) makes the binding forget its
+        text, so the next sync loads the file again. Raises FileNotFoundError for a missing
+        file.
         """
         canon = binding.file_path
         if not os.path.isfile(canon):
@@ -369,9 +386,11 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
                     binding.session_id, text, report=True,
                     timeout=Config.LOAD_TIMEOUT, lease_id=binding.lease_id,
                 )
-            except httpx.HTTPStatusError as e:
+            except BaseException as e:
                 if is_not_found(e):
                     self._lose(binding)
+                elif not _left_unchanged(e):
+                    binding.cached_text = None  # the next sync loads the file again (MCP2-2)
                 raise
             binding.last_report = result.get("report") or {}
             binding.last_load = {k: result.get(k) for k in LOAD_FIELDS if k in result}
