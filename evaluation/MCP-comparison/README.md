@@ -48,6 +48,7 @@ runs/<system>[/<variant>]/<run_id>/     # run_id = UTC start time + 6 hex digits
 ├── manifest.json     # status, start/end, stop reason, the arbiter server's GET / facts,
 │                     # ml_mode, the arbiter's rule, the config and its hash, argv
 ├── results.jsonl     # one row per attempt (each with run_id, recorded_at, arbiter_rule)
+├── pending.jsonl     # an attempt a stop left unscored (its final file kept); --resume scores it
 ├── <problem>_rep<N>.thy                # the attempts' final files
 ├── logs/<problem>_rep<N>.log           # the session transcripts
 └── work/             # (LSP runner) the per-attempt work copies
@@ -58,6 +59,20 @@ arbiter stopped the run; `stop_reason` says why), `interrupted` (Ctrl-C) or `cra
 run never writes into an earlier run's folder, so no earlier final file can be scored for it.
 The agents' own work folders stay where they were: `runs/autocorrode/work` (jEdit keeps its
 buffers open there: never move or edit it behind I/Q's back) and `runs/isabelle_mcp/work`.
+
+**Resume.** `--resume <run_id>` (every runner) continues a run in its own folder: it runs the
+preflight again, scores the attempts a stop left unscored (`pending.jsonl`, each once), then
+runs only the attempts that have no row yet. A row is never scored again (a row with no
+verdict or a setup failure is a row too: resume does not run that attempt again). Resume is
+refused (exit status 3) when the run does not exist, when its process still runs, or when the
+arbiter server's URL or stable facts (`service`, `version`, `ml_mode`) or the config's hash
+differ from the manifest's; `--allow-changed` resumes anyway, and the manifest's `resumes`
+list records each resume with what changed. Run it with the same options as the first start
+(`--thy-dir`, `--repeats`, `--select`, the prompt), since they are part of the config.
+
+```bash
+python evaluation/MCP-comparison/run_isabelle_pool_server.py --thy-dir evaluation/MCP-comparison/problems --repeats 10 --resume 20261121T100000Z-a1b2c3
+```
 
 **The preflight.** Before a run's first attempt (and before its folder is made) the runner
 checks the arbiter server once (`common/preflight.py`; decision 9). Each probe is sent once,
@@ -448,7 +463,10 @@ Headline numbers use `arbiter_solved`. Field notes:
   narrowed 2026-11-21, decision 9): the runner exits with status 2 and `STOPPED: <why>;
   nothing more is scored`. A 422 whose every error `loc` is `body.theory` is a refusal of the
   attempt's text (a strict server's refusal of ML) and scores unsolved. The attempt being
-  scored gets no row; the rows before it stay. Fix what the message names and run again.
+  scored gets no row: it is kept as unscored (`pending.jsonl`, its final file kept), the
+  manifest says `stopped` with the reason, and the rows before it stay. Fix what the message
+  names, then continue the run with `--resume <run_id>` (it scores the kept attempt first and
+  runs only the attempts not yet run; see "Runs" above).
   Before 2026-11-21 a `never` answer was no verdict and a 422 on the arbiter's own input or a
   `theory_name_refused` was unsolved (re-audit EVAL2-1).
 

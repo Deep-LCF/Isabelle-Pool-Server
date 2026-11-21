@@ -20,7 +20,7 @@ from common.mcp_client import call_tool, list_tools, mcp_session
 from common.metrics import AttemptResult, Timer, TokenAggregator
 from common.model import ModelClient, no_tool_call_action
 from common.problems import derive_session, load_problems, sanitize_for_isabelle
-from common.run_driver import drive
+from common.run_driver import add_run_args, drive
 from common.session_logger import SessionLogger
 
 # ── Four prompt variants (as 1st user-message bodies) ──────────────────
@@ -650,6 +650,7 @@ async def main() -> None:
     parser.add_argument("--select", help="Only run problems whose name contains this substring")
     parser.add_argument("--prompt", choices=list(_PROMPTS), default="segment",
                         help="Which prompt variant to use (default: segment)")
+    add_run_args(parser)  # --resume RUN_ID, --allow-changed (decision 9)
     args = parser.parse_args()
 
     cfg = load()
@@ -661,7 +662,8 @@ async def main() -> None:
     # one folder per run, with its manifest (decision 9): runs/isabelle_pool_server/<run_id>/
     await drive(system="isabelle_pool_server", variant=None, prompt=args.prompt, cfg=cfg,
                 problems=problems, repeats=repeats,
-                attempt=lambda p, r, path: run_attempt(p, r, path, prompt_name=args.prompt))
+                attempt=lambda p, r, path: run_attempt(p, r, path, prompt_name=args.prompt),
+                resume=args.resume, allow_changed=args.allow_changed)
 
 
 if __name__ == "__main__":

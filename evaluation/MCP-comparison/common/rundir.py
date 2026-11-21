@@ -8,7 +8,9 @@ Each run of a runner writes into ``runs/<system>[/<variant>]/<run_id>/``:
   (``GET /``, with its ``ml_mode``), the arbiter's rule, and the config with its hash;
 - ``results.jsonl``: one row per attempt, each with the run id, the time it was written and
   the arbiter's rule;
-- the attempts' final ``.thy`` files and ``logs/`` (and the LSP runner's ``work/``).
+- the attempts' final ``.thy`` files and ``logs/`` (and the LSP runner's ``work/``);
+- ``pending.jsonl``: an attempt a stop left unscored, its final file kept (``--resume <run_id>``
+  scores it, then runs only the attempts not yet run; ``reopen_run``).
 
 The agents' own work folders stay where they are (the I/Q jEdit buffers under
 ``runs/autocorrode/work``, the Isabelle-MCP mirror under ``runs/isabelle_mcp/work``): jEdit and
@@ -28,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
 
-from .arbiter import RULE, ArbiterStop, PoolAsyncClient
+from .arbiter import RULE, ArbiterStop, PoolAsyncClient, PreflightRefused
 from .metrics import MANIFEST, read_manifest  # noqa: F401  (read_manifest: rundir's API too)
 
 RESULTS = "results.jsonl"
@@ -146,6 +148,70 @@ def create_run(base: Path, *, system: str, variant: str | None, config: dict[str
         "ml_mode": (server.get("stable") or {}).get("ml_mode"),
         "config": config, "config_hash": config_hash(config),
     })
+    run.save()
+    return run
+
+
+def _alive_elsewhere(manifest: dict[str, Any]) -> bool:
+    """The run's manifest says ``running`` and its process still lives on this host."""
+    pid = manifest.get("pid")
+    if manifest.get("status") != "running" or manifest.get("host") != socket.gethostname():
+        return False
+    if not isinstance(pid, int) or pid == os.getpid():
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def changes(manifest: dict[str, Any], *, config: dict[str, Any],
+            server: dict[str, Any]) -> list[str]:
+    """What differs between a run's manifest and now: the arbiter server's URL and stable facts
+    (service, version, ``ml_mode``), and the config's hash."""
+    out = []
+    then = manifest.get("server") or {}
+    if then.get("url") != server.get("url"):
+        out.append(f"arbiter URL {then.get('url')!r} -> {server.get('url')!r}")
+    for key in STABLE_FACTS:
+        a, b = (then.get("stable") or {}).get(key), (server.get("stable") or {}).get(key)
+        if a != b:
+            out.append(f"server {key} {a!r} -> {b!r}")
+    if manifest.get("config_hash") != config_hash(config):
+        out.append("the config (model, budgets, prompt, problems, repeats or arbiter budget)")
+    return out
+
+
+def reopen_run(base: Path, run_id: str, *, config: dict[str, Any], server: dict[str, Any],
+               allow_changed: bool, argv: list[str]) -> Run:
+    """An earlier run's folder, to resume (decision 9). Refused (``PreflightRefused``) when no
+    such run exists, when its process still runs, or when the server's facts or the config
+    differ from the manifest's and ``allow_changed`` is not given. The manifest records each
+    resume with what changed."""
+    folder = Path(base) / run_id
+    manifest = read_manifest(folder)
+    if manifest is None or manifest.get("status") == "unreadable":
+        raise PreflightRefused(f"resume: no readable run {run_id!r} under {base}")
+    if _alive_elsewhere(manifest):
+        raise PreflightRefused(f"resume: run {run_id} is still running (pid {manifest['pid']} "
+                               f"on this host)")
+    changed = changes(manifest, config=config, server=server)
+    if changed and not allow_changed:
+        raise PreflightRefused(
+            f"resume: run {run_id} was made under other conditions ({'; '.join(changed)}); its "
+            f"rows and the new ones would not compare. Start a new run, or pass --allow-changed "
+            f"to resume anyway (the manifest records the change).")
+    manifest.setdefault("resumes", []).append({
+        "at": now_iso(), "argv": list(argv), "host": socket.gethostname(), "pid": os.getpid(),
+        "previous_status": manifest.get("status"), "server": server.get("stable"),
+        "config_hash": config_hash(config), "changed": changed, "allowed_changed": bool(changed),
+    })
+    manifest.update(status="running", ended_at=None, stop_reason=None,
+                    host=socket.gethostname(), pid=os.getpid())
+    run = Run(folder, manifest)
     run.save()
     return run
 

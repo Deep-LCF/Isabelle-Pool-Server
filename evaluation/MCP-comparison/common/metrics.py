@@ -144,6 +144,29 @@ def append_result(path: Path, result: AttemptResult) -> None:
         f.write(result.to_json() + "\n")
 
 
+#: A run folder's attempts that a stop left unscored (decision 9, resume): each row is the
+#: attempt's result with no verdict, its final file kept beside it. ``--resume`` scores them.
+PENDING = "pending.jsonl"
+
+
+def append_pending(results_path: Path, result: AttemptResult) -> None:
+    """Keep a stopped attempt as unscored, beside the run's ``results.jsonl``."""
+    path = Path(results_path).parent / PENDING
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(result.to_json() + "\n")
+
+
+def write_pending(results_path: Path, rows: list[AttemptResult]) -> None:
+    """Replace the run's unscored attempts with ``rows`` (none: the file goes)."""
+    path = Path(results_path).parent / PENDING
+    if not rows:
+        path.unlink(missing_ok=True)
+        return
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text("".join(r.to_json() + "\n" for r in rows), encoding="utf-8")
+    tmp.replace(path)
+
+
 _FIELDS = {f.name for f in fields(AttemptResult)}
 
 

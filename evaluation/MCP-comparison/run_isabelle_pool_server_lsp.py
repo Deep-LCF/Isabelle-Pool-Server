@@ -30,7 +30,7 @@ from common.attempt_end import finish_attempt, start_final_file
 from common.config import Config, MCPServerConfig, load, load_raw
 from common.metrics import AttemptResult, Timer, TokenAggregator
 from common.problems import load_problems, sanitize_for_isabelle
-from common.run_driver import drive
+from common.run_driver import add_run_args, drive
 from common.session_logger import SessionLogger
 
 # NOTE: common.mcp_client (needs the `mcp` package) and common.model (needs
@@ -484,6 +484,7 @@ async def main() -> None:
         help="Name under `prompts:` in config.yaml; runs go to runs/<system>/<name>/<run_id>/ "
         "and rows carry variant=<name>. Omit for the byte-identical baseline prompt.",
     )
+    add_run_args(parser)  # --resume RUN_ID, --allow-changed (decision 9)
     args = parser.parse_args()
 
     cfg = load()
@@ -497,7 +498,8 @@ async def main() -> None:
     # one folder per run, with its manifest (decision 9): runs/<system>[/<variant>]/<run_id>/
     await drive(system=SYSTEM, variant=variant, prompt=variant, cfg=cfg, problems=problems,
                 repeats=repeats,
-                attempt=lambda p, r, path: run_attempt(p, r, path, variant=variant))
+                attempt=lambda p, r, path: run_attempt(p, r, path, variant=variant),
+                resume=args.resume, allow_changed=args.allow_changed)
 
 
 if __name__ == "__main__":

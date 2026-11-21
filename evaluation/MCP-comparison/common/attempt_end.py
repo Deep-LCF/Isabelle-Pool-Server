@@ -14,7 +14,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from .metrics import AttemptResult, append_result
+from .arbiter import ArbiterStop
+from .metrics import AttemptResult, append_pending, append_result
 
 SETUP_FAILED = "setup failed before the agent's first round"
 
@@ -46,7 +47,8 @@ async def finish_attempt(  # pylint: disable=too-many-arguments
 
     ``check`` and ``record_verdict`` are the runner's own names (``common.arbiter``'s), passed in
     so that a test that replaces the runner's ``check`` replaces the one called here.
-    An ``ArbiterStop`` from ``check`` passes through: the attempt gets no row."""
+    An ``ArbiterStop`` from ``check`` passes through: the attempt gets no row in
+    ``results.jsonl``; it is kept as unscored in the run's ``pending.jsonl`` (decision 9)."""
     final_thy_path = Path(final_thy_path)
     if not agent_ran:
         result.setup_failed = True
@@ -55,7 +57,17 @@ async def finish_attempt(  # pylint: disable=too-many-arguments
             result.error = SETUP_FAILED
         logger.log_text("ARBITER_VERDICT", f"not scored: {SETUP_FAILED} (counted apart)")
     elif final_thy_path.exists():
-        verdict = await check(problem, final_thy_path, gym_url=gym_url)
+        try:
+            verdict = await check(problem, final_thy_path, gym_url=gym_url)
+        except ArbiterStop:
+            # The run stops (the setup is wrong); this attempt is kept as unscored, with its
+            # final file, and ``--resume`` scores it (decision 9). Nothing is scored now.
+            result.final_thy_path = str(final_thy_path)
+            append_pending(results_path, result)
+            logger.log_text("ARBITER_VERDICT", "not scored: the arbiter stopped the run; the "
+                            "attempt is kept as unscored (pending.jsonl): --resume scores it")
+            logger.close()
+            raise
         logger.log_text("ARBITER_VERDICT", (
             f"solved={verdict['solved']} "
             f"error={verdict.get('error')} "

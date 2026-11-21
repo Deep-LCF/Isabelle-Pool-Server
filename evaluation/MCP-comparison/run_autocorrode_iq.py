@@ -21,7 +21,7 @@ from common.mcp_client import call_tool, list_tools, mcp_session
 from common.metrics import AttemptResult, Timer, TokenAggregator
 from common.model import ModelClient, no_tool_call_action
 from common.problems import load_problems, sanitize_for_isabelle
-from common.run_driver import drive
+from common.run_driver import add_run_args, drive
 from common.session_logger import SessionLogger
 
 # ── IQ prompt variants ─────────────────────────────────────────────────
@@ -633,6 +633,7 @@ async def main() -> None:
     parser.add_argument("--select")
     parser.add_argument("--prompt", choices=list(_PROMPTS), default="general",
                         help="Which prompt variant to use (default: general)")
+    add_run_args(parser)  # --resume RUN_ID, --allow-changed (decision 9)
     args = parser.parse_args()
 
     cfg = load()
@@ -651,7 +652,8 @@ async def main() -> None:
     # agent's work folder stays under runs/autocorrode/work
     await drive(system="autocorrode", variant=None, prompt=args.prompt, cfg=cfg,
                 problems=problems, repeats=repeats,
-                attempt=lambda p, r, path: run_attempt(p, r, path, prompt_name=args.prompt))
+                attempt=lambda p, r, path: run_attempt(p, r, path, prompt_name=args.prompt),
+                resume=args.resume, allow_changed=args.allow_changed)
 
 
 if __name__ == "__main__":
