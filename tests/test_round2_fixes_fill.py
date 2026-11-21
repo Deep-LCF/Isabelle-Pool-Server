@@ -108,3 +108,69 @@ def test_a6_s8_a_job_stopped_before_its_task_runs_ends_error_with_reasons() -> N
     assert job.status == "error" and job.task.done() and second == "started"
     assert all(r.reason for r in job.results), [(r.outcome, r.reason) for r in job.results]
     assert "memory error" in (job.error or "")
+
+
+def test_a5_s4_a_suspension_while_the_fill_post_loads_starts_no_job(monkeypatch: Any) -> None:
+    """The fill POST's load runs (0.3 s) when another session's memory error suspends every
+    session. The POST was admitted before; the job starts after the suspension and runs all its
+    steps."""
+    from fastapi.testclient import TestClient  # pylint: disable=import-outside-toplevel
+    from server.app.dependencies import get_heap_pool, get_session_manager  # noqa: PLC0415
+    from server.app.main import app  # noqa: PLC0415
+    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+
+    saved = app.router.lifespan_context
+    app.router.lifespan_context = tir._no_lifespan  # pylint: disable=protected-access
+    sm = SessionManager()
+    sm.memory_management_enabled = False
+    sess = tir._session(sm)  # pylint: disable=protected-access
+    plain_load = sess.load_document
+    steps: List[float] = []
+
+    def slow_load(text: str, *a: Any, **k: Any) -> Any:
+        time.sleep(0.3)
+        return plain_load(text, *a, **k)
+
+    def hammer(*_a: Any, **_k: Any) -> Any:
+        steps.append(time.time())
+        return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
+
+    sess.load_document = slow_load  # type: ignore[method-assign]
+    sess.sledgehammer_at_command = hammer  # type: ignore[method-assign]
+    app.dependency_overrides[get_session_manager] = lambda: sm
+    app.dependency_overrides[get_heap_pool] = lambda: object()
+    try:
+        with TestClient(app, raise_server_exceptions=False) as client:
+            a = tir._acquire(client)  # pylint: disable=protected-access
+            sid, h = a["session_id"], {"X-Lease-Id": a["lease_id"]}
+            out: Dict[str, Any] = {}
+
+            def post() -> None:
+                out["r"] = client.post(f"/api/v1/sessions/{sid}/fill_sorries", headers=h, json={
+                    "text": tir.A_TEXT, "try0_s": 0, "nitpick_s": 0, "split": False})
+
+            th = threading.Thread(target=post)
+            th.start()
+            time.sleep(0.1)
+
+            async def suspend() -> float:
+                return memory_suspension.suspend_all(sm, "a step ran out of memory (Out of memory)").since
+
+            since = client.portal.call(suspend)  # type: ignore[union-attr]
+            th.join(5)
+            body = client.get(f"/api/v1/sessions/{sid}/fill_sorries", headers=h).json()
+            time.sleep(0.3)
+    finally:
+        app.dependency_overrides.pop(get_session_manager, None)
+        app.dependency_overrides.pop(get_heap_pool, None)
+        app.router.lifespan_context = saved
+    post = out["r"].json()
+    print("\nS4 POST:", out["r"].status_code, post.get("error"), post.get("state"), "| GET", body)
+    assert out["r"].status_code == 503 and post["error"] == "memory_pressure", post
+    assert post["state"] == "kept" and post["suspension"]["since"] == round(since, 3), post
+    assert "no fill job was started" in post["detail"], post
+    assert body.get("error") == "no_fill_job", body  # no job registered
+    assert steps == []  # no step ran after the suspension
+
+
+# --- 2. Errors and lost sessions in pass 2 -----------------------------------------------------

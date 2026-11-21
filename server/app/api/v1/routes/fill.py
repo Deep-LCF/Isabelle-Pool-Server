@@ -94,6 +94,9 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
     if override:
         raise Refused(404, "prover_died", PROVER_DIED_TEXT, State.DISCARDED, Retry.NEW_SESSION,
                       error_kind="prover_died")
+    started = memory_suspension.suspended(session)  # admitted unmarked: a suspension began
+    if started is not None:  # while the text loaded: no job starts (round 2 fixes A5)
+        raise await memory_suspension.post_stopped(session_manager, started)
     report = loaded or {}
     commands = report.get("commands") or []
     if report.get("timed_out"):  # a timed-out load starts no job (D5; B-23 C3)

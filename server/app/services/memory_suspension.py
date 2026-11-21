@@ -266,6 +266,16 @@ async def failed(manager: Any, *, what: str, state: State, error_text: Optional[
         facts={**facts, **extra}, state=state)
 
 
+async def post_stopped(manager: Any, s: Suspension) -> MemoryPressure:
+    """The 503 for a fill POST whose load ran when a suspension began: no job starts; the text
+    it loaded stays in the document (round 2 fixes A5, FILL2-2)."""
+    facts = await asyncio.to_thread(s.facts)
+    return MemoryPressure(
+        f"a memory error suspended every session while this POST loaded its text ({s.cause}, at "
+        f"{_when(s)}): no fill job was started; the text stays loaded. {SUSPENDED_TEXT}. "
+        f"{UNKNOWN_TEXT}", facts={**facts, "suspension": s.body()}, state=State.KEPT)
+
+
 def suspended(session: Any) -> Optional[Suspension]:
     own = vars(session) if hasattr(session, "__dict__") else {}
     s = own.get(clean_start.SUSPENSION_MARK)
