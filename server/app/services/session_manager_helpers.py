@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import dataclasses
 import functools
 import hashlib
 import hmac
 import threading
 import time
 import uuid
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
 from server.app.services.backend_waits import (
     discard_if_poisoned, discard_state_unknown, effective_read_timeout_s, java_error_line)
@@ -284,14 +285,11 @@ class SessionManagerHelpersMixin:
         Synchronous (closing a session blocks); call via asyncio.to_thread from
         async contexts. The sweep calls it with ``extra_bytes=0`` (plain rule).
         """
-        snap = self.memory.read()
-        if self.memory.can_admit(snap, extra_bytes=extra_bytes):
-            return snap
-        while not self.memory.can_admit(snap, extra_bytes=extra_bytes):
+        def evict_one(snap: Any) -> Any:
             with self._lock:
                 popped = self._pop_evictable_locked()
             if popped is None:
-                break  # nothing idle left to reclaim
+                return None  # nothing idle left to reclaim
             sid, sess = popped
             try:
                 with logging_context(session_id=sid, field=sess.field):
@@ -307,8 +305,48 @@ class SessionManagerHelpersMixin:
             # cgroup accounting lags the close (poly exit + kernel reclaim);
             # settle briefly so we don't over-evict on a stale snapshot.
             time.sleep(Memory.EVICTION_SETTLE_S)
-            snap = self.memory.read()
+            return self.memory.read()
+
+        return self._relief_loop(self.memory.read(), extra_bytes, evict_one)
+
+    def _relief_loop(self: Any, snap: Any, extra_bytes: int, evict_one: Callable[[Any], Any]) -> Any:
+        """The relief's rule, for the real create path and its dry run alike: evict the next idle
+        unleased candidate while the admission rule refuses; ``evict_one`` returns the reading
+        after an eviction, or None when no candidate is left."""
+        while not self.memory.can_admit(snap, extra_bytes=extra_bytes):
+            after = evict_one(snap)
+            if after is None:
+                break
+            snap = after
         return snap
+
+    def would_admit_session(self: Any, field: Optional[str], snapshot: Any) -> Tuple[bool, Any]:  # the mixin's peers
+        """Whether a create of ``field`` would be admitted now, by the create path's own rule in a
+        dry run (second fix round B3, MEM3-3): the relief (``_relief_loop``, each idle unleased
+        candidate counted as freed by its last RSS reading, nothing closed), the budget rule with
+        the release ledger (``admits_session``) and the pool size (one more session, the excess
+        evicted from the idle unleased ones left). Returns the answer and the reading after the
+        counted evictions."""
+        extra = self.session_budget_bytes(field)
+        counted: Set[Any] = set()
+
+        def count_one(snap: Any) -> Any:
+            with self._lock:
+                sid = self.pick_evictable_locked(exclude=counted)
+                rss = getattr(self._lru.get(sid), "rss_bytes", None) or 0 if sid is not None else 0
+            if sid is None:
+                return None
+            counted.add(sid)
+            return dataclasses.replace(snap, used_bytes=max(0, snap.used_bytes - int(rss)))
+
+        on = self.memory_management_enabled
+        snap = self._relief_loop(snapshot, extra, count_one) if on else snapshot
+        mem_ok = (not on) or self.admits_session(snap, field, extra)
+        with self._lock:
+            after = len(self._lru) - len(counted) + 1
+            idle_left = sum(1 for sid, s in self._lru.items()
+                            if sid not in counted and not s.in_use and not s.leased)
+        return mem_ok and after - self.pool_size <= idle_left, snap
 
     # ----- read-only info / reporting + idle cleanup loop -----------------
     def list_sessions(self, *, include_lease: bool = False) -> List[Dict[str, Any]]:

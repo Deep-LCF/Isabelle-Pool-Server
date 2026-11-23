@@ -148,8 +148,8 @@ def test_relief_evicts_largest_first_and_never_leased(monkeypatch):
     monkeypatch.setattr(Memory, "EVICTION_SETTLE_S", 0.0)
     sm = SessionManager()
     verdicts = iter(
-        [False, False, False, True]
-    )  # pre-check, loop check, after b, after c: room
+        [False, False, True]
+    )  # the loop's check, after b, after c: room (one check per round since the shared loop, B3)
     sm.memory = type(
         "M",
         (),

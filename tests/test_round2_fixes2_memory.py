@@ -149,3 +149,90 @@ def test_b2_a_dead_prover_is_credited_nothing(monkeypatch):
     assert sm.pending_release_bytes(now) == 0
     assert sm.admits_session(now, "HOL-Analysis") is False
     assert sm.admission_facts(now)["sessions"]["HOL-Analysis"]["admit"] is False
+
+
+# ---- B3 (MEM3-3): the facts use the create path's own rule, in a dry run -------------------------
+
+
+class _IdleSession:
+    """An idle unleased pool session: what the relief loop and the facts read."""
+
+    def __init__(self, rss_mb: float, on_close: Any, leased: bool = False) -> None:
+        import uuid  # noqa: PLC0415
+        self.session_id = uuid.uuid4()
+        self.in_use, self.leased = False, leased
+        self.rss_bytes = int(rss_mb * MB)
+        self.field, self.lease_id, self.label, self.task_group = "HOL", None, None, None
+        self.last_activity = time.time() - 30
+        self.background_since = None
+        self.closed = False
+        self._on_close = on_close
+
+    def close(self) -> None:
+        self.closed = True
+        self._on_close()
+
+
+def _create_manager(monkeypatch: Any, reading: dict) -> Any:
+    from server.app.core.config import Memory  # noqa: PLC0415
+    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from tests.test_memory_batch3 import _FakeGateway, _monitor, _snap  # noqa: PLC0415
+    monkeypatch.setattr(Memory, "EVICTION_SETTLE_S", 0.0)
+    sm = SessionManager()
+    sm.memory = _monitor()
+    sm.memory.read = lambda: _snap(reading["mb"], 14336)  # type: ignore[method-assign]
+    sm.memory_management_enabled = True
+    sm.gateway = _FakeGateway()
+    sm._ensure_gateway = lambda: None  # type: ignore[method-assign]
+
+    class _Thy:
+        created_files: list = []
+
+        def gen_file(self, name: str, deps: Any) -> Any:
+            return type("R", (), {"data": f"{name}.thy", "err": None})()
+
+    sm.thy_init = _Thy()
+    return sm
+
+
+def test_b3_the_facts_admit_where_a_create_would_evict_an_idle_session(monkeypatch):
+    import asyncio  # noqa: PLC0415
+    reading = {"mb": 11468.0}  # 80 %: the budget rule (+2048 MB) refuses until an eviction
+    sm = _create_manager(monkeypatch, reading)
+    idle = _IdleSession(2500, lambda: reading.update(mb=reading["mb"] - 2500))
+    sm._lru[idle.session_id] = idle
+    said = sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]
+    assert idle.closed is False  # a dry run evicts nothing
+
+    async def create() -> Any:
+        try:
+            return await sm._create_session(["Main"], "HOL", lease_id="L1")
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            return exc
+
+    got = asyncio.run(create())
+    assert said["admit"] is True, said
+    assert type(got).__name__ == "MemoryAwareSession" and idle.closed
+    got.close()
+
+
+def test_b3_the_facts_follow_the_pool_size(monkeypatch):
+    reading = {"mb": 2000.0}
+    sm = _create_manager(monkeypatch, reading)
+    sm.pool_size = 1
+    held = _IdleSession(500, lambda: None, leased=True)
+    sm._lru[held.session_id] = held
+    assert sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["admit"] is False
+    held.leased = False  # an idle unleased one: the create would evict it for the slot
+    assert sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["admit"] is True
+
+
+def test_b3_the_headroom_counts_the_release_ledger(monkeypatch):
+    reading = {"mb": 9000.0}
+    sm = _create_manager(monkeypatch, reading)
+    sm.memory.last_snapshot = sm.memory.read()
+    before = sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["headroom_mb"]
+    gone = _IdleSession(1000, lambda: None)
+    sm.note_release(gone)
+    after = sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["headroom_mb"]
+    assert after == pytest.approx(before + 1000, abs=1), (before, after)

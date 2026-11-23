@@ -210,10 +210,21 @@ class MemoryPolicyMixin:
         on = self.memory_management_enabled
         fields = sorted({*SESSION_ESTIMATES_MB, Server.DEFAULT_FIELD})
         build_extra = self.reserved_bytes() + Memory.BUILD_ESTIMATE_MB * 1024 * 1024
+        dry = getattr(self, "would_admit_session", None)  # the create path's own rule (B3)
+        sessions: Dict[str, Any] = {}
+        for f in fields:
+            if callable(dry):
+                admit, after = dry(f, snapshot)
+                room = room_of(self.admission_snapshot(after), self.session_budget_bytes(f)) \
+                    if callable(room_of) else None
+                sessions[f] = {"admit": admit, "headroom_mb": None if room is None
+                               else round(room / (1024.0 * 1024.0), 1)}
+            else:
+                sessions[f] = {"admit": (not on) or self.admits_session(snapshot, f),
+                               "headroom_mb": mb(self.session_budget_bytes(f))}
         return {
             "enforced": on,
-            "sessions": {f: {"admit": (not on) or self.admits_session(snapshot, f),
-                             "headroom_mb": mb(self.session_budget_bytes(f))} for f in fields},
+            "sessions": sessions,
             "build": {"admit": (not on) or self.admits_build(snapshot), "headroom_mb": mb(build_extra)},
         }
 
@@ -245,12 +256,14 @@ class MemoryPolicyMixin:
         )
 
     # ----- size-aware eviction (batch 3) -------------------------------------
-    def pick_evictable_locked(self) -> Optional[Any]:
+    def pick_evictable_locked(self, exclude: Any = ()) -> Optional[Any]:
         """Session id to evict under pressure: among idle UNLEASED sessions,
         the largest by attributed RSS when any is known, else the oldest
-        (LRU). Leased sessions are never candidates (D3). Caller holds _lock."""
+        (LRU). Leased sessions are never candidates (D3). Caller holds _lock.
+        ``exclude``: ids a dry run has already counted as evicted (B3)."""
         candidates = [
-            (sid, s) for sid, s in self._lru.items() if not s.in_use and not s.leased
+            (sid, s) for sid, s in self._lru.items()
+            if not s.in_use and not s.leased and sid not in exclude
         ]
         if not candidates:
             return None
