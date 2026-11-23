@@ -505,3 +505,50 @@ def test_e2_is_lost_reads_the_404_words_and_the_discarded_state():
     assert not is_lost(_err(503, {**DIED, "state": "rolled_back"}))
     assert not is_lost(_err(404, {"error": "no_fill_job", "state": "unchanged"}))
     assert not is_lost(httpx.ReadTimeout("lost answer"))
+
+
+# ---------------------------------------------------------------------- E3 (MCP3-4, MCP3-5)
+ADMISSION = {"state": "warning", "memory": {},
+             "admission": {"sessions": {"HOL": {"admit": True, "headroom_mb": 3188.0}},
+                           "build": {"admit": False, "headroom_mb": -200.0}}}
+
+
+@pytest.mark.parametrize("scope", ["container", "unknown"])
+def test_e3_the_scope_line_names_the_facts_for_a_call_on_ones_own_session(scope):
+    """MCP3-4: the scope line said the memory tool "says whether the server would admit the
+    call now", but its `admission` is about a new session or a build. Now it names the facts
+    that decide a call on one's own session (the tier `state`, the session's `suspended`) apart
+    from `admission`, and promises no success."""
+    out = _translate(503, {**DIED, "state": "rolled_back", "memory_scope": scope})
+    line = next(ln for ln in out["advice"] if f"memory_scope {scope}" in ln)
+    print("E3", scope, line)
+    assert "would admit the call now" not in line
+    assert "`state`" in line and "`suspended`" in line and "`admission`" in line
+    assert "a new session or a build" in line and "fits in memory" in line
+
+
+def test_e3_the_admission_facts_promise_no_success_for_a_step():
+    """MCP3-4: the memory status's admission line is about a new session or a build only; for
+    a call on a session one holds the tier and `suspended` decide, and nothing says its text
+    fits."""
+    from mcp_servers.common.memory_facts import admission_lines  # pylint: disable=import-outside-toplevel
+    text = " ".join(admission_lines(ADMISSION))
+    print("E3 admission:", text)
+    assert "would admit a new session for HOL (headroom 3188 MB)" in text
+    assert "would not admit a theory build (headroom -200 MB)" in text
+    assert "about a new session or a build only" in text
+    assert "`suspended` decide" in text and "no fact here says that its text fits" in text
+
+
+def test_e3_no_unused_idle_release_constant_and_the_readme_tells_the_scratch_end():
+    """MCP3-5: common/connections.py kept an unused IDLE_RELEASE_S (each server's Config has
+    its own); the LSP README said the scratch sessions are reclaimed by the reaper "if the MCP
+    dies", which every stdio end was before E1."""
+    from mcp_servers.common import connections  # pylint: disable=import-outside-toplevel
+    assert not hasattr(connections, "IDLE_RELEASE_S")
+    readme = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                          "mcp_servers", "lsp", "README.md")
+    with open(readme, encoding="utf-8") as fh:
+        text = fh.read()
+    assert "reclaimed by the\n  server's abandoned-lease reaper if the MCP dies" not in text
+    assert "closes them when its process" in text

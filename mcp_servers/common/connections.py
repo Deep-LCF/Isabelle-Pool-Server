@@ -90,7 +90,6 @@ CLOSE_SOON_FOR_S = 5.0
 # what a SIGTERM under stdio leaves the release before the process ends (below the 2 s after
 # which mcp's own stdio client sends SIGKILL)
 TERM_BUDGET_S = 1.5
-IDLE_RELEASE_S = 0.0  # the default idle release (M8): off (owner, 2026-11-21; D5 replaces it)
 
 _RUN: ContextVar[Optional[Set[Any]]] = ContextVar("ips_mcp_session_run", default=None)
 # set while ``run_stdio`` serves: the end of the run is the end of the process, which then also

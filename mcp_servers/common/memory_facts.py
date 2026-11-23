@@ -6,7 +6,10 @@
   of a memory answer: the 503 ``memory_pressure`` of a step, chunk, load, ``enter_theory``,
   fill POST or big-step, 409 ``bigstep_busy`` for its memory check, 409 ``heap_busy``.
 - ``admission_lines``: ``GET /api/v1/memory``'s ``admission`` (would the server admit a new
-  session per field, or a build, now; with the headroom) and ``suspension``.
+  session per field, or a build, now; with the headroom) and ``suspension``. ``admission`` is
+  about a new session or a build only; for a call on a session the caller holds, the tier and
+  that session's ``suspended`` decide, and no fact promises that the call's text fits in memory
+  (re-audit MCP3-4).
 
 Facts only: no line names a time to wait (no timer; the caller reads the memory check first,
 owner decision 3), and none names a server path (decision D4: the agent calls the MCP's tools).
@@ -28,12 +31,16 @@ SCOPE_TEXT = {
                    "again, also once memory frees. Change it or split it (smaller steps, one "
                    "subgoal at a time, fewer facts or smaller terms) before you call again."),
     "container": ("The prover server as a whole ran out of memory (memory_scope container): the "
-                  "call may work once memory frees. Read {memory_status} first: it says whether "
-                  "the server would admit the call now."),
+                  "call may work once memory frees. Read {memory_status} first: for a call on a "
+                  "session you hold, its tier (`state`) and that session's `suspended` "
+                  "(`your_sessions`) say whether the server admits the call now; its "
+                  "`admission` is about a new session or a build. None of them says that the "
+                  "call's text fits in memory."),
     "unknown": ("The server cannot tell which memory ran out, this call's prover's own limit or "
-                "the server's as a whole (memory_scope unknown). {memory_status} says whether the "
-                "server would admit the call now; if the same text fails again while it would, "
-                "change it or split it."),
+                "the server's as a whole (memory_scope unknown). {memory_status} shows the tier "
+                "(`state`), your sessions' `suspended` and the `admission` of a new session or a "
+                "build; none of them says that the call's text fits in memory: if the same text "
+                "fails again while memory is not tight, change it or split it."),
 }
 
 
@@ -89,8 +96,12 @@ def admission_lines(facts: Dict[str, Any]) -> List[str]:
                          f"(headroom {_num(build.get('headroom_mb'))} MB)")
         if parts:
             lines.append("Right now the server " + "; it ".join(parts) + ". It checks again "
-                         "when the call comes. A call whose own prover reached its limit "
-                         "(memory_scope prover_cap) fails again even with room.")
+                         "when the call comes. These facts are about a new session or a build "
+                         "only: for a call on a session you hold (a step, a load, a fill job), "
+                         "the tier (`state`) and that session's `suspended` decide whether it is "
+                         "admitted, and no fact here says that its text fits in its prover's "
+                         "memory (a call whose own prover reached its limit, memory_scope "
+                         "prover_cap, fails again even with room).")
     susp = facts.get("suspension")
     if isinstance(susp, dict) and susp.get("active"):
         cause = f" ({susp['cause']})" if susp.get("cause") else ""
