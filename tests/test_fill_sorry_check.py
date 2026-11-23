@@ -341,7 +341,9 @@ def test_a_suggestion_resting_on_sorry_is_no_success_and_listed_apart():
     assert resting == [{"method": "using m2_false by simp", "lemmas": ["m2_false"], "reason": None},
                        {"method": "by (metis m2_false)", "lemmas": ["m2_false"], "reason": None}]
     shown, _fields = sc.sledgehammer_fields(M2_LINES)
-    assert shown == M2_LINES[:2]  # the check's lines are not shown as printed text
+    # owner Q3 (second fix round A5, SORRY3-6 inverted): a proof resting on sorry leaves the
+    # printed list too; it stays only in rests_on_sorry
+    assert shown == []
 
 
 def test_a_clean_suggestion_still_wins_and_the_others_are_listed():
@@ -378,6 +380,21 @@ def test_the_routes_say_why_a_found_proof_is_no_success():
     assert "m2_false" in tip["error"] and (tip["state"], tip["retry"]) == ("unchanged", "change_input")
     assert at["found"] is False and at["outcome"] == "rests_on_sorry" and at["method"] is None
     assert at["rests_on_sorry"][1]["method"] == "by (metis m2_false)" and "m2_false" in at["error"]
+    # owner Q3 (A5, SORRY3-6 inverted): the printed lists never offer a proof resting on sorry
+    for shown in (tip["suggestions"], [tip["raw_output"]], at["results"]):
+        assert not any("m2_false" in s for s in shown), shown
+
+
+def test_a5_a_clean_suggestion_is_shown_and_the_resting_ones_are_not():
+    lines = ["simp: Try this: using m2_false by simp (0.3 ms)", "e: Try this: using foo by auto (2 ms)",
+             "metis: Try this: by (metis m2_false) (> 1.0 s, timed out)", "Try this: by auto (1 ms)",
+             "outcome=some", "method=using foo by auto",
+             "rests_on_sorry=m2_false\tusing m2_false by simp", "rests_on_sorry=m2_false\tby (metis m2_false)",
+             "unchecked=Timeout after 10.0s\tby auto"]
+    shown, fields = sc.sledgehammer_fields(lines)
+    assert shown == ["e: Try this: using foo by auto (2 ms)"]  # a clean one; "by auto" could not be checked
+    assert fields["method"] == "using foo by auto"
+    assert sc.classify_sledgehammer(lines) == ("proved", "using foo by auto")
 
 
 def test_the_interactive_query_checks_each_found_method():

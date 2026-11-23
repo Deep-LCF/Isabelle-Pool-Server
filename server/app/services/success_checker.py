@@ -31,12 +31,15 @@ _SH_RESTING = ("rests_on_sorry=", "unchecked=")
 def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str, str]]:
     """Split a sledgehammer answer into the printed lines (what clients see) and the
     structured ``key=value`` lines REPL.ML appends (REPL-29): outcome, method, preplay. The
-    checked suggestions' lines are neither (``sledgehammer_resting``)."""
+    checked suggestions' lines are neither (``sledgehammer_resting``), and the printed
+    ``Try this:`` line of a proof that rests on sorry, or could not be checked, is not shown
+    either: it stays only in ``rests_on_sorry`` (owner Q3, second fix round A5; SORRY3-6)."""
+    resting = [r["method"] for r in sledgehammer_resting(lines) if r["method"]]
     shown: List[str] = []
     fields: Dict[str, str] = {}
     for line in lines or []:
         text = str(line).strip()
-        if text.startswith(_SH_RESTING):
+        if text.startswith(_SH_RESTING) or any(_tries(text, m) for m in resting):
             continue
         key = next((k for k in _SH_FIELDS if text.startswith(k)), None)
         if key is None:
@@ -44,6 +47,15 @@ def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str
         else:
             fields.setdefault(key[:-1], text[len(key):].strip())
     return shown, fields
+
+
+def _tries(line: str, method: str) -> bool:
+    """A printed ``Try this:`` line of exactly ``method`` (a timing or preplay suffix in
+    parentheses may follow)."""
+    if "Try this:" not in line:
+        return False
+    after = line.split("Try this:", 1)[1].strip()
+    return after == method or after.startswith(method + " (")
 
 
 def sledgehammer_resting(lines: Optional[List[str]]) -> List[Dict[str, Any]]:
