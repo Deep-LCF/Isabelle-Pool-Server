@@ -4,7 +4,7 @@ import asyncio
 import threading
 import uuid
 from collections import OrderedDict
-from typing import List, Optional, Set, Tuple, Union
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 from server.repl.src.python.repl_backend_gateway import ReplBackend, ReplBackendGatewayProcess
 from server.repl.src.python.thy_init import ThyInit
@@ -562,6 +562,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         lease_id: Optional[str] = None,
         require_lease: bool = True,
         reason: str = "it was closed by its client",
+        fill_job: Optional[Dict[str, Any]] = None,
     ) -> bool:
         sid = self._normalize_session_id(session_id)
         with self._lock:
@@ -575,7 +576,9 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
             if session.in_use:
                 raise SessionBusyError(f"Session {sid} is busy and cannot be closed")
             # after lease + busy checks (reviews B1, S1): the end stops and forgets its fill job
-            self.pop_ended_locked(sid, reason)  # its next caller is told why (G22, J-N2)
+            self.pop_ended_locked(  # its next caller is told why (G22, J-N2); a reaped job's
+                sid, reason, getattr(session, "lease_id", None),  # last state to its lease only
+                **({"fill_job": fill_job} if fill_job is not None else {}))
             if session.in_use:
                 self._lru[sid] = session
                 self._lru.move_to_end(sid)

@@ -292,3 +292,28 @@ def test_b6_mem4_3_a_build_at_its_own_provers_cap_is_a_failed_build(fake_build, 
 
 
 from tests.test_isolation_round2_bigstep import fake_build  # noqa: E402,F401  (fixture)
+
+
+# ---- C1, the reaper's 404 (the FILL helper's residue, in the sweep's files) --------------------
+
+
+def test_c1_the_reapers_404_carries_the_jobs_last_state_for_its_lease():
+    """A reaped lease's fill job ends with stopped_by "reap"; the holder's next call meets the 404
+    session_gone, which carries that job's last state for its lease only (J11b), as a discard's
+    404 does (the brief's C1: the fields on the 404 record too)."""
+    from tests import test_fill_routes as tfr  # noqa: PLC0415
+    sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
+
+    async def go() -> None:
+        sm.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+                      max_total_s=60, provers="")
+        await asyncio.sleep(0.01)
+        sm.max_lease_age = 0.0
+        sess.last_activity = 0.0
+        await sm.cleanup_once()
+
+    asyncio.run(go())
+    gone = sm.missing(sess.session_id, "lease-1").extra()
+    assert gone.get("fill_job", {}).get("stopped_by") == "reap", gone
+    assert gone["fill_job"]["final_check"]["cause"] == "reap"
+    assert "fill_job" not in sm.missing(sess.session_id).extra()  # another caller: none (J11b)

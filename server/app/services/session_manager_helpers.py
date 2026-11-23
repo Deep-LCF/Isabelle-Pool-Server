@@ -105,9 +105,11 @@ class SessionManagerHelpersMixin:
         while len(ended) > self.ENDED_KEEP:
             ended.popitem(last=False)
 
-    def pop_ended_locked(self, sid: uuid.UUID, reason: str) -> Any:
-        """Take a session out of the pool and record why. Caller holds ``_lock``."""
-        self.note_ended(sid, reason)
+    def pop_ended_locked(self, sid: uuid.UUID, reason: str, lease_id: Optional[str] = None,
+                         **extra: Any) -> Any:
+        """Take a session out of the pool and record why (``extra`` for ``lease_id``'s 404 only,
+        as ``note_ended``). Caller holds ``_lock``."""
+        self.note_ended(sid, reason, lease_id, **extra)
         session = self._lru.pop(sid, None)
         note = getattr(self, "note_release", None)  # its memory counts as freed (round 2 fixes B4)
         if session is not None and note is not None:
@@ -496,9 +498,14 @@ class SessionManagerHelpersMixin:
             logger.info("closing idle session session_id=%s", sid)
             try:
                 cancel = getattr(self, "cancel_job", None)
+                job = None
                 if cancel is not None:  # a reaped lease takes its fill job with it (B2)
                     await cancel(sid, stopped_by=StoppedBy.REAP)  # its own end (C1)
-                await asyncio.to_thread(self.close_session, sid, require_lease=False, reason=why)
+                    status = getattr(self, "fill_status", None)
+                    job = status(sid) if status is not None else None  # its last state rides on
+                    # the holder's 404, as a discard's does (fourth fix round C1)
+                await asyncio.to_thread(self.close_session, sid, require_lease=False, reason=why,
+                                        **({"fill_job": job} if job is not None else {}))
                 metrics.sessions_evicted.labels("idle").inc()
                 closed.append(sid)
             except Exception:
