@@ -66,7 +66,12 @@ class SledgehammerSlots:
         return self.max_slots if cap is None else min(cap, self.max_slots)
 
     def parked_reason(self) -> Optional[str]:
-        """Why capacity is 0 right now, or None."""
+        """Why capacity is 0 right now, or None. With memory management off ``capacity_now``
+        ignores the tier, so a wait for a slot is a queue, never a park (fourth fix round B2,
+        MEM5-3: the sweep reads the tier whatever the setting, and a queued step read "parked
+        (critical)")."""
+        if not getattr(self._manager, "memory_management_enabled", True):
+            return None
         monitor = getattr(self._manager, "memory", None)
         snap = getattr(monitor, "last_snapshot", None)
         if snap is not None and getattr(snap, "external_pressure", None):
