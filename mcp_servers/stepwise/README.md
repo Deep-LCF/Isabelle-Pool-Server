@@ -30,7 +30,9 @@ client wrappers added in Phase 0); it does **not** modify or patch Isabelle.
   release can run, the MCP forgets it and logs it as residue for the server's reaper. An
   answer whose `state` is `discarded` (the prover died: a 200 with `error_kind: prover_died`,
   or an error) drops the theory at once, so the next call asks for `enter_theory` instead of
-  answering `session_gone` (re-audit MCP4-1).
+  answering `session_gone` (re-audit MCP4-1). Such an answer drops only the session it was
+  about: a late answer of a call on an earlier theory never drops a theory entered after it
+  (re-audit MCP5-1).
 - **Parallelism, both levels**:
   - intra-proof — `verify_chunk` checks a whole chunk with `parallel_proofs=2` and returns
     per-command status (`ok/failed/running/unprocessed`) under a **single** wall budget,
