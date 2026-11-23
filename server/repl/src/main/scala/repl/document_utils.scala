@@ -1016,7 +1016,7 @@ object Document_Utils {
             "sorry_local" -> pairs("sorry_local", "key"),
             "sorry_unnamed" -> values("sorry_unnamed").nonEmpty,
             "sorry_hyp" -> values("sorry_hyp").map { v =>
-              val f = v.split("\t", -1).toList
+              val f = space_explode('\t', v)  // explicit nulls: Isabelle's own split
               JSON.Object("name" -> f.headOption.getOrElse(""),
                 "key" -> stable(f.lift(1).getOrElse("")), "rests" -> f.drop(2))
             },
