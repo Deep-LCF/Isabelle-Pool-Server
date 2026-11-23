@@ -236,3 +236,20 @@ def test_b3_the_headroom_counts_the_release_ledger(monkeypatch):
     sm.note_release(gone)
     after = sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["headroom_mb"]
     assert after == pytest.approx(before + 1000, abs=1), (before, after)
+
+
+# ---- B4 (Q4 (a)): a prover that died at its own cap answers retry unknown ----------------------
+
+
+def test_b4_a_prover_that_died_after_the_line_answers_retry_unknown(api, tmp_path, monkeypatch):
+    from server.app.services import memory_monitor as mm  # noqa: PLC0415
+    from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
+    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
+    (tmp_path / "proc-empty").mkdir()
+    s, other, mgr = _two_clients("ok")
+    s.record_mem_stats({"pid": "999", "size_heap": "1"})
+    s.store_lines_since = lambda since: ["Failed to recover - exiting"]  # type: ignore[method-assign]
+    body = _step(api(mgr)).json()
+    assert body["error"] == "memory_pressure" and body["state"] == "discarded", body
+    assert body["retry"] == "unknown" and body["memory_scope"] == "prover_cap", body
+    assert "retry_after_s" not in body

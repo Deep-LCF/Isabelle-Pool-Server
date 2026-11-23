@@ -599,7 +599,7 @@ def test_f2_a_prover_that_died_after_the_line_answers_as_a_memory_error(api, tmp
     r = _step(api(mgr))
     body = r.json()
     assert r.status_code == 503 and body["error"] == "memory_pressure", body
-    assert body["state"] == "discarded" and body["retry"] == "new_session", body
+    assert body["state"] == "discarded" and body["retry"] == "unknown", body  # Q4 (a)
     assert body["memory_scope"] == "prover_cap" and "Failed to recover" in body["detail"], body
     assert mgr.discarded == [SID]
 

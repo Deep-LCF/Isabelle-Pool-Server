@@ -59,14 +59,15 @@ logger = get_logger(__name__)
 async def _died_of_memory(session: Any, manager: Any, override: Optional[str], began: float,
                           what: str) -> None:
     """A prover that died after Poly/ML's out-of-store line: a memory error, its session
-    discarded (round 2 fixes F2, L9); otherwise the call keeps its prover_died answer."""
+    discarded (round 2 fixes F2, L9), ``retry: unknown`` (owner Q4 (a): ``state: discarded``
+    says the session is gone; whether a new one helps, the caller decides from the facts);
+    otherwise the call keeps its prover_died answer."""
     if override != ERROR_KIND_PROVER_DIED:
         return
     line = await asyncio.to_thread(memory_suspension.store_line, session, began)
     if line is not None:
         raise await memory_suspension.failed(manager, what=what, state=State.DISCARDED,
-                                             error_text=line, session=session,
-                                             retry=Retry.NEW_SESSION)
+                                             error_text=line, session=session)
 
 
 @router.post("/api/v1/sessions/{session_id}/commands", response_model=CommandResponse)
