@@ -143,6 +143,9 @@ class TargetResult:
     proves: List[Tuple[str, str]] = field(default_factory=list)  # (key, name) its statement stores
     confirmed: Optional[bool] = None  # the final check's verdict on its proof (fill_final, A2)
     lemma_rests_on: List[str] = field(default_factory=list)  # its host already rested on (A3)
+    candidate: Any = None  # fill_checks.Candidate: a proof the final check may use (A4)
+    pending: bool = False  # a candidate in patched_text until the final check confirms it
+    before_final: Any = None  # (outcome, reason, stage, depends_on) before it was put in
 
     def to_dict(self, running: bool = False) -> Dict[str, Any]:
         """The §3.2 row for this target. While the job runs, a target it has not

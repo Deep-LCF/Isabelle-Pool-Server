@@ -339,17 +339,20 @@ def test_a3_a_check_that_cannot_tell_is_not_proved() -> None:
 
 
 def test_a3_m1_an_owner_whose_own_proof_was_refused_gives_no_credit() -> None:
-    """The reviewer's gap test (kills M1: ``judge`` credits an owner that is not proved). The
-    refusal is the first pass's own, not the final check's: nothing is kept, nothing loaded."""
+    """The reviewer's gap test (kills M1: ``judge`` credits an owner that is not proved). a's
+    proof rests on a lemma of another theory (refused for good); c rests on a: not credited, and
+    not put in for the final check either (a's own target is not proved), so nothing is loaded."""
     text = 'lemma m2_false: "X" sorry\nlemma a: "A" sorry\nlemma c: "C" sorry\n'
-    sess = _CheckSess({(2, "using m2_false by auto"): _ans(proves=["a"], rests=["m2_false"]),
+    other = {"checked": True, "sorry": [{"name": "Other.m2_false", "short": "Other.m2_false"}],
+             "sorry_local": [], "sorry_unnamed": False, "proves": [_f("a")], "proves_local": []}
+    sess = _CheckSess({(2, "using m2_false by auto"): other,
                        (4, "using a by simp"): _ans(proves=["c"], rests=["a"])},
                       hammer=_hammer({2: "using m2_false by auto", 4: "using a by simp"}))
     body = _run_job(sess, text, tir.THREE_CMDS).to_dict()
     _t0, a, c = body["results"]
     assert a["outcome"] == "rests_on_sorry"
     assert c["outcome"] != "proved" and c["rests_on"] == ["a"] and c["depends_on"] == []
-    assert "final check" not in c["reason"]
+    assert "is not proved" in c["reason"] and "refused it" not in c["reason"]
     assert body["final_check"]["status"] == "not_needed" and sess.loads == []
 
 
@@ -362,3 +365,83 @@ def test_a3_a_new_unnamed_sorry_is_not_hidden_by_an_earlier_one() -> None:
                       probes={2: tir.ATOM, 3: dict(tir.ATOM, try0="by simp")}, hammer=_hammer({}))
     body = _run_job(sess, text, cmds, try0_s=1).to_dict()
     assert body["results"][1]["outcome"] != "proved" and UNNAMED in body["results"][1]["rests_on"]
+
+
+# --- A4 (SORRY3-3): proofs that rest only on the job's own proofs, confirmed by the final check ----
+
+THEN = 'lemma p: "B"\nproof -\n  have "A" sorry\n  then show "B" sorry\nqed\n'
+THEN_CMDS = [C(0, "lemma", 1), C(1, "proof", 2), C(2, "have", 3, 3), C(3, "sorry", 3, 12),
+             C(4, "then", 4, 3), C(5, "show", 4, 8), C(6, "sorry", 4, 17), C(7, "qed", 5)]
+THEN_PATCHED = {"success": True, "commands": [
+    C(0, "lemma", 1), C(1, "proof", 2), C(2, "have", 3, 3), C(3, "by", 3, 12), C(4, "then", 4, 3),
+    C(5, "show", 4, 8), C(6, "by", 4, 17), C(7, "qed", 5)]}
+
+
+def test_sorry3_3a_an_unnamed_have_the_job_proved_then_show_is_proved_once_confirmed() -> None:
+    """have "A" sorry (t1, try0 proves it); then show "B" sorry (t2): try0's proof uses `this`, an
+    unnamed fact the walk names "?". i = (a): t2 is proved once the final check finds no sorry
+    under it in patched_text, where t1 is proved."""
+    sess = _CheckSess({(2, "by simp"): _ans(), (5, "by auto"): _ans(unnamed=True)},
+                      final={(5, "by auto"): _ans()},
+                      probes={2: dict(tir.ATOM, try0="by simp"), 5: dict(tir.ATOM, try0="by auto")},
+                      hammer=_hammer({}), reload_report=THEN_PATCHED)
+    body = _run_job(sess, THEN, THEN_CMDS, try0_s=1).to_dict()
+    t1, t2 = body["results"]
+    assert t1["outcome"] == "proved" and t1["confirmed"] is True
+    assert t2["outcome"] == "proved" and t2["method"] == "by auto" and t2["confirmed"] is True
+    assert t2["stage"] == "try0" and t2["rests_on"] == [] and "final check found" in t2["reason"]
+    assert "sorry" not in body["patched_text"] and body["filled"] == 2
+    assert body["final_check"]["status"] == "confirmed"
+
+
+def test_a4_an_unnamed_have_the_job_did_not_prove_keeps_the_row_unproved() -> None:
+    sess = _CheckSess({(5, "by auto"): _ans(unnamed=True)},
+                      final={(5, "by auto"): _ans(unnamed=True)},
+                      probes={2: tir.ATOM, 5: dict(tir.ATOM, try0="by auto")},
+                      hammer=_hammer({}), reload_report={"success": True, "commands": [
+                          C(0, "lemma", 1), C(1, "proof", 2), C(2, "have", 3, 3), C(3, "sorry", 3, 12),
+                          C(4, "then", 4, 3), C(5, "show", 4, 8), C(6, "by", 4, 17), C(7, "qed", 5)]})
+    body = _run_job(sess, THEN, THEN_CMDS, try0_s=1).to_dict()
+    t1, t2 = body["results"]
+    assert t1["outcome"] != "proved" and t2["outcome"] != "proved" and t2["method"] is None
+    assert UNNAMED in t2["rests_on"] and "refused it" in t2["reason"] and "not used" in t2["reason"]
+    assert body["patched_text"] == THEN and t2["confirmed"] is False
+
+
+def test_sorry3_3b_a_lemma_whose_inner_targets_are_all_proved_credits_its_user() -> None:
+    """lemma a: proof - have h: "A" sorry (t1); show ?thesis using h sorry (t2) qed; lemma c (t3)
+    from a. No check answers proves=a (closing t2's host with sorry does not end the lemma), so the
+    first pass cannot credit c; the final check, with t1 and t2 proved, finds no sorry under it."""
+    text = ('lemma a: "A"\nproof -\n  have h: "A" sorry\n  show ?thesis using h sorry\nqed\n'
+            'lemma c: "C" sorry\n')
+    cmds = [C(0, "lemma", 1), C(1, "proof", 2), C(2, "have", 3, 3), C(3, "sorry", 3, 15),
+            C(4, "show", 4, 3), C(5, "sorry", 4, 25), C(6, "qed", 5), C(7, "lemma", 6), C(8, "sorry", 6, 15)]
+    patched = {"success": True, "commands": [
+        C(0, "lemma", 1), C(1, "proof", 2), C(2, "have", 3, 3), C(3, "by", 3, 15), C(4, "show", 4, 3),
+        C(5, "by", 4, 25), C(6, "qed", 5), C(7, "lemma", 6), C(8, "using", 6, 15), C(9, "by", 6, 23)]}
+    hkey = {"name": "h", "key": "cmd:2;offset:8;end_offset:9"}
+    sess = _CheckSess({(2, "by simp"): _ans(proves_local=[hkey]),
+                       (4, "by simp"): _ans(sorry_local=[hkey]),
+                       (7, "using a by simp"): _ans(proves=["c"], rests=["a"])},
+                      final={(4, "by simp"): _ans(), (7, "using a by simp"): _ans(proves=["c"])},
+                      probes={2: dict(tir.ATOM, try0="by simp"), 4: dict(tir.ATOM, try0="by simp"),
+                              7: tir.ATOM},
+                      hammer=_hammer({7: "using a by simp"}), reload_report=patched)
+    body = _run_job(sess, text, cmds, try0_s=1).to_dict()
+    t1, t2, c = body["results"]
+    assert t1["outcome"] == "proved" and t2["outcome"] == "proved" and t2["depends_on"] == [3]
+    assert c["outcome"] == "proved" and c["confirmed"] is True and c["method"] == "using a by simp"
+    assert "sorry" not in body["patched_text"]
+
+
+def test_a4_a_calculation_chain_from_a_proved_have_is_proved_once_confirmed() -> None:
+    """moreover … ultimately: the chain is a ``calculation`` fact with no binding place, which no
+    target can own; the final check decides (SORRY3-3 (b))."""
+    calc = {"name": "calculation", "key": ""}
+    sess = _CheckSess({(2, "by simp"): _ans(), (5, "by auto"): _ans(sorry_local=[calc])},
+                      final={(5, "by auto"): _ans()},
+                      probes={2: dict(tir.ATOM, try0="by simp"), 5: dict(tir.ATOM, try0="by auto")},
+                      hammer=_hammer({}), reload_report=THEN_PATCHED)
+    body = _run_job(sess, THEN, THEN_CMDS, try0_s=1).to_dict()
+    assert [r["outcome"] for r in body["results"]] == ["proved", "proved"]
+    assert body["results"][1]["confirmed"] is True

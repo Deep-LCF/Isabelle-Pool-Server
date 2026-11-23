@@ -60,8 +60,53 @@ def kept(row: Any) -> bool:
 
 
 def needs_check(row: Any) -> bool:
-    """A proved row whose proof rests on the job's own proofs."""
-    return fill_checks.proved(row) and bool(row.depends_on)
+    """A proved row whose proof rests on the job's own proofs, or a candidate put in for the
+    final check (A4)."""
+    return fill_checks.proved(row) and (bool(row.depends_on) or bool(getattr(row, "pending", False)))
+
+
+STAGE_OF = {"try0": fill_splits.STAGE_TRY0, "sledgehammer": fill_splits.STAGE_HAMMER,
+            "the isar retry": fill_splits.STAGE_ISAR}
+
+
+def promote(job: Any) -> None:
+    """Put each candidate (A4) in patched_text for the final check, unless a sorry under it
+    belongs to a target of this job that is not proved: that one cannot be gone there."""
+    for r in job.results:
+        cand = getattr(r, "candidate", None)
+        if cand is None or fill_checks.proved(r) or r.outcome == fill_splits.OUTCOME_FALSE \
+                or r.stage == fill_splits.STAGE_SPLIT:
+            continue
+        owners = [o for o in fill_checks.rows(job) if o is not r and any(k in {x for x, _ in o.proves}
+                                                                          for k in cand.keys)]
+        if any(not fill_checks.proved(o) for o in owners) or any(
+                not fill_checks.proved(o) for i in cand.depends_on
+                for o in job.results if o.target.index == i):
+            settle(r, "a target of this job it rests on is not proved")
+            continue
+        r.before_final = (r.outcome, r.reason, r.stage, list(r.depends_on))
+        r.outcome, r.replacement, r.pending = SH_PROVED, cand.text, True
+        r.depends_on, r.stage = list(cand.depends_on), STAGE_OF.get(cand.who, r.stage)
+
+
+PENDING = fill_checks.PENDING
+
+
+def settle(row: Any, why: str) -> None:
+    """A candidate the final check does not use: the row is as its stages left it (``rests_on_sorry``
+    or a later stage's own outcome), and its reason says why the candidate was not used."""
+    cand = row.candidate
+    if getattr(row, "pending", False) and getattr(row, "before_final", None) is not None:
+        row.outcome, row.reason, row.stage, row.depends_on = row.before_final
+    row.candidate, row.pending, row.replacement, row.before_final = None, False, None, None
+    row.rests_on = sorted(set(row.rests_on) | set(cand.labels))
+    reason = str(row.reason or "")
+    if PENDING in reason:
+        row.reason = reason.replace(PENDING, f"{why}; it is not used")
+    else:
+        row.reason = "; ".join(x for x in [reason, (
+            f"{cand.who} found a proof ({fill_checks.brief(cand.text)}) that rests on "
+            f"{', '.join(cand.labels)}, which still contains sorry; {why}; it is not used")] if x)
 
 
 def leaf_owner(job: Any, row: Any) -> Any:
@@ -162,6 +207,10 @@ def verdict(check: Any) -> Optional[str]:
 
 def drop(job: Any, row: Any, why: str) -> None:
     """A proof the final check refused: it leaves ``patched_text``."""
+    if getattr(row, "pending", False):
+        settle(row, f"the final check of patched_text refused it ({why})")
+        row.confirmed = False
+        return
     text = fill_checks.brief(str(row.replacement or ""))
     row.outcome, row.replacement, row.confirmed = RESTS, None, False
     row.reason = f"the final check of patched_text refused its proof ({text}): {why}; it is not used"
@@ -197,6 +246,9 @@ def _unconfirm(job: Any, why: str, rows_: Optional[List[Any]] = None) -> None:
         if not kept(r):
             continue
         r.confirmed = False
+        if getattr(r, "pending", False):
+            settle(r, f"the final check could not confirm it ({why})")
+            continue
         if needs_check(r):
             text = fill_checks.brief(str(r.replacement))
             r.outcome, r.replacement = RESTS, None
@@ -210,6 +262,12 @@ def _confirm(job: Any) -> None:
     for r in fill_checks.rows(job):
         if kept(r) and r.confirmed is None:
             r.confirmed = True
+        if kept(r) and getattr(r, "pending", False):  # a candidate the final check confirmed (A4)
+            cand, r.pending, r.candidate = r.candidate, False, None
+            r.rests_on = []
+            r.reason = "; ".join(x for x in [
+                f"{cand.who} found it; it used {', '.join(cand.labels)}, which the final check found "
+                "proved in patched_text", fill_checks.depends_reason(job, r)] if x)
 
 
 def _set(job: Any, status: str, loads: int, reason: Optional[str]) -> None:
@@ -226,6 +284,9 @@ def _set(job: Any, status: str, loads: int, reason: Optional[str]) -> None:
 
 def skip(job: Any, why: str) -> None:
     """The final check did not run: every kept row is unconfirmed, and says why."""
+    for r in job.results:
+        if getattr(r, "candidate", None) is not None and not fill_checks.proved(r):
+            settle(r, f"the job's final check did not run ({why})")
     _unconfirm(job, f"it did not run: {why}")
     _set(job, "not_run", 0, why)
 
@@ -236,6 +297,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
     if why is not None:
         skip(job, why)
         return
+    promote(job)
     if not any(kept(r) for r in fill_checks.rows(job)):
         _set(job, "not_needed", 0, None)
         return

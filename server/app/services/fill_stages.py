@@ -228,8 +228,9 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
                 result.reason = cut or step.reason
             fill_checks.keep_rests_note(result)  # a refused proof stays named (FILL2-10)
             if (result.outcome not in (OUTCOME_PARTIAL, OUTCOME_SKIPPED) and allow_split  # never a
-                    and job.split and result.stage != STAGE_ISAR and cut is None):  # skipped
-                mark_split(result)  # target (J2), nor one whose isar retry was cut (FILL-2)
+                    and job.split and result.stage != STAGE_ISAR and cut is None  # skipped
+                    and getattr(result, "candidate", None) is None):  # target (J2), one whose isar
+                mark_split(result)  # retry was cut (FILL-2), nor one the final check may use (A4)
             if result.stage is None:
                 result.stage = STAGE_HAMMER
             return

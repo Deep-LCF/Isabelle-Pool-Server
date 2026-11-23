@@ -27,15 +27,28 @@ in the same operation as their step, so they are judged as any other.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple, TypeVar
 
 from server.app.services.backend_waits import java_error_line, reraise_poisoned
 from server.app.services.sledgehammer_budget import fill_check_s
 from server.app.services.success_checker import SH_PROVED, SH_RESTS_ON_SORRY
 
 OUTCOME_RESTS_ON_SORRY = SH_RESTS_ON_SORRY  # the interactive answers' outcome too
+
+
+class Candidate(NamedTuple):
+    """A proof whose sorries may all be ones this job proves (an unnamed ``have … sorry`` used
+    through ``then``, a ``calculation``, a lemma whose sorries sit inside ``proof … qed``,
+    SORRY3-3): not used until the job's final check finds no sorry under it in patched_text (A4)."""
+
+    text: str
+    who: str
+    depends_on: List[int]
+    keys: List[str]  # the sorries' keys that name a target of this job
+    labels: List[str]
 S = TypeVar("S")  # fill_sorries.StepResult (that module imports this one)
 UNNAMED = "a fact proved by sorry that has no name"
+PENDING = "it is used only if the job's final check finds no sorry under it in patched_text"
 
 
 # --------------------------------------------------------- in the operation's thread
@@ -119,13 +132,28 @@ def proves_of(check: Dict[str, Any], tag: str = "p1") -> List[Tuple[str, str]]:
 
 def culprits(check: Dict[str, Any], tag: str = "p1") -> List[Tuple[Optional[str], str]]:
     """``(key or None, label)`` for each lemma the proof rests on that contains sorry."""
-    out: List[Tuple[Optional[str], str]] = [
-        (f"fact:{c.get('name')}", str(c.get("short") or c.get("name"))) for c in check.get("sorry") or []]
-    out += [(f"local:{tag}:{c['key']}" if c.get("key") else None, str(c.get("name")))
+    return [(key, label) for key, label, _imported in culprits3(check, tag)]
+
+
+def imported(c: Dict[str, Any]) -> bool:
+    """A named fact of another theory: REPL.ML's short name strips only the current theory's."""
+    return c.get("short") is not None and str(c.get("short")) == str(c.get("name"))
+
+
+def culprits3(check: Dict[str, Any], tag: str = "p1") -> List[Tuple[Optional[str], str, bool]]:
+    """``(key or None, label, imported)``: ``imported`` when no target of this text can prove it
+    (a lemma of another theory, or an assumption whose block rests on one)."""
+    out: List[Tuple[Optional[str], str, bool]] = [
+        (f"fact:{c.get('name')}", str(c.get("short") or c.get("name")), imported(c))
+        for c in check.get("sorry") or []]
+    out += [(f"local:{tag}:{c['key']}" if c.get("key") else None, str(c.get("name")), False)
             for c in check.get("sorry_local") or []]
-    out += [(f"local:{tag}:{c['key']}" if c.get("key") else None, hyp_label(c))
-            for c in check.get("sorry_hyp") or []]
-    return out + ([(None, UNNAMED)] if check.get("sorry_unnamed") else [])
+    for c in check.get("sorry_hyp") or []:
+        rests = [str(x) for x in c.get("rests") or []]
+        pairs = list(zip(rests[0::2], rests[1::2]))
+        out.append((f"local:{tag}:{c['key']}" if c.get("key") else None, hyp_label(c),
+                    any(full != "?" and full == short for full, short in pairs)))
+    return out + ([(None, UNNAMED, False)] if check.get("sorry_unnamed") else [])
 
 
 UNNAMED_HYP = "an assumption obtained by a proof that rests on sorry"
@@ -157,18 +185,25 @@ def judge(job: Any, row: Any, check: Optional[Dict[str, Any]], text: str, who: s
                 f"({why or 'no check ran'}); it is not used")
     deps: List[int] = []
     blocking: List[str] = []
-    for key, label in culprits(check, tag):
+    open_: List[Tuple[Optional[str], str]] = []
+    for key, label, other_theory in culprits3(check, tag):
         owners = [r for r in rows(job)
                   if r is not row and key is not None and key in {k for k, _ in r.proves}]
         held = [r.target.index for r in owners if proved(r)]
         if held:
             deps += held
-        else:
+        elif other_theory or tag != "p1":
             blocking.append(label)
-    if blocking:
-        row.rests_on = sorted(set(row.rests_on) | set(blocking))
-        return (f"{who} found a proof ({brief(text)}) that rests on {', '.join(sorted(set(blocking)))}, "
-                "which still contains sorry; it is not used")
+        else:
+            open_.append((key, label))
+    if blocking or open_:
+        labels = sorted(set(blocking) | {label for _, label in open_})
+        row.rests_on = sorted(set(row.rests_on) | set(labels))
+        found = f"{who} found a proof ({brief(text)}) that rests on {', '.join(labels)}, which still contains sorry"
+        if not blocking:  # every sorry under it may be one this job proves: the final check decides (A4)
+            row.candidate = Candidate(text, who, sorted(set(deps)), [k for k, _ in open_ if k], labels)
+            return f"{found}; {PENDING}"
+        return f"{found}; it is not used"
     row.depends_on = sorted(set(deps))
     return None
 
@@ -214,7 +249,7 @@ def keep_rests_note(row: Any) -> None:
 
 def mark_proved(job: Any, row: Any) -> None:
     """A row whose checked proof is used: the reason says what it rests on, if anything."""
-    row.rests_on, row.reason = [], depends_reason(job, row)
+    row.rests_on, row.reason, row.candidate = [], depends_reason(job, row), None
 
 
 def depends_reason(job: Any, row: Any) -> Optional[str]:
