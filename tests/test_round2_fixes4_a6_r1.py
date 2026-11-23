@@ -57,6 +57,16 @@ def test_r1_an_atp_s_status_line_stays_and_a_clean_proof_keeps_its_lines() -> No
     assert all("add: bad" not in s for s in _shown(both))
 
 
+def test_r1_a_method_with_arguments_names_its_prover_too() -> None:
+    """try0 prints a method with its facts in parentheses: the method is the word after them."""
+    lines = ["simp found a proof...", "simp: Try this: by (simp add: bad) (1 ms)", "outcome=some",
+             "rests_on_sorry=bad\tby (simp add: bad)"]
+    assert _shown(lines) == []
+    prefer = ["force found a proof...", "force: Try this: using bad prefer 2 apply (force simp: x) (3 ms)",
+              "outcome=some", "rests_on_sorry=bad\tusing bad prefer 2 apply (force simp: x)"]
+    assert _shown(prefer) == []
+
+
 def test_r1_an_unchecked_method_prover_s_status_line_is_not_shown() -> None:
     lines = ["auto found a proof...", "auto: Try this: by auto (2 ms)", "outcome=some",
              "unchecked=no time was left to check it\tby auto"]
