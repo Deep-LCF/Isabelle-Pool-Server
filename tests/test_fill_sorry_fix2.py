@@ -509,3 +509,28 @@ def test_a6_m14_an_owner_whose_check_could_not_run_still_owns_its_lemma() -> Non
     assert a["outcome"] == "error" and "could not be checked" in a["reason"]
     assert c["outcome"] != "proved" and "is not proved" in c["reason"]
     assert sess.loads == [] and body["final_check"]["status"] == "not_needed"
+
+
+def test_a2_the_status_says_the_final_check_runs_while_it_loads() -> None:
+    import asyncio  # pylint: disable=import-outside-toplevel
+    import time  # pylint: disable=import-outside-toplevel
+    sess = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
+    plain = sess.load_document
+
+    def slow(text: str, *a: Any, **k: Any) -> Any:
+        time.sleep(0.3)
+        return plain(text, *a, **k)
+
+    sess.load_document = slow  # type: ignore[method-assign]
+
+    async def go() -> Any:
+        mgr = tir._FMgr()  # pylint: disable=protected-access
+        job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
+        seen = []
+        while job.status not in ("done", "cancelled", "error"):
+            seen.append((job.to_dict()["final_check"] or {}).get("status"))
+            await asyncio.sleep(0.02)
+        return seen, job.to_dict()
+
+    seen, body = asyncio.run(go())
+    assert "running" in seen and body["final_check"]["status"] == "confirmed"

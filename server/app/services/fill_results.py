@@ -77,7 +77,9 @@ def status_body(job: Any, queue_wait_s: float = 0.0,
         "sledgehammer_peak_mb": round(job.peak_rss_bytes / (1024.0 * 1024.0), 1),
         "stages": job.stage_counts(),
         "parallel": job.parallel,
-        "final_check": getattr(job, "final_check", None),  # fill_final (A2): null while it runs
+        "final_check": getattr(job, "final_check", None) or (  # fill_final (A2)
+            {"status": "running", "loads": 0, "reason": None, "document_holds_patched_text": None,
+             "note": "the final check of patched_text runs"} if getattr(job, "final_phase", False) else None),
     }
     if extra:
         body.update(extra)
