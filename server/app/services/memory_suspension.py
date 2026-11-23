@@ -206,6 +206,7 @@ def load_undone(session: Any, manager: Any, out: Any, report: Optional[Dict[str,
         report, manager, getattr(result, "error", None), timed_out=timed_out)
     if line is None:
         return None
+    vars(session)["_memory_probe"] = probe_facts(session)  # before the reset forgets it (MEM3-4)
     reset_document(session, "the reset after a memory error")  # failed: poisoned, 404 (IR-46)
     return line
 
@@ -324,14 +325,21 @@ async def on_memory_error(manager: Any, cause: str) -> "tuple[Dict[str, Any], Op
 
 
 def probe_facts(session: Any) -> Dict[str, Any]:
-    """What the failing prover used, as its last memory probe saw it (``heap_mb``, ``rss_mb``,
-    ``probe_age_s``; None where never probed), and where to read the memory now (``check``;
-    round 2 fixes B2)."""
-    sampled = float(getattr(session, "mem_sampled_at", 0.0) or 0.0) if session is not None else 0.0
-    return {"heap_mb": getattr(session, "heap_mb", None) if sampled else None,
-            "rss_mb": getattr(session, "rss_mb", None) if sampled else None,
-            "probe_age_s": round(time.time() - sampled, 1) if sampled else None,
-            "check": MEMORY_CHECK}
+    """What the failing prover used (``heap_mb`` with ``probe_age_s``, the age of the last probe
+    that read a heap; ``rss_mb`` with ``rss_age_s``, the sweep's reading; None where never read),
+    and where to read the memory now (``check``; round 2 fixes B2; second fix round B6: a failed
+    probe no longer makes an old reading look fresh, MEM3-4)."""
+    now = time.time()
+
+    def age(attr: str) -> Optional[float]:
+        t = float(getattr(session, attr, 0.0) or 0.0) if session is not None else 0.0
+        return round(now - t, 1) if t else None
+
+    heap_age, rss_age = age("heap_sampled_at"), age("rss_sampled_at")  # each reading's own time
+    return {"heap_mb": getattr(session, "heap_mb", None) if heap_age is not None else None,
+            "probe_age_s": heap_age,
+            "rss_mb": getattr(session, "rss_mb", None) if rss_age is not None else None,
+            "rss_age_s": rss_age, "check": MEMORY_CHECK}
 
 
 async def failed(manager: Any, *, what: str, state: State, error_text: Optional[str],
@@ -343,7 +351,8 @@ async def failed(manager: Any, *, what: str, state: State, error_text: Optional[
     facts, s = await on_memory_error(manager, f"{what} ran out of memory ({matched(error_text)})")
     rose = bool(facts.pop("oom_rose", False))
     facts["memory_scope"] = scope_of(manager, facts, scope_hint, rose)
-    facts.update(probe_facts(session))
+    held = vars(session).pop("_memory_probe", None) if hasattr(session, "__dict__") else None
+    facts.update(held or probe_facts(session))
     line = (error_text or "").strip().splitlines()[0][:300] if (error_text or "").strip() else matched(error_text)
     reach = f"{SUSPENDED_TEXT}" if s is not None else LOCAL_TEXT
     extra = {"suspension": s.body()} if s is not None else {}

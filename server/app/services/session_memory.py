@@ -121,6 +121,7 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         self.ml_phase = None
         self.rss_bytes = None
         self.rss_sampled_at = 0.0
+        self.heap_sampled_at = 0.0  # the last probe that read a heap (a failed one keeps it)
         self.mem_sampled_at = 0.0
         self.mem_probe_error = None
         self.sledgehammer_rss_bytes = 0
@@ -168,6 +169,7 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
             except (TypeError, ValueError):
                 continue
         self.ml_heap = heap
+        self.heap_sampled_at = now  # the heap reading's own time (second fix round B6, MEM3-4)
         self.mem_probe_error = None
         return True
 

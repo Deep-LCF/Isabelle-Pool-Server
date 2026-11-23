@@ -374,7 +374,7 @@ def test_b2_a_memory_answer_carries_the_provers_last_probe_and_its_age(api):
     s, other, mgr = _two_clients("ok")
     s.ml_heap = {"size_heap": 1536 * 1024 * 1024}
     s.rss_bytes = 2048 * 1024 * 1024
-    s.mem_sampled_at = time.time() - 12.0
+    s.mem_sampled_at = s.heap_sampled_at = s.rss_sampled_at = time.time() - 12.0  # each reading's time (B6)
     s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
                                            execution_time=0.1)
     body = _step(api(mgr)).json()

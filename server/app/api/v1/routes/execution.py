@@ -116,7 +116,8 @@ async def execute_command(
         success=success,
         output=getattr(result, "output", None),
         error=error,
-        error_kind=kind_for(error, session_manager, override=override),
+        error_kind=kind_for(error, session_manager, override=override,  # its timed_out (B6)
+                           timed_out=bool(getattr(result, "timed_out", False))),
         subgoal_error=getattr(result, "subgoal_error", None),
         subgoals=[] if verdict.rolled_back else (getattr(result, "subgoals", []) or []),  # IR-50
         execution_time=float(getattr(result, "execution_time", 0.0) or 0.0),
