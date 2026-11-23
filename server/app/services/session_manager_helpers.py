@@ -488,12 +488,6 @@ class SessionManagerHelpersMixin:
         # The kernel's ranking follows the ladder (L10, F3): every session by its state, the
         # gateway's other provers and solvers. Best effort; never raises.
         await asyncio.to_thread(oom_ranking.rank_pool, self)
-        # L1 (F1): a full GC in sessions with no operation, once per idle period; at warning
-        # and above in every such session, the largest heap first. Never raises.
-        try:
-            await memory_gc.sweep(self)
-        except Exception:  # the sweep must never die
-            logger.exception("idle GC pass failed")
 
         # Proactively reclaim idle sessions if the container is under memory
         # pressure, independent of the idle-timeout sweep above.
@@ -509,12 +503,21 @@ class SessionManagerHelpersMixin:
                 await asyncio.to_thread(self._ensure_gateway)
             except Exception:
                 logger.exception("background gateway recovery failed")
-        elif self.gateway is not None:
+            return closed  # its sessions' provers went with it: no GC pass this sweep
+        if self.gateway is not None:
             # Backstop, only on a gateway that just answered the liveness probe
             # (the reaper's own calls are time-bounded too): stop every JVM backend
             # (and its prover) that no registered session or creation in flight
             # owns (backend_reaper.py).
             await asyncio.to_thread(self.reap_orphan_backends)
+        # L1 (F1): a full GC in sessions with no operation, once per idle period; at warning
+        # and above in every such session, the largest heap first. Last, after the relief and
+        # the gateway's recovery, and bounded, so the sweep keeps its interval (second fix
+        # round F2, NET3-3). Never raises.
+        try:
+            await memory_gc.sweep(self, memory_gc.pass_budget_s(self.sweep_interval()))
+        except Exception:  # the sweep must never die
+            logger.exception("idle GC pass failed")
         return closed
 
     def start_cleanup_task(self) -> None:

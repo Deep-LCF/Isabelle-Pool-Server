@@ -144,12 +144,24 @@ async def gc_session(session: Any) -> Optional[Dict[str, Any]]:
     return facts
 
 
-async def sweep(manager: Any) -> int:
-    """The sweep's L1 pass; returns how many sessions had a GC."""
+PASS_SHARE = 0.5  # the GC pass may use this share of the sweep interval (NET3-3)
+
+
+def pass_budget_s(interval_s: float) -> float:
+    """The GC pass's time bound in one sweep: no GC starts after it, so the sweep keeps its
+    interval (10 s at warning). The sessions left are first in the next sweep's order."""
+    return PASS_SHARE * float(interval_s)
+
+
+async def sweep(manager: Any, budget_s: Optional[float] = None) -> int:
+    """The sweep's L1 pass, after the memory relief and the gateway recovery (second fix round
+    F2, NET3-3); returns how many sessions had a GC. No GC starts once ``budget_s`` is spent."""
     from server.app.services.memory_suspension import sessions_of  # noqa: PLC0415
     tier = str(getattr(getattr(manager, "memory", None), "last_state", "ok") or "ok")
-    done = 0
+    t0, done = time.time(), 0
     for session in candidates(sessions_of(manager), tier):
+        if budget_s is not None and time.time() - t0 >= budget_s:
+            break
         if await gc_session(session) is not None:
             done += 1
     return done

@@ -110,3 +110,50 @@ def test_f1_the_wait_is_bounded_by_the_gcs_own_bound():
     from server.app.core.config import Repl, Timeouts  # noqa: PLC0415
     probe = Repl.MEM_TIMEOUT_S + Timeouts.BACKEND_GRACE_S
     assert memory_gc.gc_bound_s() == memory_gc.CALL_S + 2 * probe
+
+
+# ---- F2 (NET3-3) ---------------------------------------------------------------------------
+
+
+class _Critical:
+    last_state = "critical"
+
+    def can_admit(self) -> bool:
+        return False
+
+    def status_dict(self) -> dict:
+        return {}
+
+
+def _six_idle(monkeypatch: Any, order: List[str], gc_s: float) -> Any:
+    sm = SessionManager()
+    sm.memory_management_enabled = True
+    sm.memory = _Critical()
+    for _ in range(6):
+        s = tir._session(sm)  # pylint: disable=protected-access
+        s.last_activity = time.time() - 5  # idle 5 s: due at warning and above
+        _gc_takes(monkeypatch, s, gc_s, order)
+    sm.sample_sessions_rss = lambda: None  # type: ignore[method-assign]
+    sm._relieve_memory_pressure = lambda *_a, **_k: order.append("relief")  # type: ignore
+    sm.gateway = None
+    return sm
+
+
+def test_f2_the_relief_runs_before_the_gc_pass(monkeypatch):
+    """The reviewer's test_net3_3, inverted: the relief does not wait for six GCs."""
+    order: List[str] = []
+    sm = _six_idle(monkeypatch, order, 0.0)
+    asyncio.run(sm.cleanup_once())
+    assert order[0] == "relief" and order.count("full_gc") == 6  # the sweep calls the GC pass
+
+
+def test_f2_the_gc_pass_keeps_a_time_bound_per_sweep(monkeypatch):
+    """Half the sweep interval: at 1 s, GCs of 0.25 s stop after about two; the rest wait for
+    the next sweep (the largest heap first, as before)."""
+    order: List[str] = []
+    sm = _six_idle(monkeypatch, order, 0.25)
+    sm.sweep_interval = lambda: 1.0  # type: ignore[method-assign]
+    t0 = time.time()
+    asyncio.run(sm.cleanup_once())
+    assert 1 <= order.count("full_gc") <= 3 and time.time() - t0 < 1.2
+    assert memory_gc.pass_budget_s(10.0) == 5.0
