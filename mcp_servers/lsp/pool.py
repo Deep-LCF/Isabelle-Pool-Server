@@ -98,14 +98,17 @@ def _job_over(body: Dict[str, Any]) -> bool:
 
 def fill_owns_document(body: Dict[str, Any], why: str) -> Dict[str, Any]:
     """The answer of a read the fill job refused (re-audit MCP-4): the session holds the job's
-    text, not the file, so nothing was read; the caller contract's fields, with the job's pass."""
+    text, not the file, so nothing was read; the caller contract's fields, with the job's pass.
+    A job that is stopping (C2) is ending: no "stop it" advice."""
+    poll = ("The job is ending (it is being stopped): poll isabelle_fill_status(file_path) until "
+            "it is over" if body.get("stopping") else
+            "Poll isabelle_fill_status(file_path) until the job ends (or stop it with "
+            "isabelle_fill_cancel(file_path))")
     return {"error": "fill_in_flight", "detail": f"{why}; this call shows nothing of it",
             "state": "unchanged", "retry": "after_seconds", "retry_after_s": 5,
-            "fill": {k: body.get(k) for k in ("status", "pass", "done", "n")},
-            "advice": ["Poll isabelle_fill_status(file_path) until the job ends (or stop it with "
-                       "isabelle_fill_cancel(file_path)), then repeat this call; "
-                       "isabelle_diagnostic_messages(file_path) still shows the file's own "
-                       "diagnostics."]}
+            "fill": {k: body.get(k) for k in ("status", "pass", "done", "n", "stopping")},
+            "advice": [f"{poll}, then repeat this call; isabelle_diagnostic_messages(file_path) "
+                       "still shows the file's own diagnostics."]}
 
 
 SPLIT_PASS = ("the file's fill job runs its split pass (pass 2): the file's session holds the "

@@ -35,7 +35,29 @@ _RESULT_KEYS = (
     "sledgehammer_peak_mb",
     "stages",
     "parallel",
+    "stopping",
 )
+# A job the server (a memory error's suspension) or a cancel is stopping: its status stays
+# `running`, with `stopping: true` and an ETA of 0, until its steps have left the session (owner
+# Q7, round 2 fixes 2 C2). It runs no new step; the next poll that sees it over has its results.
+STOPPING = ("The job is ending ({why}): the server waits for its last step to leave the file's "
+            "session, and no further sorry is tried. Do not call isabelle_fill_sorries again or "
+            "cancel it again: poll isabelle_fill_status(file_path) until it is over (status "
+            "done, cancelled or error), then read its results and patched_text.")
+
+
+def is_stopping(body: Dict[str, Any]) -> bool:
+    """The job's status says it is being stopped and is not over yet."""
+    return bool(body.get("stopping")) and body.get("status") not in FILL_TERMINAL
+
+
+def _stopping_advice(body: Dict[str, Any], rows: List[Dict[str, Any]]) -> List[str]:
+    why = str(body.get("error") or "a cancel or a memory error stops it")
+    advice = [STOPPING.format(why=why)]
+    pending = [r["line"] for r in rows if r.get("outcome") == "pending"]
+    if pending:
+        advice.append(f"Line(s) {pending} will not be tried: the job is stopping.")
+    return advice
 
 
 def _rows(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -119,7 +141,9 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
             f"{[r['line'] for r in false_rows]}: those statements are FALSE as written -- "
             "fix the statement (missing hypothesis, wrong bound, wrong quantifier), do not try to prove it."
         )
-    if continuing:
+    if continuing and is_stopping(body):  # ending: no "keeps running", no ETA (C2, Q7)
+        advice += _stopping_advice(body, out["results"])
+    elif continuing:
         pending = [r["line"] for r in out["results"] if r.get("outcome") == "pending"]
         if pending:
             advice.append(f"Not tried yet (pending, the job is still running): line(s) {pending}.")
@@ -184,7 +208,7 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
         )
     if stopped and not continuing:
         advice.append(_stopped_advice(body, stopped))
-    if body.get("error"):
+    if body.get("error") and not is_stopping(body):  # a stopping job's error is its stop's why
         advice.append(f"The job ended with an error: {body['error']}.")
     out["advice"] = advice
     return out
@@ -264,7 +288,9 @@ async def isabelle_fill_sorries(
     stop it. `max_total_s` bounds the job INCLUDING time parked at critical
     memory: a job parked that long ends with its untried sorries `skipped`
     (reason `max_total_s while parked`) — call again later. `pending` is a
-    sorry the running job has not reached yet (only with `continuing: true`). Until the job
+    sorry the running job has not reached yet (only with `continuing: true`); with `stopping:
+    true` the job is ending (a cancel or a memory error stops it; ETA 0): do not resubmit, poll
+    isabelle_fill_status until it is over. Until the job
     ends, a tool that changes this file's document answers `fill_in_flight` (results round B6),
     and the others answer `busy` while a step runs; in the split pass (`pass` 2) a tool that
     reads the file's session answers `fill_in_flight` too, since the session then holds the
@@ -333,6 +359,8 @@ async def isabelle_fill_status(file_path: str, ctx: Optional[Context] = None) ->
     `continuing: true`): the same result shape — `continuing` stays true while
     the job runs (queue_position, parked, eta_s tell why), false once it is
     done/cancelled/error, then write `patched_text` to the file and verify.
+    `stopping: true` (ETA 0): the job is ending (a cancel or a memory error stops it) and waits
+    for its last step to leave the session: do not resubmit, poll until it is over.
     Polling keeps the file session alive. Does not re-sync the file."""
     binding = pool.peek_binding(file_path, ctx=ctx)  # never opens (review aa96c6d S1)
     if binding is None:
@@ -354,7 +382,9 @@ async def isabelle_fill_cancel(file_path: str, ctx: Optional[Context] = None) ->
     """Stop the file's fill job: the step in flight ends within its own
     timeout_s, later `sorry`s are reported `skipped`, and the partial
     `patched_text` (the proofs found so far) is returned in the same shape.
-    Also the way to free the session when the job is parked at critical."""
+    Also the way to free the session when the job is parked at critical. A job already
+    stopping (`stopping: true`) is waited for, as the first stop waits; an answer that still
+    says `stopping` means it is ending: poll isabelle_fill_status until it is over."""
     binding = pool.peek_binding(file_path, ctx=ctx)  # never opens (review aa96c6d S1)
     if binding is None:
         return _j(_no_fill_job())
@@ -366,7 +396,10 @@ async def isabelle_fill_cancel(file_path: str, ctx: Optional[Context] = None) ->
         if known is None:
             raise
         return _j(known)
-    binding.forget_document()  # no job runs on now: the next tool reloads the file (M8)
+    if is_stopping(body):  # still ending (its last step runs): keep following it until a poll
+        binding.cached_text = None  # sees it over; the next sync then loads the file (C2)
+    else:
+        binding.forget_document()  # no job runs on now: the next tool reloads the file (M8)
     if body.get("status") == "none":
         return _j(_no_fill_job())
     out = shape(body, continuing=body.get("status") not in _TERMINAL)

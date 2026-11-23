@@ -663,3 +663,120 @@ def test_a5_the_tools_and_the_prompt_say_what_rests_on_sorry_is():
         assert "it is listed in" not in doc_text  # the old wording: listed among them
     prompt = sw.prove_theorem("lemma x: True")
     assert "rests_on_sorry" in prompt and "never" in prompt.lower()
+
+
+# ---------------------------------------------------------------------------- C2, LSP side
+# A job that the server (a memory error's suspension) or a DELETE is stopping shows `stopping:
+# true` and an ETA of 0 until its steps have left the session (owner Q7); its status stays
+# `running` meanwhile. The LSP's advice reads `stopping`: the job is ending; do not resubmit;
+# poll until it is over.
+def _stopping_body(status: str = "running", error=None) -> dict:
+    return {"status": status, "stopping": status == "running", "n": 2, "done": 1, "filled": 1,
+            "pass": 1,
+            "results": [{"index": 3, "line": 2, "outcome": "proved", "method": "by simp"},
+                        {"index": 5, "line": 4, "outcome": "pending", "method": None}],
+            "patched_text": "theory T imports Main begin\nlemma a: True by simp\nend\n",
+            "eta_s": {"typical": 0, "worst": 0}, "queue_position": -1, "parked": False,
+            "error": error}
+
+
+def test_c2_a_stopping_job_is_told_as_ending_not_as_running_on():
+    """FILL3-2: the status said `running` with an ETA, and the LSP said "keeps running
+    server-side (until max_total_s) ... isabelle_fill_cancel to stop it" next to "ended with an
+    error". With `stopping`, the advice says the job is ending, not to resubmit or cancel
+    again, and to poll until it is over; no ETA and no "keeps running"."""
+    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+    body = _stopping_body(error="stopped by a memory error (a step ran out of memory)")
+    out = fill_tools.shape(body, continuing=True)
+    text = " ".join(out["advice"])
+    print("C2 stopping:", out["advice"])
+    assert out["stopping"] is True and out["continuing"] is True
+    assert "is ending" in text and "isabelle_fill_status(file_path)" in text
+    assert "Do not call isabelle_fill_sorries again" in text
+    assert "keeps running server-side" not in text and "Remaining:" not in text
+    assert "ended with an error" not in text and "stopped by a memory error" in text
+    assert "will not be tried" in text and "[4]" in text  # the pending row
+
+
+def test_c2_a_job_that_is_not_stopping_keeps_the_running_advice():
+    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+    body = {**_stopping_body(), "stopping": False, "eta_s": {"typical": 6.0, "worst": 35.0}}
+    text = " ".join(fill_tools.shape(body, continuing=True)["advice"])
+    assert "keeps running server-side" in text and "Remaining: typical 6.0 s" in text
+    assert "is ending" not in text
+    old = {k: v for k, v in body.items() if k != "stopping"}  # a server before C2
+    assert "keeps running server-side" in " ".join(fill_tools.shape(old, True)["advice"])
+
+
+class _StoppingFake(DocFake):
+    """The file's fill job is stopping for ``polls`` status polls, then ends `error`."""
+
+    def __init__(self, polls: int = 2):
+        super().__init__()
+        self.polls = polls
+
+    async def fill_status(self, sid, lease_id=None):
+        if self.polls > 0:
+            self.polls -= 1
+            return _stopping_body(error="stopped by a memory error")
+        self.fill_state[sid] = "error"
+        return _stopping_body("error", error="stopped by a memory error")
+
+    async def fill_cancel(self, sid, lease_id=None):
+        return {"cancelled": False, **_stopping_body(error="stopped by a memory error"),
+                "state": "unknown", "retry": "check_state",
+                "note": "the job's last step still runs"}
+
+
+def test_c2_a_cancel_that_meets_a_stopping_job_keeps_following_it(tmp_path, doc):
+    """isabelle_fill_cancel meets a job the server is stopping (its answer still says
+    stopping): the advice says it is ending; the binding keeps following the job (a read is not
+    served from the job's text, the file is not loaded under it) until a poll sees it over."""
+    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+    from test_isolation_round2_mcp import _start_job  # pylint: disable=import-outside-toplevel
+    pool, _ = doc
+    fake = _StoppingFake(polls=0)
+    pool._client = fake  # pylint: disable=protected-access
+    f = _thy(tmp_path, "Stop")
+    _start_job(pool, fake, f)
+    out = _call(fill_tools.isabelle_fill_cancel(file_path=f))
+    print("C2 cancel:", out["advice"])
+    assert out["stopping"] is True and "is ending" in " ".join(out["advice"])
+    binding = pool.peek_binding(f)
+    assert binding.fill_job is True and binding.cached_text is None
+    status = _call(fill_tools.isabelle_fill_status(file_path=f))
+    assert status["status"] == "error" and status["continuing"] is False
+    assert binding.fill_job is False
+
+
+def test_c2_fill_sorries_polls_a_stopping_job_until_it_is_over(tmp_path, doc):
+    """isabelle_fill_sorries keeps polling while the job is stopping, and answers once it is
+    over (status error, the proof it found kept)."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+    from mcp_servers.lsp.config import Config  # pylint: disable=import-outside-toplevel
+    pool, _ = doc
+    fake = _StoppingFake(polls=2)
+    pool._client = fake  # pylint: disable=protected-access
+    f = _thy(tmp_path, "StopPoll")
+    _call(lsp_app.isabelle_open(file_path=f))
+    saved = Config.FILL_POLL_S
+    Config.FILL_POLL_S = 0.01
+    try:
+        out = _call(fill_tools.isabelle_fill_sorries(file_path=f, patience_s=30.0))
+    finally:
+        Config.FILL_POLL_S = saved
+    print("C2 fill_sorries:", out["status"], out["advice"])
+    assert out["status"] == "error" and out["continuing"] is False and fake.polls == 0
+    assert out["results"][0]["outcome"] == "proved"
+
+
+def test_c2_a_read_refused_during_a_stop_says_the_job_is_ending(tmp_path, doc):
+    """A read that the job's split pass refuses (fill_in_flight): while the job is stopping,
+    the advice says to poll until it is over (no "stop it with isabelle_fill_cancel")."""
+    from mcp_servers.lsp.pool import fill_owns_document  # pylint: disable=import-outside-toplevel
+    out = fill_owns_document({**_stopping_body(), "pass": 2}, "the split pass runs")
+    print("C2 read:", out)
+    assert out["fill"]["stopping"] is True
+    text = " ".join(out["advice"])
+    assert "is ending" in text and "isabelle_fill_cancel" not in text
