@@ -261,7 +261,9 @@ def suspend_all(manager: Any, cause: str) -> Suspension:
         if job.status in ("queued", "running") and not getattr(job, "stopping", False):
             why = (f"stopped by a memory error ({cause}, at {_when(s)}): {SUSPENDED_TEXT}; the "
                    "results so far are kept")
-            job.error = why  # said at once; it ends "error", as a lost session's job (G19)
+            # at once, as at d727f23: the job's loop takes no next target from here (second fix
+            # round C1, FILL3-1); the stop task keeps only the wait and the final close
+            job.cancelled, job.error = True, why  # it ends "error", as a lost session's (G19)
             _spawn(loop, _stop_job(manager, sid, why))
     logger.error("memory error: every session suspended cause=%s", cause)
     return s
