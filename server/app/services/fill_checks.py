@@ -123,7 +123,18 @@ def culprits(check: Dict[str, Any], tag: str = "p1") -> List[Tuple[Optional[str]
         (f"fact:{c.get('name')}", str(c.get("short") or c.get("name"))) for c in check.get("sorry") or []]
     out += [(f"local:{tag}:{c['key']}" if c.get("key") else None, str(c.get("name")))
             for c in check.get("sorry_local") or []]
+    out += [(f"local:{tag}:{c['key']}" if c.get("key") else None, hyp_label(c))
+            for c in check.get("sorry_hyp") or []]
     return out + ([(None, UNNAMED)] if check.get("sorry_unnamed") else [])
+
+
+UNNAMED_HYP = "an assumption obtained by a proof that rests on sorry"
+
+
+def hyp_label(c: Dict[str, Any]) -> str:
+    """An assumption the proof uses whose block rests on sorry (``sorry_hyp``, A1: an ``obtain …
+    sorry`` fact): the fact that states it, or a description when no fact names it."""
+    return str(c.get("name") or UNNAMED_HYP)
 
 
 def brief(text: str, limit: int = 120) -> str:

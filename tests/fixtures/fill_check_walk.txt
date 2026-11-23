@@ -1,0 +1,29 @@
+# REPL.ML sha256 ec8de165b8ad245ea70ba5a6038a9bb97e0f64f3d31355700f0d92e62c463682
+CASE M2 using m2_false by auto => proves=Scratch.t1	t1 | sorry=Scratch.m2_false	m2_false
+CASE simp-sorry by auto => proves=Scratch.t2	t2 | sorry=Scratch.bad	bad
+CASE ok rev => proves=Scratch.t3	t3 | check=ok
+CASE ok using good => proves=Scratch.t3b	t3b | check=ok
+CASE isar proof resting on m2_false => proves=Scratch.t1	t1 | sorry=Scratch.m2_false	m2_false
+CASE apply chain ok => proves=Scratch.t6	t6 | check=ok
+CASE local using h1 => sorry_local=h1	line:8
+CASE local using p ok => check=ok
+CASE SORRY3-2 obtain: show using hk, by blast => sorry_hyp=hk	line:7	?	? | prior=an unnamed sorry
+CASE tip SORRY3-2 obtain: by blast => ips_local:hk	line:7
+CASE SORRY3-2 obtain: the proof uses hk itself => sorry_hyp=hk	line:7	?	? | prior=an unnamed sorry
+CASE obtain: a proof that does not use the obtained fact => check=ok | prior=an unnamed sorry
+CASE obtain: unnamed obtained fact, chained => sorry_hyp=		?	? | prior=an unnamed sorry
+CASE obtain: a clean proof of the obtain that uses m2_false => sorry_hyp=hk	line:7	Scratch.m2_false	m2_false | prior=m2_false
+CASE obtain + assume at one level: the plain assumption is not told apart => sorry_hyp=p	line:7	?	? | prior=an unnamed sorry
+CASE statement names of an obtain host => proves_local=hk	line:7 | error=Failed to apply proof method:
+CASE SORRY3-4 instance sorry, by simp => proves=Scratch.ti	ti | sorry=Scratch.arity_ab_semigroup_add_foo	arity_ab_semigroup_add_foo
+CASE tip SORRY3-4 instance sorry, by simp => Scratch.arity_ab_semigroup_add_foo
+CASE SORRY3-1b reuse of the host's sorry lemma => proves=Scratch.a	a | sorry=Scratch.b	b | prior=b
+CASE SORRY3-1b a clean proof after a sorry lemma's step => proves=Scratch.a2	a2 | check=ok | prior=b2
+CASE SORRY3-1a after a subgoal sorry sibling => proves=Scratch.a3	a3 | check=ok | prior=an unnamed sorry
+CASE SORRY3-1c a new unnamed [simp] sorry fact after a subgoal sorry => proves=Scratch.a4	a4 | sorry_unnamed=1 | prior=an unnamed sorry
+CASE SORRY3-3a unnamed have then show => sorry_unnamed=1
+CASE SORRY3-3 calculation => sorry_unnamed=1
+CASE consider sorry, case a, using a => check=ok
+CASE schematic goal => proves=Scratch.s	s | check=ok | prior=m2_false
+CASE schematic goal, the proof uses m2_false => proves=Scratch.s2	s2 | sorry=Scratch.m2_false	m2_false
+CASE subgoal leaf with premises => check=ok

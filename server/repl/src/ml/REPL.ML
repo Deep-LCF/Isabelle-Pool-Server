@@ -47,9 +47,14 @@
                                                    stores), then "check=ok", or one
                                                    "sorry=", "sorry_local=" or
                                                    "sorry_unnamed=" line per lemma
-                                                   the proof `text` rests on that
-                                                   contains sorry, or "error=..."
-                                                   (FILL2-10)
+                                                   the closed theorem of the proof
+                                                   `text` rests on that contains
+                                                   sorry and a "sorry_hyp=" line per
+                                                   assumption it uses whose block
+                                                   rests on sorry, then "prior="
+                                                   lines (what the host already
+                                                   rested on); or "error=..."
+                                                   (FILL2-10, A1)
    Serves BOTH MCP workflows: the chunk-centric one queries the document tip,
    the LSP-like one hosts sledgehammer on the command at a given line, and the
    fill_sorries job hosts sledgehammer_fill / fill_probe on the command before
@@ -105,22 +110,40 @@ fun outcome_lines outcome methods printed =
   | [] => []);
 
 (* === The check of a found proof (FILL2-10; owner, 2026-11-21: "a lemma should never be
-   proven by some lemma that contains sorry"; round 2 fixes E4) ===
+   proven by some lemma that contains sorry"; round 2 fixes E4, second fix round A1) ===
 
    The check reads Isabelle's record of the theorem's dependencies, not the proof's text.
-   A found proof is replayed from the state it continues (its host) and the theorems its
-   derivation uses are walked: every `sorry` is the oracle `skip_proof`, and the walk names
-   the closest named theorem above it ("?" when no named theorem is above it). The proof's
-   commands run as Isar transitions, except the last: a `by` is applied as `apply` and the
-   finishing step of `qed`, so the goal thm is read before the proof closes and stores its
-   theorem (an unnamed lemma stores none, so its facts could not be read); `done` and `qed`
-   run (they validate) and the goal thm before them is read. The local facts of the host's
-   proof context that `sorry` closed get named derivations first ("ips_local:<name>"), so a
-   proof that uses one by name, as `this` or as a chained fact, can name it; through the
-   simpset it stays "?". What the host goal already rested on is the user's, not the proof's.
-   Quickcheck's generator equations (cheat_tac by construction) are skipped (IPS_Strict,
-   IR-36). The facts are walked as IPS_Strict walks them: memoised by serial, so the library
-   below a proof is walked once per call (measured: 5-90 ms per check, HOL). *)
+   A found proof is replayed from the state it continues (its host), and the theorem it
+   CLOSES is walked: every `sorry` is the oracle `skip_proof`, and the walk names the closest
+   named theorem above it ("?" when no named theorem is above it).
+   - The host goal is first replaced by a hypothesis of its own statement (`Thm.assume`), so
+     the closed theorem's derivation holds what the proof itself uses and nothing the host
+     goal already rested on (an earlier `apply` step's lemma, a `subgoal sorry` sibling): the
+     same lemma reused by the proof is still the proof's (SORRY3-1). What the host goal and
+     its blocks rested on is reported apart ("prior=", the lemma still rests on it). A goal
+     with schematic variables cannot be assumed: then the real goal is used, and only the
+     theorem nodes and oracles it did not already hold are walked.
+   - The closed theorem's sort constraints are solved (`Thm.solve_constraints`, as
+     `Thm.close_derivation` does when Proof.conclude_goal closes a proof, Isabelle2026
+     proof.ML:488-505, thm.ML:1073-1092): an arity or class relation from an
+     `instance … sorry` enters there (SORRY3-4).
+   - A fact obtained by `obtain … sorry` is an assumption until its block exports a result
+     (Isabelle2026 obtain.ML:42-71: `obtain_export` COMPs the obtain's rule into every result
+     it exports, used or not): so every assumption the closed theorem uses is looked up in the
+     proof's open blocks (Proof.map_contexts), and the block that assumed it exports a
+     theorem `True` through its own assumptions; when that rests on sorry, the assumption is
+     reported ("sorry_hyp=", with the fact that states it and where it was bound) (SORRY3-2).
+     A plain `assume`, a `case` (proof.ML:786-801: `assume`) or a `subgoal` premise adds no
+     oracle; a `consider … sorry` rule enters the goal at `proof cases`, before the target,
+     and is reported as "prior=".
+   The proof's commands run as Isar transitions, except the last: a `by` is applied as
+   `apply` and the finishing step of `qed`; `done` and a bare `qed` finish the goal as they
+   do. The local facts of the host's proof context that `sorry` closed get named derivations
+   first ("ips_local:<name>"), so a proof that uses one by name, as `this` or as a chained
+   fact, can name it; through the simpset it stays "?". Quickcheck's generator equations
+   (cheat_tac by construction) are skipped (IPS_Strict, IR-36). The facts are walked as
+   IPS_Strict walks them: memoised by serial, so the library below a proof is walked once per
+   call (measured: 5-90 ms per check, HOL). *)
 
 val local_mark = "ips_local:";
 val generator_heads =
@@ -145,11 +168,12 @@ fun generator_node node =
       | _ => false)
   | _ => false);
 
-(* the closest named theorems above every `sorry` under the given thms *)
-fun sorry_walker () =
+(* the closest named theorems above every `sorry` under a derivation's oracles and theorem
+   nodes; one cache per call *)
+fun sorry_parts () =
   let
     val cache = Unsynchronized.ref (Inttab.empty: string list Inttab.table);
-    fun of_body (Proofterm.PBody {oracles, thms, ...}) =
+    fun of_parts (oracles, thms) =
       let
         val _ = Proofterm.join_thms thms;
         val direct = if exists is_sorry_oracle oracles then ["?"] else [];
@@ -159,17 +183,24 @@ fun sorry_walker () =
         SOME r => r
       | NONE =>
           let
-            val below = of_body (Future.join (Proofterm.thm_node_body node));
+            val Proofterm.PBody {oracles, thms, ...} = Future.join (Proofterm.thm_node_body node);
+            val below = of_parts (oracles, thms);
             val name = #1 (Proofterm.thm_node_name node);
             val r =
               if null below orelse generator_node node then []
               else if name = "" then below
               else [name];
           in cache := Inttab.update (i, r) (! cache); r end);
-  in
-    fn thy => fn ths =>
-      fold (fn th => union (op =) (of_body (Thm.proof_body_of (Thm.transfer thy th)))) ths []
-  end;
+  in of_parts end;
+
+fun body_parts thy th =
+  let val Proofterm.PBody {oracles, thms, ...} = Thm.proof_body_of (Thm.transfer thy th)
+  in (oracles, thms) end;
+
+fun walker_of of_parts =
+  fn thy => fn ths => fold (fn th => union (op =) (of_parts (body_parts thy th))) ths [];
+
+fun sorry_walker () = walker_of (sorry_parts ());
 
 fun local_facts thy ctxt =
   Facts.dest_static false [Global_Theory.facts_of thy] (Proof_Context.facts_of ctxt);
@@ -227,15 +258,22 @@ fun parse_span thy = Outer_Syntax.parse_span thy (fn () => {skip_theory = false,
 
 fun goal_of st = #goal (Proof.raw_goal (Toplevel.proof_of st));
 
-(* the goal thm of the proof's last command, before the proof closes; `closed`: the proof must
-   close the host goal (the fill job); else it may leave goals (an interactive suggestion for
+(* `done` / a bare `qed`: the finishing step they apply, then no goal may be left *)
+fun finished immed st =
+  let
+    val p =
+      Toplevel.proof_of st
+      |> Proof.refine (Method.finish_text (NONE, immed))
+      |> Seq.the_result "the proof does not close the goal";
+    val g = #goal (Proof.raw_goal p);
+  in if Thm.no_prems g then g else error "the proof does not close the goal" end;
+
+(* the goal thm of the proof's last command, once it has run; `closed`: the proof must close
+   the host goal (the fill job); else it may leave goals (an interactive suggestion for
    subgoal `i`, which is tried first) *)
-fun closing closed i thy st span =
+fun closing closed i st span =
   let
     val toks = filter Token.is_proper (Command_Span.content span);
-    fun validate () =
-      if closed then ignore (Toplevel.command_exception (parse_span thy (Command_Span.content span)) st)
-      else ();
   in
     (case span_name span of
       "by" =>
@@ -254,14 +292,60 @@ fun closing closed i thy st span =
           if not closed orelse Thm.no_prems g then g
           else error "the proof does not close the goal"
         end
-    | "done" => (validate (); goal_of st)
+    | "done" => finished false st
     | "qed" =>
-        if length toks = 1 then (validate (); goal_of st)
+        if length toks = 1 then finished true st
         else error "cannot check a proof that ends with `qed <method>`"
     | name => error ("cannot check a proof that ends with " ^ quote name))
   end;
 
-fun sorry_culprits closed i text st =
+(* every context of the proof's open blocks, outermost first: each one's assumptions extend
+   the one before it (Proof.map_contexts visits every level of the block structure) *)
+fun block_contexts pst =
+  let
+    val acc = Unsynchronized.ref ([]: Proof.context list);
+    val _ = Proof.map_contexts (fn ctxt => (acc := ctxt :: ! acc; ctxt)) pst;
+  in sort (int_ord o apply2 (length o Assumption.all_assms_of)) (! acc) end;
+
+(* each level of the open blocks: the assumptions it adds and what a theorem `True`, exported
+   through them, rests on (an `obtain`'s rule enters at this export, used or not; "?" when the
+   export fails) *)
+fun block_levels walk thy pst =
+  let
+    val ctxts = block_contexts pst;
+    fun level (outer, inner) =
+      let
+        val assms = the_default [] (try (Assumption.local_assms_of inner) outer);
+        val rests =
+          if null assms then []
+          else
+            (case Exn.result (fn () =>
+                walk thy [Assumption.export inner outer (Thm.transfer' inner @{thm TrueI})]) () of
+              Exn.Res r => r
+            | Exn.Exn _ => ["?"]);
+      in (assms, rests) end;
+  in map level (fst (split_last ctxts) ~~ tl ctxts) handle List.Empty => [] end;
+
+(* the local fact that states assumption `A` (an assumption itself, not a fact derived from
+   one): its name and where it was bound; ("", "") when no fact names it *)
+fun assumption_fact thy ctxt A =
+  let
+    fun is_assm th =
+      (case Thm.hyps_of th of [h] => h aconv A | _ => false) andalso
+      is_none (Thm.derivation_id (Thm.transfer thy th));
+    val named = local_facts thy ctxt |> filter (fn (name, ths) =>
+      Long_Name.base_name name <> Auto_Bind.thisN andalso exists is_assm ths);
+  in
+    (case named of
+      (name, _) :: _ => (Long_Name.base_name name, local_key ctxt name)
+    | [] => ("", ""))
+  end;
+
+(* The check of `text` at host state `st`: {own, hyps, prior}.
+   own: the walk of the proof's closed theorem; hyps: (fact, key, what its block rests on) for
+   each assumption it uses whose block rests on sorry; prior: what the host goal and its blocks
+   already rested on (the lemma still rests on it, whatever the proof). *)
+fun check_proof closed i text st =
   let
     val thy = Proof_Context.theory_of (Toplevel.context_of st);
     val keywords = Thy_Header.get_keywords thy;
@@ -271,12 +355,47 @@ fun sorry_culprits closed i text st =
       |> filter_out Command_Span.is_ignored;
     val _ = if null spans then error "no proof text" else ();
     val (init, last) = split_last spans;
-    val walk = sorry_walker ();
-    val prior = walk thy [goal_of st];
-    val st0 = Toplevel.command_exception (Toplevel.proof (mark_locals walk) Toplevel.empty) st;
+    val of_parts = sorry_parts ();
+    val walk = walker_of of_parts;
+    val pst = Toplevel.proof_of st;
+    val g0 = goal_of st;
+    val hyp = try Thm.assume (Thm.cprop_of g0);
+    fun prepare p =
+      (case hyp of
+        SOME h => mark_locals walk p |> Proof.refine_primitive (fn _ => fn _ => h)
+      | NONE => mark_locals walk p);
+    val st0 = Toplevel.command_exception (Toplevel.proof prepare Toplevel.empty) st;
     val st1 = fold (Toplevel.command_exception o parse_span thy o Command_Span.content) init st0;
-    val g = closing closed i thy st1 last;
-  in subtract (op =) prior (walk (Proof_Context.theory_of (Toplevel.context_of st1)) [g]) end;
+    val g = Thm.solve_constraints (closing closed i st1 last);
+    val thy1 = Proof_Context.theory_of (Toplevel.context_of st1);
+    val own =
+      (case hyp of
+        SOME _ => walk thy1 [g]
+      | NONE =>
+          let
+            val (o0, t0) = body_parts thy1 g0;
+            val (os, ts) = body_parts thy1 g;
+            val old = Inttab.make_set (map #1 t0);
+          in
+            of_parts (filter_out (member (op =) o0) os, filter_out (Inttab.defined old o #1) ts)
+          end);
+    val levels = block_levels walk thy pst;
+    val p0 = Thm.prop_of g0;
+    val ctxt = Proof.context_of pst;
+    val hyps =
+      Thm.hyps_of g |> filter_out (fn A => A aconv p0) |> map_filter (fn A =>
+        (case find_first (fn (assms, _) => exists (fn ct => Thm.term_of ct aconv A) assms) levels of
+          SOME (_, rests as _ :: _) =>
+            let val (name, key) = assumption_fact thy ctxt A in SOME (name, key, rests) end
+        | _ => NONE))
+      |> distinct (op =);
+    val prior = fold (union (op =) o #2) levels (walk thy [g0]);
+  in {own = own, hyps = hyps, prior = prior} end;
+
+(* the interactive answers' names of everything a proof rests on *)
+fun sorry_culprits closed i text st =
+  let val {own, hyps, ...} = check_proof closed i text st
+  in own @ map (fn (name, key, _) => if name = "" then "?" else local_mark ^ name ^ "\t" ^ key) hyps end;
 
 fun first_line exn =
   (case split_lines (XML.content_of (YXML.parse_body (Runtime.exn_message exn))) of
@@ -288,6 +407,22 @@ fun culprit_line thy name =
   if name = "?" then "sorry_unnamed=1"
   else if String.isPrefix local_mark name then "sorry_local=" ^ unprefix local_mark name
   else "sorry=" ^ name ^ "\t" ^ short_name thy name;
+
+(* "sorry_hyp=<fact>\t<key>\t<name>\t<short>…": an assumption the proof uses whose block rests
+   on sorry, the fact that states it ("" when none does), where that fact was bound, and the
+   (qualified, short) names its block rests on ("?" for an unnamed sorry) *)
+fun hyp_line thy (name, key, rests) =
+  "sorry_hyp=" ^ space_implode "\t"
+    ([name, key] @ maps (fn n => if n = "?" then ["?", "?"] else [n, short_name thy n]) rests);
+
+fun culprit_name thy name =
+  if name = "?" then "a fact proved by sorry that has no name"
+  else if String.isPrefix local_mark name then hd (space_explode "\t" (unprefix local_mark name))
+  else short_name thy name;
+
+(* "prior=<label>": what the lemma already rested on before the target *)
+fun prior_line thy name =
+  "prior=" ^ (if name = "?" then "an unnamed sorry" else culprit_name thy name);
 
 (* The names the host's statement stores, read by closing it with `sorry` here (not the proof:
    an unnamed lemma stores none): "proves=<name>\t<short name>" for a theory fact,
@@ -326,7 +461,7 @@ fun statement_names st =
   end;
 
 (* the fill job's check of one found replacement text (query isabelle_pool_server_fill_check):
-   the statement's names (when they can be read), then the walk's answer *)
+   the statement's names (when they can be read), then the walk's answer, then "prior=" *)
 fun fill_check timeout_s text st =
   if not (Toplevel.is_proof st) then ["error=Unknown proof context"]
   else
@@ -335,16 +470,13 @@ fun fill_check timeout_s text st =
       val proves = (case Exn.result statement_names st of Exn.Res ls => ls | Exn.Exn _ => []);
       val answer =
         (case Exn.result (fn () =>
-            Timeout.apply (Time.fromSeconds timeout_s) (sorry_culprits true 1 text) st) () of
-          Exn.Res [] => ["check=ok"]
-        | Exn.Res names => map (culprit_line thy) (sort_strings names)
+            Timeout.apply (Time.fromSeconds timeout_s) (check_proof true 1 text) st) () of
+          Exn.Res {own, hyps, prior} =>
+            (if null own andalso null hyps then ["check=ok"]
+             else map (culprit_line thy) (sort_strings own) @ map (hyp_line thy) hyps) @
+            map (prior_line thy) (sort_strings prior)
         | Exn.Exn exn => ["error=" ^ first_line exn]);
     in proves @ answer end;
-
-fun culprit_name thy name =
-  if name = "?" then "a fact proved by sorry that has no name"
-  else if String.isPrefix local_mark name then hd (space_explode "\t" (unprefix local_mark name))
-  else short_name thy name;
 
 (* the interactive answers' check (owner, ii = (a)): each found method, replayed from the host
    state on subgoal `i` (it need not close the goal), within 10 s in all: the grace of the
@@ -359,7 +491,8 @@ fun checked_methods i st methods =
         else
           (case Exn.result (fn () => Timeout.apply left (sorry_culprits false i m) st) () of
             Exn.Res [] => ("clean", "")
-          | Exn.Res names => ("rests_on_sorry", commas (map (culprit_name thy) (sort_strings names)))
+          | Exn.Res names =>
+              ("rests_on_sorry", commas (distinct (op =) (map (culprit_name thy) (sort_strings names))))
           | Exn.Exn exn => ("unchecked", first_line exn))
       end;
   in map (fn m => (m, check m)) (distinct (op =) methods) end;

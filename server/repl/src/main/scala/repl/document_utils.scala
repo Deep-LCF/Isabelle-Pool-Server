@@ -946,10 +946,13 @@ object Document_Utils {
    *  `fill_probe_at_command_json`: runs the `isabelle_pool_server_fill_check` op, which
    *  replays `text` from the command's state with a `check_s` timeout and walks the
    *  theorems its derivation uses. JSON: {checked: true, sorry: [{name, short}],
-   *  sorry_local: [{name, key}], sorry_unnamed, proves: [{name, short}], proves_local:
-   *  [{name, key}]} (empty `sorry*`: the proof rests on no sorry; `proves*`: the names the
-   *  target's statement stores) or {checked: false, error, proves, proves_local} (the proof
-   *  could not be checked). A local fact's `key` is where its name was bound. */
+   *  sorry_local: [{name, key}], sorry_unnamed, sorry_hyp: [{name, key, rests}], prior:
+   *  [label], proves: [{name, short}], proves_local: [{name, key}]} (empty `sorry*`: the
+   *  proof rests on no sorry; `sorry_hyp`: an assumption the proof uses whose block rests on
+   *  sorry, with the (qualified, short) names it rests on, "?" for an unnamed sorry; `prior`:
+   *  what the host goal and its blocks already rested on; `proves*`: the names the target's
+   *  statement stores) or {checked: false, error, proves, proves_local} (the proof could not
+   *  be checked). A local fact's `key` is where its name was bound. */
   def fill_check_at_command_json(
       session: Headless.Session,
       node_name: Document.Node.Name,
@@ -1003,14 +1006,21 @@ object Document_Utils {
         else if (values("error").nonEmpty)
           JSON.Format(proves ++ JSON.Object("checked" -> false, "error" -> values("error").head))
         else if (values("check").isEmpty && values("sorry").isEmpty &&
-                 values("sorry_local").isEmpty && values("sorry_unnamed").isEmpty)
+                 values("sorry_local").isEmpty && values("sorry_unnamed").isEmpty &&
+                 values("sorry_hyp").isEmpty)
           JSON.Format(proves ++ JSON.Object("checked" -> false, "error" -> "the check gave no answer"))
         else
           JSON.Format(proves ++ JSON.Object(
             "checked" -> true,
             "sorry" -> pairs("sorry", "short"),
             "sorry_local" -> pairs("sorry_local", "key"),
-            "sorry_unnamed" -> values("sorry_unnamed").nonEmpty))
+            "sorry_unnamed" -> values("sorry_unnamed").nonEmpty,
+            "sorry_hyp" -> values("sorry_hyp").map { v =>
+              val f = v.split("\t", -1).toList
+              JSON.Object("name" -> f.headOption.getOrElse(""),
+                "key" -> stable(f.lift(1).getOrElse("")), "rests" -> f.drop(2))
+            },
+            "prior" -> values("prior")))
       }
     }
   }

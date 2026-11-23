@@ -1,0 +1,147 @@
+(* The fill check's answers on fixed cases, run offline (no server, no session build): a theory
+   body is run command by command on the HOL heap, and Repl.fill_check / Repl.sorry_culprits are
+   asked at the last state. Each answer is printed as one line "CASE <label> => <answers>", which
+   tests/fixtures/fill_check_walk.txt records for the host test (tests/test_fill_check_walk.py).
+   Run: see tests/ml_harness/README (isabelle process_theories, quick_and_dirty). *)
+
+val thy0 = Theory.begin_theory ("Scratch", Position.none) [\<^theory>];
+
+fun states_of body =
+  let
+    val trs = Outer_Syntax.parse_text thy0 (fn () => {skip_theory = false, theory = thy0})
+      Position.start body;
+    fun step tr (st, acc) = let val st' = Toplevel.command_exception tr st in (st', st' :: acc) end;
+  in rev (#2 (fold step trs (Toplevel.make_state (SOME (Context.Theory thy0)), []))) end;
+
+val common = cat_lines [
+  "consts f :: \"nat => nat\"",
+  "lemma m2_false: \"(1::nat) = 2\" sorry",
+  "lemma bad [simp]: \"f x = 0\" sorry",
+  "lemma good: \"(0::nat) + 0 = 0\" by simp"];
+
+fun last_state body = List.last (states_of (common ^ "\n" ^ body));
+
+(* the "key" part of a local fact's answer names a command by id (PIDE) or by line (here):
+   the line is kept, the offsets are not printed, so the record does not move with the text *)
+fun scrub s =
+  let
+    fun one f = if String.isPrefix "offset:" f orelse String.isPrefix "end_offset:" f then NONE else SOME f;
+    fun field t = space_implode ";" (map_filter one (space_explode ";" t));
+  in space_implode "\t" (map field (space_explode "\t" s)) end;
+
+fun show_answer label res =
+  writeln ("CASE " ^ label ^ " => " ^ space_implode " | " (map scrub res));
+
+fun case_check label body text =
+  (case Exn.result (fn () => Repl.fill_check 20 text (last_state body)) () of
+    Exn.Res res => show_answer label res
+  | Exn.Exn exn => writeln ("CASE " ^ label ^ " => RAISED " ^ Runtime.exn_message exn));
+
+fun case_tip label body text =
+  (case Exn.result (fn () => Repl.sorry_culprits false 1 text (last_state body)) () of
+    Exn.Res res => show_answer ("tip " ^ label) (sort_strings res)
+  | Exn.Exn exn => writeln ("CASE tip " ^ label ^ " => RAISED " ^ Runtime.exn_message exn));
+
+(* -- the earlier E4 cases -- *)
+val _ = case_check "M2 using m2_false by auto" "lemma t1: \"(1::nat) = 2 | False\"" "using m2_false by auto";
+val _ = case_check "simp-sorry by auto" "lemma t2: \"f 3 = 0\"" "by auto";
+val _ = case_check "ok rev" "lemma t3: \"rev (rev xs) = xs\"" "by simp";
+val _ = case_check "ok using good" "lemma t3b: \"(0::nat) + 0 = 0 & True\"" "using good by simp";
+val _ = case_check "isar proof resting on m2_false" "lemma t1: \"(1::nat) = 2 | False\""
+  "proof -\n  have \"(1::nat) = 2\" using m2_false by simp\n  then show ?thesis by simp\nqed";
+val _ = case_check "apply chain ok" "lemma t6: \"rev [] = ([]::nat list) & True\""
+  "apply (rule conjI)\napply simp\napply simp\ndone";
+
+val local_body = cat_lines [
+  "lemma t4: \"(P::bool) --> P & P\"",
+  "proof",
+  "  assume p: P",
+  "  have h1: \"P\" sorry",
+  "  show \"P & P\""];
+val _ = case_check "local using h1" local_body "using h1 by simp";
+val _ = case_check "local using p ok" local_body "using p by simp";
+
+(* -- SORRY3-2: a fact obtained by `obtain … sorry` -- *)
+val obtain_body = cat_lines [
+  "lemma e: \"EX n. n < (0::nat)\"",
+  "proof -",
+  "  obtain k :: nat where hk: \"k < 0\" sorry",
+  "  show ?thesis using hk"];
+val _ = case_check "SORRY3-2 obtain: show using hk, by blast" obtain_body "by blast";
+val _ = case_tip "SORRY3-2 obtain: by blast" obtain_body "by blast";
+val _ = case_check "SORRY3-2 obtain: the proof uses hk itself"
+  (cat_lines ["lemma e2: \"EX n. n < (0::nat)\"", "proof -",
+    "  obtain k :: nat where hk: \"k < 0\" sorry", "  show ?thesis"]) "using hk by blast";
+val _ = case_check "obtain: a proof that does not use the obtained fact"
+  (cat_lines ["lemma e3: \"EX n. n = (0::nat)\"", "proof -",
+    "  obtain k :: nat where hk: \"k < 0\" sorry", "  show ?thesis"]) "by blast";
+val _ = case_check "obtain: unnamed obtained fact, chained"
+  (cat_lines ["lemma e4: \"EX n. n < (0::nat)\"", "proof -",
+    "  obtain k :: nat where \"k < 0\" sorry", "  then show ?thesis"]) "by blast";
+val _ = case_check "obtain: a clean proof of the obtain that uses m2_false"
+  (cat_lines ["lemma e5: \"EX n. n < (0::nat)\"", "proof -",
+    "  obtain k :: nat where hk: \"k < 0\" using m2_false by simp", "  show ?thesis using hk"])
+  "by blast";
+val _ = case_check "obtain + assume at one level: the plain assumption is not told apart"
+  (cat_lines ["lemma e6: \"(P::bool) --> P\"", "proof", "  assume p: P",
+    "  obtain k :: nat where hk: \"k < 0\" sorry", "  show P"]) "using p by simp";
+val _ = case_check "statement names of an obtain host"
+  (cat_lines ["lemma e7: \"EX n. n < (0::nat)\"", "proof -",
+    "  obtain k :: nat where hk: \"k < 0\""]) "by blast";
+
+(* -- SORRY3-4: an instance … sorry enters at the close (solve_constraints) -- *)
+val inst_body = cat_lines [
+  "typedecl foo",
+  "instantiation foo :: plus begin",
+  "definition plus_foo :: \"foo => foo => foo\" where \"plus_foo x y = x\"",
+  "instance ..",
+  "end",
+  "instance foo :: ab_semigroup_add sorry",
+  "declare add.commute [simp]",
+  "lemma ti: \"(x::foo) + y = y + x\""];
+val _ = case_check "SORRY3-4 instance sorry, by simp" inst_body "by simp";
+val _ = case_tip "SORRY3-4 instance sorry, by simp" inst_body "by simp";
+
+(* -- SORRY3-1: what the host goal already rested on is not the proof's, a reuse is -- *)
+val prior_body = cat_lines [
+  "consts g :: \"nat => nat\"",
+  "lemma b: \"g x = 0\" sorry",
+  "lemma a: \"g 1 = 0 & g 2 = 0\"",
+  "  apply (rule conjI)",
+  "  apply (simp add: b)"];
+val _ = case_check "SORRY3-1b reuse of the host's sorry lemma" prior_body "by (simp add: b)";
+val _ = case_check "SORRY3-1b a clean proof after a sorry lemma's step"
+  (cat_lines ["consts g2 :: \"nat => nat\"", "lemma b2: \"g2 x = 0\" sorry",
+    "lemma a2: \"g2 1 = 0 & True\"", "  apply (rule conjI)", "  apply (simp add: b2)"]) "by simp";
+val _ = case_check "SORRY3-1a after a subgoal sorry sibling"
+  (cat_lines ["lemma a3: \"(1::nat) = 2 & True\"", "  apply (rule conjI)", "  subgoal sorry"])
+  "by simp";
+val _ = case_check "SORRY3-1c a new unnamed [simp] sorry fact after a subgoal sorry"
+  (cat_lines ["consts h :: \"nat => nat\"", "lemma [simp]: \"h 7 = 3\" sorry",
+    "lemma a4: \"(1::nat) = 2 & h 7 = 3\"", "  apply (rule conjI)", "  subgoal sorry"]) "by simp";
+
+(* -- SORRY3-3: unnamed facts, calculation, inner sorries -- *)
+val _ = case_check "SORRY3-3a unnamed have then show"
+  (cat_lines ["lemma p: \"(1::nat) = 1 & True\"", "proof -", "  have \"(1::nat) = 1\" sorry",
+    "  then show ?thesis"]) "by simp";
+val _ = case_check "SORRY3-3 calculation"
+  (cat_lines ["lemma cc: \"(1::nat) = 1 & (2::nat) = 2\"", "proof -", "  have \"(1::nat) = 1\" sorry",
+    "  moreover have \"(2::nat) = 2\" by simp", "  ultimately show ?thesis"]) "by simp";
+
+(* -- consider … sorry with proof cases: the rule enters the case goal before the target -- *)
+val _ = case_check "consider sorry, case a, using a"
+  (cat_lines ["lemma q: \"(1::nat) = 2\"", "proof -", "  consider (a) \"(1::nat) = 2\" | (b) \"False\" sorry",
+    "  then show ?thesis", "  proof cases", "    case a", "    show ?thesis"]) "using a by simp";
+
+(* -- a schematic host goal: the real goal, only what is new is walked -- *)
+val _ = case_check "schematic goal"
+  (cat_lines ["lemma s: \"EX x::nat. x = 1 & (1::nat) = 2\"", "  apply (rule exI)",
+    "  apply (rule conjI)", "  prefer 2", "  apply (rule m2_false)"]) "by (rule refl)";
+val _ = case_check "schematic goal, the proof uses m2_false"
+  (cat_lines ["lemma s2: \"EX x::nat. x = 1 & (1::nat) = 2\"", "  apply (rule exI)",
+    "  apply (rule conjI)"]) "apply (rule refl)\napply (rule m2_false)\ndone";
+
+(* -- subgoal premises are plain -- *)
+val _ = case_check "subgoal leaf with premises"
+  (cat_lines ["lemma sg: \"(A::bool) --> A & True\"", "  apply (intro impI conjI)", "  subgoal premises prems"])
+  "using prems by simp";

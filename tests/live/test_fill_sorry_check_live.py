@@ -12,6 +12,8 @@ from __future__ import annotations
 import time
 from typing import Any, Dict
 
+import pytest
+
 from .support import Api, LiveSession
 
 TEXT = "\n".join([
@@ -84,3 +86,61 @@ def test_a_local_fact_the_job_proved_is_credited_and_one_still_sorry_is_not(api:
         assert h3["outcome"] != "proved", h3
         assert uses_h3["outcome"] != "proved" and uses_h3["method"] is None, uses_h3
         assert "h3" in uses_h3["rests_on"] and "h3" in (uses_h3["reason"] or ""), uses_h3
+
+
+# ---- second fix round A1 (SORRY3-2, SORRY3-4): the closed theorem, not the open goal -------------
+# Light: one HOL session, no build; try0 settles every verdict (no solver decides one); the job's
+# hammer gets `timeout_s: 1` for the targets try0 cannot close. Run in both passes.
+
+OBTAIN_TEXT = "\n".join([
+    "theory FillSorryObtain imports Main begin",
+    'lemma e: "EX n. n < (0::nat)"',
+    "proof -",
+    '  obtain k :: nat where hk: "k < 0" sorry',  # 4: false; nothing proves it
+    "  show ?thesis using hk sorry",  # 5: try0's blast closes it, from hk only
+    "qed",
+    "end",
+])
+
+INSTANCE_TEXT = "\n".join([
+    "theory FillSorryInstance imports Main begin",
+    "typedecl foo",
+    "instantiation foo :: plus begin",
+    'definition plus_foo :: "foo => foo => foo" where "plus_foo x y = x"',
+    "instance ..",
+    "end",
+    "instance foo :: ab_semigroup_add sorry",  # 7: false: x + y = x is not commutative
+    "declare add.commute [simp]",
+    'lemma ti: "(x::foo) + y = y + x" sorry',  # 9: try0's simp proves it, from the instance only
+    "end",
+])
+
+
+@pytest.mark.both_modes
+def test_a1_a_try0_proof_from_an_obtain_sorry_with_a_false_fact_is_not_proved(api: Api) -> None:
+    with api.session(label="live-fill-sorry-obtain") as s:
+        s.enter("FillSorryObtain")
+        r = s.post("fill_sorries", dict(FILL, text=OBTAIN_TEXT))
+        assert r.status_code == 202, r.text[:400]
+        body = _wait(s)
+        rows = {row["line"]: row for row in body["results"]}
+        obtain, show = rows[4], rows[5]
+        assert obtain["outcome"] != "proved", obtain
+        assert show["outcome"] != "proved" and show["method"] is None, show
+        assert "hk" in show["rests_on"] or "hk" in (show["reason"] or ""), show
+        assert "show ?thesis using hk sorry" in body["patched_text"], body["patched_text"]
+
+
+@pytest.mark.both_modes
+def test_a1_a_lemma_a_false_instance_sorry_makes_simp_provable_is_not_proved(api: Api) -> None:
+    with api.session(label="live-fill-sorry-instance") as s:
+        s.enter("FillSorryInstance")
+        r = s.post("fill_sorries", dict(FILL, text=INSTANCE_TEXT))
+        assert r.status_code == 202, r.text[:400]
+        body = _wait(s)
+        rows = {row["line"]: row for row in body["results"]}
+        inst, ti = rows[7], rows[9]
+        assert inst["outcome"] != "proved", inst
+        assert ti["outcome"] != "proved" and ti["method"] is None, ti
+        assert any("arity" in n for n in ti["rests_on"]), ti
+        assert 'lemma ti: "(x::foo) + y = y + x" sorry' in body["patched_text"], body["patched_text"]
