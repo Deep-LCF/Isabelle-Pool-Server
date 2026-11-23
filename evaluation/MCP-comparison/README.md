@@ -49,6 +49,7 @@ runs/<system>[/<variant>]/<run_id>/     # run_id = UTC start time + 6 hex digits
 │                     # ml_mode, the arbiter's rule, the config and its hash, argv
 ├── results.jsonl     # one row per attempt (each with run_id, recorded_at, arbiter_rule)
 ├── pending.jsonl     # an attempt a stop left unscored (its final file kept); --resume scores it
+├── setup_failed.jsonl  # setup-failed rows that a --resume ran again (kept for the record)
 ├── <problem>_rep<N>.thy                # the attempts' final files
 ├── logs/<problem>_rep<N>.log           # the session transcripts
 └── work/             # (LSP runner) the per-attempt work copies
@@ -62,8 +63,12 @@ buffers open there: never move or edit it behind I/Q's back) and `runs/isabelle_
 
 **Resume.** `--resume <run_id>` (every runner) continues a run in its own folder: it runs the
 preflight again, scores the attempts a stop left unscored (`pending.jsonl`, each once), then
-runs only the attempts that have no row yet. A row is never scored again (a row with no
-verdict or a setup failure is a row too: resume does not run that attempt again). Resume is
+runs the attempts that have no row yet, and runs again the attempts recorded as setup failed
+(owner, 2026-11-23, Q6 (i): such an attempt never reached the agent, so nothing is scored twice;
+their rows leave `results.jsonl` for `setup_failed.jsonl`, kept for the record, and the
+manifest's resume entry lists them as `rerun_setup_failed`). A scored row is never scored again
+(a row with no verdict is a row too: resume does not run that attempt again). Resumes before
+2026-11-23 left setup-failed attempts as they were. Resume is
 refused (exit status 3) when the run does not exist, when its process still runs, or when the
 arbiter server's URL or stable facts (`service`, `version`, `ml_mode`) or the config's hash
 differ from the manifest's; `--allow-changed` resumes anyway, and the manifest's `resumes`

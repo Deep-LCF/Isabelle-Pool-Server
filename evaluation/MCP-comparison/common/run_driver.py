@@ -10,11 +10,15 @@ being scored is kept as unscored (``pending.jsonl``).
 
 ``--resume <run_id>`` continues a run in its own folder: the preflight runs again, the run is
 refused when the server's facts or the config differ from the manifest's (unless
-``--allow-changed``), the unscored attempts are scored first, and then only the attempts with no
-row run. A scored row is never scored again."""
+``--allow-changed``), the unscored attempts are scored first, and then the attempts with no row
+run, and those recorded as setup failed run again (owner, 2026-11-23, Q6 (i)): their rows leave
+``results.jsonl`` for ``setup_failed.jsonl`` (kept for the record) and the manifest's resume
+entry names them. A scored row is never scored again."""
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -23,6 +27,9 @@ from typing import Any, Awaitable, Callable
 from . import arbiter, preflight, rundir
 from .attempt_end import finish_attempt
 from .metrics import AttemptResult, append_result, load_results, write_pending, PENDING
+
+#: A resumed run's setup-failed rows, out of ``results.jsonl`` once their attempts run again.
+SETUP_FAILED_RERUN = "setup_failed.jsonl"
 
 Attempt = Callable[[Any, int, Path], Awaitable[None]]
 
@@ -71,9 +78,39 @@ async def score_pending(run: rundir.Run, problems: list[Any], gym_url: str) -> N
 
 def done_pairs(run: rundir.Run) -> set[tuple[str, int]]:
     """The attempts the run already has: a row (scored, no verdict or setup failed) or an
-    unscored attempt."""
+    unscored attempt. On resume ``take_setup_failed`` first moves the setup-failed rows out."""
     rows = load_results(run.results_path) + load_results(run.dir / PENDING)
     return {(r.problem, r.repeat) for r in rows}
+
+
+def take_setup_failed(run: rundir.Run, problems: list[Any], repeats: int) -> list[list[Any]]:
+    """On resume, the attempts recorded as setup failed run again (owner, 2026-11-23, Q6 (i)):
+    such an attempt never reached the agent, so running it scores nothing twice. Their rows
+    (of the selected problems and repeats) leave ``results.jsonl``, line for line, and are kept
+    in ``setup_failed.jsonl``; returns the ``[problem, repeat]`` pairs taken."""
+    path = run.results_path
+    if not path.exists():
+        return []
+    names = {p.name for p in problems}
+    keep: list[str] = []
+    taken: list[str] = []
+    pairs: list[list[Any]] = []
+    for line in path.read_text(encoding="utf-8").splitlines(keepends=True):
+        row = json.loads(line) if line.strip() else None
+        if (isinstance(row, dict) and row.get("setup_failed") and row.get("problem") in names
+                and isinstance(row.get("repeat"), int) and row["repeat"] < repeats):
+            taken.append(line if line.endswith("\n") else line + "\n")
+            pairs.append([row["problem"], row["repeat"]])
+        else:
+            keep.append(line)
+    if not taken:
+        return []
+    with open(run.dir / SETUP_FAILED_RERUN, "a", encoding="utf-8") as fh:  # kept first
+        fh.writelines(taken)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text("".join(keep), encoding="utf-8")
+    os.replace(tmp, path)
+    return pairs
 
 
 async def drive(  # pylint: disable=too-many-arguments,too-many-locals
@@ -109,6 +146,13 @@ async def drive(  # pylint: disable=too-many-arguments,too-many-locals
     run.save()
     try:
         with rundir.recording(run):
+            if resume:
+                rerun = take_setup_failed(run, problems, repeats)
+                run.manifest["resumes"][-1]["rerun_setup_failed"] = rerun
+                run.save()
+                if rerun:
+                    print(f"running again {len(rerun)} attempt(s) recorded as setup failed: "
+                          + ", ".join(f"{n} rep{r}" for n, r in rerun))
             await score_pending(run, problems, cfg.arbiter_gym_url)
             done = done_pairs(run)
             for problem in problems:
