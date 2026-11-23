@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any, Optional
+from urllib.parse import unquote
 
 import httpx
 
@@ -80,6 +81,21 @@ def is_discarded(body: Any) -> bool:
     SIGKILL) answers so with **200** (``error_kind: prover_died``); a memory error's prover death
     with 503. Either way the session is gone: the MCP drops it (re-audit MCP4-1)."""
     return isinstance(body, dict) and body.get("state") == "discarded"
+
+
+def session_of(exc: BaseException) -> Optional[str]:
+    """The session an error answer is about: the ``/sessions/<id>`` segment of the request the
+    MCP sent (every session route of the client is ``/api/v1/sessions/<id>/…``); None when the
+    request names none. A late answer then drops only that session (re-audit MCP5-1)."""
+    try:
+        path = exc.request.url.path if isinstance(exc, httpx.HTTPStatusError) else ""
+    except RuntimeError:  # an error built without its request
+        return None
+    parts = path.split("/")
+    for i, part in enumerate(parts[:-1]):
+        if part == "sessions" and parts[i + 1]:
+            return unquote(parts[i + 1])
+    return None
 
 
 def dump_json(x: Any) -> str:

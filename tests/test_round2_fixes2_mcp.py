@@ -40,8 +40,11 @@ def _call(coro):
     return json.loads(asyncio.run(coro))
 
 
-def _err(status: int, body: dict, method: str = "PUT") -> httpx.HTTPStatusError:
-    req = httpx.Request(method, "http://t/api/v1/sessions/x/document")
+def _err(status: int, body: dict, method: str = "PUT", sid: str = "x",
+         route: str = "document") -> httpx.HTTPStatusError:
+    """The server's answer to a request on session ``sid`` (as the client sends it: the guard
+    reads which session an answer is about from it, re-audit MCP5-1)."""
+    req = httpx.Request(method, f"http://t/api/v1/sessions/{sid}/{route}")
     return httpx.HTTPStatusError(str(status), request=req,
                                  response=httpx.Response(status, json=body, request=req))
 
@@ -468,10 +471,10 @@ def test_e2_stepwise_drops_a_discarded_theory_session():
 
     class _DiesChunk(_StepwiseFake):
         async def verify_chunk(self, sid, text, timeout=None, lease_id=None):
-            raise _err(503, DIED, "POST")
+            raise _err(503, DIED, "POST", sid, "verify_chunk")
 
         async def rollback(self, sid, lease_id=None):
-            raise _err(503, DIED, "POST")
+            raise _err(503, DIED, "POST", sid, "rollback")
 
     fake, saved = _DiesChunk(), sw.pool._client  # pylint: disable=protected-access
     sw.pool._client = fake  # pylint: disable=protected-access

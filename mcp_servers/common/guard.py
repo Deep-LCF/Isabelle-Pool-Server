@@ -15,7 +15,9 @@
   an ``MCP NOTE:`` paragraph after any other answer, and the message of an error;
 - with ``on_lost``, a failure that says the caller's session is gone (``client.is_lost``: a
   404 that says so, or ``state: discarded``) first drops it from the pool (stepwise's current
-  theory, re-audit MCP3-2), so the answer lists it no more and the next call starts anew.
+  theory, re-audit MCP3-2), so the answer lists it no more and the next call starts anew;
+  ``on_lost(owner, session_id)`` names the session the answer is about (``client.session_of``),
+  so a late answer never drops a theory entered after it (re-audit MCP5-1).
 
 ``functools.wraps`` keeps the tool's signature, docstring and ``Context``
 parameter, so FastMCP's schema is unchanged (verified on mcp 1.30).
@@ -29,7 +31,7 @@ from typing import Any, Awaitable, Callable, Dict, Optional, Tuple
 
 import httpx
 
-from .client import is_lost
+from .client import is_lost, session_of
 from .connections import Conn, Connections
 from .memory_advice import ToolNames, reminder, translate_http_error, with_reminder
 from .registry import SessionRegistry
@@ -62,7 +64,7 @@ def make_guard(  # pylint: disable=too-many-arguments
     idle_s: float = 120.0,
     on_reminder: Optional[Callable[[str], Awaitable[Any]]] = None,
     connections: Optional[Connections] = None,
-    on_lost: Optional[Callable[[Any], None]] = None,
+    on_lost: Optional[Callable[[Any, Optional[str]], None]] = None,
 ) -> Callable[[Callable[..., Awaitable[Any]]], Callable[..., Awaitable[Any]]]:
     """Build the decorator for one server (its registry, tool names, client)."""
 
@@ -73,7 +75,8 @@ def make_guard(  # pylint: disable=too-many-arguments
             out = await fn(*args, **kwargs)
         except httpx.HTTPStatusError as exc:
             if on_lost is not None and is_lost(exc):
-                on_lost(owner)  # the session is gone: the pool drops it first (MCP3-2)
+                # that session is gone: the pool drops it first (MCP3-2), and only it (MCP5-1)
+                on_lost(owner, session_of(exc))
             return json.dumps(
                 translate_http_error(exc, registry, owner, tools=tools, idle_s=idle_s),
                 default=str,

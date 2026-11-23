@@ -166,13 +166,19 @@ class SessionPool(GymClientMixin):
             self._current[key] = cur
         return cur
 
-    def lose_current(self, key: Any) -> None:
-        """The server says the connection's theory session is gone (a 404 that says so, or
-        ``state: discarded``: its prover died, e.g. of memory; re-audit MCP3-2): drop it, so the
-        next call asks for enter_theory instead of answering ``session_gone`` once more."""
-        cur = self._current.pop(key, None)
-        if cur is not None:
-            self.registry.unregister(cur.session_id)
+    def lose_current(self, key: Any, session_id: Optional[str]) -> None:
+        """The server says ``session_id`` is gone (a 404 that says so, or ``state: discarded``:
+        its prover died, e.g. of memory; re-audit MCP3-2): forget it, and drop the connection's
+        theory only when that is its session, so the next call asks for enter_theory instead of
+        answering ``session_gone`` once more. A late answer about an earlier theory's session
+        never drops a theory entered after it (re-audit MCP5-1); None (no session named) drops
+        nothing."""
+        if session_id is None:
+            return
+        cur = self._current.get(key)
+        if cur is not None and cur.session_id == session_id:
+            self._current.pop(key, None)
+        self.registry.unregister(session_id)
 
     def require_current(self, ctx: Any) -> Current:
         cur = self._current.get(self.conn_key(ctx))

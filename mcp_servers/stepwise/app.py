@@ -62,12 +62,14 @@ def tool(**kw: Any) -> Callable[[_F], _F]:
     return deco
 
 
-def _seen(ctx: Optional[Context], body: Any) -> Any:
+def _seen(ctx: Optional[Context], cur: Any, body: Any) -> Any:
     """An answer that says ``state: discarded`` (a 200 whose prover was found dead, as a kernel
-    OOM kill leaves it; re-audit MCP4-1): the connection's theory is gone, so the pool drops it
-    and the next call asks for enter_theory instead of answering ``session_gone``."""
+    OOM kill leaves it; re-audit MCP4-1): the session ``cur`` the call used is gone, so the pool
+    forgets it, and drops the connection's theory when it is still that session (a theory
+    entered meanwhile stays, re-audit MCP5-1); the next call asks for enter_theory instead of
+    answering ``session_gone``."""
     if is_discarded(body):
-        pool.lose_current(pool.conn_key(ctx))
+        pool.lose_current(pool.conn_key(ctx), cur.session_id)
     return body
 
 
@@ -200,7 +202,7 @@ async def verify_chunk(text: str, ctx: Context, timeout: float = Config.CHUNK_TI
     """
     c = await pool.client()
     cur = pool.require_current(ctx)
-    report = _seen(ctx, await c.verify_chunk(cur.session_id, text, timeout=timeout,
+    report = _seen(ctx, cur, await c.verify_chunk(cur.session_id, text, timeout=timeout,
                                              lease_id=cur.lease_id))
     return _render_chunk(report, detail)
 
@@ -212,7 +214,7 @@ async def proof_state(ctx: Context) -> str:
     (or before sledgehammer)."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(_seen(ctx, await c.get_proof_state(cur.session_id, lease_id=cur.lease_id)),
+    return json.dumps(_seen(ctx, cur, await c.get_proof_state(cur.session_id, lease_id=cur.lease_id)),
                       default=str)
 
 
@@ -221,7 +223,7 @@ async def source(ctx: Context) -> str:
     """Current theory source as the prover sees it."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(_seen(ctx, await c.get_source(cur.session_id, lease_id=cur.lease_id)),
+    return json.dumps(_seen(ctx, cur, await c.get_source(cur.session_id, lease_id=cur.lease_id)),
                       default=str)
 
 
@@ -244,7 +246,7 @@ async def diagnostic(command: str, ctx: Context) -> str:
     """
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(_seen(ctx, await c.diagnostic(cur.session_id, command, lease_id=cur.lease_id)),
+    return json.dumps(_seen(ctx, cur, await c.diagnostic(cur.session_id, command, lease_id=cur.lease_id)),
                       default=str)
 
 
@@ -264,7 +266,7 @@ async def sledgehammer(ctx: Context, timeout_s: int = 30) -> str:
     first."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(sledgehammer_answer(_seen(ctx, await c.sledgehammer(
+    return json.dumps(sledgehammer_answer(_seen(ctx, cur, await c.sledgehammer(
         cur.session_id, timeout_s=timeout_s, lease_id=cur.lease_id))), default=str)
 
 
@@ -273,7 +275,7 @@ async def checkpoint(ctx: Context) -> str:
     """Save a checkpoint of the current proof state; returns {checkpoint_id, timestamp}."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(_seen(ctx, await c.save_checkpoint(cur.session_id, lease_id=cur.lease_id)),
+    return json.dumps(_seen(ctx, cur, await c.save_checkpoint(cur.session_id, lease_id=cur.lease_id)),
                       default=str)
 
 
@@ -282,7 +284,7 @@ async def restore(checkpoint_id: int, ctx: Context) -> str:
     """Restore a previously saved checkpoint."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(_seen(ctx, await c.restore_checkpoint(cur.session_id, checkpoint_id,
+    return json.dumps(_seen(ctx, cur, await c.restore_checkpoint(cur.session_id, checkpoint_id,
                                                          lease_id=cur.lease_id)), default=str)
 
 
@@ -297,11 +299,11 @@ async def rollback(ctx: Context) -> str:
     c = await pool.client()
     cur = pool.require_current(ctx)
     try:
-        return json.dumps(_seen(ctx, await c.rollback(cur.session_id, lease_id=cur.lease_id)),
+        return json.dumps(_seen(ctx, cur, await c.rollback(cur.session_id, lease_id=cur.lease_id)),
                           default=str)
     except httpx.HTTPStatusError as e:  # the server's why/state/retry, not "Client error 409 for url" (M13)
-        if is_lost(e):  # the session is gone: dropped, as the guard drops it (MCP3-2)
-            pool.lose_current(pool.conn_key(ctx))
+        if is_lost(e):  # that session is gone: dropped, as the guard drops it (MCP3-2, MCP5-1)
+            pool.lose_current(pool.conn_key(ctx), cur.session_id)
         return json.dumps({"success": False, **translate_http_error(
             e, pool.registry, pool.conn_key(ctx), tools=TOOLS, idle_s=Config.ADVICE_IDLE_S)})
 
