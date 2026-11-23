@@ -21,23 +21,56 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import asdict, dataclass
-from typing import Any, Awaitable, Callable, Dict, Optional
+from typing import Any, Awaitable, Callable, Dict, Optional, Tuple
 
 #: How often the facts are read while waiting (s).
 ADMIT_POLL_S = 5.0
 #: The longest wait for the server's word (s); reached, the call is not tried.
 ADMIT_MAX_S = 600.0
+#: The server's default field (``ISABELLE_DEFAULT_FIELD``'s default). Its admission row stands
+#: for a heap that has no row of its own: the server lists a row per field with a memory
+#: estimate and the default field, and sizes any other heap by its default session estimate
+#: (2048 MB, the default field's own estimate by default; re-audit EVAL3-4).
+SERVER_DEFAULT_FIELD = "HOL"
 
 Facts = Dict[str, Any]
 
 
-def session_admits(facts: Facts, field: str) -> Optional[bool]:
-    """Would the server admit a new session of ``field`` now? None: no such fact."""
+def _admit_row(rows: Any, key: str) -> Optional[bool]:
+    row = rows.get(key) if isinstance(rows, dict) else None
+    return bool(row["admit"]) if isinstance(row, dict) and "admit" in row else None
+
+
+def session_fact(facts: Facts, field: str) -> Tuple[Optional[bool], Optional[str]]:
+    """Would the server admit a new session of ``field`` now, and which fact says so.
+
+    ``admission.sessions[field]`` is the create path's own rule run dry (round 5, B3: the relief
+    by evicting idle unleased sessions, the pool size, the release ledger). A heap with no row
+    is not "no facts" (re-audit EVAL3-4): the default field's row answers for it, else the
+    build's row, and the fact's name says which. (None, None): no ``admission`` at all, a
+    server older than these facts."""
     adm = facts.get("admission")
-    row = (adm.get("sessions") or {}).get(field) if isinstance(adm, dict) else None
-    if not isinstance(row, dict) or "admit" not in row:
-        return None
-    return bool(row["admit"])
+    if not isinstance(adm, dict):
+        return None, None
+    rows = adm.get("sessions")
+    word = _admit_row(rows, field)
+    if word is not None:
+        return word, f"admission.sessions.{field}"
+    word = _admit_row(rows, SERVER_DEFAULT_FIELD)
+    if word is not None:
+        return word, (f"admission.sessions.{SERVER_DEFAULT_FIELD} (the default field's row: the "
+                      f"server has no row for {field})")
+    word = _admit_row(adm, "build")
+    if word is not None:
+        return word, (f"admission.build (the server has no row for {field} nor for the default "
+                      f"field {SERVER_DEFAULT_FIELD})")
+    return None, None
+
+
+def session_admits(facts: Facts, field: str) -> Optional[bool]:
+    """Would the server admit a new session of ``field`` now? (``session_fact``) None: no
+    admission facts."""
+    return session_fact(facts, field)[0]
 
 
 def _session_row(facts: Facts, session_id: str) -> Optional[Dict[str, Any]]:
@@ -86,6 +119,7 @@ class Gate:
     poll_s: float
     max_s: float
     last: Optional[Facts] = None  # the last facts read: tier, admission, suspension
+    fact: Optional[str] = None  # which fact the last read was judged by (``which``)
 
     @property
     def try_call(self) -> bool:
@@ -108,17 +142,20 @@ async def wait_until_admitted(
     max_s: float = ADMIT_MAX_S,
     sleep: Optional[Callable[[float], Awaitable[Any]]] = None,
     clock: Callable[[], float] = time.monotonic,
+    which: Optional[Callable[[Facts], Optional[str]]] = None,
 ) -> Gate:
     """Read the facts until ``admits`` says yes, at most ``max_s`` seconds, one read every
     ``poll_s`` seconds. A read that fails (or answers ``{"error": …}``) counts in
-    ``read_errors`` and the wait goes on. ``read_facts`` None: ``no_endpoint`` at once."""
+    ``read_errors`` and the wait goes on. ``read_facts`` None: ``no_endpoint`` at once.
+    ``which`` names the fact each read was judged by (``Gate.fact``, the last one)."""
     sleep = sleep or asyncio.sleep
     t0 = clock()
     polls = errors = 0
     last: Optional[Facts] = None
+    fact: Optional[str] = None
 
     def gate(decision: str) -> Gate:
-        return Gate(decision, round(clock() - t0, 3), polls, errors, poll_s, max_s, last)
+        return Gate(decision, round(clock() - t0, 3), polls, errors, poll_s, max_s, last, fact)
 
     if read_facts is None:
         return gate("no_endpoint")
@@ -133,6 +170,7 @@ async def wait_until_admitted(
         else:
             polls += 1
             last = _last(facts)
+            fact = which(facts) if which is not None else None
             verdict = admits(facts)
             if verdict is None:
                 return gate("no_admission_facts")

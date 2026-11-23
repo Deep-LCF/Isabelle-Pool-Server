@@ -93,7 +93,10 @@ scripts/13_run_e4_kill.sh                    # kill one prover among 8; do the o
 
 E3's recovery (owner, 2026-11-21, decision 3, M6): after the stop, half the sessions are released;
 on IPS the server's memory facts (`GET /api/v1/memory`) are then read until the server says it
-would admit a session of the workload's field (`admission.sessions[<heap>].admit`; a read every
+would admit a session of the workload's field (`admission.sessions[<heap>].admit`, the server's
+create rule run dry, the eviction of idle released sessions included, since round 5 (B3; re-audit
+EVAL3-2); a heap with no row of its own is judged by the default field's row (`HOL`), else by
+`admission.build`, and `recovery_gate.fact` names the row read (EVAL3-4); a read every
 `--admit-poll-s`, default `memscale.admission.ADMIT_POLL_S` = 5 s, for at most `--admit-max-s`,
 default `ADMIT_MAX_S` = 600 s), and one more session is asked for **once**. The read is a poll of
 the facts, not a retry of the start. `recovery_s` is the time from the stop to that session: the
@@ -102,7 +105,10 @@ wait for the server's word plus the one try (`recovery_admit_s`, `recovery_try_s
 `recovery_error`. `recovery_gate` records the wait: `decision` (`admitted`; `bound_reached`: the
 server did not say it would admit within the bound, and the session was not asked for;
 `no_admission_facts`: a server older than these facts, asked once at once; `no_endpoint`: PIDE,
-asked once at once), `polls`, `read_errors`, `waited_s` and the last facts read.
+asked once at once), `polls`, `read_errors`, `waited_s`, the last facts read and `fact`, the row the
+last read was judged by. Runs before round 5's B3 (2026-11-23) read an `admit` that did not count
+the released sessions a create would evict: their gate often reached its bound while a create
+would have been admitted (EVAL3-2).
 
 **These `recovery_s` series differ from the runs before `f74d582` (2026-11-20)**, which retried
 the start every 5 s for up to 300 s (`--recover-wait-s`, removed), and from the runs between

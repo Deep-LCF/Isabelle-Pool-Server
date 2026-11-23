@@ -13,7 +13,10 @@
   would admit a session of the workload's field (``memscale.admission``, a poll
   every ``ADMIT_POLL_S`` for at most ``ADMIT_MAX_S``: facts, not a timer), and
   then one more session is asked for **once** (owner, 2026-11-21, decision 3
-  M6). ``recovery_s`` is the time from the stop to that session: the wait for
+  M6). The fact is the create path's own rule run dry (round 5, B3: it counts
+  the idle released sessions a create would evict, re-audit EVAL3-2); a heap
+  with no row of its own is judged by the default field's row, else the
+  build's, and ``recovery_gate.fact`` names the row read (EVAL3-4). ``recovery_s`` is the time from the stop to that session: the wait for
   the server's word plus the one try (``recovery_admit_s``, ``recovery_try_s``,
   ``recovery_gate``); None with ``recovery_refusal`` (the server's answer) or
   ``recovery_error``, or when the bound was reached (not tried). A tool with
@@ -40,7 +43,13 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from . import procs
-from .admission import ADMIT_MAX_S, ADMIT_POLL_S, session_admits, wait_until_admitted
+from .admission import (
+    ADMIT_MAX_S,
+    ADMIT_POLL_S,
+    session_admits,
+    session_fact,
+    wait_until_admitted,
+)
 from .phases import environment_block
 from .sampler import Sampler
 from .workload import Workload, with_theory_name
@@ -260,11 +269,12 @@ async def pressure(  # pylint: disable=too-many-locals,too-many-statements,too-m
             if release is not None:
                 await release()
             recovered: Optional[float] = None
-            gate = await wait_until_admitted(
+            gate = await wait_until_admitted(  # B3's facts: the create's own rule, run dry
                 _facts_reader(driver),
                 lambda facts: session_admits(facts, workload.heap),
                 poll_s=admit_poll_s,
                 max_s=admit_max_s,
+                which=lambda facts: session_fact(facts, workload.heap)[1],
             )
             body["recovery_gate"] = gate.as_dict()
             body["recovery_admit_s"] = round(time.monotonic() - t_stop, 1)
