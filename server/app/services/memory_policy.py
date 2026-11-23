@@ -175,16 +175,19 @@ class MemoryPolicyMixin:
             ledger.append((int(rss), before, time.time() + Memory.RELEASE_LEDGER_S))
 
     def pending_release_bytes(self, snapshot: MemorySnapshot) -> int:
-        """The memory of ended sessions that ``snapshot`` does not yet show as freed."""
-        now, total = time.time(), 0
+        """The memory of ended sessions that ``snapshot`` does not yet show as freed: for each, its
+        RSS less what the reading has dropped since its end (second fix round B2, MEM3-2: the
+        credit used to stay whole until the whole drop showed, so a drop counted twice)."""
+        now = time.time()
         lock, ledger = self._ledger()
         with lock:
-            keep = [(rss, before, until) for rss, before, until in ledger
-                    if now < until and not (before is not None
-                                            and snapshot.used_bytes <= before - rss)]
-            ledger[:] = keep
-            total = sum(rss for rss, _b, _u in keep)
-        return total
+            left = []
+            for rss, before, until in ledger:
+                freed = max(0, before - snapshot.used_bytes) if before is not None else 0
+                if now < until and rss - freed > 0:
+                    left.append((rss, before, until, rss - freed))
+            ledger[:] = [(rss, before, until) for rss, before, until, _p in left]
+            return sum(part for _r, _b, _u, part in left)
 
     def admission_snapshot(self, snapshot: MemorySnapshot) -> MemorySnapshot:
         """``snapshot`` with the pending releases counted as free: the reading admission uses."""
@@ -275,8 +278,8 @@ class MemoryPolicyMixin:
             job = self.fill_status(session_id) if hasattr(self, "fill_status") else None
             if job is not None and job.get("status") in ("queued", "running"):
                 job = {**job, "status": "error", "error": f"the job stopped: {why}"}
-            session = self._lru.pop(session_id)
-            self.note_release(session)  # its memory counts as freed until the reading shows it
+            session = self._lru.pop(session_id)  # a dead prover's memory is already freed: no
+            # ledger credit (second fix round B2, MEM3-2)
             if hasattr(self, "note_ended"):  # its next caller learns why (G22); the job stops and
                 # is forgotten there (B2, J-N2); the job goes to the holder's lease only (J11b)
                 self.note_ended(session_id, why, getattr(session, "lease_id", None),
