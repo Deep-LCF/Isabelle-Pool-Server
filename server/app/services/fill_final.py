@@ -213,6 +213,10 @@ def _load_and_check(manager: Any, job: Any, session: Any, plan: Plan) -> Dict[in
     commands = report.get("commands") or []
     checks: Dict[int, Any] = {}
     for row, where, proof in plan.rows:
+        if fill_stages.past_deadline(job):  # no check starts past max_total_s (A5, SORRY5-4)
+            checks[id(row)] = {"checked": False, CUT: True,
+                               "error": f"max_total_s ({job.max_total_s:g} s) ran out before its check"}
+            continue
         host = host_at(commands, where)
         checks[id(row)] = ({"checked": False, "error": "its place in patched_text was not found"}
                            if host is None else fill_checks.run_check(session, host, proof, job.timeout_s))
@@ -221,6 +225,28 @@ def _load_and_check(manager: Any, job: Any, session: Any, plan: Plan) -> Dict[in
 
 def _ran(check: Any) -> bool:
     return isinstance(check, dict) and bool(check.get("checked"))
+
+
+CUT = "cut_by_max_total_s"  # a check of the final load that max_total_s kept from starting (A5)
+
+
+def _cut(check: Any) -> bool:
+    return isinstance(check, dict) and bool(check.get(CUT))
+
+
+def _cut_short(job: Any, cut: List[Any], checked: List[Any], loads: int) -> None:
+    """``max_total_s`` ran out between the final load's checks (A5, SORRY5-4): the rows it checked
+    stand; a waiting row it did not reach is not proved (``_unconfirm``); a clean row keeps its
+    own check's ``lemma_rests_on``, ``confirmed: false``, and says so. No second load starts."""
+    why = f"max_total_s ({job.max_total_s:g} s) ran out before {len(cut)} of its checks"
+    rest = [r for r in cut if kept(r)]
+    _unconfirm(job, why, rest)
+    for r in rest:
+        if kept(r):
+            r.reason = "; ".join(x for x in [r.reason, (
+                f"its lemma_rests_on is its own check's: the final check did not read it again ({why})")] if x)
+    _confirm(job, checked)
+    _set(job, "not_confirmed", loads, why, CheckCause.MAX_TOTAL_S)
 
 
 def verdict(check: Any) -> Optional[str]:
@@ -415,7 +441,9 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                 return
             job.document_text = text
             before = _methods(job)
-            refused = [(r, v) for r in plan for v in [verdict(checks.get(id(r)))] if v is not None]
+            cut = [r for r in plan + reread if _cut(checks.get(id(r)))]  # past max_total_s (A5)
+            refused = [(r, v) for r in plan if r not in cut for v in [verdict(checks.get(id(r)))]
+                       if v is not None]
             refused += [(r, v) for r in reread for c in [checks.get(id(r))]  # a clean row whose own
                         if _ran(c) or leaf_owner(job, r) is not None  # check now finds a sorry; a
                         for v in [verdict(c)] if v is not None]  # leaf whose check cannot run (A1)
@@ -424,7 +452,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                 if _ran(check) and verdict(check) is None:
                     r.lemma_rests_on = [str(p) for p in (check or {}).get("prior") or []]
                     r.reason = fill_checks.depends_reason(job, r)
-                elif r in reread and not _ran(check):
+                elif r in reread and not _ran(check) and r not in cut:
                     r.confirmed = False  # its check could not run here: not observed in patched_text
             checked = [r for r in plan + reread if _ran(checks.get(id(r)))
                        and r not in [x for x, _ in refused]]
@@ -433,6 +461,9 @@ async def run(manager: Any, job: Any, session: Any) -> None:
             for r in fill_checks.drop_unsupported(job):
                 r.confirmed = False  # dropped with the proof it rested on (FILL4-9)
             _reclose_splits(job, before)
+            if cut:  # the rest past max_total_s: no second load either (A5)
+                _cut_short(job, cut, checked, n)
+                return
             if not refused:
                 _confirm(job, checked)
                 _set(job, "confirmed" if n == 1 else "dropped", n, None)
