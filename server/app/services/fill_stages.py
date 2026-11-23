@@ -42,7 +42,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import BackendRunningTimeout, State, StrictRefused
-from server.app.services import fill_checks, session_ops, strict_steps
+from server.app.services import fill_checks, fill_memory, memory_suspension, session_ops, strict_steps
 from server.app.services.backend_waits import (
     discard_if_poisoned, fill_check_wait_s, probe_wait_s, read_wait_s, report_call_wait_s, reraise_poisoned,
     reset_wait_s)
@@ -110,10 +110,12 @@ async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dic
         return fill_checks.with_try0_check(session, result.target.host_index, session.fill_probe_at_command(
             result.target.host_index, 1, job.try0_s, job.nitpick_s), job.timeout_s, try0_text)
 
+    watch = fill_memory.Watch(manager, job, session, "a fill job's try0 and nitpick probe")  # B1
     try:
         fut = await session_ops.start_op(  # one operation per session (SRV-26)
-            session, lambda: run_with_memory_hooks(call, session, manager),
+            session, watch.op(lambda: run_with_memory_hooks(call, session, watch)),
             probe_wait_s() + job.try0_s + job.nitpick_s, check=deadline_check(job))  # FILL-4
+        watch.attach(fut)  # a dead prover's memory error: the server-wide part runs (B1)
         try:
             reply, override = await asyncio.shield(fut)
         except asyncio.CancelledError:  # the job was cancelled: a try0 proof still counts (J1)
@@ -414,11 +416,23 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     patched, bad = job.patched_text()
     from server.app.services.fill_rows import waiting  # noqa: PLC0415  (cycle)
     job.pass2_waits = waiting(job)  # every leaf found in this text waits with them (FILL5-1, Q1 (a))
-    load = reload_call(manager, job, session, patched)
+    watch = fill_memory.Watch(manager, job, session, "a fill job's split-pass reload")
+    load = reload_call(manager, job, session, patched, watch)
+
+    def reload() -> Any:  # read as the final load is (B1, FILL5-3): a memory error resets it
+        out = load()
+        rep = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
+        line = memory_suspension.load_undone(session, manager, out, rep, since=watch.since)
+        if line is not None:
+            watch.noted(line)
+        return out
+
     job.split_started = True  # the status says pass 2 from here: the document changes (MCP-4)
     try:
-        await session_ops.run_op(session, load, report_call_wait_s(job.load_timeout),
-                                 check=deadline_check(job))  # once the session is ours (FILL-4)
+        fut = await session_ops.start_op(session, reload, report_call_wait_s(job.load_timeout),
+                                         check=deadline_check(job))  # once the session is ours (FILL-4)
+        watch.attach(fut)
+        _result, override = await asyncio.shield(fut)
     except PastDeadline:
         job.split_started = False  # nothing was loaded
         _unsplit_all(job)
@@ -434,6 +448,16 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
                 finish_split(r, [], why)
         job.error = f"split pass: {why}; the splits were reverted"  # the job ends `error` (IR-61)
         job.splits_closed = True
+        return
+    if override or watch.line is not None:  # lost, or out of memory: the pass ends (B1)
+        why = (f"the reload ran out of memory ({watch.line.splitlines()[0][:300]}); the document was "
+               "reset" if watch.line is not None and not override else fill_memory.text(watch, str(override)))
+        job.document_text = None
+        for r in job.results:
+            if r.stage == STAGE_SPLIT:
+                finish_split(r, [], why)
+        job.error, job.splits_closed = f"split pass: {why}; the splits were reverted", True
+        await watch.settled()  # at critical: every session suspended, this job stopped (decision 1)
         return
     job.document_text = patched
     report = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
@@ -451,19 +475,25 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     fill_checks.drop_unsupported(job)  # a proof resting on a reverted one goes too (FILL2-10)
 
 
-def reload_call(manager: Any, job: Any, session: Any, text: str) -> Callable[[], Any]:
+def reload_call(manager: Any, job: Any, session: Any, text: str,
+                watch: Optional[fill_memory.Watch] = None) -> Callable[[], Any]:
     """The operation that loads ``text`` in the job's own session: the split pass's reload and the
     final check's load. In the strict mode the load is checked as the fill input was (IR-47): a door
     finding, an oracle, a failed proof, a check that could not run or a timeout resets the document
-    and raises ``StrictRefused`` saying so; a timed-out load is discarded, never kept (IR-48)."""
+    and raises ``StrictRefused`` saying so; a timed-out load is discarded, never kept (IR-48).
+    ``watch``: a prover that dies there is read for Poly/ML's out-of-store line (B1)."""
 
     def load() -> Any:
+        if watch is not None:
+            watch.begin()
         try:
             out = run_with_memory_hooks(
                 lambda: session.load_document(text, None, None, job.load_timeout, True),
-                session, manager)
+                session, watch if watch is not None else manager)
         except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
             strict_steps.ran_unchecked(session, exc)
+        if watch is not None:
+            watch.after(out)
         if out[1] is None and strict_steps.strict():  # checked as the fill input was (IR-47)
             rep = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
             try:

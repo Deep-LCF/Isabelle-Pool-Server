@@ -48,12 +48,12 @@ reason naming that end (``skip``, ``ended_record``).
 from __future__ import annotations
 
 import asyncio
-import time
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import StrictRefused
-from server.app.services import fill_checks, fill_ends, fill_patch, fill_splits, memory_suspension, session_ops
+from server.app.services import (fill_checks, fill_ends, fill_memory, fill_patch, fill_splits,
+                                 memory_suspension, session_ops)
 from server.app.services.fill_ends import CheckCause
 from server.app.services.backend_waits import discard_if_poisoned, fill_check_wait_s, report_call_wait_s
 from server.app.services.sledgehammer_budget import fill_check_s
@@ -192,19 +192,23 @@ class NotNow(Exception):
         self.cause = cause
 
 
-def _load_and_check(manager: Any, job: Any, session: Any, plan: Plan) -> Dict[int, Any]:
+def _load_and_check(manager: Any, job: Any, session: Any, plan: Plan,
+                    watch: Optional[fill_memory.Watch] = None) -> Dict[int, Any]:
     """In the operation's thread: load the plan's text as the split pass's reload does, then check
     each planned row at its host in the loaded text. Raises ``Failed`` when no verdict can be
-    read. Reads nothing of the job that may change meanwhile (A2): the plan holds it."""
+    read. Reads nothing of the job that may change meanwhile (A2): the plan holds it. A prover
+    that died after Poly/ML's out-of-store line ran out of memory (``watch``, B1, MCP5-4)."""
     from server.app.services import fill_stages  # noqa: PLC0415  (cycle)
-    since = time.time()  # Poly/ML's own out-of-store line counts from here (F2, FILL4-3)
-    out = fill_stages.reload_call(manager, job, session, plan.text)()
-    result, override = out
+    watch = watch if watch is not None else fill_memory.Watch(manager, job, session, "a fill job's final check")
+    out = fill_stages.reload_call(manager, job, session, plan.text, watch)()
+    result, override = out  # Poly/ML's own out-of-store line counts from the load's start (F2)
     if override:
-        raise Failed(f"the load lost the session ({override})", cause=CheckCause.SESSION_LOST)
+        raise Failed(fill_memory.text(watch, override), cause=CheckCause.SESSION_LOST,
+                     memory=watch.line if watch.died else None)
     report = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
-    line = memory_suspension.load_undone(session, manager, out, report, since=since)
+    line = memory_suspension.load_undone(session, manager, out, report, since=watch.since)
     if line is not None:
+        watch.noted(line)
         raise Failed(f"the load ran out of memory ({line}); the document was reset", memory=line)
     if report.get("timed_out"):
         raise Failed(f"the load timed out (load_timeout {job.load_timeout:g} s)")
@@ -425,13 +429,16 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                       and r.stage != fill_splits.STAGE_SPLIT]  # its lemma rests on in patched_text
             fixed = plan_of(job, plan + reread)  # before the lock wait: a late result is no part (A2)
             text = fixed.text
+            watch = fill_memory.Watch(manager, job, session, "a fill job's final check")  # B1
 
-            def call(p: Plan = fixed) -> Dict[int, Any]:
-                return _load_and_check(manager, job, session, p)
+            def call(p: Plan = fixed, w: fill_memory.Watch = watch) -> Dict[int, Any]:
+                return _load_and_check(manager, job, session, p, w)
 
             try:
-                checks = await session_ops.run_op(session, call, wait_s(job, len(plan) + len(reread)),
+                fut = await session_ops.start_op(session, call, wait_s(job, len(plan) + len(reread)),
                                                   check=_load_check(manager, job, session))
+                watch.attach(fut)  # its memory error: the server-wide part runs (FILL4-3, B1)
+                checks = await asyncio.shield(fut)
             except NotNow as exc:  # nothing was loaded: the rows say why (FILL4-2, -4, -8)
                 job.final_loaded = n == 2  # the document holds the text still, or the first load's
                 _unconfirm(job, f"it did not run: {exc}" if n == 1 else f"its second load did not run: {exc}")
@@ -442,10 +449,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                 job.document_text = None if isinstance(exc, StrictRefused) or "reset" in why else text
                 _unconfirm(job, why)
                 _set(job, "not_confirmed", n, why, getattr(exc, "cause", CheckCause.LOAD_FAILED))
-                memory = getattr(exc, "memory", None)
-                if memory is not None:  # as a fill step's (FILL4-3): suspends only at critical
-                    await memory_suspension.on_memory_error(manager, "a fill job's final check ran out "
-                                                            f"of memory ({memory_suspension.matched(memory)})")
+                await watch.settled()  # as a fill step's (FILL4-3): suspends only at critical
                 return
             job.document_text = text
             before = _methods(job)

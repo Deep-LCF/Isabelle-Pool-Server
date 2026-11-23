@@ -173,7 +173,8 @@ def ended_record(body: Dict[str, Any], why: str) -> Dict[str, Any]:
         return r
 
     by = StoppedBy(body.get("stopped_by") or StoppedBy.SESSION_LOST.value)
-    out = dict(body, status="error", error=why, stopping=False, parked=False, parked_reason=None,
+    error = f"{why}; {body['error']}" if body.get("error") else why  # e.g. its memory error (B1)
+    out = dict(body, status="error", error=error, stopping=False, parked=False, parked_reason=None,
                eta_s={"worst": 0.0, "typical": 0.0}, done=body.get("n"), stopped_by=by.value)
     out["results"] = [row(r) for r in body.get("results") or []]
     fc = body.get("final_check")

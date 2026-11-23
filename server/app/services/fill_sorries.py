@@ -26,8 +26,8 @@ from server.app.core import metrics
 from server.app.core.logging import get_logger
 from server.app.errors import SessionBusyError
 from server.app.services.atp_attribution import AtpAttributionMixin
-from server.app.services import (backend_waits, fill_checks, fill_ends, fill_final, fill_results,
-                                 fill_splits, fill_stages, memory_suspension, session_ops)
+from server.app.services import (backend_waits, fill_checks, fill_ends, fill_final, fill_memory,
+                                 fill_results, fill_splits, fill_stages, memory_suspension, session_ops)
 from server.app.services.fill_ends import CheckCause, StoppedBy
 from server.app.services.sledgehammer_budget import http_wait_at_s
 from server.app.services.memory_hooks import run_with_memory_hooks
@@ -512,10 +512,12 @@ class FillJobMixin(AtpAttributionMixin):
             return fill_checks.with_step_check(session, job, target, subgoal, reply, replacement_for, _classify_step)
 
         t0 = time.time()
+        watch = fill_memory.Watch(self, job, session, "a fill job's sledgehammer step")  # B1
         try:  # the lock, then the slot; both held until the thread ends (SRV-26, FILL-4)
             fut: "asyncio.Future[Any]" = await session_ops.start_op(
-                session, lambda: run_with_memory_hooks(call, session, self),
+                session, watch.op(lambda: run_with_memory_hooks(call, session, watch)),
                 http_wait_at_s(job.timeout_s), take_slot)
+            watch.attach(fut)  # a dead prover's memory error: the server-wide part runs (B1)
         except (SlotWaitExpired, SessionBusyError) as exc:
             # nothing ran and no slot is held (review ed2d751 B1): only this step is skipped
             job.parked_reason, job.queue_position = None, -1
@@ -560,8 +562,10 @@ class FillJobMixin(AtpAttributionMixin):
         if override:  # the job stops with an error, not as cancelled: nobody cancelled it (G19)
             own = str(getattr(session, "session_id", "")) == str(job.session_id)
             job.helper_lost = not own and (not job.cancelled or job.helper_lost)  # only a helper (A4)
-            job.cancelled, job.error = True, fill_stages.lost_session_text(job, session, override)
-            fill_ends.mark_stopped(job, StoppedBy.SESSION_LOST)  # C1
+            job.cancelled, job.error = True, fill_stages.lost_session_text(job, session, override) + (
+                f"; it ran out of memory first ({watch.line.splitlines()[0][:300]})"
+                if watch.died and watch.line else "")
+            fill_ends.mark_stopped(job, StoppedBy.MEMORY_ERROR if watch.died else StoppedBy.SESSION_LOST)
             what = ("session poisoned (state unknown; discarded)"
                     if override == backend_waits.ERROR_KIND_SESSION_POISONED else "prover died")
             return StepResult(subgoal, SH_ERROR, lines=[f"{what} ({override})"], ms=ms)

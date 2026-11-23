@@ -12,7 +12,7 @@ from server.app.core.logging import get_logger
 from server.app.errors import BackendRunningTimeout, Refused, Retry, SessionPoisoned, State
 from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
 from server.app.services.memory_hooks import PROVER_DIED_TEXT, first_error_text, run_with_memory_hooks
-from server.app.services import memory_suspension, strict_steps
+from server.app.services import fill_memory, memory_suspension, strict_steps
 from server.app.services.fill_ends import StoppedBy
 from server.app.services.session_ops import check_request, claim_adds, op_lock, op_wait_s, run_op
 
@@ -67,13 +67,20 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
     def call() -> Any:
         return session.load_document(request.text, None, None, request.load_timeout, True)
 
+    # a prover that dies after Poly/ML's out-of-store line ran out of memory: the line is read
+    # before the hooks discard the session (fill_memory.Watch; B1, NET3-7's fill POST)
+    watch = fill_memory.Watch(session_manager, None, session, "a fill_sorries load")
+
     def load_and_report() -> Any:  # the report is read inside the operation (SRV-31)
+        watch.begin()
         try:
-            out = run_with_memory_hooks(call, session, session_manager)
+            out = run_with_memory_hooks(call, session, watch)
         except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
             strict_steps.ran_unchecked(session, exc)
+        watch.after(out)
         rep = (session.last_chunk_report or {}).get("report")
-        memory = memory_suspension.load_undone(session, session_manager, out, rep)  # reset
+        memory = memory_suspension.load_undone(session, session_manager, out, rep,  # reset
+                                               since=watch.since)  # Poly/ML's own line too (F2)
         if memory is not None:  # (owner, round 2 decision 1)
             return out, (rep, memory)
         verdict = None
@@ -95,6 +102,10 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
                                              state=State.RESET, error_text=verdict, session=session)
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
         raise SessionPoisoned(POISONED_TEXT)
+    if override and watch.died and watch.line is not None:  # its prover died of memory (B1, F2)
+        raise await memory_suspension.failed(session_manager, what="a fill_sorries load",
+                                             state=State.DISCARDED, error_text=watch.line,
+                                             session=session)
     if override:
         raise Refused(404, "prover_died", PROVER_DIED_TEXT, State.DISCARDED, Retry.NEW_SESSION,
                       error_kind="prover_died")
