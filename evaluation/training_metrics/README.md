@@ -136,12 +136,16 @@ Ubuntu server; if the two differ, this README is right.
   which retried a failed advance at once at 600 s, and from those run between `f74d582` and this change, which
   stopped the file at the first failed advance. The 60 s close retry stays removed.
 - **T4's cold verdict reads `retry`** (re-audit EVAL2-4, 2026-11-21), as the MCP-comparison arbiter does
-  (`run_t4.cold_verdict`): accepted for a 2xx success; rejected when `retry` is `change_input` or `larger_timeout`
-  (a strict server's 422 on the text included); no cold verdict (`cold.accepted` null, the answer in
-  `cold.refusal`) for every other answer: a 200 `check_unavailable` (`retry: safe`), a failure with no `retry`, a
-  422 on T4's own request (`timeout`, `field`, `theory_name`), `theory_name_refused`, a 409 or 503. Cells run before
-  2026-11-21 counted every 200 that was not a success as a cold rejection (a 200 `check_unavailable` showed as a
-  false `in_session_only` safety finding) and every non-200 as no verdict.
+  (`run_t4.cold_verdict`): accepted for a 2xx success; rejected when `retry` is `change_input` (a strict server's
+  422 on the text included); a build that ran out of its budget (`retry: larger_timeout`) is no rejection: it is
+  counted in its own column (`cold.timed_out`, `cold_timed_out` in part A and per variant; owner, 2026-11-23,
+  Q6 (iii); re-audit EVAL3-3); no cold verdict (`cold.accepted` null, the answer in `cold.refusal`) for every other
+  answer: a 200 `check_unavailable` (`retry: safe`), a failure with no `retry`, a 422 on T4's own request
+  (`timeout`, `field`, `theory_name`), `theory_name_refused`, a 409 or 503. Cells run before 2026-11-21 counted
+  every 200 that was not a success as a cold rejection (a 200 `check_unavailable` showed as a false
+  `in_session_only` safety finding) and every non-200 as no verdict; cells run from 2026-11-21 to this change
+  counted a cold `larger_timeout` as a rejection: their records have no `cold.timed_out` (and no `retry`), so
+  `analyze` keeps that reading for them; compare such cells only after checking their `cold.error` texts.
 - **Integrity**: T3, T6a and T6b check the node source at points where no restore's pending work can be absorbed (a
   source read waits for a stable snapshot); T5 hashes the source before a seed and after the attempt.
 - **Resolution**: `verify_chunk` re-reads the node every 0.1 s (`session.output_delay`); every latency steps by it;

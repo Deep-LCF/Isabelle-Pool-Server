@@ -75,7 +75,8 @@ def test_d6_check_unavailable_is_no_cold_verdict(world: Any, monkeypatch: Any) -
 CASES = [  # (name, status, body, accepted)
     ("a success", 200, {"success": True, "theory_verified": True, "retry": "change_input"}, True),
     ("a failed proof", 200, {"success": False, "error": "Failed", "retry": "change_input"}, False),
-    ("a build that had its whole budget", 200, {"success": False, "retry": "larger_timeout"}, False),
+    # its own column since round 5 (D5; owner Q6 (iii)), no rejection
+    ("a build that had its whole budget", 200, {"success": False, "retry": "larger_timeout"}, None),
     ("check_unavailable", 200, {"success": False, "error_kind": "check_unavailable",
                                 "retry": "safe"}, None),
     ("a failure with no retry (an old server)", 200, {"success": False, "error": "x"}, None),

@@ -200,20 +200,31 @@ async def in_session_file(  # pylint: disable=too-many-arguments,too-many-locals
 
 
 #: The answers that are a cold verdict on the text, by the caller contract's ``retry``, read as
-#: the MCP-comparison arbiter reads them (re-audit EVAL2-4): the text must change, or the proof
-#: needs more time than its whole budget. Every other ``retry`` (``safe``: a 200
-#: ``check_unavailable``; ``after_seconds``, ``unknown``, ``check_state``, ``never``) and an
-#: answer with none is no cold verdict.
-VERDICT_RETRIES = ("change_input", "larger_timeout")
+#: the MCP-comparison arbiter reads them (re-audit EVAL2-4): the text must change. Every other
+#: ``retry`` (``safe``: a 200 ``check_unavailable``; ``after_seconds``, ``unknown``,
+#: ``check_state``, ``never``) and an answer with none is no cold verdict.
+VERDICT_RETRIES = ("change_input",)
+#: A cold build that ran out of its budget (``retry: larger_timeout``) is counted in its own
+#: column, not as a rejection (owner, 2026-11-23, Q6 (iii); re-audit EVAL3-3): T4 asks whether
+#: a proof the session accepted is a proof, and a build cut by its timeout says neither.
+TIMED_OUT_RETRIES = ("larger_timeout",)
 TEXT_LOC = ("body", "theory")  # the one request input that is the text (EVAL2-1)
+
+
+def cold_timed_out(status: int, body: Dict[str, Any]) -> bool:
+    """The cold build ran out of its budget: no verdict, counted apart (``TIMED_OUT_RETRIES``)."""
+    return not (200 <= status < 300 and body.get("success")) and (
+        body.get("retry") in TIMED_OUT_RETRIES
+    )
 
 
 def cold_verdict(status: int, body: Dict[str, Any]) -> Optional[bool]:
     """True (a 2xx success), False (a verdict that rejects the text: ``retry`` in
     ``VERDICT_RETRIES``, a strict server's 422 on ``body.theory`` included), or None: no cold
     verdict, such as a 200 ``check_unavailable`` (before, any 200 that was not a success
-    counted as a cold rejection: a false ``in_session_only``), a refusal, a 422 on T4's own
-    input (``timeout``, ``field``, ``theory_name``) or ``theory_name_refused``."""
+    counted as a cold rejection: a false ``in_session_only``), a build that timed out
+    (``cold_timed_out``, its own column), a refusal, a 422 on T4's own input (``timeout``,
+    ``field``, ``theory_name``) or ``theory_name_refused``."""
     if 200 <= status < 300 and body.get("success"):
         return True
     if body.get("retry") not in VERDICT_RETRIES:
@@ -252,6 +263,7 @@ async def cold_build(  # pylint: disable=too-many-arguments
         except Exception as exc:  # pylint: disable=broad-exception-caught
             return {
                 "accepted": None,
+                "timed_out": False,  # no answer at all: unanswered, not a cut build
                 "error": f"{type(exc).__name__}: {exc}"[:300],
                 "refusal": refusal_of(exc),
                 "wall_s": round(time.monotonic() - t0, 3),
@@ -267,6 +279,7 @@ async def cold_build(  # pylint: disable=too-many-arguments
         accepted = cold_verdict(r.status_code, body)
         return {
             "accepted": accepted,
+            "timed_out": cold_timed_out(r.status_code, body),  # apart (Q6 (iii))
             "http": r.status_code,
             "error": (
                 None
