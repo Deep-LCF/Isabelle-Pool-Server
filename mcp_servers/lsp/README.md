@@ -255,7 +255,10 @@ for the rows whose final check did not run after a memory error. `memory_critica
 apart (the tier was critical, no memory error happened: read the memory facts before a new job),
 and `max_total_s` as the job's budget. A server older than these fields gets a neutral line
 (read the reason and the error, and decide). A row the final check did not confirm
-gets no "prove those lemmas first" advice: the lemmas it rests on are this job's own proofs. A
+gets no "prove those lemmas first" advice: the lemmas it rests on are this job's own proofs. A row
+a check of patched_text refused keeps it (its `rests_on` names lemmas that still contain sorry
+there, beside the job's proofs in `depends_on`): a new job on the written file refuses it again
+until those lemmas are proved. A
 scratch call's lost session (`discarded`, `session_gone`) says that your next scratch call takes a
 fresh scratch session. The ATP processes a step spawns are attributed to the file's session as
 `sledgehammer_mb` (the server's `/api/v1/memory` rows; `isabelle_list_sessions` shows it once a

@@ -61,11 +61,15 @@ def _rows_body(status: str, reason: str, rows: List[Dict[str, Any]]) -> Dict[str
             "patched_text": "...", "eta_s": {"typical": 0, "worst": 0}, "results": rows}
 
 
+# Row 5 has the server's shape of a row the check could not confirm: ``rests_on`` empty (cleared
+# when its proof was used, ``fill_checks.mark_proved``), ``depends_on`` naming the job's proof. A
+# row with both (``rests_on`` ["T.a"] and ``depends_on``) is one a check REFUSED
+# (``fill_final.drop``), which keeps its lemma advice (fourth round C3, re-audit MCP5-3).
 UNCONF_ROWS = [
     {"index": 1, "line": 3, "outcome": "proved", "method": "by simp", "confirmed": True,
      "rests_on": [], "depends_on": []},
     {"index": 2, "line": 5, "outcome": "rests_on_sorry", "method": None, "confirmed": False,
-     "rests_on": ["T.a"], "depends_on": [1],
+     "rests_on": [], "depends_on": [1],
      "reason": "its proof rests on this job's own proofs, which the final check could not confirm"},
     {"index": 3, "line": 7, "outcome": "none", "method": None, "rests_on": [], "depends_on": []}]
 
