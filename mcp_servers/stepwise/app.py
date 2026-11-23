@@ -18,6 +18,7 @@ from client.async_client import PoolAsyncClient
 from ..common import is_lost, make_guard
 from ..common.connections import release_on_end, run_stdio
 from ..common.memory_advice import memory_status_answer, translate_http_error
+from ..common.proof_search import sledgehammer_answer
 from .config import TOOLS, Config
 from .pool import SessionPool
 
@@ -234,14 +235,18 @@ async def sledgehammer(ctx: Context, timeout_s: int = 30) -> str:
     suggestions.
 
     Requires an OPEN goal (call after verify_chunk reports proof_open=True).
-    Paste the returned suggestion verbatim into your next verify_chunk — do not
+    Paste a suggestion from `suggestions` verbatim into your next verify_chunk — do not
     paraphrase it. timeout_s (default 30) bounds the search; on timeout retry
     once on a smaller sub-goal rather than inventing your own solver call.
-    A suggestion that rests on a lemma still containing `sorry` is no proof: it is listed in
-    `rests_on_sorry` ({method, lemmas}), and `success` is false unless another one rests on none."""
+    A proof found that rests on a lemma still containing `sorry` (or that could not be checked
+    for that) is no proof and is never offered: it is never in `suggestions` or `raw_output`,
+    only in `rests_on_sorry` ({method, lemmas, reason}), and `success` is false unless another
+    proof rests on none. Never paste a `rests_on_sorry` method: prove or fix the lemmas it names
+    first."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(await c.sledgehammer(cur.session_id, timeout_s=timeout_s, lease_id=cur.lease_id), default=str)
+    return json.dumps(sledgehammer_answer(await c.sledgehammer(
+        cur.session_id, timeout_s=timeout_s, lease_id=cur.lease_id)), default=str)
 
 
 @tool()
@@ -378,7 +383,9 @@ def prove_theorem(theorem: str, imports: str = "Main") -> str:
         f"- verify_chunk(text) — submit proof commands and check status\n"
         f"- proof_state() — inspect current open subgoals\n"
         f"- source() — view current theory source text\n"
-        f"- sledgehammer() — run automated proof search on open goal\n"
+        f"- sledgehammer() — run automated proof search on open goal; paste only a method from\n"
+        f"  its `suggestions`, never one from `rests_on_sorry` (it rests on a lemma that still\n"
+        f"  contains sorry: no proof)\n"
         f"- diagnostic(command) — run read-only queries (thm, term, find_theorems, ...)\n"
         f"- checkpoint() — save current proof state\n"
         f"- restore(checkpoint_id) — restore a saved checkpoint\n"

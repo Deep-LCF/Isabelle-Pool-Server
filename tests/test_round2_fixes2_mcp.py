@@ -552,3 +552,114 @@ def test_e3_no_unused_idle_release_constant_and_the_readme_tells_the_scratch_end
         text = fh.read()
     assert "reclaimed by the\n  server's abandoned-lease reaper if the MCP dies" not in text
     assert "closes them when its process" in text
+
+
+# ---------------------------------------------------------------------------- A5, MCP side
+# The interactive sledgehammer answers (owner Q3): a proof that rests on sorry leaves
+# `suggestions` (and the printed "Try this" list) and stays only in `rests_on_sorry`. An older
+# server (before A5) still printed it; the MCP never offers it as a proof either way.
+RESTING = [{"method": "by (metis bad_lemma)", "lemmas": ["bad_lemma"], "reason": None},
+           {"method": "by (smt (verit) other)", "lemmas": [],
+            "reason": "it could not be checked for sorry (timeout)"}]
+OLD_SH = {"success": True, "outcome": "proved", "method": "by simp",
+          "suggestions": ["cvc5: Try this: by (metis bad_lemma) (12 ms)",
+                          "e: Try this: by simp (1 ms)",
+                          "z3: Try this: by (smt (verit) other) (30 ms)"],
+          "raw_output": "cvc5: Try this: by (metis bad_lemma) (12 ms)\ne: Try this: by simp (1 ms)\n"
+                        "z3: Try this: by (smt (verit) other) (30 ms)",
+          "rests_on_sorry": RESTING}
+NEW_SH = {"success": False, "outcome": "rests_on_sorry", "method": None, "suggestions": [],
+          "raw_output": "", "rests_on_sorry": RESTING[:1], "state": "unchanged",
+          "retry": "change_input",
+          "error": "every proof found rests on bad_lemma, which still contains sorry"}
+OLD_AT = {"found": True, "outcome": "proved", "method": "by simp",
+          "results": ["Try this: by (metis bad_lemma) (12 ms)", "Try this: by simp (1 ms)"],
+          "rests_on_sorry": RESTING[:1]}
+
+
+class _ShFake(DocFake):
+    def __init__(self, tip, at):
+        super().__init__()
+        self.tip, self.at = tip, at
+
+    async def sledgehammer(self, sid, timeout_s=30, lease_id=None):
+        return dict(self.tip)
+
+    async def sledgehammer_at(self, sid, line, subgoal=1, timeout_s=30, lease_id=None):
+        return dict(self.at)
+
+
+def _no_resting_offered(out: dict) -> None:
+    printed = " ".join([*(out.get("suggestions") or []), *(out.get("results") or []),
+                        out.get("raw_output") or ""])
+    assert "bad_lemma" not in printed and "smt (verit) other" not in printed
+    assert out["rests_on_sorry"]  # the list itself stays, as facts
+    assert any("NOT proofs" in line and "Never paste" in line for line in out["advice"])
+
+
+def test_a5_lsp_sledgehammer_never_offers_a_proof_that_rests_on_sorry(tmp_path, doc):
+    """isabelle_sledgehammer at the tip and at a line: an older server's printed lists lose the
+    resting proofs' lines (the clean one stays), and the advice says what rests_on_sorry is."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    pool, _ = doc
+    pool._client = _ShFake(OLD_SH, OLD_AT)  # pylint: disable=protected-access
+    f = _thy(tmp_path, "Sh")
+    tip = _call(lsp_app.isabelle_sledgehammer(file_path=f))
+    at = _call(lsp_app.isabelle_sledgehammer(file_path=f, line=2))
+    print("A5 lsp tip:", tip["suggestions"], tip["raw_output"], "| at:", at["results"])
+    _no_resting_offered(tip)
+    _no_resting_offered(at)
+    assert tip["suggestions"] == ["e: Try this: by simp (1 ms)"] and tip["method"] == "by simp"
+    assert at["results"] == ["Try this: by simp (1 ms)"]
+
+
+def test_a5_lsp_sledgehammer_on_a_server_with_a5_adds_only_the_advice(tmp_path, doc):
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    pool, _ = doc
+    pool._client = _ShFake(NEW_SH, OLD_AT)  # pylint: disable=protected-access
+    out = _call(lsp_app.isabelle_sledgehammer(file_path=_thy(tmp_path, "ShNew")))
+    assert {k: v for k, v in out.items() if k != "advice"} == NEW_SH
+    _no_resting_offered(out)
+
+
+def test_a5_lsp_sledgehammer_without_resting_proofs_is_unchanged(tmp_path, doc):
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    pool, _ = doc
+    clean = {**OLD_SH, "rests_on_sorry": [], "suggestions": ["e: Try this: by simp (1 ms)"],
+             "raw_output": "e: Try this: by simp (1 ms)"}
+    pool._client = _ShFake(clean, OLD_AT)  # pylint: disable=protected-access
+    assert _call(lsp_app.isabelle_sledgehammer(file_path=_thy(tmp_path, "ShClean"))) == clean
+
+
+def test_a5_stepwise_sledgehammer_never_offers_a_proof_that_rests_on_sorry():
+    from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
+    from test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
+
+    class _Sh(_StepwiseFake):
+        async def sledgehammer(self, sid, timeout_s=30, lease_id=None):
+            return dict(OLD_SH)
+
+    fake, saved = _Sh(), sw.pool._client  # pylint: disable=protected-access
+    sw.pool._client = fake  # pylint: disable=protected-access
+    ctx = _Ctx(_Sess())
+    try:
+        assert "entered theory" in asyncio.run(sw.enter_theory(name="T", ctx=ctx))
+        out = json.loads(asyncio.run(sw.sledgehammer(ctx=ctx)))
+        print("A5 stepwise:", out["suggestions"])
+        _no_resting_offered(out)
+    finally:
+        sw.pool._client = saved  # pylint: disable=protected-access
+        sw.pool.registry._entries.clear()  # pylint: disable=protected-access
+        sw.pool._current.clear()  # pylint: disable=protected-access
+
+
+def test_a5_the_tools_and_the_prompt_say_what_rests_on_sorry_is():
+    """The docstrings the agent reads (and stepwise's prompt) say that a proof in
+    rests_on_sorry is never to be pasted; none says that such a proof is in `suggestions`."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
+    for doc_text in (lsp_app.isabelle_sledgehammer.__doc__, sw.sledgehammer.__doc__):
+        assert "rests_on_sorry" in doc_text and "never" in doc_text.lower()
+        assert "it is listed in" not in doc_text  # the old wording: listed among them
+    prompt = sw.prove_theorem("lemma x: True")
+    assert "rests_on_sorry" in prompt and "never" in prompt.lower()

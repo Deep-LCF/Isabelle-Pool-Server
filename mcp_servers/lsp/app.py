@@ -27,6 +27,7 @@ from mcp.server.fastmcp import Context
 from ..common import dump_json as _j
 from ..common import is_not_found, translate_http_error
 from ..common.connections import run_stdio
+from ..common.proof_search import sledgehammer_answer
 from .config import Config
 from .headers import attempt_prefix, field_for, header_fields, header_text
 from .scratch import scratch_gone
@@ -262,20 +263,23 @@ async def isabelle_sledgehammer(
 ) -> str:
     """Sledgehammer the open goal — at the file tip (no `line`) or at a specific
     1-based `line` (positioned; optional 1-based `subgoal`). Returns proof-method
-    suggestions; paste a suggestion verbatim into the file (or test it first
-    with isabelle_multi_attempt). {found, results} or {found:false, error:'no
+    suggestions; paste a suggestion from `suggestions` / `results` verbatim into the file (or
+    test it first with isabelle_multi_attempt). {found, results} or {found:false, error:'no
     open goal at line N'}. The server bounds concurrent sledgehammers globally.
-    A suggestion that rests on a lemma still containing `sorry` is no proof: it is listed in
-    `rests_on_sorry` ({method, lemmas}) and `found` is false unless another one rests on none.
+    A proof found that rests on a lemma still containing `sorry` (or that could not be checked
+    for that) is no proof and is never offered: it is never in `suggestions`, `results` or
+    `raw_output`, only in `rests_on_sorry` ({method, lemmas, reason}), and `found` / `success`
+    is false unless another proof rests on none. Never paste a `rests_on_sorry` method: prove
+    or fix the lemmas it names first.
     """
     binding, _ = await _bound_synced(file_path, ctx)
     if line is None:
-        return _j(await pool.read(
-            binding, lambda c, sid: c.sledgehammer(sid, timeout_s=timeout_s, lease_id=binding.lease_id)))
-    return _j(await pool.read(
+        return _j(sledgehammer_answer(await pool.read(
+            binding, lambda c, sid: c.sledgehammer(sid, timeout_s=timeout_s, lease_id=binding.lease_id))))
+    return _j(sledgehammer_answer(await pool.read(
         binding,
         lambda c, sid: c.sledgehammer_at(sid, line, subgoal=subgoal, timeout_s=timeout_s,
-                                         lease_id=binding.lease_id)))
+                                         lease_id=binding.lease_id))))
 
 
 # ------------------------------------------------------- checkpoints / history
