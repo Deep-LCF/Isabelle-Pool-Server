@@ -40,7 +40,8 @@ def remaining_steps(job: Any) -> int:
 
 
 def _leaf_rows(job: Any, row: Any, running: bool) -> List[Dict[str, Any]]:
-    keys = ("outcome", "method", "reason", "stage", "goal", "nitpick", "rests_on", "confirmed")
+    keys = ("outcome", "method", "reason", "stage", "goal", "nitpick", "rests_on", "lemma_rests_on",
+            "confirmed")
     return [{"leaf": i, **{k: d[k] for k in keys}}
             for i, d in enumerate((lr.to_dict(running=running) for lr in leaves_of(job, row)), 1)]
 

@@ -140,6 +140,9 @@ val _ = case_check "schematic goal"
 val _ = case_check "schematic goal, the proof uses m2_false"
   (cat_lines ["lemma s2: \"EX x::nat. x = 1 & (1::nat) = 2\"", "  apply (rule exI)",
     "  apply (rule conjI)"]) "apply (rule refl)\napply (rule m2_false)\ndone";
+val _ = case_check "schematic goal with a clean prior"
+  (cat_lines ["lemma s3: \"EX x::nat. x = 1 & True\"", "  apply (rule exI)",
+    "  apply (rule conjI)"]) "apply (rule refl)\napply (rule TrueI)\ndone";
 
 (* -- subgoal premises are plain -- *)
 val _ = case_check "subgoal leaf with premises"

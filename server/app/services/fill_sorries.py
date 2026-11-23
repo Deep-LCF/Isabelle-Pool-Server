@@ -142,6 +142,7 @@ class TargetResult:
     rests_on: List[str] = field(default_factory=list)  # lemmas with sorry its found proofs used
     proves: List[Tuple[str, str]] = field(default_factory=list)  # (key, name) its statement stores
     confirmed: Optional[bool] = None  # the final check's verdict on its proof (fill_final, A2)
+    lemma_rests_on: List[str] = field(default_factory=list)  # its host already rested on (A3)
 
     def to_dict(self, running: bool = False) -> Dict[str, Any]:
         """The §3.2 row for this target. While the job runs, a target it has not

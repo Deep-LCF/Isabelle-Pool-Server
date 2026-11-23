@@ -149,6 +149,8 @@ def judge(job: Any, row: Any, check: Optional[Dict[str, Any]], text: str, who: s
     tag = doc_tag(job, row)
     if isinstance(check, dict) and proves_of(check, tag):
         row.proves = proves_of(check, tag)
+    if isinstance(check, dict) and check.get("checked"):
+        row.lemma_rests_on = [str(p) for p in check.get("prior") or []]  # Q2 (ii): named, not hidden
     if not isinstance(check, dict) or not check.get("checked"):
         why = (check or {}).get("error") if isinstance(check, dict) else None
         return (f"{who} found a proof ({brief(text)}) that could not be checked for sorry "
@@ -216,12 +218,17 @@ def mark_proved(job: Any, row: Any) -> None:
 
 
 def depends_reason(job: Any, row: Any) -> Optional[str]:
-    """The reason a proved row that rests on the job's own proofs carries."""
-    if not row.depends_on:
-        return None
-    lines = [str(r.target.line) for r in rows(job) if r.target.index in row.depends_on]
-    return ("rests on this job's own proof of the sorry at line " + ", ".join(lines) +
-            "; it is dropped if that proof is dropped")
+    """The reason a proved row carries: the job's own proofs it rests on, and what its lemma
+    already rested on before it (owner Q2 (ii): the proof itself uses no sorry, the lemma does)."""
+    parts = []
+    if row.depends_on:
+        lines = [str(r.target.line) for r in rows(job) if r.target.index in row.depends_on]
+        parts.append("rests on this job's own proof of the sorry at line " + ", ".join(lines) +
+                     "; it is dropped if that proof is dropped")
+    if getattr(row, "lemma_rests_on", None):
+        parts.append("its proof uses no sorry, but its lemma still rests on "
+                     + ", ".join(row.lemma_rests_on))
+    return "; ".join(parts) or None
 
 
 def drop_unsupported(job: Any) -> List[Any]:
@@ -262,4 +269,5 @@ def keep_kw(job: Any) -> Dict[str, List[str]]:
 def row_fields(row: Any) -> Dict[str, Any]:
     """The row's FILL2-10 fields for the status body."""
     return {"depends_on": list(row.depends_on), "rests_on": list(row.rests_on),
+            "lemma_rests_on": list(getattr(row, "lemma_rests_on", []) or []),
             "confirmed": getattr(row, "confirmed", None)}

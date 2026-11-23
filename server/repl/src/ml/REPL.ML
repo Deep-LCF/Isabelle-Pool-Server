@@ -122,7 +122,9 @@ fun outcome_lines outcome methods printed =
      same lemma reused by the proof is still the proof's (SORRY3-1). What the host goal and
      its blocks rested on is reported apart ("prior=", the lemma still rests on it). A goal
      with schematic variables cannot be assumed: then the real goal is used, and only the
-     theorem nodes and oracles it did not already hold are walked.
+     theorem nodes and oracles it did not already hold are walked; when that goal already
+     rests on sorry, a node of it the proof uses again would be unseen, so the check says it
+     cannot tell (an error: the row is not proved, owner Q2 (ii)).
    - The closed theorem's sort constraints are solved (`Thm.solve_constraints`, as
      `Thm.close_derivation` does when Proof.conclude_goal closes a proof, Isabelle2026
      proof.ML:488-505, thm.ML:1073-1092): an arity or class relation from an
@@ -377,7 +379,12 @@ fun check_proof closed i text st =
             val (os, ts) = body_parts thy1 g;
             val old = Inttab.make_set (map #1 t0);
           in
-            of_parts (filter_out (member (op =) o0) os, filter_out (Inttab.defined old o #1) ts)
+            (* a node the host goal holds may be used again by the proof, unseen: when the host
+               goal rests on sorry, the check cannot tell what the proof itself uses (Q2 (ii)) *)
+            if not (null (of_parts (o0, t0))) then
+              error "the host goal has schematic variables and already rests on sorry: the check \
+                \cannot tell whether the proof itself uses a sorry"
+            else of_parts (filter_out (member (op =) o0) os, filter_out (Inttab.defined old o #1) ts)
           end);
     val levels = block_levels walk thy pst;
     val p0 = Thm.prop_of g0;

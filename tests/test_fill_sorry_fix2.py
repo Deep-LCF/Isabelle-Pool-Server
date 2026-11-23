@@ -307,3 +307,58 @@ def test_a2_a_split_leaf_s_host_in_the_patched_text_is_its_subgoal() -> None:
     assert fill_final.host_of(job, leaves[0], report, lines) == 2
     assert fill_final.host_of(job, leaves[2], report, lines) == 7
     assert fill_final.host_of(job, d, report, lines) == 10
+
+
+# --- A3: credit, and what the lemma still rests on (SORRY3-1; owner Q2 (i), (ii)) ---------------
+
+
+def test_a3_a_row_whose_lemma_already_rests_on_a_sorry_names_it() -> None:
+    """Q2 (ii): a's own proof uses no sorry (the walk of the proof, not of its host), so the row is
+    proved, and it names what lemma a still rests on (``lemma_rests_on``: b, before the target)."""
+    text = 'lemma b: "False" sorry\nlemma a: "P"\n  apply (simp add: b)\n  sorry\n'
+    cmds = [C(0, "lemma", 1), C(1, "sorry", 1, 18), C(2, "lemma", 2), C(3, "apply", 3), C(4, "sorry", 4, 3)]
+    sess = _CheckSess({(3, "by simp"): _ans(proves=["a"], prior=["b"])},
+                      probes={0: tir.ATOM, 3: dict(tir.ATOM, try0="by simp")}, hammer=_hammer({}))
+    body = _run_job(sess, text, cmds, try0_s=1).to_dict()
+    b, a = body["results"]
+    assert b["outcome"] != "proved"
+    assert a["outcome"] == "proved" and a["lemma_rests_on"] == ["b"] and a["rests_on"] == []
+    assert "its lemma still rests on b" in a["reason"] and a["confirmed"] is True
+
+
+def test_a3_a_check_that_cannot_tell_is_not_proved() -> None:
+    """The walk cannot tell what a proof uses when its schematic host goal already rests on sorry:
+    the check answers an error, and the row is not proved (Q2 (ii))."""
+    text, cmds = tir.THREE, tir.THREE_CMDS
+    sess = _CheckSess({(0, "by simp"): {"checked": False, "proves": [], "proves_local": [], "error": (
+        "the host goal has schematic variables and already rests on sorry: the check cannot tell "
+        "whether the proof itself uses a sorry")}},
+        probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM}, hammer=_hammer({}))
+    a = _run_job(sess, text, cmds, try0_s=1).to_dict()["results"][0]
+    assert a["outcome"] != "proved" and a["method"] is None and "cannot tell" in a["reason"]
+
+
+def test_a3_m1_an_owner_whose_own_proof_was_refused_gives_no_credit() -> None:
+    """The reviewer's gap test (kills M1: ``judge`` credits an owner that is not proved). The
+    refusal is the first pass's own, not the final check's: nothing is kept, nothing loaded."""
+    text = 'lemma m2_false: "X" sorry\nlemma a: "A" sorry\nlemma c: "C" sorry\n'
+    sess = _CheckSess({(2, "using m2_false by auto"): _ans(proves=["a"], rests=["m2_false"]),
+                       (4, "using a by simp"): _ans(proves=["c"], rests=["a"])},
+                      hammer=_hammer({2: "using m2_false by auto", 4: "using a by simp"}))
+    body = _run_job(sess, text, tir.THREE_CMDS).to_dict()
+    _t0, a, c = body["results"]
+    assert a["outcome"] == "rests_on_sorry"
+    assert c["outcome"] != "proved" and c["rests_on"] == ["a"] and c["depends_on"] == []
+    assert "final check" not in c["reason"]
+    assert body["final_check"]["status"] == "not_needed" and sess.loads == []
+
+
+def test_a3_a_new_unnamed_sorry_is_not_hidden_by_an_earlier_one() -> None:
+    """SORRY3-1 (c): the host already rests on an unnamed sorry (``prior``); the proof adds
+    another (an unnamed ``[simp]`` lemma): the walk names it, the row is not proved."""
+    text = 'lemma a4: "(1::nat) = 2 & h 7 = 3"\n  apply (rule conjI)\n  subgoal sorry\n  sorry\n'
+    cmds = [C(0, "lemma", 1), C(1, "apply", 2), C(2, "subgoal", 3, 3), C(3, "sorry", 3, 11), C(4, "sorry", 4, 3)]
+    sess = _CheckSess({(3, "by simp"): _ans(unnamed=True, prior=["an unnamed sorry"])},
+                      probes={2: tir.ATOM, 3: dict(tir.ATOM, try0="by simp")}, hammer=_hammer({}))
+    body = _run_job(sess, text, cmds, try0_s=1).to_dict()
+    assert body["results"][1]["outcome"] != "proved" and UNNAMED in body["results"][1]["rests_on"]

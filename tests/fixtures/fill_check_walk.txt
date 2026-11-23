@@ -1,4 +1,4 @@
-# REPL.ML sha256 ec8de165b8ad245ea70ba5a6038a9bb97e0f64f3d31355700f0d92e62c463682
+# REPL.ML sha256 2764b6973b8456bddb6fe9b63df993e7a61c9bcb4eac2c66151fba14bad26196
 CASE M2 using m2_false by auto => proves=Scratch.t1	t1 | sorry=Scratch.m2_false	m2_false
 CASE simp-sorry by auto => proves=Scratch.t2	t2 | sorry=Scratch.bad	bad
 CASE ok rev => proves=Scratch.t3	t3 | check=ok
@@ -24,6 +24,7 @@ CASE SORRY3-1c a new unnamed [simp] sorry fact after a subgoal sorry => proves=S
 CASE SORRY3-3a unnamed have then show => sorry_unnamed=1
 CASE SORRY3-3 calculation => sorry_unnamed=1
 CASE consider sorry, case a, using a => check=ok
-CASE schematic goal => proves=Scratch.s	s | check=ok | prior=m2_false
+CASE schematic goal => proves=Scratch.s	s | error=the host goal has schematic variables and already rests on sorry: the check cannot tell whether the proof itself uses a sorry
 CASE schematic goal, the proof uses m2_false => proves=Scratch.s2	s2 | sorry=Scratch.m2_false	m2_false
+CASE schematic goal with a clean prior => proves=Scratch.s3	s3 | check=ok
 CASE subgoal leaf with premises => check=ok

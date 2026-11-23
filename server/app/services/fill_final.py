@@ -258,6 +258,11 @@ async def run(manager: Any, job: Any, session: Any) -> None:
             job.document_text = text
             before = _methods(job)
             refused = [(r, v) for r in plan for v in [verdict(checks.get(id(r)))] if v is not None]
+            for r in plan:  # what the lemma still rests on, in patched_text (Q2 (ii))
+                check = checks.get(id(r))
+                if isinstance(check, dict) and check.get("checked") and verdict(check) is None:
+                    r.lemma_rests_on = [str(p) for p in check.get("prior") or []]
+                    r.reason = fill_checks.depends_reason(job, r)
             for row, v in refused:
                 drop(job, row, v)
             fill_checks.drop_unsupported(job)

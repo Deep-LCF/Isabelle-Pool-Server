@@ -70,8 +70,11 @@ def test_the_host_goal_s_prior_is_not_the_proof_s_but_a_reuse_is():
     assert rec["SORRY3-1b a clean proof after a sorry lemma's step"].endswith("check=ok | prior=b2")
     assert rec["SORRY3-1a after a subgoal sorry sibling"].endswith("check=ok | prior=an unnamed sorry")
     assert "sorry_unnamed=1" in rec["SORRY3-1c a new unnamed [simp] sorry fact after a subgoal sorry"]
-    assert rec["schematic goal"].endswith("check=ok | prior=m2_false")
+    # a schematic host goal cannot be assumed: when it already rests on sorry the check cannot
+    # tell what the proof itself uses, and says so (A3, Q2 (ii)); a clean one is walked
+    assert "error=the host goal has schematic variables and already rests on sorry" in rec["schematic goal"]
     assert "sorry=Scratch.m2_false" in rec["schematic goal, the proof uses m2_false"]
+    assert rec["schematic goal with a clean prior"].endswith("check=ok")
 
 
 def test_the_earlier_cases_keep_their_answers():
