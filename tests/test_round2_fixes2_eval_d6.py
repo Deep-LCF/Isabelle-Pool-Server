@@ -69,11 +69,14 @@ def _probed(srv: Any) -> List[str]:
 def test_d6_a_light_build_host_gets_no_probe_of_a_heap_it_lacks(monkeypatch: Any,
                                                                 tmp_path: Path) -> None:
     """The Mac's server (darwin heaps), HOL-Library not built yet: before, the HOL-Library
-    header was probed (and its heap built on the Mac). Since C5 (EVAL4-5) the run is refused
-    (its first scoring would build the heap); the build host decided "light"."""
-    srv, msg = _pre_refused(monkeypatch, tmp_path, DARWIN, ["Main"], ["HOL-Library.Multiset"])
-    assert _probed(srv) == [] and srv.heap_gets == 1
-    assert "Q1" in msg and "no HOL-Library heap" in msg and "build host" in msg
+    header was probed (and its heap built on the Mac). Since the fourth round's C4 (owner Q4) that
+    problem is left out (its first scoring would build the heap) and the Main one runs; the build
+    host decided "light"."""
+    srv, out = _pre(monkeypatch, tmp_path, DARWIN, ["Main"], ["HOL-Library.Multiset"])
+    assert _probed(srv) == ["HOL"] and srv.heap_gets == 1
+    (row,) = out["left_out"]
+    assert row["problem"] == "Q1" and "no HOL-Library heap" in row["reason"]
+    assert "build host" in out["build_host"]["light_by"]
 
 
 def test_d6_the_build_host_not_the_runner_s_os_decides(monkeypatch: Any, tmp_path: Path) -> None:
@@ -97,11 +100,15 @@ def test_d6_the_operator_s_word_on_the_build_host_wins(monkeypatch: Any, tmp_pat
     """A server in a Linux container on the Mac: the listing says linux, the operator says
     light (ARBITER_LIGHT_HOST=1)."""
     listing = LINUX if light else DARWIN
-    if light:  # the HOL-Analysis heap is absent there: refused (C5, EVAL4-5)
-        srv, msg = _pre_refused(monkeypatch, tmp_path, listing, ["Main"],
-                                ["HOL-Analysis.Analysis"], env=env)
+    if light:  # the HOL-Analysis heap is absent there: that problem is left out (C4, owner Q4)
+        srv, out = _pre(monkeypatch, tmp_path, listing, ["Main"], ["HOL-Analysis.Analysis"],
+                        env=env)
+        assert "operator" in out["build_host"]["light_by"] and _probed(srv) == ["HOL"]
+        assert [r["problem"] for r in out["left_out"]] == ["Q1"]
+        srv, msg = _pre_refused(monkeypatch, tmp_path / "b", listing, ["HOL-Analysis.Analysis"],
+                                env=env)  # no problem left: refused
         assert "operator" in msg and "HOL-Analysis" in msg and _probed(srv) == []
-        srv, out = _pre(monkeypatch, tmp_path / "b", listing, ["Main"], env=env)
+        srv, out = _pre(monkeypatch, tmp_path / "c", listing, ["Main"], env=env)
         assert out["light_host"] is True and _probed(srv) == ["HOL"]
         return
     srv, out = _pre(monkeypatch, tmp_path, listing, ["Main"], ["HOL-Analysis.Analysis"], env=env)

@@ -106,22 +106,31 @@ the runner refuses to start: `REFUSED (nothing ran): <why>`, exit status 3, no r
 model call. The probes' results go into the manifest (`preflight`). **The header probes ask the
 build host** (the arbiter server, where the builds run), not the runner's OS (re-audit EVAL3-5,
 2026-11-23): `GET /api/v1/heaps/available` lists its heap images and their platform
-(`preflight.build_host`). The build host is *light* (the owner's Mac) when
-`ARBITER_LIGHT_HOST=1` says so (`=0` says it is not; set it for a server in a Linux container
-on the Mac), else when its heaps are built for macOS (`darwin`); only when the listing cannot
-be read does the runner's OS decide (`build_host.light_by` names the signal). **On a light
-build host a problem whose heap is absent there refuses the run** (owner, 2026-11-23, re-audit
-EVAL4-5; `REFUSED (nothing ran)`, exit status 3, before any header probe): its first arbiter
-call would build that heap inside an attempt's `ARBITER_BUILD_TIMEOUT_S`, where a build that
-runs out of time scores the attempt unsolved. Leave such problems out of the run, or build the
-heap there first (on the owner's Mac only on the owner's word). When the listing cannot be read,
-only the HOL heap is known there (the contract probe built on it). A header that needs a heavy
-session (HOL-Analysis) whose heap is there is not probed: the runner prints a line and the
-manifest lists it under `preflight.skipped` with the reason; every other header is probed. On
-any other build host every header is probed, and a probe builds the heaps it lacks before any
-agent's clock runs (`missing_heaps` in its facts). Runs before 2026-11-23 decided by the
-runner's OS alone and did not check that a heap existed; runs of the second fix round skipped
-the probe of a problem whose heap was absent on a light host, so its first scoring built it.
+(`preflight.build_host`); it is read once, after the two contract probes and before any header
+probe. The build host is *light* (the owner's Mac) when `ARBITER_LIGHT_HOST=1` says so (`=0`
+says it is not; set it for a server in a Linux container on the Mac), else when its heaps are
+built for macOS (`darwin`); only when the listing cannot be read, or lists no image, does the
+runner's OS decide (`build_host.light_by` names the signal). **On a light build host each
+problem whose heap is absent there is left out of the run** (owner, 2026-11-23, Q4; before any
+header probe): its first arbiter call would build that heap inside an attempt's
+`ARBITER_BUILD_TIMEOUT_S`, where a build that runs out of time scores the attempt unsolved. The
+runner prints a line for it and the manifest records it under `preflight.left_out` (the problem,
+its imports, the absent heaps, the reason; a resume records its own in its entry); the run goes
+on with the rest, and `analyze.py` counts it apart (`left out`, with a list), never in pass@1. A
+run with no problem left is refused (`REFUSED (nothing ran)`, exit status 3, no run folder).
+To run such a problem, build the heap there first (on the owner's Mac only on the owner's word)
+or point the arbiter at a build host that is not light. The HOL heap always counts as there,
+whatever the listing says: the good contract probe built on it a moment before. A header that
+needs a heavy session (HOL-Analysis) whose heap is there is not probed: the runner prints a line
+and the manifest lists it under `preflight.skipped` with the reason; every other header is
+probed. On any other build host every header is probed, and a probe builds the heaps it lacks
+before any agent's clock runs (`missing_heaps` in its facts). Today's default problems
+(`problems/`): `imo_2019_p1` imports `Complex_Main`; `numbertheory_x5neqy2p4` also imports
+`HOL-Computational_Algebra`, whose heap the image does not build (`deploy/setup.sh
+--build-heaps` names the heaps it builds), so on a light host without it that problem is left
+out. Runs before 2026-11-23 decided by the runner's OS alone and did not check that a heap
+existed; runs of the second fix round skipped the probe of a problem whose heap was absent on a
+light host, so its first scoring built it; runs of the third fix round refused the whole run.
 
 `analyze.py` reads every `results.jsonl` under `runs/` and shows **each run on its own row**
 (the Variant column is the run's folder). It **refuses a run that is not complete** and names

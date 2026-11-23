@@ -13,7 +13,12 @@ refused when the server's facts or the config differ from the manifest's (unless
 ``--allow-changed``), the unscored attempts are scored first, and then the attempts with no row
 run, and those recorded as setup failed run again (owner, 2026-11-23, Q6 (i)): their rows leave
 ``results.jsonl`` for ``setup_failed.jsonl`` (kept for the record) and the manifest's resume
-entry names them. A scored row is never scored again."""
+entry names them. A scored row is never scored again.
+
+A problem the preflight left out (a light build host lacks its heap; ``preflight.left_out`` in the
+manifest, or in the resume's entry) runs no attempt in that run or segment: its unscored attempts
+stay unscored and its setup-failed rows stay, since scoring or running them would build the heap
+(owner, 2026-11-23, Q4)."""
 from __future__ import annotations
 
 import argparse
@@ -132,11 +137,16 @@ async def drive(  # pylint: disable=too-many-arguments,too-many-locals
     ``PreflightRefused`` before anything runs. ``prompt_text`` (a variant's text from the
     config) and ``mcp_launch`` (the MCP server's launch config) enter the config hash."""
     pre = await preflight.run_preflight(cfg.arbiter_gym_url, problems)
+    # the config is the operator's selection; the problems a light build host lacks a heap for
+    # are left out of this run (or segment) and recorded (owner, 2026-11-23, Q4; fourth round C4)
     config = rundir.config_facts(cfg, system=system, variant=variant, prompt=prompt,
                                  problems=problems, repeats=repeats, prompt_text=prompt_text,
                                  mcp_launch=mcp_launch)
     base = rundir.run_base(cfg.paths.runs_dir, system, variant)
-    facts = {k: pre.get(k) for k in ("memory", "probes", "skipped", "light_host", "build_host")}
+    facts = {k: pre.get(k) for k in ("memory", "probes", "skipped", "left_out", "light_host",
+                                     "build_host")}
+    names = pre.get("problems_run")
+    problems = problems if names is None else [p for p in problems if p.name in set(names)]
     if resume:
         run = rundir.reopen_run(base, resume, config=config, server=pre["server"],
                                 allow_changed=allow_changed, argv=sys.argv)

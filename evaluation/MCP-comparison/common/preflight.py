@@ -20,17 +20,20 @@ Each probe is sent once, never again (decision 3: no automatic retry). The run r
 
 The header probes ask the **build host** (the arbiter server, where the builds run), not the
 runner's OS (re-audit EVAL3-5): ``GET /api/v1/heaps/available`` lists the heap images there and
-their platform. The build host is light (the owner's Mac) when the operator says so
+their platform. It is read once, after the two contract probes and before any header probe
+(EVAL5-2). The build host is light (the owner's Mac) when the operator says so
 (``ARBITER_LIGHT_HOST=1``; ``=0`` says it is not), else when its heaps are built for macOS
-(``darwin``); only when the listing cannot be read does the runner's OS decide, and the facts
-say which signal decided. On a light build host (re-audit EVAL4-5, owner 2026-11-23: "a light
-host refuses a problem whose heap is absent there"):
+(``darwin``); only when the listing cannot be read, or lists no image, does the runner's OS
+decide, and the facts say which signal decided. On a light build host (owner 2026-11-23, Q4: "a
+light host leaves out each problem whose heap is absent there, records it, and counts it apart;
+it does not refuse the whole run"; fourth fix round C4):
 
-- a problem whose heap is absent there **refuses the run** (``PreflightRefused``, before any
-  header probe): its first arbiter call would build that heap inside an attempt's
-  ``ARBITER_BUILD_TIMEOUT_S``, and a build cut by that timeout scores the attempt unsolved. When
-  the listing cannot be read, only ``ALWAYS_THERE`` is known (the good contract probe built on
-  HOL);
+- each problem whose heap is absent there **is left out of the run**: its first arbiter call
+  would build that heap inside an attempt's ``ARBITER_BUILD_TIMEOUT_S``, and a build cut by that
+  timeout scores the attempt unsolved. It is recorded (``left_out``: the problem, its imports,
+  the absent heaps, the reason) and printed; the run goes on with the rest, and a run with no
+  problem left is refused (``PreflightRefused``). ``ALWAYS_THERE`` (Pure, HOL) counts as there
+  whatever the listing says: the good contract probe built on HOL just before (EVAL5-1);
 - a header that needs a session outside ``LIGHT_HOST_SESSIONS`` (HOL-Analysis) whose heap is
   there is not probed (no probe build on the Mac), and said so (``skipped``);
 - every other header is probed.
@@ -91,20 +94,27 @@ def light_decision(host: dict[str, Any]) -> tuple[bool, str]:
     if host.get("ok") and host.get("platforms"):
         darwin = any("darwin" in p for p in host["platforms"])
         return darwin, f"the build host (heap platform {', '.join(host['platforms'])})"
-    why = host.get("error") or "no heap images listed"
-    return light_host(), f"the runner's OS, {platform.system()} (build host not asked: {why})"
+    why = (f"build host not asked: {host['error']}" if host.get("error") else
+           "the build host listed no heap images")  # asked, and it answered (EVAL5-1)
+    return light_host(), f"the runner's OS, {platform.system()} ({why})"
 
 
-def _refuse_reason(target: dict[str, Any], host: dict[str, Any]) -> str | None:
-    """Why a light build host cannot take this header's problems (a heap absent there: scoring
-    would build it, EVAL4-5); None: its heaps are there."""
-    there = set(host["heaps"]) if host.get("ok") else set(ALWAYS_THERE)
-    missing = sorted(set(target["sessions"]) - there)
+def heaps_there(host: dict[str, Any]) -> set[str]:
+    """The sessions whose heap is on the build host: the listing's, and ``ALWAYS_THERE`` whatever
+    it says (the good contract probe built on HOL just before; EVAL5-1)."""
+    return (set(host["heaps"]) if host.get("ok") else set()) | set(ALWAYS_THERE)
+
+
+def _leave_out_reason(target: dict[str, Any], host: dict[str, Any]) -> tuple[list[str], str] | None:
+    """The heaps absent from a light build host that this header needs (scoring would build
+    them, EVAL4-5) and why its problems are left out; None: its heaps are there."""
+    missing = sorted(set(target["sessions"]) - heaps_there(host))
     if not missing:
         return None
     where = ("" if host.get("ok") else
              f" (its heaps could not be listed: only {', '.join(sorted(ALWAYS_THERE))} is known)")
-    return f"light build host: no {', '.join(missing)} heap there{where}"
+    return missing, (f"light build host: no {', '.join(missing)} heap there{where}; its first "
+                     f"arbiter call would build it inside an attempt's ARBITER_BUILD_TIMEOUT_S")
 
 
 def _skip_reason(target: dict[str, Any], host: dict[str, Any]) -> str | None:
@@ -117,17 +127,16 @@ def _skip_reason(target: dict[str, Any], host: dict[str, Any]) -> str | None:
     return None
 
 
-def _refused(host: dict[str, Any], refused: list[tuple[dict[str, Any], str]]) -> PreflightRefused:
-    rows = "; ".join(f"{', '.join(t['problems'])} (imports {' '.join(t['imports'])}): {why}"
-                     for t, why in refused)
+def _none_left(host: dict[str, Any], left_out: list[dict[str, Any]]) -> PreflightRefused:
+    rows = "; ".join(f"{r['problem']} (imports {' '.join(r['imports'])}): {r['reason']}"
+                     for r in left_out)
     return PreflightRefused(
-        f"on a light build host ({host.get('light_by')}) a problem's heap is absent: {rows}. Its "
-        f"first arbiter call would build that heap inside an attempt's ARBITER_BUILD_TIMEOUT_S, "
-        f"where a build that runs out of time scores the attempt unsolved (owner, 2026-11-23, "
-        f"EVAL4-5: no build moves into scoring). Leave these problems out of the run, build the "
-        f"heap there before the run (on the owner's Mac only on the owner's word), or point "
-        f"arbiter.gym_url at a build host that is not light (ARBITER_LIGHT_HOST=0 when this one "
-        f"is not light).")
+        f"on a light build host ({host.get('light_by')}) no problem is left: each needs a heap "
+        f"absent there: {rows}. A build that runs out of an attempt's time scores the attempt "
+        f"unsolved (owner, 2026-11-23, EVAL4-5: no build moves into scoring), so these problems "
+        f"are left out. Select problems whose heaps are there, build the heap there before the "
+        f"run (on the owner's Mac only on the owner's word), or point arbiter.gym_url at a build "
+        f"host that is not light (ARBITER_LIGHT_HOST=0 when this one is not light).")
 
 
 def probe_text(name: str, imports: list[str], statement: str) -> str:
@@ -231,11 +240,22 @@ async def run_preflight(gym_url: str, problems: list[Any], *,
         host["light_by"] = "the caller"
     host["light"] = light
     skipped: list[dict[str, Any]] = []
+    left_out: list[dict[str, Any]] = []
     targets = header_targets(problems)
-    if light:  # a heap absent on a light host refuses the run, before any header probe (EVAL4-5)
-        refused = [(t, why) for t in targets for why in [_refuse_reason(t, host)] if why]
-        if refused:
-            raise _refused(host, refused)
+    if light:  # a heap absent on a light host leaves its problems out, before any header probe
+        kept = []
+        for target in targets:
+            absent = _leave_out_reason(target, host)
+            if absent is None:
+                kept.append(target)
+                continue
+            for name in target["problems"]:
+                left_out.append({"problem": name, "imports": target["imports"],
+                                 "heaps": absent[0], "reason": absent[1]})
+                print(f"preflight: {name} left out of the run ({absent[1]})")
+        if not kept:
+            raise _none_left(host, left_out)
+        targets = kept
     for n, target in enumerate(targets):
         reason = _skip_reason(target, host) if light else None
         if reason is not None:
@@ -243,7 +263,7 @@ async def run_preflight(gym_url: str, problems: list[Any], *,
             print(f"preflight: header probe of {', '.join(target['problems'])} skipped "
                   f"({reason}); its heap is there")
             continue
-        missing = (sorted(set(target["sessions"]) - set(host["heaps"])) if host["ok"] else None)
+        missing = (sorted(set(target["sessions"]) - heaps_there(host)) if host["ok"] else None)
         name = HEADER_NAME.format(n=n)
         probe = await _probe(gym_url, name, probe_text(name, target["imports"], '"True"'),
                              target["field"])
@@ -259,5 +279,7 @@ async def run_preflight(gym_url: str, problems: list[Any], *,
                 f"missing parent session, imports from two sessions (the arbiter sends one), or "
                 f"a parent heap that takes longer than ARBITER_BUILD_TIMEOUT_S to build "
                 f"(prebuild it). Every attempt of these problems would score unsolved.")
+    gone = {r["problem"] for r in left_out}  # the problems that run: every other, in order
     return {"server": server, "memory": memory, "probes": probes, "skipped": skipped,
+            "left_out": left_out, "problems_run": [p.name for p in problems if p.name not in gone],
             "light_host": light, "build_host": host}

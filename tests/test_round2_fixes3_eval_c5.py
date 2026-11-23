@@ -12,6 +12,10 @@ and said, no probe build on the Mac); a header of HOL / HOL-Library whose heap i
 as before. When the light host's listing cannot be read, only the HOL heap is known (the contract
 probe built on it): a header that needs anything else is refused.
 
+Since the fourth fix round (C4, owner Q4) such a problem is left out of the run and recorded, and
+only a run with no problem left is refused (``tests/test_round2_fixes4_eval_c4.py``); the tests
+below that name one problem only still see the refusal.
+
 The reviewer's scratch test ``r4audit_EVAL/test_eval_r4.py::test_eval4_5``, inverted. Fakes
 only: no server, no build, no model."""
 from __future__ import annotations
@@ -49,15 +53,22 @@ def _refused(monkeypatch: Any, tmp_path: Path, listing: Any, *imports: List[str]
     return srv, str(info.value)
 
 
-def test_c5_a_light_host_refuses_a_problem_whose_heap_is_absent(monkeypatch: Any,
-                                                                tmp_path: Path) -> None:
+def test_c5_a_light_host_leaves_out_a_problem_whose_heap_is_absent(monkeypatch: Any,
+                                                                   tmp_path: Path) -> None:
     """Reviewer's test_eval4_5, inverted: the Mac's server (darwin heaps), no HOL-Library heap.
-    The run is refused before any header probe; no build moves into an attempt's scoring."""
-    srv, msg = _refused(monkeypatch, tmp_path, NO_LIBRARY, ["Main"], ["HOL-Library.Multiset"])
-    print("\nC5:", msg)
-    assert _headers(srv) == []  # no header probe (no build) was sent
-    assert "Q1" in msg and "HOL-Library" in msg and "light build host" in msg
-    assert "Q0" not in msg  # the Main problem's heap is there
+    No build moves into an attempt's scoring. Since the fourth round (C4, owner Q4) the problem is
+    left out and recorded, and the run goes on with Q0 (it was: the whole run refused)."""
+    srv = _install(monkeypatch)
+    srv.heaps = NO_LIBRARY
+    _a, preflight, _r, _p = _mods(monkeypatch)
+    out = asyncio.run(preflight.run_preflight(
+        "http://arbiter.invalid",
+        _problems(monkeypatch, tmp_path, ["Main"], ["HOL-Library.Multiset"])))
+    print("\nC5:", out["left_out"])
+    assert _headers(srv) == ["HOL"]  # no header probe (no build) of Q1
+    (row,) = out["left_out"]
+    assert row["problem"] == "Q1" and "HOL-Library" in row["reason"] and "light build host" in row["reason"]
+    assert out["problems_run"] == ["Q0"]  # the Main problem's heap is there
 
 
 def test_c5_a_light_host_refuses_a_heavy_problem_whose_heap_is_absent(monkeypatch: Any,

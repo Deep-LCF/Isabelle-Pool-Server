@@ -8,6 +8,9 @@ refused and named, unless ``--include-incomplete`` is given; it then shows its s
 its id. A results.jsonl with no manifest beside it holds legacy rows (written before
 2026-11-21: no run identity, arbiter rule unknown): shown, marked "(legacy)", never rewritten.
 Each such folder (runs/<system>/ itself, or a subfolder such as segment_prompt/) is one row.
+A problem the preflight left out of a run (a light build host lacked its heap; the manifest's
+``preflight.left_out``) has no attempt: it is counted apart (``left out``) and listed with its
+heap and reason, never in pass@1 (owner, 2026-11-23, Q4).
 
 Sledgehammer usage is counted per attempt from the session logs
 (<variant>/logs/<problem>_rep<N>.log):
@@ -58,6 +61,23 @@ def _setup_failed(row: object) -> bool:
     return bool(getattr(row, "setup_failed", False))
 
 
+def _left_out(manifest: dict | None, rows: list) -> list[dict]:
+    """The problems the preflight left out of the run (a light build host lacked their heap:
+    owner, 2026-11-23, Q4), from the run's first start and each resume; one a later segment ran
+    (it has rows) is not left out. They have no attempt: never in pass@1."""
+    if not manifest:
+        return []
+    segments = [manifest.get("preflight") or {}]
+    segments += [(r or {}).get("preflight") or {} for r in manifest.get("resumes") or []]
+    ran = {r.problem for r in rows}
+    seen: dict[str, dict] = {}
+    for seg in segments:
+        for row in seg.get("left_out") or []:
+            if isinstance(row, dict) and row.get("problem") not in ran:
+                seen[str(row.get("problem"))] = row
+    return list(seen.values())
+
+
 def _sledgehammer_counts(variant_dir: Path, rows: list) -> dict[int, int]:
     """rep index -> number of sledgehammer invocations, from session logs.
 
@@ -84,6 +104,7 @@ def summarize(runs_dir: Path, include_incomplete: bool = False) -> None:
     # (system, variant) -> (results_path, rows)
     groups: dict[tuple[str, str], tuple[Path, list]] = {}
     labels: dict[tuple[str, str], str] = {}  # the Variant cell: legacy and status marks
+    manifests: dict[tuple[str, str], dict | None] = {}
     refused: list[str] = []
     for system in SYSTEMS:
         legacy = [k for k, v in LEGACY_SYSTEMS.items() if v == system]
@@ -108,6 +129,7 @@ def summarize(runs_dir: Path, include_incomplete: bool = False) -> None:
                 for r in rows:
                     r.system = LEGACY_SYSTEMS.get(r.system, r.system)
                 groups.setdefault((system, variant), (path, []))[1].extend(rows)
+                manifests[(system, variant)] = manifest
 
     if refused:
         print("Refused (the run is not complete; pass --include-incomplete to show it):")
@@ -122,10 +144,13 @@ def summarize(runs_dir: Path, include_incomplete: bool = False) -> None:
         (system, variant), _ = item
         return (SYSTEMS.index(system), "old" in variant, variant)
 
-    print("| System | Variant | attempts | no verdict | pass@1 | solved | setup failed | mean rounds (solved) | mean productive rounds (solved) | mean wall_s (solved) | mean setup_s | mean first_tool_s | mean total tok (solved) | mean sh calls | attempts w/ sh | trunc | nudges |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    print("| System | Variant | attempts | no verdict | pass@1 | solved | setup failed | left out | mean rounds (solved) | mean productive rounds (solved) | mean wall_s (solved) | mean setup_s | mean first_tool_s | mean total tok (solved) | mean sh calls | attempts w/ sh | trunc | nudges |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     per_variant_sh: dict[tuple[str, str], dict[int, int]] = {}
+    left_by: dict[tuple[str, str], list[dict]] = {}
     for (system, variant), (path, rs) in sorted(groups.items(), key=variant_key):
+        # problems the preflight left out (a light host lacked their heap): no attempt, apart
+        left_by[(system, variant)] = _left_out(manifests.get((system, variant)), rs)
         attempts = len(rs)
         solved = [r for r in rs if r.arbiter_solved]
         no_verdict = sum(1 for r in rs if r.arbiter_no_verdict)  # out of pass@1 (B2, M-N3)
@@ -155,11 +180,19 @@ def summarize(runs_dir: Path, include_incomplete: bool = False) -> None:
         attempts_sh = sum(1 for c in sh_counts.values() if c > 0)
         print(f"| {system} | {labels.get((system, variant), variant)} | {attempts} | {no_verdict} | "
               f"{_fmt(pass_at_1, '.2f')} | "
-              f"{len(solved)} | {setup_failed} | "
+              f"{len(solved)} | {setup_failed} | {len(left_by[(system, variant)])} | "
               f"{_fmt(mean_rounds, '.1f')} | {_fmt(mean_prod, '.1f')} | {_fmt(mean_wall, '.1f')} | "
               f"{_fmt(mean_setup, '.1f')} | {_fmt(mean_first, '.1f')} | "
               f"{_fmt(mean_tok, '.0f')} | {_fmt(mean_sh, '.1f')} | {attempts_sh}/{len(sh_counts) or 0} | "
               f"{truncated} | {nudges} |")
+
+    if any(left_by.values()):
+        print("\nProblems left out by the preflight (a light build host lacked their heap: no "
+              "attempt, not in pass@1):")
+        for (system, variant), rows_left in sorted(left_by.items()):
+            for row in rows_left:
+                print(f"  {system}/{variant}: {row.get('problem')} (heaps "
+                      f"{', '.join(row.get('heaps') or [])}): {row.get('reason')}")
 
     # The modes of the servers that scored the attempts (review §5, audit F7): on a permissive
     # server a final file with ML can forge its own verdict.
