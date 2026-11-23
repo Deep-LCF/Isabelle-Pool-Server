@@ -180,3 +180,59 @@ def test_b3_a_second_sweep_starts_no_second_gc_pass_while_one_runs(monkeypatch):
 
     asyncio.run(go())
     assert order.count("full_gc") == 1 and order.count("relief") == 2, order
+
+
+# ---- B4 (MEM4-4, MEM5-6; owner: before the merge): one credit rule for the dry run and the create -
+
+
+def test_b4_mem5_6_the_facts_and_the_create_agree(monkeypatch):
+    """The reviewer's test_mem5_6, inverted: X ended with 300 MB not yet shown freed; Y, idle and
+    unleased, holds 300 MB; 10500 of 14336 MB. The facts count Y's eviction and X's credit; the
+    create evicts Y and reads 10200: the drop is Y's (each drop taken once, in end order), X keeps
+    its 300 MB: 10200 - 300 + 2048 = 11948, admitted, as the facts said."""
+    reading = {"mb": 10500.0}
+    sm = _create_manager(monkeypatch, reading)
+    sm.memory.last_snapshot = sm.memory.read()
+    sm.note_release(_IdleSession(300, lambda: None))  # X
+    idle = _IdleSession(300, lambda: reading.update(mb=reading["mb"] - 300))  # Y
+    sm._lru[idle.session_id] = idle  # pylint: disable=protected-access
+    said = sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]
+
+    async def create() -> Any:
+        try:
+            return await sm._create_session(["Main"], "HOL", lease_id="L1")  # pylint: disable=protected-access
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            return exc
+
+    got = asyncio.run(create())
+    if hasattr(got, "close"):
+        got.close()
+    assert said["admit"] is True and idle.closed, said
+    assert type(got).__name__ != "MemoryPressure", got  # the create agrees with the facts
+
+
+def test_b4_mem4_4_two_closes_do_not_both_take_one_drop(monkeypatch):
+    """The reviewer's test_mem4_4, inverted: two 3000 MB closes, one 3000 MB drop: the drop is the
+    first-ended's, the other's 3000 MB stays pending."""
+    from server.app.services import memory_policy as mp  # noqa: PLC0415
+    from tests.test_round2_fixes2_memory import _ended, _ledger_manager  # noqa: PLC0415
+    monkeypatch.setitem(mp.SESSION_ESTIMATES_MB, "HOL-Analysis", 4096)
+    sm, snap = _ledger_manager(11500)
+    sm.note_release(_ended(3000))
+    sm.note_release(_ended(3000))
+    assert sm.pending_release_bytes(snap(11500, 14336)) / MB == 6000
+    assert sm.pending_release_bytes(snap(8500, 14336)) / MB == 3000  # one of the two is freed
+    assert sm.pending_release_bytes(snap(5500, 14336)) / MB == 0  # both
+
+
+def test_b4_a_drop_before_a_later_close_is_not_taken_twice(monkeypatch):
+    """X ended at 10500 and showed freed (7500) before Y ended there; then Y frees too (5500): X's
+    drop happened before Y's end, so Y's whole drop is its own and its credit ends."""
+    from tests.test_memory_batch3 import _snap  # noqa: PLC0415
+    from tests.test_round2_fixes2_memory import _ended, _ledger_manager  # noqa: PLC0415
+    sm, snap = _ledger_manager(10500)
+    sm.note_release(_ended(3000))  # X, before 10500
+    sm.memory.last_snapshot = _snap(7500, 14336)  # X shows freed
+    sm.note_release(_ended(2000))  # Y, before 7500
+    assert sm.pending_release_bytes(snap(7500, 14336)) / MB == 2000  # X freed, Y not yet
+    assert sm.pending_release_bytes(snap(5500, 14336)) / MB == 0  # Y freed too
