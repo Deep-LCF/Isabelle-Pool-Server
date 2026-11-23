@@ -71,3 +71,82 @@ def test_b1_a_real_admission_still_prunes_what_the_reading_shows_freed(monkeypat
     reading["mb"] = 7500.0  # the real reading shows the close
     sm.require_memory_for_build("bigstep")  # a build's admission: the real path
     assert ledger == [], ledger
+
+
+# ---- B2 (NET4-4: L1 before L2) and B3 (NET4-2 = MEM4-9: the tier read every sweep) -------------
+
+import asyncio  # noqa: E402
+import time  # noqa: E402
+from typing import List  # noqa: E402
+
+import pytest  # noqa: E402
+
+from server.app.services import memory_gc  # noqa: E402
+from server.app.services.session_manager import SessionManager  # noqa: E402
+from tests import test_isolation_round as tir  # noqa: E402
+from tests.test_round2_fixes2_net import _gc_takes  # noqa: E402
+
+
+class _Tier:
+    """A memory monitor whose reading says ``state``; counts its reads and its relief checks."""
+
+    def __init__(self, state: str, order: List[str], cached: str = "ok") -> None:
+        self.last_state, self.state, self.order = cached, state, order
+
+    def read(self) -> Any:
+        self.order.append("read")
+        self.last_state = self.state
+        return object()
+
+    def can_admit(self, *_a: Any, **_k: Any) -> bool:
+        self.order.append("can_admit")
+        return self.state != "critical"
+
+    def status_dict(self) -> dict:
+        return {}
+
+
+def _idle_pool(monkeypatch: Any, order: List[str], state: str, gc_s: float = 0.0,
+               managed: bool = True, cached: str = "ok") -> Any:
+    sm = SessionManager()
+    sm.memory_management_enabled = managed
+    sm.memory = _Tier(state, order, cached)
+    for _ in range(3):
+        s = tir._session(sm)  # pylint: disable=protected-access
+        s.last_activity = time.time() - 5  # idle 5 s: due at warning and above only
+        _gc_takes(monkeypatch, s, gc_s, order)
+    sm.sample_sessions_rss = lambda: None  # type: ignore[method-assign]
+    sm._relieve_memory_pressure = lambda *_a, **_k: order.append("relief")  # type: ignore
+    sm.gateway = None
+    return sm
+
+
+def test_b2_the_gc_pass_runs_before_the_reliefs_evictions_on_a_fresh_reading(monkeypatch):
+    """The owner's ladder: L1 (the GC) before L2 (the relief's evictions), then the relief decides
+    on a reading taken after the GCs."""
+    order: List[str] = []
+    asyncio.run(_idle_pool(monkeypatch, order, "critical", cached="critical").cleanup_once())
+    assert order.count("full_gc") == 3 and order.count("relief") == 1, order
+    last_gc = max(i for i, o in enumerate(order) if o == "full_gc")
+    assert order.index("relief") > last_gc, order
+    assert "can_admit" in order[last_gc:order.index("relief")], order  # the relief's own reading
+
+
+def test_b2_the_gc_pass_keeps_its_bound_before_the_relief(monkeypatch):
+    order: List[str] = []
+    sm = _idle_pool(monkeypatch, order, "critical", gc_s=0.25, cached="critical")
+    sm.sweep_interval = lambda: 1.0  # type: ignore[method-assign]  # half: 0.5 s
+    t0 = time.time()
+    asyncio.run(sm.cleanup_once())
+    assert 1 <= order.count("full_gc") <= 3 and order[-1] == "relief" and time.time() - t0 < 1.2, order
+
+
+def test_b2_no_gc_pass_in_a_sweep_that_found_the_gateway_dead(monkeypatch):
+    """NET4-5's N8: the provers went with the gateway; the recovery runs, no GC."""
+    order: List[str] = []
+    sm = _idle_pool(monkeypatch, order, "critical", cached="critical")
+    sm.gateway = object()
+    sm.gateway_alive = lambda: False  # type: ignore[method-assign]
+    sm._ensure_gateway = lambda: order.append("recover")  # type: ignore[method-assign]
+    asyncio.run(sm.cleanup_once())
+    assert "recover" in order and "full_gc" not in order, order

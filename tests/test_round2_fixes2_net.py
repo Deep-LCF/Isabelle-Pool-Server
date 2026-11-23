@@ -139,12 +139,13 @@ def _six_idle(monkeypatch: Any, order: List[str], gc_s: float) -> Any:
     return sm
 
 
-def test_f2_the_relief_runs_before_the_gc_pass(monkeypatch):
-    """The reviewer's test_net3_3, inverted: the relief does not wait for six GCs."""
+def test_f2_the_sweep_calls_the_bounded_gc_pass_then_the_relief(monkeypatch):
+    """The reviewer's test_net3_3: the relief waits for no unbounded GC pass. Since the third fix
+    round (owner, NET4-4: L1 before L2) the bounded GC pass runs first, then the relief."""
     order: List[str] = []
     sm = _six_idle(monkeypatch, order, 0.0)
     asyncio.run(sm.cleanup_once())
-    assert order[0] == "relief" and order.count("full_gc") == 6  # the sweep calls the GC pass
+    assert order.count("full_gc") == 6 and order[-1] == "relief"  # the sweep calls the GC pass
 
 
 def test_f2_the_gc_pass_keeps_a_time_bound_per_sweep(monkeypatch):
