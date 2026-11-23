@@ -259,11 +259,12 @@ async def sledgehammer(ctx: Context, timeout_s: int = 30) -> str:
     Paste a suggestion from `suggestions` verbatim into your next verify_chunk — do not
     paraphrase it. timeout_s (default 30) bounds the search; on timeout retry
     once on a smaller sub-goal rather than inventing your own solver call.
-    A proof found that rests on a lemma still containing `sorry` (or that could not be checked
-    for that) is no proof and is never offered: it is never in `suggestions` or `raw_output`,
-    only in `rests_on_sorry` ({method, lemmas, reason}), and `success` is false unless another
-    proof rests on none. Never paste a `rests_on_sorry` method: prove or fix the lemmas it names
-    first."""
+    A proof found that rests on a lemma still containing `sorry`, or uses an assumption whose
+    `obtain` or `consider` still has `sorry` (or that could not be checked for that), is no proof
+    and is never offered: it is never in `suggestions` or `raw_output`, only in `rests_on_sorry`
+    ({method, lemmas, assumptions, reason}), and `success` is false unless another proof rests
+    on none. Never paste a `rests_on_sorry` method: prove or fix the lemmas it names, or the
+    obtain / consider of the assumptions it names, first."""
     c = await pool.client()
     cur = pool.require_current(ctx)
     return json.dumps(sledgehammer_answer(_seen(ctx, cur, await c.sledgehammer(

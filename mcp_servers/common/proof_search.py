@@ -1,8 +1,9 @@
 """Interactive sledgehammer answers as the agent sees them (owner Q3, round 2 fixes 2, A5).
 
-A proof sledgehammer found that rests on a lemma still containing ``sorry``, or that could not
-be checked for that, is no proof: the server lists it only in ``rests_on_sorry``
-(``{method, lemmas, reason}``), never in ``suggestions``, ``raw_output`` or ``results`` (the
+A proof sledgehammer found that rests on a lemma still containing ``sorry``, uses an assumption
+whose ``obtain`` or ``consider`` still has ``sorry``, or that could not be checked for that, is
+no proof: the server lists it only in ``rests_on_sorry`` (``{method, lemmas, assumptions,
+reason}``), never in ``suggestions``, ``raw_output`` or ``results`` (the
 printed "Try this" list the prompts quote). The MCP offers none of them as a proof: it drops
 their lines from those lists too (a server older than A5 still printed them) and says what the
 ``rests_on_sorry`` list is. Used by both MCP servers' sledgehammer tools.
@@ -18,9 +19,11 @@ from typing import Any, Dict, List
 _TRY_THIS = re.compile(r"Try this:\s*(.+?)\s*(?:\(\s*[\d.]+\s*(?:ms|s)\s*\))?\s*$")
 RESTING_ADVICE = (
     "rests_on_sorry lists proofs that sledgehammer found but that are NOT proofs: each rests on "
-    "a lemma that still contains sorry (its `lemmas`), or could not be checked for that (its "
+    "a lemma that still contains sorry (its `lemmas`), uses an assumption whose `obtain` or "
+    "`consider` still has sorry (its `assumptions`), or could not be checked for that (its "
     "`reason`). Never paste one: a false lemma makes anything provable. Prove or fix those "
-    "lemmas first, then call sledgehammer again.")
+    "lemmas, and the `obtain` or `consider` steps that give those assumptions, first, then "
+    "call sledgehammer again.")
 PRINTED_LISTS = ("suggestions", "results")
 
 

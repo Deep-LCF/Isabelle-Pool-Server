@@ -282,11 +282,12 @@ async def isabelle_sledgehammer(
     suggestions; paste a suggestion from `suggestions` / `results` verbatim into the file (or
     test it first with isabelle_multi_attempt). {found, results} or {found:false, error:'no
     open goal at line N'}. The server bounds concurrent sledgehammers globally.
-    A proof found that rests on a lemma still containing `sorry` (or that could not be checked
-    for that) is no proof and is never offered: it is never in `suggestions`, `results` or
-    `raw_output`, only in `rests_on_sorry` ({method, lemmas, reason}), and `found` / `success`
-    is false unless another proof rests on none. Never paste a `rests_on_sorry` method: prove
-    or fix the lemmas it names first.
+    A proof found that rests on a lemma still containing `sorry`, or uses an assumption whose
+    `obtain` or `consider` still has `sorry` (or that could not be checked for that), is no proof
+    and is never offered: it is never in `suggestions`, `results` or `raw_output`, only in
+    `rests_on_sorry` ({method, lemmas, assumptions, reason}), and `found` / `success` is false
+    unless another proof rests on none. Never paste a `rests_on_sorry` method: prove or fix the
+    lemmas it names, or the obtain / consider of the assumptions it names, first.
     """
     binding, _ = await _bound_synced(file_path, ctx)
     if line is None:
