@@ -37,10 +37,16 @@ for at most 60 s while the MCP process lives) and polling a running fill job's s
 streamable HTTP, a closed stdio transport, the MCP's shutdown), the MCP releases every file
 session that connection held, as `isabelle_close` would (warm; torn down with
 `ISABELLE_MCP_LSP_CLOSE_DESTROYS`), and the MCP keeps nothing of the connection. The server
-ends a running fill job with its lease. A session still busy (an operation the connection
-started still runs on the server) is offered its close again, every 0.5 s for the first 5 s,
-then every 5 s, until the server accepts, for at most 60 s while the MCP process lives.
-**Under stdio the process does not live that long:** mcp's own stdio client (the one the
+ends a running fill job with its lease. Every file is offered its release at once, so a slow
+release (one whose fill job the server stops first) holds back no other. A session still busy
+(an operation the connection started still runs on the server) is offered its close again,
+every 0.5 s for the first 5 s, then every 5 s, until the server accepts, for at most 60 s while
+the MCP process lives. **Under stdio the end of the session is the end of the process:** at
+stdin EOF and at SIGTERM the MCP also closes its warm scratch sessions (those
+`isabelle_multi_attempt` / `isabelle_run_code` keep for reuse, one a cut call still used, and
+one whose earlier close was refused), together with the file releases. Under streamable HTTP
+the scratch sessions stay warm for the other connections. **Under stdio the process does not
+live long:** mcp's own stdio client (the one the
 MCP-comparison harness uses) sends SIGTERM 2 s after it closes stdin, and SIGKILL 2 s after
 that. On SIGTERM (with or without a closed stdin) the MCP releases what is left and waits at
 most 1.5 s more for the closes still offered, then ends. **A session whose operation outlasts
@@ -157,8 +163,11 @@ ISABELLE_MCP_LSP_TRANSPORT=streamable-http PYTHONPATH=. python -m mcp_servers.ls
 - Header imports must be qualified heap names for heap-backed files
   (`imports "MySession.Bar"`); bare project-relative names fail the header gate
   (server-side normalization is a documented deferral).
-- Scratch sessions are held leased for reuse; they are reclaimed by the
-  server's abandoned-lease reaper if the MCP dies.
+- Scratch sessions are held leased for reuse. Under stdio the MCP closes them when its process
+  ends (stdin EOF or SIGTERM; see "When a connection ends"); a scratch session still busy past
+  that grace, or one held by an MCP that was killed (SIGKILL, a crash), stays leased until the
+  server's lease reaper (`ISABELLE_MAX_LEASE_AGE`, 7200 s after its last use). Under streamable
+  HTTP they stay warm while the process lives (`isabelle_release_idle()` closes them).
 - No completions / code actions / widgets yet.
 
 ## Module layout

@@ -33,7 +33,11 @@ still busy (it stays leased until the server's lease reaper), then ends the proc
 SIGTERM would have. ``close_when_free`` offers a busy session's close every ``CLOSE_SOON_S``
 for its first ``CLOSE_SOON_FOR_S``, so a session whose operation ends within the grace is
 closed in it. One whose operation outlasts the grace cannot be: the server refuses to close a
-busy session, and the process ends first.
+busy session, and the process ends first. Under stdio the end of the run is the end of the
+process, so the end release (at stdin EOF) and the SIGTERM also release what the process holds
+for every connection (``Connections.release_shared``: the LSP's warm scratch sessions; never at
+a streamable-HTTP connection's end, where other connections still use them), and everything is
+released at once, so one slow release holds back no other (re-audit MCP3-1).
 
 Weak references, the second safety (owner decision M7, 2026-11-20): no structure of either
 pool keeps a caller's MCP session object alive. The pools key every record by a ``Conn``
@@ -89,6 +93,10 @@ TERM_BUDGET_S = 1.5
 IDLE_RELEASE_S = 0.0  # the default idle release (M8): off (owner, 2026-11-21; D5 replaces it)
 
 _RUN: ContextVar[Optional[Set[Any]]] = ContextVar("ips_mcp_session_run", default=None)
+# set while ``run_stdio`` serves: the end of the run is the end of the process, which then also
+# releases what it holds for every connection (``Connections.end_shared``; MCP3-1)
+_PROCESS_END: ContextVar[Optional[Callable[[], Awaitable[Any]]]] = ContextVar(
+    "ips_mcp_process_end", default=None)
 # the end releases running now (``_end``): a SIGTERM waits for them within its budget
 _ENDING: Set["asyncio.Future[None]"] = set()
 # the sessions whose close ``close_when_free`` is offering again (session id -> loop time)
@@ -134,12 +142,17 @@ class Connections:
 
     ``release(conn)`` is the pool's release of what a connection holds (the ``on_end`` path,
     with server calls); ``forget(conn)`` drops the pool's records of it without a server call
-    and returns the sessions it held, as residue rows."""
+    and returns the sessions it held, as residue rows. ``release_shared()`` releases what the
+    process holds for every connection (the LSP's warm scratch pool): only when the process
+    ends under stdio (MCP3-1)."""
 
     def __init__(self, release: Release, forget: Forget, *, idle_s: float = 0.0,
-                 setting: str = "", hint: str = "") -> None:
+                 setting: str = "", hint: str = "",
+                 release_shared: Optional[Callable[[], Awaitable[Any]]] = None) -> None:
         self._release = release
         self._forget = forget
+        self._release_shared = release_shared
+        self._shared_ended = False
         self.idle_s = idle_s  # M8: 0 disables the idle release
         self.setting = setting  # the env var that sets idle_s (named in the notice)
         self.hint = hint  # how the caller starts again (the notice's last words)
@@ -198,14 +211,27 @@ class Connections:
         return [c for c in conns + [self.default] if not c.ended]
 
     async def end_all(self) -> None:
-        """Release what every live connection holds, as ``on_end`` does (a SIGTERM under
-        stdio, ``run_stdio``)."""
-        for conn in self.all():
-            try:
-                await self._release(conn)
-            except Exception:  # pylint: disable=broad-exception-caught
-                log.exception("releasing the sessions of MCP connection %s failed", conn.label)
-            self.forget_key(conn)
+        """Release what every live connection holds, as ``on_end`` does, and what the process
+        holds for all of them (a SIGTERM under stdio, ``run_stdio``): all at once (MCP3-1)."""
+        await asyncio.gather(*(self._end_one(conn) for conn in self.all()), self.end_shared())
+
+    async def _end_one(self, conn: Conn) -> None:
+        try:
+            await self._release(conn)
+        except Exception:  # pylint: disable=broad-exception-caught
+            log.exception("releasing the sessions of MCP connection %s failed", conn.label)
+        self.forget_key(conn)
+
+    async def end_shared(self) -> None:
+        """The process ends under stdio (stdin EOF or SIGTERM): release what it holds for every
+        connection (``release_shared``), once (MCP3-1)."""
+        if self._release_shared is None or self._shared_ended:
+            return
+        self._shared_ended = True
+        try:
+            await self._release_shared()
+        except Exception:  # pylint: disable=broad-exception-caught
+            log.exception("releasing what the MCP process holds for every connection failed")
 
     def forget_key(self, conn: Conn) -> None:
         """The connection's MCP session ended and the pool released what it held: the handle
@@ -380,16 +406,26 @@ def release_on_end(server: Any, on_end: Callable[[Any], Awaitable[Any]],
             return await run(*args, **kwargs)
         finally:
             _RUN.reset(token)
-            await _end(keys, on_end, END_BUDGET_S if budget_s is None else budget_s)
+            await _end(keys, on_end, END_BUDGET_S if budget_s is None else budget_s,
+                       _PROCESS_END.get())
 
     wrapped.releases_on_end = True  # type: ignore[attr-defined]
     server.run = wrapped
 
 
-async def _end(keys: Set[Any], on_end: Callable[[Any], Awaitable[Any]],
-               budget_s: float) -> None:
-    if not keys:
+async def _end(keys: Set[Any], on_end: Callable[[Any], Awaitable[Any]], budget_s: float,
+               process_end: Optional[Callable[[], Awaitable[Any]]] = None) -> None:
+    """Release each key of the ended run and, when the run was the process's own (stdio),
+    what the process holds for every connection: all at once (MCP3-1)."""
+    if not keys and process_end is None:
         return
+
+    async def one(key: Any) -> None:
+        try:
+            await on_end(key)
+        except Exception:  # pylint: disable=broad-exception-caught
+            log.exception("releasing the sessions of an ended MCP session failed")
+
     done: "asyncio.Future[None]" = asyncio.get_running_loop().create_future()
     _ENDING.add(done)  # a SIGTERM that comes meanwhile waits for this release (run_stdio)
     try:
@@ -397,11 +433,8 @@ async def _end(keys: Set[Any], on_end: Callable[[Any], Awaitable[Any]],
         # runs
         with anyio.CancelScope(shield=True):
             with anyio.move_on_after(budget_s):
-                for key in list(keys):
-                    try:
-                        await on_end(key)
-                    except Exception:  # pylint: disable=broad-exception-caught
-                        log.exception("releasing the sessions of an ended MCP session failed")
+                await asyncio.gather(*(one(key) for key in list(keys)),
+                                     *([process_end()] if process_end is not None else []))
     finally:
         _ENDING.discard(done)
         done.set_result(None)
@@ -455,13 +488,15 @@ def run_stdio(mcp: Any, connections: Connections) -> None:
     """Serve ``mcp`` over stdio, as ``mcp.run(transport="stdio")`` does, and release what the
     process holds when a SIGTERM comes (re-audit MCP2-4). A stdio client ends the process with
     a closed stdin (the end hook releases), a SIGTERM, or both: mcp's own client sends SIGTERM
-    2 s after it closes stdin, and SIGKILL 2 s after that; memscale's sends SIGTERM alone."""
+    2 s after it closes stdin, and SIGKILL 2 s after that; memscale's sends SIGTERM alone. Both
+    ends also release what the process holds for every connection (``end_shared``, MCP3-1)."""
     anyio.run(_serve_stdio, mcp, connections)
 
 
 async def _serve_stdio(mcp: Any, connections: Connections) -> None:
     loop = asyncio.get_running_loop()
     installed = on_sigterm(loop, connections.end_all, _exit_by_sigterm(loop))
+    _PROCESS_END.set(connections.end_shared)  # the run's end is the process's (MCP3-1)
     try:
         await mcp.run_stdio_async()
     finally:
