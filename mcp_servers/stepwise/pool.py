@@ -21,6 +21,7 @@ from ..common import (
     KIND_THEORY,
     GymClientMixin,
     SessionRegistry,
+    is_not_found,
     translate_http_error,
 )
 from ..common.connections import Connections, close_when_free
@@ -69,16 +70,45 @@ class SessionPool(GymClientMixin):
         self.connections.forget_key(key)
 
     async def release_connection(self, key: Any) -> List[str]:
-        """Close the theory session ``key`` held (its MCP session ended, common.connections,
-        re-audit MCP-1), as close_theory does; a session still busy is closed once the server
-        accepts. The pool keeps nothing of ``key``. What it closed, in words."""
+        """Close every session ``key`` holds (its MCP session ended, common.connections,
+        re-audit MCP-1), as close_theory does, all at once: its theory, and each session a
+        ``verify_batch`` item or an ``enter_theory`` held whose own close was not seen (a call
+        the end cut, a refused close: re-audit MCP4-2). A session still busy is closed once the
+        server accepts. The pool keeps nothing of ``key``: its records go before the first
+        await, so a second release that overlaps this one (the end and a collected session
+        object, M7) closes nothing twice. What it closed, in words."""
         async with self._lock:
             cur = self._current.pop(key, None)
-        if cur is not None and await self._safe_close(cur) is not None:
-            self.registry.unregister(cur.session_id)  # busy: an operation still runs on it
-            await close_when_free(await self.client(), cur.session_id, cur.lease_id)
-        self.registry.drop_owner(key)
-        return [f"theory {cur.theory} (its proof state is gone)"] if cur is not None else []
+            entries = self.registry.drop_owner(key)
+        held = {e.session_id: (e.lease_id, e.label) for e in entries}
+        if cur is not None:
+            held[cur.session_id] = (cur.lease_id, None)
+        await asyncio.gather(*(self._end_close(sid, lease) for sid, (lease, _) in held.items()))
+        what = [f"theory {cur.theory} (its proof state is gone)"] if cur is not None else []
+        return what + [f"{label or 'a session'} (left by a call that did not end)"
+                       for sid, (_, label) in held.items() if cur is None or sid != cur.session_id]
+
+    async def _end_close(self, session_id: str, lease_id: Optional[str]) -> None:
+        """Close one session at a connection's end; busy (409): close it once the server
+        accepts (``close_when_free``)."""
+        c = await self.client()
+        try:
+            await c.close_session(session_id, lease_id=lease_id)
+        except httpx.HTTPStatusError as e:
+            if not is_not_found(e) and e.response is not None and e.response.status_code == 409:
+                await close_when_free(c, session_id, lease_id)
+        except Exception:  # pylint: disable=broad-exception-caught  # the server is away
+            pass
+        self.registry.unregister(session_id)
+
+    async def _close_seen(self, session_id: str, lease_id: Optional[str]) -> bool:
+        """Close a session a call held; True once the close is seen (accepted, or the session
+        was gone). A cancellation passes through: the record stays for the end release."""
+        try:
+            await (await self.client()).close_session(session_id, lease_id=lease_id)
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            return is_not_found(e)
+        return True
 
     def forget_connection(self, key: Any) -> List[Dict[str, Any]]:
         """Drop every record of ``key`` without a server call (M7: its session object was
@@ -91,14 +121,18 @@ class SessionPool(GymClientMixin):
                  for e in self.registry.drop_owner(key) if e.session_id not in seen]
         return rows
 
-    async def _begin_theory(self, name: str, imports: List[str], field: str):
+    async def _begin_theory(self, name: str, imports: List[str], field: str, owner: Any = None,
+                            kind: str = KIND_THEORY, label: Optional[str] = None):
         """Acquire a leased session and enter+begin the theory. The SERVER builds the
         correctly-quoted `theory ... begin` header from `imports` (see session.enter_thy),
         so the MCP layer never constructs Isar header text or worries about quoting.
 
-        If enter_theory fails, the just-acquired session is closed before re-raising —
-        otherwise it would stay exclusively leased (invisible to acquire_session) until
-        the server's abandoned-lease reaper fires (MAX_LEASE_AGE, 2h)."""
+        The session is recorded for ``owner`` (the caller's connection) as soon as it is
+        acquired, so the connection's end release closes it even when this call is cut
+        (re-audit MCP4-2). If enter_theory fails, the just-acquired session is closed before
+        re-raising — otherwise it would stay exclusively leased (invisible to acquire_session)
+        until the server's abandoned-lease reaper fires (MAX_LEASE_AGE, 2h); the record goes
+        only once that close is seen."""
         c = await self.client()
         # reuse_dirty=False: never accept a pooled session that has ANY command
         # history. A leaked dirty session once let an agent see a PREVIOUS
@@ -107,13 +141,13 @@ class SessionPool(GymClientMixin):
         # the dirty session escaped its lease.
         sp = await c.acquire_session(list(imports), field, reuse_dirty=False)
         sid, lease = sp["session_id"], sp.get("lease_id")
+        self.registry.register(sid, lease, kind, owner, label=label or f"theory {name}",
+                               imports=tuple(imports))
         try:
             await c.enter_theory(sid, name, imports=list(imports), lease_id=lease)
         except BaseException:
-            try:
-                await c.close_session(sid, lease_id=lease)
-            except Exception:
-                pass
+            if await self._close_seen(sid, lease):  # a cut close keeps the record (MCP4-2)
+                self.registry.unregister(sid)
             raise
         return sid, lease
 
@@ -123,7 +157,7 @@ class SessionPool(GymClientMixin):
             old = self._current.pop(key, None)
         if old is not None:
             await self._safe_close(old)
-        sid, lease = await self._begin_theory(name, imports, field)
+        sid, lease = await self._begin_theory(name, imports, field, owner=key)
         cur = Current(session_id=sid, lease_id=lease, theory=name)
         self.registry.register(
             sid, lease, KIND_THEORY, key, label=f"theory {name}", imports=tuple(imports)
@@ -202,15 +236,8 @@ class SessionPool(GymClientMixin):
             async with sem:
                 sid = lease = None
                 try:
-                    sid, lease = await self._begin_theory(name, imports, field)
-                    self.registry.register(
-                        sid,
-                        lease,
-                        KIND_BATCH,
-                        owner,
-                        label=f"batch {name}",
-                        imports=tuple(imports),
-                    )
+                    sid, lease = await self._begin_theory(name, imports, field, owner=owner,
+                                                          kind=KIND_BATCH, label=f"batch {name}")
                     rep = await c.verify_chunk(sid, chunk, timeout=timeout, lease_id=lease)
                     cmds = rep.get("commands", []) or []
                     return {
@@ -242,11 +269,9 @@ class SessionPool(GymClientMixin):
                 except Exception as e:  # noqa: BLE001
                     return {"name": name, "error": f"{type(e).__name__}: {e}"}
                 finally:
-                    if sid is not None:
+                    # the record goes once the close is seen: a close the end of the MCP session
+                    # cut, or one the server refused, is offered again by the end release (MCP4-2)
+                    if sid is not None and await self._close_seen(sid, lease):
                         self.registry.unregister(sid)
-                        try:
-                            await c.close_session(sid, lease_id=lease)
-                        except Exception:
-                            pass
 
         return list(await asyncio.gather(*(run_one(it) for it in items)))

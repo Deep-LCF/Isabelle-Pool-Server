@@ -10,7 +10,10 @@ client wrappers added in Phase 0); it does **not** modify or patch Isabelle.
   each MCP connection gets its own isolated Isabelle session. When the connection's MCP
   session ends (the client's DELETE under streamable HTTP, a closed stdio transport, a
   SIGTERM under stdio), that session is closed; a reconnect is a new MCP session and starts
-  with `enter_theory`. One still busy (an operation still runs on it) is offered its close
+  with `enter_theory`. So is each session a `verify_batch` item or an `enter_theory` call
+  held whose own close was not seen: the session stays in the connection's record from its
+  acquire until its close is seen, so a call that the end cut (mcp cancels the calls in flight
+  when the stdio transport closes) leaves nothing leased (re-audit MCP4-2). One still busy (an operation still runs on it) is offered its close
   again until the server accepts, for at most 60 s while the MCP process lives; under stdio
   that is seconds (mcp's own client sends SIGTERM 2 s after it closes stdin and SIGKILL 2 s
   later; on SIGTERM the MCP waits at most 1.5 s more), so a session whose operation outlasts
