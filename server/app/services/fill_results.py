@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from server.app.services import fill_checks, fill_ends, fill_final, fill_splits, fill_stages
+from server.app.services import fill_checks, fill_ends, fill_final, fill_rows, fill_splits, fill_stages
 from server.app.services.success_checker import SH_PROVED
 
 OUTCOME_SKIPPED = "skipped"  # fill_sorries.OUTCOME_SKIPPED (that module imports this one)
@@ -45,7 +45,7 @@ def _leaf_rows(job: Any, row: Any, running: bool) -> List[Dict[str, Any]]:
     keys = ("outcome", "method", "reason", "stage", "goal", "nitpick", "rests_on", "lemma_rests_on",
             "confirmed")
     return [{"leaf": i, **{k: d[k] for k in keys}}
-            for i, d in enumerate((fill_final.shown_row(job, lr, lr.to_dict(running=running))
+            for i, d in enumerate((fill_rows.shown_row(job, lr, lr.to_dict(running=running))
                                    for lr in leaves_of(job, row)), 1)]
 
 
@@ -54,11 +54,11 @@ def status_body(job: Any, queue_wait_s: float = 0.0,
     """The §3.2 status body (was ``FillJob.to_dict``). A proof the final check has not confirmed
     yet is not shown as one: its row reads ``awaiting_check``, and neither ``patched_text`` nor
     ``filled`` holds it (third fix round A1, ``fill_final.shown_text``)."""
-    patched = fill_final.shown_text(job)
+    patched = fill_rows.shown_text(job)
     over = job.status in ("done", "cancelled", "error")
     rows = []
     for r in job.results:
-        row = fill_final.shown_row(job, r, r.to_dict(running=not over))
+        row = fill_rows.shown_row(job, r, r.to_dict(running=not over))
         if r.stage == fill_splits.STAGE_SPLIT and leaves_of(job, r):
             row["leaves"] = _leaf_rows(job, r, not over)
         rows.append(row)
@@ -82,8 +82,8 @@ def status_body(job: Any, queue_wait_s: float = 0.0,
         "error": job.error,
         "stopped_by": fill_ends.word(getattr(job, "stopped_by", None)),  # who stopped it (C1)
         "sledgehammer_peak_mb": round(job.peak_rss_bytes / (1024.0 * 1024.0), 1),
-        "stages": fill_stages.stage_counts([r for r in job.results if not fill_final.awaiting(job, r)],
-                                           open_=sum(1 for r in job.results if fill_final.awaiting(job, r))),
+        "stages": fill_stages.stage_counts([r for r in job.results if not fill_rows.awaiting(job, r)],
+                                           open_=sum(1 for r in job.results if fill_rows.awaiting(job, r))),
         "parallel": job.parallel,
         "final_check": getattr(job, "final_check", None) or (  # fill_final (A2)
             {"status": "running", "loads": 0, "reason": None, "cause": None, "document_holds_patched_text": None,
