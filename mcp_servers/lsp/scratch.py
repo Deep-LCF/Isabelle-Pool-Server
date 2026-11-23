@@ -4,7 +4,8 @@
 Scratch sessions are leased sessions keyed by context (task_group, heap_session, imports,
 field), kept warm and reused: each use is a load_document reset, so candidates never pollute
 each other. Every connection of the process shares them (registry ``SHARED_KINDS``). A warm
-session the server lost (a 404) is dropped, and the call answers ``session_gone``
+session the server lost (a 404, or an answer that says ``state: discarded``, MCP4-1) is dropped,
+and a 404 answers ``session_gone``
 (``scratch_gone``): the MCP never repeats a caller's call (owner decision M3); the caller's
 next call takes a fresh session.
 
@@ -24,7 +25,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 import httpx
 
-from ..common import KIND_SCRATCH, SessionRegistry, ToolNames, is_lost, is_not_found
+from ..common import KIND_SCRATCH, SessionRegistry, ToolNames, is_discarded, is_lost, is_not_found
 from ..common.connections import close_when_free
 from ..common.memory_advice import contract_answer, parse_http_error
 from .config import Config
@@ -34,6 +35,10 @@ log = logging.getLogger(__name__)
 SCRATCH_GONE = ("The warm scratch session this call took was gone (see detail): nothing ran on "
                 "it, and the MCP dropped it, so your next call takes a fresh one. The MCP does "
                 "not repeat the call for you: whether to call again is yours to decide.")
+# a scratch call whose answer says ``state: discarded`` (its prover died; MCP4-1)
+SCRATCH_DISCARDED = ("The scratch session's prover died, so the server discarded it: the MCP "
+                     "dropped it, and your next isabelle_run_code or isabelle_multi_attempt call "
+                     "takes a fresh scratch session. The MCP does not repeat the call for you.")
 
 
 def scratch_gone(exc: BaseException, tools: ToolNames) -> Dict[str, Any]:
@@ -183,9 +188,14 @@ class ScratchPoolMixin:
         timed-out chunk took it down), the bracket drops it and the error goes to the caller
         (the tools answer ``scratch_gone``): the call is not repeated (owner decision M3,
         2026-11-20; it used to run once more on a fresh session, which a heavy or a
-        memory-starved call must not do unasked). The caller's next call takes a fresh one."""
+        memory-starved call must not do unasked). The caller's next call takes a fresh one. An
+        answer that says ``state: discarded`` (a 200 whose prover was found dead, MCP4-1) lets
+        the session go too: the bracket then never hands it out again."""
         async with self.scratch_session(key) as (session_id, lease_id):
-            return await fn(session_id, lease_id)
+            out = await fn(session_id, lease_id)
+            if is_discarded(out):  # the server discarded it: no close, no requeue
+                self.registry.unregister(session_id)
+            return out
 
     async def release_scratch(self, key: Tuple, session_id: str, lease_id: str) -> None:
         """Back to the warm queue, unless the pool let the session go meanwhile (no longer

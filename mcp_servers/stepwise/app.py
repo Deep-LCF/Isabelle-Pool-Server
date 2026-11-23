@@ -15,7 +15,7 @@ from mcp.server.fastmcp import Context, FastMCP
 
 from client.async_client import PoolAsyncClient
 
-from ..common import is_lost, make_guard
+from ..common import is_discarded, is_lost, make_guard
 from ..common.connections import release_on_end, run_stdio
 from ..common.memory_advice import memory_status_answer, translate_http_error
 from ..common.proof_search import sledgehammer_answer
@@ -62,6 +62,19 @@ def tool(**kw: Any) -> Callable[[_F], _F]:
     return deco
 
 
+def _seen(ctx: Optional[Context], body: Any) -> Any:
+    """An answer that says ``state: discarded`` (a 200 whose prover was found dead, as a kernel
+    OOM kill leaves it; re-audit MCP4-1): the connection's theory is gone, so the pool drops it
+    and the next call asks for enter_theory instead of answering ``session_gone``."""
+    if is_discarded(body):
+        pool.lose_current(pool.conn_key(ctx))
+    return body
+
+
+DISCARDED_LINE = ("  NOTE: the session was discarded (its prover died): the MCP dropped this theory; "
+                  "call enter_theory(name, imports) to start again.")
+
+
 def _failure_lines(report: Dict[str, Any]) -> List[str]:
     """Why a chunk failed, the state it left and the retry, and the facts on failed proofs or
     oracles (caller-reporting M15: the terse form dropped error_kind and the rows; the detailed
@@ -74,6 +87,8 @@ def _failure_lines(report: Dict[str, Any]) -> List[str]:
         lines.append("  " + " ".join(meta))
     if report.get("note"):
         lines.append(f"  NOTE: {report['note']}")
+    if report.get("state") == "discarded":
+        lines.append(DISCARDED_LINE)
     for row in report.get("failed_proofs") or []:
         lines.append(f"  FAILED PROOF: fact `{row.get('fact')}` rests on a proof that failed ({row.get('error')})")
     for row in report.get("oracles") or []:
@@ -185,7 +200,8 @@ async def verify_chunk(text: str, ctx: Context, timeout: float = Config.CHUNK_TI
     """
     c = await pool.client()
     cur = pool.require_current(ctx)
-    report = await c.verify_chunk(cur.session_id, text, timeout=timeout, lease_id=cur.lease_id)
+    report = _seen(ctx, await c.verify_chunk(cur.session_id, text, timeout=timeout,
+                                             lease_id=cur.lease_id))
     return _render_chunk(report, detail)
 
 
@@ -196,7 +212,8 @@ async def proof_state(ctx: Context) -> str:
     (or before sledgehammer)."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(await c.get_proof_state(cur.session_id, lease_id=cur.lease_id), default=str)
+    return json.dumps(_seen(ctx, await c.get_proof_state(cur.session_id, lease_id=cur.lease_id)),
+                      default=str)
 
 
 @tool()
@@ -204,7 +221,8 @@ async def source(ctx: Context) -> str:
     """Current theory source as the prover sees it."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(await c.get_source(cur.session_id, lease_id=cur.lease_id), default=str)
+    return json.dumps(_seen(ctx, await c.get_source(cur.session_id, lease_id=cur.lease_id)),
+                      default=str)
 
 
 @tool()
@@ -226,7 +244,8 @@ async def diagnostic(command: str, ctx: Context) -> str:
     """
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(await c.diagnostic(cur.session_id, command, lease_id=cur.lease_id), default=str)
+    return json.dumps(_seen(ctx, await c.diagnostic(cur.session_id, command, lease_id=cur.lease_id)),
+                      default=str)
 
 
 @tool()
@@ -245,8 +264,8 @@ async def sledgehammer(ctx: Context, timeout_s: int = 30) -> str:
     first."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(sledgehammer_answer(await c.sledgehammer(
-        cur.session_id, timeout_s=timeout_s, lease_id=cur.lease_id)), default=str)
+    return json.dumps(sledgehammer_answer(_seen(ctx, await c.sledgehammer(
+        cur.session_id, timeout_s=timeout_s, lease_id=cur.lease_id))), default=str)
 
 
 @tool()
@@ -254,7 +273,8 @@ async def checkpoint(ctx: Context) -> str:
     """Save a checkpoint of the current proof state; returns {checkpoint_id, timestamp}."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(await c.save_checkpoint(cur.session_id, lease_id=cur.lease_id), default=str)
+    return json.dumps(_seen(ctx, await c.save_checkpoint(cur.session_id, lease_id=cur.lease_id)),
+                      default=str)
 
 
 @tool()
@@ -262,7 +282,8 @@ async def restore(checkpoint_id: int, ctx: Context) -> str:
     """Restore a previously saved checkpoint."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(await c.restore_checkpoint(cur.session_id, checkpoint_id, lease_id=cur.lease_id), default=str)
+    return json.dumps(_seen(ctx, await c.restore_checkpoint(cur.session_id, checkpoint_id,
+                                                         lease_id=cur.lease_id)), default=str)
 
 
 @tool()
@@ -276,7 +297,8 @@ async def rollback(ctx: Context) -> str:
     c = await pool.client()
     cur = pool.require_current(ctx)
     try:
-        return json.dumps(await c.rollback(cur.session_id, lease_id=cur.lease_id), default=str)
+        return json.dumps(_seen(ctx, await c.rollback(cur.session_id, lease_id=cur.lease_id)),
+                          default=str)
     except httpx.HTTPStatusError as e:  # the server's why/state/retry, not "Client error 409 for url" (M13)
         if is_lost(e):  # the session is gone: dropped, as the guard drops it (MCP3-2)
             pool.lose_current(pool.conn_key(ctx))

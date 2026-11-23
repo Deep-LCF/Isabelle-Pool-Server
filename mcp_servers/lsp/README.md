@@ -28,7 +28,12 @@ things worse or is too heavy. A file call whose session the server lost (a 404: 
 reaped, its prover died) answers `session_gone`; the file's next call opens it on a fresh
 session (with the task group and heap it had) and loads it. A scratch call whose warm session
 was gone answers `session_gone` (nothing ran; the MCP dropped it, so the next call takes a
-fresh one). A read during which the file's fill job ended answers `fill_ended_during_call`
+fresh one). A call whose answer says `state: discarded` (its prover died: a 200 with
+`error_kind: prover_died` when no out-of-store line came, as after a kernel OOM kill, or a
+memory 503 when one came) shows that answer, and the MCP drops the session at once: the file's
+next call opens it on a fresh session, and the scratch pool never hands that session out again.
+A fill status or cancel that answers 404 `session_gone` drops the file's session the same way
+(re-audit MCP4-1). A read during which the file's fill job ended answers `fill_ended_during_call`
 (nothing shown; the next call loads the file and reads it). What the MCP still repeats is its
 own cleanup, never your work: offering a busy session's close again (until the server accepts,
 for at most 60 s while the MCP process lives) and polling a running fill job's status.

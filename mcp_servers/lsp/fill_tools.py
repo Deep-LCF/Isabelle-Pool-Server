@@ -14,6 +14,7 @@ import httpx
 from mcp.server.fastmcp import Context
 
 from ..common import dump_json as _j
+from ..common import is_lost
 from ..common.memory_advice import parse_http_error
 from .config import Config
 from .pool import FILL_TERMINAL
@@ -250,9 +251,18 @@ def _fill_error(exc: httpx.HTTPStatusError) -> Optional[Dict[str, Any]]:
         out = shape(job, continuing=False) if job else {}
         out.update(error="session_gone", detail=info["detail"], advice=out.get("advice", []) + [
             "The file's session was discarded, so the job ended (see detail); the results above "
-            "are what it had found: call isabelle_fill_sorries again for the rest."])
+            "are what it had found. The MCP dropped that session: isabelle_fill_sorries(file_path) "
+            "opens the file on a new session, if you call it again for the rest."])
         return out
     return None
+
+
+def _lost(exc: httpx.HTTPStatusError) -> bool:
+    """A fill answer that says the file's session is gone (404 ``session_gone`` or
+    ``prover_died``, or ``state: discarded``): the binding drops it (re-audit MCP4-1). A 404
+    with no word (an older server's answer for "no job") is not one."""
+    info = parse_http_error(exc)
+    return is_lost(exc) and (info["error"] is not None or info["body"].get("state") == "discarded")
 
 
 def _no_fill_job() -> Dict[str, Any]:
@@ -265,11 +275,17 @@ def _no_fill_job() -> Dict[str, Any]:
 
 
 async def _status(binding: Any) -> Dict[str, Any]:
-    """One poll — through the client directly (NOT pool.call: a 404 here is
-    `no_fill_job`, not a dead session, and must not rebind the file)."""
+    """One poll — through the client directly (NOT pool.call: a 404 ``no_fill_job`` here is no
+    dead session and must not rebind the file); a 404 ``session_gone`` drops the binding
+    (MCP4-1)."""
     c = await pool.client()
     pool.registry.touch(binding.session_id)
-    return await c.fill_status(binding.session_id, lease_id=binding.lease_id)
+    try:
+        return await c.fill_status(binding.session_id, lease_id=binding.lease_id)
+    except httpx.HTTPStatusError as exc:
+        if _lost(exc):
+            pool.lose(binding)
+        raise
 
 
 @tool()
@@ -371,7 +387,13 @@ async def isabelle_fill_sorries(
         if time.monotonic() - started >= patience:
             return _j(shape(body, continuing=True))
         await asyncio.sleep(Config.FILL_POLL_S)
-        body = await _status(binding)
+        try:
+            body = await _status(binding)
+        except httpx.HTTPStatusError as exc:  # session_gone: the job's last state (M11)
+            known = _fill_error(exc)
+            if known is None:
+                raise
+            return _j(known)
     binding.forget_document()  # the job loaded its own text: the next tool reloads the file (M12)
     return _j(shape(body, continuing=False))
 
@@ -415,6 +437,8 @@ async def isabelle_fill_cancel(file_path: str, ctx: Optional[Context] = None) ->
     try:
         body = await c.fill_cancel(binding.session_id, lease_id=binding.lease_id)
     except httpx.HTTPStatusError as exc:
+        if _lost(exc):  # the session is gone: the binding drops it (MCP4-1)
+            pool.lose(binding)
         known = _fill_error(exc)
         if known is None:
             raise

@@ -30,7 +30,7 @@ from ..common.connections import run_stdio
 from ..common.proof_search import sledgehammer_answer
 from .config import Config
 from .headers import attempt_prefix, field_for, header_fields, header_text
-from .scratch import scratch_gone
+from .scratch import SCRATCH_DISCARDED, scratch_gone
 
 from . import fill_tools  # noqa: F401  (registers the fill_sorries tools on `mcp`)
 from . import memory_tools  # noqa: F401  (registers the memory tools on `mcp`)
@@ -40,12 +40,20 @@ from .server import TOOLS, _bound_synced, mcp, pool, synced_tool, tool  # noqa: 
 # ------------------------------------------------------------------ lifecycle
 
 
-def _verdict(load: Dict[str, Any]) -> Dict[str, Any]:
+LOST_FILE = ("The file's session was discarded (its prover died): the MCP dropped it, and your "
+             "next call on the file opens the file on a new session and loads it.")
+
+
+def _verdict(load: Dict[str, Any], lost: str = LOST_FILE) -> Dict[str, Any]:
     """The load's own verdict beside its report (caller-reporting M6): its error wins over the
     report's (a strict refusal reset the document after a clean report), with error_kind, the
-    state it left, the retry, its note and the failed-proof and oracle rows; only those set."""
+    state it left, the retry, its note and the failed-proof and oracle rows; only those set. A
+    discarded session (its prover died; the MCP dropped it, MCP4-1) gets ``lost`` as advice."""
     keys = ("error", "error_kind", "state", "retry", "note", "failed_proofs", "oracles")
-    return {k: load[k] for k in keys if load.get(k) not in (None, [])}
+    out = {k: load[k] for k in keys if load.get(k) not in (None, [])}
+    if load.get("state") == "discarded":
+        out["advice"] = [lost]
+    return out
 
 
 @tool()
@@ -399,7 +407,7 @@ async def isabelle_multi_attempt(
                     "used_sorry": rep_result.get("used_sorry", rep.get("used_sorry")),
                     "timed_out": rep.get("timed_out"),
                     "failed": bad,
-                    **_verdict(rep_result),
+                    **_verdict(rep_result, SCRATCH_DISCARDED),
                 }
             except httpx.HTTPStatusError as e:
                 if is_not_found(e):  # the warm session was gone: not repeated (M3)
@@ -469,6 +477,7 @@ async def isabelle_run_code(
             "proof_open": rep.get("proof_open"),
             "used_sorry": rep.get("used_sorry"),
             "failed": bad,
+            **_verdict(result, SCRATCH_DISCARDED),  # the contract's words (MCP4-1)
         })
     except httpx.HTTPStatusError as e:  # advice on the caller's own sessions (see multi_attempt)
         if is_not_found(e):  # the warm session was gone: not repeated (M3)

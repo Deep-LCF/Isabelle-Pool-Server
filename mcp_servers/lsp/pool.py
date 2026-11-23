@@ -9,7 +9,8 @@ server-side 404 (the session was lost: evicted, reaped, its prover died) is not 
 decision M3: whether to retry is the caller's choice): the call answers ``session_gone``, the
 binding drops the lost session, and the caller's next call on the file opens it on a fresh
 session (with the binding's task group and heap) and loads it. A failure whose answer says
-``state: discarded`` (a prover that died, e.g. of memory) is a lost session too (MCP3-2).
+``state: discarded`` (a prover that died, e.g. of memory: a 503, or a 200 when no out-of-store
+line came, MCP4-1) is a lost session too (MCP3-2).
 
 Bindings ACQUIRE (not create) their session, passing the file's own header
 imports as the acquire `theories`: a session released by another binding with
@@ -37,6 +38,7 @@ from ..common import (  # noqa: F401  (is_not_found re-exported)
     KIND_BINDING,
     GymClientMixin,
     SessionRegistry,
+    is_discarded,
     is_lost,
     is_not_found,
 )
@@ -406,7 +408,7 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
                 )
             except BaseException as e:
                 if is_lost(e):  # gone, or discarded with its prover (MCP3-2)
-                    self._lose(binding)
+                    self.lose(binding)
                 elif not _left_unchanged(e):
                     binding.cached_text = None  # the next sync loads the file again (MCP2-2)
                 raise
@@ -415,6 +417,8 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
             # cache the text only while the document holds it: a strict refusal or a reset-path
             # timeout left it empty, so the next sync must load again (M7)
             binding.cached_text = text if result.get("state") in (None, "kept") else None
+            if is_discarded(result):  # a 200 whose prover was found dead (MCP4-1)
+                self.lose(binding)
             return True
 
     async def _fill_over(self, binding: FileBinding) -> bool:
@@ -460,7 +464,7 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
             elif before.get("pass") != 1:
                 return fill_owns_document(before, _not_pass_one(before))
         out = await self.call(binding, fn)
-        if not (following or binding.fill_job):  # no job before, none started meanwhile
+        if binding.lost or not (following or binding.fill_job):  # lost: no job runs on (MCP4-1)  # no job before, none started meanwhile
             return out
         after = await self._job_status(binding)
         if not _job_over(after):
@@ -470,19 +474,23 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
 
     async def call(self, binding: FileBinding, fn, *args, **kwargs):
         """Run a client call against a binding's session. A 404 (the server lost the session)
-        is not repeated (M3): the binding drops the session and the 404 goes to the caller."""
+        is not repeated (M3): the binding drops the session and the 404 goes to the caller; an
+        answer that says ``state: discarded`` drops it too (MCP4-1)."""
         c = await self.client()
         self.registry.touch(binding.session_id)
         try:
-            return await fn(c, binding.session_id, *args, **kwargs)
+            out = await fn(c, binding.session_id, *args, **kwargs)
         except httpx.HTTPStatusError as e:
             if is_lost(e):  # gone, or discarded with its prover (MCP3-2)
-                self._lose(binding)
+                self.lose(binding)
             raise
+        if is_discarded(out):  # a 200 that says its prover was found dead (MCP4-1)
+            self.lose(binding)
+        return out
 
-    def _lose(self, binding: FileBinding) -> None:
-        """The server lost the binding's session (a 404, or ``state: discarded``: its prover
-        died, MCP3-2). The binding keeps its settings; the caller's next call on the file opens
+    def lose(self, binding: FileBinding) -> None:
+        """The server lost the binding's session (a 404, or ``state: discarded`` in an error or
+        a 200 answer: its prover died, MCP3-2, MCP4-1). The binding keeps its settings; the caller's next call on the file opens
         it on a fresh session (M3)."""
         self.registry.unregister(binding.session_id)
         binding.lost, binding.cached_text = True, None
