@@ -32,22 +32,39 @@ fun scrub s =
 fun show_answer label res =
   writeln ("CASE " ^ label ^ " => " ^ space_implode " | " (map scrub res));
 
-fun case_check label body text =
-  (case Exn.result (fn () => Repl.fill_check 20 text (last_state body)) () of
+(* PIDE forks a local `by` (Isabelle2026 proof.ML:1347-1359: Future.proofs_enabled 3, which needs a
+   worker task and Interactive.parallel_proofs () >= 3, future.ML:603-604; interactive.ML: 3 in the
+   interactive mode when parallel_proofs > 0). A body run in the interactive mode inside a worker
+   task forks its local proofs the same way: a proof that fails stays a failed future in the goal
+   that encloses it, as in a session's document (fourth fix round A3, SORRY5-1). The task runs in
+   a group of its own, so the failed proofs do not fail the harness theory *)
+fun forked_last_state body =
+  (singleton o Future.forks)
+    {name = "forked_last_state", group = SOME (Future.new_group NONE), deps = [], pri = 0,
+      interrupts = true}
+    (fn () => Interactive.setmp true last_state body)
+  |> Future.join;
+
+fun gen_check state_of label body text =
+  (case Exn.result (fn () => Repl.fill_check 20 text (state_of body)) () of
     Exn.Res res => show_answer label res
   | Exn.Exn exn => writeln ("CASE " ^ label ^ " => RAISED " ^ Runtime.exn_message exn));
 
-fun case_tip label body text =
-  (case Exn.result (fn () => Repl.sorry_culprits false 1 text (last_state body)) () of
+fun gen_tip state_of label body text =
+  (case Exn.result (fn () => Repl.sorry_culprits false 1 text (state_of body)) () of
     Exn.Res res => show_answer ("tip " ^ label) (sort_strings res)
   | Exn.Exn exn => writeln ("CASE tip " ^ label ^ " => RAISED " ^ Runtime.exn_message exn));
 
 (* the interactive check of each suggestion, as the sledgehammer query answers it (A2) *)
-fun case_checked label body i methods =
-  (case Exn.result (fn () => Repl.checked_methods i (last_state body) methods) () of
+fun gen_checked state_of label body i methods =
+  (case Exn.result (fn () => Repl.checked_methods i (state_of body) methods) () of
     Exn.Res res =>
       show_answer ("checked " ^ label) (map (fn (m, (k, why)) => k ^ "=" ^ why ^ "\t" ^ m) res)
   | Exn.Exn exn => writeln ("CASE checked " ^ label ^ " => RAISED " ^ Runtime.exn_message exn));
+
+val case_check = gen_check last_state;
+val case_tip = gen_tip last_state;
+val case_checked = gen_checked last_state;
 
 (* -- the earlier E4 cases -- *)
 val _ = case_check "M2 using m2_false by auto" "lemma t1: \"(1::nat) = 2 | False\"" "using m2_false by auto";
@@ -214,3 +231,36 @@ val _ = case_hammer "simp only, two subgoals"
 val _ = case_hammer "simp only, two subgoals, a simp sorry lemma"
   (cat_lines ["sledgehammer_params [provers = \"simp\"]",
     "lemma ah2: \"f 3 = 0 & True\"", "  apply (rule conjI)"]);
+
+(* -- fourth fix round A3 (SORRY5-1): an earlier sibling whose forked proof failed is in the goal
+   that encloses a later case. It never makes the check fail: the proof is judged as usual, and
+   the failure is reported apart ("prior=a proof that failed"), never as a sorry; the interactive
+   check reads no prior. Its control: the same text with the sibling's proof fixed -- *)
+fun failed_case0 proof = cat_lines ["lemma lf: \"(m::nat) + 0 = m\"", "proof (induct m)",
+  "  case 0", "  show ?case " ^ proof, "next", "  case (Suc m)", "  show ?case"];
+val _ = gen_check forked_last_state "forked: a failed earlier case, the later case's clean proof"
+  (failed_case0 "by (rule conjI)") "by simp";
+val _ = gen_tip forked_last_state "forked: a failed earlier case, the later case's clean proof"
+  (failed_case0 "by (rule conjI)") "by simp";
+val _ = gen_checked forked_last_state "forked: a failed earlier case, the later case's clean proof"
+  (failed_case0 "by (rule conjI)") 1 ["by simp"];
+val _ = gen_check forked_last_state "forked: the earlier case proved, the later case's clean proof"
+  (failed_case0 "by simp") "by simp";
+val _ = gen_checked forked_last_state "forked: the earlier case proved, the later case's clean proof"
+  (failed_case0 "by simp") 1 ["by simp"];
+val _ = gen_check forked_last_state "forked: a failed obtain, a proof that uses its fact"
+  (cat_lines ["lemma ef: \"EX n. n < (0::nat)\"", "proof -",
+    "  obtain k :: nat where hk: \"k < 0\" by simp", "  show ?thesis using hk"]) "by blast";
+fun gen_hammer state_of label body =
+  (case Exn.result (fn () => Repl.sledgehammer_results 20 1 (state_of body)) () of
+    Exn.Res res =>
+      show_answer ("hammer " ^ label)
+        (filter (fn l => exists (fn p => String.isPrefix p l)
+          ["outcome=", "method=", "rests_on_sorry=", "unchecked="]) res)
+  | Exn.Exn exn => writeln ("CASE hammer " ^ label ^ " => RAISED " ^ Runtime.exn_message exn));
+val _ = gen_hammer forked_last_state "simp only, forked: a failed earlier case"
+  ("sledgehammer_params [provers = \"simp\"]\n" ^ failed_case0 "by (rule conjI)");
+(* the forked proofs are registered with the batch execution (execution.ML, `fork`), which reports
+   the failed ones when the session ends (build.ML: Execution.reset); they are the cases' own: drop
+   them, so the harness session ends as it did *)
+val _ = Execution.reset ();

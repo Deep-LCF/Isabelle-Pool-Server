@@ -1,4 +1,4 @@
-# REPL.ML sha256 4eed3761cb147f1af963f742ef893f237e6bc9620e2a7b5fd6bbfad476cf6076
+# REPL.ML sha256 6b803181e52b821969c6dc843c832fed00980110a23f8dc721ca3e6cd9b29ca0
 CASE M2 using m2_false by auto => proves=Scratch.t1	t1 | sorry=Scratch.m2_false	m2_false
 CASE simp-sorry by auto => proves=Scratch.t2	t2 | sorry=Scratch.bad	bad
 CASE ok rev => proves=Scratch.t3	t3 | check=ok
@@ -47,3 +47,10 @@ CASE checked a last qed with a method is not checked => unchecked=cannot check a
 CASE fill: a last apply is not a closed proof => proves=Scratch.ap	ap | error=cannot check a proof that ends with "apply"
 CASE hammer simp only, two subgoals => outcome=some | method=apply simp
 CASE hammer simp only, two subgoals, a simp sorry lemma => outcome=some | rests_on_sorry=bad	apply simp | rests_on_sorry=bad, m2_false	using m2_false apply simp
+CASE forked: a failed earlier case, the later case's clean proof => check=ok | prior=a proof that failed
+CASE tip forked: a failed earlier case, the later case's clean proof => 
+CASE checked forked: a failed earlier case, the later case's clean proof => clean=	by simp
+CASE forked: the earlier case proved, the later case's clean proof => check=ok
+CASE checked forked: the earlier case proved, the later case's clean proof => clean=	by simp
+CASE forked: a failed obtain, a proof that uses its fact => check=ok | prior=a proof that failed
+CASE hammer simp only, forked: a failed earlier case => outcome=some | method=by simp

@@ -53,7 +53,10 @@
                                                    assumption it uses whose block
                                                    rests on sorry, then "prior="
                                                    lines (what the host already
-                                                   rested on); or "error=..."
+                                                   rested on; "a proof that
+                                                   failed" for a forked proof
+                                                   there that failed, never a
+                                                   sorry); or "error=..."
                                                    (FILL2-10, A1)
    Serves BOTH MCP workflows: the chunk-centric one queries the document tip,
    the LSP-like one hosts sledgehammer on the command at a given line, and the
@@ -147,6 +150,13 @@ fun outcome_lines outcome methods printed =
      A case fact that such a rule resting on sorry states as a case premise is reported as
      "sorry_hyp=", as an obtained fact is (owner, 2026-11-23, decision 4); an earlier sibling
      case's own `sorry`, also in the enclosing goal, is not one (a rule's premise is matched).
+   - A proof around the target that failed never makes the check fail (fourth fix round A3,
+     SORRY5-1): in a session's document a local `by` is forked (proof.ML:1347-1359), its
+     failure is raised again when the walk joins it (execution.ML:160-183), and an enclosing
+     goal holds every earlier sibling's result. So the host goal, its blocks and the enclosing
+     goals are walked guarded (`sorry_parts true`): a node that fails is "prior=a proof that
+     failed", and the proof's own theorem is judged as usual (an error only when the proof
+     itself uses a fact whose proof failed). The interactive check reads no "prior=".
    - Known limits: an assumption at the level of an `obtain … sorry`, or one equal to a case
      premise of such a rule, counts as resting on it; what the enclosing goal holds AFTER the
      target (a later sibling) is not read.
@@ -182,14 +192,24 @@ fun generator_node node =
       | _ => false)
   | _ => false);
 
+(* a theorem node whose proof failed: in a session's document a local `by` is forked (Isabelle2026
+   proof.ML:1347-1359), and its failure is raised again when its body is joined (execution.ML:
+   160-183, proofterm.ML:271-272). The guarded walk names it so, apart from every sorry (fourth fix
+   round A3, SORRY5-1) *)
+val failed_mark = "!";
+val not_failed = filter_out (fn n => n = failed_mark);
+
 (* the closest named theorems above every `sorry` under a derivation's oracles and theorem
-   nodes; one cache per call *)
-fun sorry_parts () =
+   nodes; one cache per call. `guarded`: a node whose body cannot be joined is `failed_mark`
+   (the rest is walked); else that failure is raised *)
+fun sorry_parts guarded =
   let
     val cache = Unsynchronized.ref (Inttab.empty: string list Inttab.table);
     fun of_parts (oracles, thms) =
       let
-        val _ = Proofterm.join_thms thms;
+        val _ =
+          if guarded then ignore (Exn.result Proofterm.join_thms thms)
+          else ignore (Proofterm.join_thms thms);
         val direct = if exists is_sorry_oracle oracles then ["?"] else [];
       in fold (fn th => union (op =) (of_node th)) thms direct end
     and of_node (i, node) =
@@ -197,13 +217,19 @@ fun sorry_parts () =
         SOME r => r
       | NONE =>
           let
-            val Proofterm.PBody {oracles, thms, ...} = Future.join (Proofterm.thm_node_body node);
-            val below = of_parts (oracles, thms);
-            val name = #1 (Proofterm.thm_node_name node);
             val r =
-              if null below orelse generator_node node then []
-              else if name = "" then below
-              else [name];
+              (case Exn.result Future.join (Proofterm.thm_node_body node) of
+                Exn.Exn exn => if guarded then [failed_mark] else Exn.reraise exn
+              | Exn.Res (Proofterm.PBody {oracles, thms, ...}) =>
+                  let
+                    val below = of_parts (oracles, thms);
+                    val sorry = not_failed below;
+                    val name = #1 (Proofterm.thm_node_name node);
+                    val named =
+                      if null sorry orelse generator_node node then []
+                      else if name = "" then sorry
+                      else [name];
+                  in named @ (if length sorry < length below then [failed_mark] else []) end);
           in cache := Inttab.update (i, r) (! cache); r end);
   in of_parts end;
 
@@ -211,10 +237,14 @@ fun body_parts thy th =
   let val Proofterm.PBody {oracles, thms, ...} = Thm.proof_body_of (Thm.transfer thy th)
   in (oracles, thms) end;
 
-fun walker_of of_parts =
-  fn thy => fn ths => fold (fn th => union (op =) (of_parts (body_parts thy th))) ths [];
+(* `guarded`: a theorem whose own body cannot be joined is `failed_mark` *)
+fun walker_of guarded of_parts =
+  fn thy => fn ths => fold (fn th => union (op =)
+    (case Exn.result (body_parts thy) th of
+      Exn.Res parts => of_parts parts
+    | Exn.Exn exn => if guarded then [failed_mark] else Exn.reraise exn)) ths [];
 
-fun sorry_walker () = walker_of (sorry_parts ());
+fun sorry_walker () = walker_of false (sorry_parts false);
 
 fun local_facts thy ctxt =
   Facts.dest_static false [Global_Theory.facts_of thy] (Proof_Context.facts_of ctxt);
@@ -332,8 +362,8 @@ fun block_contexts pst =
 
 (* each level of the open blocks: the assumptions it adds and what a theorem `True`, exported
    through them, rests on (an `obtain`'s rule enters at this export, used or not; "?" when the
-   export fails) *)
-fun block_levels walk thy pst =
+   export fails; `failed_mark` when the obtain's own proof failed: the walk is guarded) *)
+fun block_levels guarded thy pst =
   let
     val ctxts = block_contexts pst;
     fun level (outer, inner) =
@@ -342,10 +372,9 @@ fun block_levels walk thy pst =
         val rests =
           if null assms then []
           else
-            (case Exn.result (fn () =>
-                walk thy [Assumption.export inner outer (Thm.transfer' inner @{thm TrueI})]) () of
-              Exn.Res r => r
-            | Exn.Exn _ => ["?"]);
+            (case try (Assumption.export inner outer) (Thm.transfer' inner @{thm TrueI}) of
+              SOME th => guarded thy [th]
+            | NONE => ["?"]);
       in (assms, rests) end;
   in map level (fst (split_last ctxts) ~~ tl ctxts) handle List.Empty => [] end;
 
@@ -422,9 +451,12 @@ fun states_case_premise prop A =
    own: the walk of the proof's closed theorem; hyps: (fact, key, what its block rests on) for
    each assumption it uses whose block rests on sorry, or that a rule resting on sorry states as
    a case premise (a `consider … sorry` case fact, a sorry induction rule's hypothesis: owner,
-   2026-11-23, decision 4); prior: what the host goal, its blocks and every enclosing goal
-   already rested on (the lemma still rests on it, whatever the proof). *)
-fun check_proof closed i text st =
+   2026-11-23, decision 4); prior (only `with_prior`, the fill job's check): what the host goal,
+   its blocks and every enclosing goal already rested on (the lemma still rests on it, whatever
+   the proof). Only `own` may fail on a proof that failed: what the goals around the proof hold
+   is walked guarded, and a proof there that failed (a forked sibling's error) is reported in
+   `prior` as `failed_mark`, never as a sorry (fourth fix round A3, SORRY5-1). *)
+fun check_proof with_prior closed i text st =
   let
     val thy = Proof_Context.theory_of (Toplevel.context_of st);
     val keywords = Thy_Header.get_keywords thy;
@@ -434,8 +466,10 @@ fun check_proof closed i text st =
       |> filter_out Command_Span.is_ignored;
     val _ = if null spans then error "no proof text" else ();
     val (init, last) = split_last spans;
-    val of_parts = sorry_parts ();
-    val walk = walker_of of_parts;
+    val of_parts = sorry_parts false;
+    val walk = walker_of false of_parts;
+    val gparts = sorry_parts true;
+    val guarded = walker_of true gparts;
     val pst = Toplevel.proof_of st;
     val g0 = goal_of st;
     val hyp = try Thm.assume (Thm.cprop_of g0);
@@ -457,31 +491,34 @@ fun check_proof closed i text st =
             val old = Inttab.make_set (map #1 t0);
           in
             (* a node the host goal holds may be used again by the proof, unseen: when the host
-               goal rests on sorry, the check cannot tell what the proof itself uses (Q2 (ii)) *)
-            if not (null (of_parts (o0, t0))) then
+               goal rests on sorry, the check cannot tell what the proof itself uses (Q2 (ii));
+               a node of it whose proof failed is no sorry (A3) *)
+            if not (null (not_failed (gparts (o0, t0)))) then
               error "the host goal has schematic variables and already rests on sorry: the check \
                 \cannot tell whether the proof itself uses a sorry"
             else of_parts (filter_out (member (op =) o0) os, filter_out (Inttab.defined old o #1) ts)
           end);
-    val levels = block_levels walk thy pst;
+    val levels = block_levels guarded thy pst;
     val no_probe = filter_out (fn n => n = probe_name);
-    val climbed = enclosing_goals pst;
-    (* what each enclosing goal rests on, and per case premise what the rules applied to it rest
-       on (its direct theorem nodes that state the premise) *)
+    val p0 = Thm.prop_of g0;
+    val used = Thm.hyps_of g |> filter_out (fn A => A aconv p0);
+    (* the enclosing goals are climbed only when something reads them *)
+    val climbed = if with_prior orelse not (null used) then enclosing_goals pst else [];
+    (* per case premise, what the rules applied to an enclosing goal rest on (its direct theorem
+       nodes that state the premise); a rule whose proof failed is no sorry (A3) *)
     fun rule_rests (goal, assms) A =
       if not (exists (fn ct => Thm.term_of ct aconv A) assms) then []
       else
-        #2 (body_parts thy goal)
+        (case try (body_parts thy) goal of NONE => [] | SOME (_, nodes) => nodes)
         |> filter (fn (_, node) => states_case_premise (Proofterm.thm_node_prop node) A)
-        |> (fn nodes => no_probe (of_parts ([], nodes)));
-    val p0 = Thm.prop_of g0;
+        |> (fn nodes => not_failed (no_probe (gparts ([], nodes))));
     val ctxt = Proof.context_of pst;
     val hyps =
-      Thm.hyps_of g |> filter_out (fn A => A aconv p0) |> map_filter (fn A =>
+      used |> map_filter (fn A =>
         let
           val block =
             (case find_first (fn (assms, _) => exists (fn ct => Thm.term_of ct aconv A) assms) levels of
-              SOME (_, rests) => rests
+              SOME (_, rests) => not_failed rests
             | NONE => []);
           val rests = fold (fn c => union (op =) (rule_rests c A)) climbed block;
         in
@@ -490,8 +527,11 @@ fun check_proof closed i text st =
         end)
       |> distinct (op =);
     val prior =
-      fold (union (op =) o #2) levels (walk thy [Thm.solve_constraints g0])
-      |> fold (fn (goal, _) => union (op =) (no_probe (walk thy [Thm.solve_constraints goal]))) climbed;
+      if not with_prior then []
+      else
+        fold (union (op =) o #2) levels (guarded thy [Thm.solve_constraints g0])
+        |> fold (fn (goal, _) => union (op =) (no_probe (guarded thy [Thm.solve_constraints goal])))
+          climbed;
   in {own = own, hyps = hyps, prior = prior} end;
 
 (* the interactive answers' names of everything a proof rests on; an assumption is named as one
@@ -499,7 +539,7 @@ fun check_proof closed i text st =
 val hyp_mark = "ips_hyp:";
 
 fun sorry_culprits closed i text st =
-  let val {own, hyps, ...} = check_proof closed i text st
+  let val {own, hyps, ...} = check_proof false closed i text st
   in own @ map (fn (name, key, _) => hyp_mark ^ name ^ "\t" ^ key) hyps end;
 
 fun first_line exn =
@@ -529,9 +569,13 @@ fun culprit_name thy name =
   else if String.isPrefix local_mark name then hd (space_explode "\t" (unprefix local_mark name))
   else short_name thy name;
 
-(* "prior=<label>": what the lemma already rested on before the target *)
+(* "prior=<label>": what the lemma already rested on before the target; a proof there that
+   failed is named as one, never as a sorry (A3) *)
 fun prior_line thy name =
-  "prior=" ^ (if name = "?" then "an unnamed sorry" else culprit_name thy name);
+  "prior=" ^
+    (if name = "?" then "an unnamed sorry"
+     else if name = failed_mark then "a proof that failed"
+     else culprit_name thy name);
 
 (* The names the host's statement stores, read by closing it with `sorry` here (not the proof:
    an unnamed lemma stores none): "proves=<name>\t<short name>" for a theory fact,
@@ -579,7 +623,7 @@ fun fill_check timeout_s text st =
       val proves = (case Exn.result statement_names st of Exn.Res ls => ls | Exn.Exn _ => []);
       val answer =
         (case Exn.result (fn () =>
-            Timeout.apply (Time.fromSeconds timeout_s) (check_proof true 1 text) st) () of
+            Timeout.apply (Time.fromSeconds timeout_s) (check_proof true true 1 text) st) () of
           Exn.Res {own, hyps, prior} =>
             (if null own andalso null hyps then ["check=ok"]
              else map (culprit_line thy) (sort_strings own) @ map (hyp_line thy) hyps) @
