@@ -160,7 +160,8 @@ universal, implication or equivalence into `intro` leaves attacked in a second p
 which stage settled it and carries the goal text; the status carries the stage counts.
 A proof found is checked by Isabelle's record of its dependencies: one that rests on a lemma
 still containing `sorry` is never used, and one that rests on the job's own proofs counts only
-once the job's final check, a load of `patched_text` when the job ends, confirms it.
+once the job's final check, a load of `patched_text` when the job ends, confirms it: until then
+its row reads `awaiting_check`, and it is not in `filled` or in the `patched_text` shown.
 
 ### The Python client
 
