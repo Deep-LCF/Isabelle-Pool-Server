@@ -12,28 +12,41 @@ no document, in either mode. Which sessions:
 - at ``warning`` and above, every session with no operation, once per idle period, the largest
   heap first.
 
-Leased sessions are included (owner). The GC runs as the session's operation (``run_op``, a short
-lock wait: a busy session is skipped this sweep), so it never overlaps a step, and a call that
-arrives meanwhile waits for it (about 1 s per GB of heap). The heap before and after (Poly/ML's
-``size_heap`` from the memory probe) gives ``freed_mb``; each session keeps ``last_gc_at`` and
+Leased sessions are included (owner). The GC runs as the session's operation (``start_op``, a
+short lock wait: a busy session is skipped this sweep), so it never overlaps a step, and a call
+that arrives meanwhile waits for it on the session's lock. A release or a close waits for it too
+(``held_off``, bounded by the GC's own bound ``gc_bound_s``; second fix round F1, NET3-2), and no
+GC starts while one waits. The GC settles by the next memory probe: Isabelle2026 runs a protocol
+command in the prover's protocol loop, one command at a time (``isabelle_process.ML`` 144-165;
+``protocol.ML`` 166-168: ``ML_Heap.full_gc`` = ``PolyML.fullGC``), so the probe's overlay is read
+after the GC has ended. The heap before and after (Poly/ML's ``size_heap`` from the memory probe;
+in Isabelle2026 a full GC shrinks it) gives ``freed_mb``; each session keeps ``last_gc_at`` and
 ``gc_freed_mb``, and the action goes to the safety net's facts (``safety_net.record("gc", …)``).
 Universal: only IPS's own sessions, PIDE and Poly/ML.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, AsyncIterator, Dict, List, Optional
 
+from server.app.core.config import Repl, Timeouts
 from server.app.core.logging import get_logger
+from server.app.errors import SessionBusyError
 from server.app.services import safety_net
 
 logger = get_logger(__name__)
 
 IDLE_S = 60.0  # a session with no operation this long gets its GC at the ok tier
 LOCK_WAIT_S = 1.0  # the sweep never waits long for a session: a busy one waits for the next sweep
-SETTLE_S_PER_GB = 1.0  # the GC's time, measured about 1 s per GB of heap (EVAL_D8b §2)
-SETTLE_MIN_S, SETTLE_MAX_S = 1.0, 10.0
+CALL_S = 10.0  # the protocol command's send (it returns at once; the GC runs in the prover)
+
+
+def gc_bound_s() -> float:
+    """The GC's own bound: the command and two memory probes, each with its Python grace."""
+    return CALL_S + 2 * (Repl.MEM_TIMEOUT_S + Timeouts.BACKEND_GRACE_S)
 
 
 def _heap_mb(session: Any) -> Optional[float]:
@@ -61,15 +74,14 @@ def candidates(sessions: List[Any], tier: str, now: Optional[float] = None) -> L
 
 
 def _gc_and_measure(session: Any) -> Dict[str, Any]:
-    """In the session's operation: probe the heap, send the GC, wait for it, probe again."""
+    """In the session's operation: probe the heap, send the GC, probe again. The second probe's
+    overlay is read after the GC (the protocol loop's order), so it is the settle (NET3-2)."""
     t0 = time.time()
     probe = getattr(session, "maybe_probe_mem", None)
     if callable(probe):
         probe(min_interval=0.0)
     before = _heap_mb(session)
-    session._call_backend(lambda: session.backend.raw.full_gc(), timeout=10.0)  # pylint: disable=protected-access
-    settle = min(SETTLE_MAX_S, max(SETTLE_MIN_S, SETTLE_S_PER_GB * (before or 0.0) / 1024.0))
-    time.sleep(settle)
+    session._call_backend(lambda: session.backend.raw.full_gc(), timeout=CALL_S)  # pylint: disable=protected-access
     if callable(probe):
         probe(min_interval=0.0)
     after = _heap_mb(session)
@@ -78,14 +90,51 @@ def _gc_and_measure(session: Any) -> Dict[str, Any]:
             "took_s": round(time.time() - t0, 2)}
 
 
+def _own(session: Any) -> Dict[str, Any]:
+    return vars(session) if hasattr(session, "__dict__") else {}
+
+
+@contextlib.asynccontextmanager
+async def held_off(session: Any) -> AsyncIterator[None]:
+    """A release or a close of ``session``: wait for the server's own GC on it, at most the GC's
+    own bound, instead of answering 409 (NET3-2); no GC starts on it meanwhile."""
+    from server.app.services import session_ops  # noqa: PLC0415  (cycle)
+    own = _own(session)
+    own["gc_held_off"] = int(own.get("gc_held_off", 0)) + 1
+    try:
+        if own.get("gc_running"):
+            await session_ops.wait_free(session, gc_bound_s())
+        yield
+    finally:
+        own["gc_held_off"] = int(own.get("gc_held_off", 1)) - 1
+        if own["gc_held_off"] <= 0:
+            own.pop("gc_held_off", None)
+
+
 async def gc_session(session: Any) -> Optional[Dict[str, Any]]:
-    """One session's GC as its operation; None when the session was busy (skipped)."""
+    """One session's GC as its operation; None when the session was busy or a release or close
+    waits for it (skipped)."""
     from server.app.services import session_ops  # noqa: PLC0415  (cycle)
     session_ops.no_request()  # the server's own operation, under no request's lease
+    own = _own(session)
+
+    def mark() -> None:  # under the session's lock, before the thread starts
+        if own.get("gc_held_off"):
+            raise SessionBusyError("a release or close of this session waits")
+        own["gc_running"] = True
+
     try:
-        facts = await session_ops.run_op(session, lambda: _gc_and_measure(session), LOCK_WAIT_S)
+        fut = await session_ops.start_op(session, lambda: _gc_and_measure(session), LOCK_WAIT_S,
+                                         check=mark)
     except Exception as exc:  # pylint: disable=broad-exception-caught
+        own.pop("gc_running", None)
         logger.info("idle GC skipped session_id=%s: %s", getattr(session, "session_id", "?"), exc)
+        return None
+    fut.add_done_callback(lambda _f: own.pop("gc_running", None))  # after the lock's release
+    try:
+        facts = await asyncio.shield(fut)
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        logger.info("idle GC failed session_id=%s: %s", getattr(session, "session_id", "?"), exc)
         return None
     vars(session)["last_gc_at"] = time.time()
     vars(session)["gc_freed_mb"] = facts["freed_mb"]

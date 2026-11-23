@@ -50,8 +50,6 @@ class _Mgr:
 
 
 def _sweep(mgr: Any, monkeypatch: Any) -> int:
-    monkeypatch.setattr(memory_gc, "SETTLE_MIN_S", 0.0)
-    monkeypatch.setattr(memory_gc, "SETTLE_S_PER_GB", 0.0)
     return asyncio.run(memory_gc.sweep(mgr))
 
 
@@ -96,7 +94,6 @@ def test_f1_never_while_an_operation_holds_the_session(monkeypatch):
         finally:
             lock.release()
 
-    monkeypatch.setattr(memory_gc, "SETTLE_MIN_S", 0.0)
     assert asyncio.run(run()) == 0 and log == []
     s.in_use = True
     assert _sweep(mgr, monkeypatch) == 0 and log == []  # in use: not a candidate

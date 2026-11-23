@@ -12,6 +12,7 @@ from server.app.core.logging import get_logger, logging_context
 
 from server.app.dependencies import get_session_manager
 from server.app.errors import Refused, Retry, SessionBusyError, State
+from server.app.services import memory_gc
 from server.app.services.backend_waits import discard_state_unknown
 from ..deps import (
     HeapPoolDep,
@@ -188,6 +189,14 @@ async def _cancel_fill_job(session_manager: Any, session_id: str, session: Any =
     return {"fill_job": status(session_id) if status is not None else None, "note": FILL_CANCELLED_NOTE}
 
 
+def _quiet_get(session_manager: Any, session_id: str) -> Any:
+    """The session for an admin close's GC wait; None when unknown (the close then answers)."""
+    try:
+        return session_manager.get_session(session_id)
+    except Exception:  # pylint: disable=broad-exception-caught
+        return None
+
+
 def _busy_after_cancel(exc: SessionBusyError, told: Dict[str, Any], what: str) -> Exception:
     """The 409 of a release or close that cancelled a fill job and still found the session
     busy: it says the job was cancelled and carries its last state (review CR-4, audit F11)."""
@@ -213,10 +222,11 @@ async def release_session(
         session = session_manager.get_session(session_id, lease_id=lease_id, require_lease=True)
         told = await _cancel_fill_job(session_manager, session_id, session)  # a fill job ends with the lease
         logger.info("releasing session lease")
-        try:
-            session_manager.release_session(session_id, lease_id)
-        except SessionBusyError as exc:
-            raise _busy_after_cancel(exc, told, "released") from None
+        async with memory_gc.held_off(session):  # the server's own GC: wait, not 409 (NET3-2)
+            try:
+                session_manager.release_session(session_id, lease_id)
+            except SessionBusyError as exc:
+                raise _busy_after_cancel(exc, told, "released") from None
         logger.info("session lease released")
         if getattr(session, "poisoned", False):  # never back into the pool (IR-29)
             await asyncio.to_thread(discard_state_unknown, session, session_manager,
@@ -271,10 +281,12 @@ async def close_session(
             logger.info("force-closing unleased session via admin token")
             told = await _cancel_fill_job(  # authorised: cancel BEFORE the backend stops (B2)
                 session_manager, session_id)
-            try:
-                await asyncio.to_thread(session_manager.close_session, session_id, require_lease=False)
-            except SessionBusyError as exc:
-                raise _busy_after_cancel(exc, told, "closed") from None
+            async with memory_gc.held_off(_quiet_get(session_manager, session_id)):  # NET3-2
+                try:
+                    await asyncio.to_thread(session_manager.close_session, session_id,
+                                            require_lease=False)
+                except SessionBusyError as exc:
+                    raise _busy_after_cancel(exc, told, "closed") from None
         else:
             logger.info("closing session")
             # Validate the lease BEFORE the job is touched (review 4c253fe B1).
@@ -282,10 +294,12 @@ async def close_session(
                 session_id, lease_id=lease_id, require_lease=True
             )
             told = await _cancel_fill_job(session_manager, session_id, session)
-            try:
-                await asyncio.to_thread(session_manager.close_session, session_id, lease_id=lease_id)
-            except SessionBusyError as exc:
-                raise _busy_after_cancel(exc, told, "closed") from None
+            async with memory_gc.held_off(session):  # the server's own GC: wait, not 409 (NET3-2)
+                try:
+                    await asyncio.to_thread(session_manager.close_session, session_id,
+                                            lease_id=lease_id)
+                except SessionBusyError as exc:
+                    raise _busy_after_cancel(exc, told, "closed") from None
         # Destroy is unrecoverable for in-flight work: audit every one.
         metrics.sessions_force_closed.inc()
         logger.warning(
