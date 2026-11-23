@@ -49,7 +49,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import StrictRefused
@@ -105,26 +105,59 @@ def eta_s(job: Any) -> Tuple[float, float]:
 # ----------------------------------------------------------------- the hosts
 
 
-def host_of(job: Any, row: Any, commands: List[Dict[str, Any]], lines: Dict[int, Tuple[int, bool]]
-            ) -> Optional[int]:
-    """The report index, in the loaded ``patched_text``, of the command a row's proof continues: the
-    command before it for a target of the text, the leaf's ``subgoal`` for a split leaf."""
+Where = Tuple[bool, int, int]  # (a split leaf, line, column) of a row's proof in patched_text
+
+
+def locate(job: Any, row: Any, lines: Dict[int, Tuple[int, bool]]) -> Optional[Where]:
+    """Where a row's proof starts in ``patched_text`` (``lines``: ``fill_patch.replacement_lines``):
+    for a target of the text, its line and column; for a split leaf, the line of its ``subgoal``."""
     split = leaf_owner(job, row)
     if split is None:
         start = lines.get(row.target.index)
         if start is None or not start[1]:
             return None
-        return fill_patch.host_in(commands, start[0], row.target.col)
+        return False, start[0], row.target.col
     start = lines.get(split.target.index)
     if start is None:
         return None
     line = start[0] + 1  # the skeleton's first line is its intro step (fill_splits.split_with_leaves)
     for lr in (getattr(job, "leaves_by_split", None) or {}).get(split.target.index, []):
         if lr is row:
-            return fill_patch.subgoal_at(commands, line)
+            return True, line, 0
         method = lr.replacement if lr.outcome == SH_PROVED else None
         line += max(1, len(str(method).split("\n"))) if method else 1
     return None
+
+
+def host_at(commands: List[Dict[str, Any]], where: Optional[Where]) -> Optional[int]:
+    """The report index, in the loaded ``patched_text``, of the command a proof continues: the
+    command before it for a target of the text, the leaf's ``subgoal`` for a split leaf."""
+    if where is None:
+        return None
+    leaf, line, col = where
+    return fill_patch.subgoal_at(commands, line) if leaf else fill_patch.host_in(commands, line, col)
+
+
+def host_of(job: Any, row: Any, commands: List[Dict[str, Any]], lines: Dict[int, Tuple[int, bool]]
+            ) -> Optional[int]:
+    """``host_at`` of the row where it stands now."""
+    return host_at(commands, locate(job, row, lines))
+
+
+class Plan(NamedTuple):
+    """One final load, fixed before it waits for the session (fourth fix round A2, FILL5-2): the
+    text, and for each row it checks, where its proof stands in that text and the proof itself.
+    A result that lands after this is fixed is no part of it (``after_end``)."""
+
+    text: str
+    rows: List[Tuple[Any, Optional[Where], str]]
+
+
+def plan_of(job: Any, rows_: List[Any]) -> Plan:
+    text, bad = job.patched_text()
+    reps = {r.target.index: r.replacement for r in job.results if r.replacement}
+    lines = fill_patch.replacement_lines(job.targets, reps, bad)
+    return Plan(text, [(r, locate(job, r, lines), str(r.replacement)) for r in rows_])
 
 
 # ----------------------------------------------------------------- the check
@@ -159,12 +192,13 @@ class NotNow(Exception):
         self.cause = cause
 
 
-def _load_and_check(manager: Any, job: Any, session: Any, text: str, plan: List[Any]) -> Dict[int, Any]:
-    """In the operation's thread: load ``text`` as the split pass's reload does, then check each
-    planned row at its host in the loaded text. Raises ``Failed`` when no verdict can be read."""
+def _load_and_check(manager: Any, job: Any, session: Any, plan: Plan) -> Dict[int, Any]:
+    """In the operation's thread: load the plan's text as the split pass's reload does, then check
+    each planned row at its host in the loaded text. Raises ``Failed`` when no verdict can be
+    read. Reads nothing of the job that may change meanwhile (A2): the plan holds it."""
     from server.app.services import fill_stages  # noqa: PLC0415  (cycle)
     since = time.time()  # Poly/ML's own out-of-store line counts from here (F2, FILL4-3)
-    out = fill_stages.reload_call(manager, job, session, text)()
+    out = fill_stages.reload_call(manager, job, session, plan.text)()
     result, override = out
     if override:
         raise Failed(f"the load lost the session ({override})", cause=CheckCause.SESSION_LOST)
@@ -177,15 +211,11 @@ def _load_and_check(manager: Any, job: Any, session: Any, text: str, plan: List[
     if result is None:
         raise Failed("the load gave no answer")
     commands = report.get("commands") or []
-    reps = {r.target.index: r.replacement for r in job.results if r.replacement}
-    _patched, bad = job.patched_text()
-    lines = fill_patch.replacement_lines(job.targets, reps, bad)
     checks: Dict[int, Any] = {}
-    for row in plan:
-        host = host_of(job, row, commands, lines)
+    for row, where, proof in plan.rows:
+        host = host_at(commands, where)
         checks[id(row)] = ({"checked": False, "error": "its place in patched_text was not found"}
-                           if host is None else
-                           fill_checks.run_check(session, host, str(row.replacement), job.timeout_s))
+                           if host is None else fill_checks.run_check(session, host, proof, job.timeout_s))
     return checks
 
 
@@ -273,22 +303,36 @@ def _unconfirm(job: Any, why: str, rows_: Optional[List[Any]] = None) -> None:
 
 def after_end(job: Any, row: Any) -> None:
     """A proof that landed after the job's end rule ran (a step that outlasted the cancel's wait,
-    J1): no final check covers it, so it is not confirmed, and a proof that rests on the job's own
-    proofs, or a candidate, is not proved (third fix round A1)."""
-    if getattr(job, "final_check", None) is None:
+    J1), or once the final check had fixed its plan (it waits for the session then: fourth fix
+    round A2, FILL5-2): no final check covers it, so it is not confirmed, and a proof that rests on
+    the job's own proofs, or a candidate, is not proved (third fix round A1)."""
+    if getattr(job, "final_check", None) is not None:
+        why = "it arrived after the job's final check had ended"
+    elif getattr(job, "final_phase", False):
+        why = "it arrived after the job's final check had fixed what it checks"
+    else:
         return
-    why = "it arrived after the job's final check had ended"
     if getattr(row, "candidate", None) is not None and not fill_checks.proved(row):
         settle(row, f"the job's final check did not cover it ({why})")
         return
     _unconfirm(job, why, [row])
 
 
-def _confirm(job: Any) -> None:
+def _confirm(job: Any, checked: List[Any]) -> None:
+    """``confirmed: true`` only on a row the check planned and checked here (A2, FILL5-2): one of
+    ``checked``, or a split all of whose kept leaves are."""
+    ids = {id(r) for r in checked}
+
+    def seen(r: Any) -> bool:
+        leaves = (getattr(job, "leaves_by_split", None) or {}).get(r.target.index)
+        if r.stage == fill_splits.STAGE_SPLIT and leaves is not None:
+            return all(id(lr) in ids for lr in leaves if kept(lr))
+        return id(r) in ids
+
     for r in fill_checks.rows(job):
         if kept(r) and r.confirmed is None:
-            r.confirmed = True
-        if kept(r) and getattr(r, "pending", False):  # a candidate the final check confirmed (A4)
+            r.confirmed = seen(r)
+        if kept(r) and getattr(r, "pending", False) and seen(r):  # a candidate it confirmed (A4)
             cand, r.pending, r.candidate = r.candidate, False, None
             r.rests_on = []
             r.reason = "; ".join(x for x in [
@@ -342,12 +386,14 @@ async def run(manager: Any, job: Any, session: Any) -> None:
     job.final_loaded = True  # the status says pass 2 from here: the document changes (MCP-4)
     try:
         for n in (1, 2):
-            text = job.patched_text()[0]
             plan = [r for r in fill_checks.rows(job) if needs_check(r)]
             reread = [r for r in fill_checks.rows(job) if kept(r) and not needs_check(r)  # A3: what
                       and r.stage != fill_splits.STAGE_SPLIT]  # its lemma rests on in patched_text
-            def call(t: str = text, p: List[Any] = plan + reread) -> Dict[int, Any]:
-                return _load_and_check(manager, job, session, t, p)
+            fixed = plan_of(job, plan + reread)  # before the lock wait: a late result is no part (A2)
+            text = fixed.text
+
+            def call(p: Plan = fixed) -> Dict[int, Any]:
+                return _load_and_check(manager, job, session, p)
 
             try:
                 checks = await session_ops.run_op(session, call, wait_s(job, len(plan) + len(reread)),
@@ -380,13 +426,15 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                     r.reason = fill_checks.depends_reason(job, r)
                 elif r in reread and not _ran(check):
                     r.confirmed = False  # its check could not run here: not observed in patched_text
+            checked = [r for r in plan + reread if _ran(checks.get(id(r)))
+                       and r not in [x for x, _ in refused]]
             for row, v in refused:
                 drop(job, row, v)
             for r in fill_checks.drop_unsupported(job):
                 r.confirmed = False  # dropped with the proof it rested on (FILL4-9)
             _reclose_splits(job, before)
             if not refused:
-                _confirm(job)
+                _confirm(job, checked)
                 _set(job, "confirmed" if n == 1 else "dropped", n, None)
                 return
             if n == 2:
@@ -394,7 +442,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                 lines = ", ".join(str(r.target.line) for r, _ in refused)
                 why = f"the second check still refused the proofs at line {lines}"
                 _unconfirm(job, why, still)
-                _confirm(job)
+                _confirm(job, checked)
                 _set(job, "not_confirmed", n, why + "; the session's document holds the text of that check",
                      CheckCause.SECOND_CHECK)
     except Exception as exc:  # pylint: disable=broad-exception-caught
