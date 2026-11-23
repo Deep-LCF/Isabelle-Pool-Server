@@ -104,11 +104,16 @@ wait for the server's word plus the one try (`recovery_admit_s`, `recovery_try_s
 `recovery_refusal` (the server's `status`, `error`, `detail`, `state`, `retry`) or
 `recovery_error`. `recovery_gate` records the wait: `decision` (`admitted`; `bound_reached`: the
 server did not say it would admit within the bound, and the session was not asked for;
-`no_admission_facts`: a server older than these facts, asked once at once; `no_endpoint`: PIDE,
-asked once at once), `polls`, `read_errors`, `waited_s`, the last facts read and `fact`, the row the
-last read was judged by. Runs before round 5's B3 (2026-11-23) read an `admit` that did not count
-the released sessions a create would evict: their gate often reached its bound while a create
-would have been admitted (EVAL3-2).
+`no_admission_facts`: an IPS server with no word, not asked; `ungated`: PIDE, no memory endpoint
+by design, asked once at once (before 2026-11-23: `no_endpoint`)), `polls`, `read_errors`,
+`waited_s`, the last facts read and `fact`, the row the last read was judged by. Runs before
+round 5's B3 (2026-11-23) read an `admit` that did not count the released sessions a create would
+evict: their gate often reached its bound while a create would have been admitted (EVAL3-2).
+
+An IPS server whose `GET /api/v1/memory` has no `admission` is older than these facts: E3 refuses
+it before its first session (`outcome: refused`, the reason in `error`; owner, 2026-11-23, Q6 (ii)
+(a)); `admission_preflight` records the check. Before this change such a server was asked once at
+once.
 
 **These `recovery_s` series differ from the runs before `f74d582` (2026-11-20)**, which retried
 the start every 5 s for up to 300 s (`--recover-wait-s`, removed), and from the runs between

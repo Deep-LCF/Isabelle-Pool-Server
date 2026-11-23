@@ -84,7 +84,9 @@ checks the arbiter server once (`common/preflight.py`; decision 9). Each probe i
 never again:
 
 1. `GET /` must give an IPS answer with `ml_mode` (else: no server at `arbiter.gym_url`, a
-   wrong path, another service, or a server older than the caller contract);
+   wrong path, another service, or a server older than the caller contract), and
+   `GET /api/v1/memory` must carry `admission` (an IPS server older than the memory facts is a
+   wrong setup; owner, 2026-11-23, Q6 (ii) (a)); the manifest keeps `preflight.memory`;
 2. a known-bad theory (`lemma "False" by simp`) must score unsolved by `retry: change_input`,
    and a known-good one (`lemma "True" by simp`) solved. The probes carry the run's own
    `ARBITER_BUILD_TIMEOUT_S`, so a budget above the server's `ISABELLE_REQUEST_TIMEOUT_CAP` is

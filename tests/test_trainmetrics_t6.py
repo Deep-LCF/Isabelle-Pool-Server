@@ -101,7 +101,10 @@ class Fake:
         return {}
 
     async def memory_status(self):
-        return {"state": "ok", "memory": {"used_mb": 1.0}, "builds_in_flight": {}}
+        # round 4+ facts: a T6 cell refuses a server without `admission` (Q6 (ii) (a))
+        return {"state": "ok", "memory": {"used_mb": 1.0}, "builds_in_flight": {},
+                "admission": {"enforced": True, "sessions": {}, "build": {"admit": True}},
+                "sessions": []}
 
 
 def _setup(tmp_path, names=("Ta", "Tb")):

@@ -6,7 +6,8 @@ Each probe is sent once, never again (decision 3: no automatic retry). The run r
 
 1. ``GET /`` gives no IPS answer with ``ml_mode``: no server at the URL, a wrong path, another
    service, or a server older than the caller contract (``main`` at c723e06 has no
-   ``ml_mode``);
+   ``ml_mode``); or ``GET /api/v1/memory`` gives no ``admission`` facts: an IPS server older
+   than the memory facts (round 4) is a wrong setup (owner, 2026-11-23, Q6 (ii) (a));
 2. the contract probe fails: a known-bad theory (``lemma "False" by simp``) must answer
    unsolved by ``retry: change_input``, and a known-good one (``lemma "True" by simp``, imports
    Main) must answer solved. The probes use the run's own ``ARBITER_BUILD_TIMEOUT_S``, so a
@@ -77,6 +78,24 @@ async def _probe(gym_url: str, name: str, text: str, field: str) -> dict[str, An
             "retry": verdict.get("retry"), "error": verdict.get("error")}
 
 
+async def read_memory_facts(gym_url: str, timeout_s: float = 30.0) -> dict[str, Any]:
+    """The arbiter server's ``GET /api/v1/memory``, once: it must carry ``admission`` (owner,
+    2026-11-23, Q6 (ii) (a)); the facts kept for the manifest, or ``PreflightRefused``."""
+    try:
+        async with arbiter.PoolAsyncClient(base_url=gym_url, timeout=timeout_s) as client:
+            body = await client.memory_status()
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        raise PreflightRefused(
+            f"GET /api/v1/memory on {gym_url} failed ({type(exc).__name__}: {str(exc)[:200]}): "
+            f"the server gives no memory facts. Check arbiter.gym_url.") from None
+    if not isinstance(body, dict) or not isinstance(body.get("admission"), dict):
+        raise PreflightRefused(
+            f"GET /api/v1/memory on {gym_url} has no admission facts: the server is older than "
+            f"the memory facts (round 4), a wrong setup (owner, 2026-11-23, Q6 (ii) (a)). Point "
+            f"arbiter.gym_url at a current server.")
+    return {"state": body.get("state"), "enforced": body["admission"].get("enforced")}
+
+
 def _no_verdict(probe: dict[str, Any]) -> PreflightRefused:
     return PreflightRefused(
         f"the probe {probe['name']} got no verdict (HTTP {probe['http']}, retry "
@@ -99,6 +118,7 @@ async def run_preflight(gym_url: str, problems: list[Any], *,
             f"GET / on {gym_url} has no ml_mode: the server predates the caller contract "
             f"(main at c723e06 is one), so its failures cannot be scored. Point arbiter.gym_url "
             f"at a server with the caller contract.")
+    memory = await read_memory_facts(gym_url)
     probes: list[dict[str, Any]] = []
     bad = await _probe(gym_url, BAD_NAME, probe_text(BAD_NAME, ["Main"], '"False"'), "HOL")
     probes.append(bad)
@@ -138,4 +158,5 @@ async def run_preflight(gym_url: str, problems: list[Any], *,
                 f"missing parent session, imports from two sessions (the arbiter sends one), or "
                 f"a parent heap that takes longer than ARBITER_BUILD_TIMEOUT_S to build "
                 f"(prebuild it). Every attempt of these problems would score unsolved.")
-    return {"server": server, "probes": probes, "skipped": skipped, "light_host": light}
+    return {"server": server, "memory": memory, "probes": probes, "skipped": skipped,
+            "light_host": light}

@@ -132,7 +132,7 @@ async def drive(  # pylint: disable=too-many-arguments,too-many-locals
     config = rundir.config_facts(cfg, system=system, variant=variant, prompt=prompt,
                                  problems=problems, repeats=repeats)
     base = rundir.run_base(cfg.paths.runs_dir, system, variant)
-    facts = {k: pre[k] for k in ("probes", "skipped", "light_host")}
+    facts = {k: pre.get(k) for k in ("memory", "probes", "skipped", "light_host")}
     if resume:
         run = rundir.reopen_run(base, resume, config=config, server=pre["server"],
                                 allow_changed=allow_changed, argv=sys.argv)

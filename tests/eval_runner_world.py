@@ -54,6 +54,15 @@ SERVER_ROOT = {"service": "Isabelle Pool Server", "version": "0.1.0", "status": 
                "ml_mode": "strict", "gateway_alive": True, "max_pool_size": 3}
 UNSOLVED = answer(200, {"success": False, "theory_verified": False, "error": "Failed",
                         "retry": "change_input", "ml_mode": "strict"})
+#: The arbiter server's GET /api/v1/memory (round 4+ facts; the preflight refuses a server
+#: without ``admission``, owner 2026-11-23, Q6 (ii) (a)).
+MEMORY_FACTS = {"state": "ok", "memory": {"used_mb": 1.0, "limit_mb": 14336.0},
+                "admission": {"enforced": True,
+                              "sessions": {"HOL": {"admit": True, "headroom_mb": 9000.0}},
+                              "build": {"admit": True, "headroom_mb": 7000.0}},
+                "suspension": {"active": False, "since": None, "cause": None,
+                               "sessions_marked": 0},
+                "sessions": [], "leased": [], "evictable": []}
 
 
 def client_answering(answers: Any, calls: List[Dict[str, Any]]) -> Any:
@@ -70,6 +79,9 @@ def client_answering(answers: Any, calls: List[Dict[str, Any]]) -> Any:
 
         async def __aexit__(self, *a: Any) -> None:
             return None
+
+        async def memory_status(self) -> Dict[str, Any]:
+            return dict(MEMORY_FACTS)
 
         async def verify_bigstep_text(self, **kw: Any) -> Any:
             calls.append(kw)

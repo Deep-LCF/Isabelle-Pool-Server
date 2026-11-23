@@ -12,9 +12,14 @@ file's own session: ``step_admits``, the session's own ``suspended`` and the tie
 The facts (``GET /api/v1/memory``, main builder, rounds 4 and 5): ``admission: {enforced,
 sessions: {<field>: {admit, headroom_mb}}, build: {admit, headroom_mb}}``, ``suspension: {active,
 since, cause, sessions_marked}`` (server-wide, a summary: never a gate), and ``suspended`` in each
-session row (``sessions``, ``leased``, ``evictable``). A server without them (older than round
-4) gives no word: the gate then says ``no_admission_facts`` and the caller tries once at once, as
-before."""
+session row (``sessions``, ``leased``, ``evictable``).
+
+No word, no try (owner, 2026-11-23, Q6 (ii) (a)): an IPS server whose ``GET /api/v1/memory``
+has no ``admission`` is older than these facts, a wrong setup. ``require_facts`` refuses it
+before a measurement starts (T6's cell, memscale's E3; the MCP-comparison preflight refuses an
+arbiter without them), and a gate that still meets such facts says ``no_admission_facts`` and
+does not try. A system with no memory endpoint by design (PIDE, I/Q, the Isabelle MCP) gets one
+try, recorded ``ungated``."""
 
 from __future__ import annotations
 
@@ -107,10 +112,48 @@ def step_admits(facts: Facts, session_id: str) -> Optional[bool]:
     return not (bool(row["suspended"]) and facts.get("state") == "critical")
 
 
+class FactsRefused(Exception):
+    """The IPS server gives no memory facts (``require_facts``): the measurement does not start."""
+
+
+def facts_refusal(facts: Any) -> Optional[str]:
+    """Why a gated measurement must not run against this IPS server; None when its
+    ``GET /api/v1/memory`` carries ``admission`` (round 4 and later)."""
+    if not isinstance(facts, dict) or set(facts) == {"error"}:
+        err = facts.get("error") if isinstance(facts, dict) else facts
+        return (f"GET /api/v1/memory gave no facts ({str(err)[:200]}): no gated call could "
+                f"wait for the server's word")
+    if not isinstance(facts.get("admission"), dict):
+        return ("GET /api/v1/memory has no `admission`: the server is older than the memory "
+                "facts (round 4), so no gated call could wait for its word; a wrong setup "
+                "(owner, 2026-11-23, Q6 (ii) (a)). Point the harness at a current server.")
+    return None
+
+
+async def require_facts(read_facts: Optional[Callable[[], Awaitable[Facts]]]) -> Dict[str, Any]:
+    """The check before a gated measurement: ``gate: ungated`` for a system with no memory
+    endpoint (each gated call is tried once, recorded ``ungated``); ``gate: gated`` for an IPS
+    server with the facts; ``FactsRefused`` for one without them, or whose facts cannot be
+    read. One read, never a retry."""
+    if read_facts is None:
+        return {"gate": "ungated", "why": "no memory endpoint by design: each gated call is "
+                                          "tried once, with no word from the server"}
+    try:
+        facts: Any = await read_facts()
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        facts = {"error": f"{type(exc).__name__}: {exc}"}
+    why = facts_refusal(facts)
+    if why is not None:
+        raise FactsRefused(why)
+    return {"gate": "gated", "state": facts.get("state"),
+            "enforced": facts["admission"].get("enforced")}
+
+
 @dataclass
 class Gate:
-    """What the wait saw: ``decision`` is ``admitted``, ``no_admission_facts`` (the server gives
-    no word), ``no_endpoint`` (the client cannot read the facts) or ``bound_reached``."""
+    """What the wait saw: ``decision`` is ``admitted``, ``bound_reached`` (not tried),
+    ``no_admission_facts`` (an IPS server with no word: not tried; ``require_facts`` refuses
+    such a server first) or ``ungated`` (a system with no memory endpoint: tried once)."""
 
     decision: str
     waited_s: float
@@ -123,8 +166,9 @@ class Gate:
 
     @property
     def try_call(self) -> bool:
-        """Try the call (once) unless the bound was reached without the server's word."""
-        return self.decision != "bound_reached"
+        """Try the call (once) on the server's word, or ungated; never with no word from an
+        IPS server (bound reached, or no facts)."""
+        return self.decision in ("admitted", "ungated")
 
     def as_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -146,7 +190,7 @@ async def wait_until_admitted(
 ) -> Gate:
     """Read the facts until ``admits`` says yes, at most ``max_s`` seconds, one read every
     ``poll_s`` seconds. A read that fails (or answers ``{"error": …}``) counts in
-    ``read_errors`` and the wait goes on. ``read_facts`` None: ``no_endpoint`` at once.
+    ``read_errors`` and the wait goes on. ``read_facts`` None: ``ungated`` at once.
     ``which`` names the fact each read was judged by (``Gate.fact``, the last one)."""
     sleep = sleep or asyncio.sleep
     t0 = clock()
@@ -158,7 +202,7 @@ async def wait_until_admitted(
         return Gate(decision, round(clock() - t0, 3), polls, errors, poll_s, max_s, last, fact)
 
     if read_facts is None:
-        return gate("no_endpoint")
+        return gate("ungated")
     while True:
         facts: Any = None
         try:

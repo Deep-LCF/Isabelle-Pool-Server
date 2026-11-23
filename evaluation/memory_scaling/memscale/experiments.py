@@ -16,13 +16,16 @@
   M6). The fact is the create path's own rule run dry (round 5, B3: it counts
   the idle released sessions a create would evict, re-audit EVAL3-2); a heap
   with no row of its own is judged by the default field's row, else the
-  build's, and ``recovery_gate.fact`` names the row read (EVAL3-4). ``recovery_s`` is the time from the stop to that session: the wait for
+  build's, and ``recovery_gate.fact`` names the row read (EVAL3-4).
+  ``recovery_s`` is the time from the stop to that session: the wait for
   the server's word plus the one try (``recovery_admit_s``, ``recovery_try_s``,
   ``recovery_gate``); None with ``recovery_refusal`` (the server's answer) or
-  ``recovery_error``, or when the bound was reached (not tried). A tool with
-  no memory endpoint (PIDE) is asked once at once. Runs between f74d582 and
-  this change asked once at once on IPS too; runs before f74d582 retried every
-  5 s for up to 300 s.
+  ``recovery_error``, or when the bound was reached (not tried). An IPS
+  server with no ``admission`` facts is refused before the first session
+  (``outcome: refused``; owner, 2026-11-23, Q6 (ii) (a)); a tool with no
+  memory endpoint (PIDE) is asked once at once (``recovery_gate.decision:
+  ungated``). Runs between f74d582 and B6 asked once at once on IPS too;
+  runs before f74d582 retried every 5 s for up to 300 s.
 - ``kill_probe`` (E4): with k loaded sessions, kill the newest session's
   prover (the highest-pid ``poly`` ≥ 64 MB under the tool's tree) and ask
   the other sessions for an answer within 30 s.
@@ -46,6 +49,8 @@ from . import procs
 from .admission import (
     ADMIT_MAX_S,
     ADMIT_POLL_S,
+    FactsRefused,
+    require_facts,
     session_admits,
     session_fact,
     wait_until_admitted,
@@ -200,6 +205,11 @@ async def pressure(  # pylint: disable=too-many-locals,too-many-statements,too-m
         except (NotImplementedError, RuntimeError, ValueError):
             pass
         try:
+            try:  # the recovery gate's facts, once, before the first session (Q6 (ii) (a))
+                body["admission_preflight"] = await require_facts(_facts_reader(driver))
+            except FactsRefused as refused:  # an IPS server older than the facts
+                body["outcome"], body["error"] = "refused", str(refused)
+                return body  # the finally below stops the tool and writes the manifest
             while i < max_sessions and stop_reason is None:
                 sampler.phase(f"add{i}")
                 step: Dict[str, Any] = {"i": i, "t": time.time()}

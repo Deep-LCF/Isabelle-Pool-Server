@@ -21,7 +21,8 @@ from typing import Any, Callable, Dict, List, Optional
 import httpx
 import pytest
 
-from tests.eval_runner_world import MCP_CMP, SERVER_ROOT, SOLVED, UNSOLVED, answer, runner_world
+from tests.eval_runner_world import (MCP_CMP, MEMORY_FACTS, SERVER_ROOT, SOLVED, UNSOLVED,
+                                     answer, runner_world)
 
 UNDEFINED = answer(200, {"success": False, "theory_verified": False, "retry": "change_input",
                          "error": '*** Undefined session(s): "HOL-Nonexistent"'})
@@ -62,6 +63,8 @@ class _Server:
     def __init__(self, root: Any, pick: Callable[[Dict[str, Any]], Any]) -> None:
         self.root, self.pick = root, pick
         self.gets = 0
+        self.memory: Any = dict(MEMORY_FACTS)  # GET /api/v1/memory (round 5's preflight reads it)
+        self.memory_gets = 0
         self.posts: List[Dict[str, Any]] = []
         server = self
 
@@ -80,6 +83,12 @@ class _Server:
                 if isinstance(server.root, BaseException):
                     raise server.root
                 return server.root
+
+            async def memory_status(self) -> Any:
+                server.memory_gets += 1
+                if isinstance(server.memory, BaseException):
+                    raise server.memory
+                return server.memory
 
             async def verify_bigstep_text(self, **kw: Any) -> Any:
                 server.posts.append(kw)

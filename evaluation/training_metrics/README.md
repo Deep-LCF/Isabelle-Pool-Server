@@ -125,9 +125,13 @@ Ubuntu server; if the two differ, this README is right.
   is critical; below critical a suspended session's step runs and ends its mark; the server-wide `suspension.active`
   is not read, re-audit EVAL3-1, 2026-11-23: `memscale.admission.step_admits`; a read every `ADMIT_POLL_S` = 5 s for at
   most `ADMIT_MAX_S` = 600 s). T6 cells run between 2026-11-21 and this change waited on the server-wide flag (and on
-  any critical tier), so after a critical memory error their gated tries waited out the bound. The wait is an `admit_wait` event (outside the loop time) with its `decision`
-  (`admitted`, `bound_reached`: not tried, the file stops with `advance_failed`; `no_admission_facts`: a server older
-  than these facts, tried at once), `polls` and `read_errors`; `summary.advances.admit_waits` counts them. The read
+  any critical tier), so after a critical memory error their gated tries waited out the bound. The wait is an
+  `admit_wait` event (outside the loop time) with its `decision` (`admitted`; `bound_reached`: not tried, the file
+  stops with `advance_failed`; `no_admission_facts`: an IPS server with no word, not tried; `ungated`: a client with
+  no memory endpoint, tried once), `polls` and `read_errors`; `summary.advances.admit_waits` counts them. A T6 cell
+  reads `GET /api/v1/memory` once before its window and is refused (`outcome: refused`, nothing runs) when the
+  server has no `admission` facts: such a server is older than the gate (owner, 2026-11-23, Q6 (ii) (a)); the
+  manifest's `admission_preflight` records the check. Cells before this change tried once at once on such a server. The read
   is a poll of the facts, not a retry of the step. **T6 cells differ from those run before `f74d582` (2026-11-20)**,
   which retried a failed advance at once at 600 s, and from those run between `f74d582` and this change, which
   stopped the file at the first failed advance. The 60 s close retry stays removed.

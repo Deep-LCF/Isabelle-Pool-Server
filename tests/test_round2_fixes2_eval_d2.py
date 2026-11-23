@@ -85,7 +85,8 @@ def test_d2_after_release_half_b3_s_facts_admit_and_one_session_is_asked_for(
         monkeypatch: Any, tmp_path: Path) -> None:
     drv = _B3IPS()
     body = _pressure(monkeypatch, tmp_path, drv)
-    assert drv.log == [("read", 1), ("start", 4)], drv.log  # read after the release, then once
+    # E3's check at the start (D4), then one read after the release, then one start
+    assert drv.log == [("read", 0), ("read", 1), ("start", 4)], drv.log
     gate = body["recovery_gate"]
     assert gate["decision"] == "admitted" and gate["polls"] == 1
     assert gate["fact"] == "admission.sessions.HOL"

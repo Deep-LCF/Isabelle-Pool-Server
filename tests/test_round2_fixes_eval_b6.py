@@ -56,11 +56,16 @@ class _Watched(FakeIPS):
     """FakeIPS whose memory facts come from ``answers`` in order (the last one repeats); every
     read and every session start after the release go into one ``log``."""
 
-    def __init__(self, answers: List[Any], refuse_at: int = 3) -> None:
+    def __init__(self, answers: List[Any], refuse_at: int = 3, before: Any = None) -> None:
         super().__init__(refuse_at=refuse_at)
         self.answers, self.log, self.reads = list(answers), [], 0
+        self.before = _facts(False) if before is None else before  # E3's check at the start
+        self.before_reads = 0
 
     async def memory_rows(self) -> Dict[str, Any]:
+        if not self.released:  # round 5 (D4): E3 reads the facts once before its first session
+            self.before_reads += 1
+            return self.before
         ans = self.answers[min(self.reads, len(self.answers) - 1)]
         self.reads += 1
         self.log.append(("read", self.reads))
@@ -129,23 +134,28 @@ def test_b6_memscale_a_failed_read_is_counted_and_the_wait_goes_on(monkeypatch: 
     assert drv.log[-1] == ("start", 4)
 
 
-def test_b6_memscale_a_server_without_the_facts_is_tried_once_at_once(monkeypatch: Any,
-                                                                     tmp_path: Path) -> None:
-    """A server older than round 4 gives no word: one try at once, recorded as such."""
+def test_b6_memscale_a_server_without_the_facts_gives_no_word_and_no_try(monkeypatch: Any,
+                                                                        tmp_path: Path) -> None:
+    """Round 5 (D4; owner, 2026-11-23, Q6 (ii) (a)): a gate that meets facts with no
+    ``admission`` (an IPS server older than round 4, past E3's check at the start) records
+    ``no_admission_facts`` and does not try; before, it tried once at once."""
     waits = _no_sleep(monkeypatch)
     drv = _Watched([{"state": "ok", "memory": {}}])
     body = _pressure(monkeypatch, tmp_path, drv)
-    assert drv.log == [("read", 1), ("start", 4)] and waits == []
+    assert drv.log == [("read", 1)] and waits == []
     assert body["recovery_gate"]["decision"] == "no_admission_facts"
-    assert body["recovery_s"] is not None
+    assert body["recovery_s"] is None and "recovery_try_s" not in body
 
 
 def test_b6_memscale_a_tool_with_no_memory_endpoint_is_tried_once(monkeypatch: Any,
                                                                   tmp_path: Path) -> None:
+    """PIDE: no memory endpoint by design: one try, recorded ``ungated`` (round 5, D4;
+    ``no_endpoint`` before)."""
     _no_sleep(monkeypatch)
     drv = FakeIPS(refuse_at=3)
     body = _pressure(monkeypatch, tmp_path, drv)
-    assert body["recovery_gate"]["decision"] == "no_endpoint" and body["recovery_s"] is not None
+    assert body["recovery_gate"]["decision"] == "ungated" and body["recovery_s"] is not None
+    assert body["admission_preflight"]["gate"] == "ungated"
 
 
 def test_b6_memscale_cli_takes_the_bounds(monkeypatch: Any) -> None:
