@@ -36,6 +36,13 @@ _gateway_lock = threading.Lock()
 logger = get_logger(__name__)
 
 
+async def _gc_pass(manager: Any, budget: float) -> None:
+    try:
+        await memory_gc.sweep(manager, budget)
+    except Exception:  # pylint: disable=broad-exception-caught  # the sweep must never die
+        logger.exception("idle GC pass failed")
+
+
 def _lease_hash(lease_id: str) -> str:
     """What an ended-session record keeps of its lease: enough to recognise it, never the id."""
     return hashlib.sha256(lease_id.encode("utf-8")).hexdigest()
@@ -429,6 +436,24 @@ class SessionManagerHelpersMixin:
                     continue  # state unknown: discarded, not retried every sweep (SRV-28)
                 logger.exception("stopping a kept run failed session_id=%s", session.session_id)
 
+    async def _await_gc_pass(self) -> None:
+        """Run the GC pass as a task and wait for it at most its budget (half the sweep interval;
+        owner Q3 (a), fourth fix round B3, MEM5-2): the pass starts no GC past its budget, but a
+        GC already running goes on to its own bound; the relief then runs on and skips that
+        session, which is in use. A pass still running is not started again. Never raises."""
+        budget = 0.0
+        try:
+            budget = memory_gc.pass_budget_s(self.sweep_interval())
+            running = getattr(self, "_gc_pass", None)
+            if running is None or running.done():
+                running = asyncio.create_task(_gc_pass(self, budget))
+                self._gc_pass = running
+            await asyncio.wait_for(asyncio.shield(running), timeout=max(0.0, budget))
+        except asyncio.TimeoutError:
+            logger.info("the relief does not wait longer for the idle GC pass (budget %.1f s)", budget)
+        except Exception:  # pylint: disable=broad-exception-caught  # the sweep must never die
+            logger.exception("idle GC pass failed")
+
     async def cleanup_once(self) -> List[uuid.UUID]:
         """One idle/abandoned-lease sweep + memory relief + gateway recovery.
 
@@ -505,13 +530,9 @@ class SessionManagerHelpersMixin:
         if alive:
             # L1 (F1): a full GC in sessions with no operation, once per idle period; at warning
             # and above in every such session, the largest heap first. Before the relief's
-            # evictions (L2), as the owner's ladder says (third fix round B2, NET4-4), and
-            # bounded by half the sweep interval (F2), so the relief waits at most that. No GC
+            # evictions (L2), as the owner's ladder says (third fix round B2, NET4-4). No GC
             # pass in a sweep that found the gateway dead: its provers went with it.
-            try:
-                await memory_gc.sweep(self, memory_gc.pass_budget_s(self.sweep_interval()))
-            except Exception:  # the sweep must never die
-                logger.exception("idle GC pass failed")
+            await self._await_gc_pass()
 
         # L2: reclaim idle sessions if the container is under memory pressure, on a reading
         # taken after the GCs, independent of the idle-timeout sweep above.

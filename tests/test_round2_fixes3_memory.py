@@ -155,7 +155,10 @@ def test_b2_the_gc_pass_keeps_its_bound_before_the_relief(monkeypatch):
     sm.sweep_interval = lambda: 1.0  # type: ignore[method-assign]  # half: 0.5 s
     t0 = time.time()
     asyncio.run(sm.cleanup_once())
-    assert 1 <= order.count("full_gc") <= 3 and order[-1] == "relief" and time.time() - t0 < 1.2, order
+    # since the fourth fix round (owner Q3 (a), MEM5-2) the relief waits for the pass at most its
+    # budget: a GC still running then ends after the relief started
+    assert 1 <= order.count("full_gc") <= 3 and "relief" in order and time.time() - t0 < 1.2, order
+    assert order.index("relief") > order.index("full_gc"), order  # L1 started before L2
 
 
 def test_b2_no_gc_pass_in_a_sweep_that_found_the_gateway_dead(monkeypatch):

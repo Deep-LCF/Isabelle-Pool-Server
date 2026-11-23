@@ -166,8 +166,10 @@ def pass_budget_s(interval_s: float) -> float:
 
 
 async def sweep(manager: Any, budget_s: Optional[float] = None) -> int:
-    """The sweep's L1 pass, after the memory relief and the gateway recovery (second fix round
-    F2, NET3-3); returns how many sessions had a GC. No GC starts once ``budget_s`` is spent."""
+    """The sweep's L1 pass, before the relief's evictions (third fix round B2) and only with a live
+    gateway; returns how many sessions had a GC. No GC starts once ``budget_s`` is spent; one GC
+    already running goes on to its own bound (``gc_bound_s``), and the relief waits for the pass at
+    most ``budget_s`` (fourth fix round B3, MEM5-2), skipping that GC's session, which is in use."""
     from server.app.services.memory_suspension import sessions_of  # noqa: PLC0415
     tier = str(getattr(getattr(manager, "memory", None), "last_state", "ok") or "ok")
     t0, done = time.time(), 0

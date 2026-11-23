@@ -126,3 +126,57 @@ def test_b5_mem5_1b_real_threads_lose_no_ledger_entry(monkeypatch):
         sys.setswitchinterval(old)
     _lock, ledger = sm._ledger()  # pylint: disable=protected-access
     assert len(ledger) == n, n - len(ledger)
+
+
+# ---- B3 (MEM5-2; owner Q3 (a)): the relief waits for the GC pass at most its budget -------------
+
+
+def test_b3_mem5_2_the_relief_starts_within_the_budget_while_a_gc_runs_on(monkeypatch):
+    """The reviewer's test_mem5_2, inverted: interval 1 s (budget 0.5 s), one GC of 1.5 s. The
+    relief starts within the budget; the GC goes on to its end, and its session is in use while
+    the relief runs, so the relief skips it."""
+    class _Timed(list):
+        t0 = 0.0
+
+        def append(self, item: Any) -> None:
+            super().append((item, round(time.time() - self.t0, 2)))
+
+    order: Any = _Timed()
+    sm = _idle_pool(monkeypatch, order, "critical", gc_s=1.5, cached="critical")
+    sm.sweep_interval = lambda: 1.0  # type: ignore[method-assign]
+    in_use_at_relief: List[bool] = []
+
+    def relief(*_a: Any, **_k: Any) -> None:
+        in_use_at_relief.append(any(s.in_use for s in sm._lru.values()))  # pylint: disable=protected-access
+        order.append("relief")
+
+    sm._relieve_memory_pressure = relief  # type: ignore[method-assign]
+
+    async def go() -> None:
+        order.t0 = time.time()
+        await sm.cleanup_once()
+        running = getattr(sm, "_gc_pass", None)
+        if running is not None:
+            await running  # the GC goes on after the sweep, to its own end
+
+    asyncio.run(go())
+    relief_at = [t for what, t in order if what == "relief"][0]
+    gcs = [t for what, t in order if what == "full_gc"]
+    assert relief_at < 1.0 and gcs and gcs[0] >= 1.5, (relief_at, gcs)
+    assert in_use_at_relief == [True]  # the GC's session is busy: the relief skips it
+
+
+def test_b3_a_second_sweep_starts_no_second_gc_pass_while_one_runs(monkeypatch):
+    order: List[str] = []
+    sm = _idle_pool(monkeypatch, order, "critical", gc_s=0.6, cached="critical")
+    sm.sweep_interval = lambda: 0.2  # type: ignore[method-assign]  # budget 0.1 s
+
+    async def go() -> None:
+        await sm.cleanup_once()
+        await sm.cleanup_once()  # the first pass's GC still runs
+        running = getattr(sm, "_gc_pass", None)
+        if running is not None:
+            await running
+
+    asyncio.run(go())
+    assert order.count("full_gc") == 1 and order.count("relief") == 2, order
