@@ -52,8 +52,9 @@ class _CriticalMgr(_FMgr):
 
 def test_c1_n1_after_a_jobs_own_memory_error_at_critical_no_probe_starts() -> None:
     """Target 1's hammer step answers 'Out of memory' while the tier is critical: the server-wide
-    part runs (suspend_all). On d727f23 suspend_all set job.cancelled at once, so the worker took
-    no next target. Here the cancel comes later, from a spawned task."""
+    part runs (suspend_all). As on d727f23, suspend_all sets job.cancelled at once (second fix
+    round C1), so the worker takes no next target; the spawned stop task keeps only the wait and
+    the final close."""
     def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
         return OOM if i == 0 else PROVED
 

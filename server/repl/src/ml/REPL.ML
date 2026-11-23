@@ -129,7 +129,10 @@ fun outcome_lines outcome methods printed =
    - The closed theorem's sort constraints are solved (`Thm.solve_constraints`, as
      `Thm.close_derivation` does when Proof.conclude_goal closes a proof, Isabelle2026
      proof.ML:488-505, thm.ML:1073-1092): an arity or class relation from an
-     `instance … sorry` enters there (SORRY3-4).
+     `instance … sorry` enters there (SORRY3-4). This is needed: the simplifier, `OF` and
+     `instantiate` solve the constraints they make, but `rule`, `fact` and the classical
+     reasoner resolve through `Thm.bicompose`, which only inserts them (thm.ML:2556-2558), so
+     the open goal would miss the arity (the record's `rule`/`fact` cases).
    - A fact obtained by `obtain … sorry` is an assumption until its block exports a result
      (Isabelle2026 obtain.ML:42-71: `obtain_export` COMPs the obtain's rule into every result
      it exports, used or not): so every assumption the closed theorem uses is looked up in the

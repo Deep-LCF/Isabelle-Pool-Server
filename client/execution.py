@@ -228,13 +228,19 @@ class ExecutionMixin(ClientBase):
 
         ``success`` and ``outcome == "proved"`` only for a suggestion whose closed theorem
         rests on no ``sorry`` that the suggestion itself uses (Isabelle's record of its
-        dependencies is walked, with the sort constraints solved and the assumptions of an
-        ``obtain … sorry`` it uses; FILL2-10); ``method`` is the first such one. What the
-        goal already rested on before the suggestion is not counted. A suggestion that rests on
-        a lemma still containing ``sorry``, or that could not be checked, is listed only in
-        ``rests_on_sorry`` (``[{method, lemmas, reason}]``): ``suggestions`` and ``raw_output``
-        never show it. When every suggestion is such one, ``outcome`` is ``"rests_on_sorry"``
-        (or ``"error"``) and ``error`` says why.
+        dependencies is walked, with the sort constraints solved: ``rule``, ``fact`` and the
+        classical reasoner only insert them, Isabelle2026 thm.ML:2556-2558; and the
+        assumptions it uses of an ``obtain … sorry`` block or a ``consider … sorry`` case;
+        FILL2-10); ``method`` is the first such one. An ``apply`` or ``prefer i apply``
+        suggestion (a goal with two or more subgoals) is checked on its subgoal as a ``by``
+        is. What the goal already rested on before the suggestion is not counted. A
+        suggestion that rests on sorry, or that could not be checked, is listed only in
+        ``rests_on_sorry`` (``[{method, lemmas, assumptions, reason}]``: the lemmas still
+        containing ``sorry``, the assumptions whose block rests on one, or why the check
+        could not run): ``suggestions`` and ``raw_output`` never show it. When every
+        suggestion is such one, ``outcome`` is ``"rests_on_sorry"`` (or ``"error"`` when none
+        could be checked), ``error`` says why, and ``retry`` is ``change_input`` (each rests on
+        sorry) or ``unknown`` (a check could not run).
 
         The session must already be in an active proof state.
         """
@@ -258,7 +264,8 @@ class ExecutionMixin(ClientBase):
         """Position-explicit sledgehammer (overlay; no text edits):
         ``{found, results, outcome, method, rests_on_sorry}`` or ``{found: False, error}``.
         ``found`` only for a suggestion that rests on no ``sorry``; the others are only in
-        ``rests_on_sorry`` (``results`` never shows them), as for :meth:`sledgehammer`."""
+        ``rests_on_sorry`` (``results`` never shows them), with ``state`` and ``retry`` when
+        none is offered, as for :meth:`sledgehammer`."""
         response = await self._request(
             "POST", f"{BASE_URL}/{session_id}/sledgehammer_at",
             json_body={"line": int(line), "subgoal": int(subgoal), "timeout_s": int(timeout_s)},
@@ -312,10 +319,15 @@ class ExecutionMixin(ClientBase):
         session, the job's own exception, a release, a close, the reap, a stop after a memory
         error, ``max_total_s``) or when the check could not finish, a row whose own proof rests
         on no sorry stays ``proved`` with ``confirmed: false``; a row that waited for the check
-        is ``rests_on_sorry`` with ``confirmed: false`` and a reason naming that end. Known
-        limits: an assumption of a block that also holds an ``obtain … sorry`` counts as
-        resting on it; a ``consider … sorry`` rule entered at ``proof cases`` is the lemma's,
-        not the proof's."""
+        is ``rests_on_sorry`` with ``confirmed: false`` and a reason naming that end. A case
+        fact of a ``consider … sorry`` (or of an induction rule resting on ``sorry``) that a
+        proof uses rests on it, as a fact obtained by ``obtain … sorry`` does; ``lemma_rests_on``
+        names what every goal enclosing the target already rested on (a ``consider … sorry``
+        at ``proof cases``, a ``cases``/``induct`` rule, a ``using`` fact), read again in
+        ``patched_text`` by the final check. Known limits: an assumption at the level of an
+        ``obtain … sorry``, or one equal to a case premise of such a rule, counts as resting
+        on it; what an enclosing goal receives after the target (a later sibling's proof) is
+        not in ``lemma_rests_on``."""
         body: dict[str, Any] = {
             "text": text,
             "mode": mode,
