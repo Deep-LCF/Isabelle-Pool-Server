@@ -50,7 +50,9 @@ the MCP process lives. **Under stdio the end of the session is the end of the pr
 stdin EOF and at SIGTERM the MCP also closes its warm scratch sessions (those
 `isabelle_multi_attempt` / `isabelle_run_code` keep for reuse, one a cut call still used, and
 one whose earlier close was refused), together with the file releases. Under streamable HTTP
-the scratch sessions stay warm for the other connections. **Under stdio the process does not
+one connection's end leaves the scratch sessions warm for the other connections; the app's
+shutdown (uvicorn's SIGTERM or Ctrl-C) closes them, after every connection's run has ended and
+released its files (re-audit MCP4-4). **Under stdio the process does not
 live long:** mcp's own stdio client (the one the
 MCP-comparison harness uses) sends SIGTERM 2 s after it closes stdin, and SIGKILL 2 s after
 that. On SIGTERM (with or without a closed stdin) the MCP releases what is left and waits at
@@ -172,7 +174,9 @@ ISABELLE_MCP_LSP_TRANSPORT=streamable-http PYTHONPATH=. python -m mcp_servers.ls
   ends (stdin EOF or SIGTERM; see "When a connection ends"); a scratch session still busy past
   that grace, or one held by an MCP that was killed (SIGKILL, a crash), stays leased until the
   server's lease reaper (`ISABELLE_MAX_LEASE_AGE`, 7200 s after its last use). Under streamable
-  HTTP they stay warm while the process lives (`isabelle_release_idle()` closes them).
+  HTTP they stay warm while the process lives (`isabelle_release_idle()` closes them), and the
+  app's shutdown closes them (uvicorn runs it once the open HTTP connections have closed; a
+  forced exit, a second Ctrl-C, skips it).
 - No completions / code actions / widgets yet.
 
 ## Module layout

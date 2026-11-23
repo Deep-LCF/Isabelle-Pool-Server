@@ -39,6 +39,13 @@ for every connection (``Connections.release_shared``: the LSP's warm scratch ses
 a streamable-HTTP connection's end, where other connections still use them), and everything is
 released at once, so one slow release holds back no other (re-audit MCP3-1).
 
+Streamable HTTP (re-audit MCP4-4, owner 2026-11-23): ``run_http`` serves the app with a
+shutdown hook. At the app's shutdown (uvicorn's SIGTERM or Ctrl-C) the session manager ends every
+connection's run, each run's end releases what its connection held, and then
+``Connections.end_shared`` releases what the process holds for all of them (the LSP's warm
+scratch pool), bounded by ``END_BUDGET_S``. One connection's end still leaves the shared pool to
+the others.
+
 Weak references, the second safety (owner decision M7, 2026-11-20): no structure of either
 pool keeps a caller's MCP session object alive. The pools key every record by a ``Conn``
 handle (``Connections.key``), which holds the session object only weakly; a
@@ -65,6 +72,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import contextlib
 import functools
 import logging
 import os
@@ -143,7 +151,7 @@ class Connections:
     with server calls); ``forget(conn)`` drops the pool's records of it without a server call
     and returns the sessions it held, as residue rows. ``release_shared()`` releases what the
     process holds for every connection (the LSP's warm scratch pool): only when the process
-    ends under stdio (MCP3-1)."""
+    ends (under stdio, MCP3-1; at a streamable-HTTP app's shutdown, MCP4-4)."""
 
     def __init__(self, release: Release, forget: Forget, *, idle_s: float = 0.0,
                  setting: str = "", hint: str = "",
@@ -222,8 +230,9 @@ class Connections:
         self.forget_key(conn)
 
     async def end_shared(self) -> None:
-        """The process ends under stdio (stdin EOF or SIGTERM): release what it holds for every
-        connection (``release_shared``), once (MCP3-1)."""
+        """The process ends (under stdio: stdin EOF or SIGTERM; under streamable HTTP: the
+        app's shutdown, MCP4-4): release what it holds for every connection
+        (``release_shared``), once (MCP3-1)."""
         if self._release_shared is None or self._shared_ended:
             return
         self._shared_ended = True
@@ -480,6 +489,42 @@ async def close_when_free(client: Any, session_id: str, lease_id: Optional[str],
         raise
     finally:
         BUSY_CLOSING.pop(session_id, None)
+
+
+# ----------------------------------------- streamable HTTP: the app's end releases the shared
+def http_app(mcp: Any, connections: Connections) -> Any:
+    """``mcp``'s streamable-HTTP Starlette app, whose lifespan releases what the process holds
+    for every connection (``end_shared``) once the session manager has ended every run (each
+    run's own end released its connection first; MCP4-4)."""
+    app = mcp.streamable_http_app()
+    inner = app.router.lifespan_context
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app_: Any) -> Any:
+        try:
+            async with inner(app_):
+                yield
+        finally:
+            with anyio.CancelScope(shield=True):
+                with anyio.move_on_after(END_BUDGET_S):
+                    await connections.end_shared()
+
+    app.router.lifespan_context = lifespan
+    return app
+
+
+def run_http(mcp: Any, connections: Connections) -> None:
+    """Serve ``mcp`` over streamable HTTP, as ``mcp.run(transport="streamable-http")`` does
+    (uvicorn, the same settings), with ``http_app``'s shutdown hook (MCP4-4)."""
+    anyio.run(_serve_http, mcp, connections)
+
+
+async def _serve_http(mcp: Any, connections: Connections) -> None:
+    import uvicorn  # pylint: disable=import-outside-toplevel
+
+    config = uvicorn.Config(http_app(mcp, connections), host=mcp.settings.host,
+                            port=mcp.settings.port, log_level=mcp.settings.log_level.lower())
+    await uvicorn.Server(config).serve()
 
 
 # ------------------------------------------------------- stdio: a SIGTERM releases first

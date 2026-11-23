@@ -26,7 +26,7 @@ from mcp.server.fastmcp import Context
 
 from ..common import dump_json as _j
 from ..common import is_not_found, translate_http_error
-from ..common.connections import run_stdio
+from ..common.connections import run_http, run_stdio
 from ..common.proof_search import sledgehammer_answer
 from .config import Config
 from .headers import attempt_prefix, field_for, header_fields, header_text
@@ -561,8 +561,8 @@ async def isabelle_heap_status(
 
 
 def main() -> None:
-    if Config.TRANSPORT == "streamable-http":
-        mcp.run(transport="streamable-http")
+    if Config.TRANSPORT == "streamable-http":  # the app's end closes the scratch pool (MCP4-4)
+        run_http(mcp, pool.connections)
     else:  # stdio; a SIGTERM releases the file sessions first (re-audit MCP2-4)
         run_stdio(mcp, pool.connections)
 

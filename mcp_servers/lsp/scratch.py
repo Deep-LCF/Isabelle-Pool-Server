@@ -10,10 +10,11 @@ and a 404 answers ``session_gone``
 next call takes a fresh session.
 
 The pool's sessions are the registry's scratch entries: a session the pool dropped or closed
-is no longer registered, and a late release does not put it back. When the process ends under
-stdio (stdin EOF or SIGTERM; ``Connections.release_shared``), ``end_scratch`` closes every one,
-all at once: the warm ones, those a call cut by the end still used, and those whose close was
-deferred (re-audit MCP3-1; they used to stay leased until the server's lease reaper).
+is no longer registered, and a late release does not put it back. When the process ends
+(under stdio: stdin EOF or SIGTERM; under streamable HTTP: the app's shutdown, MCP4-4;
+``Connections.release_shared``), ``end_scratch`` closes every one, all at once: the warm ones,
+those a call cut by the end still used, and those whose close was deferred (re-audit MCP3-1; they
+used to stay leased until the server's lease reaper).
 """
 from __future__ import annotations
 
@@ -272,8 +273,8 @@ class ScratchPoolMixin:
             return
 
     async def end_scratch(self) -> int:
-        """The MCP process ends under stdio (stdin EOF or SIGTERM; ``release_shared``, re-audit
-        MCP3-1): close every scratch session it holds, all at once: the warm ones, those a call
+        """The MCP process ends (stdio: stdin EOF or SIGTERM, re-audit MCP3-1; streamable HTTP:
+        the app's shutdown, MCP4-4; ``release_shared``): close every scratch session it holds, all at once: the warm ones, those a call
         still uses (a call the end cut), and those whose close was deferred. A busy one is
         offered its close again (``close_when_free``) until the server accepts or the process
         ends. How many sessions it offered to close."""
