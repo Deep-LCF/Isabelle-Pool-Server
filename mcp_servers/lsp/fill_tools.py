@@ -62,11 +62,31 @@ FINAL_UNCONFIRMED_MEMORY = (
     "memory error: decide from the memory facts (isabelle_memory_status()) whether and when to "
     "start one; nothing repeats it for you.")
 MEMORY_WORDS = ("memory error", "memory is critical", "ran out of memory")
+# A row that waits for the final check (third fix round A1; owner Q2 = (a)): not proved until the
+# check confirms it, not in `filled`, its proof not in patched_text.
+AWAITING = "awaiting_check"
+AWAITING_LINE = ("Line(s) {lines} have a proof that rests on this job's own proofs: it waits for "
+                 "the server's final check of patched_text, so it is not proved yet (not in "
+                 "`filled`, not in patched_text). {when} Poll isabelle_fill_status(file_path) "
+                 "until the job is over: then each such line is `proved` (`confirmed: true`) or "
+                 "`rests_on_sorry` (`confirmed: false`, with the reason).")
+LATE_AWAITING = "the job is over and its final check did not confirm them"
 
 
-def _final_line(body: Dict[str, Any], final: Dict[str, Any], lines: List[int]) -> str:
+def awaits(row: Dict[str, Any], running: bool) -> bool:
+    """The row waits for the final check: ``awaiting_check``, or, while the job runs, ``proved``
+    on the job's own proofs (``depends_on``) without ``confirmed: true`` (a server before A1).
+    The advice waits for ``confirmed``."""
+    if row.get("outcome") == AWAITING:
+        return True
+    return (running and row.get("outcome") == "proved" and bool(row.get("depends_on"))
+            and row.get("confirmed") is not True)
+
+
+def _final_line(body: Dict[str, Any], final: Dict[str, Any], lines: List[int],
+                why: Optional[str] = None) -> str:
     """The final check's line for its unconfirmed rows, worded by why it did not confirm them."""
-    why = final.get("reason") or "no reason given"
+    why = why or final.get("reason") or "no reason given"
     said = f"{body.get('error') or ''} {final.get('reason') or ''}"
     text = FINAL_UNCONFIRMED_MEMORY if any(w in said for w in MEMORY_WORDS) else FINAL_UNCONFIRMED
     return text.format(lines=lines, why=why)
@@ -99,14 +119,16 @@ def _rows(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
-def _sorry_advice(rows: List[Dict[str, Any]], unconfirmed: List[int]) -> List[str]:
+def _sorry_advice(rows: List[Dict[str, Any]], unconfirmed: List[int],
+                  awaiting: List[int]) -> List[str]:
     """FILL2-10: a proof found that rests on a lemma still containing sorry is not used (owner:
-    a lemma is never proved from one); a proof that rests on the job's own proofs is used. A row
-    the final check did not confirm (``unconfirmed``) rests on lemmas the job proved: the final
-    check's line speaks for it, not "prove those lemmas first" (MCP4-5)."""
+    a lemma is never proved from one); a proof that rests on the job's own proofs is used once
+    the final check confirms it. A row the final check did not confirm (``unconfirmed``), or
+    still waits for (``awaiting``), rests on lemmas the job proved: the final check's line speaks
+    for it, not "prove those lemmas first" (MCP4-5, A1)."""
     advice: List[str] = []
     blocked = [r for r in rows if r.get("rests_on") and r.get("outcome") != "proved"
-               and r["line"] not in unconfirmed]
+               and r["line"] not in unconfirmed and r["line"] not in awaiting]
     if blocked:
         names = sorted({n for r in blocked for n in r["rests_on"]})
         advice.append(
@@ -114,7 +136,8 @@ def _sorry_advice(rows: List[Dict[str, Any]], unconfirmed: List[int]) -> List[st
             f"{', '.join(names)}, which still contain(s) sorry, so it was not used (no lemma is "
             "proved from a sorry lemma). Prove those first, or fix them (a false lemma makes "
             "anything provable), then call isabelle_fill_sorries again.")
-    leaning = [r for r in rows if r.get("outcome") == "proved" and r.get("depends_on")]
+    leaning = [r for r in rows if r.get("outcome") == "proved" and r.get("depends_on")
+               and r["line"] not in awaiting]
     if leaning:
         advice.append(
             f"Line(s) {[r['line'] for r in leaning]} were proved with this job's own proofs of "
@@ -152,8 +175,11 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
     final = body.get("final_check") or {}
     unconfirmed = [r["line"] for r in out["results"] if r.get("confirmed") is False
                    and r.get("outcome") != "proved"] if final.get("status") in UNCONFIRMED else []
+    awaiting = [r["line"] for r in out["results"] if awaits(r, continuing)]
+    late = [] if continuing else [ln for ln in awaiting if ln not in unconfirmed]  # job over
+    unconfirmed += late  # a job over that still shows a waiting row: not proved, and said so
     blocked = [r["line"] for r in out["results"] if r.get("rests_on") and r.get("outcome") != "proved"
-               and r["line"] not in unconfirmed]
+               and r["line"] not in unconfirmed and r["line"] not in awaiting]
     unsolved = [
         r["line"]
         for r in out["results"]
@@ -168,9 +194,15 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
                and line not in unconfirmed]  # a new job on the written file proves them (A2)
     false_rows = [r for r in out["results"] if r.get("outcome") == "false"]
     advice: List[str] = []
-    advice += _sorry_advice(out["results"], unconfirmed)
+    advice += _sorry_advice(out["results"], unconfirmed, awaiting)
     if unconfirmed and not continuing:
-        advice.append(_final_line(body, final, unconfirmed))
+        advice.append(_final_line(body, final, unconfirmed,
+                                  LATE_AWAITING if late and final.get("status") not in UNCONFIRMED
+                                  else None))
+    if awaiting and continuing:  # not proved until the final check confirms it (A1)
+        when = ("The final check of patched_text runs now." if final.get("status") == "running"
+                else "The final check runs when the job ends.")
+        advice.append(AWAITING_LINE.format(lines=awaiting, when=when))
     if false_rows:
         advice.append(
             "nitpick found a counterexample at line(s) "
@@ -214,7 +246,8 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
         if by_hand:
             advice.append(f"Still `sorry` (prove by hand): line(s) {by_hand}.")
     elif body.get("status") == "cancelled":  # not "no sorry was closed": they were not tried (M21)
-        advice.append(f"The job was cancelled before line(s) {unsolved} were tried.")
+        advice.append(f"The job was cancelled before line(s) "
+                      f"{[ln for ln in unsolved if ln not in unconfirmed]} were tried.")
     elif out["n"] and by_hand:
         advice.append(
             f"No sorry was closed (line(s) {by_hand}); prove them by hand, or "
@@ -331,8 +364,8 @@ async def isabelle_fill_sorries(
     them globally by memory tier (2 at ok, 1 at warning, parked at critical —
     `queue_position` -1 = not queued; `parked` with the reason). Result:
     {filled, n, continuing, results: [{line, host_kind, subgoals, outcome
-    (proved|none|timeout|error|false|split|rests_on_sorry|pending|skipped), method, reason,
-    rests_on, depends_on, per_subgoal}],
+    (proved|none|timeout|error|false|split|rests_on_sorry|awaiting_check|pending|skipped), method,
+    reason, rests_on, depends_on, confirmed, per_subgoal}], final_check,
     patched_text, eta_s: {typical, worst}, queue_position, advice}. The tool
     returns after `patience_s` (default 240) with `continuing: true` and the
     partial state — the job KEEPS RUNNING server-side until max_total_s; call
@@ -360,11 +393,15 @@ async def isabelle_fill_sorries(
     rests on a lemma still containing `sorry` is not used (outcome `rests_on_sorry`, or `error`
     when it could not be checked; `rests_on` names the lemmas; `lemma_rests_on` names what the
     row's own lemma already rested on). A proof that rests on another sorry this job proved
-    (`depends_on` names that line), or on what the job may prove, counts only once the server's
-    final check confirms it: when the job ends (done, or a cancel) the server loads
-    `patched_text` in the file's session and checks those proofs there (`final_check`, each row's
-    `confirmed`); a row it could not confirm is not proved. After a memory error's stop, a release
-    or a close no final check runs. Known limits: a plain assumption at the same block level as an
+    (`depends_on` names that line), or on what the job may prove, is `awaiting_check` while the
+    job runs: not proved, not in `filled`, not in `patched_text`; poll until the job is over. When
+    the job ends by itself or by a cancel, the server loads `patched_text` with those proofs in,
+    in the file's session, and checks them there (`final_check: {status
+    (running|confirmed|dropped|not_confirmed|not_run|not_needed), loads, reason,
+    document_holds_patched_text, note}`): a row it confirmed is `proved` with `confirmed: true`,
+    any other is `rests_on_sorry` with `confirmed: false` and the reason. An end that runs no
+    final check (a memory error's stop, a release, a close, a lost session, the job's own
+    failure) leaves such rows `rests_on_sorry` with `confirmed: false`. Known limits: a plain assumption at the same block level as an
     `obtain … sorry` counts as resting on it; a `consider … sorry` rule entered at `proof cases`
     is the lemma's, not the proof's."""
     binding, _ = await _bound_synced(file_path, ctx)
@@ -425,7 +462,10 @@ async def isabelle_fill_status(file_path: str, ctx: Optional[Context] = None) ->
     the job runs (queue_position, parked, eta_s tell why), false once it is
     done/cancelled/error, then write `patched_text` to the file and verify.
     `stopping: true` (ETA 0): the job is ending (a cancel or a memory error stops it) and waits
-    for its last step to leave the session: do not resubmit, poll until it is over.
+    for its last step to leave the session: do not resubmit, poll until it is over. A row
+    `awaiting_check` rests on the job's own proofs and waits for the server's final check of
+    patched_text: it is not proved yet (not in `filled`); poll until the job is over, when it is
+    `proved` (`confirmed: true`) or `rests_on_sorry` (`confirmed: false`).
     Polling keeps the file session alive. Does not re-sync the file."""
     binding = pool.peek_binding(file_path, ctx=ctx)  # never opens (review aa96c6d S1)
     if binding is None:
