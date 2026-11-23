@@ -123,7 +123,8 @@ def test_sorry4_1_a_row_credited_by_name_awaits_the_final_check_while_the_job_ru
     assert c["outcome"] == AWAITING and c["method"] is None and c["depends_on"] == [t2["index"]]
     assert c["confirmed"] is None and "final check" in c["reason"] and "using a by simp" in c["reason"]
     assert "using a by simp" not in mid["patched_text"] and 'lemma c: "R" sorry' in mid["patched_text"]
-    assert mid["filled"] == 1 and mid["stages"].get("open", 0) >= 1
+    # stages: c awaits, so it is open, not "sledgehammer" (FILL5-7, kills A1m); t1 and d are open
+    assert mid["filled"] == 1 and mid["stages"] == {"open": 3, "try0": 1}
     # the final check loaded its own text, with c's proof in
     assert texts and "using a by simp" in texts[0]
     # the end: the final check finds a under c's proof and drops it
