@@ -8,7 +8,8 @@ the file from disk and, if the text changed since the last sync, pushes it via
 server-side 404 (the session was lost: evicted, reaped, its prover died) is not repeated (owner
 decision M3: whether to retry is the caller's choice): the call answers ``session_gone``, the
 binding drops the lost session, and the caller's next call on the file opens it on a fresh
-session (with the binding's task group and heap) and loads it.
+session (with the binding's task group and heap) and loads it. A failure whose answer says
+``state: discarded`` (a prover that died, e.g. of memory) is a lost session too (MCP3-2).
 
 Bindings ACQUIRE (not create) their session, passing the file's own header
 imports as the acquire `theories`: a session released by another binding with
@@ -36,6 +37,7 @@ from ..common import (  # noqa: F401  (is_not_found re-exported)
     KIND_BINDING,
     GymClientMixin,
     SessionRegistry,
+    is_lost,
     is_not_found,
 )
 from ..common.connections import Connections, close_when_free
@@ -400,7 +402,7 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
                     timeout=Config.LOAD_TIMEOUT, lease_id=binding.lease_id,
                 )
             except BaseException as e:
-                if is_not_found(e):
+                if is_lost(e):  # gone, or discarded with its prover (MCP3-2)
                     self._lose(binding)
                 elif not _left_unchanged(e):
                     binding.cached_text = None  # the next sync loads the file again (MCP2-2)
@@ -471,13 +473,14 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
         try:
             return await fn(c, binding.session_id, *args, **kwargs)
         except httpx.HTTPStatusError as e:
-            if is_not_found(e):
+            if is_lost(e):  # gone, or discarded with its prover (MCP3-2)
                 self._lose(binding)
             raise
 
     def _lose(self, binding: FileBinding) -> None:
-        """The server lost the binding's session (a 404): nothing ran on it. The binding keeps
-        its settings; the caller's next call on the file opens it on a fresh session (M3)."""
+        """The server lost the binding's session (a 404, or ``state: discarded``: its prover
+        died, MCP3-2). The binding keeps its settings; the caller's next call on the file opens
+        it on a fresh session (M3)."""
         self.registry.unregister(binding.session_id)
         binding.lost, binding.cached_text = True, None
 

@@ -19,7 +19,10 @@ A time to call again is named only when the server names one (``retry: after_sec
 and leaves the choice to the caller; nothing here (or anywhere in the MCP) repeats a call.
 A step whose prover ran out of memory answers the memory 503 with ``state`` ``rolled_back``
 (a document load: ``reset``) and a ``suspension``: the advice says what the call left and that
-a memory error suspended the server's sessions.
+a memory error suspended the server's sessions. The first line follows ``state`` (re-audit
+MCP3-2): ``discarded`` (the prover died after Poly/ML's out-of-store line: the session is gone;
+the MCP drops it, so the next call starts a new one), ``kept`` (a fill POST's text stays
+loaded; no job started), ``unknown``, and ``unchanged`` (nothing ran).
 
 Which memory ran out (owner decision 3, Part B, 2026-11-21): the server's memory answers (the
 503 ``memory_pressure`` of a step, chunk, load, ``enter_theory``, fill POST or big-step; 409
@@ -175,7 +178,27 @@ CALL_STATE_LINES = {
                     "session is as before the call."),
     "reset": ("Isabelle ran out of memory on this call: the session's document was reset, so "
               "it is empty now (the next load starts from nothing)."),
+    "discarded": ("Isabelle ran out of memory on this call and its prover died: the session is "
+                  "gone, with everything it held, and the MCP dropped it, so your next call "
+                  "starts on a new session ({reopen})."),
+    "kept": ("This call's text stays loaded in the session, and nothing more ran on it (a fill "
+             "call started no job)."),
+    "unknown": ("What this call left in the session is unknown: read the session's state (its "
+                "source or proof state) before you repeat anything that changes the document."),
 }
+
+
+def call_state_line(facts: Dict[str, Any], state: str, tools: "ToolNames") -> str:
+    """The first line of a memory answer: what the call left, by its ``state`` word (re-audit
+    MCP3-2: ``discarded`` and ``kept`` used to read "Nothing ran")."""
+    line = CALL_STATE_LINES.get(state)
+    if line:
+        return line.format(reopen=tools.reopen)
+    if state == "unchanged":
+        return ("Nothing ran: this session is suspended after a memory error."
+                if facts.get("suspension") else
+                "Nothing ran: the server admitted nothing under this memory pressure.")
+    return STATE_TEXT.get(state) or f"The call left the session in state {state!r}."
 
 
 def others_summary(facts: Dict[str, Any], owned_ids: set[str]) -> Dict[str, Any]:
@@ -397,10 +420,7 @@ def memory_answer(  # pylint: disable=too-many-arguments
     retry = facts.get("retry")
     seconds = info["retry_after_s"] if retry in (None, "after_seconds") else None
     memory = facts.get("memory") or {}
-    lines = [CALL_STATE_LINES.get(state)
-             or ("Nothing ran: this session is suspended after a memory error."
-                 if facts.get("suspension") else
-                 "Nothing ran: the server admitted nothing under this memory pressure.")]
+    lines = [call_state_line(facts, state, tools)]
     lines += [ln for ln in (suspension_line(facts.get("suspension")),) if ln]
     lines += scope_lines(facts, tools)
     if facts.get("memory_scope") != "prover_cap":  # releasing sessions frees no prover's own cap

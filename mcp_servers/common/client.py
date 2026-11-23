@@ -58,6 +58,22 @@ def is_not_found(exc: BaseException) -> bool:
     return (body.get("error") if isinstance(body, dict) else None) in LOST_SESSION_WORDS
 
 
+def is_lost(exc: BaseException) -> bool:
+    """True when the server says the session is gone: a 404 that says so (``is_not_found``),
+    or any failure whose body says ``state: discarded`` (a prover that died after Poly/ML's
+    out-of-store line answers 503 ``memory_pressure`` so; re-audit MCP3-2). The MCP then drops
+    the session, so the caller's next call starts on a new one."""
+    if is_not_found(exc):
+        return True
+    if not isinstance(exc, httpx.HTTPStatusError) or exc.response is None:
+        return False
+    try:
+        body = exc.response.json()
+    except Exception:  # pylint: disable=broad-exception-caught
+        return False
+    return isinstance(body, dict) and body.get("state") == "discarded"
+
+
 def dump_json(x: Any) -> str:
     """Tool-output JSON (non-serialisable values fall back to str)."""
     return json.dumps(x, default=str)

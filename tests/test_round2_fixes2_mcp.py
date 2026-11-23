@@ -297,3 +297,211 @@ def test_e1_end_all_releases_every_connection_and_the_shared_pool_at_once():
         return ok
 
     assert asyncio.run(run()) is True, done
+
+
+# ---------------------------------------------------------------------------- E2 (MCP3-2)
+# The server's memory answers this round codes against (brief, Part E): a prover that died
+# after Poly/ML's out-of-store line answers 503 memory_pressure, state discarded, retry unknown
+# (owner Q4 (a)), memory_scope prover_cap; a fill POST whose load ran when a suspension began
+# answers 503 memory_pressure, state kept (A5).
+DIED = {"error": "memory_pressure", "state": "discarded", "retry": "unknown",
+        "detail": "a document load ran out of memory: Run out of store - interrupting threads; "
+                  "the prover died and the session was discarded; this is no verdict on the text",
+        "memory_state": "ok", "memory_scope": "prover_cap", "heap_mb": 1900.0, "rss_mb": 2300.0,
+        "probe_age_s": 4.0, "check": "/api/v1/memory",
+        "memory": {"used_mb": 6000.0, "limit_mb": 14336.0}, "evictable": [], "leased": []}
+SUSPENSION = {"since": 1795000000.0, "cause": "a step ran out of memory (Out of memory)"}
+KEPT = {"error": "memory_pressure", "state": "kept", "retry": "unknown",
+        "detail": "a memory error suspended every session while this POST loaded its text: no "
+                  "fill job was started; the text stays loaded",
+        "memory_state": "critical", "memory_scope": "container", "check": "/api/v1/memory",
+        "suspension": SUSPENSION, "memory": {}, "evictable": [], "leased": []}
+
+
+def _translate(status: int, body: dict, tools=None) -> dict:
+    from mcp_servers.common import SessionRegistry  # pylint: disable=import-outside-toplevel
+    from mcp_servers.common.memory_advice import (  # pylint: disable=import-outside-toplevel
+        translate_http_error,
+    )
+    from mcp_servers.lsp.server import TOOLS  # pylint: disable=import-outside-toplevel
+    return translate_http_error(_err(status, body), SessionRegistry(), "conn",
+                                tools=tools or TOOLS)
+
+
+def test_e2_a_prover_that_died_of_memory_says_the_session_is_gone():
+    """Reviewer's test_r3_memory_answers (a), inverted: state discarded used to read "Nothing
+    ran: the server admitted nothing". Now the first line says the prover died, the session is
+    gone, the MCP dropped it and the next call starts on a new session; the scope line follows;
+    no release advice (prover_cap)."""
+    out = _translate(503, DIED)
+    print("E2 discarded:", out["advice"])
+    first = out["advice"][0]
+    assert not first.startswith("Nothing ran")
+    assert "prover died" in first and "gone" in first and "new session" in first
+    assert "reopens it automatically" in first  # the LSP's own words for a new session
+    assert out["state"] == "discarded" and out["retry"] == "unknown"
+    assert out["memory_scope"] == "prover_cap"
+    assert not any(line.startswith("Release") for line in out["advice"])
+
+
+def test_e2_stepwise_names_its_own_way_to_a_new_session():
+    from mcp_servers.stepwise.config import TOOLS  # pylint: disable=import-outside-toplevel
+    out = _translate(503, DIED, tools=TOOLS)
+    assert "enter_theory(name, imports) again" in out["advice"][0]
+
+
+def test_e2_a_fill_post_stopped_by_a_suspension_says_its_text_stays_loaded():
+    """Reviewer's test_r3_memory_answers (b), inverted: state kept (the POST loaded its text, no
+    job started) used to read "Nothing ran: this session is suspended"."""
+    out = _translate(503, KEPT)
+    print("E2 kept:", out["advice"])
+    first = out["advice"][0]
+    assert not first.startswith("Nothing ran")
+    assert "stays loaded" in first and "no job" in first
+    assert out["state"] == "kept" and out["suspension"] == SUSPENSION
+    assert any("suspended every session" in line for line in out["advice"])
+
+
+@pytest.mark.parametrize("state, words", [
+    ("unchanged", "Nothing ran"),
+    ("rolled_back", "rolled back"),
+    ("reset", "reset"),
+    ("unknown", "unknown"),
+    ("a_later_word", "a_later_word"),  # a word this MCP does not know yet: named, not "nothing"
+])
+def test_e2_every_state_word_has_its_own_first_line(state, words):
+    """The first line follows ``state``; only ``unchanged`` says that nothing ran."""
+    out = _translate(503, {**DIED, "state": state, "memory_scope": "container"})
+    assert words in out["advice"][0]
+    assert out["advice"][0].startswith("Nothing ran") == (state == "unchanged")
+
+
+class _Dies(DocFake):
+    """The load of ``bad`` kills its session's prover: 503 discarded, and the session is gone
+    afterwards (a 404 for every later call on it)."""
+
+    def __init__(self):
+        super().__init__()
+        self.bad = None
+        self.gone: set = set()
+
+    async def load_document(self, session_id, text, **kw):
+        if session_id in self.gone:
+            raise _err(404, {"error": "session_gone", "detail": "discarded",
+                             "state": "discarded", "retry": "new_session"})
+        if text == self.bad:
+            self.gone.add(session_id)
+            raise _err(503, DIED)
+        return await super().load_document(session_id, text, **kw)
+
+
+def test_e2_lsp_drops_a_discarded_session_and_the_next_call_starts_a_new_one(tmp_path, doc):
+    """Reviewer's test_r3_discarded_binding, inverted: the load's prover dies (503, state
+    discarded). The binding drops the session, so the next call opens the file on a new
+    session and works (it used to answer session_gone first: only the third call worked)."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    pool, _ = doc
+    fake = _Dies()
+    pool._client = fake  # pylint: disable=protected-access
+    f = _thy(tmp_path, "Die")
+    _call(lsp_app.isabelle_open(file_path=f))
+    first_sid = pool.peek_binding(f).session_id
+    with open(f, encoding="utf-8") as fh:
+        t2 = fh.read().replace("sorry", "by auto")
+    with open(f, "w", encoding="utf-8") as fh:
+        fh.write(t2)
+    fake.bad = t2
+    answers = []
+    for _ in range(2):
+        out = _call(lsp_app.isabelle_source(file_path=f))
+        answers.append((out.get("error"), out.get("state"), (out.get("advice") or [""])[0][:60]))
+        fake.bad = None  # the agent changed nothing; the next load works
+    print("E2 lsp:", answers)
+    assert answers[0][:2] == ("memory_pressure", "discarded")
+    assert answers[1][0] is None  # the second call works, on a new session
+    assert pool.peek_binding(f).session_id != first_sid
+    assert pool.registry.get(first_sid) is None
+
+
+def test_e2_lsp_a_session_call_that_answers_discarded_drops_the_session(tmp_path, doc):
+    """The same through a session call (``pool.call``: isabelle_restore here): its 503 with
+    state discarded drops the binding's session; the next file call opens a new one."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    pool, fake = doc
+
+    async def restore(sid, checkpoint_id, lease_id=None):
+        raise _err(503, DIED, "POST")
+    fake.restore_checkpoint = restore
+    f = _thy(tmp_path, "DieCall")
+    _call(lsp_app.isabelle_open(file_path=f))
+    first_sid = pool.peek_binding(f).session_id
+    out = _call(lsp_app.isabelle_restore(file_path=f, checkpoint_id=1))
+    assert out["state"] == "discarded" and pool.registry.get(first_sid) is None
+    again = _call(lsp_app.isabelle_source(file_path=f))
+    assert again.get("error") is None and pool.peek_binding(f).session_id != first_sid
+
+
+def test_e2_a_scratch_session_whose_prover_died_is_not_handed_out_again(doc):
+    """isabelle_run_code's scratch load answers 503 discarded: the scratch session is dropped,
+    not put back warm; the next run_code takes a new one (it used to take the dead one and
+    answer session_gone)."""
+    from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    pool, _ = doc
+    fake = _Dies()
+    pool._client = fake  # pylint: disable=protected-access
+    fake.bad = "lemma x: True by simp"
+    first = _call(lsp_app.isabelle_run_code(chunk="lemma x: True by simp"))
+    fake.bad = None
+    second = _call(lsp_app.isabelle_run_code(chunk="lemma x: True by simp"))
+    print("E2 scratch:", first.get("error"), first.get("state"), "|", second, fake.created)
+    assert first["error"] == "memory_pressure" and first["state"] == "discarded"
+    assert second["success"] is True
+    assert len(fake.created) == 2
+
+
+def test_e2_stepwise_drops_a_discarded_theory_session():
+    """stepwise: a verify_chunk whose prover died (503, state discarded) drops the connection's
+    theory session (Current and its registry entry), so the next call asks for enter_theory
+    instead of answering session_gone; rollback drops it the same way."""
+    from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
+    from test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
+
+    class _DiesChunk(_StepwiseFake):
+        async def verify_chunk(self, sid, text, timeout=None, lease_id=None):
+            raise _err(503, DIED, "POST")
+
+        async def rollback(self, sid, lease_id=None):
+            raise _err(503, DIED, "POST")
+
+    fake, saved = _DiesChunk(), sw.pool._client  # pylint: disable=protected-access
+    sw.pool._client = fake  # pylint: disable=protected-access
+    ctx = _Ctx(_Sess())
+    try:
+        assert "entered theory" in asyncio.run(sw.enter_theory(name="T", ctx=ctx))
+        key = sw.pool.conn_key(ctx)
+        out = json.loads(asyncio.run(sw.verify_chunk(text="lemma x: True by auto", ctx=ctx)))
+        print("E2 stepwise:", out["advice"][0])
+        assert out["state"] == "discarded" and "enter_theory(name, imports) again" in out["advice"][0]
+        assert key not in sw.pool._current  # pylint: disable=protected-access
+        assert sw.pool.registry.get("t1") is None and out["your_sessions"] == []
+        with pytest.raises(RuntimeError, match="enter_theory"):
+            asyncio.run(sw.verify_chunk(text="lemma y: True by auto", ctx=ctx))
+        assert "entered theory" in asyncio.run(sw.enter_theory(name="T", ctx=ctx))
+        back = json.loads(asyncio.run(sw.rollback(ctx=ctx)))
+        assert back["success"] is False and back["state"] == "discarded"
+        assert key not in sw.pool._current  # pylint: disable=protected-access
+    finally:
+        sw.pool._client = saved  # pylint: disable=protected-access
+        sw.pool.registry._entries.clear()  # pylint: disable=protected-access
+        sw.pool.registry._memory_failures.clear()  # pylint: disable=protected-access
+        sw.pool._current.clear()  # pylint: disable=protected-access
+
+
+def test_e2_is_lost_reads_the_404_words_and_the_discarded_state():
+    from mcp_servers.common import is_lost  # pylint: disable=import-outside-toplevel
+    assert is_lost(_err(503, DIED))
+    assert is_lost(_err(404, {"error": "session_gone", "state": "discarded"}))
+    assert not is_lost(_err(503, KEPT))
+    assert not is_lost(_err(503, {**DIED, "state": "rolled_back"}))
+    assert not is_lost(_err(404, {"error": "no_fill_job", "state": "unchanged"}))
+    assert not is_lost(httpx.ReadTimeout("lost answer"))

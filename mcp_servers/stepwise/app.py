@@ -15,7 +15,7 @@ from mcp.server.fastmcp import Context, FastMCP
 
 from client.async_client import PoolAsyncClient
 
-from ..common import make_guard
+from ..common import is_lost, make_guard
 from ..common.connections import release_on_end, run_stdio
 from ..common.memory_advice import memory_status_answer, translate_http_error
 from .config import TOOLS, Config
@@ -48,6 +48,7 @@ _guard = make_guard(
     owner_of=_owner_of,
     idle_s=Config.ADVICE_IDLE_S,
     connections=pool.connections,  # the idle release (M8): calls in flight, the notice
+    on_lost=pool.lose_current,  # a session the server lost or discarded is dropped (MCP3-2)
 )
 
 
@@ -135,7 +136,8 @@ async def enter_theory(
     prover server is short of memory — follow its advice: close_theory() frees this
     connection's session, memory_status() shows who holds the memory; if the advice
     says to, stop and tell the user. Its `state` says what the call left (rolled_back:
-    Isabelle ran out of memory on it and it was undone), `retry: unknown` that the server
+    Isabelle ran out of memory on it and it was undone; discarded: its prover died, the
+    session is gone, call enter_theory again), `retry: unknown` that the server
     cannot tell whether a retry helps: whether and when to call again is yours to decide
     (the MCP never repeats a call for you).
     """
@@ -175,7 +177,8 @@ async def verify_chunk(text: str, ctx: Context, timeout: float = Config.CHUNK_TI
     prover server is short of memory — follow its advice: close_theory() frees this
     connection's session, memory_status() shows who holds the memory; if the advice
     says to, stop and tell the user. Its `state` says what the call left (rolled_back:
-    Isabelle ran out of memory on it and it was undone), `retry: unknown` that the server
+    Isabelle ran out of memory on it and it was undone; discarded: its prover died, the
+    session is gone, call enter_theory again), `retry: unknown` that the server
     cannot tell whether a retry helps: whether and when to call again is yours to decide
     (the MCP never repeats a call for you).
     """
@@ -270,6 +273,8 @@ async def rollback(ctx: Context) -> str:
     try:
         return json.dumps(await c.rollback(cur.session_id, lease_id=cur.lease_id), default=str)
     except httpx.HTTPStatusError as e:  # the server's why/state/retry, not "Client error 409 for url" (M13)
+        if is_lost(e):  # the session is gone: dropped, as the guard drops it (MCP3-2)
+            pool.lose_current(pool.conn_key(ctx))
         return json.dumps({"success": False, **translate_http_error(
             e, pool.registry, pool.conn_key(ctx), tools=TOOLS, idle_s=Config.ADVICE_IDLE_S)})
 

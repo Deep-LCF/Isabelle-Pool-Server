@@ -24,7 +24,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 import httpx
 
-from ..common import KIND_SCRATCH, SessionRegistry, ToolNames, is_not_found
+from ..common import KIND_SCRATCH, SessionRegistry, ToolNames, is_lost, is_not_found
 from ..common.connections import close_when_free
 from ..common.memory_advice import contract_answer, parse_http_error
 from .config import Config
@@ -166,7 +166,7 @@ class ScratchPoolMixin:
         try:
             yield session_id, lease_id
         except Exception as e:
-            outcome = "drop" if is_not_found(e) else "release"
+            outcome = "drop" if is_lost(e) else "release"  # gone or discarded (MCP3-2)
             raise
         except BaseException:
             outcome = "drop"
