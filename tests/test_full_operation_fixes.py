@@ -79,9 +79,9 @@ def test_f11_cancel_reaches_the_job_with_the_callers_session(api) -> None:  # no
     seen: Dict[str, Any] = {}
 
     class _Seen(_Releasing):
-        async def cancel_job(self, session_id: Any, session: Any = None) -> bool:
+        async def cancel_job(self, session_id: Any, session: Any = None, **kw: Any) -> bool:
             seen["session"] = session
-            return await super().cancel_job(session_id, session)
+            return await super().cancel_job(session_id, session, **kw)
 
     sess = _session()
     r = api(_Seen(sess, {"status": "running", "filled": 0})).post(

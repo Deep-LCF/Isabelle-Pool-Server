@@ -389,7 +389,7 @@ def test_a1_a_proof_that_lands_after_the_end_rule_is_not_confirmed() -> None:
                      targets=fs.extract_targets(tir.THREE_CMDS))
     a, b, c = job.results
     a.outcome, a.replacement, a.proves = "proved", "by simp", [("fact:Scratch.a", "a")]
-    fill_final.skip(job, "the session's lease ended with the job")
+    fill_final.skip(job, "the session's lease ended with the job", fill_final.CheckCause.RELEASE)
     job.status = "cancelled"
     fut: "concurrent.futures.Future[Any]" = concurrent.futures.Future()
     fut.set_result(({"found": True, "subgoals": 1, "results": ["Try this: using a by simp (1 ms)"],

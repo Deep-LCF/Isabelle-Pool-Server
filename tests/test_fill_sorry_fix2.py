@@ -181,7 +181,7 @@ def test_a2_the_final_walk_agreeing_confirms_every_row() -> None:
     body = _run_job(sess, tir.THREE, tir.THREE_CMDS, try0_s=1).to_dict()
     assert [r["confirmed"] for r in body["results"]] == [True, True, True]
     assert [r["depends_on"] for r in body["results"]] == [[], [1], [3]]
-    assert body["final_check"] == {"status": "confirmed", "loads": 1, "reason": None,
+    assert body["final_check"] == {"status": "confirmed", "loads": 1, "reason": None, "cause": None,
                                    "document_holds_patched_text": True,
                                    "note": "the session's document holds patched_text"}
     assert len(sess.loads) == 1

@@ -13,6 +13,7 @@ from server.app.errors import BackendRunningTimeout, Refused, Retry, SessionPois
 from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
 from server.app.services.memory_hooks import PROVER_DIED_TEXT, first_error_text, run_with_memory_hooks
 from server.app.services import memory_suspension, strict_steps
+from server.app.services.fill_ends import StoppedBy
 from server.app.services.session_ops import check_request, claim_adds, op_lock, op_wait_s, run_op
 
 from ..answers import failure_response
@@ -175,7 +176,7 @@ async def fill_cancel(
     """Cancel the session\'s job; answers once its last step has left the session (audit F11), or
     says that it has not, when that step outlasted the wait (re-audit G3)."""
     cancelled = await session_manager.cancel_job(  # returns once free (F11), its final check run (A2)
-        session.session_id, session, final=True)
+        session.session_id, session, final=True, stopped_by=StoppedBy.CANCEL)
     body: Optional[Dict[str, Any]] = session_manager.fill_status(session.session_id)
     answer = {"cancelled": cancelled, **(body or {"status": "none"})}
     if cancelled and op_lock(session).locked():  # the job's last step still runs

@@ -26,8 +26,9 @@ from server.app.core import metrics
 from server.app.core.logging import get_logger
 from server.app.errors import SessionBusyError
 from server.app.services.atp_attribution import AtpAttributionMixin
-from server.app.services import (backend_waits, fill_checks, fill_final, fill_results, fill_splits,
-                                 fill_stages, memory_suspension, session_ops)
+from server.app.services import (backend_waits, fill_checks, fill_ends, fill_final, fill_results,
+                                 fill_splits, fill_stages, memory_suspension, session_ops)
+from server.app.services.fill_ends import CheckCause, StoppedBy
 from server.app.services.sledgehammer_budget import http_wait_at_s
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.sledgehammer_slots import SlotWaitExpired
@@ -172,6 +173,7 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     document_text: Optional[str] = None  # what the session's document holds (None: reset, unknown)
     helper_lost: bool = False  # only a helper session was lost: the final check still runs (A4)
     first_load_s: float = 0.0  # the POST's load of the text: the final check's typical load (A4)
+    stopped_by: Optional[StoppedBy] = None  # who stopped it (fill_ends, C1); None: it ended by itself
 
     def __post_init__(self) -> None:
         self.results = [TargetResult(target=t) for t in self.targets]
@@ -304,8 +306,8 @@ class FillJobMixin(AtpAttributionMixin):
         session_ops.mark_fill_job(session, job.task)  # a 409 on the session names it (IR-31)
         return job
 
-    async def cancel_job(self, session_id: Any, session: Any = None,
-                         why: Optional[str] = None, final: bool = False) -> bool:
+    async def cancel_job(self, session_id: Any, session: Any = None, why: Optional[str] = None,
+                         final: bool = False, stopped_by: Optional[StoppedBy] = None) -> bool:
         """Cancel (and await) the session's job, if any (review B2: before the backend is
         stopped), then wait until its last step has left the session, so every caller (the
         cancel, release and both closes) may release or close it at once. A step runs in a
@@ -314,7 +316,8 @@ class FillJobMixin(AtpAttributionMixin):
         of this job has (audit F11). A call that meets a job someone already closes (a first
         cancel, a stop by the server, or the job's own end: its helpers' release and its final
         check) waits for that end as the first does, and answers then (owner Q7, C2). Returns True
-        when the call cancelled the job, or waited for its end."""
+        when the call cancelled the job, or waited for its end. ``stopped_by`` names this end
+        (C1): a DELETE (``final``) is ``cancel``; any other caller names its own, else ``release``."""
         job = self._jobs().get(str(session_id))
         if job is None or job.status not in ("queued", "running"):
             return False
@@ -322,6 +325,7 @@ class FillJobMixin(AtpAttributionMixin):
             await wait_ended(job)
             return True
         job.ending = True  # this call closes it (set before any await)
+        fill_ends.mark_stopped(job, stopped_by or (StoppedBy.CANCEL if final else StoppedBy.RELEASE))
         job.cancelled, job.stopping = True, True  # terminal only once its steps left (A4)
         job.error = why or job.error  # a stop by the server, not the caller, ends "error" (G19)
         if job.task is not None and not job.task.done():
@@ -337,11 +341,13 @@ class FillJobMixin(AtpAttributionMixin):
             await session_ops.wait_free(sess, wait_s)
         job.inflight = None
         await asyncio.sleep(0)  # let the slot's done-callback run (review S2)
-        if final and not job.error:  # a DELETE: the final check of patched_text (A2)
-            await fill_final.run(self, job, sess)
-        else:  # the server's stop, a release or a close: no load now (fill_final's docstring)
-            fill_final.skip(job, why or ("the session's lease ended with the job" if not final
-                                         else f"the job stopped ({job.error})"))
+        by = job.stopped_by or StoppedBy.CANCEL
+        if final and (by is StoppedBy.CANCEL or job.helper_lost):  # a DELETE: the final check (A2)
+            await fill_final.run(self, job, sess)  # of patched_text, as the job's own end runs it
+        else:  # the server's stop, a release, a close, the reap: no load now (fill_final's docstring)
+            fill_final.skip(job, why or (f"the job stopped ({job.error})" if job.error
+                                         else fill_ends.STOP_REASONS[by]),
+                            fill_ends.check_cause(by) or CheckCause.SESSION_LOST)
         job.stopping = False  # every row's reason, then the status: one that never ran too (A6)
         fill_stages.close_rows(job)
         _ended(job)
@@ -359,6 +365,7 @@ class FillJobMixin(AtpAttributionMixin):
         if job is None or job.status not in ("queued", "running"):
             return
         job.cancelled = True
+        fill_ends.mark_stopped(job, StoppedBy.SESSION_LOST)  # a discard, or a session end (C1)
         job.error = job.error or "its session ended (the server discarded or closed it)"
         if job.task is not None and not job.task.done():
             loop = getattr(job.task, "get_loop", lambda: None)()
@@ -403,6 +410,8 @@ class FillJobMixin(AtpAttributionMixin):
         except asyncio.CancelledError:  # a cancel closes the job; every untried row says why (J1)
             job.cancelled = True
             outside = not job.ending  # cancel_job_nowait (a discard): this task ends it (A1)
+            if outside:  # a discard names it; a bare task cancel too (C1)
+                fill_ends.mark_stopped(job, StoppedBy.SESSION_LOST)
             if not outside:
                 fill_stages.close_rows(job)
             raise
@@ -440,8 +449,10 @@ class FillJobMixin(AtpAttributionMixin):
         no load), every row's reason, then the status and ``ended``."""
         if failed is not None:
             job.error = failed
-        if job.final_check is None:  # no check ran: say which end (A1)
-            fill_final.skip(job, end.format(failed or job.error or "cancelled"))
+        if job.final_check is None:  # no check ran: say which end (A1) and why (C1)
+            fill_final.skip(job, end.format(failed or job.error or "cancelled"),
+                            CheckCause.JOB_ERROR if failed is not None else
+                            fill_ends.check_cause(job.stopped_by) or CheckCause.SESSION_LOST)
         job.stopping = False
         if failed is not None:
             job.status = "error"
@@ -542,6 +553,7 @@ class FillJobMixin(AtpAttributionMixin):
             own = str(getattr(session, "session_id", "")) == str(job.session_id)
             job.helper_lost = not own and (not job.cancelled or job.helper_lost)  # only a helper (A4)
             job.cancelled, job.error = True, fill_stages.lost_session_text(job, session, override)
+            fill_ends.mark_stopped(job, StoppedBy.SESSION_LOST)  # C1
             what = ("session poisoned (state unknown; discarded)"
                     if override == backend_waits.ERROR_KIND_SESSION_POISONED else "prover died")
             return StepResult(subgoal, SH_ERROR, lines=[f"{what} ({override})"], ms=ms)

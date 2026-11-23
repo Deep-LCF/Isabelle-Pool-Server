@@ -368,7 +368,13 @@ class ExecutionMixin(ClientBase):
         :meth:`fill_sorries`), ``patched_text``, ``final_check``, ``eta_s``,
         ``queue_position``, parked flags, and ``stopping``: true while a cancel or a stop by the
         server waits for the job's last step (ETA 0; no step starts; the status turns terminal
-        once that step left, a parallel job's helpers' too)."""
+        once that step left, a parallel job's helpers' too). Two fields say why, as words (read
+        them, never the ``error`` or ``reason`` texts): ``stopped_by`` (also in a 404's
+        ``fill_job``), null when the job ended by itself, else ``memory_error``, ``cancel``,
+        ``release``, ``close``, ``reap`` or ``session_lost``; ``final_check.cause``, null when the
+        check confirmed or was not needed, else ``max_total_s``, ``memory_critical`` (the tier
+        alone: no memory error), ``memory_error``, ``release``, ``close``, ``reap``,
+        ``session_lost``, ``job_error``, ``load_failed`` or ``second_check``."""
         return await self._get_json(
             f"{BASE_URL}/{session_id}/fill_sorries", lease_id=lease_id
         )

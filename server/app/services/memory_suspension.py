@@ -41,7 +41,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from server.app.core.config import Memory
 from server.app.core.logging import get_logger
 from server.app.errors import MEMORY_CHECK, MemoryPressure, Retry, State
-from server.app.services import clean_start, safety_net
+from server.app.services import clean_start, fill_ends, safety_net
 from server.app.services.memory_hooks import kind_for
 from server.app.services.strict_steps import _rolled_back, reset_document
 from server.app.services.success_checker import ERROR_KIND_MEMORY
@@ -280,6 +280,7 @@ def suspend_all(manager: Any, cause: str) -> Suspension:
             # at once, as at d727f23: the job's loop takes no next target from here (second fix
             # round C1, FILL3-1); the stop task keeps only the wait and the final close
             job.cancelled, job.error = True, why  # it ends "error", as a lost session's (G19)
+            fill_ends.mark_stopped(job, fill_ends.StoppedBy.MEMORY_ERROR)  # the field (C1)
             _spawn(loop, _stop_job(manager, sid, why))
     logger.error("memory error: every session suspended cause=%s", cause)
     return s

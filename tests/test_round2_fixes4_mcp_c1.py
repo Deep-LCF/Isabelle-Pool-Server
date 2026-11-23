@@ -61,15 +61,12 @@ def _head() -> Dict[str, Any]:
 
 def _fields(body: Dict[str, Any], stopped_by: Optional[str], cause: Optional[str],
             status: Optional[str] = None, final_status: Optional[str] = None) -> Dict[str, Any]:
-    """``body`` with the contract's fields. A body the server already gave a field keeps the
-    server's word, which must be the contract's (the join with the FILL helper's C1)."""
+    """``body`` with the contract's fields set for one cause (the LSP's reading of each word). The
+    server's own words on real bodies, one per cause, are checked through the LSP in
+    ``tests/test_round2_fixes4_join.py`` (the join with the FILL helper's C1)."""
     out = copy.deepcopy(body)
-    if "stopped_by" in body:
-        assert body["stopped_by"] == stopped_by, (body["stopped_by"], stopped_by)
     out["stopped_by"] = stopped_by
     final = out.get("final_check") or {}
-    if "cause" in final:
-        assert final["cause"] == cause, (final["cause"], cause)
     final["cause"] = cause
     if final_status:
         final["status"] = final_status

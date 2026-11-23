@@ -53,7 +53,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import StrictRefused
-from server.app.services import fill_checks, fill_patch, fill_splits, memory_suspension, session_ops
+from server.app.services import fill_checks, fill_ends, fill_patch, fill_splits, memory_suspension, session_ops
+from server.app.services.fill_ends import CheckCause, StoppedBy
 from server.app.services.backend_waits import discard_if_poisoned, fill_check_wait_s, report_call_wait_s
 from server.app.services.sledgehammer_budget import fill_check_s
 from server.app.services.success_checker import SH_PROVED
@@ -65,11 +66,13 @@ RESTS = fill_checks.OUTCOME_RESTS_ON_SORRY
 
 class Failed(Exception):
     """The final check's load or checks could not run: every row stays unconfirmed. ``memory``:
-    the load's memory line, when it ran out of memory."""
+    the load's memory line, when it ran out of memory; ``cause``: ``final_check.cause`` (C1)."""
 
-    def __init__(self, why: str, memory: Optional[str] = None) -> None:
+    def __init__(self, why: str, memory: Optional[str] = None,
+                 cause: CheckCause = CheckCause.LOAD_FAILED) -> None:
         super().__init__(why)
         self.memory = memory
+        self.cause = CheckCause.MEMORY_ERROR if memory is not None else cause
 
 
 # ----------------------------------------------------------------- which rows
@@ -238,28 +241,33 @@ def host_of(job: Any, row: Any, commands: List[Dict[str, Any]], lines: Dict[int,
 # ----------------------------------------------------------------- the check
 
 
-def why_not(manager: Any, session: Any, job: Any = None) -> Optional[str]:
-    """Why the final check must not load now, or None: its session is gone, a memory error
-    suspended it, memory is critical (only with memory management on: owner Q8, FILL4-8), or the
-    job's ``max_total_s`` ran out (no load starts past it, FILL4-4). Read before each load, with
-    the session's lock held (``NotNow``; FILL4-2)."""
+def why_not(manager: Any, session: Any, job: Any = None) -> Optional[Tuple[str, CheckCause]]:
+    """Why the final check must not load now, and its ``final_check.cause`` (C1), or None: its
+    session is gone, a memory error suspended it, memory is critical (only with memory management
+    on: owner Q8, FILL4-8; the tier alone is no memory error), or the job's ``max_total_s`` ran out
+    (no load starts past it, FILL4-4). Read before each load, with the session's lock held
+    (``NotNow``; FILL4-2)."""
     from server.app.services import fill_stages  # noqa: PLC0415  (cycle)
     if session is None:
-        return "the job's session is gone"
+        return "the job's session is gone", CheckCause.SESSION_LOST
     mark = memory_suspension.suspended(session)
     if mark is not None and mark.enforced():
-        return f"every session is suspended after a memory error ({mark.cause})"
+        return f"every session is suspended after a memory error ({mark.cause})", CheckCause.MEMORY_ERROR
     monitor = getattr(manager, "memory", None)
     if bool(getattr(manager, "memory_management_enabled", True)) and \
             str(getattr(monitor, "last_state", "ok")) == "critical":
-        return "memory is critical"
+        return "memory is critical", CheckCause.MEMORY_CRITICAL
     if job is not None and fill_stages.past_deadline(job):
-        return f"max_total_s ({job.max_total_s:g} s) ran out before its load"
+        return f"max_total_s ({job.max_total_s:g} s) ran out before its load", CheckCause.MAX_TOTAL_S
     return None
 
 
 class NotNow(Exception):
     """``why_not`` refused the final check's load once the session was ours: nothing ran."""
+
+    def __init__(self, why: str, cause: CheckCause) -> None:
+        super().__init__(why)
+        self.cause = cause
 
 
 def _load_and_check(manager: Any, job: Any, session: Any, text: str, plan: List[Any]) -> Dict[int, Any]:
@@ -270,7 +278,7 @@ def _load_and_check(manager: Any, job: Any, session: Any, text: str, plan: List[
     out = fill_stages.reload_call(manager, job, session, text)()
     result, override = out
     if override:
-        raise Failed(f"the load lost the session ({override})")
+        raise Failed(f"the load lost the session ({override})", cause=CheckCause.SESSION_LOST)
     report = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
     line = memory_suspension.load_undone(session, manager, out, report, since=since)
     if line is not None:
@@ -391,11 +399,12 @@ def _confirm(job: Any) -> None:
                 "proved in patched_text", fill_checks.depends_reason(job, r)] if x)
 
 
-def _set(job: Any, status: str, loads: int, reason: Optional[str]) -> None:
+def _set(job: Any, status: str, loads: int, reason: Optional[str],
+         cause: Optional[CheckCause] = None) -> None:
     patched = job.patched_text()[0]
     holds = getattr(job, "document_text", None) == patched
     job.final_check = {
-        "status": status, "loads": loads, "reason": reason,
+        "status": status, "loads": loads, "reason": reason, "cause": fill_ends.word(cause),
         "document_holds_patched_text": holds,
         "note": ("the session's document holds patched_text" if holds else
                  "the session's document does not hold patched_text" + (
@@ -408,7 +417,8 @@ def ended_record(body: Dict[str, Any], why: str) -> Dict[str, Any]:
     read (a discard: the prover died or the session was poisoned; G18, FILL4-1): ``status:
     error``; an ``awaiting_check`` row is not proved (``rests_on_sorry``, ``confirmed: false``, its
     reason names the end); a kept row is not confirmed; a row not reached says why; no final check
-    ran. ``body`` already keeps every unconfirmed proof out of ``patched_text`` and ``filled``."""
+    ran. ``body`` already keeps every unconfirmed proof out of ``patched_text`` and ``filled``.
+    ``stopped_by`` says ``session_lost`` unless the job already named its stop (C1)."""
     def row(r: Dict[str, Any]) -> Dict[str, Any]:
         r = dict(r)
         if r.get("outcome") == AWAITING:
@@ -423,25 +433,27 @@ def ended_record(body: Dict[str, Any], why: str) -> Dict[str, Any]:
             r["leaves"] = [row(lr) for lr in r["leaves"]]
         return r
 
+    by = StoppedBy(body.get("stopped_by") or StoppedBy.SESSION_LOST.value)
     out = dict(body, status="error", error=why, stopping=False, parked=False, parked_reason=None,
-               eta_s={"worst": 0.0, "typical": 0.0}, done=body.get("n"))
+               eta_s={"worst": 0.0, "typical": 0.0}, done=body.get("n"), stopped_by=by.value)
     out["results"] = [row(r) for r in body.get("results") or []]
     fc = body.get("final_check")
     if fc is None or fc.get("status") == "running":
         out["final_check"] = {
             "status": "not_run" if fc is None else "not_confirmed", "loads": (fc or {}).get("loads", 0),
-            "reason": why, "document_holds_patched_text": False,
+            "reason": why, "cause": fill_ends.word(fill_ends.check_cause(by) or CheckCause.SESSION_LOST),
+            "document_holds_patched_text": False,
             "note": f"the session's document does not hold patched_text ({why})"}
     return out
 
 
-def skip(job: Any, why: str) -> None:
-    """The final check did not run: every kept row is unconfirmed, and says why."""
+def skip(job: Any, why: str, cause: CheckCause) -> None:
+    """The final check did not run: every kept row is unconfirmed, and says why (``cause``, C1)."""
     for r in job.results:
         if getattr(r, "candidate", None) is not None and not fill_checks.proved(r):
             settle(r, f"the job's final check did not run ({why})")
     _unconfirm(job, f"it did not run: {why}")
-    _set(job, "not_run", 0, why)
+    _set(job, "not_run", 0, why, cause)
 
 
 def _load_check(manager: Any, job: Any, session: Any) -> Any:
@@ -450,15 +462,15 @@ def _load_check(manager: Any, job: Any, session: Any) -> Any:
     def check() -> None:
         why = why_not(manager, session, job)
         if why is not None:
-            raise NotNow(why)
+            raise NotNow(*why)
     return check
 
 
 async def run(manager: Any, job: Any, session: Any) -> None:
     """The final check (module docstring). Never raises: a failure leaves the rows unconfirmed."""
-    why = why_not(manager, session, job)
-    if why is not None:
-        skip(job, why)
+    refusal = why_not(manager, session, job)
+    if refusal is not None:
+        skip(job, *refusal)
         return
     promote(job)
     if not any(kept(r) for r in fill_checks.rows(job)):
@@ -481,13 +493,13 @@ async def run(manager: Any, job: Any, session: Any) -> None:
             except NotNow as exc:  # nothing was loaded: the rows say why (FILL4-2, -4, -8)
                 job.final_loaded = n == 2  # the document holds the text still, or the first load's
                 _unconfirm(job, f"it did not run: {exc}" if n == 1 else f"its second load did not run: {exc}")
-                _set(job, "not_run" if n == 1 else "not_confirmed", n - 1, str(exc))
+                _set(job, "not_run" if n == 1 else "not_confirmed", n - 1, str(exc), exc.cause)
                 return
             except (Failed, StrictRefused) as exc:
                 why = "; ".join(exc.findings) if isinstance(exc, StrictRefused) else str(exc)
                 job.document_text = None if isinstance(exc, StrictRefused) or "reset" in why else text
                 _unconfirm(job, why)
-                _set(job, "not_confirmed", n, why)
+                _set(job, "not_confirmed", n, why, getattr(exc, "cause", CheckCause.LOAD_FAILED))
                 memory = getattr(exc, "memory", None)
                 if memory is not None:  # as a fill step's (FILL4-3): suspends only at critical
                     await memory_suspension.on_memory_error(manager, "a fill job's final check ran out "
@@ -520,12 +532,14 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                 why = f"the second check still refused the proofs at line {lines}"
                 _unconfirm(job, why, still)
                 _confirm(job)
-                _set(job, "not_confirmed", n, why + "; the session's document holds the text of that check")
+                _set(job, "not_confirmed", n, why + "; the session's document holds the text of that check",
+                     CheckCause.SECOND_CHECK)
     except Exception as exc:  # pylint: disable=broad-exception-caught
         logger.warning("fill final check failed session=%s: %s", job.session_id, exc)
-        await asyncio.to_thread(discard_if_poisoned, exc, session, manager, "fill final check")
+        lost = await asyncio.to_thread(discard_if_poisoned, exc, session, manager, "fill final check")
         job.document_text = None
         _unconfirm(job, f"it failed ({(str(exc).splitlines() or [type(exc).__name__])[0]})")
-        _set(job, "not_confirmed", 0, str(exc).splitlines()[0] if str(exc) else type(exc).__name__)
+        _set(job, "not_confirmed", 0, str(exc).splitlines()[0] if str(exc) else type(exc).__name__,
+             CheckCause.SESSION_LOST if lost else CheckCause.JOB_ERROR)
     finally:
         job.final_phase = False

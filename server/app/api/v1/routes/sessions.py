@@ -13,6 +13,7 @@ from server.app.core.logging import get_logger, logging_context
 from server.app.dependencies import get_session_manager
 from server.app.errors import Refused, Retry, SessionBusyError, State
 from server.app.services import memory_gc
+from server.app.services.fill_ends import StoppedBy
 from server.app.services.backend_waits import discard_state_unknown
 from ..deps import (
     HeapPoolDep,
@@ -177,13 +178,14 @@ DISCARDED_NOTE = ("the session's state was unknown (session_poisoned), so it was
                   "returned to the pool: create a new session")
 
 
-async def _cancel_fill_job(session_manager: Any, session_id: str, session: Any = None) -> Dict[str, Any]:
+async def _cancel_fill_job(session_manager: Any, session_id: str, session: Any = None,
+                           stopped_by: StoppedBy = StoppedBy.CLOSE) -> Dict[str, Any]:
     """Cancel + await the session's fill job (fill_sorries B2); what the answer says about it
     (G7, review CR-4): the job's last state and a note, or nothing when no job was running.
     ``cancel_job`` returns once the job's last step has left the session (bounded; audit F11),
-    so release and both closes may go on at once."""
+    so release and both closes may go on at once. ``stopped_by``: which end (C1)."""
     cancel = getattr(session_manager, "cancel_job", None)
-    if cancel is None or not await cancel(session_id, session):
+    if cancel is None or not await cancel(session_id, session, stopped_by=stopped_by):
         return {}
     status = getattr(session_manager, "fill_status", None)
     return {"fill_job": status(session_id) if status is not None else None, "note": FILL_CANCELLED_NOTE}
@@ -220,7 +222,8 @@ async def release_session(
         # Validate the lease BEFORE touching the job (fill_sorries review 4c253fe B1):
         # a caller without the lease must not be able to cancel another client's job.
         session = session_manager.get_session(session_id, lease_id=lease_id, require_lease=True)
-        told = await _cancel_fill_job(session_manager, session_id, session)  # a fill job ends with the lease
+        told = await _cancel_fill_job(session_manager, session_id, session,  # a fill job ends with the lease
+                                     StoppedBy.RELEASE)
         logger.info("releasing session lease")
         async with memory_gc.held_off(session):  # the server's own GC: wait, not 409 (NET3-2)
             try:

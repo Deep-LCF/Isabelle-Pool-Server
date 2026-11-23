@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from server.app.services import fill_checks, fill_final, fill_splits, fill_stages
+from server.app.services import fill_checks, fill_ends, fill_final, fill_splits, fill_stages
 from server.app.services.success_checker import SH_PROVED
 
 OUTCOME_SKIPPED = "skipped"  # fill_sorries.OUTCOME_SKIPPED (that module imports this one)
@@ -80,12 +80,13 @@ def status_body(job: Any, queue_wait_s: float = 0.0,
         "results": rows,
         "patched_text": patched,
         "error": job.error,
+        "stopped_by": fill_ends.word(getattr(job, "stopped_by", None)),  # who stopped it (C1)
         "sledgehammer_peak_mb": round(job.peak_rss_bytes / (1024.0 * 1024.0), 1),
         "stages": fill_stages.stage_counts([r for r in job.results if not fill_final.awaiting(job, r)],
                                            open_=sum(1 for r in job.results if fill_final.awaiting(job, r))),
         "parallel": job.parallel,
         "final_check": getattr(job, "final_check", None) or (  # fill_final (A2)
-            {"status": "running", "loads": 0, "reason": None, "document_holds_patched_text": None,
+            {"status": "running", "loads": 0, "reason": None, "cause": None, "document_holds_patched_text": None,
              "note": "the final check of patched_text runs"} if getattr(job, "final_phase", False) else None),
     }
     if extra:

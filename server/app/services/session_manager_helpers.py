@@ -29,6 +29,7 @@ from server.app.errors import (
     GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone, SessionNotFound, SessionStartError)
 from server.app.services.session import SessionStatus, _Isabelle_Session
 from server.app.services import kept_runs, memory_gc, oom_ranking, session_ops
+from server.app.services.fill_ends import StoppedBy
 from server.app.services.session_memory import expiry_fields, memory_fields
 
 # Single global lock guarding gateway (re)creation across all manager operations.
@@ -496,7 +497,7 @@ class SessionManagerHelpersMixin:
             try:
                 cancel = getattr(self, "cancel_job", None)
                 if cancel is not None:  # a reaped lease takes its fill job with it (B2)
-                    await cancel(sid)
+                    await cancel(sid, stopped_by=StoppedBy.REAP)  # its own end (C1)
                 await asyncio.to_thread(self.close_session, sid, require_lease=False, reason=why)
                 metrics.sessions_evicted.labels("idle").inc()
                 closed.append(sid)
