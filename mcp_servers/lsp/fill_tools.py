@@ -54,6 +54,22 @@ FINAL_UNCONFIRMED = ("The server's final check of patched_text did not confirm l
                      "their proofs rest on this job's own proofs, so they are not used. Write "
                      "patched_text to the file and call isabelle_fill_sorries again: the proofs "
                      "they rested on are then in the file.")
+# ... after a memory error (no "call again": whether a new job helps is unknown, MCP4-5)
+FINAL_UNCONFIRMED_MEMORY = (
+    "The server's final check of patched_text did not confirm line(s) {lines} ({why}): their "
+    "proofs rest on this job's own proofs, so they are not used. Write patched_text to the file "
+    "(the proofs in it stand). Whether a new fill job would prove these lines is unknown after a "
+    "memory error: decide from the memory facts (isabelle_memory_status()) whether and when to "
+    "start one; nothing repeats it for you.")
+MEMORY_WORDS = ("memory error", "memory is critical", "ran out of memory")
+
+
+def _final_line(body: Dict[str, Any], final: Dict[str, Any], lines: List[int]) -> str:
+    """The final check's line for its unconfirmed rows, worded by why it did not confirm them."""
+    why = final.get("reason") or "no reason given"
+    said = f"{body.get('error') or ''} {final.get('reason') or ''}"
+    text = FINAL_UNCONFIRMED_MEMORY if any(w in said for w in MEMORY_WORDS) else FINAL_UNCONFIRMED
+    return text.format(lines=lines, why=why)
 
 
 def is_stopping(body: Dict[str, Any]) -> bool:
@@ -83,11 +99,14 @@ def _rows(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
-def _sorry_advice(rows: List[Dict[str, Any]]) -> List[str]:
+def _sorry_advice(rows: List[Dict[str, Any]], unconfirmed: List[int]) -> List[str]:
     """FILL2-10: a proof found that rests on a lemma still containing sorry is not used (owner:
-    a lemma is never proved from one); a proof that rests on the job's own proofs is used."""
+    a lemma is never proved from one); a proof that rests on the job's own proofs is used. A row
+    the final check did not confirm (``unconfirmed``) rests on lemmas the job proved: the final
+    check's line speaks for it, not "prove those lemmas first" (MCP4-5)."""
     advice: List[str] = []
-    blocked = [r for r in rows if r.get("rests_on") and r.get("outcome") != "proved"]
+    blocked = [r for r in rows if r.get("rests_on") and r.get("outcome") != "proved"
+               and r["line"] not in unconfirmed]
     if blocked:
         names = sorted({n for r in blocked for n in r["rests_on"]})
         advice.append(
@@ -130,7 +149,11 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
     out["continuing"] = continuing
     out["results"] = _rows(body.get("results") or [])
     stopped = _stopped(body, out["results"])
-    blocked = [r["line"] for r in out["results"] if r.get("rests_on") and r.get("outcome") != "proved"]
+    final = body.get("final_check") or {}
+    unconfirmed = [r["line"] for r in out["results"] if r.get("confirmed") is False
+                   and r.get("outcome") != "proved"] if final.get("status") in UNCONFIRMED else []
+    blocked = [r["line"] for r in out["results"] if r.get("rests_on") and r.get("outcome") != "proved"
+               and r["line"] not in unconfirmed]
     unsolved = [
         r["line"]
         for r in out["results"]
@@ -140,17 +163,14 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
     budget = [r["line"] for r in out["results"] if r["line"] in unsolved
               and "max_total_s" in str(r.get("reason") or "")]
     # rows the server stopped before trying are neither "by hand" nor "call again" (M3)
-    final = body.get("final_check") or {}
-    unconfirmed = [r["line"] for r in out["results"] if r.get("confirmed") is False
-                   and r.get("outcome") != "proved"] if final.get("status") in UNCONFIRMED else []
     by_hand = [line for line in unsolved if line not in budget and line not in stopped
                and line not in blocked  # those need their sorry lemmas proved first (FILL2-10)
                and line not in unconfirmed]  # a new job on the written file proves them (A2)
     false_rows = [r for r in out["results"] if r.get("outcome") == "false"]
     advice: List[str] = []
-    advice += _sorry_advice(out["results"])
+    advice += _sorry_advice(out["results"], unconfirmed)
     if unconfirmed and not continuing:
-        advice.append(FINAL_UNCONFIRMED.format(lines=unconfirmed, why=final.get("reason") or "no reason given"))
+        advice.append(_final_line(body, final, unconfirmed))
     if false_rows:
         advice.append(
             "nitpick found a counterexample at line(s) "
@@ -324,9 +344,9 @@ async def isabelle_fill_sorries(
     true` the job is ending (a cancel or a memory error stops it; ETA 0): do not resubmit, poll
     isabelle_fill_status until it is over. Until the job
     ends, a tool that changes this file's document answers `fill_in_flight` (results round B6),
-    and the others answer `busy` while a step runs; in the split pass (`pass` 2) a tool that
-    reads the file's session answers `fill_in_flight` too, since the session then holds the
-    job's text, not the file. Stages per sorry (each row
+    and the others answer `busy` while a step runs; in the split pass or the final check (`pass`
+    2) a tool that reads the file's session answers `fill_in_flight` too, since the session then
+    holds the job's own text (its split skeletons, or patched_text), not the file. Stages per sorry (each row
     says which one settled it, `stage`): cheap closers first (`try0_s` per
     method, default 5), then sledgehammer, then a structured retry when a
     proof did not reconstruct (`isar`), then -- for a conjunction / universal /

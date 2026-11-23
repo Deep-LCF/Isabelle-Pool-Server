@@ -7,6 +7,7 @@ source-size gate — review d2bc679 S3).
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any, Awaitable, Callable, Dict, Optional, TypeVar
 
 from mcp.server.fastmcp import Context, FastMCP
@@ -34,6 +35,11 @@ TOOLS = ToolNames(
     memory_status="isabelle_memory_status()",
     reopen="the next file-scoped call reopens it automatically",
 )
+# the same, for a scratch call (isabelle_run_code, isabelle_multi_attempt): a lost scratch session
+# is replaced by the next scratch call, not reopened by a file call (re-audit MCP4-5)
+SCRATCH_TOOLS = dataclasses.replace(
+    TOOLS, reopen="your next isabelle_run_code or isabelle_multi_attempt call takes a fresh "
+                  "scratch session")
 
 
 def _owner_of(args: tuple, kwargs: Dict[str, Any]) -> Any:

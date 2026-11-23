@@ -115,13 +115,18 @@ def fill_owns_document(body: Dict[str, Any], why: str) -> Dict[str, Any]:
 
 SPLIT_PASS = ("the file's fill job runs its split pass (pass 2): the file's session holds the "
               "job's own text (its pass-1 patch with the split skeletons), not the file")
+FINAL_PASS = ("the file's fill job runs its final check of patched_text (pass 2): the file's "
+              "session holds patched_text, the job's own text, not the file")
 NO_PASS = ("the file's fill job runs, and its status does not say which pass: the file's session "
-           "may hold the job's own text (its split pass), not the file")
+           "may hold the job's own text (its split pass or its final check), not the file")
 
 
 def _not_pass_one(body: Dict[str, Any]) -> str:
-    """Why a read is refused while the job's status does not say pass 1."""
-    return NO_PASS if body.get("pass") is None else SPLIT_PASS
+    """Why a read is refused while the job's status does not say pass 1: the final check once
+    the status shows one (MCP4-5), else the split pass."""
+    if body.get("pass") is None:
+        return NO_PASS
+    return FINAL_PASS if (body.get("final_check") or {}).get("status") else SPLIT_PASS
 
 
 def fill_ended_during_read(body: Dict[str, Any]) -> Dict[str, Any]:

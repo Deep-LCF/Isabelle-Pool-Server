@@ -236,7 +236,8 @@ split pass leaves its own text in the session. While the split pass or the final
 `pass` 2) the session holds that text, not the file: every tool that reads the file's session
 (goal, command at line, source, proof state, query, facts, hover, definition, sledgehammer,
 checkpoint, history, last report) answers `fill_in_flight` (`state: unchanged`, `retry:
-after_seconds`) and shows nothing of it; `isabelle_diagnostic_messages` (the file's own last
+after_seconds`; its `detail` names the final check once the status shows one, else the split
+pass) and shows nothing of it; `isabelle_diagnostic_messages` (the file's own last
 report) and `isabelle_multi_attempt` (scratch sessions) still answer. A read during the job is
 shown only when the job's status says pass 1 before and after it, so a split pass that starts
 during the read is never shown as the file; a job that ends during the read answers
@@ -244,7 +245,11 @@ during the read is never shown as the file; a job that ends during the read answ
 next call loads the file and reads it). A job the server stopped ends `status: "error"` and keeps
 its results; its untried rows say "not tried: the job stopped (…)", and the advice lists them as
 not tried (not as "prove by hand"). After a memory error it does not tell you to resubmit:
-whether a new job helps is unknown, so you decide from the memory facts. The ATP processes a step spawns are attributed to the file's session as
+whether a new job helps is unknown, so you decide from the memory facts; the same holds for the
+rows whose final check did not run after a memory error. A row the final check did not confirm
+gets no "prove those lemmas first" advice: the lemmas it rests on are this job's own proofs. A
+scratch call's lost session (`discarded`, `session_gone`) says that your next scratch call takes a
+fresh scratch session. The ATP processes a step spawns are attributed to the file's session as
 `sledgehammer_mb` (the server's `/api/v1/memory` rows; `isabelle_list_sessions` shows it once a
 refresh has merged the rows, and `isabelle_memory_status` counts what other clients' running
 sledgehammers hold).

@@ -34,7 +34,15 @@ from .scratch import SCRATCH_DISCARDED, scratch_gone
 
 from . import fill_tools  # noqa: F401  (registers the fill_sorries tools on `mcp`)
 from . import memory_tools  # noqa: F401  (registers the memory tools on `mcp`)
-from .server import TOOLS, _bound_synced, mcp, pool, synced_tool, tool  # noqa: F401
+from .server import (  # noqa: F401
+    SCRATCH_TOOLS,
+    TOOLS,
+    _bound_synced,
+    mcp,
+    pool,
+    synced_tool,
+    tool,
+)
 
 
 # ------------------------------------------------------------------ lifecycle
@@ -411,14 +419,14 @@ async def isabelle_multi_attempt(
                 }
             except httpx.HTTPStatusError as e:
                 if is_not_found(e):  # the warm session was gone: not repeated (M3)
-                    return {"candidate": candidate, **scratch_gone(e, TOOLS)}
+                    return {"candidate": candidate, **scratch_gone(e, SCRATCH_TOOLS)}
                 # A memory 503 (the scratch create is the gated call) becomes the
                 # structured candidate: error=memory_pressure + advice (review d2bc679 B1),
                 # on the caller's own sessions (its connection, M3).
                 return {
                     "candidate": candidate,
                     **translate_http_error(
-                        e, pool.registry, pool.conn_key(ctx), tools=TOOLS,
+                        e, pool.registry, pool.conn_key(ctx), tools=SCRATCH_TOOLS,
                         idle_s=Config.ADVICE_IDLE_S,
                     ),
                 }
@@ -481,12 +489,12 @@ async def isabelle_run_code(
         })
     except httpx.HTTPStatusError as e:  # advice on the caller's own sessions (see multi_attempt)
         if is_not_found(e):  # the warm session was gone: not repeated (M3)
-            return _j({"success": False, **scratch_gone(e, TOOLS)})
+            return _j({"success": False, **scratch_gone(e, SCRATCH_TOOLS)})
         return _j(
             {
                 "success": False,
                 **translate_http_error(
-                    e, pool.registry, pool.conn_key(ctx), tools=TOOLS,
+                    e, pool.registry, pool.conn_key(ctx), tools=SCRATCH_TOOLS,
                     idle_s=Config.ADVICE_IDLE_S,
                 ),
             }
