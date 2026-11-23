@@ -247,3 +247,17 @@ def test_f4_no_pid_in_the_memory_facts(proc, client):  # noqa: F811
     body = client.get("/api/v1/memory").json()
     assert [a for a in body["safety_net"]["actions"] if a["kind"] == "oom_score_adj"]
     assert "pid" not in _keys(body), body["safety_net"]
+
+
+# ---- F5 (NET3-10) --------------------------------------------------------------------------
+
+
+def test_f5_the_turnkey_image_keeps_the_code_defaults_lease_age():
+    """The turnkey image set 600 s while .env.example and the code say 7200 (round 2 fixes F5)."""
+    import re  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+    root = Path(__file__).resolve().parents[1]
+    code = re.search(r'ISABELLE_MAX_LEASE_AGE", "(\d+)"', (root / "server/app/core/config.py").read_text())
+    for place in ("deploy/Dockerfile.export", ".env.example"):
+        got = re.findall(r"ISABELLE_MAX_LEASE_AGE=(\d+)", (root / place).read_text())
+        assert code and got and all(v == code.group(1) for v in got), (place, got)
