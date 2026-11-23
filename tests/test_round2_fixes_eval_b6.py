@@ -194,8 +194,11 @@ class _T6(Fake):
 
 
 def _step_facts(suspended: bool, state: str = "ok") -> Dict[str, Any]:
+    """Round 5's shape (B6): ``suspended`` on the session's row in ``sessions`` and ``leased``."""
     facts = _facts(True, state=state)
-    facts["leased"] = [{"session_id": "s1", "leased": True, "suspended": suspended}]
+    row = {"session_id": "s1", "leased": True, "suspended": suspended}
+    facts["sessions"] = [row]
+    facts["leased"] = [row]
     facts["suspension"] = {"active": suspended, "since": None, "cause": None,
                            "sessions_marked": int(suspended)}
     return facts
@@ -210,13 +213,14 @@ def _t6_bounds(monkeypatch: Any, max_s: float = 600.0) -> None:
 def test_b6_t6_a_failed_advance_waits_for_the_server_then_tries_once(monkeypatch: Any,
                                                                      tmp_path: Path) -> None:
     """The corpus candidate and the first advance of block 0 fail; the server first says the
-    session is suspended, then critical, then that it would run the step: one try at 600 s
-    after that, which proves; the file goes on."""
+    session is suspended at critical (twice), then the tier drops: it would run the step. One
+    try at 600 s after that, which proves; the file goes on (round 5: a suspended session's
+    step runs below critical, re-audit EVAL3-1)."""
     _t6_bounds(monkeypatch)
     files, census, originals = _setup(tmp_path, names=("Ta",))
     block = files[0].blocks[0]
-    srv = _T6(originals, [_step_facts(True), _step_facts(False, "critical"), _step_facts(False)],
-              block, flaky={block: 2})
+    srv = _T6(originals, [_step_facts(True, "critical"), _step_facts(True, "critical"),
+                          _step_facts(True)], block, flaky={block: 2})
     body = _cell(tmp_path, srv, files, census, workers=1)
     at_600 = [i for i, x in enumerate(srv.log) if x == "verify@600.0"]
     reads = [i for i, x in enumerate(srv.log) if x == "read"]
@@ -238,7 +242,7 @@ def test_b6_t6_a_bound_reached_stops_the_file_without_a_try(monkeypatch: Any,
     _t6_bounds(monkeypatch, max_s=0.0)
     files, census, originals = _setup(tmp_path, names=("Ta",))
     block = files[0].blocks[0]
-    srv = _T6(originals, [_step_facts(True)], block, flaky={block: 2})
+    srv = _T6(originals, [_step_facts(True, "critical")], block, flaky={block: 2})
     body = _cell(tmp_path, srv, files, census, workers=1)
     assert "verify@600.0" not in srv.log  # (the cell's tier poller reads once more at its end)
     assert body["summary"]["stopped"] == [("Ta", 0, "advance_failed")]
@@ -260,13 +264,14 @@ def test_b6_t6_the_one_try_that_fails_stops_the_file(monkeypatch: Any, tmp_path:
 
 @pytest.mark.parametrize("facts,want", [
     (_step_facts(False), True),
-    (_step_facts(True), False),
-    (_step_facts(False, "critical"), False),
-    ({"state": "ok", "leased": [], "suspension": {"active": False}}, True),  # row capped out
-    ({"state": "ok", "leased": [], "suspension": {"active": True}}, False),
+    (_step_facts(True), True),  # below critical the step runs (EVAL3-1)
+    (_step_facts(True, "critical"), False),
+    (_step_facts(False, "critical"), True),  # not marked: a step has no memory check
+    ({**_facts(True), "sessions": [], "suspension": {"active": False}}, True),  # not in the pool
+    ({**_facts(True), "sessions": [], "suspension": {"active": True}}, True),  # another's mark
     ({"state": "ok", "leased": []}, None),  # a server before round 4
-], ids=["free", "suspended", "critical", "no row, no suspension", "no row, a suspension",
-        "no facts"])
+], ids=["free", "suspended", "suspended at critical", "critical", "no row, no suspension",
+        "no row, a suspension", "no facts"])
 def test_b6_step_admits(facts: Dict[str, Any], want: Any) -> None:
     assert _gate_mod().step_admits(facts, "s1") is want
 

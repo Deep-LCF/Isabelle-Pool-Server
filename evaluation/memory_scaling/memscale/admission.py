@@ -7,13 +7,14 @@ would admit the call, and then tries **once**. The read is a poll of the facts, 
 the call: it runs every ``ADMIT_POLL_S`` seconds for at most ``ADMIT_MAX_S`` seconds, and a bound
 reached is recorded as such (the call is then not tried). Users: memscale's E3 recovery (a new
 session: ``admission.sessions[<field>].admit``) and T6's larger-budget advance (a step on the
-file's own session: ``step_admits``).
+file's own session: ``step_admits``, the session's own ``suspended`` and the tier).
 
-The facts (``GET /api/v1/memory``, main builder, round 4): ``admission: {sessions: {<field>:
-{admit, headroom_mb}}, build: {admit, headroom_mb}}``, ``suspension: {active, since, cause,
-sessions_marked}``, and ``suspended`` in each session row (``evictable``, ``leased``). A server
-without them (older than round 4) gives no word: the gate then says ``no_admission_facts`` and
-the caller tries once at once, as before."""
+The facts (``GET /api/v1/memory``, main builder, rounds 4 and 5): ``admission: {enforced,
+sessions: {<field>: {admit, headroom_mb}}, build: {admit, headroom_mb}}``, ``suspension: {active,
+since, cause, sessions_marked}`` (server-wide, a summary: never a gate), and ``suspended`` in each
+session row (``sessions``, ``leased``, ``evictable``). A server without them (older than round
+4) gives no word: the gate then says ``no_admission_facts`` and the caller tries once at once, as
+before."""
 
 from __future__ import annotations
 
@@ -40,7 +41,9 @@ def session_admits(facts: Facts, field: str) -> Optional[bool]:
 
 
 def _session_row(facts: Facts, session_id: str) -> Optional[Dict[str, Any]]:
-    for key in ("leased", "evictable"):
+    """The session's own row: ``sessions`` (every pool session), else the capped ``leased`` /
+    ``evictable`` rows (which carry ``suspended`` too since round 5, B6)."""
+    for key in ("sessions", "leased", "evictable"):
         for row in facts.get(key) or []:
             if isinstance(row, dict) and row.get("session_id") == session_id:
                 return row
@@ -48,20 +51,27 @@ def _session_row(facts: Facts, session_id: str) -> Optional[Dict[str, Any]]:
 
 
 def step_admits(facts: Facts, session_id: str) -> Optional[bool]:
-    """Would the server run a step on ``session_id`` now? Not while the session is marked by a
-    suspension (its adding calls are refused) and not at the critical tier (a memory error then
-    suspends every session). A session missing from the capped rows counts as admitted only
-    when no suspension is active. None: a server without these facts."""
-    row = _session_row(facts, session_id)
-    flag = row is not None and "suspended" in row
-    susp = facts.get("suspension")
-    if not flag and not isinstance(susp, dict):
+    """Would the server run a step on ``session_id`` now? The server's own rule for that
+    session's next call (``memory_suspension.admit``; re-audit EVAL3-1): a session whose own row
+    says ``suspended`` refuses a call that adds text while the tier (``state``) is ``critical``,
+    and below critical the call runs (and ends the mark); a session not marked has no memory
+    check on a step. So False only for ``suspended`` at ``critical``. The server-wide
+    ``suspension.active`` is never read: another session's mark says nothing about this one.
+    With memory management off (``admission.enforced`` false) there is no suspension. A session
+    missing from the rows is not in the pool: no suspension holds it (its step answers 404).
+    None: a server without these facts (no ``admission``, no ``sessions`` list, or rows without
+    ``suspended``)."""
+    adm = facts.get("admission")
+    if not isinstance(adm, dict) or not isinstance(facts.get("sessions"), list):
         return None
-    if facts.get("state") == "critical":
-        return False
-    if flag:
-        return not bool(row["suspended"])  # type: ignore[index]
-    return not bool(susp.get("active"))  # type: ignore[union-attr]
+    if adm.get("enforced") is False:
+        return True
+    row = _session_row(facts, session_id)
+    if row is None:
+        return True
+    if "suspended" not in row:
+        return None
+    return not (bool(row["suspended"]) and facts.get("state") == "critical")
 
 
 @dataclass
