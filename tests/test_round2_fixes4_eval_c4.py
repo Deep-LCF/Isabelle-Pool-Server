@@ -179,6 +179,41 @@ def test_c4_the_runner_runs_the_rest_records_the_left_out_and_analyze_counts_it_
     assert "P2" in listed and "HOL-Library" in listed
 
 
+def test_c4_a_problem_a_resume_ran_is_no_longer_counted_left_out(monkeypatch: Any,
+                                                                   tmp_path: Path,
+                                                                   capsys: Any) -> None:
+    """The first start leaves P2 out (no HOL-Library heap); the heap is built; ``--resume`` runs
+    P2's attempts in the same run. The resume's entry records no left-out problem, and analyze.py
+    counts P2 in pass@1 (four attempts) and no longer as left out."""
+    import sys  # pylint: disable=import-outside-toplevel
+    world = runner_world(monkeypatch, tmp_path, "run_isabelle_pool_server", _by_name(),
+                         agent="done", stale=False, preflight=True)
+    p2 = world.problems / "P2.thy"
+    p2.write_text(p2.read_text(encoding="utf-8").replace("imports Main",
+                                                         'imports "HOL-Library.Multiset"'),
+                  encoding="utf-8")
+    srv = _install(monkeypatch)
+    srv.heaps = NO_LIBRARY
+    asyncio.run(world.runner.main())
+    (run,) = world.run_dirs()
+    srv.heaps = {"heaps": [{**h, "platform": DARWIN} for h in HEAPS_LISTING["heaps"]]}
+    monkeypatch.setattr(sys, "argv", sys.argv + ["--resume", run.name])
+    asyncio.run(world.runner.main())
+    capsys.readouterr()
+    manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+    assert [r["problem"] for r in manifest["preflight"]["left_out"]] == ["P2"]
+    assert manifest["resumes"][-1]["preflight"]["left_out"] == []
+    assert sorted((r.problem, r.repeat) for r in world.rows()) == [
+        ("P1", 0), ("P1", 1), ("P2", 0), ("P2", 1)]
+    out = _analyze(world.runs, capsys)
+    head = next(l for l in out.splitlines() if l.startswith("| System |"))
+    cols = [c.strip() for c in head.strip("|").split("|")]
+    row = next(l for l in out.splitlines() if l.startswith("| isabelle_pool_server |"))
+    cells = [c.strip() for c in row.strip("|").split("|")]
+    assert cells[2] == "4" and cells[cols.index("left out")] == "0"
+    assert "left out by the preflight" not in out
+
+
 def test_c4_the_runner_refuses_when_every_problem_is_left_out(monkeypatch: Any, tmp_path: Path,
                                                              capsys: Any) -> None:
     world = runner_world(monkeypatch, tmp_path, "run_isabelle_pool_server", _by_name(),

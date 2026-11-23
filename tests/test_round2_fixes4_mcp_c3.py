@@ -126,6 +126,26 @@ def test_c3_a_candidate_the_check_did_not_confirm_gets_no_lemma_advice():
     assert any(OWN_PROOFS in a and "4" in a for a in advice)
 
 
+def test_c3_a_candidate_a_failed_load_did_not_confirm_gets_no_lemma_advice():
+    """The same candidate after a check that loaded (``loads`` 1) and then failed: it was never
+    refused (no ``depends_on``: ``fill_final.settle``), so it stays on the "rest on this job's own
+    proofs" line, while the refused row b keeps its lemma advice (kills a refused-row rule that
+    ignores ``depends_on``)."""
+    body = _job({("using a by simp", 1): _ans(rests=["x"])}, time_out=[2])
+    body["results"].append({**copy.deepcopy(body["results"][2]), "index": 6, "line": 4,
+                            "outcome": "rests_on_sorry", "method": None, "confirmed": False,
+                            "rests_on": ["a"], "depends_on": [],
+                            "reason": "sledgehammer found a proof (using a by blast) that rests on "
+                                      "a, which still contains sorry; the final check could not "
+                                      "confirm it (the load timed out); it is not used"})
+    advice = _shape(body)
+    print("C3 candidate after a load:", advice)
+    own = [a for a in advice if OWN_PROOFS in a]
+    refused = [a for a in advice if "refused" in a and "still contain(s) sorry" in a]
+    assert len(own) == 1 and "[3, 4]" in own[0]
+    assert len(refused) == 1 and "[2]" in refused[0] and " a," not in refused[0]
+
+
 def test_c3_a_memory_stop_whose_rows_were_all_refused_still_says_unknown():
     """Every unproved row was refused (lemma advice, no final-check line) and a memory error
     stopped the job: the memory line still says that whether a new job helps is unknown."""
