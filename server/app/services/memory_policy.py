@@ -180,16 +180,22 @@ class MemoryPolicyMixin:
         with lock:
             ledger.append((int(rss), before, time.time() + Memory.RELEASE_LEDGER_S))
 
+    @staticmethod
+    def _parts_of(ledger: List[Tuple[int, Optional[int], float]], snapshot: MemorySnapshot,
+                  now: float) -> List[Tuple[int, Optional[int], float, int]]:
+        """The entries ``snapshot`` does not yet show freed, with their pending part; the caller
+        holds the ledger's lock."""
+        out = []
+        for rss, before, until in ledger:
+            freed = max(0, before - snapshot.used_bytes) if before is not None else 0
+            if now < until and rss - freed > 0:
+                out.append((rss, before, until, rss - freed))
+        return out
+
     def _pending_parts(self, snapshot: MemorySnapshot) -> List[Tuple[int, Optional[int], float, int]]:
-        now = time.time()
         lock, ledger = self._ledger()
         with lock:
-            out = []
-            for rss, before, until in ledger:
-                freed = max(0, before - snapshot.used_bytes) if before is not None else 0
-                if now < until and rss - freed > 0:
-                    out.append((rss, before, until, rss - freed))
-            return out
+            return self._parts_of(ledger, snapshot, time.time())
 
     def pending_release_bytes(self, snapshot: MemorySnapshot) -> int:
         """The memory of ended sessions that ``snapshot`` does not yet show as freed: for each, its
@@ -201,10 +207,12 @@ class MemoryPolicyMixin:
 
     def prune_release_ledger(self, snapshot: MemorySnapshot) -> None:
         """Drop the entries a REAL reading shows freed or that expired (only a real path calls it:
-        the create path, a build's admission, the memory facts before their dry runs)."""
-        kept = self._pending_parts(snapshot)
+        the create path, a build's admission, the memory facts before their dry runs). Read and
+        written in one hold of the ledger's lock (fourth fix round B5, MEM5-1: in two holds, a close
+        noted between them was lost)."""
         lock, ledger = self._ledger()
         with lock:
+            kept = self._parts_of(ledger, snapshot, time.time())
             ledger[:] = [(rss, before, until) for rss, before, until, _p in kept]
 
     def admission_snapshot(self, snapshot: MemorySnapshot,
