@@ -7,7 +7,7 @@ REPL.ML's walk does now (``tests/fixtures/fill_check_walk.txt`` records the walk
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 from server.app.services import fill_checks
 from tests import test_isolation_round as tir
@@ -38,6 +38,10 @@ OBTAIN = ('lemma e: "EX n. n < (0::nat)"\nproof -\n  obtain k :: nat where hk: "
 OBTAIN_CMDS = [C(0, "lemma", 1), C(1, "proof", 2), C(2, "obtain", 3, 3), C(3, "sorry", 3, 39),
                C(4, "show", 4, 3), C(5, "sorry", 4, 26), C(6, "qed", 5)]
 HK = {"name": "hk", "key": "cmd:2;offset:24;end_offset:26"}
+#: the final check's load: both sorries replaced (``by simp`` at line 3, ``by blast`` at line 4)
+OBTAIN_PATCHED = {"success": True, "commands": [
+    C(0, "lemma", 1), C(1, "proof", 2), C(2, "obtain", 3, 3), C(3, "by", 3, 39),
+    C(4, "show", 4, 3), C(5, "by", 4, 26), C(6, "qed", 5)]}
 
 
 def test_sorry3_2_a_proof_from_an_obtained_fact_is_not_proved_while_the_obtain_stays_sorry() -> None:
@@ -59,12 +63,13 @@ def test_a1_the_obtain_s_target_proved_credits_the_proof_that_uses_its_fact() ->
     proved it, the proof that uses hk rests on the job's own proof."""
     sess = _CheckSess({(2, "by simp"): _ans(proves_local=[HK]),
                        (4, "by blast"): _ans(hyps=[dict(HK, rests=["?", "?"])])},
+                      final={(4, "by blast"): _ans()},  # the obtain is proved in patched_text
                       probes={2: dict(tir.ATOM, try0="by simp"), 4: dict(tir.ATOM, try0="by blast")},
-                      hammer=_hammer({}))
+                      hammer=_hammer({}), reload_report=OBTAIN_PATCHED)
     body = _run_job(sess, OBTAIN, OBTAIN_CMDS, try0_s=1).to_dict()
     t1, t2 = body["results"]
     assert t1["outcome"] == "proved"
-    assert t2["outcome"] == "proved" and t2["depends_on"] == [t1["index"]]
+    assert t2["outcome"] == "proved" and t2["depends_on"] == [t1["index"]] and t2["confirmed"] is True
 
 
 def test_a1_an_instance_sorry_named_by_its_arity_blocks_the_proof() -> None:
@@ -80,5 +85,225 @@ def test_a1_an_instance_sorry_named_by_its_arity_blocks_the_proof() -> None:
     assert 'lemma ti: "(x::foo) + y = y + x" sorry' in body["patched_text"]
 
 
-def _rows(body: Dict[str, Any]) -> List[Dict[str, Any]]:
-    return list(body["results"])
+# --- A2: the final check of patched_text --------------------------------------------------------
+
+APPLY2 = 'lemma a: "P & Q"\n  apply (rule conjI)\n  subgoal sorry\n  sorry\nlemma c: "R" sorry\n'
+APPLY2_CMDS = [C(0, "lemma", 1), C(1, "apply", 2), C(2, "subgoal", 3, 3), C(3, "sorry", 3, 11),
+               C(4, "sorry", 4, 3), C(5, "lemma", 5), C(6, "sorry", 5, 15)]
+APPLY2_PATCHED = {"success": True, "commands": [
+    C(0, "lemma", 1), C(1, "apply", 2), C(2, "subgoal", 3, 3), C(3, "sorry", 3, 11), C(4, "by", 4, 3),
+    C(5, "lemma", 5), C(6, "using", 5, 15), C(7, "by", 5, 23)]}
+
+
+def _uses_a(_s: Any, i: int, _g: int, _isar: bool) -> Any:
+    return ({"found": True, "subgoals": 1, "results": ["Try this: using a by simp (1 ms)"]}
+            if i == 5 else NONE)
+
+
+def test_sorry3_1a_a_lemma_credited_by_name_but_with_another_sorry_left_is_dropped_by_the_final_check() -> None:
+    """lemma a: "P & Q" apply (rule conjI) subgoal sorry (t1, never proved) sorry (t2). t2's
+    proof closes lemma a (proves=a); c uses a: credited to t2 in the first pass. In patched_text
+    a still rests on t1's sorry, so the final check finds a under c's proof: c is dropped."""
+    sess = _CheckSess({(3, "by simp"): _ans(proves=["a"], prior=["an unnamed sorry"]),
+                       (5, "using a by simp"): _ans(proves=["c"], rests=["a"])},
+                      final={(5, "using a by simp"): _ans(proves=["c"], rests=["a"])},
+                      probes={2: tir.ATOM, 3: dict(tir.ATOM, try0="by simp"), 5: tir.ATOM},
+                      hammer=_uses_a, reload_report=APPLY2_PATCHED)
+    body = _run_job(sess, APPLY2, APPLY2_CMDS, try0_s=1).to_dict()
+    t1, t2, c = body["results"]
+    assert t1["outcome"] != "proved" and t2["outcome"] == "proved" and t2["confirmed"] is True
+    assert c["outcome"] != "proved" and c["method"] is None and c["confirmed"] is False
+    assert "a" in c["rests_on"] and "final check" in c["reason"]
+    assert 'lemma c: "R" sorry' in body["patched_text"] and "subgoal sorry" in body["patched_text"]
+    assert body["final_check"]["status"] == "dropped" and body["final_check"]["loads"] == 2
+    assert body["final_check"]["document_holds_patched_text"] is True
+    assert (5, "using a by simp", True) in sess.checks  # checked again, in the final load's operation
+
+
+def test_sorry3_1b_a_lemma_whose_host_rests_on_an_unproved_sorry_lemma_credits_nothing() -> None:
+    """lemma b: "False" sorry (t0, never proved); lemma a: "P" apply (simp add: b) sorry (t1);
+    c uses a. t1's own proof uses no sorry (the walk now reads the proof, not the host's prior:
+    proved, Q2 (ii)); c is credited to t1 first, then dropped: a rests on b in patched_text."""
+    text = 'lemma b: "False" sorry\nlemma a: "P"\n  apply (simp add: b)\n  sorry\nlemma c: "R" sorry\n'
+    cmds = [C(0, "lemma", 1), C(1, "sorry", 1, 18), C(2, "lemma", 2), C(3, "apply", 3),
+            C(4, "sorry", 4, 3), C(5, "lemma", 5), C(6, "sorry", 5, 15)]
+    patched = {"success": True, "commands": [
+        C(0, "lemma", 1), C(1, "sorry", 1, 18), C(2, "lemma", 2), C(3, "apply", 3), C(4, "by", 4, 3),
+        C(5, "lemma", 5), C(6, "using", 5, 15), C(7, "by", 5, 23)]}
+    sess = _CheckSess({(3, "by simp"): _ans(proves=["a"], prior=["b"]),
+                       (5, "using a by simp"): _ans(proves=["c"], rests=["a"])},
+                      final={(5, "using a by simp"): _ans(proves=["c"], rests=["a"])},
+                      probes={0: tir.ATOM, 3: dict(tir.ATOM, try0="by simp"), 5: tir.ATOM},
+                      hammer=_uses_a, reload_report=patched)
+    body = _run_job(sess, text, cmds, try0_s=1).to_dict()
+    b, a, c = body["results"]
+    assert b["outcome"] != "proved" and a["outcome"] == "proved" and a["confirmed"] is True
+    assert c["outcome"] != "proved" and "a" in c["rests_on"] and c["confirmed"] is False
+
+
+THREE_PATCHED = {"success": True, "commands": [
+    C(0, "lemma", 1), C(1, "by", 1, 14), C(2, "lemma", 2), C(3, "using", 2, 14), C(4, "by", 2, 22),
+    C(5, "lemma", 3), C(6, "using", 3, 14), C(7, "by", 3, 22)]}
+
+
+def _chain(final: Dict[Any, Dict[str, Any]], report: Optional[Dict[str, Any]] = None) -> Any:
+    """a (try0, clean); b from a; c from b: both credited in the first pass."""
+    return _CheckSess({(0, "by simp"): _ans(proves=["a"]), (2, "using a by simp"): _ans(proves=["b"], rests=["a"]),
+                       (4, "using b by simp"): _ans(proves=["c"], rests=["b"])},
+                      final=final, probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
+                      hammer=_hammer({2: "using a by simp", 4: "using b by simp"}),
+                      reload_report=report or THREE_PATCHED)
+
+
+def test_a2_a_final_walk_that_disagrees_drops_the_row_and_its_dependants() -> None:
+    sess = _chain({(2, "using a by simp"): _ans(rests=["x"]), (5, "using b by simp"): _ans()})
+    body = _run_job(sess, tir.THREE, tir.THREE_CMDS, try0_s=1).to_dict()
+    a, b, c = body["results"]
+    assert a["outcome"] == "proved" and a["confirmed"] is True
+    assert b["outcome"] == "rests_on_sorry" and "x" in b["rests_on"] and b["method"] is None
+    assert c["outcome"] == "rests_on_sorry" and "line 2" in c["reason"] and c["method"] is None
+    assert "using a by simp" not in body["patched_text"] and "using b by simp" not in body["patched_text"]
+    assert body["filled"] == 1
+
+
+def test_a2_the_final_walk_agreeing_confirms_every_row() -> None:
+    sess = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
+    body = _run_job(sess, tir.THREE, tir.THREE_CMDS, try0_s=1).to_dict()
+    assert [r["confirmed"] for r in body["results"]] == [True, True, True]
+    assert [r["depends_on"] for r in body["results"]] == [[], [1], [3]]
+    assert body["final_check"] == {"status": "confirmed", "loads": 1, "reason": None,
+                                   "document_holds_patched_text": True,
+                                   "note": "the session's document holds patched_text"}
+    assert len(sess.loads) == 1
+
+
+def test_a2_a_load_that_timed_out_leaves_every_row_unconfirmed() -> None:
+    sess = _chain({}, report=dict(THREE_PATCHED, timed_out=True))
+    body = _run_job(sess, tir.THREE, tir.THREE_CMDS, try0_s=1).to_dict()
+    a, b, c = body["results"]
+    assert a["outcome"] == "proved" and a["confirmed"] is False  # its own proof rests on no sorry
+    assert b["outcome"] == c["outcome"] == "rests_on_sorry"  # they rest on the job's own proofs
+    assert "could not confirm" in b["reason"] and "timed out" in b["reason"]
+    fc = body["final_check"]
+    assert fc["status"] == "not_confirmed" and "timed out" in fc["reason"] and fc["loads"] == 1
+    assert body["status"] == "done" and body["filled"] == 1
+
+
+def test_a2_a_load_refused_in_the_strict_mode_leaves_every_row_unconfirmed() -> None:
+    from server.app.errors import State, StrictRefused  # pylint: disable=import-outside-toplevel
+    sess = _chain({})
+    plain = sess.load_document
+
+    def refuse(text: str, *a: Any, **k: Any) -> Any:
+        plain(text, *a, **k)
+        raise StrictRefused(["the strict check refused the reload (x); the document was reset"], State.RESET)
+
+    sess.load_document = refuse  # type: ignore[method-assign]
+    body = _run_job(sess, tir.THREE, tir.THREE_CMDS, try0_s=1).to_dict()
+    fc = body["final_check"]
+    assert fc["status"] == "not_confirmed" and "strict check refused" in fc["reason"]
+    assert fc["document_holds_patched_text"] is False
+    assert [r["confirmed"] for r in body["results"]] == [False, False, False]
+
+
+def test_a2_a_second_check_that_still_disagrees_marks_its_rows_not_confirmed() -> None:
+    """The first load drops b; the second load's check (a fake that answers otherwise the second
+    time) still disagrees on c: c is dropped, d (which it also checked) is not confirmed."""
+    text = 'lemma a: "A" sorry\nlemma b: "B" sorry\nlemma c: "C" sorry\nlemma d: "D" sorry\n'
+    cmds = tir.THREE_CMDS + [C(6, "lemma", 4), C(7, "sorry", 4, 14)]
+    patched = {"success": True, "commands": THREE_PATCHED["commands"] + [
+        C(8, "lemma", 4), C(9, "using", 4, 14), C(10, "by", 4, 22)]}
+    sess = _CheckSess({(0, "by simp"): _ans(proves=["a"]), (2, "using a by simp"): _ans(proves=["b"], rests=["a"]),
+                       (4, "using a by simp"): _ans(proves=["c"], rests=["a"]),
+                       (6, "using a by simp"): _ans(proves=["d"], rests=["a"])},
+                      probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM, 6: tir.ATOM},
+                      hammer=_hammer({2: "using a by simp", 4: "using a by simp", 6: "using a by simp"}),
+                      reload_report=patched)
+    answers = {2: [_ans(rests=["x"])], 5: [_ans(), _ans(rests=["y"])], 8: [_ans(), _ans()]}
+    first = _CheckSess.fill_check_at_command
+
+    def final_check(index: int, text_: str, check_s: int) -> Any:
+        if not sess.pass2:
+            return first(sess, index, text_, check_s)
+        queue = answers[index]
+        return queue.pop(0) if len(queue) > 1 else queue[0]
+
+    sess.fill_check_at_command = final_check  # type: ignore[method-assign]
+    body = _run_job(sess, text, cmds, try0_s=1).to_dict()
+    a, b, c, d = body["results"]
+    assert b["outcome"] == "rests_on_sorry" and c["outcome"] == "rests_on_sorry"  # first load, second
+    assert d["outcome"] == "rests_on_sorry" and d["confirmed"] is False and "could not confirm" in d["reason"]
+    assert a["outcome"] == "proved" and a["confirmed"] is True
+    fc = body["final_check"]
+    assert fc["status"] == "not_confirmed" and fc["loads"] == 2 and "second check" in fc["reason"]
+
+
+def _cancel_after_b(final: bool) -> Any:
+    """b and c are found while the job runs; c's step is slow: the cancel waits for it."""
+    import asyncio  # pylint: disable=import-outside-toplevel
+    import time  # pylint: disable=import-outside-toplevel
+
+    def hammer(_s: Any, i: int, _g: int, _isar: bool) -> Any:
+        if i == 4:
+            time.sleep(0.3)
+        return {"found": True, "subgoals": 1, "results": [f"Try this: using {'a' if i == 2 else 'b'} by simp (1 ms)"]}
+
+    sess = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
+    sess.hammer = hammer
+
+    async def go() -> Any:
+        mgr = tir._FMgr()  # pylint: disable=protected-access
+        job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
+        while not any(c[1] == 4 for c in sess.calls):
+            await asyncio.sleep(0.01)
+        cancelled = await mgr.cancel_job(sess.session_id, sess, final=final)
+        return cancelled, job.to_dict()
+
+    return asyncio.run(go()), sess
+
+
+def test_a2_a_delete_runs_the_final_check_once_the_steps_left() -> None:
+    (cancelled, body), sess = _cancel_after_b(final=True)
+    assert cancelled is True and body["status"] == "cancelled"
+    assert body["final_check"]["status"] == "confirmed" and len(sess.loads) == 1
+    assert [r["confirmed"] for r in body["results"]] == [True, True, True]  # c's late step counts
+
+
+def test_a2_a_release_or_close_does_not_load_and_leaves_the_rows_unconfirmed() -> None:
+    (cancelled, body), sess = _cancel_after_b(final=False)
+    assert cancelled is True and body["status"] == "cancelled" and sess.loads == []
+    fc = body["final_check"]
+    assert fc["status"] == "not_run" and "lease ended" in fc["reason"]
+    a, b, c = body["results"]
+    assert a["outcome"] == "proved" and a["confirmed"] is False
+    assert b["outcome"] == c["outcome"] == "rests_on_sorry" and "could not confirm" in b["reason"]
+
+
+def test_a2_a_split_leaf_s_host_in_the_patched_text_is_its_subgoal() -> None:
+    from server.app.services import fill_final, fill_patch, fill_splits  # pylint: disable=import-outside-toplevel
+    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    text = 'lemma a: "A & B & C" sorry\nlemma d: "D" sorry\n'
+    cmds = [C(0, "lemma", 1), C(1, "sorry", 1, 22), C(2, "lemma", 2), C(3, "sorry", 2, 14)]
+    job = fs.FillJob(session_id="s", text=text, timeout_s=5, max_total_s=60.0, provers="",
+                     targets=fs.extract_targets(cmds))
+    split, d = job.results
+    leaves = [fs.TargetResult(target=fs.SorryTarget(index=10 + i, host_index=9 + i, line=2 + i,
+                                                    node_line=2 + i, col=11, end_col=16, host_kind="subgoal"))
+              for i in range(3)]
+    leaves[0].outcome, leaves[0].replacement = "proved", "apply simp\ndone"
+    leaves[2].outcome, leaves[2].replacement = "proved", "by simp"
+    split.stage, split.split_k = fill_splits.STAGE_SPLIT, 3
+    job.leaf_results, job.leaves_by_split = leaves, {split.target.index: leaves}
+    fill_splits.finish_split(split, fill_splits.methods_of(split, leaves), None)
+    d.outcome, d.replacement = "proved", "by simp"
+    patched, bad = job.patched_text()
+    assert patched.split("\n")[1:6] == ["subgoal apply simp", "  done", "subgoal sorry", "subgoal by simp", "done"]
+    report = [C(0, "lemma", 1), C(1, "apply", 1, 22), C(2, "subgoal", 2), C(3, "apply", 2, 9), C(4, "done", 3, 3),
+              C(5, "subgoal", 4), C(6, "sorry", 4, 9), C(7, "subgoal", 5), C(8, "by", 5, 9), C(9, "done", 6),
+              C(10, "lemma", 7), C(11, "by", 7, 14)]
+    reps = {r.target.index: r.replacement for r in job.results if r.replacement}
+    lines = fill_patch.replacement_lines(job.targets, reps, bad)
+    assert lines == {1: (1, True), 3: (7, True)}  # the skeleton adds five lines
+    assert fill_final.host_of(job, leaves[0], report, lines) == 2
+    assert fill_final.host_of(job, leaves[2], report, lines) == 7
+    assert fill_final.host_of(job, d, report, lines) == 10

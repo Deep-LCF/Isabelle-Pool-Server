@@ -179,7 +179,8 @@ def test_a2_a_put_that_passed_its_check_before_the_fill_post_runs_nothing(adding
     print("A2 events:", events, "| PUT:", refused.status, refused.error_word)
     assert body.get("status") in ("queued", "running", "done")
     assert (refused.status, refused.error_word) == (409, "fill_in_flight")  # nothing ran
-    assert events == [("load", "A"), ("step", 2, "on A's text")]
+    # the job's own final check then loads its patched_text, A's text (second fix round A2)
+    assert events == [("load", "A"), ("step", 2, "on A's text"), ("load", "A")]
     assert job.status == "done" and job.results[0].outcome == "proved"
 
 

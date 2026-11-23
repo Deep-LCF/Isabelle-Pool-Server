@@ -169,7 +169,8 @@ async def fill_cancel(
 ) -> Dict[str, Any]:
     """Cancel the session\'s job; answers once its last step has left the session (audit F11), or
     says that it has not, when that step outlasted the wait (re-audit G3)."""
-    cancelled = await session_manager.cancel_job(session.session_id, session)  # returns once free (F11)
+    cancelled = await session_manager.cancel_job(  # returns once free (F11), its final check run (A2)
+        session.session_id, session, final=True)
     body: Optional[Dict[str, Any]] = session_manager.fill_status(session.session_id)
     answer = {"cancelled": cancelled, **(body or {"status": "none"})}
     if cancelled and op_lock(session).locked():  # the job's last step still runs

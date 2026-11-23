@@ -122,12 +122,16 @@ class _CheckSess(tir._FSess):  # pylint: disable=protected-access
     what Isabelle's walk would say of that proof there. It records each check and whether the
     session's operation was held while it ran."""
 
-    def __init__(self, checks: Dict[Any, Dict[str, Any]], **kw: Any) -> None:
+    def __init__(self, checks: Dict[Any, Dict[str, Any]], final: Optional[Dict[Any, Dict[str, Any]]] = None,
+                 **kw: Any) -> None:
         super().__init__(**kw)
         self.checks_table, self.checks = checks, []  # type: ignore[var-annotated]
+        self.final_table = final or {}  # the final check's answers in patched_text (A2), after a load
 
     def fill_check_at_command(self, index: int, text: str, check_s: int) -> Any:
         self.checks.append((index, text, session_ops.op_lock(self).locked()))
+        if self.pass2 and (index, text) in self.final_table:
+            return self.final_table[(index, text)]
         return self.checks_table.get((index, text)) or {"checked": False, "error": f"no answer for {text!r}"}
 
 
@@ -171,16 +175,25 @@ def test_m2_a_proof_from_a_still_sorry_target_is_not_proved_and_names_it():
     assert sess.checks == [(2, "using m2_false by auto", True)]  # in the step's own operation
 
 
+#: the report of ``lemma a: "A" by simp`` / ``lemma b: "B" using a by simp`` (the final check's load)
+TWO_PATCHED = {"success": True, "commands": [
+    tir._cmd(0, "lemma", 1), tir._cmd(1, "by", 1, 14), tir._cmd(2, "lemma", 2),  # pylint: disable=protected-access
+    tir._cmd(3, "using", 2, 14), tir._cmd(4, "by", 2, 22)]}  # pylint: disable=protected-access
+
+
 def test_a_proof_from_a_target_this_job_proved_is_proved_with_depends_on():
     text, cmds = _two('lemma a: "A" sorry', 'lemma b: "B" sorry')
     sess = _CheckSess({(0, "by simp"): _answer(["a"]), (2, "using a by simp"): _answer(["b"], rests=["a"])},
+                      final={(2, "using a by simp"): _answer(["b"])},  # a is proved there
                       probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM},
-                      hammer=_hammer({2: "using a by simp"}))
+                      hammer=_hammer({2: "using a by simp"}), reload_report=TWO_PATCHED)
     job = _run_job(sess, text, cmds, try0_s=1)
     body = job.to_dict()
     a, b = body["results"]
     assert a["outcome"] == "proved" and a["stage"] == "try0" and a["depends_on"] == []
     assert b["outcome"] == "proved" and b["depends_on"] == [1] and "line 1" in b["reason"]
+    assert a["confirmed"] is True and b["confirmed"] is True
+    assert body["final_check"]["status"] == "confirmed" and body["final_check"]["document_holds_patched_text"]
     assert "using a by simp" in body["patched_text"] and body["filled"] == 2
 
 

@@ -27,7 +27,7 @@ in the same operation as their step, so they are judged as any other.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
+from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar
 
 from server.app.services.backend_waits import java_error_line, reraise_poisoned
 from server.app.services.sledgehammer_budget import fill_check_s
@@ -259,6 +259,7 @@ def keep_kw(job: Any) -> Dict[str, List[str]]:
     return {"keep": keep} if keep else {}
 
 
-def row_fields(row: Any) -> Dict[str, Sequence[Any]]:
+def row_fields(row: Any) -> Dict[str, Any]:
     """The row's FILL2-10 fields for the status body."""
-    return {"depends_on": list(row.depends_on), "rests_on": list(row.rests_on)}
+    return {"depends_on": list(row.depends_on), "rests_on": list(row.rests_on),
+            "confirmed": getattr(row, "confirmed", None)}

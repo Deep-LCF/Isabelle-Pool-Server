@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
@@ -27,8 +26,8 @@ from server.app.core import metrics
 from server.app.core.logging import get_logger
 from server.app.errors import SessionBusyError
 from server.app.services.atp_attribution import AtpAttributionMixin
-from server.app.services import (backend_waits, fill_checks, fill_results, fill_splits, fill_stages,
-                                 memory_suspension, session_ops)
+from server.app.services import (backend_waits, fill_checks, fill_final, fill_results, fill_splits,
+                                 fill_stages, memory_suspension, session_ops)
 from server.app.services.sledgehammer_budget import http_wait_at_s
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.sledgehammer_slots import SlotWaitExpired
@@ -98,90 +97,9 @@ def extract_targets(commands: List[Dict[str, Any]]) -> List[SorryTarget]:
 
 
 # ----------------------------------------------------------------- patch
-
-_SINGLE_METHOD_RE = re.compile(r"^(?:(using\s+.+?)\s+)?(by|apply)\s+(.+)$", re.S)
-_TOP_LEVEL_GROUPS_RE = re.compile(r"\)\s*\(")
-
-
-def _split_method(text: str) -> Optional[Tuple[Optional[str], str, str]]:
-    """``(using-clause | None, keyword, method)`` for a single-method proof text
-    (``by m``, ``using f by m``, ``apply m``); None for anything else — e.g. a
-    two-method ``by (m1) (m2)`` — which is left unpatched (review B5)."""
-    m = _SINGLE_METHOD_RE.match(text.strip())
-    if not m:
-        return None
-    using, kw, method = m.group(1), m.group(2), m.group(3).strip()
-    if _TOP_LEVEL_GROUPS_RE.search(method):
-        return None
-    return using, kw, method
-
-
-def _locate_sorry(line_text: str, col: int) -> Optional[Tuple[int, int]]:
-    """Start/end offsets of the ``sorry`` token on a line: at the reported column
-    when the slice is literally ``sorry`` (review B6: the column unit may differ
-    for symbol-bearing lines), else the first ``sorry`` token at or after the
-    column, else the first on the line."""
-    tok = re.compile(r"(?<![A-Za-z0-9_'])sorry(?![A-Za-z0-9_'])")
-    if col >= 1 and line_text[col - 1 : col - 1 + 5] == "sorry":
-        return col - 1, col + 4
-    for m in tok.finditer(line_text):
-        if m.start() >= max(0, col - 1):
-            return m.start(), m.end()
-    first = tok.search(line_text)
-    return (first.start(), first.end()) if first else None
-
-
-def replacement_for(subgoals: int, methods: List[str]) -> Optional[str]:
-    """The text that replaces a ``sorry`` once all its subgoals are proved, or
-    None when the methods are not patchable (review B5).
-
-    - one subgoal and a ``by``/``using … by`` form: the method text verbatim;
-    - otherwise an ``apply`` chain, one per subgoal, then ``done``: ``by m`` →
-      ``apply m``, ``using f by m`` → ``using f apply m``, ``apply m`` verbatim;
-      any multi-method form → None.
-    """
-    if subgoals < 1 or len(methods) != subgoals:
-        return None
-    if subgoals == 1 and fill_stages.is_isar_proof(methods[0]):
-        return methods[0].strip()  # sledgehammer's structured proof (isar stage), verbatim
-    parts = [_split_method(m) for m in methods]
-    if any(p is None for p in parts):
-        return None
-    if subgoals == 1 and parts[0] is not None and parts[0][1] == "by":
-        return methods[0].strip()
-    steps = []
-    for using, _kw, method in parts:  # type: ignore[misc]
-        steps.append(f"{using} apply {method}" if using else f"apply {method}")
-    return "\n".join(steps + ["done"])
-
-
-def build_patch(
-    text: str, targets: List[SorryTarget], replacements: Dict[int, str]
-) -> Tuple[str, List[int]]:
-    """``(patched_text, unpatchable target indices)``: each target with a
-    replacement has its ``sorry`` token replaced in place (continuation lines of
-    a multi-line replacement get the sorry line's indentation)."""
-    lines = text.split("\n")
-    unpatchable: List[int] = []
-    # patch bottom-up / right-to-left so earlier offsets stay valid
-    for t in sorted(targets, key=lambda x: (x.line, x.col), reverse=True):
-        rep = replacements.get(t.index)
-        if rep is None:
-            continue
-        if not 1 <= t.line <= len(lines):
-            unpatchable.append(t.index)
-            continue
-        span = _locate_sorry(lines[t.line - 1], t.col)
-        if span is None:
-            unpatchable.append(t.index)
-            continue
-        s, e = span
-        indent_m = re.match(r"[ \t]*", lines[t.line - 1])
-        indent = indent_m.group(0) if indent_m else ""
-        rep_lines = rep.split("\n")
-        rep_text = "\n".join([rep_lines[0]] + [indent + l for l in rep_lines[1:]])
-        lines[t.line - 1] = lines[t.line - 1][:s] + rep_text + lines[t.line - 1][e:]
-    return "\n".join(lines), sorted(unpatchable)
+# (fill_patch.py since the second fix round: this module sat at its 600-line cap)
+from server.app.services.fill_patch import (  # noqa: E402,F401  (re-exported: their old home)
+    _locate_sorry, _split_method, build_patch, replacement_for)
 
 
 # ------------------------------------------------------------------- job
@@ -223,6 +141,7 @@ class TargetResult:
     depends_on: List[int] = field(default_factory=list)  # FILL2-10 (fill_checks): the job's proofs it uses
     rests_on: List[str] = field(default_factory=list)  # lemmas with sorry its found proofs used
     proves: List[Tuple[str, str]] = field(default_factory=list)  # (key, name) its statement stores
+    confirmed: Optional[bool] = None  # the final check's verdict on its proof (fill_final, A2)
 
     def to_dict(self, running: bool = False) -> Dict[str, Any]:
         """The §3.2 row for this target. While the job runs, a target it has not
@@ -288,6 +207,9 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     task: Optional["asyncio.Task[None]"] = None
     inflight: Optional["asyncio.Future[Any]"] = None  # the step running in the executor
     session: Any = None  # the job's own session: cancel_job waits until it is free (F11)
+    final_check: Optional[Dict[str, Any]] = None  # fill_final's answer (A2)
+    final_phase: bool = False  # the final check runs: a cancel waits for it, never cuts it
+    document_text: Optional[str] = None  # what the session's document holds (None: reset, unknown)
 
     def __post_init__(self) -> None:
         self.results = [TargetResult(target=t) for t in self.targets]
@@ -386,14 +308,14 @@ class FillJobMixin(AtpAttributionMixin):
             try0_s=int(try0_s), nitpick_s=int(nitpick_s), isar=bool(isar), split=bool(split),
             parallel=max(1, int(parallel)), load_timeout=float(load_timeout),
         )
-        job.n_commands = len(commands or [])
+        job.n_commands, job.document_text = len(commands or []), text
         self._jobs()[sid] = job
         job.task = asyncio.get_running_loop().create_task(self._run_fill(job, session))
         session_ops.mark_fill_job(session, job.task)  # a 409 on the session names it (IR-31)
         return job
 
     async def cancel_job(self, session_id: Any, session: Any = None,
-                         why: Optional[str] = None) -> bool:
+                         why: Optional[str] = None, final: bool = False) -> bool:
         """Cancel (and await) the session's job, if any (review B2: before the backend is
         stopped), then wait until its last step has left the session, so every caller (the
         cancel, release and both closes) may release or close it at once. A step runs in a
@@ -401,6 +323,12 @@ class FillJobMixin(AtpAttributionMixin):
         ``inflight``, so the wait is on the session's lock, bounded by the longest wait a step
         of this job has (audit F11). Returns True when a job was cancelled."""
         job = self._jobs().get(str(session_id))
+        if job is not None and job.final_phase and job.task is not None and not job.task.done():
+            with contextlib.suppress(asyncio.CancelledError, Exception):  # its steps are over: the
+                await asyncio.wait({job.task}, timeout=fill_final.wait_s(  # final check is not cut
+                    job, len(fill_checks.rows(job))))
+            if job.task.done():
+                return True
         if job is None or job.status not in ("queued", "running") or job.stopping:
             return False
         job.cancelled, job.stopping = True, True  # terminal only once its steps left (A4)
@@ -418,6 +346,11 @@ class FillJobMixin(AtpAttributionMixin):
             await session_ops.wait_free(sess, wait_s)
         job.inflight = None
         await asyncio.sleep(0)  # let the slot's done-callback run (review S2)
+        if final and not job.error:  # a DELETE: the final check of patched_text (A2)
+            await fill_final.run(self, job, sess)
+        else:  # the server's stop, a release or a close: no load now (fill_final's docstring)
+            fill_final.skip(job, why or ("the session's lease ended with the job" if not final
+                                         else f"the job stopped ({job.error})"))
         job.stopping = False  # every row's reason, then the status: one that never ran too (A6)
         fill_stages.close_rows(job)
         job.finished_at = time.time()
@@ -474,6 +407,10 @@ class FillJobMixin(AtpAttributionMixin):
             await fill_stages.run_pass(self, job, job.results, sessions, slots, allow_split=True)
             if not job.cancelled and any(r.stage == fill_splits.STAGE_SPLIT for r in job.results):
                 await self._run_split_pass(job, session, slots)
+            if job.cancelled:  # its session was lost (G19): no load now
+                fill_final.skip(job, f"the job stopped ({job.error or 'cancelled'})")
+            else:  # the final check of patched_text, before the status turns (A2)
+                await fill_final.run(self, job, session)
             fill_stages.close_rows(job)  # status and every untried row's reason (IR-61, G19, G30)
         except asyncio.CancelledError:  # every untried row says why (J1)
             job.cancelled = True
@@ -483,6 +420,7 @@ class FillJobMixin(AtpAttributionMixin):
             logger.exception("fill job failed session=%s", job.session_id)
             await asyncio.to_thread(backend_waits.discard_if_poisoned, exc, session, self, "fill job")
             job.status, job.error = "error", f"{type(exc).__name__}: {backend_waits.java_error_line(exc)}"
+            fill_final.skip(job, f"the job failed ({job.error})")
             fill_stages.close_rows(job, f"not tried: the job failed ({job.error})")  # G30
         finally:  # each helper once its own step has ended (audit F5)
             await fill_stages.release_siblings(self, siblings, fill_stages.job_wait_s(job))

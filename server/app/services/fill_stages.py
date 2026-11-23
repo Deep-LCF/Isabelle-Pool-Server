@@ -237,7 +237,8 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
         if subgoal >= max(result.subgoals, 1):
             break
         subgoal += 1
-    from server.app.services.fill_sorries import OUTCOME_PARTIAL, build_patch, replacement_for  # noqa: PLC0415
+    from server.app.services.fill_patch import build_patch, replacement_for  # noqa: PLC0415
+    from server.app.services.fill_sorries import OUTCOME_PARTIAL  # noqa: PLC0415
     rep = replacement_for(max(result.subgoals, 1), methods)
     if rep is not None:
         base = job.text if allow_split else (job.pass2_text or job.text)  # a leaf: pass 2's (J3)
@@ -407,11 +408,53 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
         _unsplit_all(job)
         return
     patched, bad = job.patched_text()
+    load = reload_call(manager, job, session, patched)
+    job.split_started = True  # the status says pass 2 from here: the document changes (MCP-4)
+    try:
+        await session_ops.run_op(session, load, report_call_wait_s(job.load_timeout),
+                                 check=deadline_check(job))  # once the session is ours (FILL-4)
+    except PastDeadline:
+        job.split_started = False  # nothing was loaded
+        _unsplit_all(job)
+        return
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        reraise_poisoned(exc)  # the job's handler discards the session
+        job.document_text = None  # reset, or not known
+        why = "; ".join(exc.findings) if isinstance(exc, StrictRefused) else \
+            f"the reload failed ({(str(exc).splitlines() or [type(exc).__name__])[0]})"
+        logger.warning("fill split pass: %s; splits reverted", why)
+        for r in job.results:
+            if r.stage == STAGE_SPLIT:
+                finish_split(r, [], why)
+        job.error = f"split pass: {why}; the splits were reverted"  # the job ends `error` (IR-61)
+        job.splits_closed = True
+        return
+    job.document_text = patched
+    report = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
+    spans = skeleton_spans(job, bad)  # each split's own leaves, by line (audit F4)
+    leaves = split_leaves(new_leaf_targets(report.get("commands") or []), spans)
+    job.leaf_results = [result_cls(target=t) for t in leaves]
+    job.pass2_text = patched  # leaf patches are located here; job.text stays the submitted (J3)
+    splits = [r for r in job.results if r.stage == STAGE_SPLIT]
+    job.leaves_by_split = group_leaves(splits, job.leaf_results, spans)  # reported per split (J4)
+    await run_pass(manager, job, job.leaf_results, [session], slots, allow_split=False)
+    grouped, cut = leaf_methods_by_split(splits, job.leaf_results, spans), cut_why(job)
+    for r in splits:  # not one leaf tried: the hammer's verdict (J12); some: says why (FILL-2)
+        close_split(r, job.leaves_by_split.get(r.target.index, []), grouped.get(r.target.index, []), cut)
+    job.splits_closed = True
+    fill_checks.drop_unsupported(job)  # a proof resting on a reverted one goes too (FILL2-10)
+
+
+def reload_call(manager: Any, job: Any, session: Any, text: str) -> Callable[[], Any]:
+    """The operation that loads ``text`` in the job's own session: the split pass's reload and the
+    final check's load. In the strict mode the load is checked as the fill input was (IR-47): a door
+    finding, an oracle, a failed proof, a check that could not run or a timeout resets the document
+    and raises ``StrictRefused`` saying so; a timed-out load is discarded, never kept (IR-48)."""
 
     def load() -> Any:
         try:
             out = run_with_memory_hooks(
-                lambda: session.load_document(patched, None, None, job.load_timeout, True),
+                lambda: session.load_document(text, None, None, job.load_timeout, True),
                 session, manager)
         except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
             strict_steps.ran_unchecked(session, exc)
@@ -427,38 +470,7 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
                 raise StrictRefused([v.error], State.RESET)  # each reset the document, and says so
         return out
 
-    job.split_started = True  # the status says pass 2 from here: the document changes (MCP-4)
-    try:
-        await session_ops.run_op(session, load, report_call_wait_s(job.load_timeout),
-                                 check=deadline_check(job))  # once the session is ours (FILL-4)
-    except PastDeadline:
-        job.split_started = False  # nothing was loaded
-        _unsplit_all(job)
-        return
-    except Exception as exc:  # pylint: disable=broad-exception-caught
-        reraise_poisoned(exc)  # the job's handler discards the session
-        why = "; ".join(exc.findings) if isinstance(exc, StrictRefused) else \
-            f"the reload failed ({(str(exc).splitlines() or [type(exc).__name__])[0]})"
-        logger.warning("fill split pass: %s; splits reverted", why)
-        for r in job.results:
-            if r.stage == STAGE_SPLIT:
-                finish_split(r, [], why)
-        job.error = f"split pass: {why}; the splits were reverted"  # the job ends `error` (IR-61)
-        job.splits_closed = True
-        return
-    report = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
-    spans = skeleton_spans(job, bad)  # each split's own leaves, by line (audit F4)
-    leaves = split_leaves(new_leaf_targets(report.get("commands") or []), spans)
-    job.leaf_results = [result_cls(target=t) for t in leaves]
-    job.pass2_text = patched  # leaf patches are located here; job.text stays the submitted (J3)
-    splits = [r for r in job.results if r.stage == STAGE_SPLIT]
-    job.leaves_by_split = group_leaves(splits, job.leaf_results, spans)  # reported per split (J4)
-    await run_pass(manager, job, job.leaf_results, [session], slots, allow_split=False)
-    grouped, cut = leaf_methods_by_split(splits, job.leaf_results, spans), cut_why(job)
-    for r in splits:  # not one leaf tried: the hammer's verdict (J12); some: says why (FILL-2)
-        close_split(r, job.leaves_by_split.get(r.target.index, []), grouped.get(r.target.index, []), cut)
-    job.splits_closed = True
-    fill_checks.drop_unsupported(job)  # a proof resting on a reverted one goes too (FILL2-10)
+    return load
 
 
 def cut_why(job: Any) -> Optional[str]:

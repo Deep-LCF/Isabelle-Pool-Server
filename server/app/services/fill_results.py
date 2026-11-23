@@ -40,7 +40,7 @@ def remaining_steps(job: Any) -> int:
 
 
 def _leaf_rows(job: Any, row: Any, running: bool) -> List[Dict[str, Any]]:
-    keys = ("outcome", "method", "reason", "stage", "goal", "nitpick", "rests_on")
+    keys = ("outcome", "method", "reason", "stage", "goal", "nitpick", "rests_on", "confirmed")
     return [{"leaf": i, **{k: d[k] for k in keys}}
             for i, d in enumerate((lr.to_dict(running=running) for lr in leaves_of(job, row)), 1)]
 
@@ -75,6 +75,7 @@ def status_body(job: Any, queue_wait_s: float = 0.0,
         "sledgehammer_peak_mb": round(job.peak_rss_bytes / (1024.0 * 1024.0), 1),
         "stages": job.stage_counts(),
         "parallel": job.parallel,
+        "final_check": getattr(job, "final_check", None),  # fill_final (A2): null while it runs
     }
     if extra:
         body.update(extra)
@@ -108,8 +109,8 @@ def _finished(fut: Any) -> Any:
 def late_step(job: Any, target: Any, subgoal: int, isar: bool, fut: Any) -> None:
     """Done-callback of a hammer step whose job was cancelled while it ran (J1): a proof of a
     one-subgoal target is the row's result; any other answer is said in the row's reason."""
-    from server.app.services.fill_sorries import (  # noqa: PLC0415  (cycle)
-        _classify_step, build_patch, replacement_for)
+    from server.app.services.fill_patch import build_patch, replacement_for  # noqa: PLC0415
+    from server.app.services.fill_sorries import _classify_step  # noqa: PLC0415  (cycle)
     reply, row = _finished(fut), _row_of(job, target)
     if reply is None or row is None or row.outcome != OUTCOME_SKIPPED:
         return
