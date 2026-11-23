@@ -157,3 +157,27 @@ def test_f2_the_gc_pass_keeps_a_time_bound_per_sweep(monkeypatch):
     asyncio.run(sm.cleanup_once())
     assert 1 <= order.count("full_gc") <= 3 and time.time() - t0 < 1.2
     assert memory_gc.pass_budget_s(10.0) == 5.0
+
+
+# ---- F3 (NET3-1) ---------------------------------------------------------------------------
+
+
+def test_f3_a_session_that_owes_a_reset_is_not_collected(monkeypatch):
+    """The reviewer's test_net3_1, inverted: the GC never runs a new lease's owed reset."""
+    from server.app.services import clean_start  # noqa: PLC0415
+    log: List[str] = []
+
+    async def go() -> Any:
+        sm, sess = _manager()
+        _gc_takes(monkeypatch, sess, 0.0, log)
+        sess.command_history.append({"type": "step"})  # used by an earlier holder
+        await sm.acquire_session(theories=["Main"], field="HOL")
+        assert clean_start.owed(sess)
+        before = sess.backend.resets
+        sess.last_activity = time.time() - 120  # idle: due at ok
+        due = memory_gc.candidates([sess], "ok")
+        return sess, before, due, await memory_gc.gc_session(sess)
+
+    sess, before, due, facts = asyncio.run(go())
+    assert due == [] and facts is None and log == []
+    assert sess.backend.resets == before and clean_start.owed(sess)  # the holder's first call resets

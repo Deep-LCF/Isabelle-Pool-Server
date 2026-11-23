@@ -12,7 +12,9 @@ no document, in either mode. Which sessions:
 - at ``warning`` and above, every session with no operation, once per idle period, the largest
   heap first.
 
-Leased sessions are included (owner). The GC runs as the session's operation (``start_op``, a
+Leased sessions are included (owner), but not a session that owes a new lease's reset
+(``clean_start.owed``): the GC's operation would run that reset first, and the GC edits no
+document (second fix round F3, NET3-1). The GC runs as the session's operation (``start_op``, a
 short lock wait: a busy session is skipped this sweep), so it never overlaps a step, and a call
 that arrives meanwhile waits for it on the session's lock. A release or a close waits for it too
 (``held_off``, bounded by the GC's own bound ``gc_bound_s``; second fix round F1, NET3-2), and no
@@ -54,6 +56,12 @@ def _heap_mb(session: Any) -> Optional[float]:
     return float(v) if isinstance(v, (int, float)) else None
 
 
+def _owes_reset(session: Any) -> bool:
+    """A new lease's reset is owed: the GC's operation would run it first (``clean_start``)."""
+    from server.app.services import clean_start  # noqa: PLC0415  (cycle)
+    return hasattr(session, "__dict__") and clean_start.owed(session)
+
+
 def candidates(sessions: List[Any], tier: str, now: Optional[float] = None) -> List[Any]:
     """The sessions due a GC now, in order (largest heap first at warning and above)."""
     now = time.time() if now is None else now
@@ -62,6 +70,8 @@ def candidates(sessions: List[Any], tier: str, now: Optional[float] = None) -> L
     for s in sessions:
         if getattr(s, "in_use", False) or str(getattr(s, "status", "active")).lower().endswith("closed"):
             continue
+        if _owes_reset(s):
+            continue  # its holder's first call resets it; the GC edits no document (NET3-1)
         last_gc = vars(s).get("last_gc_at") if hasattr(s, "__dict__") else None
         activity = float(getattr(s, "last_activity", 0.0) or 0.0)
         if last_gc is not None and last_gc >= activity:
@@ -121,6 +131,8 @@ async def gc_session(session: Any) -> Optional[Dict[str, Any]]:
     def mark() -> None:  # under the session's lock, before the thread starts
         if own.get("gc_held_off"):
             raise SessionBusyError("a release or close of this session waits")
+        if _owes_reset(session):  # acquired since the candidates were read (second fix round F3)
+            raise SessionBusyError("a new lease's reset is owed; the GC edits no document")
         own["gc_running"] = True
 
     try:
