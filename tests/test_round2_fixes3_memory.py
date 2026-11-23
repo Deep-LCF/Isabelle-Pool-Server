@@ -59,6 +59,23 @@ def test_b1_b3f_a_ledger_credit_changes_a_sessions_admit_fact(monkeypatch):
     assert facts["admission"]["sessions"]["HOL"]["admit"] is True, facts["admission"]
 
 
+def test_b1_the_ledger_read_is_pure_whatever_reading_it_is_given(monkeypatch):
+    """A hypothetical reading (the counted sessions' RSS subtracted) changes no ledger entry."""
+    sm = _with_ended_and_idle(monkeypatch, idle=False)
+    from tests.test_memory_batch3 import _snap  # noqa: PLC0415
+    _lock, ledger = sm._ledger()  # pylint: disable=protected-access
+    assert sm.pending_release_bytes(_snap(4000, 14336)) == 0  # as if 6500 MB were freed
+    assert len(ledger) == 1 and sm.pending_release_bytes(sm.memory.read()) / MB == 3000
+
+
+def test_b1_a_sessions_headroom_counts_the_eviction_and_the_credit_once_each(monkeypatch):
+    """HOL at 10500 MB: the dry run counts the idle 3000 MB session, the ledger the ended 3000 MB
+    one, both from the real reading: 12185.6 - (10500 - 3000 - 3000) - 2048 = 5637.6 MB."""
+    sm = _with_ended_and_idle(monkeypatch)
+    hol = sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]
+    assert hol == {"admit": True, "headroom_mb": 5637.6}, hol
+
+
 def test_b1_a_real_admission_still_prunes_what_the_reading_shows_freed(monkeypatch):
     """Only the real path prunes: once a real reading shows the 3000 MB freed, the entry goes."""
     reading = {"mb": 10500.0}
