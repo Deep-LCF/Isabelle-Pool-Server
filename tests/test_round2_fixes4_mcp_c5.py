@@ -60,14 +60,20 @@ def test_c5_mcp5_6_the_fill_docstring_drops_the_old_consider_limit():
 
 def test_c5_mcp5_6_the_fill_docstring_states_the_current_limits():
     doc = _fill_doc()
-    limits = doc.split("Known limits:", 1)[1]
+    limits = doc.split("Known limits", 1)[1]
     print("C5 limits:", limits)
     assert "equal to a case premise" in limits and "`obtain … sorry`" in limits
     assert "later sibling" in limits and "16 levels" in limits
     assert "cannot see" in limits and "REPL.ML" in limits
 
 
-def test_c5_the_limits_line_is_marked_for_the_main_builder():
+def test_c5_the_limits_line_carries_the_ml_list():
+    """The main builder copied REPL.ML's known limits (the ML helper's A4) into the agent-facing
+    docstring: the marker is gone, the four shapes the walk cannot see are named."""
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
     src = inspect.getsource(fill_tools)
-    assert "MAIN BUILDER" in src and "known limits" in src.split("MAIN BUILDER", 1)[1][:300]
+    assert "MAIN BUILDER" not in src
+    limits = _fill_doc().split("Known limits", 1)[1]
+    for shape in ("later sibling", "16th enclosing", "subgoal premises", "shape of the case premise",
+                  "`using` before `proof`"):
+        assert shape in limits, shape

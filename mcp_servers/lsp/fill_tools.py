@@ -95,9 +95,6 @@ async def _status(binding: Any) -> Dict[str, Any]:
         raise
 
 
-# MAIN BUILDER (fourth fix round A7/A4): the docstring's known limits below follow the re-audit
-# (SORRY5-5, MCP5-6); once the ML helper's A4 lands, copy its list of the shapes the walk still
-# cannot see from REPL.ML's known limits into the last sentence (agent-facing text).
 @tool()
 async def isabelle_fill_sorries(
     file_path: str,
@@ -167,11 +164,15 @@ async def isabelle_fill_sorries(
     fact of a rule that rests on sorry (a `consider … sorry`, a `cases`/`induct` rule of a sorry
     lemma) that a proof uses rests on it, as a fact of an `obtain … sorry` does, and so does
     that proof; `lemma_rests_on` names what every goal enclosing the target already rested on.
-    Known limits: an assumption at the level of an `obtain … sorry`, or one equal to a case
-    premise of such a rule, counts as resting on it; what an enclosing goal receives after the
-    target (a later sibling's sorry) is not read; the climb over enclosing goals stops at 16
-    levels; a case premise in a shape the walk cannot see (the server's list: REPL.ML's known
-    limits) is not counted."""
+    Known limits (the shapes the walk cannot see, as REPL.ML lists them; fourth fix round A4):
+    not seen, so a row may read clean although it rests on a sorry rule: what an enclosing goal
+    receives after the target (a later sibling's proof or sorry; an earlier sibling's sorry is
+    read), goals above the 16th enclosing one (the climb stops at 16 levels), in apply style a
+    sorry rule's subgoal premise used inside the subgoal without `subgoal premises`, a rule whose
+    premise has not the shape of the case premise it made; counted although unused, a refusal too
+    many: an assumption at the level of an `obtain … sorry`, or equal to a case premise of such a
+    rule, and another fact of the same enclosing goal shaped like that case premise (a sorry fact
+    given by `using` before `proof`)."""
     binding, _ = await _bound_synced(file_path, ctx)
     text = binding.cached_text
     if text is None:
