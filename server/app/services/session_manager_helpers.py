@@ -492,6 +492,15 @@ class SessionManagerHelpersMixin:
         # The kernel's ranking follows the ladder (L10, F3): every session by its state, the
         # gateway's other provers and solvers. Best effort; never raises.
         await asyncio.to_thread(oom_ranking.rank_pool, self)
+        # The tier, read once per sweep whatever the setting (third fix round B3, NET4-2 =
+        # MEM4-9): L1 and the sweep's interval follow it with memory management off too (owner
+        # Q8: L1 and L10 stay); only the relief depends on management. Never raises.
+        read = getattr(getattr(self, "memory", None), "read", None)
+        if callable(read):
+            try:
+                await asyncio.to_thread(read)
+            except Exception:  # the sweep must never die
+                logger.exception("memory read in the sweep failed")
         alive = self.gateway is None or await asyncio.to_thread(self.gateway_alive)
         if alive:
             # L1 (F1): a full GC in sessions with no operation, once per idle period; at warning

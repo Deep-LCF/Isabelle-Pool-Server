@@ -150,3 +150,22 @@ def test_b2_no_gc_pass_in_a_sweep_that_found_the_gateway_dead(monkeypatch):
     sm._ensure_gateway = lambda: order.append("recover")  # type: ignore[method-assign]
     asyncio.run(sm.cleanup_once())
     assert "recover" in order and "full_gc" not in order, order
+
+
+@pytest.mark.parametrize("managed", [True, False], ids=["on", "off"])
+def test_b3_the_sweep_reads_the_tier_whatever_the_flag(monkeypatch, managed):
+    """The reviewer's test_mem4_9 / test_net4_2, inverted: with management off the sweep reads
+    the tier too, so L1 takes its warning branch (owner Q8: L1 and L10 stay); only the relief
+    depends on management."""
+    order: List[str] = []
+    seen = {}
+    sm = _idle_pool(monkeypatch, order, "warning", managed=managed)
+
+    async def gc_sweep(manager: Any, budget: Any = None) -> int:
+        seen["tier"] = manager.memory.last_state
+        return 0
+
+    monkeypatch.setattr(memory_gc, "sweep", gc_sweep)
+    asyncio.run(sm.cleanup_once())
+    assert order.count("read") == 1 and seen["tier"] == "warning", (order, seen)
+    assert "relief" not in order  # warning: the relief's rule admits; with it off, never
