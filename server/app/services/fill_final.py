@@ -43,6 +43,15 @@ a row reads ``proved`` with ``confirmed: true``; dropped, ``rests_on_sorry`` wit
 every end that runs no check (a discard, the job's own exception, a release, a close, the reap,
 a memory stop, ``max_total_s``) leaves it ``rests_on_sorry`` with ``confirmed: false`` and a
 reason naming that end (``skip``, ``ended_record``).
+
+The fourth fix round: a split leaf found while the split pass's text held such rows waits with
+them (A1, ``fill_checks.pass2_waits``), and a leaf whose re-check cannot run is not proved; each
+load's plan (its text, each row's place and proof) is fixed before it waits for the session, and
+only the rows it planned and checked read ``confirmed: true`` (A2: a result that lands meanwhile
+is handled by ``after_end``); no check starts past ``max_total_s`` (A5, ``_cut_short``); a prover
+that died after Poly/ML's out-of-store line is a memory error (B1, ``fill_memory.Watch``); and
+``final_check.cause`` says, as a word of ``fill_ends.CheckCause``, why the check did not run or
+did not confirm (C1).
 """
 
 from __future__ import annotations
