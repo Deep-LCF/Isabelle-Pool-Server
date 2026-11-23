@@ -425,7 +425,14 @@ class FillJobMixin(AtpAttributionMixin):
             if mine:
                 job.ending = True
                 job.stopping = job.cancelled or failed is not None  # a stop shows `stopping` (Q7)
-            await fill_stages.release_siblings(self, siblings, fill_stages.job_wait_s(job))
+            try:
+                await fill_stages.release_siblings(self, siblings, fill_stages.job_wait_s(job))
+            except asyncio.CancelledError:  # a discard during its own end (FILL5-6): close it
+                if mine:  # here, as for an outside cancel, or its waiters wait their whole bound
+                    job.cancelled, job.parked_reason, job.queue_position = True, None, -1
+                    fill_ends.mark_stopped(job, StoppedBy.SESSION_LOST)
+                    self._close_job(job, None, "the job stopped ({})")
+                raise
             job.parked_reason, job.queue_position = None, -1
             if mine and outside:  # the same end as _end_fill's, with no load (FILL4-1, FILL4-5)
                 self._close_job(job, None, "the job stopped ({})")

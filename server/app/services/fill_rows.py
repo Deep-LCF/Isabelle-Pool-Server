@@ -85,10 +85,17 @@ def shown_text(job: Any) -> str:
 
 def shown_row(job: Any, row: Any, body: Dict[str, Any]) -> Dict[str, Any]:
     """A status row as the caller reads it: ``awaiting_check``, with no method, until the final
-    check decides."""
+    check decides. A row that is not proved shows no step of it as ``proved`` with its method
+    (FILL5-5): a step whose proof waits, or was dropped, reads like the row."""
     if awaiting(job, row):
         body.update(outcome=AWAITING, method=None, reason=awaiting_reason(job, row))
+    if body.get("outcome") not in (SH_PROVED, PARTIAL) and body.get("per_subgoal"):
+        body["per_subgoal"] = [dict(s, outcome=body["outcome"], method=None)
+                               if s.get("outcome") == SH_PROVED else s for s in body["per_subgoal"]]
     return body
+
+
+PARTIAL = "partial"  # fill_sorries.OUTCOME_PARTIAL: its proved subgoals' steps stand
 
 
 STAGE_OF = {"try0": fill_splits.STAGE_TRY0, "sledgehammer": fill_splits.STAGE_HAMMER,
@@ -154,6 +161,8 @@ def ended_record(body: Dict[str, Any], why: str) -> Dict[str, Any]:
         if r.get("outcome") == AWAITING:
             r.update(outcome=RESTS, method=None, confirmed=False,
                      reason=f"{r.get('reason')}; no final check ran ({why}); it is not used")
+            r["per_subgoal"] = [dict(s, outcome=RESTS) if s.get("outcome") == AWAITING else s
+                                for s in r.get("per_subgoal") or []]  # FILL5-5
         elif r.get("outcome") in (SH_PROVED, fill_splits.OUTCOME_SPLIT) and "confirmed" in r \
                 and r["confirmed"] is None:
             r["confirmed"] = False

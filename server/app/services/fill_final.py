@@ -322,9 +322,17 @@ def _unconfirm(job: Any, why: str, rows_: Optional[List[Any]] = None) -> None:
                      if fill_checks.pass2_waits(job, r) else "rests on this job's own proofs")
             r.reason = (f"its proof ({text}) {where}, which the final check could not confirm "
                         f"({why}); it is not used")
-    for r in fill_checks.drop_unsupported(job):
-        r.confirmed = False  # dropped with a proof it rested on: no check confirmed it (FILL4-9)
+    _drop_chain(job)
     _reclose_splits(job, before, f"the final check could not confirm a leaf's proof ({why})")
+
+
+def _drop_chain(job: Any) -> None:
+    """``drop_unsupported``: a row dropped with a proof it rested on is not confirmed (FILL4-9),
+    and a candidate it drops is settled (FILL5-4), never left awaiting a check that has run."""
+    for r in fill_checks.drop_unsupported(job):
+        r.confirmed = False
+        if getattr(r, "pending", False) and getattr(r, "candidate", None) is not None:
+            settle(r, "a proof of this job it rested on was dropped")
 
 
 def after_end(job: Any, row: Any) -> None:
@@ -458,8 +466,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                        and r not in [x for x, _ in refused]]
             for row, v in refused:
                 drop(job, row, v)
-            for r in fill_checks.drop_unsupported(job):
-                r.confirmed = False  # dropped with the proof it rested on (FILL4-9)
+            _drop_chain(job)  # dropped with the proof it rested on (FILL4-9, FILL5-4)
             _reclose_splits(job, before)
             if cut:  # the rest past max_total_s: no second load either (A5)
                 _cut_short(job, cut, checked, n)
