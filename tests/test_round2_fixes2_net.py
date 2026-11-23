@@ -261,3 +261,103 @@ def test_f5_the_turnkey_image_keeps_the_code_defaults_lease_age():
     for place in ("deploy/Dockerfile.export", ".env.example"):
         got = re.findall(r"ISABELLE_MAX_LEASE_AGE=(\d+)", (root / place).read_text())
         assert code and got and all(v == code.group(1) for v in got), (place, got)
+
+
+# ---- F6: F2's seven surviving mutants (NET3-8) and F6's last_gc_at (NET3-13) ----------------
+
+from server.app.services.internal_models import SmallStepExecuteResult  # noqa: E402
+from tests.test_memory_api import LEASE, SID  # noqa: E402
+from tests.test_round2_fixes_memory import STORE, _step, _two_clients, _with_store_line  # noqa: E402
+
+PLAIN = SmallStepExecuteResult(success=False, error="Interrupt", subgoals=[], execution_time=0.1,
+                               in_node=True, inserted=True)  # below critical: no memory error
+FAILED_CHUNK = {"report": {"success": False, "timed_out": False, "commands": [
+    {"i": 0, "line": 1, "kind": "lemma", "status": "ok", "messages": []},
+    {"i": 1, "line": 2, "kind": "by", "status": "failed",
+     "messages": [{"sev": "error", "text": "Interrupt"}]}]}, "execution_time": 0.2}
+DOC = {"text": "theory T imports Main begin lemma x: True by auto end"}
+
+
+def _chunk(client: Any) -> Any:
+    return client.post(f"/api/v1/sessions/{SID}/verify_chunk", json={"chunk": "lemma x: True by auto"},
+                       headers=LEASE)
+
+
+def _load(client: Any) -> Any:
+    return client.put(f"/api/v1/sessions/{SID}/document", json=DOC, headers=LEASE)
+
+
+def _dead_prover(s: Any, tmp_path: Any, monkeypatch: Any) -> None:
+    from server.app.services import memory_monitor as mm  # noqa: PLC0415
+    (tmp_path / "proc-empty").mkdir()
+    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
+    s.record_mem_stats({"pid": "999", "size_heap": "1"})  # pid known, process gone
+
+
+def test_f6_m2a_a_line_from_before_the_call_does_not_count(api):  # noqa: F811
+    s, _other, mgr = _two_clients("ok")
+    before = time.time() - 60
+    s.store_lines_since = lambda since: [STORE] if since <= before else []  # type: ignore
+    s.canned_step = PLAIN
+    r = _step(api(mgr))
+    assert r.status_code == 200 and r.json()["success"] is False, r.json()  # a plain failure
+
+
+def test_f6_m2b_the_jvm_is_asked_in_milliseconds():
+    from server.app.services.session_memory import SessionMemoryMixin  # noqa: PLC0415
+    s = SessionMemoryMixin.__new__(SessionMemoryMixin)
+    raw = _RawLines("")
+    s.backend = type("B", (), {"raw": raw})()
+    assert s.store_lines_since(1700000000.5) == [] and raw.asked == [1700000000500]
+
+
+def test_f6_m2c_a_failed_chunk_whose_prover_printed_the_line_is_a_memory_error(api):  # noqa: F811
+    s, _other, mgr = _two_clients("ok")
+    _with_store_line(s)
+    s.canned_chunk = FAILED_CHUNK
+    r = _chunk(api(mgr))
+    body = r.json()
+    assert r.status_code == 503 and body["memory_scope"] == "prover_cap" and STORE in body["detail"], body
+
+
+def test_f6_m2d_a_failed_load_whose_prover_printed_the_line_is_a_memory_error(api):  # noqa: F811
+    s, _other, mgr = _two_clients("ok")
+    _with_store_line(s)
+    s.canned_step = PLAIN
+    r = _load(api(mgr))
+    body = r.json()
+    assert r.status_code == 503 and body["state"] == "reset" and STORE in body["detail"], body
+
+
+def test_f6_m2e_a_chunk_whose_prover_died_after_the_line_is_a_memory_error(api, tmp_path, monkeypatch):  # noqa: F811
+    s, _other, mgr = _two_clients("ok")
+    _dead_prover(s, tmp_path, monkeypatch)
+    _with_store_line(s, "Failed to recover - exiting")
+    body = _chunk(api(mgr)).json()
+    assert body.get("error") == "memory_pressure" and body["state"] == "discarded", body
+    assert mgr.discarded == [SID]
+
+
+def test_f6_m2f_a_load_whose_prover_died_after_the_line_is_a_memory_error(api, tmp_path, monkeypatch):  # noqa: F811
+    s, _other, mgr = _two_clients("ok")
+    _dead_prover(s, tmp_path, monkeypatch)
+    _with_store_line(s, "Failed to recover - exiting")
+    body = _load(api(mgr)).json()
+    assert body.get("error") == "memory_pressure" and body["state"] == "discarded", body
+    assert mgr.discarded == [SID]
+
+
+def test_f6_m2i_a_step_that_succeeded_is_no_memory_error_whatever_stderr_says(api):  # noqa: F811
+    s, _other, mgr = _two_clients("ok")
+    _with_store_line(s)  # Poly/ML recovered: the step's own answer stands
+    s.canned_step = SmallStepExecuteResult(success=True, error=None, subgoals=[], execution_time=0.1,
+                                           in_node=True, inserted=True)
+    r = _step(api(mgr))
+    assert r.status_code == 200 and r.json()["success"] is True, r.json()
+
+
+def test_f6_m6c_a_sessions_row_carries_its_last_gc_values():
+    _sm, s = _manager()
+    vars(s)["last_gc_at"], vars(s)["gc_freed_mb"] = 1700000000.0, 512.0
+    row = s.memory_fields()
+    assert row["last_gc_at"] == 1700000000.0 and row["gc_freed_mb"] == 512.0
