@@ -274,10 +274,10 @@ class ScratchPoolMixin:
 
     async def end_scratch(self) -> int:
         """The MCP process ends (stdio: stdin EOF or SIGTERM, re-audit MCP3-1; streamable HTTP:
-        the app's shutdown, MCP4-4; ``release_shared``): close every scratch session it holds, all at once: the warm ones, those a call
-        still uses (a call the end cut), and those whose close was deferred. A busy one is
-        offered its close again (``close_when_free``) until the server accepts or the process
-        ends. How many sessions it offered to close."""
+        the app's shutdown, MCP4-4; ``release_shared``): close every scratch session it holds,
+        all at once: the warm ones, those a call still uses (a call the end cut), and those whose
+        close was deferred. A busy one is offered its close again (``close_when_free``) until the
+        server accepts or the process ends. How many sessions it offered to close."""
         held: Dict[str, Optional[str]] = {}
         for key, queue in list(self._scratch.items()):
             while True:

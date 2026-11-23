@@ -469,7 +469,8 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
             elif before.get("pass") != 1:
                 return fill_owns_document(before, _not_pass_one(before))
         out = await self.call(binding, fn)
-        if binding.lost or not (following or binding.fill_job):  # lost: no job runs on (MCP4-1)  # no job before, none started meanwhile
+        # lost (MCP4-1): no job runs on; else no job before, none started meanwhile
+        if binding.lost or not (following or binding.fill_job):
             return out
         after = await self._job_status(binding)
         if not _job_over(after):
@@ -495,8 +496,8 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
 
     def lose(self, binding: FileBinding) -> None:
         """The server lost the binding's session (a 404, or ``state: discarded`` in an error or
-        a 200 answer: its prover died, MCP3-2, MCP4-1). The binding keeps its settings; the caller's next call on the file opens
-        it on a fresh session (M3)."""
+        a 200 answer: its prover died, MCP3-2, MCP4-1). The binding keeps its settings; the
+        caller's next call on the file opens it on a fresh session (M3)."""
         self.registry.unregister(binding.session_id)
         binding.lost, binding.cached_text = True, None
 

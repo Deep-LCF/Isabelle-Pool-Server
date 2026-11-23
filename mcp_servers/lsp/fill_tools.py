@@ -379,8 +379,8 @@ async def isabelle_fill_sorries(
     ends, a tool that changes this file's document answers `fill_in_flight` (results round B6),
     and the others answer `busy` while a step runs; in the split pass or the final check (`pass`
     2) a tool that reads the file's session answers `fill_in_flight` too, since the session then
-    holds the job's own text (its split skeletons, or patched_text), not the file. Stages per sorry (each row
-    says which one settled it, `stage`): cheap closers first (`try0_s` per
+    holds the job's own text (its split skeletons, or patched_text), not the file. Stages per
+    sorry (each row says which one settled it, `stage`): cheap closers first (`try0_s` per
     method, default 5), then sledgehammer, then a structured retry when a
     proof did not reconstruct (`isar`), then -- for a conjunction / universal /
     implication / iff goal -- a split into `intro` leaves attacked in a second
@@ -401,9 +401,9 @@ async def isabelle_fill_sorries(
     document_holds_patched_text, note}`): a row it confirmed is `proved` with `confirmed: true`,
     any other is `rests_on_sorry` with `confirmed: false` and the reason. An end that runs no
     final check (a memory error's stop, a release, a close, a lost session, the job's own
-    failure) leaves such rows `rests_on_sorry` with `confirmed: false`. Known limits: a plain assumption at the same block level as an
-    `obtain … sorry` counts as resting on it; a `consider … sorry` rule entered at `proof cases`
-    is the lemma's, not the proof's."""
+    failure) leaves such rows `rests_on_sorry` with `confirmed: false`. Known limits: a plain
+    assumption at the same block level as an `obtain … sorry` counts as resting on it; a
+    `consider … sorry` rule entered at `proof cases` is the lemma's, not the proof's."""
     binding, _ = await _bound_synced(file_path, ctx)
     text = binding.cached_text
     if text is None:
