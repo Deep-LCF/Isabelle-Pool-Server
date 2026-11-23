@@ -36,6 +36,7 @@ _RESULT_KEYS = (
     "stages",
     "parallel",
     "stopping",
+    "final_check",  # the server's final check of patched_text (second fix round A2)
 )
 # A job the server (a memory error's suspension) or a cancel is stopping: its status stays
 # `running`, with `stopping: true` and an ETA of 0, until its steps have left the session (owner
@@ -44,6 +45,14 @@ STOPPING = ("The job is ending ({why}): the server waits for its last step to le
             "session, and no further sorry is tried. Do not call isabelle_fill_sorries again or "
             "cancel it again: poll isabelle_fill_status(file_path) until it is over (status "
             "done, cancelled or error), then read its results and patched_text.")
+
+
+# The server's final check (second fix round A2) did not confirm the job's dependent proofs.
+UNCONFIRMED = ("not_confirmed", "not_run")
+FINAL_UNCONFIRMED = ("The server's final check of patched_text did not confirm line(s) {lines} ({why}): "
+                     "their proofs rest on this job's own proofs, so they are not used. Write "
+                     "patched_text to the file and call isabelle_fill_sorries again: the proofs "
+                     "they rested on are then in the file.")
 
 
 def is_stopping(body: Dict[str, Any]) -> bool:
@@ -130,11 +139,17 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
     budget = [r["line"] for r in out["results"] if r["line"] in unsolved
               and "max_total_s" in str(r.get("reason") or "")]
     # rows the server stopped before trying are neither "by hand" nor "call again" (M3)
+    final = body.get("final_check") or {}
+    unconfirmed = [r["line"] for r in out["results"] if r.get("confirmed") is False
+                   and r.get("outcome") != "proved"] if final.get("status") in UNCONFIRMED else []
     by_hand = [line for line in unsolved if line not in budget and line not in stopped
-               and line not in blocked]  # those need their sorry lemmas proved first (FILL2-10)
+               and line not in blocked  # those need their sorry lemmas proved first (FILL2-10)
+               and line not in unconfirmed]  # a new job on the written file proves them (A2)
     false_rows = [r for r in out["results"] if r.get("outcome") == "false"]
     advice: List[str] = []
     advice += _sorry_advice(out["results"])
+    if unconfirmed and not continuing:
+        advice.append(FINAL_UNCONFIRMED.format(lines=unconfirmed, why=final.get("reason") or "no reason given"))
     if false_rows:
         advice.append(
             "nitpick found a counterexample at line(s) "
@@ -152,8 +167,9 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
             "isabelle_fill_status(file_path) to collect it, or "
             "isabelle_fill_cancel(file_path) to stop it. Until it ends, a tool that "
             "changes this file's document answers `fill_in_flight`, and the others "
-            "answer `busy` while a step runs. In the job's split pass (its status says "
-            "`pass` 2) the file's session holds the job's own text, not your file: then "
+            "answer `busy` while a step runs. In the job's split pass or its final check of "
+            "patched_text (its status says `pass` 2) the file's session holds the job's own "
+            "text, not your file: then "
             "every tool that reads that session (goal, source, proof state, queries, facts, "
             "hover, definition, sledgehammer, checkpoint, history, last report) answers "
             "`fill_in_flight` and reads nothing; isabelle_diagnostic_messages and "
@@ -303,11 +319,18 @@ async def isabelle_fill_sorries(
     is checked with nitpick (`nitpick_s`, default 10): outcome `false` with the
     counterexample means the STATEMENT is wrong, not the proof. Every failed
     row carries `goal`, the subgoal text. `parallel` sessions share the work.
-    No sorry is proved from a lemma that still contains `sorry`: every proof found is checked
-    against Isabelle's record of its dependencies; one that rests on such a lemma is not used
-    (outcome `rests_on_sorry`, or `error` when it could not be checked; `rests_on` names the
-    lemmas). A proof that rests on another sorry this job proved is used, and `depends_on` names
-    that sorry's line: it counts only while that proof stays in `patched_text`."""
+    Every proof found is checked by Isabelle's record of its dependencies: its closed theorem at
+    its host (the facts of an `obtain … sorry` it uses count, sort constraints solved). One that
+    rests on a lemma still containing `sorry` is not used (outcome `rests_on_sorry`, or `error`
+    when it could not be checked; `rests_on` names the lemmas; `lemma_rests_on` names what the
+    row's own lemma already rested on). A proof that rests on another sorry this job proved
+    (`depends_on` names that line), or on what the job may prove, counts only once the server's
+    final check confirms it: when the job ends (done, or a cancel) the server loads
+    `patched_text` in the file's session and checks those proofs there (`final_check`, each row's
+    `confirmed`); a row it could not confirm is not proved. After a memory error's stop, a release
+    or a close no final check runs. Known limits: a plain assumption at the same block level as an
+    `obtain … sorry` counts as resting on it; a `consider … sorry` rule entered at `proof cases`
+    is the lemma's, not the proof's."""
     binding, _ = await _bound_synced(file_path, ctx)
     text = binding.cached_text
     if text is None:
