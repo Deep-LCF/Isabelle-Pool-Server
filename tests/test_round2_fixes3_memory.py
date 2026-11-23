@@ -169,3 +169,125 @@ def test_b3_the_sweep_reads_the_tier_whatever_the_flag(monkeypatch, managed):
     asyncio.run(sm.cleanup_once())
     assert order.count("read") == 1 and seen["tier"] == "warning", (order, seen)
     assert "relief" not in order  # warning: the relief's rule admits; with it off, never
+
+
+# ---- B4: the mutants NET4-5 (N3, N4, N10) and MEM4-8 (B1d, B1e, the B5 test) named -------------
+
+from pathlib import Path  # noqa: E402
+
+from server.app.api.v1.routes import sessions as session_routes  # noqa: E402
+from server.app.services import oom_ranking, safety_net  # noqa: E402
+from tests.test_isolation_round2_bigstep import fake_build  # noqa: E402,F401  (fixture)
+from tests.test_memory_api import api  # noqa: E402,F401  (fixture)
+from tests.test_round2_fixes_net import PROVER_A, _kernel, _Sess, proc  # noqa: E402,F401
+
+
+def _gc_manager() -> Any:
+    sm = SessionManager()
+    sm.memory_management_enabled = False
+    return sm, tir._session(sm)  # pylint: disable=protected-access
+
+
+def test_b4_n3_an_admin_close_waits_for_the_gc(monkeypatch):
+    """The reviewer's test_net4_admin_close_waits_for_the_gc_holds (kills N3)."""
+    log: List[str] = []
+
+    async def go() -> Any:
+        sm, sess = _gc_manager()
+        _gc_takes(monkeypatch, sess, 0.4, log)
+        monkeypatch.setattr(session_routes.Server, "ADMIN_TOKEN", "tok")
+        gc = asyncio.create_task(memory_gc.gc_session(sess))
+        await asyncio.sleep(0.1)
+        out = await session_routes.close_session(str(sess.session_id), x_lease_id=None,
+                                                 x_admin_token="tok", session_manager=sm)
+        await gc
+        return out
+
+    out = asyncio.run(go())
+    assert out["success"] is True and log == ["full_gc"]
+
+
+def test_b4_n4_the_wait_for_the_gc_is_bounded(monkeypatch):
+    """The reviewer's test_net4_the_wait_is_bounded_holds (kills N4): a GC longer than the bound;
+    the release waits the bound, then answers 409, not longer."""
+    from server.app.errors import SessionBusyError  # noqa: PLC0415
+    log: List[str] = []
+    monkeypatch.setattr(memory_gc, "gc_bound_s", lambda: 0.2)
+
+    async def go() -> Any:
+        sm, sess = _gc_manager()
+        _gc_takes(monkeypatch, sess, 1.0, log)
+        _s, _r, lease = await sm.acquire_session(theories=["Main"], field="HOL")
+        gc = asyncio.create_task(memory_gc.gc_session(sess))
+        await asyncio.sleep(0.05)
+        t0 = time.time()
+        try:
+            await session_routes.release_session(str(sess.session_id), sm, lease)
+            out: Any = "released"
+        except SessionBusyError:
+            out = 409
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            out = getattr(exc, "status_code", type(exc).__name__)
+        waited = time.time() - t0
+        await gc
+        return out, waited
+
+    out, waited = asyncio.run(go())
+    assert out == 409 and waited < 0.6, (out, waited)
+
+
+def test_b4_n10_the_raise_only_entry_shows_no_pid(proc, monkeypatch):  # noqa: F811
+    safety_net.reset()
+    monkeypatch.setattr(oom_ranking, "_write", _kernel(600))  # OOMScoreAdjust=600
+    s = _Sess(PROVER_A)
+    assert oom_ranking.rank_session(s)
+    s.leased = True
+    assert not oom_ranking.rank_session(s)  # 500 is below the minimum: refused, raise-only
+    (refused,) = [a for a in safety_net.actions() if a["kind"] == "oom_score_adj_refused"]
+    assert "pid" not in refused, refused
+    assert all("pid" not in a for a in safety_net.actions())
+
+
+def test_b4_b1d_an_exit_by_signal_minus_9_is_no_verdict(fake_build, tmp_path):  # noqa: F811
+    from server.app.services import build_memory  # noqa: PLC0415
+    from tests.test_round2_fixes2_memory import KILL_THEORY, _bigstep  # noqa: PLC0415
+    from tests.test_round2_fixes_memory import _big_mgr  # noqa: PLC0415
+    assert build_memory.build_memory_fact(-9, None) is not None
+    mgr, _other = _big_mgr(tmp_path, "ok")
+    fake_build["rc"], fake_build["err"] = -9, b""
+    body = _bigstep(mgr, KILL_THEORY).json()
+    assert body.get("error") == "memory_pressure" and body["memory_scope"] == "container", body
+
+
+def test_b4_b1e_the_build_reads_its_sessions_return_code(fake_build, tmp_path, monkeypatch):  # noqa: F811
+    """The session's return code 137 in Isabelle's build database, through the big-step path."""
+    from server.app.services import build_verify  # noqa: PLC0415
+    from tests.test_round2_fixes2_memory import KILL_THEORY, _bigstep  # noqa: PLC0415
+    from tests.test_round2_fixes_memory import _big_mgr  # noqa: PLC0415
+    asked: List[Any] = []
+
+    def rc(session_name: str, since: float, home: Any = None) -> int:
+        asked.append((session_name, since))
+        return 137
+
+    monkeypatch.setattr(build_verify, "session_return_code", rc)
+    mgr, _other = _big_mgr(tmp_path, "ok")
+    fake_build["rc"], fake_build["err"] = 1, b"Build_x FAILED\n"  # a plain exit 1
+    body = _bigstep(mgr, KILL_THEORY).json()
+    assert asked and body.get("error") == "memory_pressure", (asked, body)
+    assert "137" in body["detail"], body
+
+
+def test_b4_b5_with_management_on_a_memory_error_at_critical_suspends(api):  # noqa: F811
+    """MEM4-8: the B5 test asserted a fake's default only; this one runs the call."""
+    from server.app.services import memory_suspension  # noqa: PLC0415
+    from server.app.services.internal_models import SmallStepExecuteResult  # noqa: PLC0415
+    from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
+    from tests.test_round2_fixes_memory import _two_clients  # noqa: PLC0415
+    s, other, mgr = _two_clients("critical")
+    mgr.memory_management_enabled = True
+    s.canned_step = SmallStepExecuteResult(success=False, error="Out of memory", subgoals=[],
+                                           execution_time=0.1)
+    body = _step(api(mgr)).json()
+    assert body.get("error") == "memory_pressure" and "suspension" in body, body
+    assert memory_suspension.suspended(other) is not None

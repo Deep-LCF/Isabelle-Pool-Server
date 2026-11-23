@@ -288,10 +288,7 @@ def test_b5_with_management_off_a_marked_session_is_not_refused(api):
     assert memory_suspension.suspended(s) is None
 
 
-def test_b5_with_management_on_the_suspension_stays():
-    from tests.test_round2_fixes_memory import _two_clients as two  # noqa: PLC0415
-    s, other, mgr = two("critical")
-    assert getattr(mgr, "memory_management_enabled", True) is True
+# (The B5 test with management on runs the call: tests/test_round2_fixes3_memory.py B4, MEM4-8.)
 
 
 # ---- B6 (MEM3-4, MEM3-5; mutants A1d, A1f, A1g, A2d, B1b) ----------------------------------------

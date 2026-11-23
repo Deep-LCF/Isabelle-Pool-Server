@@ -34,7 +34,8 @@ Universal and best effort: another OS (no ``/proc/self/oom_score_adj``) or a wri
 logs once and goes on; nothing here raises into a call, the sweep or the start. Only the server's
 own descendants are written (the walk from the pid up must reach the server), so a stale or
 foreign pid is never touched. Each value change is recorded in ``safety_net`` (kind
-``oom_score_adj``: ``pid``, ``cls``, ``value``); ``table()`` is its section there.
+``oom_score_adj``: ``cls``, ``value``; never the pid, an internal handle: second fix round F4,
+NET3-11); ``table()`` is its section there.
 """
 
 from __future__ import annotations
