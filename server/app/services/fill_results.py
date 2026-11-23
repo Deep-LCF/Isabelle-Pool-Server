@@ -64,7 +64,8 @@ def status_body(job: Any, queue_wait_s: float = 0.0,
         "done": sum(1 for r in job.results if r.outcome != OUTCOME_SKIPPED or over),
         "filled": sum(1 for r in job.results if r.outcome == SH_PROVED and r.replacement),
         "current": job.current,
-        "pass": 2 if job.leaf_results or job.split_started else 1,  # from the reload on (MCP-4)
+        "pass": 2 if (job.leaf_results or job.split_started  # from the reload on (MCP-4), and
+                      or getattr(job, "final_loaded", False)) else 1,  # from the final check's load
         "queue_position": job.queue_position,
         "parked": bool(job.parked_reason),
         "parked_reason": job.parked_reason,

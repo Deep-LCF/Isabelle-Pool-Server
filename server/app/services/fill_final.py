@@ -302,6 +302,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
         _set(job, "not_needed", 0, None)
         return
     job.final_phase = True
+    job.final_loaded = True  # the status says pass 2 from here: the document changes (MCP-4)
     try:
         for n in (1, 2):
             text = job.patched_text()[0]

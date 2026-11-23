@@ -213,6 +213,7 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     session: Any = None  # the job's own session: cancel_job waits until it is free (F11)
     final_check: Optional[Dict[str, Any]] = None  # fill_final's answer (A2)
     final_phase: bool = False  # the final check runs (fill_final)
+    final_loaded: bool = False  # its load began: the document is not the text (pass 2, MCP-4)
     ending: bool = False  # someone closes the job (its own end, or a cancel): others wait (C2)
     ended: Optional["asyncio.Event"] = None  # set once the status is terminal
     document_text: Optional[str] = None  # what the session's document holds (None: reset, unknown)
