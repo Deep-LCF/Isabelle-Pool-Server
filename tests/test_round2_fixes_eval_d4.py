@@ -6,8 +6,9 @@ EVAL-D9-1): a preflight before the first attempt.
 ``ARBITER_BUILD_TIMEOUT_S``; one probe per distinct problem header must build. The runner
 refuses to start (exit status 3, no run folder, no model call) against an old server, a wrong
 path, a timeout above the server's cap, or a header that cannot build. On macOS a header that
-needs a heavy session (HOL-Analysis) is skipped and said so: the probe builds run on the Mac only
-for HOL and HOL-Library. Each probe is sent once.
+needs a heavy session (HOL-Analysis) is not probed: the probe builds run on the Mac only for HOL
+and HOL-Library; since the third fix round (C5, EVAL4-5) such a header is skipped and said so
+only when its heap is there, and a heap absent there refuses the run. Each probe is sent once.
 
 The reviewer's scratch test ``eval_d9/test_eval_d9.py::D2`` (an undefined parent session scores
 unsolved), inverted. Fakes only: no server, no build."""
@@ -214,8 +215,11 @@ def test_d4_a_probe_with_no_verdict_refuses_and_is_not_retried(monkeypatch: Any,
 def test_d4_on_macos_a_heavy_header_is_skipped_and_said(monkeypatch: Any, tmp_path: Path,
                                                         capsys: Any) -> None:
     """The preflight never builds HOL-Analysis on the Mac: the probe is skipped, the manifest
-    facts say so, and a line is printed. HOL and HOL-Library are probed."""
+    facts say so, and a line is printed. HOL and HOL-Library are probed. (C5: the HOL-Analysis
+    heap is there; an absent one refuses the run, test_round2_fixes3_eval_c5.)"""
     srv = _install(monkeypatch)
+    srv.heaps = {"heaps": list(HEAPS_LISTING["heaps"]) + [
+        {**HEAPS_LISTING["heaps"][1], "session": "HOL-Analysis", "path": "/heaps/HOL-Analysis"}]}
     probs = _problems(monkeypatch, tmp_path, ["Main"], ["HOL-Library.Multiset"],
                       ["HOL-Analysis.Analysis"], ["HOL-Library.Multiset", "HOL-Analysis.Analysis"])
     out = _run(monkeypatch, probs, light=True)

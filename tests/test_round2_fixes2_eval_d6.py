@@ -44,6 +44,21 @@ def _pre(monkeypatch: Any, tmp_path: Path, listing: Any, *imports: List[str],
     return srv, out
 
 
+def _pre_refused(monkeypatch: Any, tmp_path: Path, listing: Any, *imports: List[str],
+                 runner_os: str = "Linux", env: str | None = None) -> "tuple[Any, str]":
+    """``_pre`` for a run the preflight refuses (C5, EVAL4-5): the server and the refusal."""
+    srv = _install(monkeypatch)
+    srv.heaps = listing
+    arbiter, preflight, _r, _p = _mods(monkeypatch)
+    monkeypatch.setattr(preflight.platform, "system", lambda: runner_os)
+    if env is not None:
+        monkeypatch.setenv("ARBITER_LIGHT_HOST", env)
+    probs = _problems(monkeypatch, tmp_path, *imports)
+    with pytest.raises(arbiter.PreflightRefused) as info:
+        asyncio.run(preflight.run_preflight("http://arbiter.invalid", probs))
+    return srv, str(info.value)
+
+
 def _probed(srv: Any) -> List[str]:
     return [p["field"] for p in srv.posts if p["theory_name"].startswith("IPS_Preflight_Header")]
 
@@ -54,23 +69,21 @@ def _probed(srv: Any) -> List[str]:
 def test_d6_a_light_build_host_gets_no_probe_of_a_heap_it_lacks(monkeypatch: Any,
                                                                 tmp_path: Path) -> None:
     """The Mac's server (darwin heaps), HOL-Library not built yet: before, the HOL-Library
-    header was probed (and its heap built on the Mac)."""
-    srv, out = _pre(monkeypatch, tmp_path, DARWIN, ["Main"], ["HOL-Library.Multiset"])
-    assert _probed(srv) == ["HOL"] and srv.heap_gets == 1
-    (skip,) = out["skipped"]
-    assert skip["problems"] == ["Q1"] and "no HOL-Library heap" in skip["reason"]
-    host = out["build_host"]
-    assert out["light_host"] is True and host["light"] is True and "build host" in host["light_by"]
-    assert host["heaps"] == ["HOL", "Pure"] and "darwin" in host["platforms"][0]
+    header was probed (and its heap built on the Mac). Since C5 (EVAL4-5) the run is refused
+    (its first scoring would build the heap); the build host decided "light"."""
+    srv, msg = _pre_refused(monkeypatch, tmp_path, DARWIN, ["Main"], ["HOL-Library.Multiset"])
+    assert _probed(srv) == [] and srv.heap_gets == 1
+    assert "Q1" in msg and "no HOL-Library heap" in msg and "build host" in msg
 
 
 def test_d6_the_build_host_not_the_runner_s_os_decides(monkeypatch: Any, tmp_path: Path) -> None:
     """A runner in a Linux container talking to the Mac's server: light (before: every header
-    probed, HOL-Analysis built on the Mac). And a runner on the Mac talking to a Linux build
-    host: every header probed, the missing heap built by its probe."""
-    srv, out = _pre(monkeypatch, tmp_path, DARWIN, ["HOL-Analysis.Analysis"], runner_os="Linux")
-    assert _probed(srv) == [] and out["light_host"] is True
-    assert "HOL-Analysis" in out["skipped"][0]["reason"]
+    probed, HOL-Analysis built on the Mac; since C5 the absent HOL-Analysis heap refuses the
+    run). And a runner on the Mac talking to a Linux build host: every header probed, the
+    missing heap built by its probe."""
+    srv, msg = _pre_refused(monkeypatch, tmp_path, DARWIN, ["HOL-Analysis.Analysis"],
+                            runner_os="Linux")
+    assert _probed(srv) == [] and "HOL-Analysis" in msg and "darwin" in msg
     srv2, out2 = _pre(monkeypatch, tmp_path / "b", LINUX, ["Main"], ["HOL-Analysis.Analysis"],
                       runner_os="Darwin")
     assert _probed(srv2) == ["HOL", "HOL-Analysis"] and out2["light_host"] is False
@@ -84,9 +97,16 @@ def test_d6_the_operator_s_word_on_the_build_host_wins(monkeypatch: Any, tmp_pat
     """A server in a Linux container on the Mac: the listing says linux, the operator says
     light (ARBITER_LIGHT_HOST=1)."""
     listing = LINUX if light else DARWIN
+    if light:  # the HOL-Analysis heap is absent there: refused (C5, EVAL4-5)
+        srv, msg = _pre_refused(monkeypatch, tmp_path, listing, ["Main"],
+                                ["HOL-Analysis.Analysis"], env=env)
+        assert "operator" in msg and "HOL-Analysis" in msg and _probed(srv) == []
+        srv, out = _pre(monkeypatch, tmp_path / "b", listing, ["Main"], env=env)
+        assert out["light_host"] is True and _probed(srv) == ["HOL"]
+        return
     srv, out = _pre(monkeypatch, tmp_path, listing, ["Main"], ["HOL-Analysis.Analysis"], env=env)
     assert out["light_host"] is light and "operator" in out["build_host"]["light_by"]
-    assert _probed(srv) == (["HOL"] if light else ["HOL", "HOL-Analysis"])
+    assert _probed(srv) == ["HOL", "HOL-Analysis"]
 
 
 def test_d6_an_unreadable_listing_falls_back_to_the_runner_s_os_and_says_so(
@@ -95,8 +115,8 @@ def test_d6_an_unreadable_listing_falls_back_to_the_runner_s_os_and_says_so(
                     runner_os="Darwin")
     host = out["build_host"]
     assert out["light_host"] is True and "runner's OS" in host["light_by"] and not host["ok"]
-    assert _probed(srv) == []  # no heap can be confirmed on a light host: nothing is built
-    assert "could not be listed" in out["skipped"][0]["reason"]
+    # only HOL is known there (the contract probe built on it): the Main header is probed (C5)
+    assert _probed(srv) == ["HOL"] and out["skipped"] == []
     srv2, out2 = _pre(monkeypatch, tmp_path / "b", RuntimeError("x"), ["Main"], runner_os="Linux")
     assert out2["light_host"] is False and _probed(srv2) == ["HOL"]
     assert out2["probes"][-1]["missing_heaps"] is None

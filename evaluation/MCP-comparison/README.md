@@ -109,14 +109,19 @@ build host** (the arbiter server, where the builds run), not the runner's OS (re
 (`preflight.build_host`). The build host is *light* (the owner's Mac) when
 `ARBITER_LIGHT_HOST=1` says so (`=0` says it is not; set it for a server in a Linux container
 on the Mac), else when its heaps are built for macOS (`darwin`); only when the listing cannot
-be read does the runner's OS decide (`build_host.light_by` names the signal). On a light build
-host a header probe is sent only when every session it needs is HOL or HOL-Library **and its
-heap already exists there**; the others (HOL-Analysis, or HOL-Library before its heap is
-built) are skipped, the runner prints a line for each and the manifest lists them under
-`preflight.skipped` with the reason: the first arbiter call for such a problem builds its heap,
-as before. On any other build host every header is probed, and a probe builds the heaps it
-lacks before any agent's clock runs (`missing_heaps` in its facts). Runs before 2026-11-23
-decided by the runner's OS alone and did not check that a heap existed.
+be read does the runner's OS decide (`build_host.light_by` names the signal). **On a light
+build host a problem whose heap is absent there refuses the run** (owner, 2026-11-23, re-audit
+EVAL4-5; `REFUSED (nothing ran)`, exit status 3, before any header probe): its first arbiter
+call would build that heap inside an attempt's `ARBITER_BUILD_TIMEOUT_S`, where a build that
+runs out of time scores the attempt unsolved. Leave such problems out of the run, or build the
+heap there first (on the owner's Mac only on the owner's word). When the listing cannot be read,
+only the HOL heap is known there (the contract probe built on it). A header that needs a heavy
+session (HOL-Analysis) whose heap is there is not probed: the runner prints a line and the
+manifest lists it under `preflight.skipped` with the reason; every other header is probed. On
+any other build host every header is probed, and a probe builds the heaps it lacks before any
+agent's clock runs (`missing_heaps` in its facts). Runs before 2026-11-23 decided by the
+runner's OS alone and did not check that a heap existed; runs of the second fix round skipped
+the probe of a problem whose heap was absent on a light host, so its first scoring built it.
 
 `analyze.py` reads every `results.jsonl` under `runs/` and shows **each run on its own row**
 (the Variant column is the run's folder). It **refuses a run that is not complete** and names

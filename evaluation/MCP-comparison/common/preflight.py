@@ -23,12 +23,20 @@ runner's OS (re-audit EVAL3-5): ``GET /api/v1/heaps/available`` lists the heap i
 their platform. The build host is light (the owner's Mac) when the operator says so
 (``ARBITER_LIGHT_HOST=1``; ``=0`` says it is not), else when its heaps are built for macOS
 (``darwin``); only when the listing cannot be read does the runner's OS decide, and the facts
-say which signal decided. On a light build host a header probe is sent only when every session
-it needs is in ``LIGHT_HOST_SESSIONS`` **and its heap already exists there** (never a probe
-build of HOL-Analysis, nor of a missing HOL-Library heap, on the Mac); the others are skipped
-and said so, and the first arbiter call for such a problem builds its heap as before. On any
-other build host every header is probed, and a probe whose heaps are missing builds them before
-any agent's clock runs (``missing_heaps`` in its facts)."""
+say which signal decided. On a light build host (re-audit EVAL4-5, owner 2026-11-23: "a light
+host refuses a problem whose heap is absent there"):
+
+- a problem whose heap is absent there **refuses the run** (``PreflightRefused``, before any
+  header probe): its first arbiter call would build that heap inside an attempt's
+  ``ARBITER_BUILD_TIMEOUT_S``, and a build cut by that timeout scores the attempt unsolved. When
+  the listing cannot be read, only ``ALWAYS_THERE`` is known (the good contract probe built on
+  HOL);
+- a header that needs a session outside ``LIGHT_HOST_SESSIONS`` (HOL-Analysis) whose heap is
+  there is not probed (no probe build on the Mac), and said so (``skipped``);
+- every other header is probed.
+
+On any other build host every header is probed, and a probe whose heaps are missing builds them
+before any agent's clock runs (``missing_heaps`` in its facts)."""
 from __future__ import annotations
 
 import os
@@ -43,6 +51,8 @@ GOOD_NAME = "IPS_Preflight_Good"
 HEADER_NAME = "IPS_Preflight_Header_{n}"
 #: The sessions a header probe may build on a light build host (the owner's Mac).
 LIGHT_HOST_SESSIONS = frozenset({"HOL", "HOL-Library"})
+#: The heaps known to exist on any build host the contract probes passed on (they build on HOL).
+ALWAYS_THERE = frozenset({"Pure", "HOL"})
 #: The operator's word on the build host: "1" light, "0" not (unset: the build host's platform).
 LIGHT_HOST_ENV = "ARBITER_LIGHT_HOST"
 
@@ -85,17 +95,39 @@ def light_decision(host: dict[str, Any]) -> tuple[bool, str]:
     return light_host(), f"the runner's OS, {platform.system()} (build host not asked: {why})"
 
 
+def _refuse_reason(target: dict[str, Any], host: dict[str, Any]) -> str | None:
+    """Why a light build host cannot take this header's problems (a heap absent there: scoring
+    would build it, EVAL4-5); None: its heaps are there."""
+    there = set(host["heaps"]) if host.get("ok") else set(ALWAYS_THERE)
+    missing = sorted(set(target["sessions"]) - there)
+    if not missing:
+        return None
+    where = ("" if host.get("ok") else
+             f" (its heaps could not be listed: only {', '.join(sorted(ALWAYS_THERE))} is known)")
+    return f"light build host: no {', '.join(missing)} heap there{where}"
+
+
 def _skip_reason(target: dict[str, Any], host: dict[str, Any]) -> str | None:
-    """Why a light build host gets no probe of this header; None: probe it."""
+    """Why a light build host gets no probe of this header (its heaps are there); None: probe
+    it."""
     heavy = sorted(set(target["sessions"]) - LIGHT_HOST_SESSIONS)
     if heavy:
-        return f"light build host: no probe build of {', '.join(heavy)}"
-    if not host.get("ok"):
-        return "light build host: its heaps could not be listed, so a probe might build one"
-    missing = sorted(set(target["sessions"]) - set(host["heaps"]))
-    if missing:
-        return f"light build host: no {', '.join(missing)} heap there, a probe would build it"
+        return (f"light build host: no probe of {', '.join(heavy)} (its heap is there; no probe "
+                f"build of it on a light host)")
     return None
+
+
+def _refused(host: dict[str, Any], refused: list[tuple[dict[str, Any], str]]) -> PreflightRefused:
+    rows = "; ".join(f"{', '.join(t['problems'])} (imports {' '.join(t['imports'])}): {why}"
+                     for t, why in refused)
+    return PreflightRefused(
+        f"on a light build host ({host.get('light_by')}) a problem's heap is absent: {rows}. Its "
+        f"first arbiter call would build that heap inside an attempt's ARBITER_BUILD_TIMEOUT_S, "
+        f"where a build that runs out of time scores the attempt unsolved (owner, 2026-11-23, "
+        f"EVAL4-5: no build moves into scoring). Leave these problems out of the run, build the "
+        f"heap there before the run (on the owner's Mac only on the owner's word), or point "
+        f"arbiter.gym_url at a build host that is not light (ARBITER_LIGHT_HOST=0 when this one "
+        f"is not light).")
 
 
 def probe_text(name: str, imports: list[str], statement: str) -> str:
@@ -199,12 +231,17 @@ async def run_preflight(gym_url: str, problems: list[Any], *,
         host["light_by"] = "the caller"
     host["light"] = light
     skipped: list[dict[str, Any]] = []
-    for n, target in enumerate(header_targets(problems)):
+    targets = header_targets(problems)
+    if light:  # a heap absent on a light host refuses the run, before any header probe (EVAL4-5)
+        refused = [(t, why) for t in targets for why in [_refuse_reason(t, host)] if why]
+        if refused:
+            raise _refused(host, refused)
+    for n, target in enumerate(targets):
         reason = _skip_reason(target, host) if light else None
         if reason is not None:
             skipped.append({**target, "reason": reason})
             print(f"preflight: header probe of {', '.join(target['problems'])} skipped "
-                  f"({reason}); its first arbiter call builds it")
+                  f"({reason}); its heap is there")
             continue
         missing = (sorted(set(target["sessions"]) - set(host["heaps"])) if host["ok"] else None)
         name = HEADER_NAME.format(n=n)
