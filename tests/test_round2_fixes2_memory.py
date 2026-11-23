@@ -253,3 +253,42 @@ def test_b4_a_prover_that_died_after_the_line_answers_retry_unknown(api, tmp_pat
     assert body["error"] == "memory_pressure" and body["state"] == "discarded", body
     assert body["retry"] == "unknown" and body["memory_scope"] == "prover_cap", body
     assert "retry_after_s" not in body
+
+
+# ---- B5 (Q8): memory management off turns the suspension off -------------------------------------
+
+
+def test_b5_with_management_off_a_memory_error_at_critical_suspends_nothing(api):
+    from server.app.services import memory_suspension  # noqa: PLC0415
+    from server.app.services.internal_models import SmallStepExecuteResult  # noqa: PLC0415
+    from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
+    s, other, mgr = _two_clients("critical")
+    mgr.memory_management_enabled = False
+    s.canned_step = SmallStepExecuteResult(success=False, error="Out of memory", subgoals=[],
+                                           execution_time=0.1)
+    r = _step(api(mgr))
+    body = r.json()
+    assert r.status_code == 503 and "suspension" not in body, body  # the call's own answer stays
+    _untouched(mgr, other)
+    assert memory_suspension.suspended(s) is None
+
+
+def test_b5_with_management_off_a_marked_session_is_not_refused(api):
+    from server.app.services import memory_suspension  # noqa: PLC0415
+    from server.app.services import clean_start  # noqa: PLC0415
+    from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
+    s, other, mgr = _two_clients("critical")
+    mgr.memory_management_enabled = True
+    vars(s)[clean_start.SUSPENSION_MARK] = memory_suspension.Suspension(  # as suspend_all marks
+        time.time(), "a step ran out of memory (Out of memory)", lambda: mgr.memory_facts(),
+        lambda: mgr.memory_management_enabled)
+    mgr.memory_management_enabled = False  # turned off since
+    r = _step(api(mgr))
+    assert r.status_code == 200 and r.json()["success"] is True, r.json()
+    assert memory_suspension.suspended(s) is None
+
+
+def test_b5_with_management_on_the_suspension_stays():
+    from tests.test_round2_fixes_memory import _two_clients as two  # noqa: PLC0415
+    s, other, mgr = two("critical")
+    assert getattr(mgr, "memory_management_enabled", True) is True

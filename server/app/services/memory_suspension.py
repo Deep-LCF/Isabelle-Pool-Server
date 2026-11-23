@@ -109,6 +109,8 @@ class Suspension:
     since: float
     cause: str
     facts: Callable[[], Dict[str, Any]] = field(compare=False, repr=False)
+    # memory management still on (owner Q8: off turns the suspension and its refusals off)
+    enforced: Callable[[], bool] = field(compare=False, repr=False, default=lambda: True)
 
     def body(self) -> Dict[str, Any]:
         return {"since": round(self.since, 3), "cause": self.cause}
@@ -235,11 +237,18 @@ def _facts(manager: Any) -> Dict[str, Any]:
         return {}
 
 
+def _managed(manager: Any) -> bool:
+    """Memory management is on (``ISABELLE_ENABLE_MEMORY_MANAGEMENT``): only then does a memory
+    error suspend sessions (owner Q8, second fix round B5); the GC (L1) and the kernel ranking
+    (L10) do not depend on it."""
+    return bool(getattr(manager, "memory_management_enabled", True))
+
+
 def suspend_all(manager: Any, cause: str) -> Suspension:
     """On the event loop: mark every session suspended, stop every fill job (its task is
     cancelled now), reset every run kept in the background. Returns at once; each reset runs as
     its own task and waits for its session's running step, which finishes."""
-    s = Suspension(time.time(), cause, lambda: _facts(manager))
+    s = Suspension(time.time(), cause, lambda: _facts(manager), lambda: _managed(manager))
     manager.memory_suspension = s
     loop = asyncio.get_running_loop()
     for session in sessions_of(manager):
@@ -305,6 +314,8 @@ async def on_memory_error(manager: Any, cause: str) -> "tuple[Dict[str, Any], Op
     suspension, if one started."""
     rose = await asyncio.to_thread(_oom_rose, manager)
     facts = {**await asyncio.to_thread(_facts, manager), "oom_rose": rose}
+    if not _managed(manager):  # owner Q8: memory management off, no suspension (B5)
+        return facts, None
     if facts.get("state") != "critical":
         logger.warning("memory error below the critical tier (%s): no suspension cause=%s",
                        facts.get("state"), cause)
@@ -375,6 +386,9 @@ async def admit(session: Any) -> None:
     call runs. No timer ends a suspension: only the caller's call does."""
     s = suspended(session)
     if s is None:
+        return
+    if not s.enforced():  # memory management turned off: no refusal (owner Q8, B5)
+        vars(session).pop(clean_start.SUSPENSION_MARK, None)
         return
     facts = await asyncio.to_thread(s.facts)
     facts["memory_scope"] = scope_of(None, facts)

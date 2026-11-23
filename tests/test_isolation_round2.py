@@ -345,6 +345,7 @@ def test_iso2_2_a_memory_errors_kept_run_reset_is_not_judged_by_the_failing_requ
         other = tir._session(sm)  # pylint: disable=protected-access
         sm.memory_facts = lambda *a, **k: {"state": "critical"}  # type: ignore[method-assign]
         sm.memory.last_state = "critical"
+        sm.memory_management_enabled = True  # a suspension needs it (second fix round B5, Q8)
         got = [await sm.acquire_session(theories=["Main"], field="HOL") for _ in range(2)]
         lease_of = {g[0].session_id: g[2] for g in got}
         other.background_since = time.time() - 5.0  # B's kept run still runs
