@@ -288,8 +288,11 @@ def test_a_later_stage_s_own_reason_does_not_hide_the_refused_lemma():
     sess = _CheckSess({(2, "by auto"): _answer(["t"], rests=["bad"])},
                       probes={0: tir.ATOM, 2: dict(tir.ATOM, try0="by auto")}, hammer=broken)
     row = _run_job(sess, text, cmds, try0_s=1).to_dict()["results"][1]
-    assert row["outcome"] == "error" and "the provers failed" in row["reason"]
-    assert "bad" in row["reason"] and row["rests_on"] == ["bad"]
+    # try0's proof was a candidate the final check refused: not proved, rests_on_sorry (third fix
+    # round A1: "dropped, it becomes rests_on_sorry with the reason"); the later stage's own
+    # reason is still there
+    assert row["outcome"] == "rests_on_sorry" and "the provers failed" in row["reason"]
+    assert "bad" in row["reason"] and row["rests_on"] == ["bad"] and row["confirmed"] is False
 
 
 # ---- part 3: sledgehammer leaves out the facts that rest on sorry, but the job's proved targets ---

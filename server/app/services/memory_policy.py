@@ -22,7 +22,7 @@ from server.app.core import metrics
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
-from server.app.services import clean_start
+from server.app.services import clean_start, fill_final
 from server.app.services.session_ops import mid_operation
 from server.app.services.memory_monitor import (
     SOURCE_FALLBACK,
@@ -314,8 +314,8 @@ class MemoryPolicyMixin:
                 return False
             # its fill job's last state outlives it (G18), read before the end forgets the job
             job = self.fill_status(session_id) if hasattr(self, "fill_status") else None
-            if job is not None and job.get("status") in ("queued", "running"):
-                job = {**job, "status": "error", "error": f"the job stopped: {why}"}
+            if job is not None and job.get("status") in ("queued", "running"):  # no final check
+                job = fill_final.ended_record(job, f"the job stopped: {why}")  # ran: A1, FILL4-1
             session = self._lru.pop(session_id)  # a dead prover's memory is already freed: no
             # ledger credit (second fix round B2, MEM3-2)
             if hasattr(self, "note_ended"):  # its next caller learns why (G22); the job stops and

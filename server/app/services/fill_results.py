@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from server.app.services import fill_checks, fill_splits, fill_stages
+from server.app.services import fill_checks, fill_final, fill_splits, fill_stages
 from server.app.services.success_checker import SH_PROVED
 
 OUTCOME_SKIPPED = "skipped"  # fill_sorries.OUTCOME_SKIPPED (that module imports this one)
@@ -43,17 +43,20 @@ def _leaf_rows(job: Any, row: Any, running: bool) -> List[Dict[str, Any]]:
     keys = ("outcome", "method", "reason", "stage", "goal", "nitpick", "rests_on", "lemma_rests_on",
             "confirmed")
     return [{"leaf": i, **{k: d[k] for k in keys}}
-            for i, d in enumerate((lr.to_dict(running=running) for lr in leaves_of(job, row)), 1)]
+            for i, d in enumerate((fill_final.shown_row(job, lr, lr.to_dict(running=running))
+                                   for lr in leaves_of(job, row)), 1)]
 
 
 def status_body(job: Any, queue_wait_s: float = 0.0,
                 extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """The §3.2 status body (was ``FillJob.to_dict``)."""
-    patched, _unpatchable = job.patched_text()
+    """The §3.2 status body (was ``FillJob.to_dict``). A proof the final check has not confirmed
+    yet is not shown as one: its row reads ``awaiting_check``, and neither ``patched_text`` nor
+    ``filled`` holds it (third fix round A1, ``fill_final.shown_text``)."""
+    patched = fill_final.shown_text(job)
     over = job.status in ("done", "cancelled", "error")
     rows = []
     for r in job.results:
-        row = r.to_dict(running=not over)
+        row = fill_final.shown_row(job, r, r.to_dict(running=not over))
         if r.stage == fill_splits.STAGE_SPLIT and leaves_of(job, r):
             row["leaves"] = _leaf_rows(job, r, not over)
         rows.append(row)
@@ -62,7 +65,7 @@ def status_body(job: Any, queue_wait_s: float = 0.0,
         "stopping": bool(getattr(job, "is_stopping", lambda: False)()),  # Q7: ETA 0, no step starts
         "n": len(job.targets),
         "done": sum(1 for r in job.results if r.outcome != OUTCOME_SKIPPED or over),
-        "filled": sum(1 for r in job.results if r.outcome == SH_PROVED and r.replacement),
+        "filled": sum(1 for r in rows if r["outcome"] == SH_PROVED and r["method"]),
         "current": job.current,
         "pass": 2 if (job.leaf_results or job.split_started  # from the reload on (MCP-4), and
                       or getattr(job, "final_loaded", False)) else 1,  # from the final check's load
@@ -76,7 +79,8 @@ def status_body(job: Any, queue_wait_s: float = 0.0,
         "patched_text": patched,
         "error": job.error,
         "sledgehammer_peak_mb": round(job.peak_rss_bytes / (1024.0 * 1024.0), 1),
-        "stages": job.stage_counts(),
+        "stages": fill_stages.stage_counts([r for r in job.results if not fill_final.awaiting(job, r)],
+                                           open_=sum(1 for r in job.results if fill_final.awaiting(job, r))),
         "parallel": job.parallel,
         "final_check": getattr(job, "final_check", None) or (  # fill_final (A2)
             {"status": "running", "loads": 0, "reason": None, "document_holds_patched_text": None,
@@ -132,10 +136,12 @@ def late_step(job: Any, target: Any, subgoal: int, isar: bool, fut: Any) -> None
             fill_checks.mark_proved(job, row)
             row.stage = fill_splits.STAGE_ISAR if isar else fill_splits.STAGE_HAMMER
             _reclose_split(job, row)
+            fill_final.after_end(job, row)  # past the end rule: not confirmed (A1)
             return
     row.reason = (f"cancelled while this sorry was tried; its last step (subgoal {subgoal}) "
                   f"answered {step.outcome}" + (f": {step.reason}" if step.reason else ""))
     _reclose_split(job, row)
+    fill_final.after_end(job, row)
 
 
 def _reclose_split(job: Any, row: Any) -> None:
@@ -156,3 +162,4 @@ def late_probe(job: Any, row: Any, fut: Any) -> None:
     if fill_stages.apply_try0(row, reply, job) or fill_stages.apply_nitpick(row):
         row.reason = row.reason if row.outcome != SH_PROVED else fill_checks.depends_reason(job, row)
         _reclose_split(job, row)
+    fill_final.after_end(job, row)  # past the end rule: not confirmed (A1)

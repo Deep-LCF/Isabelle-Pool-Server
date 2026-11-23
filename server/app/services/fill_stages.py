@@ -391,10 +391,11 @@ def new_leaf_targets(commands: List[Dict[str, Any]]) -> List[Any]:
     return [t for t in extract_targets(commands) if t.host_kind == "subgoal"]
 
 
-def stage_counts(results: List[Any]) -> Dict[str, int]:
+def stage_counts(results: List[Any], open_: int = 0) -> Dict[str, int]:
     """How many targets each stage settled (proved by try0 / sledgehammer /
-    isar, split with leaves proved, found false) and how many stay open."""
-    c: Dict[str, int] = {}
+    isar, split with leaves proved, found false) and how many stay open (``open_`` more: rows
+    the final check has not confirmed yet, third fix round A1)."""
+    c: Dict[str, int] = {"open": open_} if open_ else {}
     for r in results:
         settled = r.outcome in (SH_PROVED, OUTCOME_SPLIT, OUTCOME_FALSE)
         key = (r.stage or "open") if settled else "open"

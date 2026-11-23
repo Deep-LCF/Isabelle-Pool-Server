@@ -395,11 +395,13 @@ class FillJobMixin(AtpAttributionMixin):
         self._jobs().pop(str(session_id), None)
 
     def cancel_job_nowait(self, session_id: Any) -> None:
-        """Thread-safe flag + task cancel for sync close paths (discard_dead)."""
+        """Thread-safe flag + task cancel for sync close paths (discard_dead). The task then ends
+        the job as ``_end_fill`` does, with no final check (third fix round A1)."""
         job = self._jobs().get(str(session_id))
         if job is None or job.status not in ("queued", "running"):
             return
         job.cancelled = True
+        job.error = job.error or "its session ended (the server discarded or closed it)"
         if job.task is not None and not job.task.done():
             loop = getattr(job.task, "get_loop", lambda: None)()
             if loop is not None:
@@ -423,7 +425,6 @@ class FillJobMixin(AtpAttributionMixin):
         return job.to_dict(
             self.queue_wait_s(job), extra.snapshot() if extra is not None else None
         )
-
     # --------------------------------------------------------------- runner
     async def _run_fill(self, job: FillJob, session: Any) -> None:
         session_ops.no_request()  # the job's operations are its own, helpers included (ISO-2)
@@ -431,7 +432,7 @@ class FillJobMixin(AtpAttributionMixin):
         slots = getattr(self, "slots", None)
         siblings: List[Tuple[Any, str]] = []
         failed: Optional[str] = None
-        mine = False
+        mine = outside = False
         try:
             if job.parallel > 1:
                 siblings = await fill_stages.acquire_siblings(
@@ -443,7 +444,9 @@ class FillJobMixin(AtpAttributionMixin):
                 await self._run_split_pass(job, session, slots)
         except asyncio.CancelledError:  # a cancel closes the job; every untried row says why (J1)
             job.cancelled = True
-            fill_stages.close_rows(job)
+            outside = not job.ending  # cancel_job_nowait (a discard): this task ends it (A1)
+            if not outside:
+                fill_stages.close_rows(job)
             raise
         except Exception as exc:  # pylint: disable=broad-exception-caught
             logger.exception("fill job failed session=%s", job.session_id)
@@ -456,19 +459,31 @@ class FillJobMixin(AtpAttributionMixin):
                 job.stopping = job.cancelled or failed is not None  # a stop shows `stopping` (Q7)
             await fill_stages.release_siblings(self, siblings, fill_stages.job_wait_s(job))
             job.parked_reason, job.queue_position = None, -1
+            if mine and outside:  # the same end as _end_fill's, with no load (FILL4-1, FILL4-5)
+                self._close_job(job, None, "the job stopped ({})")
         if mine:
             await self._end_fill(job, session, failed)
 
     async def _end_fill(self, job: FillJob, session: Any, failed: Optional[str]) -> None:
         """The job's own end, once its steps and helpers have left: the final check of
-        patched_text (A2), every row's reason, then the status (IR-61, G19, G30; C2)."""
+        patched_text (A2), every row's reason, then the status (IR-61, G19, G30; C2). A cancel
+        from outside during the check (a discard) ends it the same way, with no check (A1)."""
+        if failed is None and not job.cancelled:
+            try:
+                await fill_final.run(self, job, session)
+            except asyncio.CancelledError:
+                job.cancelled = True
+                self._close_job(job, None, "the job stopped during its final check ({})")
+                raise
+        self._close_job(job, failed, "the job failed ({})" if failed else "the job stopped ({})")
+
+    def _close_job(self, job: FillJob, failed: Optional[str], end: str) -> None:
+        """The end with no await: the rows the final check did not settle (``fill_final.skip``,
+        no load), every row's reason, then the status and ``ended``."""
         if failed is not None:
             job.error = failed
-            fill_final.skip(job, f"the job failed ({failed})")
-        elif job.cancelled:  # a stop by the server, or a lost session (G19): no load now
-            fill_final.skip(job, f"the job stopped ({job.error or 'cancelled'})")
-        else:
-            await fill_final.run(self, job, session)
+        if job.final_check is None:  # no check ran: say which end (A1)
+            fill_final.skip(job, end.format(failed or job.error or "cancelled"))
         job.stopping = False
         if failed is not None:
             job.status = "error"

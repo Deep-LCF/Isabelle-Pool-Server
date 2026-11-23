@@ -298,17 +298,22 @@ class ExecutionMixin(ClientBase):
         tell) and ``rests_on`` names the lemmas; ``patched_text`` never holds that proof. A
         proof that rests on other targets of this job (``depends_on``: their ``index``), or on
         an unnamed fact, a ``calculation`` or a lemma whose sorries this job may prove, is
-        used only once the job's final check confirmed it: when the job ends (done, error, or
-        a DELETE), ``patched_text`` is loaded in the session and those proofs are checked
-        again there; one that still rests on a sorry is dropped with the rows resting on it.
+        used only once the job's final check confirmed it: until then its row reads
+        ``awaiting_check`` (no ``method``), it is not in ``filled``, and the ``patched_text``
+        the status shows does not hold it. When the job ends by itself, or by a DELETE, the
+        check loads the text with those proofs in and checks
+        them again there; a confirmed row reads ``proved`` with ``confirmed: true``, one that
+        still rests on a sorry is dropped (``rests_on_sorry``) with the rows resting on it.
         Each row says ``confirmed`` (true, false, or null while the job runs), and the body's
         ``final_check`` says whether that check ran, why not, and whether the session's
-        document now holds ``patched_text``. When it did not run (a release, a close, a stop
-        after a memory error) or could not finish, a row whose own proof rests on no sorry
-        stays ``proved`` with ``confirmed: false``; one that rested on the job's own proofs
-        is not proved. Known limits: an assumption of a block that also holds an ``obtain …
-        sorry`` counts as resting on it; a ``consider … sorry`` rule entered at ``proof
-        cases`` is the lemma's, not the proof's."""
+        document now holds ``patched_text``. At every end that runs no check (a discard of the
+        session, the job's own exception, a release, a close, the reap, a stop after a memory
+        error) or when the check could not finish, a row whose own proof rests on no sorry
+        stays ``proved`` with ``confirmed: false``; a row that waited for the check is
+        ``rests_on_sorry`` with ``confirmed: false`` and a reason naming that end. Known
+        limits: an assumption of a block that also holds an ``obtain … sorry`` counts as
+        resting on it; a ``consider … sorry`` rule entered at ``proof cases`` is the lemma's,
+        not the proof's."""
         body: dict[str, Any] = {
             "text": text,
             "mode": mode,

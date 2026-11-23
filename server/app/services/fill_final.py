@@ -27,6 +27,16 @@ holds every incremental action, owner decision 1), nor for one whose session is 
 (the lease ends with the job); its rows are unconfirmed and say so. A row whose proof rests on the
 job's own proofs is ``proved`` only once the final check confirmed it: unconfirmed, it says
 ``rests_on_sorry`` (owner Q2 (ii): when the check cannot tell, the row is not proved).
+
+Until then it is not ``proved`` in anything the caller reads (third fix round A1; owner,
+2026-11-23, SORRY4-1 = (a)): a row whose proof rests on the job's own proofs (``depends_on``), a
+candidate (A4) and a split row with such a leaf read ``awaiting_check`` while the job is not over;
+they are not in ``filled``, and their proofs are not in the ``patched_text`` the status shows
+(``shown_text``). The final check loads ``job.patched_text()``, which holds them. Confirmed, such
+a row reads ``proved`` with ``confirmed: true``; dropped, ``rests_on_sorry`` with the reason;
+every end that runs no check (a discard, the job's own exception, a release, a close, the reap,
+a memory stop, ``max_total_s``) leaves it ``rests_on_sorry`` with ``confirmed: false`` and a
+reason naming that end (``skip``, ``ended_record``).
 """
 
 from __future__ import annotations
@@ -65,6 +75,56 @@ def needs_check(row: Any) -> bool:
     return fill_checks.proved(row) and (bool(row.depends_on) or bool(getattr(row, "pending", False)))
 
 
+AWAITING = "awaiting_check"  # the outcome a caller reads until the final check decides (A1)
+
+
+def awaiting(job: Any, row: Any) -> bool:
+    """A row the final check must confirm before it counts (third fix round A1): a proof that
+    rests on the job's own proofs or a candidate put in, not confirmed yet; a candidate still
+    held (A4); a split row with such a leaf."""
+    if row is None:
+        return False
+    if fill_checks.proved(row) and needs_check(row):
+        return getattr(row, "confirmed", None) is not True
+    if getattr(row, "candidate", None) is not None and not fill_checks.proved(row):
+        return bool(row.outcome != fill_splits.OUTCOME_FALSE and row.stage != fill_splits.STAGE_SPLIT)
+    if row.stage == fill_splits.STAGE_SPLIT and row.replacement is not None:
+        leaves = (getattr(job, "leaves_by_split", None) or {}).get(row.target.index, [])
+        return any(awaiting(job, lr) for lr in leaves)
+    return False
+
+
+def awaiting_reason(job: Any, row: Any) -> str:
+    """What an ``awaiting_check`` row waits for, in its own words."""
+    if row.stage == fill_splits.STAGE_SPLIT and not getattr(row, "candidate", None):
+        return ("a leaf's proof rests on this job's own proofs: the split counts only once the "
+                "job's final check confirms it")
+    if getattr(row, "candidate", None) is not None:
+        cand = row.candidate
+        return (f"{cand.who} found a proof ({fill_checks.brief(cand.text)}) that rests on "
+                f"{', '.join(cand.labels)}, which this job may prove: it counts only once the job's "
+                "final check finds no sorry under it in patched_text")
+    lines = [str(r.target.line) for r in fill_checks.rows(job) if r.target.index in row.depends_on]
+    return (f"its proof ({fill_checks.brief(str(row.replacement))}) rests on this job's own proof "
+            f"of the sorry at line {', '.join(lines)}: it counts only once the job's final check "
+            "confirms it in patched_text")
+
+
+def shown_text(job: Any) -> str:
+    """The ``patched_text`` a caller reads: no proof the final check has not confirmed yet."""
+    reps = {r.target.index: r.replacement for r in job.results
+            if r.replacement and not awaiting(job, r)}
+    return fill_patch.build_patch(job.text, job.targets, reps)[0]
+
+
+def shown_row(job: Any, row: Any, body: Dict[str, Any]) -> Dict[str, Any]:
+    """A status row as the caller reads it: ``awaiting_check``, with no method, until the final
+    check decides."""
+    if awaiting(job, row):
+        body.update(outcome=AWAITING, method=None, reason=awaiting_reason(job, row))
+    return body
+
+
 STAGE_OF = {"try0": fill_splits.STAGE_TRY0, "sledgehammer": fill_splits.STAGE_HAMMER,
             "the isar retry": fill_splits.STAGE_ISAR}
 
@@ -93,11 +153,14 @@ PENDING = fill_checks.PENDING
 
 
 def settle(row: Any, why: str) -> None:
-    """A candidate the final check does not use: the row is as its stages left it (``rests_on_sorry``
-    or a later stage's own outcome), and its reason says why the candidate was not used."""
+    """A candidate the final check does not use: the row is not proved (``rests_on_sorry``, or
+    ``false`` when nitpick found a counterexample), ``confirmed: false``, and its reason says why
+    the candidate was not used (third fix round A1)."""
     cand = row.candidate
     if getattr(row, "pending", False) and getattr(row, "before_final", None) is not None:
         row.outcome, row.reason, row.stage, row.depends_on = row.before_final
+    if row.outcome != fill_splits.OUTCOME_FALSE and row.stage != fill_splits.STAGE_SPLIT:
+        row.outcome, row.confirmed = RESTS, False  # the proof it holds rests on a sorry still
     row.candidate, row.pending, row.replacement, row.before_final = None, False, None, None
     row.rests_on = sorted(set(row.rests_on) | set(cand.labels))
     reason = str(row.reason or "")
@@ -254,8 +317,22 @@ def _unconfirm(job: Any, why: str, rows_: Optional[List[Any]] = None) -> None:
             r.outcome, r.replacement = RESTS, None
             r.reason = (f"its proof ({text}) rests on this job's own proofs, which the final check "
                         f"could not confirm ({why}); it is not used")
-    fill_checks.drop_unsupported(job)
+    for r in fill_checks.drop_unsupported(job):
+        r.confirmed = False  # dropped with a proof it rested on: no check confirmed it (FILL4-9)
     _reclose_splits(job, before)
+
+
+def after_end(job: Any, row: Any) -> None:
+    """A proof that landed after the job's end rule ran (a step that outlasted the cancel's wait,
+    J1): no final check covers it, so it is not confirmed, and a proof that rests on the job's own
+    proofs, or a candidate, is not proved (third fix round A1)."""
+    if getattr(job, "final_check", None) is None:
+        return
+    why = "it arrived after the job's final check had ended"
+    if getattr(row, "candidate", None) is not None and not fill_checks.proved(row):
+        settle(row, f"the job's final check did not cover it ({why})")
+        return
+    _unconfirm(job, why, [row])
 
 
 def _confirm(job: Any) -> None:
@@ -280,6 +357,38 @@ def _set(job: Any, status: str, loads: int, reason: Optional[str]) -> None:
                  "the session's document does not hold patched_text" + (
                      f" ({reason})" if reason else "")),
     }
+
+
+def ended_record(body: Dict[str, Any], why: str) -> Dict[str, Any]:
+    """A running job's status body as the record of an end that runs no check and leaves no job to
+    read (a discard: the prover died or the session was poisoned; G18, FILL4-1): ``status:
+    error``; an ``awaiting_check`` row is not proved (``rests_on_sorry``, ``confirmed: false``, its
+    reason names the end); a kept row is not confirmed; a row not reached says why; no final check
+    ran. ``body`` already keeps every unconfirmed proof out of ``patched_text`` and ``filled``."""
+    def row(r: Dict[str, Any]) -> Dict[str, Any]:
+        r = dict(r)
+        if r.get("outcome") == AWAITING:
+            r.update(outcome=RESTS, method=None, confirmed=False,
+                     reason=f"{r.get('reason')}; no final check ran ({why}); it is not used")
+        elif r.get("outcome") in (SH_PROVED, fill_splits.OUTCOME_SPLIT) and "confirmed" in r \
+                and r["confirmed"] is None:
+            r["confirmed"] = False
+        elif r.get("outcome") == "pending":
+            r.update(outcome="skipped", reason=f"not tried: {why}")
+        if r.get("leaves"):
+            r["leaves"] = [row(lr) for lr in r["leaves"]]
+        return r
+
+    out = dict(body, status="error", error=why, stopping=False, parked=False, parked_reason=None,
+               eta_s={"worst": 0.0, "typical": 0.0}, done=body.get("n"))
+    out["results"] = [row(r) for r in body.get("results") or []]
+    fc = body.get("final_check")
+    if fc is None or fc.get("status") == "running":
+        out["final_check"] = {
+            "status": "not_run" if fc is None else "not_confirmed", "loads": (fc or {}).get("loads", 0),
+            "reason": why, "document_holds_patched_text": False,
+            "note": f"the session's document does not hold patched_text ({why})"}
+    return out
 
 
 def skip(job: Any, why: str) -> None:
@@ -328,7 +437,8 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                     r.reason = fill_checks.depends_reason(job, r)
             for row, v in refused:
                 drop(job, row, v)
-            fill_checks.drop_unsupported(job)
+            for r in fill_checks.drop_unsupported(job):
+                r.confirmed = False  # dropped with the proof it rested on (FILL4-9)
             _reclose_splits(job, before)
             if not refused:
                 _confirm(job)
