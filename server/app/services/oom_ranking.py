@@ -135,8 +135,8 @@ def _refused(root: str, pid: int, cls: str, value: int, start: int) -> None:
     _written[pid] = (cls, current, start)  # it keeps its higher value
     if _state["mode"] != MODE_RAISE_ONLY:
         _state["mode"] = MODE_RAISE_ONLY
-        safety_net.record("oom_score_adj_refused", pid=pid, cls=cls, value=value, current=current,
-                          mode=MODE_RAISE_ONLY)
+        safety_net.record("oom_score_adj_refused", cls=cls, value=value, current=current,
+                          mode=MODE_RAISE_ONLY)  # no pid: an internal handle (NET3-11)
         _log_once("raise_only", "the kernel refused to lower oom_score_adj of pid %s from %s to %s "
                   "(below oom_score_adj_min, set by a privileged writer): from now on values "
                   "are only raised", pid, current, value)
@@ -168,7 +168,7 @@ def _apply(pid: int, cls: str) -> bool:
         failure = _write(root, pid, value)
         if failure is None:
             _written[pid] = (cls, value, start)
-            safety_net.record("oom_score_adj", pid=pid, cls=cls, value=value)
+            safety_net.record("oom_score_adj", cls=cls, value=value)  # no pid (NET3-11)
             return True
         if failure == "gone":
             _written.pop(pid, None)

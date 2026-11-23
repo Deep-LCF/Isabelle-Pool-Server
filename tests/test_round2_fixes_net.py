@@ -176,9 +176,9 @@ def _adj(root: Path, pid: int) -> int:
     return int((root / str(pid) / "oom_score_adj").read_text().strip())
 
 
-def _oom_records() -> List[Tuple[Any, Any, Any]]:
-    return [(a["pid"], a["cls"], a["value"]) for a in reversed(safety_net.actions())
-            if a["kind"] == "oom_score_adj"]
+def _oom_records() -> List[Tuple[Any, Any]]:
+    return [(a["cls"], a["value"]) for a in reversed(safety_net.actions())
+            if a["kind"] == "oom_score_adj"]  # no pid since the second fix round (NET3-11)
 
 
 class _Sess:
@@ -206,8 +206,8 @@ def test_f3_values_follow_the_session_state_and_each_change_is_recorded_once(pro
         s.leased, s.in_use = leased, in_use
         oom_ranking.rank_session(s)
     assert _adj(proc, PROVER_A) == 800
-    assert [v for _p, _c, v in _oom_records()] == [800, 500, 300, 500, 800]  # once per change
-    assert _oom_records()[2] == (PROVER_A, "session_leased_running", 300)
+    assert [v for _c, v in _oom_records()] == [800, 500, 300, 500, 800]  # once per change
+    assert _oom_records()[2] == ("session_leased_running", 300)
 
 
 def test_f3_the_gateway_the_server_and_strangers_are_never_written(proc: Path) -> None:

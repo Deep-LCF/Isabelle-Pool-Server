@@ -181,3 +181,69 @@ def test_f3_a_session_that_owes_a_reset_is_not_collected(monkeypatch):
     sess, before, due, facts = asyncio.run(go())
     assert due == [] and facts is None and log == []
     assert sess.backend.resets == before and clean_start.owed(sess)  # the holder's first call resets
+
+
+# ---- F4 (NET3-4, NET3-11) ------------------------------------------------------------------
+
+from server.app.services import memory_suspension, oom_ranking, safety_net  # noqa: E402
+from tests.test_memory_api import api  # noqa: E402,F401  (fixture)
+from tests.test_round2_fixes_net import PROVER_A, _Sess, client, proc  # noqa: E402,F401
+
+
+def _out_of_store() -> List[dict]:
+    return [a for a in safety_net.actions() if a["kind"] == "out_of_store"]
+
+
+def test_f4_a_line_a_call_read_is_in_the_safety_nets_facts(api):  # noqa: F811
+    """The reviewer's test_net3_4, inverted."""
+    from server.app.services.internal_models import SmallStepExecuteResult  # noqa: PLC0415
+    from tests.test_round2_fixes_memory import STORE, _step, _two_clients, _with_store_line  # noqa: PLC0415
+    safety_net.reset()
+    s, _other, mgr = _two_clients("ok")
+    _with_store_line(s)
+    s.canned_step = SmallStepExecuteResult(success=False, error="Interrupt", subgoals=[],
+                                           execution_time=0.1, in_node=True, inserted=True)
+    r = _step(api(mgr))
+    assert r.status_code == 503 and r.json()["memory_scope"] == "prover_cap"
+    got = _out_of_store()
+    assert len(got) == 1 and got[0]["line"] == STORE and got[0]["session_id"] == str(s.session_id)
+
+
+class _RawLines:
+    def __init__(self, out: str) -> None:
+        self.out = out
+        self.asked: List[int] = []
+
+    def store_lines_since(self, ms: int) -> str:
+        self.asked.append(ms)
+        return self.out
+
+
+def test_f4_the_entry_keeps_the_lines_own_time_and_is_recorded_once():
+    from server.app.services.session_memory import SessionMemoryMixin  # noqa: PLC0415
+    safety_net.reset()
+    s = SessionMemoryMixin.__new__(SessionMemoryMixin)
+    s.session_id = "sess-1"
+    s.backend = type("B", (), {"raw": _RawLines("1700000000000\tRun out of store - interrupting threads")})()
+    assert memory_suspension.store_line(s, 1.0) == "Run out of store - interrupting threads"
+    assert memory_suspension.store_line(s, 1.0) == "Run out of store - interrupting threads"
+    got = _out_of_store()
+    assert len(got) == 1, got  # read twice, recorded once
+    assert got[0]["line_at"] == 1700000000.0 and got[0]["session_id"] == "sess-1"
+
+
+def _keys(x: Any) -> List[str]:
+    if isinstance(x, dict):
+        return [k for k, v in x.items() for k in [k, *_keys(v)]]
+    if isinstance(x, list):
+        return [k for v in x for k in _keys(v)]
+    return []
+
+
+def test_f4_no_pid_in_the_memory_facts(proc, client):  # noqa: F811
+    """NET3-11: the ladder's entries name the class and the value, never a process id."""
+    safety_net.reset()
+    assert oom_ranking.rank_session(_Sess(PROVER_A, leased=True))
+    body = client.get("/api/v1/memory").json()
+    assert [a for a in body["safety_net"]["actions"] if a["kind"] == "oom_score_adj"]
+    assert "pid" not in _keys(body), body["safety_net"]

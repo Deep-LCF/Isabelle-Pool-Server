@@ -40,6 +40,25 @@ from server.repl.src.python import process_tree
 logger = get_logger(__name__)
 
 
+
+class StoreLine(str):
+    """One of Poly/ML's out-of-store lines, with its own time (``at``, epoch s; None when the
+    JVM's entry carried none); the safety net records it (second fix round F4, NET3-4)."""
+
+    at: Optional[float] = None
+
+    @classmethod
+    def parse(cls, entry: str) -> "StoreLine":
+        """``"<epoch ms>\t<line>"`` as Repl_Session.store_lines_since gives it."""
+        ms, tab, text = entry.partition("\t")
+        line = cls(text if tab else entry)
+        if tab:
+            try:
+                line.at = int(ms) / 1000.0
+            except ValueError:
+                pass
+        return line
+
 class _CallBackend(Protocol):  # pylint: disable=too-few-public-methods
     """The type of ``_Isabelle_Session._call_backend``: the result type of ``fn``. A class
     annotation, never a stub ``def``: a stub would shadow the real method in the MRO."""
@@ -267,7 +286,7 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         operation runs and after the prover died; [] when none or unreadable."""
         got = read_phase(lambda: self.backend.raw.store_lines_since(int(since * 1000)),
                          STORE_READ_S)
-        return [ln.split("\t", 1)[-1] for ln in (got or "").splitlines() if ln.strip()]
+        return [StoreLine.parse(ln) for ln in (got or "").splitlines() if ln.strip()]
 
     def memory_fields(self) -> Dict[str, Any]:
         """Listing / facts fields (never the pid: it is an internal handle)."""

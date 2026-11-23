@@ -41,7 +41,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from server.app.core.config import Memory
 from server.app.core.logging import get_logger
 from server.app.errors import MEMORY_CHECK, MemoryPressure, Retry, State
-from server.app.services import clean_start
+from server.app.services import clean_start, safety_net
 from server.app.services.memory_hooks import kind_for
 from server.app.services.strict_steps import _rolled_back, reset_document
 from server.app.services.success_checker import ERROR_KIND_MEMORY
@@ -151,7 +151,23 @@ def store_line(session: Any, since: Optional[float]) -> Optional[str]:
         lines = read(since)
     except Exception:  # pylint: disable=broad-exception-caught
         return None
-    return str(lines[-1]) if lines else None
+    if not lines:
+        return None
+    _record_line(session, lines[-1])
+    return str(lines[-1])
+
+
+def _record_line(session: Any, line: Any) -> None:
+    """L9's signal in the safety net's facts, once per line (second fix round F4, NET3-4): the
+    session, the line and its own time (``line_at``, None when the reading has none)."""
+    own = vars(session) if hasattr(session, "__dict__") else {}
+    at = getattr(line, "at", None)
+    seen = own.setdefault("_store_lines_recorded", set())
+    if (at, str(line)) in seen:
+        return
+    seen.add((at, str(line)))
+    safety_net.record("out_of_store", session_id=str(getattr(session, "session_id", "")),
+                      line=str(line)[:300], line_at=at)
 
 
 def step_undone(session: Any, manager: Any, out: Any, verdict: Any,
