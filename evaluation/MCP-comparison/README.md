@@ -474,9 +474,9 @@ Headline numbers use `arbiter_solved`. Field notes:
   | The answer | Score |
   |---|---|
   | `theory_verified: true` | solved |
-  | `retry: change_input` (the text must change: a failed proof, a strict server's 422 refusal of a cheat) | unsolved |
+  | `retry: change_input` (the text must change: a failed proof, a strict server's 422 refusal of a cheat, a build whose prover reached its own heap cap, which fails again at the same cap: MEM4-3) | unsolved |
   | `retry: larger_timeout` (a build that had its whole budget and timed out) | unsolved |
-  | `retry: safe`, `after_seconds`, `unknown`, `check_state`, `new_session` (a 200 `check_unavailable`, a 409 `bigstep_busy`, a 503 `memory_pressure`, `pool_full` or `bigstep_time_cut`, a build that ran out of memory, a 500) | no verdict |
+  | `retry: safe`, `after_seconds`, `unknown`, `check_state`, `new_session` (a 200 `check_unavailable`, a 409 `bigstep_busy`, a 503 `memory_pressure`, `pool_full` or `bigstep_time_cut`, a build the kernel killed (signal 9, or Isabelle's record of return code 137), a 500) | no verdict |
   | no answer at all: a timeout, a connection error | no verdict; the run goes on (a timeout never stops a run) |
   | an answer that proves the run's setup wrong: a failed answer with no `retry` (none, or `null`); a body that is not a JSON object (a proxy's error page); `retry: never` (a path the server does not serve); a 422 `invalid_request` on the arbiter's own input (an error `loc` other than `body.theory`: `body.timeout`, `body.field`, `body.theory_name`, `body.dependencies`); a 422 `theory_name_refused` | **the run stops** |
 

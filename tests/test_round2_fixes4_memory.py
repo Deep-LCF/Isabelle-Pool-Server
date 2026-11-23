@@ -236,3 +236,59 @@ def test_b4_a_drop_before_a_later_close_is_not_taken_twice(monkeypatch):
     sm.note_release(_ended(2000))  # Y, before 7500
     assert sm.pending_release_bytes(snap(7500, 14336)) / MB == 2000  # X freed, Y not yet
     assert sm.pending_release_bytes(snap(5500, 14336)) / MB == 0  # Y freed too
+
+
+# ---- B6 (MEM5-7): the named survivors and records --------------------------------------------------
+
+
+def _one_ended(monkeypatch: Any, credit_mb: float) -> Any:
+    reading = {"mb": 10500.0}
+    sm = _create_manager(monkeypatch, reading)
+    sm.memory.last_snapshot = sm.memory.read()
+    sm.note_release(_IdleSession(credit_mb, lambda: None))
+    return sm
+
+
+def test_b6_build_headroom_takes_the_credit(monkeypatch):
+    """The reviewer's killer of R5_B3c: 10500 - 3000 + 4096 = 11596; 12185.6 - 11596 = 589.6 MB."""
+    build = _one_ended(monkeypatch, 3000).memory_facts()["admission"]["build"]
+    assert build == {"admit": True, "headroom_mb": 589.6}, build
+
+
+def test_b6_build_admit_takes_the_credit_once(monkeypatch):
+    """The reviewer's killer of R1g (a double credit that admits): 10500 - 2000 + 4096 = 12596 >
+    12185.6: refused, headroom -410.4 MB; admit and headroom from one ledger value."""
+    build = _one_ended(monkeypatch, 2000).memory_facts()["admission"]["build"]
+    assert build == {"admit": False, "headroom_mb": -410.4}, build
+
+
+def test_b6_r3c_a_tier_read_that_raises_does_not_stop_the_sweep(monkeypatch):
+    order: List[str] = []
+    sm = _idle_pool(monkeypatch, order, "critical", cached="critical")
+
+    def broken() -> Any:
+        order.append("read")
+        raise OSError("cgroup file gone")
+
+    sm.memory.read = broken  # type: ignore[method-assign]
+    asyncio.run(sm.cleanup_once())
+    assert order[0] == "read" and order.count("full_gc") == 3 and order[-1] == "relief", order
+
+
+def test_b6_mem4_3_a_build_at_its_own_provers_cap_is_a_failed_build(fake_build, tmp_path, monkeypatch):  # noqa: F811
+    """MEM4-3: Poly/ML at its own cap prints "Run out of store", then "Failed to recover", and
+    exits 1; no process fact says memory, so the build is a verdict: 200, success false,
+    retry change_input (the same text fails again at the same cap)."""
+    from server.app.services import build_verify  # noqa: PLC0415
+    from tests.test_round2_fixes2_memory import KILL_THEORY, _bigstep  # noqa: PLC0415
+    from tests.test_round2_fixes_memory import _big_mgr  # noqa: PLC0415
+    monkeypatch.setattr(build_verify, "session_return_code", lambda *_a, **_k: 1)
+    mgr, _other = _big_mgr(tmp_path, "ok")
+    fake_build["rc"] = 1
+    fake_build["err"] = b"Run out of store - interrupting threads\nFailed to recover - exiting\n"
+    r = _bigstep(mgr, KILL_THEORY)
+    body = r.json()
+    assert r.status_code == 200 and body["success"] is False and body["retry"] == "change_input", body
+
+
+from tests.test_isolation_round2_bigstep import fake_build  # noqa: E402,F401  (fixture)
