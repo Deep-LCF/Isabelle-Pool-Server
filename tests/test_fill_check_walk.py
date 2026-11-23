@@ -47,7 +47,7 @@ def test_an_obtained_fact_a_proof_uses_rests_on_the_obtain_s_sorry():
     for label in ("SORRY3-2 obtain: show using hk, by blast", "SORRY3-2 obtain: the proof uses hk itself"):
         assert rec[label].startswith("sorry_hyp=hk\tline:7\t?\t?"), rec[label]
         assert "check=ok" not in rec[label]
-    assert rec["tip SORRY3-2 obtain: by blast"].startswith("ips_local:hk")
+    assert rec["tip SORRY3-2 obtain: by blast"].startswith("ips_hyp:hk")  # an assumption (A2)
     assert rec["obtain: unnamed obtained fact, chained"].startswith("sorry_hyp=\t\t?\t?")
     # a clean proof of the obtain that rests on a sorry lemma: that lemma is named
     assert "sorry_hyp=hk\tline:7\tScratch.m2_false\tm2_false" in rec[
@@ -85,7 +85,7 @@ def test_sorry4_3b_a_consider_case_fact_rests_on_the_consider_s_sorry_and_prior_
     names it, and the case fact a proof uses rests on it, as an obtain's fact does."""
     rec = _record()
     assert rec["consider sorry, case a, using a"] == "sorry_hyp=a\tline:10\t?\t? | prior=an unnamed sorry"
-    assert rec["tip consider sorry, case a, using a"].startswith("ips_local:a\tline:10")
+    assert rec["tip consider sorry, case a, using a"].startswith("ips_hyp:a\tline:10")
     # a proof that does not use the case fact is clean; the lemma still rests on the consider
     assert rec["consider sorry, case b, a proof that does not use the case fact"] == \
         "check=ok | prior=an unnamed sorry"

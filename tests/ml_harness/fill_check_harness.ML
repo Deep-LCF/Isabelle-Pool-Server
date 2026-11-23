@@ -42,6 +42,13 @@ fun case_tip label body text =
     Exn.Res res => show_answer ("tip " ^ label) (sort_strings res)
   | Exn.Exn exn => writeln ("CASE tip " ^ label ^ " => RAISED " ^ Runtime.exn_message exn));
 
+(* the interactive check of each suggestion, as the sledgehammer query answers it (A2) *)
+fun case_checked label body i methods =
+  (case Exn.result (fn () => Repl.checked_methods i (last_state body) methods) () of
+    Exn.Res res =>
+      show_answer ("checked " ^ label) (map (fn (m, (k, why)) => k ^ "=" ^ why ^ "\t" ^ m) res)
+  | Exn.Exn exn => writeln ("CASE checked " ^ label ^ " => RAISED " ^ Runtime.exn_message exn));
+
 (* -- the earlier E4 cases -- *)
 val _ = case_check "M2 using m2_false by auto" "lemma t1: \"(1::nat) = 2 | False\"" "using m2_false by auto";
 val _ = case_check "simp-sorry by auto" "lemma t2: \"f 3 = 0\"" "by auto";
@@ -175,3 +182,35 @@ val _ = case_check "schematic goal with a clean prior"
 val _ = case_check "subgoal leaf with premises"
   (cat_lines ["lemma sg: \"(A::bool) --> A & True\"", "  apply (intro impI conjI)", "  subgoal premises prems"])
   "using prems by simp";
+
+(* -- third fix round A2 (SORRY4-2): Sledgehammer's `apply` / `prefer i apply` suggestions on a
+   goal with two or more subgoals are checked interactively; an assumption is named as one -- *)
+val two_body = cat_lines ["lemma ap: \"rev [] = ([]::nat list) & True\"", "  apply (rule conjI)"];
+val _ = case_tip "apply on the first of two subgoals" two_body "apply simp";
+val _ = case_tip "prefer 2 apply" two_body "prefer 2 apply simp";
+val _ = case_tip "apply resting on a simp sorry lemma"
+  (cat_lines ["lemma ap2: \"f 3 = 0 & True\"", "  apply (rule conjI)"]) "apply simp";
+val _ = case_checked "apply suggestions on two subgoals"
+  (cat_lines ["lemma ap3: \"f 3 = 0 & True\"", "  apply (rule conjI)"]) 1
+  ["apply simp", "prefer 2 apply simp", "apply (rule TrueI)"];
+val _ = case_checked "an obtained fact is named as an assumption" obtain_body 1 ["by blast"];
+val _ = case_checked "a last qed with a method is not checked"
+  two_body 1 ["qed simp"];
+val _ = case_check "fill: a last apply is not a closed proof" two_body "apply simp";
+
+(* -- the interactive sledgehammer query on such a goal, with try0's methods as its only provers
+   (sledgehammer_params; no solver runs): what the live test tests/live/test_sledgehammer_apply_live.py
+   asks the server; only the structured lines are printed (the timings vary) -- *)
+fun case_hammer label body =
+  (case Exn.result (fn () => Repl.sledgehammer_results 20 1 (last_state body)) () of
+    Exn.Res res =>
+      show_answer ("hammer " ^ label)
+        (filter (fn l => exists (fn p => String.isPrefix p l)
+          ["outcome=", "method=", "rests_on_sorry=", "unchecked="]) res)
+  | Exn.Exn exn => writeln ("CASE hammer " ^ label ^ " => RAISED " ^ Runtime.exn_message exn));
+val _ = case_hammer "simp only, two subgoals"
+  (cat_lines ["sledgehammer_params [provers = \"simp\"]",
+    "lemma ah: \"rev [] = ([]::nat list) & True\"", "  apply (rule conjI)"]);
+val _ = case_hammer "simp only, two subgoals, a simp sorry lemma"
+  (cat_lines ["sledgehammer_params [provers = \"simp\"]",
+    "lemma ah2: \"f 3 = 0 & True\"", "  apply (rule conjI)"]);

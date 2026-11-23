@@ -12,7 +12,7 @@ from server.app.errors import Retry, State
 from server.app.services.unicode_normaliser import ascii_output
 from server.app.services.success_checker import (
     SH_ERROR, SH_NOT_RUN, SH_PROVED, SH_TIMEOUT, classify_sledgehammer, resting_error,
-    sledgehammer_fields, sledgehammer_resting)
+    resting_retry, sledgehammer_fields, sledgehammer_resting)
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
 from ..memory_hooks import override_error, run_with_memory_hooks, track_atps
@@ -63,9 +63,8 @@ async def sledgehammer(
     elif outcome == SH_TIMEOUT:  # stopped at the server's budget (reason), or the provers' own
         error, state = fields.get("reason"), State.UNCHANGED.value
         retry = (Retry.CHANGE_INPUT if fields.get("reason") else Retry.LARGER_TIMEOUT).value
-    elif resting and outcome != SH_PROVED:
-        error, state, retry = resting_error(resting), State.UNCHANGED.value, (
-            Retry.CHANGE_INPUT if any(r["lemmas"] for r in resting) else Retry.SAFE).value
+    elif resting and outcome != SH_PROVED:  # never `safe`: the same call meets the same (A2)
+        error, state, retry = resting_error(resting), State.UNCHANGED.value, resting_retry(resting)
     metrics.sledgehammer_total.labels("success" if found else "failure").inc()
     logger.info(
         "sledgehammer finished found=%s suggestions=%s elapsed=%.2f",

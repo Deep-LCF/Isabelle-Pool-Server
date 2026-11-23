@@ -341,8 +341,8 @@ def test_a_suggestion_resting_on_sorry_is_no_success_and_listed_apart():
     outcome, method = sc.classify_sledgehammer(M2_LINES)
     assert (outcome, method) == ("rests_on_sorry", None)
     resting = sc.sledgehammer_resting(M2_LINES)
-    assert resting == [{"method": "using m2_false by simp", "lemmas": ["m2_false"], "reason": None},
-                       {"method": "by (metis m2_false)", "lemmas": ["m2_false"], "reason": None}]
+    assert resting == [{"method": "using m2_false by simp", "lemmas": ["m2_false"], "assumptions": [], "reason": None},
+                       {"method": "by (metis m2_false)", "lemmas": ["m2_false"], "assumptions": [], "reason": None}]
     shown, _fields = sc.sledgehammer_fields(M2_LINES)
     # owner Q3 (second fix round A5, SORRY3-6 inverted): a proof resting on sorry leaves the
     # printed list too; it stays only in rests_on_sorry
@@ -379,7 +379,7 @@ def test_the_routes_say_why_a_found_proof_is_no_success():
     finally:
         app.dependency_overrides.pop(get_session_manager, None)
     assert tip["success"] is False and tip["outcome"] == "rests_on_sorry" and tip["method"] is None
-    assert tip["rests_on_sorry"][0] == {"method": "using m2_false by simp", "lemmas": ["m2_false"], "reason": None}
+    assert tip["rests_on_sorry"][0] == {"method": "using m2_false by simp", "lemmas": ["m2_false"], "assumptions": [], "reason": None}
     assert "m2_false" in tip["error"] and (tip["state"], tip["retry"]) == ("unchanged", "change_input")
     assert at["found"] is False and at["outcome"] == "rests_on_sorry" and at["method"] is None
     assert at["rests_on_sorry"][1]["method"] == "by (metis m2_false)" and "m2_false" in at["error"]

@@ -17,9 +17,12 @@ OUTCOMES = ("proved | rests_on_sorry (every proof found rests on a lemma that st
             "sorry) | none | timeout | error")
 METHOD = "The first 'Try this:' method text that rests on no sorry, timing cut."
 RESTS = ("The proofs found that are no success (FILL2-10, owner ii = (a)), each {method: str, "
-         "lemmas: [str], reason: str | null}: `lemmas` names the lemmas still containing sorry it "
-         "rests on; a proof that could not be checked has no lemmas and a `reason`. A step may "
-         "still use one; the step then reports `used_sorry`.")
+         "lemmas: [str], assumptions: [str], reason: str | null}: `lemmas` names the lemmas "
+         "still containing sorry it rests on, `assumptions` the assumptions it uses whose proof "
+         "block rests on sorry (an obtain or consider … sorry fact); a proof that could not be "
+         "checked has neither and a `reason`. An `apply` or `prefer i apply` suggestion (a goal "
+         "with two or more subgoals) is checked on its subgoal as a `by` is. A step may still "
+         "use one; the step then reports `used_sorry`.")
 
 
 class SledgehammerRequest(BaseModel):
@@ -66,3 +69,7 @@ class SledgehammerAtResponse(BaseModel):
     preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out (REPL-29)
     method: Optional[str] = Field(default=None, description=METHOD)
     rests_on_sorry: List[Dict[str, Any]] = Field(default_factory=list, description=RESTS)
+    # when every proof found is in rests_on_sorry (third fix round A2): unchanged, and
+    # change_input (each rests on sorry) or unknown (a check could not run)
+    state: Optional[str] = Field(default=None, description=ANSWER_STATE)
+    retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)

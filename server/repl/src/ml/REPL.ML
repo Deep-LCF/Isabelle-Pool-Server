@@ -71,6 +71,7 @@ sig
     int -> int -> int -> string -> bool -> string list -> Toplevel.state -> string list
   val fill_probe: int -> int -> int -> Toplevel.state -> string list
   val sorry_culprits: bool -> int -> string -> Toplevel.state -> string list
+  val checked_methods: int -> Toplevel.state -> string list -> (string * (string * string)) list
   val fill_check: int -> string -> Toplevel.state -> string list
   val mem_stats: unit -> string list
 end;
@@ -280,11 +281,20 @@ fun finished immed st =
 
 (* the goal thm of the proof's last command, once it has run; `closed`: the proof must close
    the host goal (the fill job); else it may leave goals (an interactive suggestion for
-   subgoal `i`, which is tried first) *)
+   subgoal `i`, which is tried first). Interactively, a last `apply` runs as the command it is
+   and its goal is read, open or not: Sledgehammer prints `apply m` and `prefer i apply m` for
+   a goal with two or more subgoals (Isabelle2026 sledgehammer_proof_methods.ML:230-232), the
+   `prefer` running before it as the text's own command (third fix round A2, SORRY4-2) *)
 fun closing closed i st span =
   let
     val toks = filter Token.is_proper (Command_Span.content span);
+    val thy = Proof_Context.theory_of (Toplevel.context_of st);
   in
+    (case span_name span of
+      "apply" =>
+        if closed then error "cannot check a proof that ends with \"apply\""
+        else goal_of (Toplevel.command_exception (parse_span thy (Command_Span.content span)) st)
+    | _ =>
     (case span_name span of
       "by" =>
         let
@@ -306,7 +316,7 @@ fun closing closed i st span =
     | "qed" =>
         if length toks = 1 then finished true st
         else error "cannot check a proof that ends with `qed <method>`"
-    | name => error ("cannot check a proof that ends with " ^ quote name))
+    | name => error ("cannot check a proof that ends with " ^ quote name)))
   end;
 
 (* every context of the proof's open blocks, outermost first: each one's assumptions extend
@@ -481,10 +491,13 @@ fun check_proof closed i text st =
       |> fold (fn (goal, _) => union (op =) (no_probe (walk thy [Thm.solve_constraints goal]))) climbed;
   in {own = own, hyps = hyps, prior = prior} end;
 
-(* the interactive answers' names of everything a proof rests on *)
+(* the interactive answers' names of everything a proof rests on; an assumption is named as one
+   ("ips_hyp:<fact>\t<key>"), not as a lemma (third fix round A2, SORRY4-2 (b)) *)
+val hyp_mark = "ips_hyp:";
+
 fun sorry_culprits closed i text st =
   let val {own, hyps, ...} = check_proof closed i text st
-  in own @ map (fn (name, key, _) => if name = "" then "?" else local_mark ^ name ^ "\t" ^ key) hyps end;
+  in own @ map (fn (name, key, _) => hyp_mark ^ name ^ "\t" ^ key) hyps end;
 
 fun first_line exn =
   (case split_lines (XML.content_of (YXML.parse_body (Runtime.exn_message exn))) of
@@ -506,6 +519,10 @@ fun hyp_line thy (name, key, rests) =
 
 fun culprit_name thy name =
   if name = "?" then "a fact proved by sorry that has no name"
+  else if String.isPrefix hyp_mark name then
+    (case hd (space_explode "\t" (unprefix hyp_mark name)) of
+      "" => "an assumption with no name"
+    | fact => "assumption " ^ fact)
   else if String.isPrefix local_mark name then hd (space_explode "\t" (unprefix local_mark name))
   else short_name thy name;
 

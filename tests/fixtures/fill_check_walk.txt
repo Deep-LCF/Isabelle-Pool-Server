@@ -1,4 +1,4 @@
-# REPL.ML sha256 56dfd632432985c1d50a6e7c98491d921708eb93810960a36c14cd56fca44a22
+# REPL.ML sha256 4161b8f152d374f335c8f4c16e665bd5356f90d6b72c141b3eccf36ac0accf91
 CASE M2 using m2_false by auto => proves=Scratch.t1	t1 | sorry=Scratch.m2_false	m2_false
 CASE simp-sorry by auto => proves=Scratch.t2	t2 | sorry=Scratch.bad	bad
 CASE ok rev => proves=Scratch.t3	t3 | check=ok
@@ -8,7 +8,7 @@ CASE apply chain ok => proves=Scratch.t6	t6 | check=ok
 CASE local using h1 => sorry_local=h1	line:8
 CASE local using p ok => check=ok
 CASE SORRY3-2 obtain: show using hk, by blast => sorry_hyp=hk	line:7	?	? | prior=an unnamed sorry
-CASE tip SORRY3-2 obtain: by blast => ips_local:hk	line:7
+CASE tip SORRY3-2 obtain: by blast => ips_hyp:hk	line:7
 CASE SORRY3-2 obtain: the proof uses hk itself => sorry_hyp=hk	line:7	?	? | prior=an unnamed sorry
 CASE obtain: a proof that does not use the obtained fact => check=ok | prior=an unnamed sorry
 CASE obtain: unnamed obtained fact, chained => sorry_hyp=		?	? | prior=an unnamed sorry
@@ -28,7 +28,7 @@ CASE SORRY3-1c a new unnamed [simp] sorry fact after a subgoal sorry => proves=S
 CASE SORRY3-3a unnamed have then show => sorry_unnamed=1
 CASE SORRY3-3 calculation => sorry_unnamed=1
 CASE consider sorry, case a, using a => sorry_hyp=a	line:10	?	? | prior=an unnamed sorry
-CASE tip consider sorry, case a, using a => ips_local:a	line:10
+CASE tip consider sorry, case a, using a => ips_hyp:a	line:10
 CASE consider sorry, case b, a proof that does not use the case fact => check=ok | prior=an unnamed sorry
 CASE consider proved, case a, using a => check=ok
 CASE induct, a sorry base case, the step uses its hypothesis => check=ok | prior=an unnamed sorry
@@ -38,3 +38,12 @@ CASE schematic goal => proves=Scratch.s	s | error=the host goal has schematic va
 CASE schematic goal, the proof uses m2_false => proves=Scratch.s2	s2 | sorry=Scratch.m2_false	m2_false
 CASE schematic goal with a clean prior => proves=Scratch.s3	s3 | check=ok
 CASE subgoal leaf with premises => check=ok
+CASE tip apply on the first of two subgoals => 
+CASE tip prefer 2 apply => 
+CASE tip apply resting on a simp sorry lemma => Scratch.bad
+CASE checked apply suggestions on two subgoals => rests_on_sorry=bad	apply simp | clean=	prefer 2 apply simp | unchecked=Failed to apply proof method:	apply (rule TrueI)
+CASE checked an obtained fact is named as an assumption => rests_on_sorry=assumption hk	by blast
+CASE checked a last qed with a method is not checked => unchecked=cannot check a proof that ends with `qed <method>`	qed simp
+CASE fill: a last apply is not a closed proof => proves=Scratch.ap	ap | error=cannot check a proof that ends with "apply"
+CASE hammer simp only, two subgoals => outcome=some | method=apply simp
+CASE hammer simp only, two subgoals, a simp sorry lemma => outcome=some | rests_on_sorry=bad	apply simp | rests_on_sorry=bad, m2_false	using m2_false apply simp

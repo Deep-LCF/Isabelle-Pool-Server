@@ -58,10 +58,16 @@ def _tries(line: str, method: str) -> bool:
     return after == method or after.startswith(method + " (")
 
 
+#: REPL.ML's names of an assumption a proof uses whose block (or rule) rests on sorry (A2)
+_ASSUMPTION = ("assumption ", "an assumption with no name")
+
+
 def sledgehammer_resting(lines: Optional[List[str]]) -> List[Dict[str, Any]]:
     """The proofs sledgehammer found that are no success (FILL2-10, owner ii = (a)): each
-    ``{method, lemmas, reason}``; ``lemmas`` names the lemmas still containing sorry it rests
-    on, ``reason`` says why one could not be checked."""
+    ``{method, lemmas, assumptions, reason}``; ``lemmas`` names the lemmas still containing
+    sorry it rests on, ``assumptions`` the assumptions it uses whose block rests on sorry (an
+    ``obtain … sorry`` or ``consider … sorry`` fact: third fix round A2, SORRY4-2), ``reason``
+    says why one could not be checked (then both lists are empty)."""
     out: List[Dict[str, Any]] = []
     for line in lines or []:
         text = str(line).strip()
@@ -70,12 +76,22 @@ def sledgehammer_resting(lines: Optional[List[str]]) -> List[Dict[str, Any]]:
         key, _, rest = text.partition("=")
         what, _, method = rest.partition("\t")
         if key == "rests_on_sorry":
-            out.append({"method": method.strip(), "lemmas": [n.strip() for n in what.split(",") if n.strip()],
+            names = [n.strip() for n in what.split(",") if n.strip()]
+            out.append({"method": method.strip(),
+                        "lemmas": [n for n in names if not n.startswith(_ASSUMPTION)],
+                        "assumptions": [n.removeprefix("assumption ") for n in names
+                                        if n.startswith(_ASSUMPTION)],
                         "reason": None})
         else:
-            out.append({"method": method.strip(), "lemmas": [],
+            out.append({"method": method.strip(), "lemmas": [], "assumptions": [],
                         "reason": f"it could not be checked for sorry ({what.strip()})"})
     return out
+
+
+def rests(row: Dict[str, Any]) -> bool:
+    """A found proof that rests on sorry (a lemma or an assumption), as opposed to one that
+    could not be checked."""
+    return bool(row.get("lemmas") or row.get("assumptions"))
 
 
 def classify_sledgehammer(
@@ -98,7 +114,7 @@ def classify_sledgehammer(
     rows = [str(l).strip() for l in shown if str(l).strip()]
     outcome = fields.get("outcome")
     if resting and not fields.get("method"):  # every proof found is no success (FILL2-10)
-        return (SH_RESTS_ON_SORRY if any(r["lemmas"] for r in resting) else SH_ERROR), None
+        return (SH_RESTS_ON_SORRY if any(rests(r) for r in resting) else SH_ERROR), None
     if outcome is not None:  # Sledgehammer's own verdict (REPL-29); the text is a fallback
         if outcome == "some":
             method = fields.get("method")
@@ -135,14 +151,35 @@ def classify_sledgehammer(
 
 
 def resting_error(resting: List[Dict[str, Any]]) -> str:
-    """Why no proof found is a success (FILL2-10): the lemmas still containing sorry, or the
-    check that could not run."""
+    """Why no proof found is a success (FILL2-10): the lemmas still containing sorry, the
+    assumptions whose block rests on sorry, and apart from them the proofs whose check could
+    not run (third fix round A2, SORRY4-2)."""
     lemmas = sorted({n for r in resting for n in r["lemmas"]})
+    assumptions = sorted({n for r in resting for n in r.get("assumptions") or []})
+    unchecked = [r for r in resting if not rests(r)]
+    parts = []
     if lemmas:
-        return (f"every proof found rests on {', '.join(lemmas)}, which still contains sorry "
-                "(see rests_on_sorry): prove that first, or use the proof as a step (it reports "
-                "used_sorry)")
-    return "no proof found could be checked for sorry: " + "; ".join(str(r["reason"]) for r in resting)
+        parts.append(f"rests on {', '.join(lemmas)}, which still contains sorry")
+    if assumptions:
+        parts.append(f"uses the assumption {', '.join(assumptions)}, whose proof block rests on "
+                     "sorry (an obtain or consider … sorry, or a rule that does)")
+    says = []
+    if parts:
+        says.append(f"{'every' if not unchecked else 'a'} proof found " + " and ".join(parts)
+                    + " (see rests_on_sorry): prove that first, or use the proof as a step (it "
+                    "reports used_sorry)")
+    if unchecked:
+        says.append(f"{len(unchecked)} proof(s) found could not be checked for sorry, so none is "
+                    "offered: " + "; ".join(str(r["reason"]) for r in unchecked))
+    return "; ".join(says)
+
+
+def resting_retry(resting: List[Dict[str, Any]]) -> str:
+    """The ``retry`` of an answer whose proofs are all in ``rests_on_sorry``: ``change_input``
+    when each rests on sorry (the same call meets the same lemmas); ``unknown`` when a check
+    could not run (the server cannot tell whether a retry helps; never ``safe``: the same call
+    may meet the same refusal; A2)."""
+    return "unknown" if any(not rests(r) for r in resting) else "change_input"
 
 
 ERROR_KIND_MEMORY = "memory"
