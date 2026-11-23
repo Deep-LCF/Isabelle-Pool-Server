@@ -320,14 +320,18 @@ class SessionManagerHelpersMixin:
             snap = after
         return snap
 
-    def would_admit_session(self: Any, field: Optional[str], snapshot: Any) -> Tuple[bool, Any]:  # the mixin's peers
+    def would_admit_session(self: Any, field: Optional[str], snapshot: Any,
+                            pending: Optional[int] = None) -> Tuple[bool, Any]:  # the mixin's peers
         """Whether a create of ``field`` would be admitted now, by the create path's own rule in a
         dry run (second fix round B3, MEM3-3): the relief (``_relief_loop``, each idle unleased
         candidate counted as freed by its last RSS reading, nothing closed), the budget rule with
         the release ledger (``admits_session``) and the pool size (one more session, the excess
         evicted from the idle unleased ones left). Returns the answer and the reading after the
-        counted evictions."""
+        counted evictions. ``pending``: the release ledger's credit, read once from the real
+        ``snapshot`` (third fix round B1, MEM4-1: never against a counted reading)."""
         extra = self.session_budget_bytes(field)
+        if pending is None:
+            pending = self.pending_release_bytes(snapshot)
         counted: Set[Any] = set()
 
         def count_one(snap: Any) -> Any:
@@ -341,7 +345,7 @@ class SessionManagerHelpersMixin:
 
         on = self.memory_management_enabled
         snap = self._relief_loop(snapshot, extra, count_one) if on else snapshot
-        mem_ok = (not on) or self.admits_session(snap, field, extra)
+        mem_ok = (not on) or self.admits_session(snap, field, extra, pending=pending)
         with self._lock:
             after = len(self._lru) - len(counted) + 1
             idle_left = sum(1 for sid, s in self._lru.items()
