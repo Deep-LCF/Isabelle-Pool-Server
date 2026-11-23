@@ -6,10 +6,19 @@ group.
   uses); the MCP's advice still said each row rests on a lemma (``lemmas``) or could not be
   checked (``reason``), and to prove "those lemmas". For an obtain/consider row both are empty.
   Now the advice and the tools' docstrings name ``assumptions`` and what to prove.
+- MCP5-6 and the agent-facing SORRY5-5 statement (A7): the ``isabelle_fill_sorries`` docstring
+  said "a ``consider … sorry`` rule entered at ``proof cases`` is the lemma's, not the proof's",
+  false since the third round's A3 (such a case fact that the proof uses rests on it). It now
+  states the current known limits the re-audit names: an assumption at an ``obtain … sorry``'s
+  level or equal to a sorry rule's case premise counts as resting on it, a later sibling's sorry
+  is not read, the climb stops at 16 levels, and the rule shapes the walk cannot see (the list
+  the ML helper writes in ``REPL.ML``; the line is marked for the main builder).
 
-The reviewer's scratch test ``r5audit_SORRY``'s ``test_sorry5_6_the_mcp_advice_names_lemmas_and_
-reasons_only``, inverted. Fakes only: no server."""
+The reviewer's scratch tests ``r5audit_SORRY``'s ``test_sorry5_6_the_mcp_advice_names_lemmas_and_
+reasons_only`` and ``test_sorry5_5…`` (the LSP statement), inverted. Fakes only: no server."""
 from __future__ import annotations
+
+import inspect
 
 import pytest
 
@@ -36,3 +45,29 @@ def test_c5_sorry5_6_the_sledgehammer_docstrings_name_the_assumptions(module):
                     .__doc__ or "").split())
     assert "{method, lemmas, assumptions, reason}" in doc
     assert "obtain" in doc and "consider" in doc
+
+
+def _fill_doc() -> str:
+    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+    return " ".join((fill_tools.isabelle_fill_sorries.__doc__ or "").split())
+
+
+def test_c5_mcp5_6_the_fill_docstring_drops_the_old_consider_limit():
+    doc = _fill_doc()
+    assert "is the lemma's, not the proof's" not in doc
+    assert "`consider … sorry`" in doc and "rests on it" in doc  # the case fact a proof uses
+
+
+def test_c5_mcp5_6_the_fill_docstring_states_the_current_limits():
+    doc = _fill_doc()
+    limits = doc.split("Known limits:", 1)[1]
+    print("C5 limits:", limits)
+    assert "equal to a case premise" in limits and "`obtain … sorry`" in limits
+    assert "later sibling" in limits and "16 levels" in limits
+    assert "cannot see" in limits and "REPL.ML" in limits
+
+
+def test_c5_the_limits_line_is_marked_for_the_main_builder():
+    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+    src = inspect.getsource(fill_tools)
+    assert "MAIN BUILDER" in src and "known limits" in src.split("MAIN BUILDER", 1)[1][:300]

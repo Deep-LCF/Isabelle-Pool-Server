@@ -95,6 +95,9 @@ async def _status(binding: Any) -> Dict[str, Any]:
         raise
 
 
+# MAIN BUILDER (fourth fix round A7/A4): the docstring's known limits below follow the re-audit
+# (SORRY5-5, MCP5-6); once the ML helper's A4 lands, copy its list of the shapes the walk still
+# cannot see from REPL.ML's known limits into the last sentence (agent-facing text).
 @tool()
 async def isabelle_fill_sorries(
     file_path: str,
@@ -160,9 +163,15 @@ async def isabelle_fill_sorries(
     reap, session_lost) and `final_check.cause` why the check did not confirm (null, or
     max_total_s, memory_critical, memory_error, release, close, reap, session_lost, job_error,
     load_failed, second_check): after `memory_error` whether a new job helps is unknown;
-    `memory_critical` is the tier alone (no memory error: read isabelle_memory_status()). Known limits: a plain
-    assumption at the same block level as an `obtain … sorry` counts as resting on it; a
-    `consider … sorry` rule entered at `proof cases` is the lemma's, not the proof's."""
+    `memory_critical` is the tier alone (no memory error: read isabelle_memory_status()). A case
+    fact of a rule that rests on sorry (a `consider … sorry`, a `cases`/`induct` rule of a sorry
+    lemma) that a proof uses rests on it, as a fact of an `obtain … sorry` does, and so does
+    that proof; `lemma_rests_on` names what every goal enclosing the target already rested on.
+    Known limits: an assumption at the level of an `obtain … sorry`, or one equal to a case
+    premise of such a rule, counts as resting on it; what an enclosing goal receives after the
+    target (a later sibling's sorry) is not read; the climb over enclosing goals stops at 16
+    levels; a case premise in a shape the walk cannot see (the server's list: REPL.ML's known
+    limits) is not counted."""
     binding, _ = await _bound_synced(file_path, ctx)
     text = binding.cached_text
     if text is None:
