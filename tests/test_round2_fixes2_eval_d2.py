@@ -6,8 +6,8 @@ its own is not "no facts": the default field's row answers, else the build's, an
 records which (``recovery_gate.fact``).
 
 The reviewer's scratch tests ``r3audit_EVAL/test_eval_r3.py::test_eval3_2`` and ``::test_eval3_4``,
-inverted. The fakes give B3's shape; one seed reads the real route of this tree and stays
-``xfail(strict=True)`` until B3 lands on the server. No Isabelle, no server process."""
+inverted. The fakes give B3's shape; one seed reads the real route of this tree (B3, cbb3c01, is
+in: the seed passes). No Isabelle, no server process."""
 
 from __future__ import annotations
 
@@ -162,8 +162,6 @@ def test_d2_the_gate_records_the_fact_of_its_last_read() -> None:
 # --- seed: the real route and the real create agree (B3, server side) -------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="B3 (round 5, server): admission.sessions[field].admit "
-                   "from the create path's own dry run; remove this mark when B3 lands")
 def test_d2_seed_on_the_real_route_the_gate_admits_what_a_create_admits(monkeypatch: Any) -> None:
     """The reviewer's EVAL3-2 setting: 80 % used, one released 3000 MB session idle, HOL
     estimate 2048 MB. A real create evicts the released session and is admitted; the facts
