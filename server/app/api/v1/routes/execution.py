@@ -19,7 +19,7 @@ from server.app.services.backend_waits import (
 )
 from server.app.services.import_coverage import as_header_failed, header_error_text, uncovered_imports
 from server.app.services import memory_suspension, strict_steps
-from server.app.services.build_memory import KILLED_TEXT
+from server.app.services.build_memory import KILLED_TEXTS
 from server.app.services.session_ops import op_wait_s, run_op
 from server.app.services.success_checker import ERROR_KIND_MEMORY, ERROR_KIND_PROVER_DIED
 from server.app.services.theory_parsing import parse_theory_header, suggested_field
@@ -373,12 +373,13 @@ async def execute_big_step(request: BigStepTheoryRequest, session_manager: Sessi
         field=request.field,
         timeout=request.timeout,
     )
-    failed = not result.success  # big-step keeps nothing: a failure leaves no state (G31)
-    error_kind = result.error_kind or (kind_for(result.error, session_manager) if failed else None)
+    # big-step keeps nothing: a failure leaves no state (G31); its memory error comes from process
+    # facts only, never the log's text (second fix round B1, MEM3-1)
+    error_kind = result.error_kind
     if error_kind == ERROR_KIND_MEMORY:  # no verdict: 503, every session suspended (decision 1)
         raise await memory_suspension.failed(  # killed by signal 9: the server's memory (B1)
             session_manager, what="a big-step build", state=State.UNCHANGED, error_text=result.error,
-            scope_hint="container" if result.error == KILLED_TEXT else None)
+            scope_hint="container" if result.error in KILLED_TEXTS else None)
     state, retry, note = bigstep_outcome(result.success, result.retry, error_kind)
     return CommandResponse(
         success=result.success,

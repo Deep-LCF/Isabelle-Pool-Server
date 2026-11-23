@@ -123,7 +123,8 @@ def test_b1_a_200_answer_that_is_no_verdict_is_recorded_as_no_verdict(world: Any
 
     async def oom(self: Any, **kw: Any) -> Any:
         return BigStepExecuteResult(success=False, error="Out of memory: Run out of store",
-                                    execution_time=1.0, mode="build", theory_verified=False)
+                                    execution_time=1.0, mode="build", theory_verified=False,
+                                    error_kind="memory")  # a process fact said so (B1, MEM3-1)
 
     sm, _sess = world
 

@@ -64,11 +64,10 @@ def test_a1_interrupt_counts_only_as_the_whole_message_at_critical():
     assert classify_error_kind("Undefined fact: interrupt_handler", memory_state="critical") is None
 
 
-def test_a1_a_log_line_counts_only_unindented():
-    log_memory_line = success_checker.log_memory_line
-    log = "*** " + HONEST_FAIL.replace("\n", "\n*** ")
-    assert log_memory_line(log) is None
-    assert log_memory_line(log + "\n*** Out of memory") == "*** Out of memory"
+def test_a1_no_log_text_reader_remains():
+    """A build's log carries the client's text: no log line decides memory (second fix round
+    B1, MEM3-1); the log reader of A7 is gone."""
+    assert not hasattr(success_checker, "log_memory_line")
 
 
 # ---- A1: S1–S3 inverted: a quoted pattern is a plain failed proof ---------------------------
@@ -291,16 +290,16 @@ def test_a7_a_build_that_exits_137_is_no_verdict_and_suspends_nothing_at_ok(api,
     _untouched(mgr, other)
 
 
-def test_a7_a_memory_line_past_the_log_tail_counts(api, fake_build, tmp_path):
+def test_a7_a_memory_line_in_the_log_alone_is_no_memory_error(api, fake_build, tmp_path):
+    """The log is client-shaped text: a memory line in it decides nothing (second fix round
+    B1, MEM3-1); the build is a plain failure unless a process fact says memory."""
     from tests.test_isolation_round2_bigstep import _post  # noqa: PLC0415
     mgr, other = _big_mgr(tmp_path, "ok")
     fake_build["rc"] = 1
     fake_build["err"] = ("*** Run out of store - interrupting threads\n" +
                          "*** some later output line\n" * 400).encode()
     r = _post(api(mgr))
-    body = r.json()
-    assert r.status_code == 503 and body["error"] == "memory_pressure", body
-    assert "Run out of store" in body["detail"], body
+    assert r.status_code == 200 and r.json().get("error_kind") is None, r.json()
     _untouched(mgr, other)
 
 

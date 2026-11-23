@@ -188,17 +188,6 @@ def classify_error_kind(
     return None
 
 
-def log_memory_line(log: Optional[str], memory_state: str = "unknown") -> Optional[str]:
-    """The first line of a build or console log that heads a memory message (the same rule as
-    ``classify_error_kind``, applied to every line, since a log does not mark where one message
-    ends): an indented line, such as a printed goal, never counts."""
-    for line in (log or "").splitlines():
-        head = message_head(line)
-        if head is not None and is_memory_head(head, memory_state):
-            return line.strip()
-    return None
-
-
 def get_raw_error_output(result: ReplResult) -> str:
     """Return raw stderr-like output without filtering."""
     try:

@@ -1,0 +1,106 @@
+"""Second fix round (BUILDER_BRIEF_ROUND2_FIXES2.md, 2026-11-23), Part B and C1: memory. The
+reviewer's scratch tests (``r3audit_MEM/snap/tests/test_mem3_scratch.py``) assert the behaviour
+found on ``22733a5``; here each is copied with its assertion inverted.
+
+B1 (MEM3-1): a build's memory failure is decided from process facts only (the build process's
+exit status, and the return code Isabelle records for the build's session in its own build log
+database), never from log text that a client's theory can shape.
+"""
+from __future__ import annotations
+
+import sqlite3
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from server.app.core.config import Server
+from server.app.dependencies import get_session_manager
+from server.app.main import app
+from tests.test_isolation_round2_bigstep import fake_build  # noqa: F401  (fixture)
+from tests.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
+from tests.test_round2_fixes_memory import _big_mgr, _two_clients, _untouched
+
+MB = 1024 * 1024
+
+
+def _bigstep(mgr: Any, theory: str, name: str = "Foo") -> Any:
+    app.dependency_overrides[get_session_manager] = lambda: mgr
+    try:
+        return TestClient(app, raise_server_exceptions=False).post(
+            "/api/v1/sessions/bigstep", json={"theory_name": name, "theory": theory, "timeout": 60})
+    finally:
+        app.dependency_overrides.pop(get_session_manager, None)
+
+
+KILL_THEORY = ("theory Foo imports Main begin\n"
+               "lemma l: \"''KILL SIGNAL'' = ''x''\" by (rule refl)\nend\n")
+KILL_LOG = (b'Build_x FAILED (see also "isabelle build_log -H Error Build_x")\n'
+            b'*** Failed to apply initial proof method (line 2 of "Foo.thy"):\n'
+            b"*** goal (1 subgoal):\n"
+            b"***  1. ''KILL SIGNAL'' = ''x''\n"
+            b'*** At command "by" (line 2 of "Foo.thy")\n')
+LITERAL_THEORY = ("theory Foo imports Main begin\n"
+                  "lemma l: \"True\" using \\<open>exception Size raised\\<close> by simp\nend\n")
+LITERAL_LOG = (b'Build_x FAILED (see also "isabelle build_log -H Error Build_x")\n'
+               b'*** Failed to retrieve literal fact (line 2 of "/tmp/x/Foo.thy"):\n'
+               b"*** exception Size raised\n"
+               b'*** At command "using" (line 2 of "/tmp/x/Foo.thy")\n')
+
+
+# ---- B1 (MEM3-1): process facts only -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["permissive", "strict"])
+@pytest.mark.parametrize("log", [KILL_LOG, LITERAL_LOG], ids=["kill_signal_goal", "literal_fact"])
+def test_b1_log_text_a_client_shapes_is_a_plain_failed_build(fake_build, tmp_path, monkeypatch,
+                                                              strict, log):
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", not strict)
+    mgr, other = _big_mgr(tmp_path, "critical")
+    fake_build["rc"], fake_build["out"], fake_build["err"] = 1, log, b""
+    r = _bigstep(mgr, KILL_THEORY if log is KILL_LOG else LITERAL_THEORY)
+    body = r.json()
+    assert r.status_code in (200, 422) and body.get("error") != "memory_pressure", body
+    _untouched(mgr, other)  # not even at critical
+
+
+def test_b1_a_build_process_killed_by_signal_9_is_still_a_memory_error(fake_build, tmp_path):
+    mgr, other = _big_mgr(tmp_path, "ok")
+    fake_build["rc"], fake_build["err"] = 137, b"some output\n"
+    body = _bigstep(mgr, KILL_THEORY).json()
+    assert body.get("error") == "memory_pressure" and body["memory_scope"] == "container", body
+
+
+def _session_db(heaps: Path, session: str, rc: int) -> Path:
+    log = heaps / "polyml-test" / "log"
+    log.mkdir(parents=True, exist_ok=True)
+    db = log / f"{session}.db"
+    with sqlite3.connect(db) as con:
+        con.execute("CREATE TABLE isabelle_session_info (session_name TEXT PRIMARY KEY, "
+                    "return_code INTEGER)")
+        con.execute("INSERT INTO isabelle_session_info VALUES (?, ?)", (session, rc))
+    return db
+
+
+def test_b1_the_sessions_own_return_code_in_isabelles_build_db_is_read(tmp_path, monkeypatch):
+    from server.app.services import build_memory  # noqa: PLC0415
+    monkeypatch.setenv("ISABELLE_HEAPS", str(tmp_path / "heaps"))
+    _session_db(tmp_path / "heaps", "Build_x", 137)
+    since = time.time() - 5
+    assert build_memory.session_return_code("Build_x", since) == 137
+    assert build_memory.session_return_code("Build_y", since) is None  # no such session
+    assert build_memory.session_return_code("Build_x", time.time() + 60) is None  # stale db
+    fact = build_memory.build_memory_fact(1, 137)
+    assert fact is not None and "137" in fact
+    assert build_memory.build_memory_fact(1, 1) is None and build_memory.build_memory_fact(1, None) is None
+
+
+def test_b1_no_log_text_reader_is_left_on_the_big_step_path():
+    import inspect  # noqa: PLC0415
+
+    from server.app.services import build_memory, build_verify  # noqa: PLC0415
+    for mod in (build_memory, build_verify):
+        src = inspect.getsource(mod)
+        assert "log_memory_line" not in src and "KILL SIGNAL" not in src, mod.__name__

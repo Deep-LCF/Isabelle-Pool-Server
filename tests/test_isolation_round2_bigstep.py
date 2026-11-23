@@ -134,7 +134,7 @@ def test_p7_bigstep_memory_failure_is_no_verdict(api, fake_build, tmp_path):
     """The reviewer's scratch test, inverted, then the owner's decision 1 (2026-11-20): a build
     that fails with Isabelle's out-of-memory line is no verdict: 503 memory_pressure, state
     unchanged, retry unknown (no wait advised; B2's 200 after_seconds is replaced)."""
-    fake_build["rc"] = 1
+    fake_build["rc"] = 137  # killed by signal 9: a process fact (second fix round B1, MEM3-1)
     fake_build["err"] = b"*** Out of memory\n"
     r = _post(api(_BigStepManager(tmp_path)))
     body = r.json()
@@ -144,14 +144,14 @@ def test_p7_bigstep_memory_failure_is_no_verdict(api, fake_build, tmp_path):
     assert "no verdict" in body["detail"]
 
 
-def test_p7_an_interrupt_at_critical_memory_is_no_verdict(api, fake_build, tmp_path):
-    """The route's classifier also calls a bare ``Interrupt`` at the ``critical`` tier memory:
-    the same answer."""
+def test_p7_an_interrupt_in_the_log_at_critical_decides_nothing(api, fake_build, tmp_path):
+    """The log is client-shaped text: an ``Interrupt`` line in it, even at the critical tier, is
+    no memory fact (second fix round B1, MEM3-1); the build is a plain failure."""
     fake_build["rc"] = 1
     fake_build["err"] = b"*** Interrupt\n"
     r = _post(api(_BigStepManager(tmp_path, memory_state="critical")))
     body = r.json()
-    assert r.status_code == 503 and body["retry"] == "unknown", body
+    assert r.status_code == 200 and body.get("error_kind") is None, body
 
 
 def test_p7_a_proof_failure_still_answers_change_input(api, fake_build, tmp_path):

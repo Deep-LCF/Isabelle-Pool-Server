@@ -276,7 +276,8 @@ def test_r1_a_big_step_build_that_ran_out_of_memory_answers_503_and_suspends(api
     async def oom_build(*a: Any, **k: Any) -> Any:
         from server.app.services.internal_models import BigStepExecuteResult  # noqa: PLC0415
         return BigStepExecuteResult(success=False, error="*** Out of memory", retry="change_input",
-                                    execution_time=0.1, theory_verified=False)
+                                    execution_time=0.1, theory_verified=False,
+                                    error_kind="memory")  # a process fact said so (B1, MEM3-1)
 
     mgr = _Big()
     mgr.verifier.verify = oom_build  # type: ignore[method-assign]
