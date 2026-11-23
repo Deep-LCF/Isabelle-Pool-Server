@@ -1,4 +1,4 @@
-# REPL.ML sha256 6b803181e52b821969c6dc843c832fed00980110a23f8dc721ca3e6cd9b29ca0
+# REPL.ML sha256 d3a5094359f79abd09da0789e5e172d6fb964487d458068866c8d24ad1ef9571
 CASE M2 using m2_false by auto => proves=Scratch.t1	t1 | sorry=Scratch.m2_false	m2_false
 CASE simp-sorry by auto => proves=Scratch.t2	t2 | sorry=Scratch.bad	bad
 CASE ok rev => proves=Scratch.t3	t3 | check=ok
@@ -54,3 +54,15 @@ CASE forked: the earlier case proved, the later case's clean proof => check=ok
 CASE checked forked: the earlier case proved, the later case's clean proof => clean=	by simp
 CASE forked: a failed obtain, a proof that uses its fact => check=ok | prior=a proof that failed
 CASE hammer simp only, forked: a failed earlier case => outcome=some | method=by simp
+CASE raw block: consider sorry, case a, using a => proves_local=h	line:13 | sorry_hyp=a	line:10	?	? | prior=an unnamed sorry
+CASE tip raw block: consider sorry, case a, using a => ips_hyp:a	line:10
+CASE raw block: consider proved, case a, using a => proves_local=h	line:13 | check=ok
+CASE a sorry induction rule with ALL and -->, the step uses its hypothesis => sorry_hyp=ih	line:14	Scratch.my_ind2	my_ind2 | prior=my_ind2
+CASE apply induct rule with ALL and -->: a sorry rule, subgoal premises => sorry_hyp=p	line:10	Scratch.my_ind2	my_ind2 | prior=my_ind2
+CASE apply induct rule: a sorry rule, subgoal premises => sorry_hyp=p	line:9	Scratch.my_ind	my_ind | prior=my_ind
+CASE apply cases rule: a sorry rule, subgoal premises => sorry_hyp=p	line:8	Scratch.my_cases	my_cases | prior=my_cases
+CASE apply induct, a clean rule, subgoal premises => check=ok
+CASE proof (rule r), a sorry rule, fix and assume => sorry_hyp=ih	line:11	Scratch.my_ind	my_ind | prior=my_ind
+CASE a sorry induction rule, a have inside the case uses its hypothesis => proves_local=h	line:11 | sorry_hyp=2	line:10	Scratch.my_ind	my_ind | prior=my_ind
+CASE a sorry induction rule, an obtained fact of the case is no case premise => check=ok | prior=my_ind
+CASE f.induct after termination sorry, the step uses its hypothesis => sorry_hyp=2	line:12	Scratch.g.induct	g.induct | prior=g.induct

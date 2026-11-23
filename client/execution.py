@@ -230,8 +230,9 @@ class ExecutionMixin(ClientBase):
         rests on no ``sorry`` that the suggestion itself uses (Isabelle's record of its
         dependencies is walked, with the sort constraints solved: ``rule``, ``fact`` and the
         classical reasoner only insert them, Isabelle2026 thm.ML:2556-2558; and the
-        assumptions it uses of an ``obtain … sorry`` block or a ``consider … sorry`` case;
-        FILL2-10); ``method`` is the first such one. An ``apply`` or ``prefer i apply``
+        assumptions it uses of an ``obtain … sorry`` block, or equal to a case premise of a rule
+        resting on sorry: a ``consider … sorry`` case, a ``cases``/``induct`` rule, ``proof
+        (rule r)``, ``subgoal premises``; FILL2-10); ``method`` is the first such one. An ``apply`` or ``prefer i apply``
         suggestion (a goal with two or more subgoals) is checked on its subgoal as a ``by``
         is. What the goal already rested on before the suggestion is not counted. A
         suggestion that rests on sorry, or that could not be checked, is listed only in
@@ -319,15 +320,23 @@ class ExecutionMixin(ClientBase):
         session, the job's own exception, a release, a close, the reap, a stop after a memory
         error, ``max_total_s``) or when the check could not finish, a row whose own proof rests
         on no sorry stays ``proved`` with ``confirmed: false``; a row that waited for the check
-        is ``rests_on_sorry`` with ``confirmed: false`` and a reason naming that end. A case
-        fact of a ``consider … sorry`` (or of an induction rule resting on ``sorry``) that a
-        proof uses rests on it, as a fact obtained by ``obtain … sorry`` does; ``lemma_rests_on``
+        is ``rests_on_sorry`` with ``confirmed: false`` and a reason naming that end. An
+        assumption a proof uses that equals a case premise of a rule resting on ``sorry`` rests
+        on it, as a fact obtained by ``obtain … sorry`` does, in Isar and apply style: a
+        ``consider … sorry`` case, a ``cases``/``induct`` rule (also one stated with ``∀``/``⟶``),
+        ``proof (rule r)`` with ``fix``/``assume``, ``f.induct`` after ``termination sorry``,
+        ``subgoal premises`` after ``apply (cases rule: r)``, also inside a raw ``{ … }`` block;
+        an ``obtain``ed or ``define``d fact of the case is no case premise. ``lemma_rests_on``
         names what every goal enclosing the target already rested on (a ``consider … sorry``
-        at ``proof cases``, a ``cases``/``induct`` rule, a ``using`` fact), read again in
-        ``patched_text`` by the final check. Known limits: an assumption at the level of an
-        ``obtain … sorry``, or one equal to a case premise of such a rule, counts as resting
-        on it; what an enclosing goal receives after the target (a later sibling's proof) is
-        not in ``lemma_rests_on``."""
+        at ``proof cases``, a ``cases``/``induct`` rule, a ``using`` fact; an earlier sibling's
+        ``sorry``; "a proof that failed" for an earlier proof that failed, never a sorry), read
+        again in ``patched_text`` by the final check. Known limits, not seen: what an enclosing
+        goal receives after the target (a later sibling's proof); goals above the 16th
+        enclosing one; in apply style, a sorry rule's subgoal premise used inside the subgoal
+        without ``subgoal premises``; a rule whose premise has not the shape of the case it
+        made. Counted although unused: an assumption at the level of an ``obtain … sorry``; a
+        theorem of the same enclosing goal whose premise has the case premise's shape (a sorry
+        fact given by ``using`` before ``proof``)."""
         body: dict[str, Any] = {
             "text": text,
             "mode": mode,

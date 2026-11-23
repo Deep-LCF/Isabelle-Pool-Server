@@ -7,6 +7,9 @@ and names the failure apart (``lemma_rests_on: ["a proof that failed"]``, never 
 interactive sledgehammer offers the clean proof. Controls: the same texts with the earlier case
 proved.
 
+A4 (SORRY5-2 (1); owner Q2 (a), decision 4): a ``consider … sorry`` case fact used inside a raw
+``{ … }`` block is refused, as the same use without the block is (the control, unchanged).
+
 Light: the main server, one HOL session at a time, no build, and no solver: try0 settles the fill
 targets, and the provers are try0's ``simp`` only (the fill request's ``provers``; for the
 interactive query ``sledgehammer_params [provers = "simp"]``, Isabelle2026 sledgehammer.ML:409-418
@@ -104,3 +107,51 @@ def test_a3_the_interactive_sledgehammer_offers_the_later_case_s_proof(api: Api,
     assert at.status_code == 200, at.text[:400]
     assert b["found"] is True and b["outcome"] == "proved" and b["method"] == "by simp", b
     assert b["rests_on_sorry"] == [] and b["retry"] is None and b["error"] is None, b
+
+
+# ---- A4 (SORRY5-2 (1)): a `consider … sorry` case fact used inside a raw `{ … }` block is refused,
+# as the same use without the block is (decision 4). The climb used to stop at the block.
+
+def _consider_text(name: str, raw_block: bool) -> str:
+    use = ('      { have h: "x = (0::nat)" using a sorry }' if raw_block  # 10: the target
+           else '      have h: "x = (0::nat)" using a sorry')
+    return "\n".join([
+        f"theory {name} imports Main begin",
+        'lemma r: "(x::nat) = x"',
+        "proof -",
+        '  consider (a) "(x::nat) = 0" | (b) "(x::nat) = 1" sorry',  # 4: false; stays sorry
+        "  then show ?thesis",
+        "  proof cases",
+        "    case a",
+        "    show ?thesis",
+        "    proof -",
+        use,
+        "      then show ?thesis by simp",
+        "    qed",
+        "  next",
+        "    case b",
+        "    show ?thesis by simp",
+        "  qed",
+        "qed",
+        "end",
+    ])
+
+
+@pytest.mark.both_modes
+@pytest.mark.parametrize("raw_block", [True, False])
+def test_a4_a_consider_sorry_case_fact_is_refused_inside_a_raw_block_too(api: Api, raw_block: bool) -> None:
+    name = "Rv52Raw" if raw_block else "Rv52Plain"
+    with api.session(label=f"live-r4-a4-{name}") as s:
+        s.enter(name)
+        r = s.post("fill_sorries", dict(FILL, text=_consider_text(name, raw_block)))
+        assert r.status_code == 202, r.text[:400]
+        body = _wait(s)
+    rows = {row["line"]: row for row in body["results"]}
+    consider, use = rows[4], rows[10]
+    print(f"\n{name}: consider {consider['outcome']}; use outcome={use['outcome']} method={use['method']!r} "
+          f"rests_on={use['rests_on']} confirmed={use['confirmed']} reason={use['reason']!r}")
+    assert body["status"] == "done", body
+    assert consider["outcome"] != "proved", consider
+    assert use["outcome"] != "proved" and use["method"] is None, use
+    assert "a" in use["rests_on"], use
+    assert 'have h: "x = (0::nat)" using a sorry' in body["patched_text"], body["patched_text"]

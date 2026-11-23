@@ -264,3 +264,65 @@ val _ = gen_hammer forked_last_state "simp only, forked: a failed earlier case"
    the failed ones when the session ends (build.ML: Execution.reset); they are the cases' own: drop
    them, so the harness session ends as it did *)
 val _ = Execution.reset ();
+
+(* -- fourth fix round A4 (SORRY5-2, SORRY5-3; owner Q2 (a), decision 4 for every rule that rests
+   on sorry, in Isar and apply style): a case premise is an assumption EQUAL to a premise of the
+   case's subgoal as instantiated in the enclosing goal; the rule behind it is a theorem node of
+   that goal whose premise states it -- *)
+val my_ind = "lemma my_ind: \"P (0::nat) ==> (!!n. P n ==> P (Suc n)) ==> P m\" sorry";
+(* SORRY5-2 (1): a raw block between the target and the case *)
+fun raw_consider rule_proof = cat_lines ["lemma rb: \"(x::nat) = x\"", "proof -",
+  "  consider (a) \"(x::nat) = 0\" | (b) \"(x::nat) = 1\" " ^ rule_proof, "  then show ?thesis",
+  "  proof cases", "    case a", "    show ?thesis", "    proof -", "      { have h: \"x = (0::nat)\""];
+val _ = case_check "raw block: consider sorry, case a, using a" (raw_consider "sorry") "using a by simp";
+val _ = case_tip "raw block: consider sorry, case a, using a" (raw_consider "sorry") "using a by simp";
+val _ = case_check "raw block: consider proved, case a, using a"
+  (cat_lines ["lemma rc: \"(x::nat) = x\"", "proof -",
+    "  consider (a) \"(x::nat) = 0\" | (b) \"(x::nat) > 0\" by blast", "  then show ?thesis",
+    "  proof cases", "    case a", "    show ?thesis", "    proof -", "      { have h: \"x = (0::nat)\""])
+  "using a by simp";
+(* SORRY5-2 (2): a rule stated with object-level connectives: induct leaves its case as
+   `ALL n. ... --> ...` (induct.ML rulifies only its own connectives), proved by `intro allI impI`
+   below it: the hypothesis is a premise of the case once rulified *)
+val my_ind2 = "lemma my_ind2: \"P (0::nat) ==> (ALL n. P n --> P (Suc n)) ==> P m\" sorry";
+val _ = case_check "a sorry induction rule with ALL and -->, the step uses its hypothesis"
+  (cat_lines [my_ind2, "lemma ia: \"(m::nat) + 0 = m\"", "proof (induct m rule: my_ind2)",
+    "  case 1 show ?case by simp", "next", "  case 2", "  show ?case", "  proof (intro allI impI)",
+    "    fix n :: nat", "    assume ih: \"n + 0 = n\"", "    show \"Suc n + 0 = Suc n\""])
+  "using ih by simp";
+val _ = case_check "apply induct rule with ALL and -->: a sorry rule, subgoal premises"
+  (cat_lines [my_ind2, "lemma ia2: \"(m::nat) + 0 = m\"", "  apply (induct m rule: my_ind2)",
+    "   apply simp", "  apply (intro allI impI)", "  subgoal premises p"]) "using p by simp";
+(* SORRY5-2 (3): apply style, the premise through `subgoal premises` *)
+val _ = case_check "apply induct rule: a sorry rule, subgoal premises"
+  (cat_lines [my_ind, "lemma ib: \"(m::nat) + 0 = m\"", "  apply (induct m rule: my_ind)",
+    "   apply simp", "  subgoal premises p"]) "using p by simp";
+val _ = case_check "apply cases rule: a sorry rule, subgoal premises"
+  (cat_lines ["lemma my_cases: \"(P ==> Q) ==> (~ P ==> Q) ==> Q\" sorry",
+    "lemma ic: \"(x::nat) = x\"", "  apply (cases rule: my_cases[of \"x = 0\"])",
+    "  subgoal premises p"]) "using p by simp";
+val _ = case_check "apply induct, a clean rule, subgoal premises"
+  (cat_lines ["lemma id0: \"(m::nat) + 0 = m\"", "  apply (induct m)", "   apply simp",
+    "  subgoal premises p"]) "using p by simp";
+(* `proof (rule r)`, its premise assumed by `fix`/`assume` *)
+val _ = case_check "proof (rule r), a sorry rule, fix and assume"
+  (cat_lines [my_ind, "lemma ie: \"(m::nat) + 0 = m\"",
+    "proof (rule my_ind[of \"%x. x + 0 = x\"])", "  show \"(0::nat) + 0 = 0\" by simp", "next",
+    "  fix n :: nat", "  assume ih: \"n + 0 = n\"", "  show \"Suc n + 0 = Suc n\""]) "using ih by simp";
+(* inside the case, a `have` before the `show`: the subgoal is still open *)
+val _ = case_check "a sorry induction rule, a have inside the case uses its hypothesis"
+  (cat_lines [my_ind, "lemma ig: \"(m::nat) + 0 = m\"", "proof (induct m rule: my_ind)",
+    "  case 1 show ?case by simp", "next", "  case (2 n)", "  have h: \"Suc n + 0 = Suc n\""])
+  "using 2 by simp";
+(* SORRY5-3: an obtained fact of the case block is no case premise *)
+val _ = case_check "a sorry induction rule, an obtained fact of the case is no case premise"
+  (cat_lines [my_ind, "lemma ih: \"(m::nat) + 0 = m\"", "proof (induct m rule: my_ind)",
+    "  case 1 show ?case by simp", "next", "  case (2 n)",
+    "  obtain k :: nat where hk: \"k = 0\" by blast", "  show ?case"]) "using hk by simp";
+(* f.induct after `termination sorry`: the step's hypothesis rests on the termination's sorry
+   (blast, not simp: g.simps rest on it too) *)
+val _ = case_check "f.induct after termination sorry, the step uses its hypothesis"
+  (cat_lines ["function g :: \"nat => nat\" where \"g 0 = 0\" | \"g (Suc n) = g n\"",
+    "  by pat_completeness auto", "termination sorry", "lemma ij: \"g n = g n\"",
+    "proof (induct n rule: g.induct)", "  case 1 show ?case by blast", "next", "  case (2 n)",
+    "  show ?case"]) "using 2 by blast";
