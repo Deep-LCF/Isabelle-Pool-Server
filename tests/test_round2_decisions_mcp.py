@@ -615,6 +615,7 @@ def test_m3_a_fill_job_a_memory_error_stopped_is_not_resubmitted_at_once(filled)
     first = ({"index": 3, "line": 2, "outcome": "proved", "method": "by simp"} if filled
              else untried(3, 2))
     body = {"status": "error", "n": 3, "done": filled, "filled": filled, "error": STOPPED,
+            "stopped_by": "memory_error",  # the server's field, read since C1 of the fourth round
             "patched_text": "theory T ...",
             "results": [first, untried(5, 4), untried(7, 6)]}
     out = fill_tools.shape(body, continuing=False)

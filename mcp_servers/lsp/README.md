@@ -244,9 +244,17 @@ during the read is never shown as the file; a job that ends during the read answ
 `fill_ended_during_call` (`state: unchanged`, `retry: safe`; nothing shown, not repeated: the
 next call loads the file and reads it). A job the server stopped ends `status: "error"` and keeps
 its results; its untried rows say "not tried: the job stopped (…)", and the advice lists them as
-not tried (not as "prove by hand"). After a memory error it does not tell you to resubmit:
-whether a new job helps is unknown, so you decide from the memory facts; the same holds for the
-rows whose final check did not run after a memory error. A row the final check did not confirm
+not tried (not as "prove by hand"). The advice reads why from the server's fields only, never
+from the words of `error` or `reason`: `stopped_by` (null when the job ended by itself, else
+`memory_error`, `cancel`, `release`, `close`, `reap`, `session_lost`) and `final_check.cause`
+(null when the check confirmed or was not needed, else `max_total_s`, `memory_critical`,
+`memory_error`, `release`, `close`, `reap`, `session_lost`, `job_error`, `load_failed`,
+`second_check`). After a memory error (either field says `memory_error`) it does not tell you to
+resubmit: whether a new job helps is unknown, so you decide from the memory facts; the same holds
+for the rows whose final check did not run after a memory error. `memory_critical` is worded
+apart (the tier was critical, no memory error happened: read the memory facts before a new job),
+and `max_total_s` as the job's budget. A server older than these fields gets a neutral line
+(read the reason and the error, and decide). A row the final check did not confirm
 gets no "prove those lemmas first" advice: the lemmas it rests on are this job's own proofs. A
 scratch call's lost session (`discarded`, `session_gone`) says that your next scratch call takes a
 fresh scratch session. The ATP processes a step spawns are attributed to the file's session as

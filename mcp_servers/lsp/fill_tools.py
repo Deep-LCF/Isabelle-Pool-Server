@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 from mcp.server.fastmcp import Context
@@ -37,6 +37,7 @@ _RESULT_KEYS = (
     "stages",
     "parallel",
     "stopping",
+    "stopped_by",  # why the server stopped the job (fourth fix round C1), null: it ended itself
     "final_check",  # the server's final check of patched_text (second fix round A2)
 )
 # A job the server (a memory error's suspension) or a cancel is stopping: its status stays
@@ -48,20 +49,43 @@ STOPPING = ("The job is ending ({why}): the server waits for its last step to le
             "done, cancelled or error), then read its results and patched_text.")
 
 
+# Why the server stopped the job (`stopped_by`) and why its final check did not confirm its rows
+# (`final_check.cause`): fields the server defines once (fourth fix round C1; owner Q4: "the LSP
+# reads only fields, no phrases"). Three of their words choose a wording here; any other word of a
+# known server gets the plain one, and a server older than the fields the neutral one.
+MEMORY_ERROR = "memory_error"  # a memory error: whether a new job helps is unknown (no "call again")
+MEMORY_CRITICAL = "memory_critical"  # the tier was critical and no memory error happened
+BUDGET = "max_total_s"  # the job's max_total_s ran out before the check
+
 # The server's final check (second fix round A2) did not confirm the job's dependent proofs.
 UNCONFIRMED = ("not_confirmed", "not_run")
-FINAL_UNCONFIRMED = ("The server's final check of patched_text did not confirm line(s) {lines} ({why}): "
-                     "their proofs rest on this job's own proofs, so they are not used. Write "
-                     "patched_text to the file and call isabelle_fill_sorries again: the proofs "
-                     "they rested on are then in the file.")
+_FINAL_HEAD = ("The server's final check of patched_text did not confirm line(s) {lines} ({why}): "
+               "their proofs rest on this job's own proofs, so they are not used. ")
+FINAL_UNCONFIRMED = _FINAL_HEAD + (
+    "Write patched_text to the file and call isabelle_fill_sorries again: the proofs they rested "
+    "on are then in the file.")
 # ... after a memory error (no "call again": whether a new job helps is unknown, MCP4-5)
-FINAL_UNCONFIRMED_MEMORY = (
-    "The server's final check of patched_text did not confirm line(s) {lines} ({why}): their "
-    "proofs rest on this job's own proofs, so they are not used. Write patched_text to the file "
-    "(the proofs in it stand). Whether a new fill job would prove these lines is unknown after a "
-    "memory error: decide from the memory facts (isabelle_memory_status()) whether and when to "
-    "start one; nothing repeats it for you.")
-MEMORY_WORDS = ("memory error", "memory is critical", "ran out of memory")
+FINAL_UNCONFIRMED_MEMORY = _FINAL_HEAD + (
+    "Write patched_text to the file (the proofs in it stand). Whether a new fill job would prove "
+    "these lines is unknown after a memory error: decide from the memory facts "
+    "(isabelle_memory_status()) whether and when to start one; nothing repeats it for you.")
+# ... the tier alone (no memory error): a new job's final check also waits for it to drop
+FINAL_UNCONFIRMED_CRITICAL = _FINAL_HEAD + (
+    "Memory was critical when the check was due, so it did not load (no memory error happened). "
+    "Write patched_text to the file (the proofs in it stand). A new fill job's final check does "
+    "not load either while memory is critical: read the memory facts (isabelle_memory_status()) "
+    "before you call isabelle_fill_sorries again; nothing repeats it for you.")
+# ... the job's own budget
+FINAL_UNCONFIRMED_BUDGET = _FINAL_HEAD + (
+    "The job's max_total_s ran out before the check could load patched_text. Write patched_text "
+    "to the file and call isabelle_fill_sorries again (with a larger max_total_s if this job used "
+    "its whole budget): the proofs they rested on are then in the file.")
+# ... a server older than `stopped_by` and `final_check.cause`: it does not say why
+FINAL_UNCONFIRMED_NEUTRAL = _FINAL_HEAD + (
+    "Write patched_text to the file (the proofs in it stand). This server does not state why the "
+    "check did not confirm them (no `final_check.cause`): read the reason above and the job's "
+    "error, and decide from them (and from isabelle_memory_status() when they name memory) "
+    "whether to call isabelle_fill_sorries again; nothing repeats it for you.")
 # A row that waits for the final check (third fix round A1; owner Q2 = (a)): not proved until the
 # check confirms it, not in `filled`, its proof not in patched_text.
 AWAITING = "awaiting_check"
@@ -83,12 +107,34 @@ def awaits(row: Dict[str, Any], running: bool) -> bool:
             and row.get("confirmed") is not True)
 
 
+def stop_fields(body: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], bool]:
+    """``(stopped_by, final_check.cause, stated)``: the server's words for why the job stopped
+    and why its final check did not confirm; ``stated`` is False for a server older than them."""
+    final = body.get("final_check") if isinstance(body.get("final_check"), dict) else {}
+    stated = "stopped_by" in body or "cause" in final
+    return body.get("stopped_by"), final.get("cause"), stated
+
+
+def memory_stop(body: Dict[str, Any]) -> bool:
+    """A memory error stopped the job or its final check, as the server's fields say."""
+    stopped_by, cause, _ = stop_fields(body)
+    return MEMORY_ERROR in (stopped_by, cause)
+
+
 def _final_line(body: Dict[str, Any], final: Dict[str, Any], lines: List[int],
                 why: Optional[str] = None) -> str:
-    """The final check's line for its unconfirmed rows, worded by why it did not confirm them."""
+    """The final check's line for its unconfirmed rows, worded by the server's fields (never by
+    the words of ``error`` or ``reason``)."""
     why = why or final.get("reason") or "no reason given"
-    said = f"{body.get('error') or ''} {final.get('reason') or ''}"
-    text = FINAL_UNCONFIRMED_MEMORY if any(w in said for w in MEMORY_WORDS) else FINAL_UNCONFIRMED
+    _stopped_by, cause, stated = stop_fields(body)
+    if memory_stop(body):
+        text = FINAL_UNCONFIRMED_MEMORY
+    elif cause == MEMORY_CRITICAL:
+        text = FINAL_UNCONFIRMED_CRITICAL
+    elif cause == BUDGET:
+        text = FINAL_UNCONFIRMED_BUDGET
+    else:
+        text = FINAL_UNCONFIRMED if stated else FINAL_UNCONFIRMED_NEUTRAL
     return text.format(lines=lines, why=why)
 
 
@@ -98,7 +144,9 @@ def is_stopping(body: Dict[str, Any]) -> bool:
 
 
 def _stopping_advice(body: Dict[str, Any], rows: List[Dict[str, Any]]) -> List[str]:
-    why = str(body.get("error") or "a cancel or a memory error stops it")
+    stopped_by = body.get("stopped_by")
+    why = str(body.get("error") or (f"stopped_by {stopped_by}" if stopped_by else
+                                    "a cancel or a memory error stops it"))
     advice = [STOPPING.format(why=why)]
     pending = [r["line"] for r in rows if r.get("outcome") == "pending"]
     if pending:
@@ -156,13 +204,24 @@ def _stopped(body: Dict[str, Any], rows: List[Dict[str, Any]]) -> List[int]:
 
 
 def _stopped_advice(body: Dict[str, Any], lines: List[int]) -> str:
-    """No "call again at once" for a job the server stopped (owner decision M3): after a memory
-    error whether a new job helps is unknown, so the caller decides from the memory facts."""
-    if "memory error" in str(body.get("error") or ""):
+    """No "call again at once" for a job a memory error stopped (owner decision M3): whether a new
+    job helps is unknown, so the caller decides from the memory facts. Read from the server's
+    ``stopped_by`` / ``final_check.cause`` (C1); a server older than them gets the neutral line."""
+    stopped_by, _cause, stated = stop_fields(body)
+    if memory_stop(body):
         return (f"A memory error stopped the job before line(s) {lines} were tried (the results "
                 "so far are kept). Whether a new fill job would help is unknown: decide from the "
                 "memory facts (isabelle_memory_status()) whether and when to call "
                 "isabelle_fill_sorries again; nothing repeats it for you.")
+    if not stated:
+        return (f"The job stopped before line(s) {lines} were tried (see its error). This server "
+                "does not state why (no `stopped_by`): decide from its error (and from "
+                "isabelle_memory_status() when it names memory) whether a new fill job would help; "
+                "nothing repeats it for you.")
+    if stopped_by:
+        return (f"The job was stopped (stopped_by {stopped_by}; see its error) before line(s) "
+                f"{lines} were tried; a new fill job tries them if you call isabelle_fill_sorries "
+                "again.")
     return f"The job stopped before line(s) {lines} were tried (see its error)."
 
 
@@ -397,11 +456,16 @@ async def isabelle_fill_sorries(
     job runs: not proved, not in `filled`, not in `patched_text`; poll until the job is over. When
     the job ends by itself or by a cancel, the server loads `patched_text` with those proofs in,
     in the file's session, and checks them there (`final_check: {status
-    (running|confirmed|dropped|not_confirmed|not_run|not_needed), loads, reason,
+    (running|confirmed|dropped|not_confirmed|not_run|not_needed), cause, loads, reason,
     document_holds_patched_text, note}`): a row it confirmed is `proved` with `confirmed: true`,
     any other is `rests_on_sorry` with `confirmed: false` and the reason. An end that runs no
     final check (a memory error's stop, a release, a close, a lost session, the job's own
-    failure) leaves such rows `rests_on_sorry` with `confirmed: false`. Known limits: a plain
+    failure) leaves such rows `rests_on_sorry` with `confirmed: false`. `stopped_by` says why
+    the server stopped the job (null: it ended by itself; memory_error, cancel, release, close,
+    reap, session_lost) and `final_check.cause` why the check did not confirm (null, or
+    max_total_s, memory_critical, memory_error, release, close, reap, session_lost, job_error,
+    load_failed, second_check): after `memory_error` whether a new job helps is unknown;
+    `memory_critical` is the tier alone (no memory error: read isabelle_memory_status()). Known limits: a plain
     assumption at the same block level as an `obtain … sorry` counts as resting on it; a
     `consider … sorry` rule entered at `proof cases` is the lemma's, not the proof's."""
     binding, _ = await _bound_synced(file_path, ctx)

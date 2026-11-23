@@ -38,7 +38,8 @@ def _memory_stop_body() -> Dict[str, Any]:
     """A job a memory error stopped; its final check did not run (fill_final.skip)."""
     return {"status": "error", "stopping": False, "n": 3, "done": 3, "filled": 1, "pass": 1,
             "error": "stopped by a memory error (a step ran out of memory)",
-            "final_check": {"status": "not_run", "loads": 0, "reason": WHY,
+            "stopped_by": "memory_error",  # the server's fields (fourth round C1): no phrase read
+            "final_check": {"status": "not_run", "cause": "memory_error", "loads": 0, "reason": WHY,
                             "document_holds_patched_text": False, "note": None},
             "patched_text": "...", "eta_s": {"typical": 0, "worst": 0},
             "results": [
