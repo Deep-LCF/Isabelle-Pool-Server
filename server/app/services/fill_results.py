@@ -59,6 +59,7 @@ def status_body(job: Any, queue_wait_s: float = 0.0,
         rows.append(row)
     body: Dict[str, Any] = {
         "status": job.status,
+        "stopping": bool(getattr(job, "is_stopping", lambda: False)()),  # Q7: ETA 0, no step starts
         "n": len(job.targets),
         "done": sum(1 for r in job.results if r.outcome != OUTCOME_SKIPPED or over),
         "filled": sum(1 for r in job.results if r.outcome == SH_PROVED and r.replacement),

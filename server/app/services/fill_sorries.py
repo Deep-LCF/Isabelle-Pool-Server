@@ -212,7 +212,9 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     inflight: Optional["asyncio.Future[Any]"] = None  # the step running in the executor
     session: Any = None  # the job's own session: cancel_job waits until it is free (F11)
     final_check: Optional[Dict[str, Any]] = None  # fill_final's answer (A2)
-    final_phase: bool = False  # the final check runs: a cancel waits for it, never cuts it
+    final_phase: bool = False  # the final check runs (fill_final)
+    ending: bool = False  # someone closes the job (its own end, or a cancel): others wait (C2)
+    ended: Optional["asyncio.Event"] = None  # set once the status is terminal
     document_text: Optional[str] = None  # what the session's document holds (None: reset, unknown)
 
     def __post_init__(self) -> None:
@@ -231,8 +233,8 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     def eta(self, queue_wait_s: float) -> Optional[Dict[str, float]]:
         """Deterministic estimate (plan §1.2): worst = remaining × (timeout + 5)
         + queue wait; typical = remaining × 6 + queue wait. None while parked."""
-        if self.status in ("done", "cancelled", "error"):
-            return {"worst": 0.0, "typical": 0.0}
+        if self.status in ("done", "cancelled", "error") or self.is_stopping():
+            return {"worst": 0.0, "typical": 0.0}  # a stopping job starts no step (Q7)
         if self.parked_reason:
             return None
         rem = self.remaining_steps()
@@ -240,6 +242,11 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
             "worst": round(rem * (self.timeout_s + STEP_OVERHEAD_S) + queue_wait_s, 1),
             "typical": round(rem * TYPICAL_STEP_S + queue_wait_s, 1),
         }
+
+    def is_stopping(self) -> bool:
+        """A cancel or a stop by the server waits for the job's last step (helpers' too): no
+        step starts, and the status turns terminal once they left (owner Q7, C2)."""
+        return self.status in ("queued", "running") and (self.stopping or self.cancelled)
 
     def stage_counts(self) -> Dict[str, int]:
         return fill_stages.stage_counts(self.results)
@@ -263,6 +270,25 @@ def _classify_step(reply: Dict[str, Any]) -> StepResult:
     outcome, method = classify_sledgehammer(lines, error=error)
     return StepResult(0, outcome, ascii_output(method), lines=lines or ([error] if error else []),
                       reason=error if outcome == SH_ERROR else None)  # the row says why (G30)
+
+
+def _ended(job: FillJob) -> None:
+    """The status is terminal: the time, the metric, and every caller waiting for the end (C2)."""
+    job.finished_at = time.time()
+    metrics.fill_jobs_total.labels(job.status).inc()
+    if job.ended is None:
+        job.ended = asyncio.Event()
+    job.ended.set()
+
+
+async def wait_ended(job: FillJob) -> None:
+    """Wait for a job's end (a second cancel, a release or a close during a stop; C2), bounded by
+    the longest a step of the job and its final check may take."""
+    if job.ended is None:
+        job.ended = asyncio.Event()
+    bound = fill_stages.job_wait_s(job) + fill_final.wait_s(job, len(fill_checks.rows(job))) + 5.0
+    with contextlib.suppress(asyncio.TimeoutError):
+        await asyncio.wait_for(job.ended.wait(), bound)
 
 
 class FillJobMixin(AtpAttributionMixin):
@@ -313,6 +339,7 @@ class FillJobMixin(AtpAttributionMixin):
             parallel=max(1, int(parallel)), load_timeout=float(load_timeout),
         )
         job.n_commands, job.document_text = len(commands or []), text
+        job.ended = asyncio.Event()
         self._jobs()[sid] = job
         job.task = asyncio.get_running_loop().create_task(self._run_fill(job, session))
         session_ops.mark_fill_job(session, job.task)  # a 409 on the session names it (IR-31)
@@ -325,16 +352,17 @@ class FillJobMixin(AtpAttributionMixin):
         cancel, release and both closes) may release or close it at once. A step runs in a
         worker thread and cannot be interrupted; the try0 probe and the split reload never set
         ``inflight``, so the wait is on the session's lock, bounded by the longest wait a step
-        of this job has (audit F11). Returns True when a job was cancelled."""
+        of this job has (audit F11). A call that meets a job someone already closes (a first
+        cancel, a stop by the server, or the job's own end: its helpers' release and its final
+        check) waits for that end as the first does, and answers then (owner Q7, C2). Returns True
+        when the call cancelled the job, or waited for its end."""
         job = self._jobs().get(str(session_id))
-        if job is not None and job.final_phase and job.task is not None and not job.task.done():
-            with contextlib.suppress(asyncio.CancelledError, Exception):  # its steps are over: the
-                await asyncio.wait({job.task}, timeout=fill_final.wait_s(  # final check is not cut
-                    job, len(fill_checks.rows(job))))
-            if job.task.done():
-                return True
-        if job is None or job.status not in ("queued", "running") or job.stopping:
+        if job is None or job.status not in ("queued", "running"):
             return False
+        if job.ending:  # someone closes it: wait as it does (FILL3-2)
+            await wait_ended(job)
+            return True
+        job.ending = True  # this call closes it (set before any await)
         job.cancelled, job.stopping = True, True  # terminal only once its steps left (A4)
         job.error = why or job.error  # a stop by the server, not the caller, ends "error" (G19)
         if job.task is not None and not job.task.done():
@@ -357,8 +385,7 @@ class FillJobMixin(AtpAttributionMixin):
                                          else f"the job stopped ({job.error})"))
         job.stopping = False  # every row's reason, then the status: one that never ran too (A6)
         fill_stages.close_rows(job)
-        job.finished_at = time.time()
-        metrics.fill_jobs_total.labels(job.status).inc()
+        _ended(job)
         return True
 
     def forget_job(self, session_id: Any) -> None:
@@ -402,6 +429,8 @@ class FillJobMixin(AtpAttributionMixin):
         job.status, job.started_at = "running", time.time()
         slots = getattr(self, "slots", None)
         siblings: List[Tuple[Any, str]] = []
+        failed: Optional[str] = None
+        mine = False
         try:
             if job.parallel > 1:
                 siblings = await fill_stages.acquire_siblings(
@@ -411,27 +440,41 @@ class FillJobMixin(AtpAttributionMixin):
             await fill_stages.run_pass(self, job, job.results, sessions, slots, allow_split=True)
             if not job.cancelled and any(r.stage == fill_splits.STAGE_SPLIT for r in job.results):
                 await self._run_split_pass(job, session, slots)
-            if job.cancelled:  # its session was lost (G19): no load now
-                fill_final.skip(job, f"the job stopped ({job.error or 'cancelled'})")
-            else:  # the final check of patched_text, before the status turns (A2)
-                await fill_final.run(self, job, session)
-            fill_stages.close_rows(job)  # status and every untried row's reason (IR-61, G19, G30)
-        except asyncio.CancelledError:  # every untried row says why (J1)
+        except asyncio.CancelledError:  # a cancel closes the job; every untried row says why (J1)
             job.cancelled = True
             fill_stages.close_rows(job)
             raise
         except Exception as exc:  # pylint: disable=broad-exception-caught
             logger.exception("fill job failed session=%s", job.session_id)
             await asyncio.to_thread(backend_waits.discard_if_poisoned, exc, session, self, "fill job")
-            job.status, job.error = "error", f"{type(exc).__name__}: {backend_waits.java_error_line(exc)}"
-            fill_final.skip(job, f"the job failed ({job.error})")
-            fill_stages.close_rows(job, f"not tried: the job failed ({job.error})")  # G30
-        finally:  # each helper once its own step has ended (audit F5)
+            failed = f"{type(exc).__name__}: {backend_waits.java_error_line(exc)}"
+        finally:  # each helper once its own step has ended (audit F5), before any status (C2)
+            mine = not job.ending  # nobody closes it yet: its own end (set before any await)
+            if mine:
+                job.ending = True
+                job.stopping = job.cancelled or failed is not None  # a stop shows `stopping` (Q7)
             await fill_stages.release_siblings(self, siblings, fill_stages.job_wait_s(job))
-            job.finished_at = time.time()
             job.parked_reason, job.queue_position = None, -1
-            if not job.stopping:  # a stop counts its own end (cancel_job)
-                metrics.fill_jobs_total.labels(job.status).inc()
+        if mine:
+            await self._end_fill(job, session, failed)
+
+    async def _end_fill(self, job: FillJob, session: Any, failed: Optional[str]) -> None:
+        """The job's own end, once its steps and helpers have left: the final check of
+        patched_text (A2), every row's reason, then the status (IR-61, G19, G30; C2)."""
+        if failed is not None:
+            job.error = failed
+            fill_final.skip(job, f"the job failed ({failed})")
+        elif job.cancelled:  # a stop by the server, or a lost session (G19): no load now
+            fill_final.skip(job, f"the job stopped ({job.error or 'cancelled'})")
+        else:
+            await fill_final.run(self, job, session)
+        job.stopping = False
+        if failed is not None:
+            job.status = "error"
+            fill_stages.close_rows(job, f"not tried: the job failed ({failed})")
+        else:
+            fill_stages.close_rows(job)
+        _ended(job)
 
     async def _run_split_pass(self, job: FillJob, session: Any, slots: Any) -> None:
         """Second pass (2026-11-10): the split skeletons' leaves (fill_stages)."""

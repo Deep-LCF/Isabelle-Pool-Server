@@ -338,7 +338,9 @@ class ExecutionMixin(ClientBase):
         """The job state (``GET …/fill_sorries``): status, per-sorry results (with
         ``rests_on``, ``depends_on``, ``lemma_rests_on`` and ``confirmed``, see
         :meth:`fill_sorries`), ``patched_text``, ``final_check``, ``eta_s``,
-        ``queue_position``, parked flags."""
+        ``queue_position``, parked flags, and ``stopping``: true while a cancel or a stop by the
+        server waits for the job's last step (ETA 0; no step starts; the status turns terminal
+        once that step left, a parallel job's helpers' too)."""
         return await self._get_json(
             f"{BASE_URL}/{session_id}/fill_sorries", lease_id=lease_id
         )
