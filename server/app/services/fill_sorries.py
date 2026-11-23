@@ -48,58 +48,11 @@ OUTCOME_PENDING = "pending"  # a status snapshot only: not reached yet while the
 OUTCOME_PARTIAL = "partial"
 
 
-# --------------------------------------------------------------- targets
-
-
-@dataclass
-class SorryTarget:
-    """One `sorry` of the submitted text and the command whose state is its goal."""
-
-    index: int  # the sorry command's report index
-    host_index: int  # the command before it (its result state = the open goal)
-    line: int  # 1-based line in the SUBMITTED text (chunk-relative)
-    node_line: int
-    col: int  # 1-based start column of the sorry (Line.Document units)
-    end_col: int
-    host_kind: str
-
-
-def extract_targets(commands: List[Dict[str, Any]]) -> List[SorryTarget]:
-    """Every ``sorry`` command of a chunk report with its host (the previous
-    reported command). A ``sorry`` without a predecessor in the report (first
-    command) has no goal to attack and is skipped with a log line."""
-    out: List[SorryTarget] = []
-    prev: Optional[Dict[str, Any]] = None
-    for cmd in commands or []:
-        if cmd.get("kind") == "sorry":
-            if prev is None:
-                logger.warning(
-                    "sorry at report index %s has no host command; skipped",
-                    cmd.get("i"),
-                )
-            else:
-                rng = cmd.get("range") or {}
-                start = rng.get("start") or {}
-                end = rng.get("end") or {}
-                out.append(
-                    SorryTarget(
-                        index=int(cmd.get("i", -1)),
-                        host_index=int(prev.get("i", -1)),
-                        line=int(cmd.get("line", 0) or 0),
-                        node_line=int(cmd.get("node_line", 0) or 0),
-                        col=int(start.get("col", 0) or 0),
-                        end_col=int(end.get("col", 0) or 0),
-                        host_kind=str(prev.get("kind", "")),
-                    )
-                )
-        prev = cmd
-    return out
-
-
-# ----------------------------------------------------------------- patch
-# (fill_patch.py since the second fix round: this module sat at its 600-line cap)
+# ------------------------------------------------------- targets and patch
+# (fill_patch.py since the second fix round, the targets since the third: this module sat at
+# its 600-line cap)
 from server.app.services.fill_patch import (  # noqa: E402,F401  (re-exported: their old home)
-    _locate_sorry, _split_method, build_patch, replacement_for)
+    SorryTarget, _locate_sorry, _split_method, build_patch, extract_targets, replacement_for)
 
 
 # ------------------------------------------------------------------- job
@@ -217,6 +170,8 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     ending: bool = False  # someone closes the job (its own end, or a cancel): others wait (C2)
     ended: Optional["asyncio.Event"] = None  # set once the status is terminal
     document_text: Optional[str] = None  # what the session's document holds (None: reset, unknown)
+    helper_lost: bool = False  # only a helper session was lost: the final check still runs (A4)
+    first_load_s: float = 0.0  # the POST's load of the text: the final check's typical load (A4)
 
     def __post_init__(self) -> None:
         self.results = [TargetResult(target=t) for t in self.targets]
@@ -233,15 +188,16 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
 
     def eta(self, queue_wait_s: float) -> Optional[Dict[str, float]]:
         """Deterministic estimate (plan §1.2): worst = remaining × (timeout + 5)
-        + queue wait; typical = remaining × 6 + queue wait. None while parked."""
+        + queue wait; typical = remaining × 6 + queue wait; each plus the final check still to
+        run (``fill_final.eta_s``, FILL4-4). None while parked."""
         if self.status in ("done", "cancelled", "error") or self.is_stopping():
             return {"worst": 0.0, "typical": 0.0}  # a stopping job starts no step (Q7)
         if self.parked_reason:
             return None
-        rem = self.remaining_steps()
+        rem, (check_worst, check_typical) = self.remaining_steps(), fill_final.eta_s(self)
         return {
-            "worst": round(rem * (self.timeout_s + STEP_OVERHEAD_S) + queue_wait_s, 1),
-            "typical": round(rem * TYPICAL_STEP_S + queue_wait_s, 1),
+            "worst": round(rem * (self.timeout_s + STEP_OVERHEAD_S) + queue_wait_s + check_worst, 1),
+            "typical": round(rem * TYPICAL_STEP_S + queue_wait_s + check_typical, 1),
         }
 
     def is_stopping(self) -> bool:
@@ -323,6 +279,7 @@ class FillJobMixin(AtpAttributionMixin):
         split: bool = True,
         parallel: int = 1,
         load_timeout: float = 120.0,
+        first_load_s: float = 0.0,
     ) -> FillJob:
         """Register and start the job (raises ValueError if one is in flight)."""
         sid = str(session.session_id)
@@ -338,6 +295,7 @@ class FillJobMixin(AtpAttributionMixin):
             targets=extract_targets(commands),
             try0_s=int(try0_s), nitpick_s=int(nitpick_s), isar=bool(isar), split=bool(split),
             parallel=max(1, int(parallel)), load_timeout=float(load_timeout),
+            first_load_s=float(first_load_s),
         )
         job.n_commands, job.document_text = len(commands or []), text
         job.ended = asyncio.Event()
@@ -468,7 +426,7 @@ class FillJobMixin(AtpAttributionMixin):
         """The job's own end, once its steps and helpers have left: the final check of
         patched_text (A2), every row's reason, then the status (IR-61, G19, G30; C2). A cancel
         from outside during the check (a discard) ends it the same way, with no check (A1)."""
-        if failed is None and not job.cancelled:
+        if failed is None and (not job.cancelled or job.helper_lost):  # own session intact (A4)
             try:
                 await fill_final.run(self, job, session)
             except asyncio.CancelledError:
@@ -581,6 +539,8 @@ class FillJobMixin(AtpAttributionMixin):
         job.inflight = None  # cleared only after a normal completion: cancel_job waits on it
         ms = int((time.time() - t0) * 1000)
         if override:  # the job stops with an error, not as cancelled: nobody cancelled it (G19)
+            own = str(getattr(session, "session_id", "")) == str(job.session_id)
+            job.helper_lost = not own and (not job.cancelled or job.helper_lost)  # only a helper (A4)
             job.cancelled, job.error = True, fill_stages.lost_session_text(job, session, override)
             what = ("session poisoned (state unknown; discarded)"
                     if override == backend_waits.ERROR_KIND_SESSION_POISONED else "prover died")

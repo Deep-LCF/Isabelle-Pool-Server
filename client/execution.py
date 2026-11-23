@@ -300,17 +300,19 @@ class ExecutionMixin(ClientBase):
         an unnamed fact, a ``calculation`` or a lemma whose sorries this job may prove, is
         used only once the job's final check confirmed it: until then its row reads
         ``awaiting_check`` (no ``method``), it is not in ``filled``, and the ``patched_text``
-        the status shows does not hold it. When the job ends by itself, or by a DELETE, the
-        check loads the text with those proofs in and checks
-        them again there; a confirmed row reads ``proved`` with ``confirmed: true``, one that
-        still rests on a sorry is dropped (``rests_on_sorry``) with the rows resting on it.
-        Each row says ``confirmed`` (true, false, or null while the job runs), and the body's
+        the status shows does not hold it. When the job ends by itself, or by a DELETE, or lost
+        only a helper session, the check loads the text with those proofs in (in the job's own
+        session; no load starts past ``max_total_s``, at the critical memory tier while memory
+        management is on, or once a memory error suspended the session) and checks them
+        again there; a confirmed row reads ``proved`` with ``confirmed: true``, one that still
+        rests on a sorry is dropped (``rests_on_sorry``) with the rows resting on it. Each row
+        says ``confirmed`` (true, false, or null while the job runs), and the body's
         ``final_check`` says whether that check ran, why not, and whether the session's
         document now holds ``patched_text``. At every end that runs no check (a discard of the
         session, the job's own exception, a release, a close, the reap, a stop after a memory
-        error) or when the check could not finish, a row whose own proof rests on no sorry
-        stays ``proved`` with ``confirmed: false``; a row that waited for the check is
-        ``rests_on_sorry`` with ``confirmed: false`` and a reason naming that end. Known
+        error, ``max_total_s``) or when the check could not finish, a row whose own proof rests
+        on no sorry stays ``proved`` with ``confirmed: false``; a row that waited for the check
+        is ``rests_on_sorry`` with ``confirmed: false`` and a reason naming that end. Known
         limits: an assumption of a block that also holds an ``obtain … sorry`` counts as
         resting on it; a ``consider … sorry`` rule entered at ``proof cases`` is the lemma's,
         not the proof's."""

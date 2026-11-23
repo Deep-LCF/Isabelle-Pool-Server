@@ -24,7 +24,13 @@ A load that runs out of memory, times out, is refused in the strict mode or cann
 row unconfirmed (``confirmed: false``), and ``final_check.reason`` says why. The check is not run
 for a job the server stopped after a memory error (a load is the heaviest step: the suspension
 holds every incremental action, owner decision 1), nor for one whose session is released or closed
-(the lease ends with the job); its rows are unconfirmed and say so. A row whose proof rests on the
+(the lease ends with the job); its rows are unconfirmed and say so. Before each load, with the
+session's lock held, ``why_not`` is read again (third fix round A4, FILL4-2): no load starts once a
+memory error suspended the session, at the critical tier while memory management is on (FILL4-8:
+off, no tier is read), or past ``max_total_s`` (FILL4-4; the job's ETA counts the check,
+``eta_s``). A load that runs out of memory reads Poly/ML's own line from the load's start on and
+runs the server-wide part as a fill step does (``on_memory_error``, FILL4-3). A job that lost only
+a helper session runs the check in its own session. A row whose proof rests on the
 job's own proofs is ``proved`` only once the final check confirmed it: unconfirmed, it says
 ``rests_on_sorry`` (owner Q2 (ii): when the check cannot tell, the row is not proved).
 
@@ -42,6 +48,7 @@ reason naming that end (``skip``, ``ended_record``).
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from server.app.core.logging import get_logger
@@ -57,7 +64,12 @@ RESTS = fill_checks.OUTCOME_RESTS_ON_SORRY
 
 
 class Failed(Exception):
-    """The final check's load or checks could not run: every row stays unconfirmed."""
+    """The final check's load or checks could not run: every row stays unconfirmed. ``memory``:
+    the load's memory line, when it ran out of memory."""
+
+    def __init__(self, why: str, memory: Optional[str] = None) -> None:
+        super().__init__(why)
+        self.memory = memory
 
 
 # ----------------------------------------------------------------- which rows
@@ -182,6 +194,22 @@ def wait_s(job: Any, n_checks: int) -> float:
             + max(1, n_checks) * fill_check_wait_s(fill_check_s(job.timeout_s)))
 
 
+TYPICAL_CHECK_S = 1.0  # one check: the walk (measured 5-90 ms, REPL.ML) and the proof's replay
+
+
+def eta_s(job: Any) -> Tuple[float, float]:
+    """``(worst, typical)`` seconds of the final check still to run, for the job's ETA (third fix
+    round A4, FILL4-4): worst, its two loads and their checks at their wall bounds; typical, one
+    load as long as the job's first load and ``TYPICAL_CHECK_S`` per check. None to run (it ran,
+    or it will not load): 0."""
+    if getattr(job, "final_check", None) is not None:
+        return 0.0, 0.0
+    n = sum(1 for r in fill_checks.rows(job) if kept(r) and r.stage != fill_splits.STAGE_SPLIT)
+    if n == 0 and job.remaining_steps() == 0:
+        return 0.0, 0.0
+    return 2 * wait_s(job, n), float(getattr(job, "first_load_s", 0.0) or 0.0) + n * TYPICAL_CHECK_S
+
+
 # ----------------------------------------------------------------- the hosts
 
 
@@ -210,31 +238,43 @@ def host_of(job: Any, row: Any, commands: List[Dict[str, Any]], lines: Dict[int,
 # ----------------------------------------------------------------- the check
 
 
-def why_not(manager: Any, session: Any) -> Optional[str]:
-    """Why the final check must not load now, or None."""
+def why_not(manager: Any, session: Any, job: Any = None) -> Optional[str]:
+    """Why the final check must not load now, or None: its session is gone, a memory error
+    suspended it, memory is critical (only with memory management on: owner Q8, FILL4-8), or the
+    job's ``max_total_s`` ran out (no load starts past it, FILL4-4). Read before each load, with
+    the session's lock held (``NotNow``; FILL4-2)."""
+    from server.app.services import fill_stages  # noqa: PLC0415  (cycle)
     if session is None:
         return "the job's session is gone"
     mark = memory_suspension.suspended(session)
-    if mark is not None:
+    if mark is not None and mark.enforced():
         return f"every session is suspended after a memory error ({mark.cause})"
     monitor = getattr(manager, "memory", None)
-    if str(getattr(monitor, "last_state", "ok")) == "critical":
+    if bool(getattr(manager, "memory_management_enabled", True)) and \
+            str(getattr(monitor, "last_state", "ok")) == "critical":
         return "memory is critical"
+    if job is not None and fill_stages.past_deadline(job):
+        return f"max_total_s ({job.max_total_s:g} s) ran out before its load"
     return None
+
+
+class NotNow(Exception):
+    """``why_not`` refused the final check's load once the session was ours: nothing ran."""
 
 
 def _load_and_check(manager: Any, job: Any, session: Any, text: str, plan: List[Any]) -> Dict[int, Any]:
     """In the operation's thread: load ``text`` as the split pass's reload does, then check each
     planned row at its host in the loaded text. Raises ``Failed`` when no verdict can be read."""
     from server.app.services import fill_stages  # noqa: PLC0415  (cycle)
+    since = time.time()  # Poly/ML's own out-of-store line counts from here (F2, FILL4-3)
     out = fill_stages.reload_call(manager, job, session, text)()
     result, override = out
     if override:
         raise Failed(f"the load lost the session ({override})")
     report = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
-    line = memory_suspension.load_undone(session, manager, out, report)
+    line = memory_suspension.load_undone(session, manager, out, report, since=since)
     if line is not None:
-        raise Failed(f"the load ran out of memory ({line}); the document was reset")
+        raise Failed(f"the load ran out of memory ({line}); the document was reset", memory=line)
     if report.get("timed_out"):
         raise Failed(f"the load timed out (load_timeout {job.load_timeout:g} s)")
     if result is None:
@@ -400,9 +440,21 @@ def skip(job: Any, why: str) -> None:
     _set(job, "not_run", 0, why)
 
 
+def _load_check(manager: Any, job: Any, session: Any) -> Any:
+    """``run_op``'s ``check`` for a final load: ``why_not`` again, with the session's lock held
+    (FILL4-2: a suspension may begin during the first load); the status says pass 2 once a load
+    starts (the document changes, MCP-4)."""
+    def check() -> None:
+        why = why_not(manager, session, job)
+        if why is not None:
+            raise NotNow(why)
+        job.final_loaded = True
+    return check
+
+
 async def run(manager: Any, job: Any, session: Any) -> None:
     """The final check (module docstring). Never raises: a failure leaves the rows unconfirmed."""
-    why = why_not(manager, session)
+    why = why_not(manager, session, job)
     if why is not None:
         skip(job, why)
         return
@@ -411,7 +463,6 @@ async def run(manager: Any, job: Any, session: Any) -> None:
         _set(job, "not_needed", 0, None)
         return
     job.final_phase = True
-    job.final_loaded = True  # the status says pass 2 from here: the document changes (MCP-4)
     try:
         for n in (1, 2):
             text = job.patched_text()[0]
@@ -420,12 +471,21 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                 return _load_and_check(manager, job, session, t, p)
 
             try:
-                checks = await session_ops.run_op(session, call, wait_s(job, len(plan)))
+                checks = await session_ops.run_op(session, call, wait_s(job, len(plan)),
+                                                  check=_load_check(manager, job, session))
+            except NotNow as exc:  # nothing was loaded: the rows say why (FILL4-2, -4, -8)
+                _unconfirm(job, f"it did not run: {exc}" if n == 1 else f"its second load did not run: {exc}")
+                _set(job, "not_run" if n == 1 else "not_confirmed", n - 1, str(exc))
+                return
             except (Failed, StrictRefused) as exc:
                 why = "; ".join(exc.findings) if isinstance(exc, StrictRefused) else str(exc)
                 job.document_text = None if isinstance(exc, StrictRefused) or "reset" in why else text
                 _unconfirm(job, why)
                 _set(job, "not_confirmed", n, why)
+                memory = getattr(exc, "memory", None)
+                if memory is not None:  # as a fill step's (FILL4-3): suspends only at critical
+                    await memory_suspension.on_memory_error(manager, "a fill job's final check ran out "
+                                                            f"of memory ({memory_suspension.matched(memory)})")
                 return
             job.document_text = text
             before = _methods(job)

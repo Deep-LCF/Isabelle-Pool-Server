@@ -150,12 +150,14 @@ def test_eta_and_remaining_steps():
         targets=[_target(4, 1, 1), _target(8, 2, 1)],
     )
     job.status = "running"
+    from server.app.services import fill_final  # pylint: disable=import-outside-toplevel
+    check = round(2 * fill_final.wait_s(job, 0), 1)  # the final check still to run (A4, FILL4-4)
     assert job.eta(10.0) == {
-        "worst": 130.0,
+        "worst": 130.0 + check,
         "typical": 22.0,
-    }  # 2 steps × (30 + 30) + 10 / 2 × 6 + 10
+    }  # 2 steps × (30 + 30) + 10 / 2 × 6 + 10, each plus the final check (no row kept yet)
     job.results[0].subgoals = 2
-    assert job.eta(0.0)["worst"] == 180.0
+    assert job.eta(0.0)["worst"] == 180.0 + check
     job.parked_reason = "critical"
     assert job.eta(0.0) is None
     job.status = "done"

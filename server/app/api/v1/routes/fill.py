@@ -2,6 +2,7 @@
 cancel it (plan 2026-10-18 §1.2, §3.1–3.2). The agent-facing wording lives in
 the MCP (D-4 of the memory plan); these routes return facts."""
 
+import time
 from typing import Any, Dict, Optional, Set
 
 from fastapi import APIRouter
@@ -84,8 +85,10 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
                                                   timed_out=bool((rep or {}).get("timed_out")))
         return out, (rep, verdict)
 
+    t0 = time.time()
     (_result, override), (loaded, verdict) = await run_op(  # one operation per session (SRV-26)
         session, load_and_report, op_wait_s(request.load_timeout), resets=True)  # A3
+    load_s = time.time() - t0  # the final check's typical load, for the job's ETA (FILL4-4)
     if isinstance(verdict, str):  # out of memory: reset, no job, 503 (round 2 decision 1)
         raise await memory_suspension.failed(session_manager, what="a fill_sorries load",
                                              state=State.RESET, error_text=verdict, session=session)
@@ -135,6 +138,7 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
             provers=request.provers or "",
             try0_s=request.try0_s, nitpick_s=request.nitpick_s, isar=request.isar,
             split=request.split, parallel=request.parallel, load_timeout=request.load_timeout,
+            first_load_s=load_s,
         )
     except ValueError:
         return _in_flight()

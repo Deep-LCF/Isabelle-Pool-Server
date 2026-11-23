@@ -6,9 +6,13 @@ text, and the command before it in that text's report (``host_in``)."""
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
+from server.app.core.logging import get_logger
 from server.app.services import fill_stages
+
+logger = get_logger(__name__)
 
 
 _SINGLE_METHOD_RE = re.compile(r"^(?:(using\s+.+?)\s+)?(by|apply)\s+(.+)$", re.S)
@@ -137,3 +141,52 @@ def subgoal_at(commands: List[Dict[str, Any]], line: int) -> Optional[int]:
         if int(cmd.get("line", 0) or 0) == line and cmd.get("kind") == "subgoal":
             return int(cmd.get("i", -1))
     return None
+
+
+# --------------------------------------------------------------- targets
+# (moved from fill_sorries.py at its 600-line cap, third fix round)
+
+
+@dataclass
+class SorryTarget:
+    """One `sorry` of the submitted text and the command whose state is its goal."""
+
+    index: int  # the sorry command's report index
+    host_index: int  # the command before it (its result state = the open goal)
+    line: int  # 1-based line in the SUBMITTED text (chunk-relative)
+    node_line: int
+    col: int  # 1-based start column of the sorry (Line.Document units)
+    end_col: int
+    host_kind: str
+
+
+def extract_targets(commands: List[Dict[str, Any]]) -> List[SorryTarget]:
+    """Every ``sorry`` command of a chunk report with its host (the previous
+    reported command). A ``sorry`` without a predecessor in the report (first
+    command) has no goal to attack and is skipped with a log line."""
+    out: List[SorryTarget] = []
+    prev: Optional[Dict[str, Any]] = None
+    for cmd in commands or []:
+        if cmd.get("kind") == "sorry":
+            if prev is None:
+                logger.warning(
+                    "sorry at report index %s has no host command; skipped",
+                    cmd.get("i"),
+                )
+            else:
+                rng = cmd.get("range") or {}
+                start = rng.get("start") or {}
+                end = rng.get("end") or {}
+                out.append(
+                    SorryTarget(
+                        index=int(cmd.get("i", -1)),
+                        host_index=int(prev.get("i", -1)),
+                        line=int(cmd.get("line", 0) or 0),
+                        node_line=int(cmd.get("node_line", 0) or 0),
+                        col=int(start.get("col", 0) or 0),
+                        end_col=int(end.get("col", 0) or 0),
+                        host_kind=str(prev.get("kind", "")),
+                    )
+                )
+        prev = cmd
+    return out

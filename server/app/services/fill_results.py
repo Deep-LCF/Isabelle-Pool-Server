@@ -28,7 +28,9 @@ def leaves_of(job: Any, row: Any) -> List[Any]:
 
 def remaining_steps(job: Any) -> int:
     """Steps still to run: one per unresolved subgoal of the targets not passed yet, and one per
-    leaf of the split pass not tried yet (J4)."""
+    leaf of the split pass not tried yet (J4); none once the final check runs (FILL4-6)."""
+    if getattr(job, "final_phase", False):
+        return 0
     n = 0
     for i, r in enumerate(job.results):
         if i < job.current and r.outcome != OUTCOME_SKIPPED:

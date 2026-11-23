@@ -387,7 +387,7 @@ async def release_siblings(manager: Any, siblings: List[Tuple[Any, str]], wait_s
 def new_leaf_targets(commands: List[Dict[str, Any]]) -> List[Any]:
     """The second pass's targets: the sorries whose host is a ``subgoal``
     command, i.e. the leaves the split skeletons introduced."""
-    from server.app.services.fill_sorries import extract_targets  # noqa: PLC0415
+    from server.app.services.fill_patch import extract_targets  # noqa: PLC0415  (cycle)
     return [t for t in extract_targets(commands) if t.host_kind == "subgoal"]
 
 
