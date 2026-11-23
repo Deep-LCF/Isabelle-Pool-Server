@@ -506,7 +506,8 @@ async def main() -> None:
     await drive(system="isabelle_mcp", variant=None, prompt=args.prompt, cfg=cfg,
                 problems=problems, repeats=repeats,
                 attempt=lambda p, r, path: run_attempt(p, r, path, prompt_name=args.prompt),
-                resume=args.resume, allow_changed=args.allow_changed)
+                resume=args.resume, allow_changed=args.allow_changed,
+                mcp_launch=cfg.mcp_servers["isabelle_mcp"])  # in the config hash (EVAL3-6)
 
 
 if __name__ == "__main__":

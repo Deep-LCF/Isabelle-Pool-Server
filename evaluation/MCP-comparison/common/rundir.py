@@ -54,15 +54,36 @@ def run_base(runs_dir: Path, system: str, variant: str | None) -> Path:
     return Path(runs_dir) / system / variant if variant else Path(runs_dir) / system
 
 
+def _sha256(text: str | None) -> str | None:
+    return None if text is None else hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def launch_sha256(launch: Any) -> str | None:
+    """The hash of an MCP server's launch config (command and env); the env can hold expanded
+    secrets, so only the hash is kept (re-audit EVAL3-6)."""
+    if launch is None:
+        return None
+    body = {"command": list(getattr(launch, "command", []) or []),
+            "env": dict(getattr(launch, "env", {}) or {})}
+    return _sha256(json.dumps(body, sort_keys=True))
+
+
 def config_facts(cfg: Any, *, system: str, variant: str | None, prompt: str | None,
-                 problems: list[Any], repeats: int) -> dict[str, Any]:
-    """What makes two runs comparable: the model, the budgets, the prompt, the problems (their
-    names and text), the repeats, the arbiter. ``config_hash`` hashes it."""
+                 problems: list[Any], repeats: int, prompt_text: str | None = None,
+                 mcp_launch: Any = None) -> dict[str, Any]:
+    """What makes two runs comparable: the model, the budgets, the prompt (its name, and the
+    hash of a variant's text from the config: ``prompt_text``), the MCP server's launch config
+    (``mcp_launch``, else ``cfg.mcp_servers[system]``; hashed, never stored), the problems
+    (their names and text), the repeats, the arbiter. ``config_hash`` hashes it."""
     model = cfg.model
+    if mcp_launch is None:
+        mcp_launch = (getattr(cfg, "mcp_servers", None) or {}).get(system)
     return {
         "system": system,
         "variant": variant,
         "prompt": prompt,
+        "prompt_text_sha256": _sha256(prompt_text),
+        "mcp_launch_sha256": launch_sha256(mcp_launch),
         "model": {"provider": model.provider, "base_url": model.base_url,
                   "model_id": model.model_id, "temperature": model.temperature,
                   "max_tokens": model.max_tokens},
@@ -181,7 +202,14 @@ def changes(manifest: dict[str, Any], *, config: dict[str, Any],
         if a != b:
             out.append(f"server {key} {a!r} -> {b!r}")
     if manifest.get("config_hash") != config_hash(config):
-        out.append("the config (model, budgets, prompt, problems, repeats or arbiter budget)")
+        before = manifest.get("config") if isinstance(manifest.get("config"), dict) else {}
+        keys = sorted(k for k in {*before, *config} if before.get(k) != config.get(k))
+        what = ", ".join(keys) if before else ("model, budgets, prompt, its text, the MCP "
+                                               "launch, problems, repeats or arbiter budget")
+        older = (" (the run's manifest predates the hash of the prompt text and the MCP launch "
+                 "config, re-audit EVAL3-6)" if before and "mcp_launch_sha256" not in before
+                 else "")
+        out.append(f"the config ({what}){older}")
     return out
 
 

@@ -109,10 +109,9 @@ _DONE_SORRY_RE = re.compile(r"\b(sorry|oops)\b")
 DONE_NUDGE_LIMIT = 2
 
 
-def _variant_prompt(variant: str | None, file_path: Path) -> str | None:
-    """The user prompt of a named variant (config `prompts.<variant>`, with
-    `{file_path}` substituted); None for the baseline, which keeps the built-in
-    prompt below byte for byte."""
+def _variant_text(variant: str | None) -> str | None:
+    """A named variant's text as the config holds it (`prompts.<variant>`); None for the
+    baseline."""
     if not variant:
         return None
     prompts = load_raw().get("prompts") or {}
@@ -120,7 +119,15 @@ def _variant_prompt(variant: str | None, file_path: Path) -> str | None:
         raise SystemExit(
             f"--prompt-variant {variant!r}: no `prompts.{variant}` in config.yaml"
         )
-    return str(prompts[variant]).replace("{file_path}", str(file_path))
+    return str(prompts[variant])
+
+
+def _variant_prompt(variant: str | None, file_path: Path) -> str | None:
+    """The user prompt of a named variant (config `prompts.<variant>`, with
+    `{file_path}` substituted); None for the baseline, which keeps the built-in
+    prompt below byte for byte."""
+    text = _variant_text(variant)
+    return None if text is None else text.replace("{file_path}", str(file_path))
 
 
 def _variant_mcp_config(cfg: Config, variant: str | None) -> MCPServerConfig:
@@ -499,7 +506,11 @@ async def main() -> None:
     await drive(system=SYSTEM, variant=variant, prompt=variant, cfg=cfg, problems=problems,
                 repeats=repeats,
                 attempt=lambda p, r, path: run_attempt(p, r, path, variant=variant),
-                resume=args.resume, allow_changed=args.allow_changed)
+                resume=args.resume, allow_changed=args.allow_changed,
+                # the variant's text and the launch config it runs with, in the config hash
+                # (re-audit EVAL3-6); the env is hashed, never stored
+                prompt_text=_variant_text(variant),
+                mcp_launch=_variant_mcp_config(cfg, variant))
 
 
 if __name__ == "__main__":

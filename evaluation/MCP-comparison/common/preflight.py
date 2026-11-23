@@ -18,11 +18,20 @@ Each probe is sent once, never again (decision 3: no automatic retry). The run r
    and imports from two sessions (EVAL-D9-1: such a problem otherwise scores "unsolved" in every
    system), and it builds a missing parent heap before any agent's clock runs (EVAL2-9).
 
-On macOS (the owner's Mac) a header probe is sent only when every session it needs is in
-``LIGHT_HOST_SESSIONS``; the others are skipped and said so (never HOL-Analysis on the Mac),
-and the first arbiter call for such a problem builds its heap as before."""
+The header probes ask the **build host** (the arbiter server, where the builds run), not the
+runner's OS (re-audit EVAL3-5): ``GET /api/v1/heaps/available`` lists the heap images there and
+their platform. The build host is light (the owner's Mac) when the operator says so
+(``ARBITER_LIGHT_HOST=1``; ``=0`` says it is not), else when its heaps are built for macOS
+(``darwin``); only when the listing cannot be read does the runner's OS decide, and the facts
+say which signal decided. On a light build host a header probe is sent only when every session
+it needs is in ``LIGHT_HOST_SESSIONS`` **and its heap already exists there** (never a probe
+build of HOL-Analysis, nor of a missing HOL-Library heap, on the Mac); the others are skipped
+and said so, and the first arbiter call for such a problem builds its heap as before. On any
+other build host every header is probed, and a probe whose heaps are missing builds them before
+any agent's clock runs (``missing_heaps`` in its facts)."""
 from __future__ import annotations
 
+import os
 import platform
 from typing import Any
 
@@ -32,13 +41,61 @@ from .arbiter import ArbiterStop, PreflightRefused
 BAD_NAME = "IPS_Preflight_Bad"
 GOOD_NAME = "IPS_Preflight_Good"
 HEADER_NAME = "IPS_Preflight_Header_{n}"
-#: The sessions a header probe may build on macOS: their heaps exist on the owner's Mac.
+#: The sessions a header probe may build on a light build host (the owner's Mac).
 LIGHT_HOST_SESSIONS = frozenset({"HOL", "HOL-Library"})
+#: The operator's word on the build host: "1" light, "0" not (unset: the build host's platform).
+LIGHT_HOST_ENV = "ARBITER_LIGHT_HOST"
 
 
 def light_host() -> bool:
-    """True on macOS: header probes then build only ``LIGHT_HOST_SESSIONS``."""
+    """The runner's own OS is macOS: the fallback when the build host cannot be asked."""
     return platform.system() == "Darwin"
+
+
+async def read_build_host(gym_url: str, timeout_s: float = 30.0) -> dict[str, Any]:
+    """The build host's heap images (``GET /api/v1/heaps/available``), once: ``ok``, the
+    sessions with an image (``heaps``), their ``platforms``, or the ``error``."""
+    out: dict[str, Any] = {"ok": False, "heaps": [], "platforms": [], "error": None}
+    try:
+        async with arbiter.PoolAsyncClient(base_url=gym_url, timeout=timeout_s) as client:
+            body = await client.list_available_heaps()
+        rows = body.get("heaps") if isinstance(body, dict) else None
+        if not isinstance(rows, list):
+            raise ValueError(f"not a heap listing: {str(body)[:120]!r}")
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        out["error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+        return out
+    rows = [r for r in rows if isinstance(r, dict)]
+    out.update(ok=True, heaps=sorted({str(r.get("session")) for r in rows if r.get("session")}),
+               platforms=sorted({str(r.get("platform")) for r in rows if r.get("platform")}))
+    return out
+
+
+def light_decision(host: dict[str, Any]) -> tuple[bool, str]:
+    """Is the build host light, and which signal says so (module docstring)."""
+    word = os.environ.get(LIGHT_HOST_ENV, "").strip().lower()
+    if word in ("1", "true", "yes"):
+        return True, f"the operator ({LIGHT_HOST_ENV}={word})"
+    if word in ("0", "false", "no"):
+        return False, f"the operator ({LIGHT_HOST_ENV}={word})"
+    if host.get("ok") and host.get("platforms"):
+        darwin = any("darwin" in p for p in host["platforms"])
+        return darwin, f"the build host (heap platform {', '.join(host['platforms'])})"
+    why = host.get("error") or "no heap images listed"
+    return light_host(), f"the runner's OS, {platform.system()} (build host not asked: {why})"
+
+
+def _skip_reason(target: dict[str, Any], host: dict[str, Any]) -> str | None:
+    """Why a light build host gets no probe of this header; None: probe it."""
+    heavy = sorted(set(target["sessions"]) - LIGHT_HOST_SESSIONS)
+    if heavy:
+        return f"light build host: no probe build of {', '.join(heavy)}"
+    if not host.get("ok"):
+        return "light build host: its heaps could not be listed, so a probe might build one"
+    missing = sorted(set(target["sessions"]) - set(host["heaps"]))
+    if missing:
+        return f"light build host: no {', '.join(missing)} heap there, a probe would build it"
+    return None
 
 
 def probe_text(name: str, imports: list[str], statement: str) -> str:
@@ -106,8 +163,7 @@ def _no_verdict(probe: dict[str, Any]) -> PreflightRefused:
 async def run_preflight(gym_url: str, problems: list[Any], *,
                         light: bool | None = None) -> dict[str, Any]:
     """The checks (module docstring), in order; the facts for the run's manifest, or
-    ``PreflightRefused``."""
-    light = light_host() if light is None else light
+    ``PreflightRefused``. ``light`` given: the caller's word on the build host."""
     server = await rundir.read_server_facts(gym_url)
     if not server["ok"]:
         raise PreflightRefused(
@@ -136,18 +192,26 @@ async def run_preflight(gym_url: str, problems: list[Any], *,
         raise PreflightRefused(
             f"the contract probe {GOOD_NAME} (lemma \"True\" by simp) was {good['outcome']}: "
             f"{str(good['error'])[:300]}")
+    host = await read_build_host(gym_url)  # the build host, not the runner's OS (EVAL3-5)
+    if light is None:
+        light, host["light_by"] = light_decision(host)
+    else:
+        host["light_by"] = "the caller"
+    host["light"] = light
     skipped: list[dict[str, Any]] = []
     for n, target in enumerate(header_targets(problems)):
-        heavy = sorted(set(target["sessions"]) - LIGHT_HOST_SESSIONS)
-        if light and heavy:
-            skipped.append({**target, "reason": f"macOS: no probe build of {', '.join(heavy)}"})
+        reason = _skip_reason(target, host) if light else None
+        if reason is not None:
+            skipped.append({**target, "reason": reason})
             print(f"preflight: header probe of {', '.join(target['problems'])} skipped "
-                  f"(macOS: never builds {', '.join(heavy)}); its first arbiter call builds it")
+                  f"({reason}); its first arbiter call builds it")
             continue
+        missing = (sorted(set(target["sessions"]) - set(host["heaps"])) if host["ok"] else None)
         name = HEADER_NAME.format(n=n)
         probe = await _probe(gym_url, name, probe_text(name, target["imports"], '"True"'),
                              target["field"])
-        probes.append({**probe, "imports": target["imports"], "problems": target["problems"]})
+        probes.append({**probe, "imports": target["imports"], "problems": target["problems"],
+                       "missing_heaps": missing})  # built by this probe (None: not listed)
         if probe["outcome"] == "no verdict":
             raise _no_verdict(probe)
         if probe["outcome"] != "solved":
@@ -159,4 +223,4 @@ async def run_preflight(gym_url: str, problems: list[Any], *,
                 f"a parent heap that takes longer than ARBITER_BUILD_TIMEOUT_S to build "
                 f"(prebuild it). Every attempt of these problems would score unsolved.")
     return {"server": server, "memory": memory, "probes": probes, "skipped": skipped,
-            "light_host": light}
+            "light_host": light, "build_host": host}

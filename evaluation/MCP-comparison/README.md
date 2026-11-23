@@ -73,7 +73,12 @@ refused (exit status 3) when the run does not exist, when its process still runs
 arbiter server's URL or stable facts (`service`, `version`, `ml_mode`) or the config's hash
 differ from the manifest's; `--allow-changed` resumes anyway, and the manifest's `resumes`
 list records each resume with what changed. Run it with the same options as the first start
-(`--thy-dir`, `--repeats`, `--select`, the prompt), since they are part of the config.
+(`--thy-dir`, `--repeats`, `--select`, the prompt), since they are part of the config. The
+config's hash covers the model, the budgets, the prompt's name, the hash of a variant's text
+(`prompts.<variant>`), the hash of the system's MCP launch config (its command and env, the env
+after `$VAR` expansion: only the hash is stored, never the env), the problems, the repeats and
+the arbiter (re-audit EVAL3-6, 2026-11-23); a run started before that has no such hashes, so
+its resume says so and needs `--allow-changed`.
 
 ```bash
 python evaluation/MCP-comparison/run_isabelle_pool_server.py --thy-dir evaluation/MCP-comparison/problems --repeats 10 --resume 20261121T100000Z-a1b2c3
@@ -98,11 +103,20 @@ never again:
 
 Any other answer (a probe with no verdict included: the server busy or short of memory) and
 the runner refuses to start: `REFUSED (nothing ran): <why>`, exit status 3, no run folder, no
-model call. The probes' results go into the manifest (`preflight`). **On macOS** a header probe
-is sent only when every session it needs is HOL or HOL-Library (their heaps exist on the
-owner's Mac); the others (HOL-Analysis, for one) are skipped, the runner prints a line for each
-and the manifest lists them under `preflight.skipped`: the first arbiter call for such a
-problem builds its heap, as before. On Linux every header is probed.
+model call. The probes' results go into the manifest (`preflight`). **The header probes ask the
+build host** (the arbiter server, where the builds run), not the runner's OS (re-audit EVAL3-5,
+2026-11-23): `GET /api/v1/heaps/available` lists its heap images and their platform
+(`preflight.build_host`). The build host is *light* (the owner's Mac) when
+`ARBITER_LIGHT_HOST=1` says so (`=0` says it is not; set it for a server in a Linux container
+on the Mac), else when its heaps are built for macOS (`darwin`); only when the listing cannot
+be read does the runner's OS decide (`build_host.light_by` names the signal). On a light build
+host a header probe is sent only when every session it needs is HOL or HOL-Library **and its
+heap already exists there**; the others (HOL-Analysis, or HOL-Library before its heap is
+built) are skipped, the runner prints a line for each and the manifest lists them under
+`preflight.skipped` with the reason: the first arbiter call for such a problem builds its heap,
+as before. On any other build host every header is probed, and a probe builds the heaps it
+lacks before any agent's clock runs (`missing_heaps` in its facts). Runs before 2026-11-23
+decided by the runner's OS alone and did not check that a heap existed.
 
 `analyze.py` reads every `results.jsonl` under `runs/` and shows **each run on its own row**
 (the Variant column is the run's folder). It **refuses a run that is not complete** and names

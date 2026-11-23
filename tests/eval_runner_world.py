@@ -63,6 +63,12 @@ MEMORY_FACTS = {"state": "ok", "memory": {"used_mb": 1.0, "limit_mb": 14336.0},
                 "suspension": {"active": False, "since": None, "cause": None,
                                "sessions_marked": 0},
                 "sessions": [], "leased": [], "evictable": []}
+#: The arbiter server's GET /api/v1/heaps/available: the build host's heap images (the
+#: preflight asks it, not the runner's OS, which heaps exist and on which platform; EVAL3-5).
+HEAPS_LISTING = {"heaps": [
+    {"session": s, "platform": "polyml-5.9.2_x86_64_32-linux", "size_mb": 100.0,
+     "modified": "2026-11-23T00:00:00Z", "origin": o, "path": f"/heaps/{s}"}
+    for s, o in (("Pure", "distribution"), ("HOL", "distribution"), ("HOL-Library", "user"))]}
 
 
 def client_answering(answers: Any, calls: List[Dict[str, Any]]) -> Any:
@@ -82,6 +88,9 @@ def client_answering(answers: Any, calls: List[Dict[str, Any]]) -> Any:
 
         async def memory_status(self) -> Dict[str, Any]:
             return dict(MEMORY_FACTS)
+
+        async def list_available_heaps(self) -> Dict[str, Any]:
+            return HEAPS_LISTING
 
         async def verify_bigstep_text(self, **kw: Any) -> Any:
             calls.append(kw)
@@ -221,6 +230,7 @@ def runner_world(monkeypatch: Any, tmp_path: Path, module: str, answers: Any, *,
         if hasattr(mod, "ModelClient"):
             monkeypatch.setattr(mod, "ModelClient", Model)
     monkeypatch.delenv("IQ_MCP_ALLOWED_ROOTS", raising=False)
+    monkeypatch.delenv("ARBITER_LIGHT_HOST", raising=False)  # the build host decides
     monkeypatch.setenv("IQ_AUTH_TOKEN", "test-token")
     for name in ("SORRY_CHECK_POLL_S", "DONE_SETTLE_POLL_S", "SETUP_EVAL_POLL_S"):
         if hasattr(runner, name):

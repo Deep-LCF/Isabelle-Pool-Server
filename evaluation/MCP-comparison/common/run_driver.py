@@ -124,15 +124,19 @@ async def drive(  # pylint: disable=too-many-arguments,too-many-locals
     attempt: Attempt,
     resume: str | None = None,
     allow_changed: bool = False,
+    prompt_text: str | None = None,
+    mcp_launch: Any = None,
 ) -> rundir.Run:
     """Run every problem x repeat into a new run folder (or, with ``resume``, the missing ones
     into that run's folder); returns the run. A refused preflight or resume raises
-    ``PreflightRefused`` before anything runs."""
+    ``PreflightRefused`` before anything runs. ``prompt_text`` (a variant's text from the
+    config) and ``mcp_launch`` (the MCP server's launch config) enter the config hash."""
     pre = await preflight.run_preflight(cfg.arbiter_gym_url, problems)
     config = rundir.config_facts(cfg, system=system, variant=variant, prompt=prompt,
-                                 problems=problems, repeats=repeats)
+                                 problems=problems, repeats=repeats, prompt_text=prompt_text,
+                                 mcp_launch=mcp_launch)
     base = rundir.run_base(cfg.paths.runs_dir, system, variant)
-    facts = {k: pre.get(k) for k in ("memory", "probes", "skipped", "light_host")}
+    facts = {k: pre.get(k) for k in ("memory", "probes", "skipped", "light_host", "build_host")}
     if resume:
         run = rundir.reopen_run(base, resume, config=config, server=pre["server"],
                                 allow_changed=allow_changed, argv=sys.argv)
