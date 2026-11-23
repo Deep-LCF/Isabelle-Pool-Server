@@ -60,7 +60,9 @@ def test_an_obtained_fact_a_proof_uses_rests_on_the_obtain_s_sorry():
 
 def test_an_instance_sorry_enters_the_closed_theorem():
     rec = _record()
-    assert "sorry=Scratch.arity_ab_semigroup_add_foo" in rec["SORRY3-4 instance sorry, by simp"]
+    for how in ("by simp", "by (rule add.commute)", "apply (rule add.commute) done", "by (fact add.commute)",
+                "an Isar proof"):
+        assert "sorry=Scratch.arity_ab_semigroup_add_foo" in rec[f"SORRY3-4 instance sorry, {how}"], how
     assert rec["tip SORRY3-4 instance sorry, by simp"] == "Scratch.arity_ab_semigroup_add_foo"
 
 

@@ -226,11 +226,15 @@ class ExecutionMixin(ClientBase):
         Returns a dict with keys: success (bool), suggestions (list of strings),
         raw_output (str), execution_time (float), outcome, method, rests_on_sorry.
 
-        ``success`` and ``outcome == "proved"`` only for a suggestion that rests on no
-        ``sorry`` (Isabelle's record of its dependencies is walked, FILL2-10); ``method`` is
-        the first such one. Suggestions that rest on a lemma still containing ``sorry`` are
-        listed in ``rests_on_sorry`` (``[{method, lemmas, reason}]``); when every suggestion
-        does, ``outcome`` is ``"rests_on_sorry"`` and ``error`` names the lemmas.
+        ``success`` and ``outcome == "proved"`` only for a suggestion whose closed theorem
+        rests on no ``sorry`` that the suggestion itself uses (Isabelle's record of its
+        dependencies is walked, with the sort constraints solved and the assumptions of an
+        ``obtain … sorry`` it uses; FILL2-10); ``method`` is the first such one. What the
+        goal already rested on before the suggestion is not counted. A suggestion that rests on
+        a lemma still containing ``sorry``, or that could not be checked, is listed only in
+        ``rests_on_sorry`` (``[{method, lemmas, reason}]``): ``suggestions`` and ``raw_output``
+        never show it. When every suggestion is such one, ``outcome`` is ``"rests_on_sorry"``
+        (or ``"error"``) and ``error`` says why.
 
         The session must already be in an active proof state.
         """
@@ -253,8 +257,8 @@ class ExecutionMixin(ClientBase):
     ) -> dict[str, Any]:
         """Position-explicit sledgehammer (overlay; no text edits):
         ``{found, results, outcome, method, rests_on_sorry}`` or ``{found: False, error}``.
-        ``found`` only for a suggestion that rests on no ``sorry``; the others are in
-        ``rests_on_sorry``, as for :meth:`sledgehammer`."""
+        ``found`` only for a suggestion that rests on no ``sorry``; the others are only in
+        ``rests_on_sorry`` (``results`` never shows them), as for :meth:`sledgehammer`."""
         response = await self._request(
             "POST", f"{BASE_URL}/{session_id}/sledgehammer_at",
             json_body={"line": int(line), "subgoal": int(subgoal), "timeout_s": int(timeout_s)},
@@ -287,11 +291,24 @@ class ExecutionMixin(ClientBase):
         ``n``, ``eta_s``, ``queue_position``; poll with :meth:`fill_status`.
         409 ``fill_in_flight`` while a job runs on the session.
 
-        No row says ``proved`` for a proof that rests on a lemma still containing ``sorry``
-        (FILL2-10): such a row is ``rests_on_sorry`` (``error`` when the check could not run)
-        and ``rests_on`` names the lemmas; ``patched_text`` never holds that proof. A proof
-        that rests on another target this job proved is used, and ``depends_on`` lists that
-        target's ``index``; it counts only while that proof stays in ``patched_text``."""
+        Each proof found is checked before its row says ``proved`` (FILL2-10): the closed
+        theorem of the proof is walked (what the goal already rested on is not the proof's;
+        ``lemma_rests_on`` names it). A proof that rests on a lemma still containing
+        ``sorry`` is ``rests_on_sorry`` (``error`` when the check could not run, or could not
+        tell) and ``rests_on`` names the lemmas; ``patched_text`` never holds that proof. A
+        proof that rests on other targets of this job (``depends_on``: their ``index``), or on
+        an unnamed fact, a ``calculation`` or a lemma whose sorries this job may prove, is
+        used only once the job's final check confirmed it: when the job ends (done, error, or
+        a DELETE), ``patched_text`` is loaded in the session and those proofs are checked
+        again there; one that still rests on a sorry is dropped with the rows resting on it.
+        Each row says ``confirmed`` (true, false, or null while the job runs), and the body's
+        ``final_check`` says whether that check ran, why not, and whether the session's
+        document now holds ``patched_text``. When it did not run (a release, a close, a stop
+        after a memory error) or could not finish, a row whose own proof rests on no sorry
+        stays ``proved`` with ``confirmed: false``; one that rested on the job's own proofs
+        is not proved. Known limits: an assumption of a block that also holds an ``obtain …
+        sorry`` counts as resting on it; a ``consider … sorry`` rule entered at ``proof
+        cases`` is the lemma's, not the proof's."""
         body: dict[str, Any] = {
             "text": text,
             "mode": mode,
@@ -319,8 +336,9 @@ class ExecutionMixin(ClientBase):
         self, session_id: str, *, lease_id: str | None = None
     ) -> dict[str, Any]:
         """The job state (``GET …/fill_sorries``): status, per-sorry results (with
-        ``rests_on`` and ``depends_on``, see :meth:`fill_sorries`), ``patched_text``,
-        ``eta_s``, ``queue_position``, parked flags."""
+        ``rests_on``, ``depends_on``, ``lemma_rests_on`` and ``confirmed``, see
+        :meth:`fill_sorries`), ``patched_text``, ``final_check``, ``eta_s``,
+        ``queue_position``, parked flags."""
         return await self._get_json(
             f"{BASE_URL}/{session_id}/fill_sorries", lease_id=lease_id
         )

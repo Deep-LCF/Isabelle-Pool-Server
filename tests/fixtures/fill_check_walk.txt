@@ -17,6 +17,10 @@ CASE obtain + assume at one level: the plain assumption is not told apart => sor
 CASE statement names of an obtain host => proves_local=hk	line:7 | error=Failed to apply proof method:
 CASE SORRY3-4 instance sorry, by simp => proves=Scratch.ti	ti | sorry=Scratch.arity_ab_semigroup_add_foo	arity_ab_semigroup_add_foo
 CASE tip SORRY3-4 instance sorry, by simp => Scratch.arity_ab_semigroup_add_foo
+CASE SORRY3-4 instance sorry, by (rule add.commute) => proves=Scratch.ti	ti | sorry=Scratch.arity_ab_semigroup_add_foo	arity_ab_semigroup_add_foo
+CASE SORRY3-4 instance sorry, apply (rule add.commute) done => proves=Scratch.ti	ti | sorry=Scratch.arity_ab_semigroup_add_foo	arity_ab_semigroup_add_foo
+CASE SORRY3-4 instance sorry, by (fact add.commute) => proves=Scratch.ti	ti | sorry=Scratch.arity_ab_semigroup_add_foo	arity_ab_semigroup_add_foo
+CASE SORRY3-4 instance sorry, an Isar proof => proves=Scratch.ti	ti | sorry=Scratch.arity_ab_semigroup_add_foo	arity_ab_semigroup_add_foo
 CASE SORRY3-1b reuse of the host's sorry lemma => proves=Scratch.a	a | sorry=Scratch.b	b | prior=b
 CASE SORRY3-1b a clean proof after a sorry lemma's step => proves=Scratch.a2	a2 | check=ok | prior=b2
 CASE SORRY3-1a after a subgoal sorry sibling => proves=Scratch.a3	a3 | check=ok | prior=an unnamed sorry

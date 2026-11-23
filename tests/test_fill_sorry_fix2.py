@@ -157,6 +157,14 @@ def _chain(final: Dict[Any, Dict[str, Any]], report: Optional[Dict[str, Any]] = 
 
 def test_a2_a_final_walk_that_disagrees_drops_the_row_and_its_dependants() -> None:
     sess = _chain({(2, "using a by simp"): _ans(rests=["x"]), (5, "using b by simp"): _ans()})
+    texts: List[str] = []
+    plain = sess.load_document
+
+    def load(text: str, *a: Any, **k: Any) -> Any:
+        texts.append(text)
+        return plain(text, *a, **k)
+
+    sess.load_document = load  # type: ignore[method-assign]
     body = _run_job(sess, tir.THREE, tir.THREE_CMDS, try0_s=1).to_dict()
     a, b, c = body["results"]
     assert a["outcome"] == "proved" and a["confirmed"] is True
@@ -164,6 +172,8 @@ def test_a2_a_final_walk_that_disagrees_drops_the_row_and_its_dependants() -> No
     assert c["outcome"] == "rests_on_sorry" and "line 2" in c["reason"] and c["method"] is None
     assert "using a by simp" not in body["patched_text"] and "using b by simp" not in body["patched_text"]
     assert body["filled"] == 1
+    # the second load holds neither b's proof nor c's, which rested on it (the chain drops at once)
+    assert len(texts) == 2 and "using b by simp" in texts[0] and "using b by simp" not in texts[1]
 
 
 def test_a2_the_final_walk_agreeing_confirms_every_row() -> None:
@@ -445,3 +455,57 @@ def test_a4_a_calculation_chain_from_a_proved_have_is_proved_once_confirmed() ->
     body = _run_job(sess, THEN, THEN_CMDS, try0_s=1).to_dict()
     assert [r["outcome"] for r in body["results"]] == ["proved", "proved"]
     assert body["results"][1]["confirmed"] is True
+
+
+# --- A6: the re-audit's surviving mutants M6, M11, M14 -------------------------------------------
+
+
+def test_a6_m6_a_replacement_other_than_the_text_its_check_accepted_is_not_used() -> None:
+    """``run_target``'s last word (``fill_checks.accept``): a composed replacement is used only when
+    it is exactly the text the step's check accepted (kills M6: ``accept`` ignores the text)."""
+    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    job = fs.FillJob(session_id="s", text=tir.THREE, timeout_s=5, max_total_s=60.0, provers="",
+                     targets=fs.extract_targets(tir.THREE_CMDS))
+    row = job.results[0]
+    assert fill_checks.accept(job, row, "apply simp\napply auto\ndone", "apply simp\ndone", "sledgehammer") is False
+    assert row.outcome == "error" and "could not be checked" in row.reason
+    assert fill_checks.accept(job, row, "by simp", None, "sledgehammer") is False
+    other = job.results[1]
+    assert fill_checks.accept(job, other, "by simp", "by simp", "sledgehammer") is True
+
+
+def test_a6_m11_a_late_step_whose_check_ran_on_another_text_is_not_used() -> None:
+    """J1's late step (``fill_results.late_step``): its proof is the row's only when its check
+    ran on that very replacement (kills M11: the ``checked == rep`` guard dropped)."""
+    import concurrent.futures  # pylint: disable=import-outside-toplevel
+    from server.app.services import fill_results  # pylint: disable=import-outside-toplevel
+    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    job = fs.FillJob(session_id="s", text=tir.THREE, timeout_s=5, max_total_s=60.0, provers="",
+                     targets=fs.extract_targets(tir.THREE_CMDS))
+    fut: "concurrent.futures.Future[Any]" = concurrent.futures.Future()
+    fut.set_result(({"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"],
+                     "check": _ans(), "check_text": "by blast"}, None))
+    fill_results.late_step(job, job.targets[0], 1, False, fut)
+    row = job.results[0]
+    assert row.outcome != "proved" and row.replacement is None and "answered" in str(row.reason)
+    fut2: "concurrent.futures.Future[Any]" = concurrent.futures.Future()
+    fut2.set_result(({"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"],
+                      "check": _ans(), "check_text": "by simp"}, None))
+    fill_results.late_step(job, job.targets[1], 1, False, fut2)
+    assert job.results[1].outcome == "proved" and job.results[1].replacement == "by simp"
+
+
+def test_a6_m14_an_owner_whose_check_could_not_run_still_owns_its_lemma() -> None:
+    """The names a target's statement stores are kept from a check that could not run too (Scala
+    reads them before the walk): c rests on a, whose own target is known and not proved, so c is
+    not put in for the final check and nothing is loaded (kills M14: ``proves`` only when the
+    check ran)."""
+    text = 'lemma m2_false: "X" sorry\nlemma a: "A" sorry\nlemma c: "C" sorry\n'
+    failed = {"checked": False, "error": "Timeout after 10.0s", "proves": [_f("a")], "proves_local": []}
+    sess = _CheckSess({(2, "by auto"): failed, (4, "using a by simp"): _ans(proves=["c"], rests=["a"])},
+                      hammer=_hammer({2: "by auto", 4: "using a by simp"}))
+    body = _run_job(sess, text, tir.THREE_CMDS).to_dict()
+    _t0, a, c = body["results"]
+    assert a["outcome"] == "error" and "could not be checked" in a["reason"]
+    assert c["outcome"] != "proved" and "is not proved" in c["reason"]
+    assert sess.loads == [] and body["final_check"]["status"] == "not_needed"

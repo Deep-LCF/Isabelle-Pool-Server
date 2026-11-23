@@ -101,6 +101,11 @@ val inst_body = cat_lines [
   "lemma ti: \"(x::foo) + y = y + x\""];
 val _ = case_check "SORRY3-4 instance sorry, by simp" inst_body "by simp";
 val _ = case_tip "SORRY3-4 instance sorry, by simp" inst_body "by simp";
+val _ = case_check "SORRY3-4 instance sorry, by (rule add.commute)" inst_body "by (rule add.commute)";
+val _ = case_check "SORRY3-4 instance sorry, apply (rule add.commute) done" inst_body "apply (rule add.commute)\ndone";
+val _ = case_check "SORRY3-4 instance sorry, by (fact add.commute)" inst_body "by (fact add.commute)";
+val _ = case_check "SORRY3-4 instance sorry, an Isar proof"
+  inst_body "proof -\n  show ?thesis by (rule add.commute)\nqed";
 
 (* -- SORRY3-1: what the host goal already rested on is not the proof's, a reuse is -- *)
 val prior_body = cat_lines [
