@@ -233,7 +233,7 @@ def test_a2_a_second_check_that_still_disagrees_marks_its_rows_not_confirmed() -
     first = _CheckSess.fill_check_at_command
 
     def final_check(index: int, text_: str, check_s: int) -> Any:
-        if not sess.pass2:
+        if not sess.pass2 or index not in answers:  # a clean row, read again (A3): its own answer
             return first(sess, index, text_, check_s)
         queue = answers[index]
         return queue.pop(0) if len(queue) > 1 else queue[0]
@@ -327,8 +327,10 @@ def test_a3_a_row_whose_lemma_already_rests_on_a_sorry_names_it() -> None:
     proved, and it names what lemma a still rests on (``lemma_rests_on``: b, before the target)."""
     text = 'lemma b: "False" sorry\nlemma a: "P"\n  apply (simp add: b)\n  sorry\n'
     cmds = [C(0, "lemma", 1), C(1, "sorry", 1, 18), C(2, "lemma", 2), C(3, "apply", 3), C(4, "sorry", 4, 3)]
+    patched = {"success": True, "commands": cmds[:4] + [C(4, "by", 4, 3)]}  # read again there (A3)
     sess = _CheckSess({(3, "by simp"): _ans(proves=["a"], prior=["b"])},
-                      probes={0: tir.ATOM, 3: dict(tir.ATOM, try0="by simp")}, hammer=_hammer({}))
+                      probes={0: tir.ATOM, 3: dict(tir.ATOM, try0="by simp")}, hammer=_hammer({}),
+                      reload_report=patched)
     body = _run_job(sess, text, cmds, try0_s=1).to_dict()
     b, a = body["results"]
     assert b["outcome"] != "proved"

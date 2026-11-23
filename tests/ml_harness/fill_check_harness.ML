@@ -133,10 +133,32 @@ val _ = case_check "SORRY3-3 calculation"
   (cat_lines ["lemma cc: \"(1::nat) = 1 & (2::nat) = 2\"", "proof -", "  have \"(1::nat) = 1\" sorry",
     "  moreover have \"(2::nat) = 2\" by simp", "  ultimately show ?thesis"]) "by simp";
 
-(* -- consider … sorry with proof cases: the rule enters the case goal before the target -- *)
+(* -- consider … sorry with proof cases: the rule enters the enclosing goal before the target;
+   its case fact is refused like an obtain's (owner, decision 4), and prior names the rule -- *)
 val _ = case_check "consider sorry, case a, using a"
   (cat_lines ["lemma q: \"(1::nat) = 2\"", "proof -", "  consider (a) \"(1::nat) = 2\" | (b) \"False\" sorry",
     "  then show ?thesis", "  proof cases", "    case a", "    show ?thesis"]) "using a by simp";
+val _ = case_tip "consider sorry, case a, using a"
+  (cat_lines ["lemma q0: \"(1::nat) = 2\"", "proof -", "  consider (a) \"(1::nat) = 2\" | (b) \"False\" sorry",
+    "  then show ?thesis", "  proof cases", "    case a", "    show ?thesis"]) "using a by simp";
+val _ = case_check "consider sorry, case b, a proof that does not use the case fact"
+  (cat_lines ["lemma q2: \"(1::nat) = 1\"", "proof -", "  consider (a) \"(1::nat) = 2\" | (b) \"True\" sorry",
+    "  then show ?thesis", "  proof cases", "    case b", "    show ?thesis"]) "by simp";
+val _ = case_check "consider proved, case a, using a"
+  (cat_lines ["lemma q3: \"(n::nat) = n\"", "proof -", "  consider (a) \"n = 0\" | (b) \"n > 0\" by blast",
+    "  then show ?thesis", "  proof cases", "    case a", "    show ?thesis"]) "using a by simp";
+
+(* -- enclosing goals: what entered them before the target is the lemma's (prior), not the
+   proof's; an earlier sibling's sorry does not make a later case's fact rest on it -- *)
+val _ = case_check "induct, a sorry base case, the step uses its hypothesis"
+  (cat_lines ["lemma ind: \"(m::nat) + 0 = m\"", "proof (induct m)", "  case 0 show ?case sorry",
+    "next", "  case (Suc m)", "  show ?case"]) "using Suc by simp";
+val _ = case_check "a sorry induction rule, the step uses its hypothesis"
+  (cat_lines ["lemma my_ind: \"P (0::nat) ==> (!!n. P n ==> P (Suc n)) ==> P m\" sorry",
+    "lemma ind2: \"(m::nat) + 0 = m\"", "proof (induct m rule: my_ind)", "  case 1 show ?case by simp",
+    "next", "  case (2 n)", "  show ?case"]) "using 2 by simp";
+val _ = case_check "using a sorry lemma, proof -"
+  (cat_lines ["lemma u: \"(1::nat) = 2 --> True\"", "  using m2_false", "proof -", "  show ?thesis"]) "by simp";
 
 (* -- a schematic host goal: the real goal, only what is new is walked -- *)
 val _ = case_check "schematic goal"

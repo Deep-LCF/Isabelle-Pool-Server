@@ -1,4 +1,4 @@
-# REPL.ML sha256 2764b6973b8456bddb6fe9b63df993e7a61c9bcb4eac2c66151fba14bad26196
+# REPL.ML sha256 56dfd632432985c1d50a6e7c98491d921708eb93810960a36c14cd56fca44a22
 CASE M2 using m2_false by auto => proves=Scratch.t1	t1 | sorry=Scratch.m2_false	m2_false
 CASE simp-sorry by auto => proves=Scratch.t2	t2 | sorry=Scratch.bad	bad
 CASE ok rev => proves=Scratch.t3	t3 | check=ok
@@ -27,7 +27,13 @@ CASE SORRY3-1a after a subgoal sorry sibling => proves=Scratch.a3	a3 | check=ok 
 CASE SORRY3-1c a new unnamed [simp] sorry fact after a subgoal sorry => proves=Scratch.a4	a4 | sorry_unnamed=1 | prior=an unnamed sorry
 CASE SORRY3-3a unnamed have then show => sorry_unnamed=1
 CASE SORRY3-3 calculation => sorry_unnamed=1
-CASE consider sorry, case a, using a => check=ok
+CASE consider sorry, case a, using a => sorry_hyp=a	line:10	?	? | prior=an unnamed sorry
+CASE tip consider sorry, case a, using a => ips_local:a	line:10
+CASE consider sorry, case b, a proof that does not use the case fact => check=ok | prior=an unnamed sorry
+CASE consider proved, case a, using a => check=ok
+CASE induct, a sorry base case, the step uses its hypothesis => check=ok | prior=an unnamed sorry
+CASE a sorry induction rule, the step uses its hypothesis => sorry_hyp=2	line:10	Scratch.my_ind	my_ind | prior=my_ind
+CASE using a sorry lemma, proof - => check=ok | prior=m2_false
 CASE schematic goal => proves=Scratch.s	s | error=the host goal has schematic variables and already rests on sorry: the check cannot tell whether the proof itself uses a sorry
 CASE schematic goal, the proof uses m2_false => proves=Scratch.s2	s2 | sorry=Scratch.m2_false	m2_false
 CASE schematic goal with a clean prior => proves=Scratch.s3	s3 | check=ok

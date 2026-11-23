@@ -79,6 +79,30 @@ def test_the_host_goal_s_prior_is_not_the_proof_s_but_a_reuse_is():
     assert rec["schematic goal with a clean prior"].endswith("check=ok")
 
 
+def test_sorry4_3b_a_consider_case_fact_rests_on_the_consider_s_sorry_and_prior_names_it():
+    """Third fix round A3 (SORRY4-3 (b); owner decision 4): a ``consider … sorry`` rule enters
+    the enclosing goal at ``proof cases``; ``prior`` walks every goal on the proof stack, so it
+    names it, and the case fact a proof uses rests on it, as an obtain's fact does."""
+    rec = _record()
+    assert rec["consider sorry, case a, using a"] == "sorry_hyp=a\tline:10\t?\t? | prior=an unnamed sorry"
+    assert rec["tip consider sorry, case a, using a"].startswith("ips_local:a\tline:10")
+    # a proof that does not use the case fact is clean; the lemma still rests on the consider
+    assert rec["consider sorry, case b, a proof that does not use the case fact"] == \
+        "check=ok | prior=an unnamed sorry"
+    assert rec["consider proved, case a, using a"] == "check=ok"
+
+
+def test_sorry4_3b_every_enclosing_goal_is_in_prior_and_a_sibling_s_sorry_is_not_the_proof_s():
+    """A ``using`` fact and an induction rule enter an enclosing goal: ``prior`` names them. An
+    earlier sibling case's ``sorry`` is in the enclosing goal too, but a later case's fact does
+    not rest on it (only a rule's case premise does)."""
+    rec = _record()
+    assert rec["using a sorry lemma, proof -"] == "check=ok | prior=m2_false"
+    assert rec["induct, a sorry base case, the step uses its hypothesis"] == "check=ok | prior=an unnamed sorry"
+    assert rec["a sorry induction rule, the step uses its hypothesis"] == (
+        "sorry_hyp=2\tline:10\tScratch.my_ind\tmy_ind | prior=my_ind")
+
+
 def test_the_earlier_cases_keep_their_answers():
     rec = _record()
     assert rec["M2 using m2_false by auto"] == "proves=Scratch.t1\tt1 | sorry=Scratch.m2_false\tm2_false"

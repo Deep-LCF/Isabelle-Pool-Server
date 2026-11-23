@@ -292,6 +292,10 @@ def _load_and_check(manager: Any, job: Any, session: Any, text: str, plan: List[
     return checks
 
 
+def _ran(check: Any) -> bool:
+    return isinstance(check, dict) and bool(check.get("checked"))
+
+
 def verdict(check: Any) -> Optional[str]:
     """None when the check of a proof in ``patched_text`` found no sorry; else what it rests on.
     There, any sorry is one the job did not prove (an assumption of a block that still rests on
@@ -442,13 +446,11 @@ def skip(job: Any, why: str) -> None:
 
 def _load_check(manager: Any, job: Any, session: Any) -> Any:
     """``run_op``'s ``check`` for a final load: ``why_not`` again, with the session's lock held
-    (FILL4-2: a suspension may begin during the first load); the status says pass 2 once a load
-    starts (the document changes, MCP-4)."""
+    (FILL4-2: a suspension may begin during the first load)."""
     def check() -> None:
         why = why_not(manager, session, job)
         if why is not None:
             raise NotNow(why)
-        job.final_loaded = True
     return check
 
 
@@ -463,17 +465,21 @@ async def run(manager: Any, job: Any, session: Any) -> None:
         _set(job, "not_needed", 0, None)
         return
     job.final_phase = True
+    job.final_loaded = True  # the status says pass 2 from here: the document changes (MCP-4)
     try:
         for n in (1, 2):
             text = job.patched_text()[0]
             plan = [r for r in fill_checks.rows(job) if needs_check(r)]
-            def call(t: str = text, p: List[Any] = plan) -> Dict[int, Any]:
+            reread = [r for r in fill_checks.rows(job) if kept(r) and not needs_check(r)  # A3: what
+                      and r.stage != fill_splits.STAGE_SPLIT]  # its lemma rests on in patched_text
+            def call(t: str = text, p: List[Any] = plan + reread) -> Dict[int, Any]:
                 return _load_and_check(manager, job, session, t, p)
 
             try:
-                checks = await session_ops.run_op(session, call, wait_s(job, len(plan)),
+                checks = await session_ops.run_op(session, call, wait_s(job, len(plan) + len(reread)),
                                                   check=_load_check(manager, job, session))
             except NotNow as exc:  # nothing was loaded: the rows say why (FILL4-2, -4, -8)
+                job.final_loaded = n == 2  # the document holds the text still, or the first load's
                 _unconfirm(job, f"it did not run: {exc}" if n == 1 else f"its second load did not run: {exc}")
                 _set(job, "not_run" if n == 1 else "not_confirmed", n - 1, str(exc))
                 return
@@ -490,11 +496,15 @@ async def run(manager: Any, job: Any, session: Any) -> None:
             job.document_text = text
             before = _methods(job)
             refused = [(r, v) for r in plan for v in [verdict(checks.get(id(r)))] if v is not None]
-            for r in plan:  # what the lemma still rests on, in patched_text (Q2 (ii))
+            refused += [(r, v) for r in reread for c in [checks.get(id(r))]  # a clean row whose own
+                        if _ran(c) for v in [verdict(c)] if v is not None]  # check now finds a sorry
+            for r in plan + reread:  # what the lemma still rests on, in patched_text (Q2 (ii), A3)
                 check = checks.get(id(r))
-                if isinstance(check, dict) and check.get("checked") and verdict(check) is None:
-                    r.lemma_rests_on = [str(p) for p in check.get("prior") or []]
+                if _ran(check) and verdict(check) is None:
+                    r.lemma_rests_on = [str(p) for p in (check or {}).get("prior") or []]
                     r.reason = fill_checks.depends_reason(job, r)
+                elif r in reread and not _ran(check):
+                    r.confirmed = False  # its check could not run here: not observed in patched_text
             for row, v in refused:
                 drop(job, row, v)
             for r in fill_checks.drop_unsupported(job):

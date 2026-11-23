@@ -136,8 +136,16 @@ fun outcome_lines outcome methods printed =
      theorem `True` through its own assumptions; when that rests on sorry, the assumption is
      reported ("sorry_hyp=", with the fact that states it and where it was bound) (SORRY3-2).
      A plain `assume`, a `case` (proof.ML:786-801: `assume`) or a `subgoal` premise adds no
-     oracle; a `consider … sorry` rule enters the goal at `proof cases`, before the target,
-     and is reported as "prior=".
+     oracle. A `consider … sorry` rule (obtain.ML:144-174: a `have thesis if …`) enters the
+     ENCLOSING goal at `proof cases`, and so does a `cases`/`induct` rule or a `using` fact
+     before `proof`: every enclosing goal is read by closing the goals inside it with a probe
+     (`enclosing_goals`), and what it rests on is reported as "prior=" (third fix round A3).
+     A case fact that such a rule resting on sorry states as a case premise is reported as
+     "sorry_hyp=", as an obtained fact is (owner, 2026-11-23, decision 4); an earlier sibling
+     case's own `sorry`, also in the enclosing goal, is not one (a rule's premise is matched).
+   - Known limits: an assumption at the level of an `obtain … sorry`, or one equal to a case
+     premise of such a rule, counts as resting on it; what the enclosing goal holds AFTER the
+     target (a later sibling) is not read.
    The proof's commands run as Isar transitions, except the last: a `by` is applied as
    `apply` and the finishing step of `qed`; `done` and a bare `qed` finish the goal as they
    do. The local facts of the host's proof context that `sorry` closed get named derivations
@@ -343,9 +351,65 @@ fun assumption_fact thy ctxt A =
     | [] => ("", ""))
   end;
 
+(* The enclosing goals of a proof state, innermost first (third fix round A3, SORRY4-3): each is
+   read once the goal inside it is closed by a probe theorem, since Isabelle2026 exports no
+   accessor of an enclosing goal (Pure/Isar/proof.ML, the PROOF signature; `find_goal` stops at
+   the innermost). The probe is a `skip_proof` theorem of the goal's own conclusion under a
+   derivation named `probe_name`, so a walk of the enclosing goal can leave it out; `Proof.proof`
+   opens the block a backward goal needs and `Proof.local_qed` closes it, running the goal's own
+   `after_qed` (a `show` refines the enclosing goal, proof.ML:1119-1124, 471-481). The climb stops
+   at the outermost goal (`local_qed` refuses the bottom). Each entry: the goal, the assumptions
+   its proof block adds, and that block's context. Results are not printed
+   (Proof_Display.show_results). *)
+val probe_name = "ips_probe";
+
+fun close_with_probe st =
+  let
+    fun probe _ g =
+      Thm.name_derivation ((probe_name, 0), Position.none)
+        (Skip_Proof.make_thm_cterm (Drule.strip_imp_concl (Thm.cprop_of g)));
+    val st1 = Proof.refine_primitive probe st;
+    val st2 =
+      if can Proof.assert_backward st1
+      then Seq.the_result "" (Proof.proof (SOME (Method.succeed_text, Position.no_range)) st1)
+      else st1;
+  in Proof.local_qed (NONE, false) st2 end;
+
+fun enclosing_goals pst =
+  let
+    fun up 0 _ acc = acc
+      | up n st acc =
+          (case try close_with_probe st of
+            NONE => acc
+          | SOME st' =>
+              (case try Proof.raw_goal st' of
+                NONE => acc
+              | SOME {context = goal_ctxt, goal, ...} =>
+                  let
+                    val block = Proof.context_of st';
+                    val assms = the_default [] (try (Assumption.local_assms_of block) goal_ctxt);
+                  in up (n - 1) st' ((goal, assms) :: acc) end));
+  in rev (up 16 (Proof.map_contexts (Config.put Proof_Display.show_results false) pst) []) end;
+
+(* `A` is stated as a premise of a premise of `prop` (a rule's case premise: a `consider`'s
+   `(A ==> thesis) ==> ...`, an induction rule's hypothesis), a rule parameter or schematic
+   variable standing for any term *)
+fun states_case_premise prop A =
+  let
+    fun m (Bound _, _) = true
+      | m (Var _, _) = true
+      | m (Abs (_, _, t), Abs (_, _, u)) = m (t, u)
+      | m (t1 $ t2, u1 $ u2) = m (t1, u1) andalso m (t2, u2)
+      | m (Const (a, _), Const (b, _)) = a = b
+      | m (Free (a, _), Free (b, _)) = a = b
+      | m _ = false;
+  in exists (fn H => m (H, A)) (maps Logic.strip_assums_hyp (Logic.strip_assums_hyp prop)) end;
+
 (* The check of `text` at host state `st`: {own, hyps, prior}.
    own: the walk of the proof's closed theorem; hyps: (fact, key, what its block rests on) for
-   each assumption it uses whose block rests on sorry; prior: what the host goal and its blocks
+   each assumption it uses whose block rests on sorry, or that a rule resting on sorry states as
+   a case premise (a `consider … sorry` case fact, a sorry induction rule's hypothesis: owner,
+   2026-11-23, decision 4); prior: what the host goal, its blocks and every enclosing goal
    already rested on (the lemma still rests on it, whatever the proof). *)
 fun check_proof closed i text st =
   let
@@ -387,16 +451,34 @@ fun check_proof closed i text st =
             else of_parts (filter_out (member (op =) o0) os, filter_out (Inttab.defined old o #1) ts)
           end);
     val levels = block_levels walk thy pst;
+    val no_probe = filter_out (fn n => n = probe_name);
+    val climbed = enclosing_goals pst;
+    (* what each enclosing goal rests on, and per case premise what the rules applied to it rest
+       on (its direct theorem nodes that state the premise) *)
+    fun rule_rests (goal, assms) A =
+      if not (exists (fn ct => Thm.term_of ct aconv A) assms) then []
+      else
+        #2 (body_parts thy goal)
+        |> filter (fn (_, node) => states_case_premise (Proofterm.thm_node_prop node) A)
+        |> (fn nodes => no_probe (of_parts ([], nodes)));
     val p0 = Thm.prop_of g0;
     val ctxt = Proof.context_of pst;
     val hyps =
       Thm.hyps_of g |> filter_out (fn A => A aconv p0) |> map_filter (fn A =>
-        (case find_first (fn (assms, _) => exists (fn ct => Thm.term_of ct aconv A) assms) levels of
-          SOME (_, rests as _ :: _) =>
-            let val (name, key) = assumption_fact thy ctxt A in SOME (name, key, rests) end
-        | _ => NONE))
+        let
+          val block =
+            (case find_first (fn (assms, _) => exists (fn ct => Thm.term_of ct aconv A) assms) levels of
+              SOME (_, rests) => rests
+            | NONE => []);
+          val rests = fold (fn c => union (op =) (rule_rests c A)) climbed block;
+        in
+          if null rests then NONE
+          else let val (name, key) = assumption_fact thy ctxt A in SOME (name, key, rests) end
+        end)
       |> distinct (op =);
-    val prior = fold (union (op =) o #2) levels (walk thy [g0]);
+    val prior =
+      fold (union (op =) o #2) levels (walk thy [Thm.solve_constraints g0])
+      |> fold (fn (goal, _) => union (op =) (no_probe (walk thy [Thm.solve_constraints goal]))) climbed;
   in {own = own, hyps = hyps, prior = prior} end;
 
 (* the interactive answers' names of everything a proof rests on *)
