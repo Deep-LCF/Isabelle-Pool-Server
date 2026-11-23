@@ -149,7 +149,7 @@ def close_split(result: Any, leaves: List[Any], methods: List[Optional[str]],
     kept with its proved leaves, or reverted when none was proved (``finish_split``). A leaf not
     tried says why, and so does the row: a split with untried leaves never reads as "none
     proved", which would mean tried and failed (re-audit FILL-2)."""
-    untried = [lr for lr in leaves if not _tried(lr)]
+    untried = [lr for lr in leaves if not tried(lr)]
     if why is None or not untried:
         finish_split(result, methods, None)
         return
@@ -165,7 +165,7 @@ def close_split(result: Any, leaves: List[Any], methods: List[Optional[str]],
                           f"{n} not tried ({why})")
 
 
-def _tried(leaf: Any) -> bool:
+def tried(leaf: Any) -> bool:
     """A leaf a step answered, also one whose answer came after a cancel (``late_step``)."""
     return leaf.outcome != OUTCOME_SKIPPED or any(
         st.outcome != OUTCOME_SKIPPED for st in getattr(leaf, "per_subgoal", []))

@@ -412,6 +412,8 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
         _unsplit_all(job)
         return
     patched, bad = job.patched_text()
+    from server.app.services.fill_final import waiting  # noqa: PLC0415  (cycle)
+    job.pass2_waits = waiting(job)  # every leaf found in this text waits with them (FILL5-1, Q1 (a))
     load = reload_call(manager, job, session, patched)
     job.split_started = True  # the status says pass 2 from here: the document changes (MCP-4)
     try:

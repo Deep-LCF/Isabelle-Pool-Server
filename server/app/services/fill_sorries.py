@@ -147,6 +147,7 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     leaf_results: List["TargetResult"] = field(default_factory=list)   # the split pass's targets
     leaves_by_split: Dict[int, List["TargetResult"]] = field(default_factory=dict)  # J4
     pass2_text: Optional[str] = None  # the split pass's text; ``text`` stays the submitted (J3)
+    pass2_waits: List[int] = field(default_factory=list)  # its proofs awaiting the check (FILL5-1)
     splits_closed: bool = False  # the split pass closed its rows; else the job's end does (FILL-1)
     split_started: bool = False  # the split pass's reload began: the document is not the text
     stopping: bool = False  # a stop waits for its steps: the status stays until they left (A4)

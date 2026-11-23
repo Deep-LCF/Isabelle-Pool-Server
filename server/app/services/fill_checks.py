@@ -204,8 +204,15 @@ def judge(job: Any, row: Any, check: Optional[Dict[str, Any]], text: str, who: s
             row.candidate = Candidate(text, who, sorted(set(deps)), [k for k, _ in open_ if k], labels)
             return f"{found}; {PENDING}"
         return f"{found}; it is not used"
-    row.depends_on = sorted(set(deps))
+    row.depends_on = sorted(set(deps) | set(pass2_waits(job, row)))
     return None
+
+
+def pass2_waits(job: Any, row: Any) -> List[int]:
+    """A leaf found in the split pass's text waits for the final check with every proof that text
+    held while those waited (owner, 2026-11-23, Q1 = (a); FILL5-1): their indices. Its check ran
+    where they stood in for proofs the final check may still drop."""
+    return list(getattr(job, "pass2_waits", None) or []) if doc_tag(job, row) == "p2" else []
 
 
 def judge_step(job: Any, target: Any, step: S, reply: Any, isar: bool = False) -> S:
@@ -256,8 +263,9 @@ def depends_reason(job: Any, row: Any) -> Optional[str]:
     """The reason a proved row carries: the job's own proofs it rests on, and what its lemma
     already rested on before it (owner Q2 (ii): the proof itself uses no sorry, the lemma does)."""
     parts = []
-    if row.depends_on:
-        lines = [str(r.target.line) for r in rows(job) if r.target.index in row.depends_on]
+    if row.depends_on:  # targets of the text (a leaf's index is another document's)
+        lines = [str(r.target.line) for r in getattr(job, "results", None) or []
+                 if r.target.index in row.depends_on]
         parts.append("rests on this job's own proof of the sorry at line " + ", ".join(lines) +
                      "; it is dropped if that proof is dropped")
     if getattr(row, "lemma_rests_on", None):

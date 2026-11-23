@@ -119,10 +119,21 @@ def awaiting_reason(job: Any, row: Any) -> str:
         return (f"{cand.who} found a proof ({fill_checks.brief(cand.text)}) that rests on "
                 f"{', '.join(cand.labels)}, which this job may prove: it counts only once the job's "
                 "final check finds no sorry under it in patched_text")
-    lines = [str(r.target.line) for r in fill_checks.rows(job) if r.target.index in row.depends_on]
+    lines = ", ".join(str(r.target.line) for r in job.results if r.target.index in row.depends_on)
+    if fill_checks.pass2_waits(job, row):  # a split leaf (FILL5-1, owner Q1 (a))
+        return (f"its proof ({fill_checks.brief(str(row.replacement))}) was found in the split pass's "
+                f"text, which held this job's proofs of the sorry at line {lines} before the final "
+                "check confirmed them: it counts only once the job's final check confirms it with "
+                "them in patched_text")
     return (f"its proof ({fill_checks.brief(str(row.replacement))}) rests on this job's own proof "
-            f"of the sorry at line {', '.join(lines)}: it counts only once the job's final check "
+            f"of the sorry at line {lines}: it counts only once the job's final check "
             "confirms it in patched_text")
+
+
+def waiting(job: Any) -> List[int]:
+    """The targets whose proofs in ``patched_text`` wait for the final check now: a leaf the split
+    pass finds in that text waits with them (FILL5-1, ``fill_checks.pass2_waits``)."""
+    return sorted(r.target.index for r in job.results if fill_checks.proved(r) and awaiting(job, r))
 
 
 def shown_text(job: Any) -> str:
@@ -334,15 +345,21 @@ def drop(job: Any, row: Any, why: str) -> None:
         row.rests_on = sorted(set(row.rests_on) | {n.strip() for n in names.split(", ")})
 
 
-def _reclose_splits(job: Any, before: Dict[int, List[Optional[str]]]) -> None:
-    """A split whose leaf lost its proof here is closed again with the leaves it keeps."""
+def _reclose_splits(job: Any, before: Dict[int, List[Optional[str]]],
+                    why: str = "the final check refused a leaf's proof") -> None:
+    """A split whose leaf lost its proof here is closed again with the leaves it keeps; one with a
+    leaf never tried says so (re-audit FILL-2), never "none proved"."""
     for r in job.results:
         leaves = (getattr(job, "leaves_by_split", None) or {}).get(r.target.index)
         if r.stage != fill_splits.STAGE_SPLIT or not leaves:
             continue
         methods = fill_splits.methods_of(r, leaves)
-        if methods != before.get(r.target.index):
-            fill_splits.finish_split(r, methods, "the final check refused a leaf's proof")
+        if methods == before.get(r.target.index):
+            continue
+        if all(fill_splits.tried(lr) for lr in leaves):
+            fill_splits.finish_split(r, methods, why)
+        else:
+            fill_splits.close_split(r, leaves, methods, why)
 
 
 def _methods(job: Any) -> Dict[int, List[Optional[str]]]:
@@ -367,11 +384,13 @@ def _unconfirm(job: Any, why: str, rows_: Optional[List[Any]] = None) -> None:
         if needs_check(r):
             text = fill_checks.brief(str(r.replacement))
             r.outcome, r.replacement = RESTS, None
-            r.reason = (f"its proof ({text}) rests on this job's own proofs, which the final check "
-                        f"could not confirm ({why}); it is not used")
+            where = ("was found in the split pass's text, which held this job's own proofs"
+                     if fill_checks.pass2_waits(job, r) else "rests on this job's own proofs")
+            r.reason = (f"its proof ({text}) {where}, which the final check could not confirm "
+                        f"({why}); it is not used")
     for r in fill_checks.drop_unsupported(job):
         r.confirmed = False  # dropped with a proof it rested on: no check confirmed it (FILL4-9)
-    _reclose_splits(job, before)
+    _reclose_splits(job, before, f"the final check could not confirm a leaf's proof ({why})")
 
 
 def after_end(job: Any, row: Any) -> None:
@@ -509,7 +528,8 @@ async def run(manager: Any, job: Any, session: Any) -> None:
             before = _methods(job)
             refused = [(r, v) for r in plan for v in [verdict(checks.get(id(r)))] if v is not None]
             refused += [(r, v) for r in reread for c in [checks.get(id(r))]  # a clean row whose own
-                        if _ran(c) for v in [verdict(c)] if v is not None]  # check now finds a sorry
+                        if _ran(c) or leaf_owner(job, r) is not None  # check now finds a sorry; a
+                        for v in [verdict(c)] if v is not None]  # leaf whose check cannot run (A1)
             for r in plan + reread:  # what the lemma still rests on, in patched_text (Q2 (ii), A3)
                 check = checks.get(id(r))
                 if _ran(check) and verdict(check) is None:
