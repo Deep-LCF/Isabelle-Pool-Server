@@ -36,9 +36,24 @@ RELOAD3 = {"success": True, "commands": [
 NONE = {"found": True, "subgoals": 1, "results": ["No proof found"]}
 
 
-async def _until_over(job: Any) -> None:
+async def _until_over(job: Any, limit: float = 20.0) -> None:
+    """Until the job ends; a job that never ends fails the test (re-audit FILL3-5), not hangs it.
+    The limit is real time (``time.monotonic``, which no fake clock replaces)."""
+    t0 = time.monotonic()
     while job.status not in ("done", "cancelled", "error"):
+        if time.monotonic() - t0 > limit:
+            raise AssertionError(f"the job did not end in {limit:g} s: {job.status}")
         await asyncio.sleep(0.02)
+
+
+async def _waits_for_the_lock(sess: Any) -> None:
+    """Until an operation is queued for the session's lock (its check before the wait passed)."""
+    lock = session_ops.op_lock(sess)
+    t0 = time.monotonic()
+    while not any(not w.done() for w in (lock._waiters or ())):  # pylint: disable=protected-access
+        if time.monotonic() - t0 > 5:
+            raise AssertionError("no operation waited for the session")
+        await asyncio.sleep(0.002)
 
 
 def _leaves(row: Dict[str, Any]) -> List[Any]:
@@ -188,8 +203,11 @@ def test_c2_the_lsp_advises_calling_again_for_work_the_budget_cut() -> None:
 
 
 def test_c3_a_probe_that_waited_for_the_lock_past_the_deadline_does_not_run() -> None:
-    """Another operation of the lease holds the session from before the deadline to after it."""
+    """Another operation of the lease holds the session from before the deadline to after it. On
+    the fake clock (second fix round C3, FILL3-5): the probe passes its check before the wait,
+    the clock passes the deadline while it waits, so the check under the lock refuses it (C3a)."""
     probe_starts: List[float] = []
+    clock = FakeClock()
 
     class _Sess(_FSess):
         def fill_probe_at_command(self, *a: Any) -> Any:
@@ -200,14 +218,16 @@ def test_c3_a_probe_that_waited_for_the_lock_past_the_deadline_does_not_run() ->
         mgr, sess = _FMgr(), _Sess()
         lock = session_ops.op_lock(sess)
         await lock.acquire()  # e.g. an interactive /sledgehammer of the same lease
-        job = _start(mgr, sess, 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
-                     max_total_s=0.3, try0_s=1)
-        await asyncio.sleep(0.5)
+        job = clock.sync(_start(mgr, sess, 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
+                                max_total_s=0.3, try0_s=1))
+        await _waits_for_the_lock(sess)  # the probe's first check passed
+        clock.advance(0.5)
         lock.release()
         await _until_over(job)
         return job, sess
 
-    job, sess = asyncio.run(go())
+    with clock:
+        job, sess = asyncio.run(go())
     row = job.results[0]
     print("\nC3 probe starts:", probe_starts, "| hammer steps:", len(sess.calls), "| row:",
           row.outcome, row.reason)
@@ -421,38 +441,46 @@ class _NoSlots(_FMgr):
 
 def test_c5_the_step_check_stops_a_later_subgoal_without_slots() -> None:
     """Subgoal 1's step ends past max_total_s; subgoal 2's step must not start (the check
-    before a step; no slot, so no check after a grant)."""
+    before a step; no slot, so no check after a grant). On the fake clock (C3, FILL3-5)."""
+    clock = FakeClock()
+
     def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
-        time.sleep(0.4)
+        clock.advance(0.4)
         return TWO_SUBGOALS
 
     async def go() -> Any:
         mgr, sess = _NoSlots(), _FSess(hammer=hammer)
-        job = _start(mgr, sess, 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
-                     max_total_s=0.3)
+        job = clock.sync(_start(mgr, sess, 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
+                                max_total_s=0.3))
         await _until_over(job)
         return job, sess
 
-    job, sess = asyncio.run(go())
+    with clock:
+        job, sess = asyncio.run(go())
     row = job.results[0]
     print("\nC5 step check: calls", len(sess.calls), "| row:", row.outcome, row.reason)
     assert len(sess.calls) == 1 and row.outcome == "partial" and "max_total_s" in str(row.reason)
 
 
 def test_c5_the_check_after_the_slot_grant_stops_a_step_that_waited_for_the_lock() -> None:
-    """The step passes its first check, then waits for the session past max_total_s."""
+    """The step passes its first check, then waits for the session past max_total_s (on the fake
+    clock, C3, FILL3-5: the check after the slot's grant is the one that refuses it, M8)."""
+    clock = FakeClock()
+
     async def go() -> Any:
         mgr, sess = _FMgr(), _FSess()
         lock = session_ops.op_lock(sess)
         await lock.acquire()  # another operation of the lease
-        job = _start(mgr, sess, 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
-                     max_total_s=0.3)  # try0_s 0, nitpick_s 0, no split: no probe
-        await asyncio.sleep(0.5)
+        job = clock.sync(_start(mgr, sess, 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
+                                max_total_s=0.3))  # try0_s 0, nitpick_s 0, no split: no probe
+        await _waits_for_the_lock(sess)  # the step's first check passed
+        clock.advance(0.5)
         lock.release()
         await _until_over(job)
         return job, sess
 
-    job, sess = asyncio.run(go())
+    with clock:
+        job, sess = asyncio.run(go())
     row = job.results[0]
     print("\nC5 post-grant check: calls", len(sess.calls), "| row:", row.outcome, row.reason)
     assert not sess.calls and row.outcome == "skipped" and "max_total_s" in str(row.reason)
@@ -479,20 +507,24 @@ def test_c5_the_probe_check_answers_at_once_past_the_deadline() -> None:
 
 
 def test_c5_a_split_no_leaf_of_which_was_tried_returns_to_the_hammers_verdict() -> None:
-    """The reload ends past max_total_s: pass 2 tries no leaf, so the split is undone."""
+    """The reload ends past max_total_s: pass 2 tries no leaf, so the split is undone (M11; on the
+    fake clock, C3, FILL3-5)."""
+    clock = FakeClock()
+
     class _Sess(_FSess):
         def load_document(self, text: str, *a: Any, **k: Any) -> Any:
-            time.sleep(0.4)
+            clock.advance(0.4)
             return super().load_document(text, *a, **k)
 
     async def go() -> Any:
         mgr = _FMgr()
         sess = _Sess(probes={0: CONJ}, hammer=lambda s, i, g, isar: NONE, reload_report=RELOAD_ONE)
-        job = _start(mgr, sess, ONE, ONE_CMDS, try0_s=1, split=True, max_total_s=0.3)
+        job = clock.sync(_start(mgr, sess, ONE, ONE_CMDS, try0_s=1, split=True, max_total_s=0.3))
         await _until_over(job)
         return job.to_dict(), sess
 
-    body, sess = asyncio.run(go())
+    with clock:
+        body, sess = asyncio.run(go())
     row = body["results"][0]
     print("\nC5 unsplit: reloads", len(sess.loads), "| row:", row["outcome"], row["stage"], repr(row["reason"]))
     assert len(sess.loads) == 1 and not [c for c in sess.calls if c[3]]  # no leaf step ran

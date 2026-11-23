@@ -192,7 +192,9 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
     per subgoal (-> isar retry) -> split marking. ``manager._run_step`` is the
     existing slot-bounded sledgehammer step."""
     reply = await probe_target(manager, job, result, session)
-    if job.cancelled:
+    if job.cancelled:  # a try0 proof or a counterexample the probe found still counts (J1), whoever
+        if reply and not reply.get("outdated") and not apply_try0(result, reply, job):  # stops
+            apply_nitpick(result)  # the job (a cancel, or the server's stop seen by this loop)
         return
     if reply.get("outdated"):  # not tried; a later job sees the settled document (IR-53)
         result.reason = OUTDATED_REASON

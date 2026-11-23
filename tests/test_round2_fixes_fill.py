@@ -46,8 +46,8 @@ async def _until(pred: Any, limit: float = 5.0) -> None:
 
 def test_a4_s1_a_stopped_job_turns_terminal_only_after_its_last_step_left() -> None:
     """Leaf 1 fails; leaf 2's step runs (0.5 s) and proves it. Another session's memory error
-    suspends every session while leaf 2 runs. The job reads `error` at once; the late proof
-    arrives after the terminal status and changes rows and patched_text."""
+    suspends every session while leaf 2 runs. The job turns `error` only once that step has left
+    the session, so its proof is in the first terminal answer and nothing changes after it (A4)."""
     def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
         if not s.pass2:
             return NONE if i == 0 else {"found": True, "subgoals": 1,
@@ -87,7 +87,8 @@ def test_a4_s1_a_stopped_job_turns_terminal_only_after_its_last_step_left() -> N
 
 def test_a6_s8_a_job_stopped_before_its_task_runs_ends_error_with_reasons() -> None:
     """start_fill creates the task; a suspension in the same event-loop turn (before the task's
-    first step) cancels it before `_run_fill` runs: no close_rows, status stays `queued`."""
+    first step) stops the job: it ends `error`, every row says why, and a new job is accepted
+    (A6; the case of a DELETE in that turn is tests/test_fill_c3.py's N8)."""
     async def go() -> Any:
         mgr, sess = _FMgr(), _FSess()
         job = _start(mgr, sess, tir.THREE, tir.THREE_CMDS)
@@ -111,9 +112,9 @@ def test_a6_s8_a_job_stopped_before_its_task_runs_ends_error_with_reasons() -> N
 
 
 def test_a5_s4_a_suspension_while_the_fill_post_loads_starts_no_job(monkeypatch: Any) -> None:
-    """The fill POST's load runs (0.3 s) when another session's memory error suspends every
-    session. The POST was admitted before; the job starts after the suspension and runs all its
-    steps."""
+    """The fill POST's load runs when another session's memory error suspends every session (the
+    load waits for the suspension, an event, not a fixed sleep: FILL3-5). The POST was admitted
+    before; it starts no job (503 memory_pressure, state kept) and no step runs (A5)."""
     from fastapi.testclient import TestClient  # pylint: disable=import-outside-toplevel
     from server.app.dependencies import get_heap_pool, get_session_manager  # noqa: PLC0415
     from server.app.main import app  # noqa: PLC0415
@@ -126,9 +127,11 @@ def test_a5_s4_a_suspension_while_the_fill_post_loads_starts_no_job(monkeypatch:
     sess = tir._session(sm)  # pylint: disable=protected-access
     plain_load = sess.load_document
     steps: List[float] = []
+    loading, suspended = threading.Event(), threading.Event()
 
     def slow_load(text: str, *a: Any, **k: Any) -> Any:
-        time.sleep(0.3)
+        loading.set()
+        suspended.wait(5)  # the load ends once the suspension began
         return plain_load(text, *a, **k)
 
     def hammer(*_a: Any, **_k: Any) -> Any:
@@ -151,12 +154,13 @@ def test_a5_s4_a_suspension_while_the_fill_post_loads_starts_no_job(monkeypatch:
 
             th = threading.Thread(target=post)
             th.start()
-            time.sleep(0.1)
+            assert loading.wait(5)  # the POST holds the session and loads
 
             async def suspend() -> float:
                 return memory_suspension.suspend_all(sm, "a step ran out of memory (Out of memory)").since
 
             since = client.portal.call(suspend)  # type: ignore[union-attr]
+            suspended.set()
             th.join(5)
             body = client.get(f"/api/v1/sessions/{sid}/fill_sorries", headers=h).json()
             time.sleep(0.3)
