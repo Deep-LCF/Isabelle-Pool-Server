@@ -4,7 +4,7 @@ the server package 2026-09-27 so the server has no dependency outside itself).
 """
 import json
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from server.app.core.config import Memory
 from server.repl.src.python.repl_backend_gateway import ReplResult
@@ -33,13 +33,19 @@ def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str
     structured ``key=value`` lines REPL.ML appends (REPL-29): outcome, method, preplay. The
     checked suggestions' lines are neither (``sledgehammer_resting``), and the printed
     ``Try this:`` line of a proof that rests on sorry, or could not be checked, is not shown
-    either: it stays only in ``rests_on_sorry`` (owner Q3, second fix round A5; SORRY3-6)."""
+    either: it stays only in ``rests_on_sorry`` (owner Q3, second fix round A5; SORRY3-6).
+    Nor is a status line of a prover that is that proof's method (R-1, fourth fix round A6):
+    Isabelle2026 runs try0's methods as provers (sledgehammer.ML:409-418), and "simp found a
+    proof..." or "simp: Duplicate proof" (:563-565, :587-592) names the method; an ATP's line
+    names only the prover and stays."""
     resting = [r["method"] for r in sledgehammer_resting(lines) if r["method"]]
+    methods = {name for name in map(_method_name, resting) if name}
     shown: List[str] = []
     fields: Dict[str, str] = {}
     for line in lines or []:
         text = str(line).strip()
-        if text.startswith(_SH_RESTING) or any(_tries(text, m) for m in resting):
+        if (text.startswith(_SH_RESTING) or any(_tries(text, m) for m in resting)
+                or _status_of(text, methods)):
             continue
         key = next((k for k in _SH_FIELDS if text.startswith(k)), None)
         if key is None:
@@ -47,6 +53,22 @@ def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str
         else:
             fields.setdefault(key[:-1], text[len(key):].strip())
     return shown, fields
+
+
+#: the first method a one-line suggestion applies: after its ``by`` or ``apply`` (``using f
+#: prefer 2 apply simp`` → ``simp``, ``by (metis f)`` → ``metis``)
+_METHOD_RE = re.compile(r"(?:^|\s)(?:by|apply)\s+\(?\s*([^\s()]+)")
+
+
+def _method_name(suggestion: str) -> Optional[str]:
+    found = _METHOD_RE.search(suggestion)
+    return found.group(1) if found else None
+
+
+def _status_of(line: str, provers: Set[str]) -> bool:
+    """Sledgehammer's status line of one of ``provers`` ("<p> found a proof...", "<p>: Duplicate
+    proof"); never a ``Try this:`` line, which is judged by its own suggestion."""
+    return "Try this:" not in line and any(line.startswith((f"{p} found ", f"{p}: ")) for p in provers)
 
 
 def _tries(line: str, method: str) -> bool:

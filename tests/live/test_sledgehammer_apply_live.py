@@ -42,9 +42,11 @@ def test_a2_an_apply_suggestion_on_two_subgoals_is_checked(api: Api) -> None:
               f"retry={resting.get('retry')}")
         assert resting["success"] is False and resting["outcome"] == "rests_on_sorry", resting
         # A5's contract: the resting proof's own "Try this:" line leaves the printed lists;
-        # Sledgehammer's status lines ("simp found a proof...", "Done") stay and carry no proof
+        # Sledgehammer's other lines ("Done") stay and carry no proof; the status line of simp, a
+        # proof method run as a prover ("simp found a proof..."), names the method: not shown (R-1)
         shown = "\n".join([*resting["suggestions"], resting.get("raw_output") or ""])
         assert "Try this" not in shown and "apply simp" not in shown, resting
+        assert "simp found" not in shown, resting
         assert resting["method"] is None, resting
         row = resting["rests_on_sorry"][0]
         assert str(row["method"]).startswith("apply") and row["lemmas"] == ["bad"], resting
