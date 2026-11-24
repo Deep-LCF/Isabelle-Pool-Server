@@ -5,16 +5,17 @@ the MCP (D-4 of the memory plan); these routes return facts."""
 import time
 from typing import Any, Dict, Optional, Set
 
-from fastapi import APIRouter
+from fastapi import APIRouter, concurrency
 from fastapi.responses import JSONResponse
 
 from server.app.core.logging import get_logger
-from server.app.errors import BackendRunningTimeout, Refused, Retry, SessionPoisoned, State
+from server.app.errors import BackendRunningTimeout, Refused, Retry, SessionNotFound, SessionPoisoned, State
 from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
 from server.app.services.memory_hooks import PROVER_DIED_TEXT, first_error_text, run_with_memory_hooks
 from server.app.services import fill_memory, memory_suspension, strict_steps
 from server.app.services.fill_ends import StoppedBy
-from server.app.services.session_ops import check_request, claim_adds, op_lock, op_wait_s, run_op
+from server.app.services.session_ops import (check_request, claim_adds, current_claim, op_lock, op_wait_s,
+                                             run_op)
 
 from ..answers import failure_response
 from ..deps import LeasedSession, SessionManagerDep
@@ -185,14 +186,31 @@ async def fill_cancel(
     session: LeasedSession, session_manager: SessionManagerDep
 ) -> Dict[str, Any]:
     """Cancel the session\'s job; answers once its last step has left the session (audit F11), or
-    says that it has not, when that step outlasted the wait (re-audit G3)."""
+    says that it has not, when that step outlasted the wait (re-audit G3). A session discarded
+    meanwhile (its prover died) answers the 404 ``session_gone`` a GET answers now, with the job's
+    record (``fill_job``) for this lease (fifth fix round C2, FILLEND6-1; owner Q5)."""
     cancelled = await session_manager.cancel_job(  # returns once free (F11), its final check run (A2)
         session.session_id, session, final=True, stopped_by=StoppedBy.CANCEL)
+    gone = await concurrency.run_in_threadpool(_gone, session_manager, session)  # the manager's lock
+    if gone is not None:
+        raise gone
     body: Optional[Dict[str, Any]] = session_manager.fill_status(session.session_id)
     answer = {"cancelled": cancelled, **(body or {"status": "none"})}
     if cancelled and op_lock(session).locked():  # the job's last step still runs
         answer.update(state=State.UNKNOWN.value, retry=Retry.CHECK_STATE.value, note=STILL_RUNNING_NOTE)
     return answer
+
+
+def _gone(session_manager: Any, session: Any) -> Optional[SessionNotFound]:
+    """The 404 for a session the server ended while the DELETE waited, or None: what the
+    manager answers for the request's lease (its record only for that lease, J11b)."""
+    claim = current_claim()
+    lease = claim.lease_id if claim is not None else getattr(session, "lease_id", None)
+    try:
+        session_manager.get_session(session.session_id, lease_id=lease, require_lease=False)
+    except SessionNotFound as exc:
+        return exc
+    return None
 
 
 STILL_RUNNING_NOTE = ("the job is cancelled, but its last step still runs on this session and "

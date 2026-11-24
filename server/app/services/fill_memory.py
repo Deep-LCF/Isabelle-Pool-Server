@@ -83,8 +83,11 @@ class Watch:
         job = self._job
         if died and job is not None:  # it stops the job: the record says so (C1)
             mark_stopped(job, StoppedBy.MEMORY_ERROR)
-            job.error = job.error or (f"the job's prover ran out of memory and died "
-                                      f"({str(line).splitlines()[0][:300]})")
+            head = str(line).splitlines()[0][:300] if str(line) else ""
+            job.error = job.error or f"the job's prover ran out of memory and died ({head})"
+            if str(getattr(self._session, "session_id", "")) == str(job.session_id):  # its own
+                job.own_memory_error = head or "out of store"  # final_check.cause: memory_error, whoever stopped
+                #                              the job first (fifth fix round C2, owner Q5)
 
     def _died_line(self) -> None:
         if self._read:

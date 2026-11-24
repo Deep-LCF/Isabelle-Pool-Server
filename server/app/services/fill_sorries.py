@@ -156,6 +156,7 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     helper_lost: bool = False  # only a helper session was lost: the final check still runs (A4)
     first_load_s: float = 0.0  # the POST's load of the text: the final check's typical load (A4)
     stopped_by: Optional[StoppedBy] = None  # who stopped it (fill_ends, C1); None: it ended by itself
+    own_memory_error: Optional[str] = None  # its own prover died of memory (fill_memory; C2, FILLEND6-1)
 
     def __post_init__(self) -> None:
         self.results = [TargetResult(target=t) for t in self.targets]

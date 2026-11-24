@@ -113,9 +113,7 @@ def status_body(job: Any, queue_wait_s: float = 0.0,
         "stages": fill_stages.stage_counts([r for r in job.results if not fill_rows.awaiting(job, r)],
                                            open_=sum(1 for r in job.results if fill_rows.awaiting(job, r))),
         "parallel": job.parallel,
-        "final_check": getattr(job, "final_check", None) or (  # fill_final (A2)
-            {"status": "running", "loads": 0, "reason": None, "cause": None, "document_holds_patched_text": None,
-             "note": "the final check of patched_text runs"} if getattr(job, "final_phase", False) else None),
+        "final_check": getattr(job, "final_check", None) or fill_final.provisional(job),  # A2, C2
     }
     if extra:
         body.update(extra)

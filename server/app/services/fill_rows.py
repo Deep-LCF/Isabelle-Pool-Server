@@ -200,8 +200,9 @@ def ended_record(body: Dict[str, Any], why: str) -> Dict[str, Any]:
                eta_s={"worst": 0.0, "typical": 0.0}, done=body.get("n"), stopped_by=by.value)
     out["results"] = [row(r) for r in body.get("results") or []]
     fc = body.get("final_check")
-    if fc is None or fc.get("status") == "running":
-        cause = fill_ends.check_cause(by) or CheckCause.SESSION_LOST
+    if fc is None or fc.get("status") == "running":  # the job's own memory error names it (C2)
+        cause = CheckCause(fc["cause"]) if fc and fc.get("cause") else (
+            fill_ends.check_cause(by) or CheckCause.SESSION_LOST)
         needed = fc is not None or cause is CheckCause.MEMORY_ERROR or any(  # as skip (RV6-2)
             r.get("outcome") in (SH_PROVED, fill_splits.OUTCOME_SPLIT, AWAITING) for r in body.get("results") or [])
         out["final_check"] = {

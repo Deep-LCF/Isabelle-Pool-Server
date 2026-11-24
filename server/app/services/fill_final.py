@@ -182,6 +182,9 @@ def why_not(manager: Any, session: Any, job: Any = None) -> Optional[Tuple[str, 
     (no load starts past it, FILL4-4). Read before each load, with the session's lock held
     (``NotNow``; FILL4-2)."""
     from server.app.services import fill_stages  # noqa: PLC0415  (cycle)
+    own = getattr(job, "own_memory_error", None) if job is not None else None
+    if own:  # its prover died of memory: nothing loads on it (a DELETE's check; C2, FILLEND6-1)
+        return f"the job's prover ran out of memory and died ({own})", CheckCause.MEMORY_ERROR
     if session is None:
         return "the job's session is gone", CheckCause.SESSION_LOST
     mark = memory_suspension.suspended(session)
@@ -413,6 +416,22 @@ def _set(job: Any, status: str, loads: int, reason: Optional[str],
                  "the session's document does not hold patched_text" + (
                      f" ({reason})" if reason else "")),
     }
+
+
+def provisional(job: Any) -> Optional[Dict[str, Any]]:
+    """The body's ``final_check`` before the check has ended: ``running`` while it runs; once the
+    job's own prover died of memory, its cause is ``memory_error`` already, whoever stopped the
+    job first (fifth fix round C2, FILLEND6-1; owner Q5): no check can confirm on a dead prover,
+    and the discard's 404 record (``ended_record``) is built from this body. Else None."""
+    own = getattr(job, "own_memory_error", None)
+    if not getattr(job, "final_phase", False) and not own:
+        return None
+    why = f"the job's prover ran out of memory and died ({own})" if own else None
+    return {"status": "running" if getattr(job, "final_phase", False) else "not_run", "loads": 0,
+            "reason": why, "cause": fill_ends.word(CheckCause.MEMORY_ERROR) if own else None,
+            "document_holds_patched_text": None if not own else False,
+            "note": "the final check of patched_text runs" if not own else
+            f"the session's document does not hold patched_text ({why})"}
 
 
 def skip(job: Any, why: str, cause: CheckCause) -> None:

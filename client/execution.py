@@ -399,7 +399,11 @@ class ExecutionMixin(ClientBase):
     async def fill_cancel(
         self, session_id: str, *, lease_id: str | None = None
     ) -> dict[str, Any]:
-        """Cancel the session's job (``DELETE …/fill_sorries``)."""
+        """Cancel the session's job (``DELETE …/fill_sorries``). Returns the job's last state once
+        its last step has left the session. A session the server discarded meanwhile (its
+        prover died) raises ``ServerError`` 404 ``session_gone``, whose ``body["fill_job"]`` is
+        the job's record (``stopped_by: cancel``; ``final_check.cause: memory_error`` when the
+        prover ran out of memory), as a status read of that session gives."""
         response = await self._request(
             "DELETE",
             f"{BASE_URL}/{session_id}/fill_sorries",
