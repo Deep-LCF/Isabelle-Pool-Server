@@ -19,8 +19,9 @@ read once, after the final load.
     Isabelle build rejects it (``Pure/Isar/method.ML:155-158``; owner decision 3);
   - ``cannot_be_read``: a failed proof in it (Isabelle's error: its record cannot be read, as
     ``thm_oracles`` says "Malformed proofs"), or no record to read (an unnamed statement stores no
-    fact; a record that could not be read; another oracle than ``skip_proof``, which IPS does not
-    accept as proof); ``error`` says which.
+    fact; a record that could not be read); ``error`` says which.
+  - another oracle than ``skip_proof`` (``eval``, ``normalization``): Isabelle accepts the proof,
+    so the lemma is ``proved`` and ``oracles`` names it (owner D3, seventh round; LEMMA8-4).
 """
 
 from __future__ import annotations
@@ -152,16 +153,13 @@ def _verdict(s: Statement, facts: List[Fact], records: Records) -> Dict[str, Any
         verdict = RESTS
     elif records.error:
         verdict, error = UNREADABLE, f"Isabelle's record could not be read ({records.error})"
-    elif other:
-        verdict, error = UNREADABLE, (f"Isabelle's record shows the oracle {', '.join(other)}, which IPS does "
-                                      "not accept as proof")
     elif not facts and records.complete:
         verdict, error = UNREADABLE, "Isabelle stores no fact for this statement (an unnamed lemma): no record to read"
     elif not facts:
         verdict, error = UNREADABLE, ("IPS could not read Isabelle's record of this lemma: the record lists only facts "
                                       "that rest on an oracle or a failed proof")
     return {"name": ", ".join(dict.fromkeys(names)) or None, "line": s.line, "verdict": verdict,
-            "rests_on": rests_on, "sorry_lines": sorry_lines, "error": error}
+            "rests_on": rests_on, "sorry_lines": sorry_lines, "oracles": other, "error": error}
 
 
 def verdicts(commands: List[Dict[str, Any]], records: Records, text: str = "") -> Optional[List[Dict[str, Any]]]:

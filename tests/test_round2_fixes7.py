@@ -86,3 +86,37 @@ def test_the_split_pass_reloads_the_submitted_text_with_only_the_split_skeletons
     assert all(lf["outcome"] != "proved" for lf in s["leaves"]), s["leaves"]
     assert all(lf["rests_on"] == ["x"] for lf in s["leaves"]), s["leaves"]
     assert "using x by simp" not in body["patched_text"]
+
+
+# ---- item 4, ROW8-2 / LEMMA8-4: another oracle than skip_proof (owner D3) ---------------------------
+
+from server.app.services import fill_checks  # noqa: E402
+
+
+def test_a_step_resting_on_eval_is_proved_and_names_the_oracle() -> None:
+    """`by eval` (permissive mode): Isabelle accepts it and records the oracle; the row is proved,
+    the oracle named (owner D3). skip_proof still refuses."""
+    v = fill_checks.step_verdict(clean(oracles=["Code_Evaluation.holds_by_evaluation"]))
+    assert v.proved and v.outcome == "proved"
+    assert v.oracles == ["Code_Evaluation.holds_by_evaluation"]
+    both = fill_checks.step_verdict(clean(skip_proof=True, oracles=["skip_proof", "eval"], rests_on=["bad"]))
+    assert not both.proved and both.outcome == "rests_on_sorry"
+
+
+def test_a_fill_row_resting_on_eval_is_proved_with_its_oracle_in_the_body() -> None:
+    sess = Sess({(0, "by eval"): clean(oracles=["Code_Evaluation.holds_by_evaluation"])},
+                [{"success": True, "commands": [rcmd(0, "lemma", 1), rcmd(1, "by", 1, 14)]}],
+                probes={0: dict(tir.ATOM, try0="by eval")}, hammer=lambda *a: NONE)
+    job = run_job(sess, 'lemma e: "(2::nat) + 2 = 4" sorry\n',
+                  [rcmd(0, "lemma", 1), rcmd(1, "sorry", 1, 29)], try0_s=1)
+    (row,) = job.to_dict()["results"]
+    assert row["outcome"] == "proved", row
+    assert row["oracles"] == ["Code_Evaluation.holds_by_evaluation"], row
+
+
+def test_a_lemma_resting_on_eval_is_proved_and_names_the_oracle() -> None:
+    got = by_name(fill_lemmas.verdicts(PROOF_SYMBOL[:1] + [cmd(1, "by", 1, "qed", 14)],
+                                       facts(Fact("p", 0, ["Code_Evaluation.holds_by_evaluation"], [], None))))
+    assert got["p"]["verdict"] == fill_lemmas.PROVED
+    assert got["p"]["oracles"] == ["Code_Evaluation.holds_by_evaluation"]
+    assert got["p"]["error"] is None

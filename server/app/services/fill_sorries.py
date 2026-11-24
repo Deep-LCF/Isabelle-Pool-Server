@@ -94,6 +94,7 @@ class TargetResult:
     nitpick_text: str = ""
     probe_ms: int = 0
     rests_on: List[str] = field(default_factory=list)  # sorried theorems its refused proofs used (FILL2-10)
+    oracles: List[str] = field(default_factory=list)  # another oracle its used proof rests on (owner D3)
     confirmed: Optional[bool] = None  # the final load accepted its proof (fill_final; null: no load)
     untried_why: Optional[str] = None  # a split: why some of its leaves were not tried (FILL6-4)
     cut_by: Any = None  # the end that cut some of its work (fill_ends word; fifth fix round C3)

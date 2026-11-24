@@ -14,9 +14,11 @@ the answer's fields: CONTRACT §1, parsed here once, in ``step_verdict``).
   ``rests_on_sorry``, ``rests_on`` names the sorried theorems the walk names, and
   ``patched_text`` never holds the proof. A proof that uses another target of this job reads so
   too: that target still has ``sorry`` in the job's document. No row waits on another row.
-- Another oracle, a found proof that failed at its host, or a reading that raised (a used fact
-  whose own proof failed: "could not be read"): the row is not proved (``error``), and its reason
-  keeps Isabelle's line.
+- Another oracle than ``skip_proof`` (``eval``, ``normalization``; the permissive mode): Isabelle
+  accepts the proof, so the row is proved and ``oracles`` names it (owner D3, seventh round).
+- A found proof that failed at its host, or a reading that raised (a used fact whose own proof
+  failed: "could not be read"): the row is not proved (``error``), and its reason keeps
+  Isabelle's line.
 
 An assumption a proof uses (an ``obtain … sorry`` fact, a case premise of a rule resting on
 ``sorry``) is a hypothesis of its theorem, not an oracle: the row is proved as Isabelle accepts
@@ -95,6 +97,7 @@ class StepVerdict(NamedTuple):
     outcome: str
     rests_on: List[str]
     why: str
+    oracles: List[str] = []  # another oracle than skip_proof that a proved proof rests on (owner D3)
 
 
 def step_verdict(check: Any) -> StepVerdict:
@@ -115,10 +118,9 @@ def step_verdict(check: Any) -> StepVerdict:
         what = ", ".join(names) if names else "a sorry its walk cannot name"
         return StepVerdict(False, OUTCOME_RESTS_ON_SORRY, names,
                            f"rests on {what}, which still contains sorry{also}")
-    if other:
-        return StepVerdict(False, OUTCOME_ERROR, [],
-                           f"rests on the oracle {', '.join(other)}, which IPS does not accept as proof")
-    return StepVerdict(True, SH_PROVED, [], "")
+    # another oracle (`eval`, `normalization`; the permissive mode): Isabelle accepts the proof and
+    # records the oracle, so the row is proved and names it (owner D3, seventh round; ROW8-2)
+    return StepVerdict(True, SH_PROVED, [], "", other)
 
 
 # ------------------------------------------------------------------ on the loop
@@ -151,6 +153,7 @@ def judge(row: Any, check: Optional[Dict[str, Any]], text: str, who: str) -> Opt
     ``check`` must be the check of exactly ``text``."""
     v = step_verdict(check)
     if v.proved:
+        row.oracles = list(v.oracles)  # the used proof's other oracles, named (owner D3)
         return None
     row.rests_on = sorted(set(row.rests_on) | set(v.rests_on))
     return f"{who} found a proof ({brief(text)}) that {v.why}; it is not used"
@@ -201,5 +204,7 @@ def mark_proved(row: Any) -> None:
 
 def row_fields(row: Any) -> Dict[str, Any]:
     """The row's check fields for the status body (CONTRACT §3): ``rests_on``, the sorried
-    theorems its refused proofs used; ``confirmed``, the final load's word on its proof."""
-    return {"rests_on": list(row.rests_on), "confirmed": getattr(row, "confirmed", None)}
+    theorems its refused proofs used; ``confirmed``, the final load's word on its proof;
+    ``oracles``, another oracle than skip_proof its used proof rests on (owner D3)."""
+    return {"rests_on": list(row.rests_on), "confirmed": getattr(row, "confirmed", None),
+            "oracles": list(getattr(row, "oracles", []) or [])}

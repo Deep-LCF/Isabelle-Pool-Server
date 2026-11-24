@@ -306,8 +306,9 @@ class ExecutionMixin(ClientBase):
         oracle. One that rests on ``sorry`` (a sorry lemma, by name or through the simpset, a
         ``have … sorry`` fact, ``instance … sorry``, or another target of this job, which still
         has ``sorry`` in the job's document) is ``rests_on_sorry``, and ``rests_on`` names the
-        sorried theorems; one whose check could not run, or that rests on another oracle, is
-        ``error`` with the reason; ``patched_text`` never holds either. A row never waits on
+        sorried theorems; one whose check could not run is ``error`` with the reason;
+        ``patched_text`` never holds either. One that rests on another oracle (``eval``,
+        ``normalization``) is proved, as Isabelle accepts it, and ``oracles`` names it (owner D3). A row never waits on
         another row. An assumption a proof uses (an ``obtain … sorry`` fact, a case premise of a
         rule resting on ``sorry``) is no oracle of the proof's theorem: the row is proved, as
         Isabelle accepts the step. When the job ends by itself, by a DELETE, or with only a

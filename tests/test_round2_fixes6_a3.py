@@ -114,9 +114,10 @@ def test_skip_proof_with_no_name_says_the_walk_cannot_name_it() -> None:
     assert "a sorry its walk cannot name" in v.why
 
 
-def test_another_oracle_is_no_proof() -> None:
+def test_another_oracle_is_a_proof_that_names_it() -> None:
+    """Owner D3 (seventh round): Isabelle accepts it; the verdict names the oracle."""
     v = fill_checks.step_verdict(clean(oracles=["Code_Evaluation.eval"]))
-    assert not v.proved and v.outcome == "error" and "Code_Evaluation.eval" in v.why
+    assert v.proved and v.outcome == "proved" and v.oracles == ["Code_Evaluation.eval"]
 
 
 def test_an_error_is_not_proved_and_keeps_isabelles_line() -> None:
@@ -180,11 +181,12 @@ def test_the_row_body_carries_no_removed_field() -> None:
                    ("depends_on", "may_links", "lemma_rests_on", "candidate", "pending", "final_check_refused"))
 
 
-def test_an_oracle_other_than_skip_proof_makes_an_error_row() -> None:
+def test_an_oracle_other_than_skip_proof_makes_a_proved_row_that_names_it() -> None:
+    """Owner D3 (seventh round): a row whose proof rests on `eval` is proved, ``oracles`` named."""
     sess = Sess({(2, "by eval"): clean(oracles=["Code_Evaluation.eval"])}, [],
                 hammer=hammer({2: "by eval"}))
     b = run_job(sess, TWO, TWO_CMDS).to_dict()["results"][1]
-    assert b["outcome"] == "error" and b["method"] is None and "Code_Evaluation.eval" in b["reason"]
+    assert b["outcome"] == "proved" and b["method"] == "by eval" and b["oracles"] == ["Code_Evaluation.eval"]
 
 
 def test_a_reading_that_raised_is_an_error_row_that_says_so() -> None:

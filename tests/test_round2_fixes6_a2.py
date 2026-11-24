@@ -64,7 +64,7 @@ def test_one_verdict_per_goal_statement_by_isabelles_keyword_kinds() -> None:
     assert [(lem["name"], lem["line"]) for lem in lemmas or []] == [("a", 1), ("b", 2), (None, 8), ("d", 9)]
     got = by_name(lemmas)
     assert got["a"] == {"name": "a", "line": 1, "verdict": "proved", "rests_on": [], "sorry_lines": [],
-                        "error": None}
+                        "oracles": [], "error": None}
     # an unused `have … sorry`: Isabelle's record is clean, the text still holds sorry (decision 3)
     assert (got["b"]["verdict"], got["b"]["sorry_lines"]) == ("rests_on_sorry", [4])
     assert got["d"]["verdict"] == "cannot_be_read" and "Failed to apply initial proof method" in got["d"]["error"]
@@ -77,10 +77,12 @@ def test_a_lemma_whose_record_holds_skip_proof_rests_on_sorry_and_names_what_the
     assert (got["a"]["verdict"], got["a"]["rests_on"], got["a"]["sorry_lines"]) == ("rests_on_sorry", ["s"], [])
 
 
-def test_a_lemma_resting_on_another_oracle_is_not_proved() -> None:
+def test_a_lemma_resting_on_another_oracle_is_proved_and_names_it() -> None:
+    """Owner D3 (seventh round): Isabelle accepts a proof by `eval`, so the lemma is proved and
+    ``oracles`` names the oracle (it was ``cannot_be_read`` before)."""
     recs = facts(Fact("a", 0, ["Code_Evaluation.eval"], [], None))
     got = by_name(fill_lemmas.verdicts(REPORT, recs))
-    assert got["a"]["verdict"] == "cannot_be_read" and "Code_Evaluation.eval" in got["a"]["error"]
+    assert got["a"]["verdict"] == "proved" and got["a"]["oracles"] == ["Code_Evaluation.eval"]
 
 
 def test_a_record_that_could_not_be_read_proves_nothing_but_a_sorry_in_the_text_still_counts() -> None:
