@@ -28,7 +28,12 @@
                                                    "method=" names the first that
                                                    rests on no sorry, the others
                                                    are "rests_on_sorry=" or
-                                                   "unchecked=" lines
+                                                   "unchecked=" lines; an offered
+                                                   method that may rest on an
+                                                   assumption through a theorem
+                                                   proved in parallel has one
+                                                   "may_rest_on=<fact>\t<via>\t
+                                                   <method>" line per assumption
      isabelle_pool_server_mem           []                  "pid=N" (where /proc exists) and
                                                    the Poly/ML statistics, one
                                                    "key=value" line each
@@ -53,7 +58,13 @@
                                                    assumption it uses whose block
                                                    rests on sorry, or that equals a
                                                    case premise of a rule resting
-                                                   on sorry, then "prior="
+                                                   on sorry, then one
+                                                   "may_rest_on=<fact>\t<key>\t
+                                                   <via>" line per assumption
+                                                   resting on sorry that reaches
+                                                   the proof only through a
+                                                   theorem proved in parallel
+                                                   (A2), then "prior="
                                                    lines (what the host already
                                                    rested on; "a proof that
                                                    failed" for a goal that
@@ -162,6 +173,21 @@ fun outcome_lines outcome methods printed =
      fourth fix round A4, SORRY5-2, SORRY5-3). The rule is the enclosing goal's theorem node
      whose premise has the case premise's shape; an earlier sibling case's own `sorry`, also
      in the enclosing goal, is not one.
+   - Where Isabelle records the link, it is followed (fifth fix round A2, SORRY6-4; owner,
+     2026-11-24, Q2 (a)): an `obtain`'s or `consider`'s rule, proved from an assumption that
+     rests on sorry, holds that assumption as a hypothesis (a theorem closed with hypotheses
+     records them as premises, proofterm.ML:2093), so the fact it gives rests on it too, as the
+     same fact by `have` does: the level's export and the case's rule are read for the
+     assumptions of the open blocks they hold.
+   - Through a theorem Isabelle proved in parallel the link is not known (RV6-1; owner,
+     2026-11-24, Q8-3 (i) and the first priority: "stick to the behaviour match the Isabelle";
+     known limit 6): Goal.future_result (goal.ML:112-147) lists EVERY assumption of the block
+     as its hypotheses, used or not. An assumption resting on sorry that reaches the proof only
+     through such theorems is named ("may_rest_on=", with the theorem it came through), and the
+     proof is used, as Isabelle accepts it. A direct use by the proof (the host's assumption
+     facts are renamed for the check, `assm_mark`, so a use by name, as `this` or chained is a
+     node), a theorem not proved in parallel that holds the assumption, and an oracle are
+     refused as before.
    - A proof around the target that failed (fourth fix round A3, SORRY5-1): in a session's
      document a local `by` is forked (proof.ML:1347-1359), its failure is raised again when the
      walk joins it (execution.ML:160-183), and an enclosing goal holds every earlier sibling's
@@ -196,24 +222,36 @@ fun outcome_lines outcome methods printed =
          rule.
      (5) A rule whose premise has not the shape of the case premise it made (a method that
          rewrites the case beyond `∀`/`⟶`).
-     (6) A fact that an `obtain` or a `consider` derives from an assumption resting on sorry
-         (an `obtain … sorry` fact of an outer block, a sorry rule's case premise; SORRY6-4):
-         the obtain's or consider's rule holds that assumption as a hypothesis, not an oracle,
-         and the walk follows oracles. The same fact derived by `have` is seen.
+     Named as unknown (proved, "may_rest_on="; owner, 2026-11-24, Q8-3 (i), Q2 and the first
+     priority: Isabelle accepts the step, and IPS does not build around it):
+     (6) An assumption resting on sorry (an `obtain`/`consider` fact, a case premise of a rule
+         resting on sorry) that reaches the proof only through the assumption list of a theorem
+         Isabelle proved in parallel (Goal.future_result, goal.ML:112-147: every assumption of
+         its block, used or not; RV6-1). In a session's document that is every local `by`, a
+         forked Isar proof, the proof of an `obtain` or a `consider`, and a `by` inside a found
+         Isar proof (the check's replay runs in parallel as the document does). The row is
+         proved and `may_rest_on` names the assumption; the suggestion is offered with the same
+         note. Cost (accepted): a fact really derived from the assumption in a live document
+         reads proved, the assumption named as unknown; so does the obtain chain of SORRY6-4
+         (an `obtain` whose proof uses `hk`), which is refused when the document is not forked.
      Counted although not used (a clean proof may be refused):
-     (7) An assumption at the level of an `obtain … sorry` (a plain `assume` there is not
-         told apart).
+     (7) An assumption at the level of an `obtain … sorry`, or of an `obtain` whose proof used
+         an assumption resting on sorry (a plain `assume` there is not told apart: the level's
+         export is read as one; forked, that `obtain` names the assumption as unknown instead).
      (8) Another theorem node of the same enclosing goal whose premise has the case premise's
          shape (a sorry fact given by `using` before `proof`) counts as its rule.
      (9) An assumption EQUAL to a case premise up to the case's parameters but made elsewhere
          (an `obtain`ed, `define`d or `presume`d fact, a `have … if … for`, a premise of an open
          sibling case): it counts as that case premise. Only such an equal fact; any other
          obtained, defined or presumed fact of the case is no case premise.
-     (10) In a session's document a local `by` is proved in parallel, and the theorem
-         Isabelle records for it lists every assumption of its block (Goal.future_result,
-         goal.ML:112-147), used or not (RV6-1): a proof that uses such a fact under an
-         `obtain … sorry` or in a case of a rule resting on sorry reads as using that
-         assumption (refused). Not so when the document is not forked.
+     Named as unknown although it may be a direct use (proved, "may_rest_on="):
+     (10) A use of the assumption through the context's own premises (the `assumption` or
+         `fact` method, a tool that reads Assumption.all_prems_of: no renamed fact is used)
+         beside a theorem proved in parallel that lists it. And a theorem proved in parallel is
+         recognised by the statement Goal.future_result gives it (no free variable, an
+         unprotected conclusion; goal.ML:126-142 against Proof.conclude_goal's protected one,
+         proof.ML:500-501): a tool's internal theorem of that shape (a Goal.prove result with
+         no free variable) that holds the assumption counts as one, also when not forked.
      An error, never an answer (the row is not proved):
      (11) A host goal with schematic variables (it cannot be assumed) that already rests on
          sorry, or that holds a proof that failed (its walk is unguarded).
@@ -325,23 +363,50 @@ fun short_name thy name =
 (* a fact whose proof failed makes the walk raise (IPS_Strict, IR-21): no answer for it *)
 fun walk_of walk thy ths = (case Exn.result (walk thy) ths of Exn.Res r => SOME r | Exn.Exn _ => NONE);
 
-(* the host's local facts that `sorry` closed, renamed in its context, `this` and its chained
-   facts; the backward mode as the sledgehammer query has it *)
+(* an assumption itself, as `assume`, `obtain`, `consider`'s `case`, `subgoal premises` or
+   `define` bind it (Thm.assume): its one hypothesis is its statement and its derivation holds no
+   theorem and no oracle. A fact derived from it may have the same hypothesis and statement (a
+   `have` of the same proposition) but holds the theorem its proof closed *)
+fun is_assumption thy th =
+  (case Thm.hyps_of th of [h] => h aconv Thm.prop_of th | _ => false) andalso
+  (case Exn.result (Thm.proof_body_of o Thm.transfer thy) th of
+    Exn.Res (Proofterm.PBody {oracles = [], thms = [], ...}) => true
+  | _ => false);
+
+(* the mark of an assumption fact renamed for the check (fifth fix round A2): a proof that uses it
+   by name, as `this` or as a chained fact holds this theorem node, so its own use is seen apart
+   from the assumption lists of the theorems it uses *)
+val assm_mark = "ips_assm:";
+
+(* the host's local facts that `sorry` closed and its assumption facts, renamed in its context,
+   `this` and its chained facts; the backward mode as the sledgehammer query has it *)
 fun mark_locals walk st =
   let
     val ctxt = Proof.context_of st;
     val thy = Proof.theory_of st;
     val marked =
       local_facts thy ctxt |> map_filter (fn (name, ths) =>
-        let val base = Long_Name.base_name name in
-          if base = Auto_Bind.thisN orelse walk_of walk thy ths <> SOME ["?"] then NONE
-          else SOME (base, ths, map_index (fn (j, th) =>
-            Thm.name_derivation ((local_mark ^ base ^ "\t" ^ local_key ctxt name, j + 1),
-              Position.none) (Thm.transfer thy th)) ths)
+        let
+          val base = Long_Name.base_name name;
+          fun mark tag j th =
+            Thm.name_derivation ((tag ^ base ^ "\t" ^ local_key ctxt name, j + 1), Position.none)
+              (Thm.transfer thy th);
+        in
+          if base = Auto_Bind.thisN then NONE
+          else if exists (is_assumption thy) ths then
+            SOME (base, ths, map_index (fn (j, th) =>
+              if is_assumption thy th then mark assm_mark j th else th) ths)
+          else if walk_of walk thy ths <> SOME ["?"] then NONE
+          else SOME (base, ths, map_index (fn (j, th) => mark local_mark j th) ths)
         end);
     val pairs = maps (fn (_, ths, ths') => ths ~~ ths') marked;
+    (* an assumption fact and a fact derived from it with the same statement are equal theorems
+       (Thm.eq_thm): only the assumption itself becomes the marked one *)
     fun rename th =
-      (case find_first (fn (a, _) => Thm.eq_thm (a, th)) pairs of SOME (_, b) => b | NONE => th);
+      (case find_first (fn (a, _) =>
+          Thm.eq_thm (a, th) andalso is_assumption thy a = is_assumption thy th) pairs of
+        SOME (_, b) => b
+      | NONE => th);
     val this_name = Long_Name.localN ^ Long_Name.separator ^ Auto_Bind.thisN;
     val ctxt' = fold (fn (base, _, ths') => Proof_Context.put_thms false (base, SOME ths')) marked ctxt;
     val ctxt'' =
@@ -419,8 +484,9 @@ fun block_contexts pst =
     val _ = Proof.map_contexts (fn ctxt => (acc := ctxt :: ! acc; ctxt)) pst;
   in sort (int_ord o apply2 (length o Assumption.all_assms_of)) (! acc) end;
 
-(* each level of the open blocks: the assumptions it adds and what a theorem `True`, exported
-   through them, rests on (an `obtain`'s rule enters at this export, used or not; "?" when the
+(* each level of the open blocks: the assumptions it adds, the theorem `True` exported through
+   them (an `obtain`'s rule enters at this export, used or not, with the hypotheses its proof
+   holds: the assumptions of outer levels it used), and what that export rests on ("?" when the
    export fails; `failed_mark` when the obtain's own proof failed: the walk is guarded) *)
 fun block_levels guarded thy pst =
   let
@@ -428,22 +494,20 @@ fun block_levels guarded thy pst =
     fun level (outer, inner) =
       let
         val assms = the_default [] (try (Assumption.local_assms_of inner) outer);
+        val export =
+          if null assms then NONE
+          else try (Assumption.export inner outer) (Thm.transfer' inner @{thm TrueI});
         val rests =
           if null assms then []
-          else
-            (case try (Assumption.export inner outer) (Thm.transfer' inner @{thm TrueI}) of
-              SOME th => guarded thy [th]
-            | NONE => ["?"]);
-      in (assms, rests) end;
+          else (case export of SOME th => guarded thy [th] | NONE => ["?"]);
+      in {assms = assms, rests = rests, export = export} end;
   in map level (fst (split_last ctxts) ~~ tl ctxts) handle List.Empty => [] end;
 
 (* the local fact that states assumption `A` (an assumption itself, not a fact derived from
-   one): its name and where it was bound; ("", "") when no fact names it *)
+   one, `is_assumption`): its name and where it was bound; ("", "") when no fact names it *)
 fun assumption_fact thy ctxt A =
   let
-    fun is_assm th =
-      (case Thm.hyps_of th of [h] => h aconv A | _ => false) andalso
-      is_none (Thm.derivation_id (Thm.transfer thy th));
+    fun is_assm th = Thm.prop_of th aconv A andalso is_assumption thy th;
     val named = local_facts thy ctxt |> filter (fn (name, ths) =>
       Long_Name.base_name name <> Auto_Bind.thisN andalso exists is_assm ths);
   in
@@ -590,11 +654,93 @@ fun states_case_premise ctxt prop A =
     val rule = the_default prop (try (Object_Logic.rulify_term ctxt) prop);
   in exists (fn H => m (H, A)) (maps Logic.strip_assums_hyp (Logic.strip_assums_hyp rule)) end;
 
-(* The check of `text` at host state `st`: {own, hyps, prior}.
+(* === How an assumption enters a theorem (fifth fix round A2: SORRY6-4, RV6-1; owner,
+   2026-11-24, Q2 (a), Q8-3 (i) and the first priority: refuse only what Isabelle's records show)
+
+   A theorem closed with hypotheses records them as premises of its node's statement
+   (proofterm.ML:2093, `Logic.list_implies (hyps, concl)`), so the record shows which theorem a
+   hypothesis came through, but not whether a proof also assumed it directly: a direct use leaves
+   no node (Thm.assume). The check therefore renames the host's assumption facts (`assm_mark`,
+   `mark_locals`): the proof's own use of one by name, as `this` or chained, is a node too.
+   A theorem Isabelle proved in parallel (Goal.future_result, goal.ML:112-147: a forked `by`, a
+   forked Isar proof, the proof of an `obtain` or `consider`, a tool's Goal.prove) lists EVERY
+   assumption of its block as a hypothesis, used or not; its node states `⋀xs. As ⟹ C` with every
+   free variable generalised and C as stated (goal.ML:114-131), while a proof closed by
+   Proof.conclude_goal records its conclusion protected and its free variables free
+   (proof.ML:500-501). Through such a theorem the link is not known: IPS names it, never refuses
+   on it (`Parallel`). *)
+datatype link = Direct | Parallel of int list | Absent;
+
+fun join_link (Direct, _) = Direct
+  | join_link (_, Direct) = Direct
+  | join_link (Parallel a, Parallel b) = Parallel (union (op =) a b)
+  | join_link (Absent, l) = l
+  | join_link (l, Absent) = l;
+
+(* a theorem node's statement with its outer parameters fixed again, by their own names *)
+fun node_statement node =
+  let val t = Proofterm.thm_node_prop node
+  in Term.subst_bounds (rev (map Free (Term.strip_all_vars t)), Term.strip_all_body t) end;
+
+(* the node holds `A` among its premises (its theorem's hypotheses are premises there); types
+   are not compared: a parallel theorem's are generalised (goal.ML:129) *)
+fun node_holds A node =
+  exists (fn H => Term.aconv_untyped (H, A)) (Logic.strip_imp_prems (node_statement node));
+
+(* a theorem Isabelle proved in parallel, by the statement Goal.future_result gives it: unnamed,
+   no free variable, an unprotected conclusion *)
+fun parallel_node node =
+  #1 (Proofterm.thm_node_name node) = "" andalso
+  null (Term.add_frees (Proofterm.thm_node_prop node) []) andalso
+  not (can Logic.unprotect (Logic.strip_imp_concl (node_statement node)));
+
+(* how assumption `A` enters a derivation whose direct theorem nodes are `nodes`: Direct through a
+   marked assumption fact, or a theorem not proved in parallel that holds it and has no node below
+   that explains it (its proof assumed it); Parallel (the serials) when only theorems proved in
+   parallel bring it; Absent when no node holds it. A body that cannot be joined brings nothing
+   that can be read (known limit 1) *)
+fun link_of A nodes =
+  let
+    val cache = Unsynchronized.ref (Inttab.empty: link Inttab.table);
+    fun of_nodes ns = fold (fn n => fn acc => join_link (acc, of_node n)) ns Absent
+    and of_node (i, node) =
+      (case Inttab.lookup (! cache) i of
+        SOME l => l
+      | NONE =>
+          let
+            val name = #1 (Proofterm.thm_node_name node);
+            val l =
+              if not (node_holds A node) then Absent
+              else if String.isPrefix assm_mark name then Direct
+              else if name <> "" then Absent
+              else if parallel_node node then Parallel [i]
+              else
+                (case Exn.result Future.join (Proofterm.thm_node_body node) of
+                  Exn.Res (Proofterm.PBody {thms, ...}) =>
+                    (case of_nodes thms of Absent => Direct | l' => l')
+                | Exn.Exn _ => Absent);
+          in cache := Inttab.update (i, l) (! cache); l end);
+  in of_nodes nodes end;
+
+(* what an assumption rests on: `sure`, the names a link Isabelle records reaches; `maybe`,
+   (assumption, the theorem proved in parallel it came through) where only such a theorem links
+   it to one that rests on sorry *)
+val no_rests = {sure = [] : string list, maybe = [] : (term * string) list};
+fun no_rests_in ({sure, maybe}: {sure: string list, maybe: (term * string) list}) =
+  null sure andalso null maybe;
+fun merge_rests ({sure = s1, maybe = m1}, {sure = s2, maybe = m2}) =
+  {sure = union (op =) s2 s1,
+   maybe = union (fn ((a, v), (b, w)) => a aconv b andalso v = w) m2 m1};
+
+(* The check of `text` at host state `st`: {own, hyps, may, prior}.
    own: the walk of the proof's closed theorem; hyps: (fact, key, what its block rests on) for
    each assumption it uses whose block rests on sorry, or that equals a case premise of an
    enclosing goal whose rule rests on sorry (owner, 2026-11-23, decision 4, Q2 (a): any rule,
-   Isar or apply style); prior (only `with_prior`, the fill job's check): what the host goal,
+   Isar or apply style), followed through the hypotheses of the level's export and of the rule
+   (an `obtain` or `consider` that used an assumption resting on sorry rests on it too; fifth fix
+   round A2, SORRY6-4); may: (fact, key, via) for each assumption resting on sorry that reaches
+   the proof only through a theorem Isabelle proved in parallel (`via`; RV6-1, owner Q8-3 (i):
+   proved, named as unknown); prior (only `with_prior`, the fill job's check): what the host goal,
    its blocks and every enclosing goal already rested on (the lemma still rests on it, whatever
    the proof). Only `own` (and a schematic host goal's walk, known limit 11) may fail on a proof
    that failed: what the goals around the proof hold is walked guarded, theorem by theorem, and
@@ -649,46 +795,121 @@ fun check_proof with_prior closed i text st =
     val used = Thm.hyps_of g |> filter_out (fn A => A aconv p0);
     (* the enclosing goals are climbed only when something reads them *)
     val climbed = if with_prior orelse not (null used) then enclosing_goals pst else [];
-    (* for an assumption equal to a case premise of an enclosing goal, what the rules applied to
-       that goal rest on (its direct theorem nodes that state the premise); a rule whose proof
-       failed is no sorry (A3) *)
-    fun rule_rests {goal, ctxt = goal_ctxt, cases} A =
-      if not (exists (fn h => case_instance goal_ctxt goal h A) cases) then []
-      else
-        goal_nodes goal
-        |> filter (fn (_, node) =>
-          #1 (Proofterm.thm_node_name node) <> probe_name andalso
-          states_case_premise goal_ctxt (Proofterm.thm_node_prop node) A)
-        |> (fn nodes => not_failed (gparts ([], nodes)));
     val ctxt = Proof.context_of pst;
-    val hyps =
-      used |> map_filter (fn A =>
+    val open_assms = distinct (op aconv) (maps (map Thm.term_of o #assms) levels);
+    fun fact_of A = #1 (assumption_fact thy ctxt A);
+    fun nodes_of th = (case Exn.result (body_parts thy) th of Exn.Res (_, ts) => ts | Exn.Exn _ => []);
+    (* each hypothesis H of a theorem (a level's export, a rule) with its link: a recorded link
+       carries what H rests on; a link only through a theorem proved in parallel names H, `via` *)
+    fun follow seen via links =
+      fold (fn (H, l) => fn acc =>
+        (case l of
+          Direct => merge_rests (acc, rests_of seen H)
+        | Parallel _ =>
+            if no_rests_in (rests_of seen H) then acc
+            else merge_rests (acc, {sure = [], maybe = [(H, via)]})
+        | Absent => acc)) links no_rests
+    (* what assumption A rests on: its level's export (an obtain's rule enters there, and its node
+       holds the assumptions its proof used, of this level or an outer one) and the rules that made
+       a case premise equal to A; a level that holds a proof that failed is read as before, as a
+       whole (known limit 1) *)
+    and rests_of seen A =
+      if exists (fn B => B aconv A) seen then no_rests
+      else
         let
-          val block =
-            (case find_first (fn (assms, _) => exists (fn ct => Thm.term_of ct aconv A) assms) levels of
-              SOME (_, rests) => not_failed rests
-            | NONE => []);
-          val rests = fold (fn c => union (op =) (rule_rests c A)) climbed block;
+          val seen' = A :: seen;
+          val by_level =
+            (case find_first (fn {assms, ...} => exists (fn ct => Thm.term_of ct aconv A) assms)
+                levels of
+              NONE => no_rests
+            | SOME {rests, export, ...} =>
+                let val own_rests = {sure = not_failed rests, maybe = []} in
+                  (case export of
+                    SOME E =>
+                      if member (op =) rests failed_mark then own_rests
+                      else
+                        let
+                          val nodes = nodes_of E;
+                          (* a hypothesis the export keeps comes through some node, or directly *)
+                          fun link H =
+                            (case link_of H nodes of
+                              Absent => if member (op aconv) (Thm.hyps_of E) H then Direct else Absent
+                            | l => l);
+                        in
+                          merge_rests (own_rests,
+                            follow seen' (case fact_of A of "" => "an obtain" | n => "the obtain of " ^ n)
+                              (map (fn H => (H, link H)) (filter_out (fn H => H aconv A) open_assms)))
+                        end
+                  | NONE => own_rests)
+                end);
+        in fold (fn c => fn acc => merge_rests (acc, rule_rests seen' c A)) climbed by_level end
+    (* for an assumption equal to a case premise of an enclosing goal, what the rules applied to
+       that goal rest on (its direct theorem nodes that state the premise), with the assumptions of
+       that goal's context they hold; a rule whose proof failed is no sorry (A3) *)
+    and rule_rests seen {goal, ctxt = goal_ctxt, cases} A =
+      if not (exists (fn h => case_instance goal_ctxt goal h A) cases) then no_rests
+      else
+        let
+          val nodes =
+            goal_nodes goal |> filter (fn (_, node) =>
+              #1 (Proofterm.thm_node_name node) <> probe_name andalso
+              states_case_premise goal_ctxt (Proofterm.thm_node_prop node) A);
+          val links =
+            map (fn H => (H, link_of H nodes)) (map Thm.term_of (Assumption.all_assms_of goal_ctxt));
         in
-          if null rests then NONE
-          else let val (name, key) = assumption_fact thy ctxt A in SOME (name, key, rests) end
-        end)
+          merge_rests ({sure = not_failed (gparts ([], nodes)), maybe = []},
+            follow seen (case fact_of A of "" => "a rule" | n => "the rule behind " ^ n) links)
+        end;
+    val g_nodes = (case Exn.result (body_parts thy1) g of Exn.Res (_, ts) => ts | Exn.Exn _ => []);
+    (* the host's facts the proof used that Isabelle proved in parallel: those whose derivation
+       reaches one of `serials` through unnamed theorem nodes *)
+    fun parallel_facts serials =
+      let
+        fun reaches depth nodes =
+          depth > 0 andalso nodes |> exists (fn (i, node) =>
+            member (op =) serials i orelse
+              (#1 (Proofterm.thm_node_name node) = "" andalso
+                (case Exn.result Future.join (Proofterm.thm_node_body node) of
+                  Exn.Res (Proofterm.PBody {thms, ...}) => reaches (depth - 1) thms
+                | Exn.Exn _ => false)));
+        val names =
+          local_facts thy ctxt |> filter (fn (name, ths) =>
+            Long_Name.base_name name <> Auto_Bind.thisN andalso
+            exists (fn th => not (is_assumption thy th) andalso reaches 3 (nodes_of th)) ths)
+          |> map (Long_Name.base_name o #1);
+      in if null names then "a fact this proof proves" else commas names end;
+    val judged =
+      used |> map (fn A => (A, case link_of A g_nodes of Absent => Direct | l => l, rests_of [] A));
+    val hyps =
+      judged |> map_filter (fn (A, l, {sure, ...}) =>
+        if l <> Direct orelse null sure then NONE
+        else let val (name, key) = assumption_fact thy ctxt A in SOME (name, key, sure) end)
+      |> distinct (op =);
+    val may =
+      judged |> maps (fn (A, l, r as {sure, maybe}) =>
+        (case l of
+          Direct => if null sure then maybe else []
+        | Parallel serials => if no_rests_in r then [] else [(A, parallel_facts serials)]
+        | Absent => []))
+      |> map (fn (H, via) => let val (name, key) = assumption_fact thy ctxt H in (name, key, via) end)
       |> distinct (op =);
     val prior =
       if not with_prior then []
       else
-        fold (union (op =) o #2) levels (guarded thy [Thm.solve_constraints g0])
+        fold (union (op =) o #rests) levels (guarded thy [Thm.solve_constraints g0])
         |> fold (fn {goal, ...} => union (op =) (no_probe (guarded thy [Thm.solve_constraints goal])))
           climbed;
-  in {own = own, hyps = hyps, prior = prior} end;
+  in {own = own, hyps = hyps, may = may, prior = prior} end;
 
 (* the interactive answers' names of everything a proof rests on; an assumption is named as one
    ("ips_hyp:<fact>\t<key>"), not as a lemma (third fix round A2, SORRY4-2 (b)) *)
 val hyp_mark = "ips_hyp:";
 
-fun sorry_culprits closed i text st =
-  let val {own, hyps, ...} = check_proof false closed i text st
-  in own @ map (fn (name, key, _) => hyp_mark ^ name ^ "\t" ^ key) hyps end;
+fun culprit_names ({own, hyps, ...}: {own: string list, hyps: (string * string * string list) list,
+    may: (string * string * string) list, prior: string list}) =
+  own @ map (fn (name, key, _) => hyp_mark ^ name ^ "\t" ^ key) hyps;
+
+fun sorry_culprits closed i text st = culprit_names (check_proof false closed i text st);
 
 fun first_line exn =
   (case split_lines (XML.content_of (YXML.parse_body (Runtime.exn_message exn))) of
@@ -716,6 +937,11 @@ fun culprit_name thy name =
     | fact => "assumption " ^ fact)
   else if String.isPrefix local_mark name then hd (space_explode "\t" (unprefix local_mark name))
   else short_name thy name;
+
+(* "may_rest_on=<fact>\t<key>\t<via>": an assumption resting on sorry that reaches the proof only
+   through a theorem Isabelle proved in parallel (`via`), so the check cannot tell whether the
+   proof uses it: the proof is used, and the row names it (fifth fix round A2, owner Q8-3 (i)) *)
+fun may_line (name, key, via) = "may_rest_on=" ^ space_implode "\t" [name, key, via];
 
 (* "prior=<label>": what the lemma already rested on before the target; a proof there that
    failed is named as one, never as a sorry (A3) *)
@@ -762,7 +988,8 @@ fun statement_names st =
   end;
 
 (* the fill job's check of one found replacement text (query isabelle_pool_server_fill_check):
-   the statement's names (when they can be read), then the walk's answer, then "prior=" *)
+   the statement's names (when they can be read), then the walk's answer, then "may_rest_on=",
+   then "prior=" *)
 fun fill_check timeout_s text st =
   if not (Toplevel.is_proof st) then ["error=Unknown proof context"]
   else
@@ -772,16 +999,20 @@ fun fill_check timeout_s text st =
       val answer =
         (case Exn.result (fn () =>
             Timeout.apply (Time.fromSeconds timeout_s) (check_proof true true 1 text) st) () of
-          Exn.Res {own, hyps, prior} =>
+          Exn.Res {own, hyps, may, prior} =>
             (if null own andalso null hyps then ["check=ok"]
              else map (culprit_line thy) (sort_strings own) @ map (hyp_line thy) hyps) @
-            map (prior_line thy) (sort_strings prior)
+            map may_line may @ map (prior_line thy) (sort_strings prior)
         | Exn.Exn exn => ["error=" ^ first_line exn]);
     in proves @ answer end;
 
 (* the interactive answers' check (owner, ii = (a)): each found method, replayed from the host
    state on subgoal `i` (it need not close the goal), within 10 s in all: the grace of the
-   overlay budget is at least 30 s *)
+   overlay budget is at least 30 s. "clean"; "may_rest_on" (offered: its only links to an
+   assumption resting on sorry are theorems proved in parallel; `why` holds "<fact>\t<via>" for
+   each, tab-separated; fifth fix round A2); "rests_on_sorry"; "unchecked" *)
+val may_kind = "may_rest_on";
+
 fun checked_methods i st methods =
   let
     val thy = Proof_Context.theory_of (Toplevel.context_of st);
@@ -790,23 +1021,35 @@ fun checked_methods i st methods =
       let val left = deadline - Time.now () in
         if left <= Time.zeroTime then ("unchecked", "no time was left to check it")
         else
-          (case Exn.result (fn () => Timeout.apply left (sorry_culprits false i m) st) () of
-            Exn.Res [] => ("clean", "")
-          | Exn.Res names =>
-              ("rests_on_sorry", commas (distinct (op =) (map (culprit_name thy) (sort_strings names))))
+          (case Exn.result (fn () => Timeout.apply left (check_proof false false i m) st) () of
+            Exn.Res (r as {may, ...}) =>
+              (case culprit_names r of
+                [] =>
+                  if null may then ("clean", "")
+                  else (may_kind, space_implode "\t" (maps (fn (name, _, via) => [name, via]) may))
+              | names =>
+                  ("rests_on_sorry", commas (distinct (op =) (map (culprit_name thy) (sort_strings names)))))
           | Exn.Exn exn => ("unchecked", first_line exn))
       end;
   in map (fn m => (m, check m)) (distinct (op =) methods) end;
 
-(* "method=" (and "preplay=") for the first method that rests on no sorry; a
-   "rests_on_sorry=<lemmas>\t<method>" or "unchecked=<reason>\t<method>" line for each other *)
+(* "method=" (and "preplay=") for the first method that rests on no sorry (a "may_rest_on" one
+   is offered too); a "may_rest_on=<fact>\t<via>\t<method>" line for each assumption such a method
+   may rest on; a "rests_on_sorry=<lemmas>\t<method>" or "unchecked=<reason>\t<method>" line for
+   each other *)
 fun checked_outcome_lines outcome i st methods printed =
   let
     val checked = checked_methods i st methods;
-    val clean = map #1 (filter (fn (_, (k, _)) => k = "clean") checked);
+    fun offered k = k = "clean" orelse k = may_kind;
+    val clean = map #1 (filter (offered o #1 o #2) checked);
+    fun pairs (n :: v :: rest) = (n, v) :: pairs rest
+      | pairs _ = [];
+    val notes = checked |> maps (fn (m, (k, why)) =>
+      if k <> may_kind then []
+      else map (fn (n, v) => "may_rest_on=" ^ n ^ "\t" ^ v ^ "\t" ^ m) (pairs (space_explode "\t" why)));
     val others = map_filter (fn (m, (k, why)) =>
-      if k = "clean" then NONE else SOME (k ^ "=" ^ why ^ "\t" ^ m)) checked;
-  in outcome_lines outcome clean printed @ others end;
+      if offered k then NONE else SOME (k ^ "=" ^ why ^ "\t" ^ m)) checked;
+  in outcome_lines outcome clean printed @ notes @ others end;
 
 (* the facts sledgehammer is told to leave out (`del:`; E4 part 2, no solver time on a proof the
    job could not use): the theory's own facts and the proof's local facts that rest on sorry,

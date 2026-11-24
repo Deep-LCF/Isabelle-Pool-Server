@@ -15,6 +15,11 @@ target's own statement stores (``proves``).
 - Any other proof is not used: the row is not proved, ``rests_on`` and the reason name the
   lemmas, and ``patched_text`` never holds it. A check that could not run counts as a proof
   that could not be checked (integrity first).
+- A proof whose only link to an assumption resting on sorry is a theorem Isabelle proved in
+  parallel (Goal.future_result lists every assumption of its block) is used as Isabelle accepts
+  it: the row names the assumption in ``may_rest_on`` and its reason says it is unknown (fifth
+  fix round A2; owner, 2026-11-24, Q8-3 (i) and the first priority). The check's known limits
+  are listed once, in REPL.ML.
 
 A lemma is matched to a target by what Isabelle names, never by the text: a theory fact by its
 qualified name, a local fact by where its name was bound (Scala turns the command id into the
@@ -31,7 +36,8 @@ from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple, TypeV
 
 from server.app.services.backend_waits import java_error_line, reraise_poisoned
 from server.app.services.sledgehammer_budget import fill_check_s
-from server.app.services.success_checker import SH_PROVED, SH_RESTS_ON_SORRY
+from server.app.services.success_checker import (SH_PROVED, SH_RESTS_ON_SORRY, UNNAMED_ASSUMPTION,
+                                                 may_reason)
 
 OUTCOME_RESTS_ON_SORRY = SH_RESTS_ON_SORRY  # the interactive answers' outcome too
 
@@ -165,6 +171,16 @@ def hyp_label(c: Dict[str, Any]) -> str:
     return str(c.get("name") or UNNAMED_HYP)
 
 
+def may_links_of(check: Optional[Dict[str, Any]]) -> List[Tuple[str, str]]:
+    """``(assumption, via)`` for each assumption resting on sorry that reaches the proof only
+    through ``via``, a theorem Isabelle proved in parallel (``may_rest_on`` of the check; fifth
+    fix round A2, owner Q8-3 (i)): the proof is used, and the row names it as unknown."""
+    if not isinstance(check, dict):
+        return []
+    return [(str(m.get("name") or UNNAMED_ASSUMPTION), str(m.get("via") or "a theorem"))
+            for m in check.get("may_rest_on") or [] if isinstance(m, dict)]
+
+
 def brief(text: str, limit: int = 120) -> str:
     one = " ".join(str(text).split())
     return one if len(one) <= limit else one[: limit - 3] + "..."
@@ -201,10 +217,13 @@ def judge(job: Any, row: Any, check: Optional[Dict[str, Any]], text: str, who: s
         row.rests_on = sorted(set(row.rests_on) | set(labels))
         found = f"{who} found a proof ({brief(text)}) that rests on {', '.join(labels)}, which still contains sorry"
         if not blocking:  # every sorry under it may be one this job proves: the final check decides (A4)
+            row.may_links = may_links_of(check)
             row.candidate = Candidate(text, who, sorted(set(deps)), [k for k, _ in open_ if k], labels)
             return f"{found}; {PENDING}"
+        row.may_links = []  # a refused proof's notes are not the row's
         return f"{found}; it is not used"
     row.depends_on = sorted(set(deps) | set(pass2_waits(job, row)))
+    row.may_links = may_links_of(check)  # used; what it may rest on is named (A2)
     return None
 
 
@@ -271,6 +290,8 @@ def depends_reason(job: Any, row: Any) -> Optional[str]:
     if getattr(row, "lemma_rests_on", None):
         parts.append("its proof uses no sorry, but its lemma still rests on "
                      + ", ".join(row.lemma_rests_on))
+    if getattr(row, "may_links", None):  # named, never refused (A2, owner Q8-3 (i))
+        parts.append(may_reason(row.may_links))
     return "; ".join(parts) or None
 
 
@@ -310,7 +331,12 @@ def keep_kw(job: Any) -> Dict[str, List[str]]:
 
 
 def row_fields(row: Any) -> Dict[str, Any]:
-    """The row's FILL2-10 fields for the status body."""
+    """The row's FILL2-10 fields for the status body. ``may_rest_on``: the assumptions resting on
+    sorry that the row's used proof may rest on, through a theorem Isabelle proved in parallel
+    ([] when none, and when the row holds no proof: a dropped proof's notes are not the row's;
+    the reason says why it is unknown; fifth fix round A2)."""
+    holds = getattr(row, "replacement", None) is not None or getattr(row, "candidate", None) is not None
     return {"depends_on": list(row.depends_on), "rests_on": list(row.rests_on),
             "lemma_rests_on": list(getattr(row, "lemma_rests_on", []) or []),
+            "may_rest_on": [name for name, _ in getattr(row, "may_links", []) or []] if holds else [],
             "confirmed": getattr(row, "confirmed", None)}

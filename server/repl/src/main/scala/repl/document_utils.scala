@@ -946,10 +946,12 @@ object Document_Utils {
    *  `fill_probe_at_command_json`: runs the `isabelle_pool_server_fill_check` op, which
    *  replays `text` from the command's state with a `check_s` timeout and walks the
    *  theorems its derivation uses. JSON: {checked: true, sorry: [{name, short}],
-   *  sorry_local: [{name, key}], sorry_unnamed, sorry_hyp: [{name, key, rests}], prior:
-   *  [label], proves: [{name, short}], proves_local: [{name, key}]} (empty `sorry*`: the
-   *  proof rests on no sorry; `sorry_hyp`: an assumption the proof uses whose block rests on
-   *  sorry, with the (qualified, short) names it rests on, "?" for an unnamed sorry; `prior`:
+   *  sorry_local: [{name, key}], sorry_unnamed, sorry_hyp: [{name, key, rests}],
+   *  may_rest_on: [{name, key, via}], prior: [label], proves: [{name, short}], proves_local:
+   *  [{name, key}]} (empty `sorry*`: the proof rests on no sorry; `sorry_hyp`: an assumption
+   *  the proof uses whose block rests on sorry, with the (qualified, short) names it rests on,
+   *  "?" for an unnamed sorry; `may_rest_on`: an assumption resting on sorry that reaches the
+   *  proof only through `via`, a theorem Isabelle proved in parallel (not a refusal); `prior`:
    *  what the host goal and its blocks already rested on; `proves*`: the names the target's
    *  statement stores) or {checked: false, error, proves, proves_local} (the proof could not
    *  be checked). A local fact's `key` is where its name was bound. */
@@ -1019,6 +1021,13 @@ object Document_Utils {
               val f = space_explode('\t', v)  // explicit nulls: Isabelle's own split
               JSON.Object("name" -> f.headOption.getOrElse(""),
                 "key" -> stable(f.lift(1).getOrElse("")), "rests" -> f.drop(2))
+            },
+            // fifth fix round A2 (RV6-1, owner Q8-3 (i)): an assumption resting on sorry that
+            // reaches the proof only through a theorem Isabelle proved in parallel (`via`)
+            "may_rest_on" -> values("may_rest_on").map { v =>
+              val f = space_explode('\t', v)
+              JSON.Object("name" -> f.headOption.getOrElse(""),
+                "key" -> stable(f.lift(1).getOrElse("")), "via" -> f.drop(2).mkString("\t"))
             },
             "prior" -> values("prior")))
       }

@@ -1,4 +1,4 @@
-# REPL.ML sha256 6b60a4f860bec0c820ed72a6420d669660797831987b1e9d3f31f7e5b930bc17
+# REPL.ML sha256 ced494a62c235c925785df478402a78776d715e56bff7545a869534726ad756e
 CASE M2 using m2_false by auto => proves=Scratch.t1	t1 | sorry=Scratch.m2_false	m2_false
 CASE simp-sorry by auto => proves=Scratch.t2	t2 | sorry=Scratch.bad	bad
 CASE ok rev => proves=Scratch.t3	t3 | check=ok
@@ -76,3 +76,61 @@ CASE checked SORRY6-1 forked: consider sorry, a failed case a, case b uses b => 
 CASE SORRY6-1 control forked: consider sorry, case a proved, case b uses b => sorry_hyp=b	line:12	?	? | prior=an unnamed sorry
 CASE SORRY6-1 forked: a failed obtain and an obtain sorry at one level => check=ok | prior=a proof that failed
 CASE SORRY6-1 forked: a sorry case a, a failed case b, case c clean => check=ok | prior=a proof that failed
+CASE RV6-1 obtain sorry, an unrelated have h5 used [forked] => check=ok | may_rest_on=hk	line:7	h5 | prior=an unnamed sorry
+CASE RV6-1 obtain sorry, an unrelated have h5 used [not forked] => check=ok | prior=an unnamed sorry
+CASE checked RV6-1 obtain sorry, an unrelated have h5 used [forked] => may_rest_on=hk	h5	using h5 by simp
+CASE checked RV6-1 obtain sorry, an unrelated have h5 used [not forked] => clean=	using h5 by simp
+CASE RV6-1 have sorry, an unrelated have h5 used [forked] => check=ok
+CASE RV6-1 have sorry, an unrelated have h5 used [not forked] => check=ok
+CASE RV6-1 obtain sorry, h5 derived from hk [forked] => check=ok | may_rest_on=hk	line:7	h5 | prior=an unnamed sorry
+CASE RV6-1 obtain sorry, h5 derived from hk [not forked] => sorry_hyp=hk	line:7	?	? | prior=an unnamed sorry
+CASE checked RV6-1 obtain sorry, h5 derived from hk [forked] => may_rest_on=hk	h5	using h5 by simp
+CASE checked RV6-1 obtain sorry, h5 derived from hk [not forked] => rests_on_sorry=assumption hk	using h5 by simp
+CASE RV6-1 have sorry, h5 derived from hk [forked] => sorry_local=h5	line:8
+CASE RV6-1 have sorry, h5 derived from hk [not forked] => sorry_local=h5	line:8
+CASE RV6-1 obtain sorry, hk used directly [forked] => sorry_hyp=hk	line:7	?	? | prior=an unnamed sorry
+CASE RV6-1 obtain sorry, hk used directly [not forked] => sorry_hyp=hk	line:7	?	? | prior=an unnamed sorry
+CASE RV6-1 have sorry, hk used directly [forked] => sorry_local=hk	line:7
+CASE RV6-1 have sorry, hk used directly [not forked] => sorry_local=hk	line:7
+CASE RV6-1 obtain sorry, hk used directly beside h5 [forked] => sorry_hyp=hk	line:7	?	? | prior=an unnamed sorry
+CASE RV6-1 obtain sorry, hk used directly beside h5 [not forked] => sorry_hyp=hk	line:7	?	? | prior=an unnamed sorry
+CASE checked RV6-1 obtain sorry, hk used directly beside h5 [forked] => rests_on_sorry=assumption hk	using hk h5 by simp
+CASE checked RV6-1 obtain sorry, hk used directly beside h5 [not forked] => rests_on_sorry=assumption hk	using hk h5 by simp
+CASE RV6-1 sorry rule, an unrelated have used [forked] => check=ok | may_rest_on=2	line:10	hk | prior=my_ind
+CASE RV6-1 sorry rule, an unrelated have used [not forked] => check=ok | prior=my_ind
+CASE checked RV6-1 sorry rule, an unrelated have used [forked] => may_rest_on=2	hk	using hk by simp
+CASE checked RV6-1 sorry rule, an unrelated have used [not forked] => clean=	using hk by simp
+CASE RV6-1 sorry rule, a have derived from the hypothesis [forked] => check=ok | may_rest_on=2	line:10	hk | prior=my_ind
+CASE RV6-1 sorry rule, a have derived from the hypothesis [not forked] => sorry_hyp=2	line:10	Scratch.my_ind	my_ind | prior=my_ind
+CASE RV6-1 sorry rule, the hypothesis used directly [forked] => sorry_hyp=2	line:10	Scratch.my_ind	my_ind | prior=my_ind
+CASE RV6-1 sorry rule, the hypothesis used directly [not forked] => sorry_hyp=2	line:10	Scratch.my_ind	my_ind | prior=my_ind
+CASE SORRY6-4 obtain chain: a nested obtain uses hk, the target uses hj [forked] => check=ok | may_rest_on=hk	line:7	the obtain of hj | prior=an unnamed sorry
+CASE SORRY6-4 obtain chain: a nested obtain uses hk, the target uses hj [not forked] => sorry_hyp=hj	line:10	?	? | prior=an unnamed sorry
+CASE checked SORRY6-4 obtain chain: a nested obtain uses hk, the target uses hj [forked] => may_rest_on=hk	the obtain of hj	using hj by blast
+CASE checked SORRY6-4 obtain chain: a nested obtain uses hk, the target uses hj [not forked] => rests_on_sorry=assumption hj	using hj by blast
+CASE SORRY6-4 the same fact by have [forked] => check=ok | may_rest_on=hk	line:7	hj | prior=an unnamed sorry
+CASE SORRY6-4 the same fact by have [not forked] => sorry_hyp=hk	line:7	?	? | prior=an unnamed sorry
+CASE SORRY6-4 a nested obtain that does not use hk [forked] => check=ok | may_rest_on=hk	line:7	the obtain of hj | prior=an unnamed sorry
+CASE SORRY6-4 a nested obtain that does not use hk [not forked] => check=ok | prior=an unnamed sorry
+CASE SORRY6-4 a consider derived from hk, its case fact used [forked] => check=ok | may_rest_on=hk	line:7	the rule behind a | prior=an unnamed sorry
+CASE SORRY6-4 a consider derived from hk, its case fact used [not forked] => sorry_hyp=a	line:11	?	? | prior=an unnamed sorry
+CASE SORRY6-4 decision 4: an obtain in the case uses the hypothesis, the target uses its fact [forked] => check=ok | may_rest_on=2	line:10	the obtain of hj | prior=my_ind
+CASE SORRY6-4 decision 4: an obtain in the case uses the hypothesis, the target uses its fact [not forked] => sorry_hyp=hj	line:11	Scratch.my_ind	my_ind | prior=my_ind
+CASE hammer simp only, RV6-1 obtain sorry, an unrelated have h5 chained [forked] => outcome=some | method=by simp | may_rest_on=hk	h5	by simp
+CASE hammer simp only, RV6-1 obtain sorry, an unrelated have h5 chained [not forked] => outcome=some | method=by simp
+CASE RV6-1 obtain sorry, a found Isar proof whose have is unrelated [checked in a worker] => check=ok | may_rest_on=hk	line:7	a fact this proof proves | prior=an unnamed sorry
+CASE RV6-1 obtain sorry, a found Isar proof whose have is unrelated [not forked] => check=ok | prior=an unnamed sorry
+CASE RV6-1 obtain sorry, a found Isar proof whose have uses hk [checked in a worker] => check=ok | may_rest_on=hk	line:7	a fact this proof proves | prior=an unnamed sorry
+CASE RV6-1 obtain sorry, a found Isar proof whose have uses hk [not forked] => sorry_hyp=hk	line:7	?	? | prior=an unnamed sorry
+CASE raw block: consider sorry, case a, using a [forked] => proves_local=h	line:13 | sorry_hyp=a	line:10	?	? | prior=an unnamed sorry
+CASE tip raw block: consider sorry, case a, using a [forked] => ips_hyp:a	line:10
+CASE raw block: consider proved, case a, using a [forked] => proves_local=h	line:13 | check=ok
+CASE a sorry induction rule with ALL and -->, the step uses its hypothesis [forked] => sorry_hyp=ih	line:14	Scratch.my_ind2	my_ind2 | prior=my_ind2
+CASE apply induct rule with ALL and -->: a sorry rule, subgoal premises [forked] => sorry_hyp=p	line:10	Scratch.my_ind2	my_ind2 | prior=my_ind2
+CASE apply induct rule: a sorry rule, subgoal premises [forked] => sorry_hyp=p	line:9	Scratch.my_ind	my_ind | prior=my_ind
+CASE apply cases rule: a sorry rule, subgoal premises [forked] => sorry_hyp=p	line:8	Scratch.my_cases	my_cases | prior=my_cases
+CASE apply induct, a clean rule, subgoal premises [forked] => check=ok
+CASE proof (rule r), a sorry rule, fix and assume [forked] => sorry_hyp=ih	line:11	Scratch.my_ind	my_ind | prior=my_ind
+CASE a sorry induction rule, a have inside the case uses its hypothesis [forked] => proves_local=h	line:11 | sorry_hyp=2	line:10	Scratch.my_ind	my_ind | prior=my_ind
+CASE a sorry induction rule, an obtained fact of the case is no case premise [forked] => check=ok | may_rest_on=2	line:10	the obtain of hk | prior=my_ind
+CASE f.induct after termination sorry, the step uses its hypothesis [forked] => sorry_hyp=2	line:12	Scratch.g.induct	g.induct | prior=g.induct

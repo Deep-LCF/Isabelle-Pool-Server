@@ -26,6 +26,38 @@ _TRY_THIS_RE = re.compile(r"Try this:\s*(.+?)\s*(?:\(\s*[\d.]+\s*(?:ms|s)\s*\))?
 _SH_FIELDS = ("outcome=", "method=", "preplay=", "reason=")
 #: REPL.ML's checked suggestions (FILL2-10): "<key>=<lemmas or reason>\t<method>", one per proof
 _SH_RESTING = ("rests_on_sorry=", "unchecked=")
+#: REPL.ML's note on an OFFERED suggestion (fifth fix round A2, owner Q8-3 (i)):
+#: "may_rest_on=<assumption>\t<via>\t<method>", one per assumption it may rest on
+_SH_MAY = "may_rest_on="
+#: what an assumption with no fact name is called (REPL.ML's ``culprit_name``)
+UNNAMED_ASSUMPTION = "an assumption with no name"
+
+
+def may_reason(links: List[Tuple[str, str]]) -> str:
+    """The reason that names what a used proof may rest on (owner, 2026-11-24, Q8-3 (i), the
+    first priority): each ``(assumption, via)`` reaches the proof only through ``via``, a theorem
+    Isabelle proved in parallel, whose theorem lists every assumption of its block, so whether
+    the proof uses it is unknown."""
+    return "unknown: " + "; ".join(
+        f"Isabelle proved {via} in parallel, so its theorem lists every assumption of its block, "
+        f"including {name}" for name, via in links)
+
+
+def sledgehammer_may_rest_on(lines: Optional[List[str]]) -> List[Dict[str, Any]]:
+    """The offered suggestions that may rest on sorry: ``[{method, names, reason}]``, one per
+    method, ``names`` the assumptions (an ``obtain``/``consider`` fact, a case premise of a rule
+    resting on sorry) that reach it only through a theorem Isabelle proved in parallel. The
+    method stays in ``suggestions``/``results`` and counts as found."""
+    by_method: Dict[str, List[Tuple[str, str]]] = {}
+    for line in lines or []:
+        text = str(line).strip()
+        if not text.startswith(_SH_MAY):
+            continue
+        name, _, rest = text[len(_SH_MAY):].partition("\t")
+        via, _, method = rest.partition("\t")
+        by_method.setdefault(method.strip(), []).append((name.strip() or UNNAMED_ASSUMPTION, via.strip()))
+    return [{"method": method, "names": [n for n, _ in links], "reason": may_reason(links)}
+            for method, links in by_method.items()]
 
 
 def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str, str]]:
@@ -37,15 +69,16 @@ def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str
     Nor is a status line of a prover that is that proof's method (R-1, fourth fix round A6):
     Isabelle2026 runs try0's methods as provers (sledgehammer.ML:409-418), and "simp found a
     proof..." or "simp: Duplicate proof" (:563-565, :587-592) names the method; an ATP's line
-    names only the prover and stays."""
+    names only the prover and stays. A ``may_rest_on=`` note is structured too
+    (``sledgehammer_may_rest_on``); its method's lines stay shown (fifth fix round A2)."""
     resting = [r["method"] for r in sledgehammer_resting(lines) if r["method"]]
     methods = {name for name in map(_method_name, resting) if name}
     shown: List[str] = []
     fields: Dict[str, str] = {}
     for line in lines or []:
         text = str(line).strip()
-        if (text.startswith(_SH_RESTING) or any(_tries(text, m) for m in resting)
-                or _status_of(text, methods)):
+        if (text.startswith(_SH_RESTING) or text.startswith(_SH_MAY)
+                or any(_tries(text, m) for m in resting) or _status_of(text, methods)):
             continue
         key = next((k for k in _SH_FIELDS if text.startswith(k)), None)
         if key is None:

@@ -125,14 +125,14 @@ def test_sorry6_2_repl_ml_no_longer_claims_a_per_node_reading() -> None:
 
 def test_sorry6_2_repl_ml_holds_the_one_known_limits_list() -> None:
     """EVAL6-4: one list. It names SORRY6-1 (and how the sorry surfaces once fixed), the failed
-    obtain (C8), the earlier sibling's sorry only without a failure, the obtain chain (SORRY6-4),
-    the chance-equal case premise, the forked blanket assumptions (RV6-1) and the schematic goal."""
+    obtain (C8), the earlier sibling's sorry only without a failure, the chance-equal case premise,
+    the forked blanket assumptions (RV6-1, named as unknown since A2) and the schematic goal."""
     limits = _limits()
     for words in ("(1) A goal or block level that holds a proof that failed",
                   'lemma_rests_on: ["a proof that failed"]', "Once the failed proof is fixed",
                   "`used_sorry` and `oracles`", "A fact of an `obtain` whose own proof failed",
-                  "only when no proof in that goal failed", "(6) A fact that an `obtain` or a `consider` derives",
-                  "(9) An assumption EQUAL to a case premise", "(10) In a session's document a local `by`",
+                  "only when no proof in that goal failed", "(6) An assumption resting on sorry",
+                  "(9) An assumption EQUAL to a case premise", "(10) A use of the assumption",
                   "(11) A host goal with schematic variables"):
         assert words in limits, words
 

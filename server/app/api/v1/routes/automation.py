@@ -12,7 +12,7 @@ from server.app.errors import Retry, State
 from server.app.services.unicode_normaliser import ascii_output
 from server.app.services.success_checker import (
     SH_ERROR, SH_NOT_RUN, SH_PROVED, SH_TIMEOUT, classify_sledgehammer, resting_error,
-    resting_retry, sledgehammer_fields, sledgehammer_resting)
+    resting_retry, sledgehammer_fields, sledgehammer_may_rest_on, sledgehammer_resting)
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
 from ..memory_hooks import override_error, run_with_memory_hooks, track_atps
@@ -52,6 +52,7 @@ async def sledgehammer(
     # sledgehammer printed something: "No proof found" used to count as success.
     outcome, method = classify_sledgehammer(suggestions)
     resting = sledgehammer_resting(suggestions)  # found, but no success (FILL2-10, ii = (a))
+    may = sledgehammer_may_rest_on(suggestions)  # offered, the sorry named as unknown (A2)
     suggestions, fields = sledgehammer_fields(suggestions)  # structured lines are not shown
     found = outcome == SH_PROVED
     error = error_kind = state = retry = None  # the caller is told why nothing ran (G3)
@@ -83,6 +84,7 @@ async def sledgehammer(
         method=method,
         preplay=fields.get("preplay"),
         rests_on_sorry=[dict(r, method=ascii_output(r["method"])) for r in resting],
+        may_rest_on=[] if override else [dict(m, method=ascii_output(m["method"])) for m in may],
         error=error, error_kind=error_kind, state=state, retry=retry,
     )
 

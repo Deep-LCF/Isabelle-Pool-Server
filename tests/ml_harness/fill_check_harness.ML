@@ -256,7 +256,7 @@ fun gen_hammer state_of label body =
     Exn.Res res =>
       show_answer ("hammer " ^ label)
         (filter (fn l => exists (fn p => String.isPrefix p l)
-          ["outcome=", "method=", "rests_on_sorry=", "unchecked="]) res)
+          ["outcome=", "method=", "rests_on_sorry=", "unchecked=", "may_rest_on="]) res)
   | Exn.Exn exn => writeln ("CASE hammer " ^ label ^ " => RAISED " ^ Runtime.exn_message exn));
 val _ = gen_hammer forked_last_state "simp only, forked: a failed earlier case"
   ("sledgehammer_params [provers = \"simp\"]\n" ^ failed_case0 "by (rule conjI)");
@@ -268,15 +268,19 @@ val _ = Execution.reset ();
 (* -- fourth fix round A4 (SORRY5-2, SORRY5-3; owner Q2 (a), decision 4 for every rule that rests
    on sorry, in Isar and apply style): a case premise is an assumption EQUAL to a premise of the
    case's subgoal as instantiated in the enclosing goal; the rule behind it is a theorem node of
-   that goal whose premise states it -- *)
+   that goal whose premise states it. Run as before (not forked), and again forked at the end
+   of this file (fifth fix round A2: a session's document forks) -- *)
+val a4_cases = Unsynchronized.ref ([]: (bool * string * string * string) list);
+fun a4_check label body text = (case_check label body text; a4_cases := (false, label, body, text) :: ! a4_cases);
+fun a4_tip label body text = (case_tip label body text; a4_cases := (true, label, body, text) :: ! a4_cases);
 val my_ind = "lemma my_ind: \"P (0::nat) ==> (!!n. P n ==> P (Suc n)) ==> P m\" sorry";
 (* SORRY5-2 (1): a raw block between the target and the case *)
 fun raw_consider rule_proof = cat_lines ["lemma rb: \"(x::nat) = x\"", "proof -",
   "  consider (a) \"(x::nat) = 0\" | (b) \"(x::nat) = 1\" " ^ rule_proof, "  then show ?thesis",
   "  proof cases", "    case a", "    show ?thesis", "    proof -", "      { have h: \"x = (0::nat)\""];
-val _ = case_check "raw block: consider sorry, case a, using a" (raw_consider "sorry") "using a by simp";
-val _ = case_tip "raw block: consider sorry, case a, using a" (raw_consider "sorry") "using a by simp";
-val _ = case_check "raw block: consider proved, case a, using a"
+val _ = a4_check "raw block: consider sorry, case a, using a" (raw_consider "sorry") "using a by simp";
+val _ = a4_tip "raw block: consider sorry, case a, using a" (raw_consider "sorry") "using a by simp";
+val _ = a4_check "raw block: consider proved, case a, using a"
   (cat_lines ["lemma rc: \"(x::nat) = x\"", "proof -",
     "  consider (a) \"(x::nat) = 0\" | (b) \"(x::nat) > 0\" by blast", "  then show ?thesis",
     "  proof cases", "    case a", "    show ?thesis", "    proof -", "      { have h: \"x = (0::nat)\""])
@@ -285,43 +289,43 @@ val _ = case_check "raw block: consider proved, case a, using a"
    `ALL n. ... --> ...` (induct.ML rulifies only its own connectives), proved by `intro allI impI`
    below it: the hypothesis is a premise of the case once rulified *)
 val my_ind2 = "lemma my_ind2: \"P (0::nat) ==> (ALL n. P n --> P (Suc n)) ==> P m\" sorry";
-val _ = case_check "a sorry induction rule with ALL and -->, the step uses its hypothesis"
+val _ = a4_check "a sorry induction rule with ALL and -->, the step uses its hypothesis"
   (cat_lines [my_ind2, "lemma ia: \"(m::nat) + 0 = m\"", "proof (induct m rule: my_ind2)",
     "  case 1 show ?case by simp", "next", "  case 2", "  show ?case", "  proof (intro allI impI)",
     "    fix n :: nat", "    assume ih: \"n + 0 = n\"", "    show \"Suc n + 0 = Suc n\""])
   "using ih by simp";
-val _ = case_check "apply induct rule with ALL and -->: a sorry rule, subgoal premises"
+val _ = a4_check "apply induct rule with ALL and -->: a sorry rule, subgoal premises"
   (cat_lines [my_ind2, "lemma ia2: \"(m::nat) + 0 = m\"", "  apply (induct m rule: my_ind2)",
     "   apply simp", "  apply (intro allI impI)", "  subgoal premises p"]) "using p by simp";
 (* SORRY5-2 (3): apply style, the premise through `subgoal premises` *)
-val _ = case_check "apply induct rule: a sorry rule, subgoal premises"
+val _ = a4_check "apply induct rule: a sorry rule, subgoal premises"
   (cat_lines [my_ind, "lemma ib: \"(m::nat) + 0 = m\"", "  apply (induct m rule: my_ind)",
     "   apply simp", "  subgoal premises p"]) "using p by simp";
-val _ = case_check "apply cases rule: a sorry rule, subgoal premises"
+val _ = a4_check "apply cases rule: a sorry rule, subgoal premises"
   (cat_lines ["lemma my_cases: \"(P ==> Q) ==> (~ P ==> Q) ==> Q\" sorry",
     "lemma ic: \"(x::nat) = x\"", "  apply (cases rule: my_cases[of \"x = 0\"])",
     "  subgoal premises p"]) "using p by simp";
-val _ = case_check "apply induct, a clean rule, subgoal premises"
+val _ = a4_check "apply induct, a clean rule, subgoal premises"
   (cat_lines ["lemma id0: \"(m::nat) + 0 = m\"", "  apply (induct m)", "   apply simp",
     "  subgoal premises p"]) "using p by simp";
 (* `proof (rule r)`, its premise assumed by `fix`/`assume` *)
-val _ = case_check "proof (rule r), a sorry rule, fix and assume"
+val _ = a4_check "proof (rule r), a sorry rule, fix and assume"
   (cat_lines [my_ind, "lemma ie: \"(m::nat) + 0 = m\"",
     "proof (rule my_ind[of \"%x. x + 0 = x\"])", "  show \"(0::nat) + 0 = 0\" by simp", "next",
     "  fix n :: nat", "  assume ih: \"n + 0 = n\"", "  show \"Suc n + 0 = Suc n\""]) "using ih by simp";
 (* inside the case, a `have` before the `show`: the subgoal is still open *)
-val _ = case_check "a sorry induction rule, a have inside the case uses its hypothesis"
+val _ = a4_check "a sorry induction rule, a have inside the case uses its hypothesis"
   (cat_lines [my_ind, "lemma ig: \"(m::nat) + 0 = m\"", "proof (induct m rule: my_ind)",
     "  case 1 show ?case by simp", "next", "  case (2 n)", "  have h: \"Suc n + 0 = Suc n\""])
   "using 2 by simp";
 (* SORRY5-3: an obtained fact of the case block is no case premise *)
-val _ = case_check "a sorry induction rule, an obtained fact of the case is no case premise"
+val _ = a4_check "a sorry induction rule, an obtained fact of the case is no case premise"
   (cat_lines [my_ind, "lemma ih: \"(m::nat) + 0 = m\"", "proof (induct m rule: my_ind)",
     "  case 1 show ?case by simp", "next", "  case (2 n)",
     "  obtain k :: nat where hk: \"k = 0\" by blast", "  show ?case"]) "using hk by simp";
 (* f.induct after `termination sorry`: the step's hypothesis rests on the termination's sorry
    (blast, not simp: g.simps rest on it too) *)
-val _ = case_check "f.induct after termination sorry, the step uses its hypothesis"
+val _ = a4_check "f.induct after termination sorry, the step uses its hypothesis"
   (cat_lines ["function g :: \"nat => nat\" where \"g 0 = 0\" | \"g (Suc n) = g n\"",
     "  by pat_completeness auto", "termination sorry", "lemma ij: \"g n = g n\"",
     "proof (induct n rule: g.induct)", "  case 1 show ?case by blast", "next", "  case (2 n)",
@@ -363,4 +367,101 @@ val _ = gen_check forked_last_state "SORRY6-1 forked: a sorry case a, a failed c
     "  consider (a) \"(x::nat) = 0\" | (b) \"(x::nat) = 1\" | (c) \"(x::nat) > 1\" by fastforce",
     "  then show ?thesis", "  proof cases", "    case a show ?thesis sorry", "  next",
     "    case b show ?thesis by (rule conjI)", "  next", "    case c", "    show ?thesis"]) "by simp";
+val _ = Execution.reset ();
+
+(* -- fifth fix round A2 (SORRY6-4, RV6-1; owner, 2026-11-24, Q2 (a), Q8-3 (i) and the first
+   priority: refuse only what Isabelle's records show). Each case in both modes: [forked] as a
+   session's document runs it (a local `by`, an obtain's or consider's proof are proved in
+   parallel, Goal.future_result lists every assumption of the block), [not forked] (each theorem
+   holds only what its proof used). A sorry assumption that reaches the proof only through a
+   theorem proved in parallel is named ("may_rest_on="), never refused; a direct use, a theorem
+   not proved in parallel and an oracle are refused -- *)
+fun both_check label body text =
+  (gen_check forked_last_state (label ^ " [forked]") body text;
+   gen_check last_state (label ^ " [not forked]") body text);
+fun both_checked label body methods =
+  (gen_checked forked_last_state (label ^ " [forked]") body 1 methods;
+   gen_checked last_state (label ^ " [not forked]") body 1 methods);
+(* RV6-1: the reviewer's cases, an `obtain … sorry` block and its `have … sorry` counterpart *)
+fun blk intro tail = cat_lines (["lemma ob: \"(y::nat) + 0 = y\"", "proof -", intro] @ tail @ ["  show ?thesis"]);
+val obt = "  obtain k :: nat where hk: \"k > 100\" sorry";
+val hav = "  have hk: \"(7::nat) > 100\" sorry";
+val unrel = ["  have h5: \"(5::nat) + 0 = 5\" by simp"];
+val _ = both_check "RV6-1 obtain sorry, an unrelated have h5 used" (blk obt unrel) "using h5 by simp";
+val _ = both_checked "RV6-1 obtain sorry, an unrelated have h5 used" (blk obt unrel) ["using h5 by simp"];
+val _ = both_check "RV6-1 have sorry, an unrelated have h5 used" (blk hav unrel) "using h5 by simp";
+val _ = both_check "RV6-1 obtain sorry, h5 derived from hk" (blk obt ["  have h5: \"k > 50\" using hk by simp"])
+  "using h5 by simp";
+val _ = both_checked "RV6-1 obtain sorry, h5 derived from hk"
+  (blk obt ["  have h5: \"k > 50\" using hk by simp"]) ["using h5 by simp"];
+val _ = both_check "RV6-1 have sorry, h5 derived from hk"
+  (blk hav ["  have h5: \"(7::nat) > 50\" using hk by simp"]) "using h5 by simp";
+val _ = both_check "RV6-1 obtain sorry, hk used directly" (blk obt []) "using hk by simp";
+val _ = both_check "RV6-1 have sorry, hk used directly" (blk hav []) "using hk by simp";
+val _ = both_check "RV6-1 obtain sorry, hk used directly beside h5" (blk obt unrel) "using hk h5 by simp";
+val _ = both_checked "RV6-1 obtain sorry, hk used directly beside h5" (blk obt unrel) ["using hk h5 by simp"];
+(* RV6-1 in a case of a sorry rule (the reviewer's live Rv63Over shape) *)
+fun rule_case tail = cat_lines ([my_ind, "lemma lo: \"(m::nat) + 0 = m\"", "proof (induct m rule: my_ind)",
+  "  case 1 show ?case by simp", "next", "  case (2 n)"] @ tail @ ["  show ?case"]);
+val _ = both_check "RV6-1 sorry rule, an unrelated have used"
+  (rule_case ["  have hk: \"(5::nat) + 0 = 5\" by simp"]) "using hk by simp";
+val _ = both_checked "RV6-1 sorry rule, an unrelated have used"
+  (rule_case ["  have hk: \"(5::nat) + 0 = 5\" by simp"]) ["using hk by simp"];
+val _ = both_check "RV6-1 sorry rule, a have derived from the hypothesis"
+  (rule_case ["  have hk: \"Suc n + 0 = Suc n\" using 2 by simp"]) "using hk by simp";
+val _ = both_check "RV6-1 sorry rule, the hypothesis used directly" (rule_case []) "using 2 by simp";
+(* SORRY6-4: a fact an obtain or a consider derives from a fact resting on sorry *)
+fun chain inner = cat_lines ["lemma oc: \"EX n. n < (0::nat)\"", "proof -",
+  "  obtain k :: nat where hk: \"k < 0\" sorry", "  show ?thesis", "  proof -", inner, "    show ?thesis"];
+val _ = both_check "SORRY6-4 obtain chain: a nested obtain uses hk, the target uses hj"
+  (chain "    obtain j :: nat where hj: \"j < 0\" using hk by blast") "using hj by blast";
+val _ = both_checked "SORRY6-4 obtain chain: a nested obtain uses hk, the target uses hj"
+  (chain "    obtain j :: nat where hj: \"j < 0\" using hk by blast") ["using hj by blast"];
+val _ = both_check "SORRY6-4 the same fact by have"
+  (chain "    have hj: \"k < 0\" using hk by blast") "using hj by blast";
+val _ = both_check "SORRY6-4 a nested obtain that does not use hk"
+  (cat_lines ["lemma oz: \"EX n. n = (0::nat)\"", "proof -",
+    "  obtain k :: nat where hk: \"k < 0\" sorry", "  show ?thesis", "  proof -",
+    "    obtain j :: nat where hj: \"j = 0\" by blast", "    show ?thesis"]) "using hj by blast";
+val _ = both_check "SORRY6-4 a consider derived from hk, its case fact used"
+  (cat_lines ["lemma qh: \"EX n. n ~= (0::nat)\"", "proof -",
+    "  obtain k :: nat where hk: \"k > 5\" sorry", "  consider (a) \"k ~= 0\" using hk by auto",
+    "  then show ?thesis", "  proof cases", "    case a", "    show ?thesis"]) "using a by blast";
+val _ = both_check "SORRY6-4 decision 4: an obtain in the case uses the hypothesis, the target uses its fact"
+  (rule_case ["  obtain j :: nat where hj: \"j + 0 = n\" using 2 by blast"]) "using hj by simp";
+(* the interactive query, try0's simp as its only prover, on the RV6-1 shape with h5 chained: the
+   suggestion is offered and named ("may_rest_on=<fact>\t<via>\t<method>") *)
+fun hammer_h5 state_of mode =
+  gen_hammer state_of ("simp only, RV6-1 obtain sorry, an unrelated have h5 chained [" ^ mode ^ "]")
+    (cat_lines ["sledgehammer_params [provers = \"simp\"]", "lemma obh: \"(y::nat) + 0 = y\"", "proof -",
+      obt, "  have h5: \"(5::nat) + 0 = 5\" by simp", "  show ?thesis using h5"]);
+val _ = hammer_h5 forked_last_state "forked";
+val _ = hammer_h5 last_state "not forked";
+(* the check itself in a worker, interactive, as the server's query runs (a print function of the
+   document): a `by` inside a found Isar proof is proved in parallel too, so its fact is judged as
+   any theorem proved in parallel (known limit 6) *)
+fun worker_check label body text =
+  (case Exn.result (fn () =>
+      (singleton o Future.forks)
+        {name = "worker_check", group = SOME (Future.new_group NONE), deps = [], pri = 0,
+          interrupts = true}
+        (fn () => Interactive.setmp true (fn () => Repl.fill_check 20 text (last_state body)) ())
+      |> Future.join) () of
+    Exn.Res res => show_answer (label ^ " [checked in a worker]") res
+  | Exn.Exn exn => writeln ("CASE " ^ label ^ " [checked in a worker] => RAISED " ^ Runtime.exn_message exn));
+fun isar_inner have_line =
+  "proof -\n  " ^ have_line ^ "\n  then show ?thesis by simp\nqed";
+val _ = worker_check "RV6-1 obtain sorry, a found Isar proof whose have is unrelated" (blk obt [])
+  (isar_inner "have h6: \"(6::nat) + 0 = 6\" by simp");
+val _ = gen_check last_state "RV6-1 obtain sorry, a found Isar proof whose have is unrelated [not forked]"
+  (blk obt []) (isar_inner "have h6: \"(6::nat) + 0 = 6\" by simp");
+val _ = worker_check "RV6-1 obtain sorry, a found Isar proof whose have uses hk" (blk obt [])
+  (isar_inner "have h6: \"k > 50\" using hk by simp");
+val _ = gen_check last_state "RV6-1 obtain sorry, a found Isar proof whose have uses hk [not forked]"
+  (blk obt []) (isar_inner "have h6: \"k > 50\" using hk by simp");
+(* the fourth round's A4 cases, forked (A2: they were recorded not forked only) *)
+val _ = List.app (fn (tip, label, body, text) =>
+    if tip then gen_tip forked_last_state (label ^ " [forked]") body text
+    else gen_check forked_last_state (label ^ " [forked]") body text)
+  (rev (! a4_cases));
 val _ = Execution.reset ();

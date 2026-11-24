@@ -23,6 +23,14 @@ RESTS = ("The proofs found that are no success (FILL2-10, owner ii = (a)), each 
          "checked has neither and a `reason`. An `apply` or `prefer i apply` suggestion (a goal "
          "with two or more subgoals) is checked on its subgoal as a `by` is. A step may still "
          "use one; the step then reports `used_sorry`.")
+MAY = ("Offered proofs that may rest on sorry (fifth fix round A2; owner, 2026-11-24: the step "
+       "is accepted as Isabelle accepts it, and the sorry is named as unknown), each {method: "
+       "str, names: [str], reason: str}: `names` are assumptions resting on sorry (an obtain or "
+       "consider fact, a case premise of a rule resting on sorry) that reach the proof only "
+       "through a theorem Isabelle proved in parallel, whose theorem lists every assumption of "
+       "its block; `reason` says so ('unknown: Isabelle proved <fact> in parallel, so its theorem "
+       "lists every assumption of its block, including <name>'). The method stays in the "
+       "suggestions and counts as found.")
 
 
 class SledgehammerRequest(BaseModel):
@@ -46,6 +54,7 @@ class SledgehammerResponse(BaseModel):
     preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out (REPL-29)
     method: Optional[str] = Field(default=None, description=METHOD)
     rests_on_sorry: List[Dict[str, Any]] = Field(default_factory=list, description=RESTS)
+    may_rest_on: List[Dict[str, Any]] = Field(default_factory=list, description=MAY)
     error: Optional[str] = Field(default=None, description=ANSWER_ERROR)
     error_kind: Optional[str] = None
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)
@@ -69,6 +78,7 @@ class SledgehammerAtResponse(BaseModel):
     preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out (REPL-29)
     method: Optional[str] = Field(default=None, description=METHOD)
     rests_on_sorry: List[Dict[str, Any]] = Field(default_factory=list, description=RESTS)
+    may_rest_on: List[Dict[str, Any]] = Field(default_factory=list, description=MAY)
     # when every proof found is in rests_on_sorry (third fix round A2): unchanged, and
     # change_input (each rests on sorry) or unknown (a check could not run)
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)

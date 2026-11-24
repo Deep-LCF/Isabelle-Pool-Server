@@ -10,7 +10,7 @@ from server.app.services.session_ops import read_wait_s, run_op
 from server.app.services.sledgehammer_budget import http_wait_at_s
 from server.app.services.success_checker import (
     SH_PROVED, classify_sledgehammer, resting_error, resting_retry, sledgehammer_fields,
-    sledgehammer_resting)
+    sledgehammer_may_rest_on, sledgehammer_resting)
 from server.app.errors import State
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
@@ -109,6 +109,7 @@ async def sledgehammer_at(
     # answered — including "No proof found". A proof is found only on "Try this:".
     outcome, method = classify_sledgehammer(results, error=result.get("error"))
     resting = sledgehammer_resting(results)  # found, but no success (FILL2-10, ii = (a))
+    may = sledgehammer_may_rest_on(results)  # offered, the sorry named as unknown (A2)
     results, fields = sledgehammer_fields(results)  # structured lines are not shown
     unused = bool(resting) and outcome != SH_PROVED  # what is left, whether a retry helps (A2)
     return SledgehammerAtResponse(
@@ -120,6 +121,7 @@ async def sledgehammer_at(
         outcome=outcome,
         method=method,
         rests_on_sorry=resting,
+        may_rest_on=may,
         state=State.UNCHANGED.value if unused else None,
         retry=resting_retry(resting) if unused else None,
     )

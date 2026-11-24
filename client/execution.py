@@ -243,6 +243,15 @@ class ExecutionMixin(ClientBase):
         could be checked), ``error`` says why, and ``retry`` is ``change_input`` (each rests on
         sorry) or ``unknown`` (a check could not run).
 
+        ``may_rest_on`` (``[{method, names, reason}]``) lists the offered suggestions that may rest
+        on sorry: ``names`` are assumptions resting on sorry (an ``obtain``/``consider`` fact, a
+        case premise of a rule resting on sorry) that reach the suggestion only through a
+        theorem Isabelle proved in parallel, whose theorem lists every assumption of its block;
+        ``reason`` reads "unknown: Isabelle proved <fact> in parallel, so its theorem lists every
+        assumption of its block, including <name>". Such a suggestion stays in ``suggestions``
+        and counts for ``success``, as Isabelle accepts it (owner, 2026-11-24). The check's known
+        limits are listed once, in the server's ``server/repl/src/ml/REPL.ML``.
+
         The session must already be in an active proof state.
         """
         # Grace covers both the prover run AND time queued on the server-wide
@@ -263,10 +272,12 @@ class ExecutionMixin(ClientBase):
         lease_id: str | None = None,
     ) -> dict[str, Any]:
         """Position-explicit sledgehammer (overlay; no text edits):
-        ``{found, results, outcome, method, rests_on_sorry}`` or ``{found: False, error}``.
-        ``found`` only for a suggestion that rests on no ``sorry``; the others are only in
-        ``rests_on_sorry`` (``results`` never shows them), with ``state`` and ``retry`` when
-        none is offered, as for :meth:`sledgehammer`."""
+        ``{found, results, outcome, method, rests_on_sorry, may_rest_on}`` or
+        ``{found: False, error}``. ``found`` only for a suggestion that rests on no ``sorry``;
+        the others are only in ``rests_on_sorry`` (``results`` never shows them), with ``state``
+        and ``retry`` when none is offered, as for :meth:`sledgehammer`; an offered one that
+        may rest on sorry through a theorem proved in parallel is in ``results`` and named in
+        ``may_rest_on``, as for :meth:`sledgehammer`."""
         response = await self._request(
             "POST", f"{BASE_URL}/{session_id}/sledgehammer_at",
             json_body={"line": int(line), "subgoal": int(subgoal), "timeout_s": int(timeout_s)},
@@ -327,9 +338,17 @@ class ExecutionMixin(ClientBase):
         ``proof (rule r)`` with ``fix``/``assume``, ``f.induct`` after ``termination sorry``,
         ``subgoal premises`` after ``apply (cases rule: r)``, also inside a raw ``{ … }`` block;
         an ``obtain``ed or ``define``d fact of the case is no case premise unless its statement
-        equals one. ``lemma_rests_on`` names what every goal enclosing the target already
-        rested on (a ``consider … sorry`` at ``proof cases``, a ``cases``/``induct`` rule, a
-        ``using`` fact; an earlier sibling's ``sorry`` when no proof in that goal failed), read
+        equals one. A fact that an ``obtain`` or a ``consider`` derives from such an assumption
+        rests on it too, as the same fact by ``have`` does. An assumption resting on sorry that
+        reaches the proof only through a theorem Isabelle proved in parallel (in a session's
+        document every local ``by``, and the proof of an ``obtain`` or ``consider``: its theorem
+        lists every assumption of its block) does not stop the row: it stays ``proved``, its
+        ``may_rest_on`` names the assumption and its ``reason`` reads "unknown: Isabelle proved
+        <fact> in parallel, so its theorem lists every assumption of its block, including
+        <name>" (owner, 2026-11-24: as Isabelle accepts it). ``lemma_rests_on`` names what
+        every goal enclosing the target already rested on (a ``consider … sorry`` at ``proof
+        cases``, a ``cases``/``induct`` rule, a ``using`` fact; an earlier sibling's ``sorry``
+        when no proof in that goal failed), read
         again in ``patched_text`` by the final check. A goal that holds a proof that failed is
         read as a whole, as Isabelle2026 reads it: ``lemma_rests_on`` then says only "a proof
         that failed", and a sorry in that goal is not seen until the failed proof is fixed.
@@ -362,7 +381,7 @@ class ExecutionMixin(ClientBase):
         self, session_id: str, *, lease_id: str | None = None
     ) -> dict[str, Any]:
         """The job state (``GET …/fill_sorries``): status, per-sorry results (with
-        ``rests_on``, ``depends_on``, ``lemma_rests_on`` and ``confirmed``, see
+        ``rests_on``, ``depends_on``, ``lemma_rests_on``, ``may_rest_on`` and ``confirmed``, see
         :meth:`fill_sorries`), ``patched_text``, ``final_check``, ``eta_s``,
         ``queue_position``, parked flags, and ``stopping``: true while a cancel or a stop by the
         server waits for the job's last step (ETA 0; no step starts; the status turns terminal
