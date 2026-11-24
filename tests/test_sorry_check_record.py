@@ -368,9 +368,34 @@ def test_the_fact_records_lines_ml_writes_are_the_lines_scala_reads() -> None:
     assert 'case List("fact", name, where, oracles, rests_on) =>' in json_
     assert 'case List("failed", name, where, error) =>' in json_
     for key in ("fact", "name", "line", "command", "kind", "oracles", "rests_on", "error",
-                "statements", "ok"):
+                "statements", "ok", "index", "complete"):
         assert f'"{key}" ->' in json_, key
     assert "Keyword.theory_goal_kinds" in json_ and "skip_end = true" in json_
+    # the FILL helper's request (2): every fact, clean ones too, placed by the report index of the
+    # command that bound it (the chunk report's `i`: command_iterator order), and a flag that the
+    # list is whole: ML ends it with "complete\t<number of facts>", Scala checks the count
+    assert '"complete\\t" ^ string_of_int (length records)' in fn
+    assert "command_iterator().toList.zipWithIndex" in json_
+    assert 'case List("complete", n) =>' in json_
+
+
+def test_every_lemma_record_list_is_complete() -> None:
+    """The harness checks ML's "complete" line against the facts it listed (INCOMPLETE otherwise)."""
+    got = answers("lemma")
+    assert got and not [a for modes in got.values() for a in modes.values() if "INCOMPLETE" in a]
+
+
+def test_the_chunk_report_gives_each_command_its_keyword_kind() -> None:
+    """The FILL helper's request (3): `keyword_kind` on every command of the chunk report
+    (Document_Utils.node_status_report), Isabelle's own keyword table of the node (Outer_Syntax,
+    or the session's for a node not yet parsed: Session.recent_syntax), never a hand-kept list."""
+    scala = (ROOT / "server/repl/src/main/scala/repl/document_utils.scala").read_text(encoding="utf-8")
+    report = scala[scala.index("def node_status_report("):scala.index("Chunk_Report(success, fields, timed_out)")]
+    assert '"keyword_kind" -> kinds.get(command.span.name).orNull' in report
+    assert "keyword_kinds(session, node_name, snapshot)" in report
+    helper = scala[scala.index("def keyword_kinds("):]
+    helper = helper[:helper.index("\n\n")]
+    assert "node.syntax.getOrElse(session.recent_syntax(node_name)).keywords.kinds" in helper
 
 
 class _RecordsRaw:

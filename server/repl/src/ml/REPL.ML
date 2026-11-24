@@ -57,7 +57,8 @@
      isabelle_pool_server_fact_records  []                  one line per fact the theory stores
                                                    (Q3, design A): "fact\t<name>\t
                                                    <where>\t<oracles>\t<rests_on>" or
-                                                   "failed\t<name>\t<where>\t<error>"
+                                                   "failed\t<name>\t<where>\t<error>",
+                                                   then "complete\t<n>" (n facts)
    Serves BOTH MCP workflows: the chunk-centric one queries the document tip,
    the LSP-like one hosts sledgehammer on the command at a given line, and the
    fill_sorries job hosts sledgehammer_fill / fill_probe on the command before
@@ -360,7 +361,8 @@ fun checked_outcome_lines outcome i st methods printed =
    `st`, one walk for all (shared memo). One line per fact, tab-separated: "fact", its name,
    where its name was bound (a command id and offsets under PIDE, a line here), its oracles and
    the sorried theorems the walk names (comma-separated, short names); or "failed", its name,
-   where, and the error of a proof it rests on that failed *)
+   where, and the error of a proof it rests on that failed. Clean facts are listed too; the last
+   line "complete\t<n>" says the list is whole (n facts) *)
 fun fact_records st =
   let
     val thy = Proof_Context.theory_of (Toplevel.context_of st);
@@ -382,10 +384,10 @@ fun fact_records st =
       | Exn.Exn exn =>
           space_implode "\t" ["failed", name, where_ name, translate_string
             (fn "\t" => " " | c => c) (first_line exn)]);
-  in
-    Facts.dest_static false (map Global_Theory.facts_of (Theory.parents_of thy)) facts
-    |> map record
-  end;
+    val records =
+      Facts.dest_static false (map Global_Theory.facts_of (Theory.parents_of thy)) facts
+      |> map record;
+  in records @ ["complete\t" ^ string_of_int (length records)] end;
 
 (* the facts sledgehammer is told to leave out (`del:`; E4 part 2, no solver time on a proof the
    job could not use): the theory's own facts and the proof's local facts whose record holds

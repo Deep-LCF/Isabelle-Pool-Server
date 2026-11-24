@@ -358,6 +358,7 @@ object Document_Utils {
 
     val version = snapshot.version
     val state = snapshot.state  // (A-14)
+    val kinds = keyword_kinds(session, node_name, snapshot)
 
     def message_objs(command: Command): List[JSON.T] = {
       val results = snapshot.command_results(command)
@@ -413,6 +414,9 @@ object Document_Utils {
             "line" -> (if (absolute_lines) start_line else math.max(1, start_line - since_line + 1)),
             "node_line" -> start_line,
             "kind" -> command.span.name,
+            // Isabelle's keyword kind of the command (thy_goal_stmt, prf_script, …): the fill
+            // job's lemma list is built from it (CONTRACT §2)
+            "keyword_kind" -> kinds.get(command.span.name).orNull,
             "status" -> status,
             "messages" -> message_objs(command)
           )
@@ -999,14 +1003,16 @@ object Document_Utils {
 
   /** Q3 (design A; the fill job's final check): Isabelle's record of every fact the theory
    *  stores itself, read by REPL.ML `fact_records` on the node's last command before the
-   *  theory's `end` (the state the theory closed with). JSON {ok: true, facts, statements}:
-   *  facts, one per stored fact: {fact (qualified name), name (short name), line (1-based line
-   *  of the command that bound its name; null when not this node's), command (that command's
-   *  keyword), kind (its keyword kind, e.g. "thy_goal_stmt"), oracles (every oracle it rests
-   *  on, short names, sorted), rests_on (the sorried theorems the walk names, short names),
-   *  error (null, or the error of a proof it rests on that failed: then `oracles` and
-   *  `rests_on` are empty, nothing could be read)}; statements: every command of the node whose
-   *  keyword kind is a theory goal (Keyword.theory_goal_kinds), {line, command, kind}, so a
+   *  theory's `end` (the state the theory closed with). JSON {ok: true, complete, facts,
+   *  statements}: facts, one per stored fact, clean ones too: {fact (qualified name), name (short
+   *  name), index (the report index of the command that bound its name: the chunk report's `i`,
+   *  command_iterator order; null when not this node's), line (that command's 1-based start
+   *  line), command (its keyword), kind (its keyword kind, e.g. "thy_goal_stmt"), oracles (every
+   *  oracle it rests on, short names, sorted), rests_on (the sorried theorems the walk names,
+   *  short names), error (null, or the error of a proof it rests on that failed: then `oracles`
+   *  and `rests_on` are empty, nothing could be read)}; complete: ML's last line counted every
+   *  fact it listed, so the list is whole; statements: every command of the node whose keyword
+   *  kind is a theory goal (Keyword.theory_goal_kinds), {index, line, command, kind}, so a
    *  statement that stores no fact (an unnamed lemma) is seen too. {ok: false, error} when the
    *  query did not answer within `budget_ms`, or failed. */
   def fact_records_json(
@@ -1015,7 +1021,8 @@ object Document_Utils {
       budget_ms: Long
   ): String =
     current_state_host(session, node_name, skip_end = true) match {
-      case None => JSON.Format(JSON.Object("ok" -> true, "facts" -> Nil, "statements" -> Nil))
+      case None =>
+        JSON.Format(JSON.Object("ok" -> true, "complete" -> true, "facts" -> Nil, "statements" -> Nil))
       case Some(host) =>
         val (done, content, errors) = overlay_query(
           session, node_name, host, "isabelle_pool_server_fact_records_query", Nil, budget_ms)
@@ -1026,17 +1033,19 @@ object Document_Utils {
         else {
           val snapshot = current_node_snapshot(session, node_name)
           val node = snapshot.node
-          val kinds = node.syntax.map(_.keywords.kinds).getOrElse(Map.empty[String, String])
-          val by_id: Map[Long, Command] =
-            node.command_iterator().map { case (c, _) => c.id -> c }.toMap
-          def command_fields(command: Option[Command]): JSON.Object.T =
+          val kinds = keyword_kinds(session, node_name, snapshot)
+          val indexed: List[(Command, Int)] =
+            node.command_iterator().toList.zipWithIndex.map { case ((c, _), i) => (c, i) }
+          val by_id: Map[Long, (Command, Int)] = indexed.map { case (c, i) => c.id -> (c, i) }.toMap
+          def command_fields(at: Option[(Command, Int)]): JSON.Object.T =
             JSON.Object(
-              "line" -> (command.flatMap(node.command_start_line) match {
+              "index" -> (at match { case Some((_, i)) => i case None => null }),
+              "line" -> (at.flatMap(a => node.command_start_line(a._1)) match {
                 case Some(line) => line
                 case None => null }),
-              "command" -> command.map(_.span.name).orNull,
-              "kind" -> command.flatMap(c => kinds.get(c.span.name)).orNull)
-          def bound_by(where: String): Option[Command] =
+              "command" -> at.map(_._1.span.name).orNull,
+              "kind" -> at.flatMap(a => kinds.get(a._1.span.name)).orNull)
+          def bound_by(where: String): Option[(Command, Int)] =
             space_explode(';', where).collectFirst {
               case kv if kv.startsWith("id:") => kv.stripPrefix("id:").toLongOption
             }.flatten.flatMap(by_id.get)
@@ -1056,13 +1065,30 @@ object Document_Utils {
               case _ => None
             }
           }
+          val complete = content.exists { line =>
+            space_explode('\t', line) match {
+              case List("complete", n) => n.toIntOption.contains(facts.length)
+              case _ => false
+            }
+          }
           val statements: List[JSON.T] =
-            node.command_iterator().map(_._1).filter(c =>
-              !c.is_ignored && kinds.get(c.span.name).exists(Keyword.theory_goal_kinds.contains))
-              .map(c => command_fields(Some(c))).toList
-          JSON.Format(JSON.Object("ok" -> true, "facts" -> facts, "statements" -> statements))
+            indexed.filter { case (c, _) =>
+              !c.is_ignored && kinds.get(c.span.name).exists(Keyword.theory_goal_kinds.contains)
+            }.map(a => command_fields(Some(a)))
+          JSON.Format(JSON.Object("ok" -> true, "complete" -> complete, "facts" -> facts,
+            "statements" -> statements))
         }
     }
+
+  /** Isabelle's keyword kinds of a node's commands: the node's own syntax (its imports and its
+   *  header's keywords), or the session's for a node not parsed yet (Session.recent_syntax,
+   *  session.scala); never a hand-kept list. */
+  def keyword_kinds(
+      session: Headless.Session,
+      node_name: Document.Node.Name,
+      snapshot: Document.Snapshot
+  ): Map[String, String] =
+    snapshot.node.syntax.getOrElse(session.recent_syntax(node_name)).keywords.kinds
 
   /** The fill check's overlay budget: the replay's own timeout and a margin for the walk,
    *  the snapshot and an interrupt that reaches a busy tactic late (measured: 10 s for 3). */

@@ -1,4 +1,4 @@
-# REPL.ML sha256 d97c613d47e6413eaca9cfd6fed33847a8b69038d9e81403c62482bb94ae7d07
+# REPL.ML sha256 a1d9f54aab2d6dc94338e50d79b519d9d63788b0a6c93a78f90ca48ff6431b95
 CASE mode document [plain] => proofs_level=0 interactive=true parallel_proofs()=0 worker=true fork_by=false
 CASE mode check [plain] => proofs_level=0 interactive=false parallel_proofs()=1 worker=true fork_by=false
 CASE mode document [parallel] => proofs_level=0 interactive=true parallel_proofs()=3 worker=true fork_by=true

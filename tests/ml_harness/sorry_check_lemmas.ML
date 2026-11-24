@@ -3,17 +3,22 @@
    rests_on=…", or "failed=<error>", or "no record" when the theory stores no such fact). Each
    record's oracles are checked against Isabelle's own Thm_Deps.all_oracles of the same fact
    (thm_deps.ML:23-33; "DISAGREES isabelle=…" otherwise; a reading that raises must raise in
-   both). A case with no facts lists the facts its text stored ("stored: …"). *)
+   both). A case with no facts lists the facts its text stored ("stored: …"). The list must end
+   with "complete\t<n>", n the number of facts listed ("INCOMPLETE" otherwise). *)
 
 fun lemma_answer (c: case_) st =
   let
     val thy = Proof_Context.theory_of (Toplevel.context_of st);
+    val (lines0, last) = split_last (Repl.fact_records st);
     val records =
-      Repl.fact_records st |> map (fn l =>
+      lines0 |> map (fn l =>
         (case space_explode "\t" l of
           kind :: name :: rest =>
             (the_default name (try (unprefix "Scratch.") name), (name, kind, rest))
         | _ => ("", ("", "", []))));
+    val complete =
+      last = "complete\t" ^ string_of_int (length records) andalso
+      forall (fn (_, (_, kind, _)) => kind = "fact" orelse kind = "failed") records;
     fun isabelle name =
       (case Exn.result (fn () => Global_Theory.get_thms thy name |> Thm_Deps.all_oracles
           |> map (Long_Name.base_name o #1 o #1) |> distinct (op =) |> sort_strings
@@ -33,12 +38,13 @@ fun lemma_answer (c: case_) st =
       | SOME _ => fact ^ ": malformed record");
     val common_facts = ["m2_false", "bad", "good"];
   in
-    if null (#facts c) then
+    (if null (#facts c) then
       "stored: " ^
         (case filter_out (member (op =) common_facts) (map #1 records) of
           [] => "none"
         | names => space_implode "," names)
-    else space_implode " | " (map one (#facts c))
+    else space_implode " | " (map one (#facts c))) ^
+    (if complete then "" else " INCOMPLETE")
   end;
 
 val _ = cases |> List.app (fn (c: case_) =>
