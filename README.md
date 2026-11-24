@@ -158,10 +158,10 @@ found a proof the one-liner could not reconstruct; and a split of a failed conju
 universal, implication or equivalence into `intro` leaves attacked in a second pass.
 `parallel` sibling sessions share the work under the memory-tier slots. Each row says
 which stage settled it and carries the goal text; the status carries the stage counts.
-A proof found is checked by Isabelle's record of its dependencies: one that rests on a lemma
-still containing `sorry` is never used, and one that rests on the job's own proofs counts only
-once the job's final check, a load of `patched_text` when the job ends, confirms it: until then
-its row reads `awaiting_check`, and it is not in `filled` or in the `patched_text` shown.
+A proof found is checked against Isabelle's own records: a row is proved only when Isabelle
+accepts the proof at its place and the proof's own theorem rests on no `sorry`; when the job
+ends, one load of `patched_text` confirms the rows and gives each lemma Isabelle's verdict
+(`proved`, `rests_on_sorry` with any `sorry` lines left, or `cannot_be_read`).
 
 ### The Python client
 
