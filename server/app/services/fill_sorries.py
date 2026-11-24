@@ -242,6 +242,19 @@ def _ended(job: FillJob) -> None:
     job.ended.set()
 
 
+def _cancelled(job: FillJob) -> bool:
+    """The job's task was cancelled (J1). True when nobody closes the job (``cancel_job_nowait``: a
+    discard, also the job's own discard of a poisoned session, FILL6-3; or a bare task cancel): the
+    task ends it (A1), and the stop is ``session_lost`` (C1). Else the closer's rows say why."""
+    job.cancelled = True
+    outside = not job.ending
+    if outside:
+        fill_ends.mark_stopped(job, StoppedBy.SESSION_LOST)
+    else:
+        fill_stages.close_rows(job)
+    return outside
+
+
 async def wait_ended(job: FillJob) -> None:
     """Wait for a job's end (a second cancel, a release or a close during a stop; C2), bounded by
     the longest a step of the job and its final check may take."""
@@ -410,16 +423,15 @@ class FillJobMixin(AtpAttributionMixin):
             if not job.cancelled and any(r.stage == fill_splits.STAGE_SPLIT for r in job.results):
                 await self._run_split_pass(job, session, slots)
         except asyncio.CancelledError:  # a cancel closes the job; every untried row says why (J1)
-            job.cancelled = True
-            outside = not job.ending  # cancel_job_nowait (a discard): this task ends it (A1)
-            if outside:  # a discard names it; a bare task cancel too (C1)
-                fill_ends.mark_stopped(job, StoppedBy.SESSION_LOST)
-            if not outside:
-                fill_stages.close_rows(job)
+            outside = _cancelled(job)
             raise
         except Exception as exc:  # pylint: disable=broad-exception-caught
             logger.exception("fill job failed session=%s", job.session_id)
-            await asyncio.to_thread(backend_waits.discard_if_poisoned, exc, session, self, "fill job")
+            try:
+                await asyncio.to_thread(backend_waits.discard_if_poisoned, exc, session, self, "fill job")
+            except asyncio.CancelledError:  # its own discard cancelled it on this await (FILL6-3)
+                outside = _cancelled(job)
+                raise
             failed = f"{type(exc).__name__}: {backend_waits.java_error_line(exc)}"
         finally:  # each helper once its own step has ended (audit F5), before any status (C2)
             mine = not job.ending  # nobody closes it yet: its own end (set before any await)

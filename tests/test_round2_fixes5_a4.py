@@ -5,10 +5,24 @@ gaps A1-m4, A2-m3, A2-m5, A5-m3, A6-m1 the reviewer's mutants showed
 """
 from __future__ import annotations
 
+import asyncio
+import time
+from typing import Any
+
 from server.app.services import fill_sorries as fs
+from server.app.services.fill_ends import StoppedBy
 from tests import test_isolation_round as tir
+from tests.test_fill_sorry_check import _CheckSess
 
 C = tir._cmd  # pylint: disable=protected-access
+
+
+async def _until(pred: Any, limit: float = 10.0) -> None:
+    t0 = time.monotonic()
+    while not pred():
+        if time.monotonic() - t0 > limit:
+            raise AssertionError("timed out waiting")
+        await asyncio.sleep(0.005)
 
 
 # --- FILL6-2: per_subgoal masks only the rows that are not proved after a proof was found ---------
@@ -42,3 +56,41 @@ def test_fill6_2_control_a_row_not_proved_after_a_proof_was_found_still_masks_it
     for outcome in ("rests_on_sorry", "error"):
         row = _two_subgoal_job("done", outcome).to_dict()["results"][0]
         assert row["per_subgoal"] == [{"i": 1, "outcome": outcome, "method": None, "ms": 10}], outcome
+
+
+# --- FILL6-3: a poisoned job's own discard closes the job ------------------------------------------
+
+
+def test_fill6_3_a_poisoned_jobs_own_discard_closes_the_job(monkeypatch: Any) -> None:
+    """A step raises SessionPoisoned: _run_fill's ``except Exception`` discards the session in a
+    thread, and the discard (``note_ended`` -> ``cancel_job_nowait``) cancels the job's task on that
+    very await. The job is closed as a discard closes it: status ``error``, ``ended`` set, its
+    final check not run, ``stopped_by: session_lost``."""
+    from server.app.errors import SessionPoisoned  # pylint: disable=import-outside-toplevel
+    from server.app.services import backend_waits, fill_stages  # pylint: disable=import-outside-toplevel
+
+    async def boom(*_a: Any, **_k: Any) -> None:
+        raise SessionPoisoned("py4j network error")
+
+    def discard(_exc: BaseException, session: Any, mgr: Any, _why: str) -> bool:
+        mgr.cancel_job_nowait(session.session_id)  # what discard_dead's note_ended does
+        time.sleep(0.05)  # the close of the dead session
+        return True
+
+    monkeypatch.setattr(fill_stages, "run_pass", boom)
+    monkeypatch.setattr(backend_waits, "discard_if_poisoned", discard)
+    sess = _CheckSess({})
+
+    async def go() -> Any:
+        mgr = tir._FMgr()  # pylint: disable=protected-access
+        job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS)  # pylint: disable=protected-access
+        await _until(lambda: job.task.done())
+        await asyncio.sleep(0.05)
+        return job
+
+    job = asyncio.run(go())
+    assert job.task.cancelled()
+    assert job.status == "error" and job.ended.is_set()
+    assert job.final_check is not None and job.final_check["status"] == "not_run"
+    assert job.stopped_by is StoppedBy.SESSION_LOST and job.final_check["cause"] == "session_lost"
+    assert all(r.reason for r in job.results)  # every untried row says why
