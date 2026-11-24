@@ -119,7 +119,7 @@ async def isabelle_fill_sorries(
     `queue_position` -1 = not queued; `parked` with the reason). Result:
     {filled, n, continuing, results: [{line, host_kind, subgoals, outcome
     (proved|none|timeout|error|false|split|rests_on_sorry|awaiting_check|pending|skipped), method,
-    reason, rests_on, depends_on, confirmed, per_subgoal}], final_check,
+    reason, rests_on, depends_on, may_rest_on, confirmed, per_subgoal}], final_check,
     patched_text, eta_s: {typical, worst}, queue_position, advice}. The tool
     returns after `patience_s` (default 240) with `continuing: true` and the
     partial state — the job KEEPS RUNNING server-side until max_total_s; call
@@ -164,6 +164,9 @@ async def isabelle_fill_sorries(
     fact of a rule that rests on sorry (a `consider … sorry`, a `cases`/`induct` rule of a sorry
     lemma) that a proof uses rests on it, as a fact of an `obtain … sorry` does, and so does
     that proof; `lemma_rests_on` names what every goal enclosing the target already rested on.
+    A `proved` row's `may_rest_on` names sorry facts whose use by its proof is unknown: Isabelle
+    proved a fact the proof uses in parallel, so that fact's theorem lists every assumption of
+    its block (its `reason` says "unknown: …"); the row stays proved, as Isabelle accepts it.
     Known limits (the shapes the walk cannot see, as REPL.ML lists them; fourth fix round A4):
     not seen, so a row may read clean although it rests on a sorry rule: what an enclosing goal
     receives after the target (a later sibling's proof or sorry; an earlier sibling's sorry is

@@ -288,6 +288,10 @@ async def isabelle_sledgehammer(
     `rests_on_sorry` ({method, lemmas, assumptions, reason}), and `found` / `success` is false
     unless another proof rests on none. Never paste a `rests_on_sorry` method: prove or fix the
     lemmas it names, or the obtain / consider of the assumptions it names, first.
+    `may_rest_on` ({method, names, reason}) lists offered proofs whose dependency on the sorry
+    facts in `names` is unknown: Isabelle proved a fact they use in parallel, so that fact's
+    theorem lists every assumption of its block. They stay in `suggestions` / `results` and
+    `found` / `success` stays true, as Isabelle accepts them; the named facts still rest on sorry.
     """
     binding, _ = await _bound_synced(file_path, ctx)
     if line is None:

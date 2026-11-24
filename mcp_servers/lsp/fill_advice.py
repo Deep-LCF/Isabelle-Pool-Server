@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..common.proof_search import MAY_REST_ON, may_rest_line, names_of
 from .pool import FILL_TERMINAL
 
 _RESULT_KEYS = (
@@ -212,6 +213,25 @@ def _sorry_advice(rows: List[Dict[str, Any]], unconfirmed: List[int],
     return advice
 
 
+def _may_rest_advice(rows: List[Dict[str, Any]]) -> List[str]:
+    """Proved rows (or proved split leaves) whose ``may_rest_on`` names sorry facts Isabelle's
+    record cannot rule out (fifth fix round A2; owner Q8-3): the proof stands, as Isabelle
+    accepts it, and those facts are named as unknown; never a refusal, never "clean"."""
+    lines: List[int] = []
+    names: List[str] = []
+    for r in rows:
+        parts = [r] + [lf for lf in r.get("leaves") or [] if isinstance(lf, dict)]
+        found = names_of([n for p in parts if p.get("outcome") == "proved"
+                          for n in p.get(MAY_REST_ON) or []])
+        if found:
+            lines.append(r["line"])
+            names += [n for n in found if n not in names]
+    if not lines:
+        return []
+    return [may_rest_line(f"Line(s) {lines} are proved as Isabelle accepts them, but each such "
+                          f"row's {MAY_REST_ON} names a sorry fact its proof may rest on.", names)]
+
+
 def _stopped(body: Dict[str, Any], rows: List[Dict[str, Any]]) -> List[int]:
     """Lines the server never tried because it stopped the job (status ``error``: a memory
     error, a lost session, a failed step; caller-reporting G19): their rows say "not tried"."""
@@ -274,6 +294,7 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
     false_rows = [r for r in out["results"] if r.get("outcome") == "false"]
     advice: List[str] = []
     advice += _sorry_advice(out["results"], unconfirmed, awaiting, refused)
+    advice += _may_rest_advice(out["results"])  # A2: offered, the sorry named as unknown
     if unconfirmed and not continuing:
         advice.append(_final_line(body, final, unconfirmed,
                                   LATE_AWAITING if late and final.get("status") not in UNCONFIRMED

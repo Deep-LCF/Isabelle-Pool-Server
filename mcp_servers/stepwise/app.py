@@ -264,7 +264,11 @@ async def sledgehammer(ctx: Context, timeout_s: int = 30) -> str:
     and is never offered: it is never in `suggestions` or `raw_output`, only in `rests_on_sorry`
     ({method, lemmas, assumptions, reason}), and `success` is false unless another proof rests
     on none. Never paste a `rests_on_sorry` method: prove or fix the lemmas it names, or the
-    obtain / consider of the assumptions it names, first."""
+    obtain / consider of the assumptions it names, first. `may_rest_on` ({method, names,
+    reason}) lists offered proofs whose dependency on the sorry facts in `names` is unknown:
+    Isabelle proved a fact they use in parallel, so that fact's theorem lists every assumption
+    of its block. They stay in `suggestions` and `success` stays true, as Isabelle accepts them;
+    the named facts still rest on sorry."""
     c = await pool.client()
     cur = pool.require_current(ctx)
     return json.dumps(sledgehammer_answer(_seen(ctx, cur, await c.sledgehammer(
@@ -410,7 +414,8 @@ def prove_theorem(theorem: str, imports: str = "Main") -> str:
         f"- source() — view current theory source text\n"
         f"- sledgehammer() — run automated proof search on open goal; paste only a method from\n"
         f"  its `suggestions`, never one from `rests_on_sorry` (it rests on a lemma that still\n"
-        f"  contains sorry: no proof)\n"
+        f"  contains sorry: no proof); a suggestion in `may_rest_on` is offered, but whether it\n"
+        f"  rests on the sorry facts it names is unknown\n"
         f"- diagnostic(command) — run read-only queries (thm, term, find_theorems, ...)\n"
         f"- checkpoint() — save current proof state\n"
         f"- restore(checkpoint_id) — restore a saved checkpoint\n"
