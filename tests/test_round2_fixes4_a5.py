@@ -69,14 +69,17 @@ def test_sorry5_4_a_reread_that_would_start_past_max_total_s_is_not_run() -> Non
 
 def test_sorry5_4_a_waiting_row_the_check_did_not_reach_is_not_proved() -> None:
     """max_total_s 0.5: b is checked (0.0); c's check would start at 0.7: not run, so c (which rests
-    on the job's own proof) is not proved and names max_total_s; a is not read again."""
+    on the job's own proof) is not proved and names max_total_s; a is not read again. c's proof
+    left patched_text, so b, checked in a text that held it, is not proved either (fifth fix round
+    A3; owner Q3 (a): as when a second check disagrees); a uses no proof of the job and keeps
+    ``proved``."""
     job, times = _run(0.5)
     body = job.to_dict()
     assert [(i, t) for i, t, _ in times] == [(2, "using a by simp")]
     a, b, c = body["results"]
-    assert b["outcome"] == "proved" and b["confirmed"] is True
+    assert b["outcome"] == "rests_on_sorry" and b["confirmed"] is False and "max_total_s" in b["reason"]
     assert c["outcome"] == "rests_on_sorry" and c["method"] is None and c["confirmed"] is False
     assert "max_total_s" in c["reason"]
     assert a["outcome"] == "proved" and a["confirmed"] is False
-    assert "using b by simp" not in body["patched_text"] and body["filled"] == 2
+    assert "using a by simp" not in body["patched_text"] and body["filled"] == 1
     assert body["final_check"]["cause"] == "max_total_s"

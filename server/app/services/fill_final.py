@@ -13,8 +13,11 @@ name but with another sorry left in it is caught here (SORRY3-1).
 
 A proof whose own check found no sorry needs no second check: it uses no fact that rested on a
 sorry, and a patch only replaces sorries by proofs, so its derivation is the same in
-``patched_text``; the load confirms it. Dropping a proof cannot change a confirmed row either: the
-dropped proof's fact rested on a sorry in the text that row was checked in. When a row was dropped,
+``patched_text``; the load confirms it. Dropping a proof the check refused cannot change a confirmed
+row either: the dropped proof's fact rested on a sorry in the text that row was checked in. A proof
+dropped because its check was cut or could not run is no such proof: a load ``max_total_s`` cut
+confirms nothing that rests on the job's own proofs once it put a proof back to ``sorry`` (fifth
+fix round A3, ``_cut_short``). When a row was dropped,
 the new ``patched_text`` is loaded and checked once more; a second check that still disagrees
 drops what it finds and marks the rows it checked ``confirmed: false``. The session's document then
 holds the last text loaded: ``final_check.document_holds_patched_text`` says whether that is
@@ -247,10 +250,14 @@ def _cut(check: Any) -> bool:
     return isinstance(check, dict) and bool(check.get(CUT))
 
 
-def _cut_short(job: Any, cut: List[Any], checked: List[Any], loads: int) -> None:
-    """``max_total_s`` ran out between the final load's checks (A5, SORRY5-4): the rows it checked
-    stand; a waiting row it did not reach is not proved (``_unconfirm``); a clean row keeps its
-    own check's ``lemma_rests_on``, ``confirmed: false``, and says so. No second load starts."""
+def _cut_short(job: Any, cut: List[Any], checked: List[Any], loads: int, held: List[Any]) -> None:
+    """``max_total_s`` ran out between the final load's checks (A5, SORRY5-4): a waiting row it
+    did not reach is not proved (``_unconfirm``); a clean row keeps its own check's
+    ``lemma_rests_on``, ``confirmed: false``, and says so. No second load starts. The rows it
+    checked stand only when this load put no proof of ``held`` (the rows its text held) back to
+    ``sorry`` (fifth fix round A3, FILL6-1; owner Q3 (a)); else they were checked in a text that is
+    not ``patched_text``: every row that rests on the job's own proofs is not proved, as when a
+    second check disagrees, and a row that uses none keeps ``proved``."""
     why = f"max_total_s ({job.max_total_s:g} s) ran out before {len(cut)} of its checks"
     rest = [r for r in cut if kept(r)]
     _unconfirm(job, why, rest)
@@ -258,6 +265,9 @@ def _cut_short(job: Any, cut: List[Any], checked: List[Any], loads: int) -> None
         if kept(r):
             r.reason = "; ".join(x for x in [r.reason, (
                 f"its lemma_rests_on is its own check's: the final check did not read it again ({why})")] if x)
+    if any(not kept(r) for r in held):  # Q3 (a): the text it checked them in changed
+        _unconfirm(job, f"{why}, and proofs it could not confirm left patched_text",
+                   [r for r in fill_checks.rows(job) if kept(r) and needs_check(r)])
     _confirm(job, checked)
     _set(job, "not_confirmed", loads, why, CheckCause.MAX_TOTAL_S)
 
@@ -461,7 +471,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                 await watch.settled()  # as a fill step's (FILL4-3): suspends only at critical
                 return
             job.document_text = text
-            before = _methods(job)
+            before, held = _methods(job), [r for r in fill_checks.rows(job) if kept(r)]  # its text (A3)
             cut = [r for r in plan + reread if _cut(checks.get(id(r)))]  # past max_total_s (A5)
             refused = [(r, v) for r in plan if r not in cut for v in [verdict(checks.get(id(r)))]
                        if v is not None]
@@ -482,7 +492,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
             _drop_chain(job)  # dropped with the proof it rested on (FILL4-9, FILL5-4)
             _reclose_splits(job, before)
             if cut:  # the rest past max_total_s: no second load either (A5)
-                _cut_short(job, cut, checked, n)
+                _cut_short(job, cut, checked, n, held)
                 return
             if not refused:
                 _confirm(job, checked)
