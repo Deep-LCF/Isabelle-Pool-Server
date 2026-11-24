@@ -4,7 +4,7 @@ import asyncio
 import threading
 import uuid
 from collections import OrderedDict
-from typing import Any, Dict, List, Optional, Set, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
 from server.repl.src.python.repl_backend_gateway import ReplBackend, ReplBackendGatewayProcess
 from server.repl.src.python.thy_init import ThyInit
@@ -564,6 +564,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         require_lease: bool = True,
         reason: str = "it was closed by its client",
         fill_job: Optional[Dict[str, Any]] = None,
+        still: Optional[Callable[[Any], bool]] = None,
     ) -> bool:
         sid = self._normalize_session_id(session_id)
         with self._lock:
@@ -572,6 +573,8 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 raise self.missing(sid, lease_id)
             if session.status == SessionStatus.CLOSED:
                 raise self.missing(sid, lease_id)
+            if still is not None and not still(session):  # the reaper's judgment no longer holds (C1)
+                return False
             if require_lease:
                 session.require_lease(lease_id)
             if session.in_use:

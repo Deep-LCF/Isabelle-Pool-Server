@@ -28,7 +28,7 @@ from server.app.core import metrics
 from server.app.errors import (
     GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone, SessionNotFound, SessionStartError)
 from server.app.services.session import SessionStatus, _Isabelle_Session
-from server.app.services import kept_runs, memory_gc, oom_ranking, prover_exit, session_ops
+from server.app.services import kept_runs, memory_gc, oom_ranking, prover_exit, reap, session_ops
 from server.app.services.fill_ends import StoppedBy
 from server.app.services.session_memory import expiry_fields, memory_fields
 
@@ -469,16 +469,14 @@ class SessionManagerHelpersMixin:
     async def cleanup_once(self) -> List[uuid.UUID]:
         """One idle/abandoned-lease sweep + memory relief + gateway recovery.
 
-        EVERY blocking step runs in a worker thread (``asyncio.to_thread``):
-        ``close_session`` blocks up to the backend exit/join timeouts, memory relief
-        closes sessions in a loop with settle sleeps, the liveness probe is a Py4J
-        round-trip (up to 5 s when its cache is stale), and gateway recovery spawns a
-        JVM. Running any of them inline froze the whole event loop — ``/healthz``
-        included — for as long as they took (docs/ISSUES.md Bug 16, audit SRV-1).
-        Returns the ids that were closed (for tests/diagnostics).
+        EVERY blocking step runs in a worker thread (``asyncio.to_thread``): close, relief,
+        liveness probe, gateway recovery; inline they froze the event loop, ``/healthz``
+        included (docs/ISSUES.md Bug 16, audit SRV-1). A judged session is re-judged under
+        the pool's lock before its cancel and in its close (``reap``, C1). Returns the
+        ids that were closed (for tests/diagnostics).
         """
         now = time.time()
-        to_close: List[Tuple[uuid.UUID, str]] = []  # with why, for the session's next caller (G22)
+        to_close: List[Tuple[uuid.UUID, str, Optional[str], float]] = []  # why (G22), the judgment (C1)
         poisoned: List[Any] = []
 
         with self._lock:
@@ -496,14 +494,16 @@ class SessionManagerHelpersMixin:
                             sid, session.lease_id, now - session.last_activity,
                         )
                         to_close.append((sid, f"its lease was idle for over {self.max_lease_age:.0f} s "
-                                              "(ISABELLE_MAX_LEASE_AGE), so the server closed it"))
+                                              "(ISABELLE_MAX_LEASE_AGE), so the server closed it", session.lease_id, self.max_lease_age))
                     continue
                 if session.is_idle(self.idle_timeout, now=now):
                     to_close.append((sid, f"it was idle for over {self.idle_timeout:.0f} s "
-                                          "(ISABELLE_IDLE_TIMEOUT), so the server closed it"))
+                                          "(ISABELLE_IDLE_TIMEOUT), so the server closed it", None, self.idle_timeout))
 
         closed: List[uuid.UUID] = []
-        for sid, why in to_close:
+        for sid, why, lease, bound in to_close:
+            if not reap.still_judged(self, sid, lease, bound):  # taken or used since (C1)
+                continue
             logger.info("closing idle session session_id=%s", sid)
             try:
                 cancel = getattr(self, "cancel_job", None)
@@ -513,8 +513,11 @@ class SessionManagerHelpersMixin:
                     status = getattr(self, "fill_status", None)
                     job = status(sid) if status is not None else None  # its last state rides on
                     # the holder's 404, as a discard's does (fourth fix round C1)
-                await asyncio.to_thread(self.close_session, sid, require_lease=False, reason=why,
-                                        **({"fill_job": job} if job is not None else {}))
+                if not await asyncio.to_thread(  # re-judged under the pool's lock (C1)
+                        self.close_session, sid, require_lease=False, reason=why,
+                        still=functools.partial(reap.judged, lease=lease, bound=bound),
+                        **({"fill_job": job} if job is not None else {})):
+                    continue
                 metrics.sessions_evicted.labels("idle").inc()
                 closed.append(sid)
             except Exception:
