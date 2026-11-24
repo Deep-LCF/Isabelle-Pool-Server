@@ -326,3 +326,41 @@ val _ = case_check "f.induct after termination sorry, the step uses its hypothes
     "  by pat_completeness auto", "termination sorry", "lemma ij: \"g n = g n\"",
     "proof (induct n rule: g.induct)", "  case 1 show ?case by blast", "next", "  case (2 n)",
     "  show ?case"]) "using 2 by blast";
+
+(* -- fifth fix round A1 (SORRY6-1, a known limit; owner, 2026-11-24, Q1 (b): kept as Isabelle shows
+   it): a goal or block level that holds a proof that failed is read as one theorem (Isabelle2026
+   thm.ML:829-837, 1186-1191; proofterm.ML:274-283, 1998-2000: Thm.proof_body_of and Thm.thm_deps
+   consolidate the whole derivation and raise when any node failed), so a sorry there is not seen:
+   the answers name only "a proof that failed". The reviewer's cases (a)-(d), forked as in a
+   session's document, and the controls of (a) and (b) (the earlier case proved: refused) -- *)
+fun failed_case1 proof = cat_lines [my_ind, "lemma lfi: \"(m::nat) + 0 = m\"",
+  "proof (induct m rule: my_ind)", "  case 1 show ?case " ^ proof, "next", "  case (2 n)", "  show ?case"];
+val _ = gen_check forked_last_state "SORRY6-1 forked: a failed case 1, a sorry rule, the step uses its hypothesis"
+  (failed_case1 "by (rule conjI)") "using 2 by simp";
+val _ = gen_tip forked_last_state "SORRY6-1 forked: a failed case 1, a sorry rule, the step uses its hypothesis"
+  (failed_case1 "by (rule conjI)") "using 2 by simp";
+val _ = gen_checked forked_last_state "SORRY6-1 forked: a failed case 1, a sorry rule, the step uses its hypothesis"
+  (failed_case1 "by (rule conjI)") 1 ["using 2 by simp"];
+val _ = gen_check forked_last_state "SORRY6-1 control forked: case 1 proved, a sorry rule, the step uses its hypothesis"
+  (failed_case1 "by simp") "using 2 by simp";
+val _ = gen_checked forked_last_state "SORRY6-1 control forked: case 1 proved, a sorry rule, the step uses its hypothesis"
+  (failed_case1 "by simp") 1 ["using 2 by simp"];
+fun consider_failed_a proof = cat_lines ["lemma qf: \"(x::nat) = x\"", "proof -",
+  "  consider (a) \"(x::nat) = 0\" | (b) \"(x::nat) > 0\" sorry", "  then show ?thesis",
+  "  proof cases", "    case a show ?thesis " ^ proof, "  next", "    case b", "    show ?thesis"];
+val _ = gen_check forked_last_state "SORRY6-1 forked: consider sorry, a failed case a, case b uses b"
+  (consider_failed_a "by (rule conjI)") "using b by simp";
+val _ = gen_checked forked_last_state "SORRY6-1 forked: consider sorry, a failed case a, case b uses b"
+  (consider_failed_a "by (rule conjI)") 1 ["using b by simp"];
+val _ = gen_check forked_last_state "SORRY6-1 control forked: consider sorry, case a proved, case b uses b"
+  (consider_failed_a "by simp") "using b by simp";
+val _ = gen_check forked_last_state "SORRY6-1 forked: a failed obtain and an obtain sorry at one level"
+  (cat_lines ["lemma eo: \"EX n. n < (0::nat)\"", "proof -",
+    "  obtain j :: nat where hj: \"j = j\" by (rule conjI)",
+    "  obtain k :: nat where hk: \"k < 0\" sorry", "  show ?thesis using hk"]) "by blast";
+val _ = gen_check forked_last_state "SORRY6-1 forked: a sorry case a, a failed case b, case c clean"
+  (cat_lines ["lemma q3f: \"(x::nat) = x\"", "proof -",
+    "  consider (a) \"(x::nat) = 0\" | (b) \"(x::nat) = 1\" | (c) \"(x::nat) > 1\" by fastforce",
+    "  then show ?thesis", "  proof cases", "    case a show ?thesis sorry", "  next",
+    "    case b show ?thesis by (rule conjI)", "  next", "    case c", "    show ?thesis"]) "by simp";
+val _ = Execution.reset ();

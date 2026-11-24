@@ -1,4 +1,4 @@
-# REPL.ML sha256 d3a5094359f79abd09da0789e5e172d6fb964487d458068866c8d24ad1ef9571
+# REPL.ML sha256 6b60a4f860bec0c820ed72a6420d669660797831987b1e9d3f31f7e5b930bc17
 CASE M2 using m2_false by auto => proves=Scratch.t1	t1 | sorry=Scratch.m2_false	m2_false
 CASE simp-sorry by auto => proves=Scratch.t2	t2 | sorry=Scratch.bad	bad
 CASE ok rev => proves=Scratch.t3	t3 | check=ok
@@ -66,3 +66,13 @@ CASE proof (rule r), a sorry rule, fix and assume => sorry_hyp=ih	line:11	Scratc
 CASE a sorry induction rule, a have inside the case uses its hypothesis => proves_local=h	line:11 | sorry_hyp=2	line:10	Scratch.my_ind	my_ind | prior=my_ind
 CASE a sorry induction rule, an obtained fact of the case is no case premise => check=ok | prior=my_ind
 CASE f.induct after termination sorry, the step uses its hypothesis => sorry_hyp=2	line:12	Scratch.g.induct	g.induct | prior=g.induct
+CASE SORRY6-1 forked: a failed case 1, a sorry rule, the step uses its hypothesis => check=ok | prior=a proof that failed
+CASE tip SORRY6-1 forked: a failed case 1, a sorry rule, the step uses its hypothesis => 
+CASE checked SORRY6-1 forked: a failed case 1, a sorry rule, the step uses its hypothesis => clean=	using 2 by simp
+CASE SORRY6-1 control forked: case 1 proved, a sorry rule, the step uses its hypothesis => sorry_hyp=2	line:10	Scratch.my_ind	my_ind | prior=my_ind
+CASE checked SORRY6-1 control forked: case 1 proved, a sorry rule, the step uses its hypothesis => rests_on_sorry=assumption 2	using 2 by simp
+CASE SORRY6-1 forked: consider sorry, a failed case a, case b uses b => check=ok | prior=a proof that failed
+CASE checked SORRY6-1 forked: consider sorry, a failed case a, case b uses b => clean=	using b by simp
+CASE SORRY6-1 control forked: consider sorry, case a proved, case b uses b => sorry_hyp=b	line:12	?	? | prior=an unnamed sorry
+CASE SORRY6-1 forked: a failed obtain and an obtain sorry at one level => check=ok | prior=a proof that failed
+CASE SORRY6-1 forked: a sorry case a, a failed case b, case c clean => check=ok | prior=a proof that failed

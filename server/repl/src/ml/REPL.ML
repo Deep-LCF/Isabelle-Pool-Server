@@ -56,10 +56,13 @@
                                                    on sorry, then "prior="
                                                    lines (what the host already
                                                    rested on; "a proof that
-                                                   failed" for a forked proof
-                                                   there that failed, never a
-                                                   sorry); or "error=..."
-                                                   (FILL2-10, A1)
+                                                   failed" for a goal that
+                                                   holds a forked proof that
+                                                   failed, read as a whole,
+                                                   never a sorry); or
+                                                   "error=..." (FILL2-10, A1;
+                                                   known limits: the check's
+                                                   own comment below)
    Serves BOTH MCP workflows: the chunk-centric one queries the document tip,
    the LSP-like one hosts sledgehammer on the command at a given line, and the
    fill_sorries job hosts sledgehammer_fill / fill_probe on the command before
@@ -159,22 +162,61 @@ fun outcome_lines outcome methods printed =
      fourth fix round A4, SORRY5-2, SORRY5-3). The rule is the enclosing goal's theorem node
      whose premise has the case premise's shape; an earlier sibling case's own `sorry`, also
      in the enclosing goal, is not one.
-   - A proof around the target that failed never makes the check fail (fourth fix round A3,
-     SORRY5-1): in a session's document a local `by` is forked (proof.ML:1347-1359), its
-     failure is raised again when the walk joins it (execution.ML:160-183), and an enclosing
-     goal holds every earlier sibling's result. So the host goal, its blocks and the enclosing
-     goals are walked guarded (`sorry_parts true`): a node that fails is "prior=a proof that
-     failed", and the proof's own theorem is judged as usual (an error only when the proof
-     itself uses a fact whose proof failed). The interactive check reads no "prior=".
-   - Known limits. Not seen: (1) what an enclosing goal receives AFTER the target (a later
-     sibling's proof, its `sorry`): not in "prior="; (2) goals above the 16th enclosing one;
-     (3) in apply style, a premise of a subgoal that a sorry rule made, used by a proof inside
-     that subgoal without `subgoal premises` (it is no assumption): only "prior=" names the
-     rule; (4) a rule whose premise has not the shape of the case premise it made (a method
-     that rewrites the case beyond `∀`/`⟶`). Counted although not used: (5) an assumption at
-     the level of an `obtain … sorry` (a plain `assume` there is not told apart); (6) another
-     theorem node of the same enclosing goal whose premise has the case premise's shape (a
-     sorry fact given by `using` before `proof`) counts as its rule.
+   - A proof around the target that failed (fourth fix round A3, SORRY5-1): in a session's
+     document a local `by` is forked (proof.ML:1347-1359), its failure is raised again when the
+     walk joins it (execution.ML:160-183), and an enclosing goal holds every earlier sibling's
+     result. Isabelle2026 reads what a theorem rests on only as a whole: `Thm.proof_body_of`
+     and `Thm.thm_deps` consolidate the whole derivation and raise when any node in it failed
+     (thm.ML:829-837, 1186-1191; proofterm.ML:274-283, 1998-2000; lazy.ML:122), and no
+     accessor of a theorem's nodes skips that (thm.ML:114-125). So the host goal's blocks and
+     the enclosing goals are walked guarded (`sorry_parts true`), theorem by theorem: one that
+     holds a failed proof anywhere reads as "prior=a proof that failed" as a whole, and what
+     else it holds is not seen (known limit 1). The proof's own theorem is walked unguarded:
+     the check is an error when the proof itself uses a `have` fact whose proof failed, but a
+     fact of an `obtain` whose proof failed, or a case premise in a goal that holds a failed
+     proof, reads as no sorry (known limit 1). A host goal with schematic variables is walked
+     unguarded as well (known limit 11). The interactive check reads no "prior=".
+   - Known limits: the ONE list (fifth fix round A1, EVAL6-4; CLAUDE.md, docs/ISSUES.md, the
+     LSP's `isabelle_fill_sorries` docstring and client/execution.py point here or copy it).
+     Not seen (a proof that rests on sorry may read proved):
+     (1) A goal or block level that holds a proof that failed (SORRY6-1; owner, 2026-11-24,
+         Q1 (b): as Isabelle shows it). Such a level is read as one theorem (above), so a sorry
+         there, a sorry rule's case premise and an `obtain … sorry` fact at that level are not
+         seen, and "prior=" names only "a proof that failed": the row reads proved with
+         `lemma_rests_on: ["a proof that failed"]`, and the interactive check offers the
+         suggestion. A fact of an `obtain` whose own proof failed is no sorry either (C8). Once
+         the failed proof is fixed, the sorry is seen: by this check, and by a step's or a
+         document's `used_sorry` and `oracles` (the reviewer's live check, 2026-11-24). An
+         earlier sibling's `sorry` is in "prior=" only when no proof in that goal failed.
+     (2) What an enclosing goal receives AFTER the target (a later sibling's proof, its
+         `sorry`): not in "prior=".
+     (3) Goals above the 16th enclosing one.
+     (4) In apply style, a premise of a subgoal that a sorry rule made, used by a proof inside
+         that subgoal without `subgoal premises` (it is no assumption): only "prior=" names the
+         rule.
+     (5) A rule whose premise has not the shape of the case premise it made (a method that
+         rewrites the case beyond `∀`/`⟶`).
+     (6) A fact that an `obtain` or a `consider` derives from an assumption resting on sorry
+         (an `obtain … sorry` fact of an outer block, a sorry rule's case premise; SORRY6-4):
+         the obtain's or consider's rule holds that assumption as a hypothesis, not an oracle,
+         and the walk follows oracles. The same fact derived by `have` is seen.
+     Counted although not used (a clean proof may be refused):
+     (7) An assumption at the level of an `obtain … sorry` (a plain `assume` there is not
+         told apart).
+     (8) Another theorem node of the same enclosing goal whose premise has the case premise's
+         shape (a sorry fact given by `using` before `proof`) counts as its rule.
+     (9) An assumption EQUAL to a case premise up to the case's parameters but made elsewhere
+         (an `obtain`ed, `define`d or `presume`d fact, a `have … if … for`, a premise of an open
+         sibling case): it counts as that case premise. Only such an equal fact; any other
+         obtained, defined or presumed fact of the case is no case premise.
+     (10) In a session's document a local `by` is proved in parallel, and the theorem
+         Isabelle records for it lists every assumption of its block (Goal.future_result,
+         goal.ML:112-147), used or not (RV6-1): a proof that uses such a fact under an
+         `obtain … sorry` or in a case of a rule resting on sorry reads as using that
+         assumption (refused). Not so when the document is not forked.
+     An error, never an answer (the row is not proved):
+     (11) A host goal with schematic variables (it cannot be assumed) that already rests on
+         sorry, or that holds a proof that failed (its walk is unguarded).
    The proof's commands run as Isar transitions, except the last: a `by` is applied as
    `apply` and the finishing step of `qed`; `done` and a bare `qed` finish the goal as they
    do. The local facts of the host's proof context that `sorry` closed get named derivations
@@ -216,7 +258,9 @@ val not_failed = filter_out (fn n => n = failed_mark);
 
 (* the closest named theorems above every `sorry` under a derivation's oracles and theorem
    nodes; one cache per call. `guarded`: a node whose body cannot be joined is `failed_mark`
-   (the rest is walked); else that failure is raised *)
+   (the rest is walked); else that failure is raised. Reached only for a theorem whose own body
+   could be read: `Thm.proof_body_of` already raises when any node below failed (known limit 1),
+   and `walker_of` then reads the whole theorem as `failed_mark` *)
 fun sorry_parts guarded =
   let
     val cache = Unsynchronized.ref (Inttab.empty: string list Inttab.table);
@@ -431,10 +475,11 @@ fun assumption_fact thy ctxt A =
    `show … if`; refine_goals resolves each with a hypothesis of the subgoal it refines,
    proof.ML:440-486) and the hypotheses of its conclusion. An `obtain`ed or `define`d fact is
    eliminated by its own export and a `presume`d one stays unprotected (assumption.ML:48-58,
-   obtain.ML:42-71): neither is a case premise (SORRY5-3). Subgoals and conclusions are read
-   rulified: a case stated with `∀`/`⟶` (a rule's premise that induct leaves as it is,
-   Isabelle2026 src/Tools/induct.ML rulifies only its own connectives) has the hypotheses a
-   proof below it assumes (`intro allI impI`, then `fix`/`assume`). *)
+   obtain.ML:42-71): neither is a case premise (SORRY5-3), unless its statement EQUALS one up to
+   the case's parameters (known limit 9). Subgoals and conclusions are read rulified: a case
+   stated with `∀`/`⟶` (a rule's premise that induct leaves as it is: Isabelle2026
+   src/Tools/induct.ML:560-575 rulifies only Induct_Args.rulify's connectives) has the
+   hypotheses a proof below it assumes (`intro allI impI`, then `fix`/`assume`). *)
 val probe_name = "ips_probe";
 
 fun close_with_probe k st =
@@ -457,7 +502,9 @@ fun climb_step k st =
         SOME st' => climb_step k st'
       | NONE => NONE));
 
-(* a goal's direct theorem nodes, without joining a forked proof (thm.ML:1190-1195) *)
+(* a goal's direct theorem nodes. `Thm.thm_deps` first consolidates the whole derivation
+   (thm.ML:1186-1191 via `proof_of`, :837): a goal that holds a proof that failed gives [], so no
+   rule of it is found (known limit 1) *)
 fun goal_nodes goal = the_default [] (try Thm.thm_deps goal);
 
 (* `∀`/`⟶` as `⋀`/`⟹` (Object_Logic.rulify_term): a case stated with them (a rule's premise
@@ -549,9 +596,10 @@ fun states_case_premise ctxt prop A =
    enclosing goal whose rule rests on sorry (owner, 2026-11-23, decision 4, Q2 (a): any rule,
    Isar or apply style); prior (only `with_prior`, the fill job's check): what the host goal,
    its blocks and every enclosing goal already rested on (the lemma still rests on it, whatever
-   the proof). Only `own` may fail on a proof that failed: what the goals around the proof hold
-   is walked guarded, and a proof there that failed (a forked sibling's error) is reported in
-   `prior` as `failed_mark`, never as a sorry (fourth fix round A3, SORRY5-1). *)
+   the proof). Only `own` (and a schematic host goal's walk, known limit 11) may fail on a proof
+   that failed: what the goals around the proof hold is walked guarded, theorem by theorem, and
+   one that holds a proof that failed (a forked sibling's error) is reported in `prior` as
+   `failed_mark` as a whole, never as a sorry (fourth fix round A3, SORRY5-1; known limit 1). *)
 fun check_proof with_prior closed i text st =
   let
     val thy = Proof_Context.theory_of (Toplevel.context_of st);
@@ -587,8 +635,9 @@ fun check_proof with_prior closed i text st =
             val old = Inttab.make_set (map #1 t0);
           in
             (* a node the host goal holds may be used again by the proof, unseen: when the host
-               goal rests on sorry, the check cannot tell what the proof itself uses (Q2 (ii));
-               a node of it whose proof failed is no sorry (A3) *)
+               goal rests on sorry, the check cannot tell what the proof itself uses (Q2 (ii)).
+               A host goal that holds a proof that failed never reaches the guarded walk below:
+               `body_parts thy1 g0` raises first, and the check is an error (known limit 11) *)
             if not (null (not_failed (gparts (o0, t0)))) then
               error "the host goal has schematic variables and already rests on sorry: the check \
                 \cannot tell whether the proof itself uses a sorry"

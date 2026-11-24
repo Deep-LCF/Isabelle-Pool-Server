@@ -326,17 +326,15 @@ class ExecutionMixin(ClientBase):
         ``consider … sorry`` case, a ``cases``/``induct`` rule (also one stated with ``∀``/``⟶``),
         ``proof (rule r)`` with ``fix``/``assume``, ``f.induct`` after ``termination sorry``,
         ``subgoal premises`` after ``apply (cases rule: r)``, also inside a raw ``{ … }`` block;
-        an ``obtain``ed or ``define``d fact of the case is no case premise. ``lemma_rests_on``
-        names what every goal enclosing the target already rested on (a ``consider … sorry``
-        at ``proof cases``, a ``cases``/``induct`` rule, a ``using`` fact; an earlier sibling's
-        ``sorry``; "a proof that failed" for an earlier proof that failed, never a sorry), read
-        again in ``patched_text`` by the final check. Known limits, not seen: what an enclosing
-        goal receives after the target (a later sibling's proof); goals above the 16th
-        enclosing one; in apply style, a sorry rule's subgoal premise used inside the subgoal
-        without ``subgoal premises``; a rule whose premise has not the shape of the case it
-        made. Counted although unused: an assumption at the level of an ``obtain … sorry``; a
-        theorem of the same enclosing goal whose premise has the case premise's shape (a sorry
-        fact given by ``using`` before ``proof``)."""
+        an ``obtain``ed or ``define``d fact of the case is no case premise unless its statement
+        equals one. ``lemma_rests_on`` names what every goal enclosing the target already
+        rested on (a ``consider … sorry`` at ``proof cases``, a ``cases``/``induct`` rule, a
+        ``using`` fact; an earlier sibling's ``sorry`` when no proof in that goal failed), read
+        again in ``patched_text`` by the final check. A goal that holds a proof that failed is
+        read as a whole, as Isabelle2026 reads it: ``lemma_rests_on`` then says only "a proof
+        that failed", and a sorry in that goal is not seen until the failed proof is fixed.
+        Known limits: the one list is the check's own, in the server's
+        ``server/repl/src/ml/REPL.ML`` ("Known limits", above ``local_mark``)."""
         body: dict[str, Any] = {
             "text": text,
             "mode": mode,
