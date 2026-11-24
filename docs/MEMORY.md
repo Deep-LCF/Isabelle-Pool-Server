@@ -11,14 +11,16 @@ The steps, from the mildest to the strongest:
 | Step | What happens | When |
 |---|---|---|
 | Admission | A new session or build starts only if the memory allows it | each create, each build |
-| L1, idle GC | A full garbage collection in sessions with no operation | each sweep |
-| L2, relief | Idle sessions with no lease are closed, largest first | a create that would not fit; a sweep at the critical tier |
+| L1, idle GC | A full garbage collection in sessions with no operation, one at a time | each sweep |
+| L1, JVM step | The gateway JVM gives back its free heap | each sweep at warning or critical |
+| L2, relief | Idle sessions with no lease are closed, largest first | a create's plan; a sweep at the critical tier |
 | Slots | Fewer Sledgehammer runs at once (fill steps wait; interactive calls are refused at critical) | the tier |
 | Memory error | The failing call is undone and answers 503; at critical every session's new work stops until the tier drops | Poly/ML's out-of-store line, a memory error message |
 | L10, OS | The kernel's OOM killer is told which processes to kill first | always, on Linux |
 
-`ISABELLE_ENABLE_MEMORY_MANAGEMENT=false` turns off admission, the relief and the suspension; the
-measurement, L1 and the slots keep reading the tier.
+`ISABELLE_ENABLE_MEMORY_MANAGEMENT=false` turns off admission's memory rule (the pool size still
+applies), the relief, the suspension and the slots' tier (a slot wait is then a queue, never a
+park); the measurement and L1 keep reading the tier.
 
 ## 1. Measurement
 
@@ -31,9 +33,12 @@ measurement, L1 and the slots keep reading the tier.
 - With a cgroup, also the host's available memory and whether other processes on the host press
   on it (`external_pressure`).
 
-There is no timer of its own. A create, a build admission, each sweep, `GET /`, `/metrics` and the
-memory facts take a fresh reading; the `X-Memory-State` header, the slots and the GC's order read
-the last one.
+There is no timer of its own. A create, a build admission, each sweep, `GET /`, `/metrics`, the
+memory facts and a memory refusal's facts take a fresh reading; the `X-Memory-State` header, the
+slots' capacity and the GC's order read the last one.
+
+*Why the cgroup, minus `inactive_file`:* the container's limit is what the kernel enforces, and
+reclaimable file cache would otherwise read as used (the kubelet measures the same way, §8).
 
 **The rule.** Work is admitted when, with the new work added, the used memory stays under
 `ISABELLE_MEMORY_PRESSURE_THRESHOLD` (85 %) of the limit **and** more than
@@ -50,6 +55,9 @@ must also stay above that floor.
 | `unknown` | no reading yet |
 
 A create can be refused at `ok` or `warning` too: the rule adds the new session's size.
+
+*Why a threshold and a floor:* the threshold keeps room for what a running prover still grows; the
+floor keeps the host itself from swapping or killing.
 
 **Per session:** the sweep reads each prover's RSS (its `poly` process and children) from `/proc`;
 a probe after a request reads the Poly/ML heap (`size_heap`) at most every
@@ -87,6 +95,11 @@ Sledgehammer runs and shown per session; admission does not use them.
 Two differences between the plan and what a create then sees are inherent: the plan counts a
 session's last RSS reading, while a close frees what the kernel measures; and other calls can run
 between a plan and the create's decision.
+
+*Why one plan function:* the facts' dry run and the create used to compute the same decision in two
+code paths, differently in 11 places, and they disagreed in three rounds (the replacement round,
+M3; owner, 2026-11-24: "ok plan function looks good"). *Why largest first, never a lease:* the
+largest idle prover frees the most per close; a leased session belongs to a client (owner).
 
 Reusing a pooled session (`acquire`) needs no memory check: its prover already runs.
 
@@ -145,7 +158,7 @@ Every `ISABELLE_CLEANUP_INTERVAL` (60 s), or every `ISABELLE_MEMORY_WARNING_SWEE
    A pass starts no GC after half the sweep interval, and the sweep waits for it at most that long
    (owner Q3 (a)); the relief then skips the session of the GC in progress, which is in use.
    Shutdown stops the pass. *Why:* a GC operation used to end at its probe's budget while the
-   prover's GC went on, so "at most two passes" let four GCs run at once (MEM7-2).
+   prover's GC went on, so the earlier limit of two passes let four GCs run at once (MEM7-2).
 
    **The JVM step** (M5; owner, 2026-11-24): after the pass, the sweep reads the gateway JVM's
    memory (the JDK's `MemoryMXBean`, through IPS's Scala `Jvm_Memory`) and, at `warning` or
@@ -176,6 +189,9 @@ A fill job's step waits (parks) for a slot until its `max_total_s`; an interacti
 is refused with 503 at 0 slots. With memory management off, a wait for a slot is a queue, never a
 park.
 
+*Why:* the solvers Sledgehammer starts are the largest short-lived memory users, and too many at
+once ran the gateway out of memory; the slots shrink as the tier rises.
+
 ## 5. A memory error
 
 **What counts:** Poly/ML's own "Run out of store" / "Failed to recover" line on the prover's stderr
@@ -196,6 +212,10 @@ refuses calls that add text (503, nothing ran) while the tier stays critical; it
 below critical runs and ends the mark. No timer ends it; reads, rollback, release and close always
 work; a new lease starts clean.
 
+*Why:* the call that ran out of memory must leave nothing half done, and at the critical tier any
+session's next text could fail the same way (owner, round 2 decision 1); reading the prover's own
+line is what Isabelle shows, not a guess from the container's total.
+
 ## 6. The OS layer
 
 On Linux the server writes `oom_score_adj` on its own child processes, so the kernel's OOM killer
@@ -205,14 +225,18 @@ kernel refuses a lowering it only raises; another OS logs once and goes on. A ga
 out of memory marks itself dead and is replaced (`ISABELLE_GATEWAY_FATAL_ON_OOM`, on by default);
 every session on it ends.
 
-Each action (GC, out-of-store line, score change) is recorded and shown in `GET /api/v1/memory` →
-`safety_net`, never with a process id.
+Each action (GC, JVM release, a relief that stopped, out-of-store line, score change) is recorded
+and shown in `GET /api/v1/memory` → `safety_net`, never with a process id.
+
+*Why:* when the kernel must kill, it should kill what the server would close first; the scores are
+an optional OS signal, so another OS loses nothing but that hint (the safety net is universal).
 
 ## 7. What a client sees
 
 - `X-Memory-State` on every answer (the last tier; no new reading).
-- `GET /api/v1/memory`: the tier and reading, reserved memory, evictable and leased sessions with
-  their RSS, heap, expiry and last GC, `admission`, `suspension`, `safety_net`.
+- `GET /api/v1/memory` (`?field=` adds that field's plan): the tier and reading, reserved memory,
+  evictable and leased sessions with their RSS, heap, expiry and last GC, `admission` (the plan per
+  field), `jvm` (the gateway JVM's share), `relief_stopped`, `suspension`, `safety_net`.
 - `GET /` and `/metrics`: the reading, the tier, session counts; counters of evictions by reason,
   refusals, memory failures and gateway restarts.
 - Every memory refusal: `error: memory_pressure`, `state`, `retry: unknown`, the facts.
@@ -240,12 +264,16 @@ Why a reading lags a free: the prover has to exit and the kernel has to uncharge
 runtime may hand memory back lazily (Go 1.12 `MADV_FREE` raised reported RSS until Go 1.16 went
 back to `MADV_DONTNEED`; the JVM returns heap only at a full or concurrent GC, [JEP
 346](https://openjdk.org/jeps/346)); and page cache stays charged to the cgroup after the process
-ends ([cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)). No source was found on when
-Poly/ML returns heap memory to the OS.
+ends ([cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)). Poly/ML returns heap
+memory at a full GC: it compacts the heap, deletes the 1 MB segments it emptied and unmaps them
+(`gc.cpp`, `memmgr.cpp` of its sources), which is what L1 relies on; an idle prover never collects
+by itself.
 
 **What IPS shares and where it differs.** Like the kubelet, Ray and YARN, IPS measures real memory
 instead of trusting declared sizes, frees idle work first and ranks processes for the kernel. Unlike
-all of them it admits by measurement **and** must answer at once without a retry, so it cannot wait
-for a release the way the kill daemons do; the release ledger stands in for that wait. No system
-found splits one measured drop among several releases: they free one thing at a time, measure each
-item apart, or wait for the released process to exit and then take one fresh reading.
+all of them it admits by measurement **and** must answer at once without a retry. Its close waits
+for the prover's exit, as earlyoom and lmkd wait for their victim's, so the reading after a close
+already shows the free, and a create decides on one fresh reading (§2.4). No system found splits
+one measured drop among several releases: they free one thing at a time, measure each item apart,
+or wait for the released process to exit and then take one fresh reading. IPS's earlier release
+ledger tried to split such a drop and failed in five rules; it is gone.

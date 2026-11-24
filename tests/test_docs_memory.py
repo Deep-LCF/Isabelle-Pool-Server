@@ -32,3 +32,31 @@ def test_docs_memory_holds_no_local_path_and_no_draft_comment():
 
 def test_claude_md_points_to_docs_memory():
     assert "docs/MEMORY.md" in (ROOT / "CLAUDE.md").read_text()
+
+
+def _defaults() -> dict:
+    """The default each setting has in core/config.py (``os.getenv("ISABELLE_X", "<default>")``)."""
+    text = (ROOT / "server/app/core/config.py").read_text()
+    return dict(re.findall(r'os\.getenv\(\s*"(ISABELLE_[A-Z0-9_]+)",\s*"([^"]*)"', text))
+
+
+def test_every_default_docs_memory_states_is_the_codes():
+    """A setting written as `` `ISABELLE_X` (N …) `` states its default N: it must be the code's
+    (the replacement round B6; the fifth re-audit's K6 survived the earlier test)."""
+    stated = re.findall(r"`(ISABELLE_[A-Z0-9_]+)` \((\d+(?:\.\d+)?)", DOC.read_text())
+    assert stated, "docs/MEMORY.md states no default"
+    code = _defaults()
+    wrong = [(name, n, code.get(name)) for name, n in stated
+             if name in code and float(code[name]) != float(n)]
+    assert not wrong, wrong
+
+
+def test_no_removed_memory_mechanism_is_named_as_present():
+    """The replacement round removed the release ledger's module and setting, the liveness wait and
+    the two GC passes (B1, B2, B4): neither docs/MEMORY.md nor CLAUDE.md names them."""
+    removed = ("release_ledger.py", "prover_exit", "ISABELLE_MEMORY_RELEASE_LEDGER_S",
+               "ISABELLE_MEMORY_EVICTION_SETTLE_S", "pending_release_bytes", "note_release",
+               "would_admit_session", "_gc_passes", "at most two GCs", "at most two passes")
+    for path in (DOC, ROOT / "CLAUDE.md"):
+        text = path.read_text()
+        assert not [r for r in removed if r in text], (path.name, [r for r in removed if r in text])
