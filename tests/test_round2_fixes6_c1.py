@@ -93,3 +93,21 @@ def test_c1_u2_inverted_a_new_job_of_the_judged_lease_survives_the_sweep(monkeyp
     assert closed == [] and sess.session_id in sm._lru  # pylint: disable=protected-access
     assert new.stopped_by is None and new.status == "done", (new.status, new.stopped_by)
     assert "fill_job" not in sm.missing(sess.session_id, "lease-1").extra()
+
+
+def test_c3_fillend7_4_a_reaped_sessions_done_job_says_its_document_is_gone(monkeypatch: Any) -> None:
+    """FILLEND7-4: the reaper's 404 record of a finished job said the gone session's document held
+    patched_text. Every end's record now goes through ``fill_rows.ended_record``."""
+    sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
+
+    async def go() -> Any:
+        job = sm.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+                            max_total_s=60, provers="")
+        await _until(lambda: job.status in TERMINAL)
+        sm.max_lease_age = 100.0
+        sess.last_activity = time.time() - 200.0
+        return await sm.cleanup_once()
+
+    assert asyncio.run(go()) == [sess.session_id]
+    rec = sm.missing(sess.session_id, "lease-1").extra()["fill_job"]
+    assert rec["final_check"]["document_holds_patched_text"] is False, rec["final_check"]

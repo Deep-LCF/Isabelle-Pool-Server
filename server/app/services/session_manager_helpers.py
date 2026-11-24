@@ -425,18 +425,17 @@ class SessionManagerHelpersMixin:
             logger.info("closing idle session session_id=%s", sid)
             try:
                 cancel = getattr(self, "cancel_job", None)
-                job = None
+                extra: Dict[str, Any] = {}
                 if cancel is not None:  # a reaped lease takes its fill job with it (B2)
                     if await cancel(sid, stopped_by=StoppedBy.REAP):  # its own end (C1)
                         with self._lock:  # the stopped job's last step is no use by the holder
                             seen = getattr(self._lru.get(sid), "last_activity", seen)
-                    status = getattr(self, "fill_status", None)
-                    job = status(sid) if status is not None else None  # its last state rides on
-                    # the holder's 404, as a discard's does (fourth fix round C1)
+                    extra = reap.ended_job(self, sid, why)  # its last state rides on the
+                    # holder's 404, as a discard's does (fourth fix round C1, FILLEND7-4)
                 if not await asyncio.to_thread(  # re-judged under the pool's lock (C1)
                         self.close_session, sid, require_lease=False, reason=why,
                         still=functools.partial(reap.judged, lease=lease, bound=bound, seen=seen),
-                        **({"fill_job": job} if job is not None else {})):
+                        **extra):
                     continue
                 metrics.sessions_evicted.labels("idle").inc()
                 closed.append(sid)

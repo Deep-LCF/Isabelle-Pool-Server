@@ -36,11 +36,13 @@ def still_judged(manager: Any, sid: Any, lease: Optional[str], bound: float, see
 
 
 def ended_job(manager: Any, sid: Any, why: str) -> Dict[str, Any]:
-    """The ``extra`` of an end that runs no check (a discard, a gateway restart; FILLEND6-5): the
-    session's fill job's last state as ``fill_job``, a running job's as ``fill_final.ended_record``
-    gives it (G18, FILL4-1), or nothing without a job. Read before the end forgets the job; the
+    """The ``extra`` of an end that leaves no job to read (a discard, a gateway restart, the reaper;
+    FILLEND6-5, FILLEND7-4): the session's fill job's last state as ``fill_job``, as
+    ``fill_final.ended_record`` gives it (G18, FILL4-1), or nothing without a job. Read before the end forgets the job; the
     caller holds the pool's lock and binds the record to the session's lease."""
     job = manager.fill_status(sid) if hasattr(manager, "fill_status") else None
-    if job is not None and job.get("status") in ("queued", "running"):
-        job = fill_final.ended_record(job, f"the job stopped: {why}")
-    return {"fill_job": job} if job is not None else {}
+    if job is None:
+        return {}
+    running = job.get("status") in ("queued", "running")  # a finished job's record says the
+    # gone session's document holds no patched_text (FILLEND7-4)
+    return {"fill_job": fill_final.ended_record(job, f"the job stopped: {why}" if running else why)}
