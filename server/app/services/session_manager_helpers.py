@@ -28,7 +28,7 @@ from server.app.core import metrics
 from server.app.errors import (
     GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone, SessionNotFound, SessionStartError)
 from server.app.services.session import SessionStatus, _Isabelle_Session
-from server.app.services import kept_runs, memory_gc, oom_ranking, prover_exit, reap, session_ops
+from server.app.services import kept_runs, memory_gc, oom_ranking, reap, safety_net, session_ops
 from server.app.services.fill_ends import StoppedBy
 from server.app.services.session_memory import expiry_fields, memory_fields
 
@@ -297,7 +297,6 @@ class SessionManagerHelpersMixin:
             if popped is None:
                 return None  # nothing idle left to reclaim
             sid, sess = popped
-            pid, start = getattr(sess, "ml_pid", None), getattr(sess, "ml_starttime", None)
             try:
                 with logging_context(session_id=sid, field=sess.field):
                     logger.warning(
@@ -309,13 +308,13 @@ class SessionManagerHelpersMixin:
                     metrics.sessions_evicted.labels("memory").inc()
             except Exception:
                 logger.exception("failed to close session during memory eviction sid=%s", sid)
-            # Wait until the evicted prover has exited, at most EVICTION_SETTLE_S, then read again
-            # (fifth fix round B1, MEM6-1; owner Q4: earlyoom and lmkd wait for the killed
-            # process's exit, not a fixed pause): one eviction at a time is enough for a slow
-            # exit. A prover whose liveness cannot be read (no pid) is not waited for.
-            prover_exit.wait_prover_exit(pid if isinstance(pid, int) else None,
-                                         start if isinstance(start, int) else None,
-                                         Memory.EVICTION_SETTLE_S, prover_exit.prover_alive)
+            # The close returned after its prover's exit (Session.stop), so the next reading shows
+            # the free: no separate exit wait (the replacement round, M2). A close that failed to
+            # stop its prover stops the relief: no second session is closed in this sweep.
+            failed = getattr(sess, "close_failure", None)
+            if failed:
+                safety_net.record("relief_stopped", session_id=str(sid), reason=str(failed)[:300])
+                return None
             return self.memory.read()
 
         return self._relief_loop(self.memory.read(), extra_bytes, evict_one)

@@ -142,7 +142,6 @@ def _create_manager(monkeypatch: Any, reading: dict) -> Any:
     from server.app.core.config import Memory  # noqa: PLC0415
     from server.app.services.session_manager import SessionManager  # noqa: PLC0415
     from tests.test_memory_batch3 import _FakeGateway, _monitor, _snap  # noqa: PLC0415
-    monkeypatch.setattr(Memory, "EVICTION_SETTLE_S", 0.0)
     sm = SessionManager()
     sm.memory = _monitor()
     sm.memory.read = lambda: _snap(reading["mb"], 14336)  # type: ignore[method-assign]

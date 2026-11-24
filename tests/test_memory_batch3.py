@@ -145,7 +145,6 @@ def test_pick_evictable_prefers_largest_unleased_then_oldest():
 
 
 def test_relief_evicts_largest_first_and_never_leased(monkeypatch):
-    monkeypatch.setattr(Memory, "EVICTION_SETTLE_S", 0.0)
     sm = SessionManager()
     verdicts = iter(
         [False, False, True]
@@ -329,7 +328,6 @@ def test_budget_refusal_evicts_largest_idle_then_admits(tmp_path, monkeypatch):
     """Plain rule admits (70 %), the HOL-Analysis budget (4096 MB) refuses, two
     sized idle unleased sessions exist: relief must evict the larger one and the
     create must then be admitted (B1)."""
-    monkeypatch.setattr(Memory, "EVICTION_SETTLE_S", 0.0)
     monkeypatch.setattr(mp, "SESSION_ESTIMATES_MB", {"HOL-Analysis": 4096})
     cg = _FakeCgroup(tmp_path, monkeypatch, used_mb=10000, limit_mb=14336)
     sm = SessionManager()
@@ -354,7 +352,6 @@ def test_budget_refusal_evicts_largest_idle_then_admits(tmp_path, monkeypatch):
 
 
 def test_plain_relief_still_stops_at_plain_rule(tmp_path, monkeypatch):
-    monkeypatch.setattr(Memory, "EVICTION_SETTLE_S", 0.0)
     cg = _FakeCgroup(
         tmp_path, monkeypatch, used_mb=13000, limit_mb=14336
     )  # 90.7 %: refuses

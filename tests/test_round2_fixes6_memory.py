@@ -345,7 +345,6 @@ def test_b0_6_the_jvm_step_runs_under_pressure_and_the_facts_show_the_jvms_share
 # --- MEM7-3, inverted (M2): the relief waits for the close; a failed close stops it -------------
 
 
-@pytest.mark.xfail(strict=True, reason="B2: no second close after a close that failed to stop its prover")
 def test_b2_mem7_3_a_close_that_fails_to_stop_its_prover_means_no_second_close(monkeypatch):
     reading: Dict[str, Any] = {"mb": 13000.0}
     sm = _manager(monkeypatch, reading)
@@ -357,7 +356,6 @@ def test_b2_mem7_3_a_close_that_fails_to_stop_its_prover_means_no_second_close(m
     assert s1.closed and not s2.closed
 
 
-@pytest.mark.xfail(strict=True, reason="B2: the relief waits for the close, with no separate exit wait")
 def test_b2_the_relief_waits_for_the_close_and_reads_once_after_it(monkeypatch):
     """A close returns after its prover's exit; the relief reads after it and closes a second
     session only when the reading still refuses. No separate exit wait (``prover_exit`` gone)."""

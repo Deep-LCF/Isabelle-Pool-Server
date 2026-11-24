@@ -27,7 +27,7 @@ import itertools
 import threading
 import time
 from collections import deque
-from typing import Any, Callable, Deque, Dict, List, Tuple
+from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
 from server.app.core.config import Memory
 from server.app.core.logging import get_logger
@@ -55,6 +55,13 @@ def record(kind: str, /, **facts: Any) -> Dict[str, Any]:
             kept = _by_kind[entry["kind"]] = deque(kept or (), maxlen=cap())
         kept.append((next(_seq), entry))
     return dict(entry)
+
+
+def latest(kind: str) -> Optional[Dict[str, Any]]:
+    """The newest kept entry of ``kind`` (a copy), or None."""
+    with _lock:
+        kept = _by_kind.get(str(kind))
+        return dict(kept[-1][1]) if kept else None
 
 
 def register(name: str, provider: Callable[[], Any]) -> None:

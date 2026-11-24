@@ -448,6 +448,8 @@ class MemoryAwareSession(SessionMemoryMixin, SessionFillMixin, _Isabelle_Session
         try:
             super().close()
         finally:
+            # the JVM's stop failed or timed out: the relief closes no second session (M2)
+            self.close_failure: Optional[str] = getattr(self.backend, "close_failure", None)
             # running(): a zombie (ended, not yet collected by its parent) is
             # still listed in /proc but is not a prover left running.
             # Only with a known start time: a bare pid may have been reused by an

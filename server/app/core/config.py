@@ -238,12 +238,6 @@ class Memory:
     ML_MAXHEAP_MB: Final = int(os.getenv("ISABELLE_ML_MAXHEAP_MB", "9216"))
     JVM_HEAP_MB: Final = 4096
     SERVER_START_RETRIES: Final = int(os.getenv("ISABELLE_SERVER_START_RETRIES", "5"))
-    # The most the relief waits, after evicting one idle session, for that session's prover to
-    # exit before reading the memory again (fifth fix round B1, MEM6-1; it was a fixed 2 s pause).
-    # 10 s: a prover exits well within a second once its session stops, and the bound covers a
-    # large heap's release on a loaded host while keeping a create's wait bounded; past it the
-    # relief reads anyway, and the release ledger keeps the prover's RSS credited while it lives.
-    EVICTION_SETTLE_S: Final    = float(os.getenv("ISABELLE_MEMORY_EVICTION_SETTLE_S", "10"))
 
 
 class Timeouts:

@@ -5,7 +5,7 @@ import contextvars
 import queue
 import threading
 from dataclasses import dataclass
-from typing import Any, Callable, TypeVar
+from typing import Any, Callable, Optional, TypeVar
 
 from server.repl.src.python.repl_backend_gateway import ReplBackend
 from server.app.core.config import Repl
@@ -30,6 +30,7 @@ class ThreadedBackend:
     def __init__(self, backend: ReplBackend, name: str):
         self._backend = backend
         self._name = name
+        self.close_failure: Optional[str] = None  # set when close's exit failed or timed out
         self._q: queue.Queue[_Job] = queue.Queue()
         self._stop = threading.Event()
         self._shutting_down = threading.Event()
@@ -101,7 +102,8 @@ class ThreadedBackend:
         exit_fut = self._run_exit()
         try:
             exit_fut.result(timeout=self.EXIT_TIMEOUT)
-        except Exception:
+        except Exception as exc:  # the JVM's stop failed or timed out: the prover may still run
+            self.close_failure = f"{type(exc).__name__}: {exc}"[:300] or type(exc).__name__
             logger.exception("backend exit failed or timed out during close worker=%s", self._name)
         finally:
             self._stop.set()

@@ -1,107 +1,12 @@
-"""Fifth fix round, Part B (memory; the reviewer's MEM re-audit of the fourth fix round,
-2026-11-24). Unit-level fakes only: no server, no Isabelle.
-
-B1 (MEM6-1; owner Q4, "the common procedure"): a closed session's last RSS counts as credit only
-while its prover process exists (a zombie counts as gone); once it is gone the fresh reading shows
-the free, so the credit is 0. No drop is split, no base, no fold; 20 s stays an upper bound, and
-the only bound where liveness cannot be read. The relief closes one idle session with no lease and
-waits until its prover has exited (bounded), then reads again. Each test starts from the reviewer's
-scratch test (``r6audit_MEM/snap2/tests/test_mem6_scratch.py``), inverted; the provers here have
-pids, and a fake process table says which are alive.
+"""Fifth fix round, Part B: the sweep's GC passes (MEM6-3, MEM6-2) and its tier read (R3c).
+Unit-level fakes only: no server, no Isabelle. (Its release-ledger tests went with the ledger in
+the replacement round, M1.)
 """
 from __future__ import annotations
 
 import asyncio
-import itertools
-import threading
 import time
-from typing import Any, Set
-
-import pytest
-
-from server.app.services import memory_monitor, prover_exit
-from tests.test_round2_fixes2_memory import _IdleSession
-
-_PIDS = itertools.count(40000)
-
-
-@pytest.fixture(name="alive")
-def _alive(monkeypatch: Any) -> Set[int]:
-    """The process table: the pids that exist (a gone pid reads gone; no pid reads unknown)."""
-    table: Set[int] = set()
-    monkeypatch.setattr(prover_exit, "prover_alive",
-                        lambda pid, starttime=None: None if pid is None else pid in table)
-    return table
-
-
-class _Prover(_IdleSession):
-    """A pool session with a prover process: it exits when the session closes (``gone_after``
-    seconds later in a thread when given: a slow exit)."""
-
-    def __init__(self, rss_mb: float, alive: Set[int], on_close: Any = lambda: None,
-                 gone_after: float = 0.0) -> None:
-        super().__init__(rss_mb, on_close)
-        self.ml_pid, self.ml_starttime = next(_PIDS), 1
-        alive.add(self.ml_pid)
-        self._alive, self._after = alive, gone_after
-
-    def close(self) -> None:
-        if self._after <= 0:
-            super().close()
-            self._alive.discard(self.ml_pid)
-            return
-        self.closed = True
-
-        def exit_later() -> None:
-            time.sleep(self._after)
-            self._on_close()
-            self._alive.discard(self.ml_pid)
-
-        threading.Thread(target=exit_later, daemon=True).start()
-
-
-def _reads(sm: Any, reading: dict) -> None:
-    from tests.test_memory_batch3 import _snap  # noqa: PLC0415
-
-    def read() -> Any:
-        s = _snap(reading["mb"], 14336)
-        sm.memory.last_snapshot = s
-        return s
-
-    sm.memory.read = read  # type: ignore[method-assign]
-
-
-async def _create(sm: Any) -> Any:
-    try:
-        return await sm._create_session(["Main"], "HOL", lease_id="L1")  # pylint: disable=protected-access
-    except Exception as exc:  # pylint: disable=broad-exception-caught
-        return exc
-
-
-# ---- B1 (MEM6-1) ------------------------------------------------------------------------------
-
-
-def test_b1_the_relief_waits_for_the_evicted_prover_to_exit(monkeypatch, alive):
-    """A slow exit: the evicted prover leaves 2.5 s after its close. The old fixed 2 s pause read
-    too early and evicted a second session; waiting for the exit evicts one."""
-    from server.app.core.config import Memory  # noqa: PLC0415
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
-    from tests.test_memory_batch3 import _monitor  # noqa: PLC0415
-    monkeypatch.setattr(Memory, "EVICTION_SETTLE_S", Memory.EVICTION_SETTLE_S)  # the default bound
-    reading = {"mb": 13000.0}  # above 85 %
-    sm = SessionManager()
-    sm.memory = _monitor()
-    _reads(sm, reading)
-    sm.memory_management_enabled = True
-    s1 = _Prover(2000, alive, on_close=lambda: reading.update(mb=reading["mb"] - 2000), gone_after=2.5)
-    s2 = _Prover(1500, alive, on_close=lambda: reading.update(mb=reading["mb"] - 1500))
-    s1.last_activity, s2.last_activity = time.time() - 60, time.time() - 30  # s1 first (larger)
-    with sm._lock:  # pylint: disable=protected-access
-        sm._lru[s1.session_id] = s1  # pylint: disable=protected-access
-        sm._lru[s2.session_id] = s2  # pylint: disable=protected-access
-    sm._relieve_memory_pressure("test")  # pylint: disable=protected-access
-    assert s1.closed and not s2.closed, (s1.closed, s2.closed)
-
+from typing import Any
 
 # ---- B2 (MEM6-3, MEM6-2; owner Q8-2 (a)) -----------------------------------------------------------
 
@@ -228,22 +133,3 @@ def test_b3_r3c_a_tier_read_that_raises_any_error_does_not_stop_the_sweep(monkey
     asyncio.run(sm.cleanup_once())
     assert order[0] == "read" and order.count("full_gc") == 3 and order[-1] == "relief", order
 
-
-def test_b3_prover_alive_reads_the_process_table(tmp_path, monkeypatch):
-    """The liveness check itself, on a fake /proc: a running prover is alive; a zombie, a missing
-    pid or a pid reused by another start counts as gone; no pid is unknown."""
-    root = tmp_path / "proc"
-    for pid, state, start in ((501, "S", 100), (502, "Z", 100), (503, "R", 300)):
-        d = root / str(pid)
-        d.mkdir(parents=True)
-        (d / "stat").write_text(
-            f"{pid} (poly) {state} 1 {pid} {pid} 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {start} 0 0\n")
-    monkeypatch.setattr(memory_monitor, "_PROC_ROOT", str(root))
-    assert prover_exit.prover_alive(501, 100) is True
-    assert prover_exit.prover_alive(502, 100) is False  # a zombie counts as gone
-    assert prover_exit.prover_alive(504, 100) is False  # gone
-    assert prover_exit.prover_alive(503, 100) is False  # the pid reused by another process
-    assert prover_exit.prover_alive(None) is None
-    assert prover_exit.wait_prover_exit(502, 100, 1.0) is True
-    t0 = time.time()
-    assert prover_exit.wait_prover_exit(501, 100, 0.2) is False and time.time() - t0 < 1.0

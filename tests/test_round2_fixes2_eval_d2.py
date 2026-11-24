@@ -174,7 +174,6 @@ def test_d2_seed_on_the_real_route_the_gate_admits_what_a_create_admits(monkeypa
     from tests.test_memory_batch3 import _FakeGateway, _monitor, _snap, mp  # noqa: PLC0415
     from tests.test_round2_fixes_memory import _memory_get  # noqa: PLC0415
 
-    monkeypatch.setattr(Memory, "EVICTION_SETTLE_S", 0.0)
     monkeypatch.setitem(mp.SESSION_ESTIMATES_MB, "HOL", 2048)
     sm = SessionManager()
     sm.memory = _monitor()

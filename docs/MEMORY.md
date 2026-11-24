@@ -65,10 +65,11 @@ Sledgehammer runs and shown per session; admission does not use them.
    `ISABELLE_MEMORY_SESSION_ESTIMATE_MB`, 2048), plus what is already reserved: creates in flight
    and running builds (`ISABELLE_MEMORY_BUILD_ESTIMATE_MB`, 4096 each).
 2. **Relief (L2):** while the rule refuses, close the largest idle session with no lease (by RSS;
-   else the least recently used), wait until its prover has exited, at most
-   `ISABELLE_MEMORY_EVICTION_SETTLE_S` (10 s), then read again. One session at a time: a slow exit
-   no longer makes the relief close a second one. A prover whose liveness cannot be read (no pid
-   yet) is not waited for. A leased session is never closed for memory.
+   else the least recently used), and read again once the close returns: a close returns after
+   its prover's exit (§2.4), so there is no separate exit wait. A close that fails to stop its
+   prover (the JVM's stop failed or timed out) stops the relief: no second session is closed in
+   that sweep, and the facts say so (`relief_stopped`). A leased session is never closed for
+   memory.
 3. **Decide on that one reading**, the fresh one (no release ledger, §2.4). No second reading, no
    retry (owner, round 2 decision 3).
 4. **Refused:** 503 `memory_pressure`, `state: unchanged`, `retry: unknown`, with the memory facts
