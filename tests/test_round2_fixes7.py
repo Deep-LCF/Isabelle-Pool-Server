@@ -120,3 +120,40 @@ def test_a_lemma_resting_on_eval_is_proved_and_names_the_oracle() -> None:
     assert got["p"]["verdict"] == fill_lemmas.PROVED
     assert got["p"]["oracles"] == ["Code_Evaluation.holds_by_evaluation"]
     assert got["p"]["error"] is None
+
+
+# ---- item 5, LEMMA8-6: a late result changes the lemmas only when it changed patched_text ------------
+
+from types import SimpleNamespace  # noqa: E402
+
+from server.app.services import fill_final  # noqa: E402
+
+
+def _ended_job() -> SimpleNamespace:
+    return SimpleNamespace(final_check={"status": "confirmed", "loads": 1, "reason": None, "cause": None,
+                                        "document_holds_patched_text": True, "note": "holds"},
+                           lemmas=[{"name": "a", "line": 1, "verdict": "proved", "rests_on": [],
+                                    "sorry_lines": [], "oracles": [], "error": None}])
+
+
+def test_a_late_result_that_is_no_proof_changes_nothing() -> None:
+    job = _ended_job()
+    fill_final.after_end(job, SimpleNamespace(outcome="skipped", replacement=None,
+                                              target=SimpleNamespace(line=2)))
+    assert job.lemmas is not None and job.final_check["document_holds_patched_text"] is True
+    assert job.final_check["cause"] is None
+
+
+def test_a_late_proof_nulls_the_lemmas_with_a_cause_the_lsp_words() -> None:
+    pytest = __import__("pytest")
+    pytest.importorskip("mcp")
+    from mcp_servers.lsp import fill_advice  # pylint: disable=import-outside-toplevel
+    job = _ended_job()
+    fill_final.after_end(job, SimpleNamespace(outcome="proved", replacement="by simp",
+                                              target=SimpleNamespace(line=2)))
+    fc = job.final_check
+    assert job.lemmas is None and fc["document_holds_patched_text"] is False
+    assert fc["cause"] == "late_proof" and "line 2" in fc["reason"]
+    said = " ".join(fill_advice._lemma_advice({"status": "done", "lemmas": None, "final_check": fc},  # pylint: disable=protected-access
+                                              fc)[0])
+    assert "no reason given" not in said and "line 2" in said

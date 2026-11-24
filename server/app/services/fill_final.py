@@ -272,17 +272,26 @@ def _methods(job: Any) -> Dict[int, List[Optional[str]]]:
 
 
 def after_end(job: Any, row: Any) -> None:
-    """A proof that landed after the final load had fixed its text (a step that outlasted the
-    cancel's wait, J1; fourth fix round A2, FILL5-2): no load covered it, so its ``confirmed``
-    stays null, and a final check that has ended says the document no longer holds
-    ``patched_text``; its ``lemmas`` no longer describe ``patched_text``, so there are none."""
+    """A result that landed after the final load had fixed its text (a step that outlasted the
+    cancel's wait, J1; fourth fix round A2, FILL5-2). A result that is no proof changed nothing.
+    A late proof changed ``patched_text``: no load covered it, so its ``confirmed`` stays null; the
+    lemma verdicts are for the text the final load read, not for ``patched_text``, so there are
+    none, and ``final_check`` says why (``cause: late_proof``, the line; seventh round,
+    LEMMA8-6)."""
+    if getattr(row, "outcome", None) != SH_PROVED or not getattr(row, "replacement", None):
+        return
     fc = getattr(job, "final_check", None)
-    if fc is not None:
-        job.lemmas = None
-    if fc is not None and fc.get("document_holds_patched_text"):
+    if fc is None:
+        return
+    job.lemmas = None
+    line = row.target.line
+    fc.update(cause=fill_ends.word(CheckCause.LATE_PROOF),
+              reason=(f"the proof at line {line} arrived after the final load: the lemma verdicts "
+                      "were for the text that load read"))
+    if fc.get("document_holds_patched_text"):
         fc.update(document_holds_patched_text=False,
                   note=f"the session's document does not hold patched_text (the proof at line "
-                       f"{row.target.line} arrived after the final load)")
+                       f"{line} arrived after the final load)")
 
 
 def _set(job: Any, status: str, loads: int, reason: Optional[str],

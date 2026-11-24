@@ -366,7 +366,8 @@ class ExecutionMixin(ClientBase):
         ``release``, ``close``, ``reap`` or ``session_lost``; ``final_check.cause``, null when the
         load confirmed or was not needed, else ``max_total_s``, ``memory_critical`` (the tier
         alone: no memory error), ``memory_error``, ``release``, ``close``, ``reap``,
-        ``session_lost``, ``job_error``, ``load_failed`` or ``second_check``."""
+        ``session_lost``, ``job_error``, ``load_failed``, ``second_check`` or ``late_proof`` (a proof
+        that landed after the final load: the lemma verdicts were for the text that load read)."""
         return await self._get_json(
             f"{BASE_URL}/{session_id}/fill_sorries", lease_id=lease_id
         )
