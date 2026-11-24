@@ -254,3 +254,70 @@ async def stop_pass(manager: Any) -> None:
     except Exception:  # pylint: disable=broad-exception-caught
         logger.exception("error awaiting a cancelled GC pass")
     manager._gc_pass = None  # pylint: disable=protected-access
+
+
+# --- the JVM step (L1; the replacement round, M5) ------------------------------------------------
+
+JVM_CALL_S = 30.0  # bounds one call into the gateway JVM (a full GC of its heap takes seconds)
+_jvm_failed_logged = False
+
+
+def _mb(value: Any) -> Optional[float]:
+    return round(float(value) / (1024.0 * 1024.0), 1) if isinstance(value, (int, float)) else None
+
+
+def jvm_facts(manager: Any) -> Optional[Dict[str, Any]]:
+    """The gateway JVM's share as the memory facts show it: the last reading the sweep took (a
+    facts call never waits on the JVM), with its time and the last release's effect."""
+    seen = getattr(manager, "_jvm_seen", None)
+    return dict(seen) if isinstance(seen, dict) else None
+
+
+def _note(manager: Any, raw: Dict[str, Any], released: Optional[Dict[str, Any]] = None) -> None:
+    seen: Dict[str, Any] = {
+        "heap_used_mb": _mb(raw.get("heap_used_bytes")),
+        "heap_committed_mb": _mb(raw.get("heap_committed_bytes")),
+        "heap_max_mb": _mb(raw.get("heap_max_bytes")),
+        "nonheap_committed_mb": _mb(raw.get("nonheap_committed_bytes")),
+        "read_at": time.time()}
+    old = getattr(manager, "_jvm_seen", None) or {}
+    seen["last_release"] = released if released is not None else old.get("last_release")
+    manager._jvm_seen = seen  # pylint: disable=protected-access
+
+
+async def _jvm_call(manager: Any, name: str) -> Optional[Dict[str, Any]]:
+    """One bounded call into the gateway JVM; a failure is logged once and never raised."""
+    global _jvm_failed_logged  # pylint: disable=global-statement
+    gateway = getattr(manager, "gateway", None)
+    call = getattr(gateway, name, None)
+    if not callable(call):
+        return None
+    try:
+        return dict(await asyncio.wait_for(asyncio.to_thread(call), timeout=JVM_CALL_S))
+    except Exception as exc:  # pylint: disable=broad-exception-caught  # never fails the server
+        if not _jvm_failed_logged:
+            _jvm_failed_logged = True
+            logger.warning("the gateway JVM's memory could not be read or released (%s: %s); "
+                           "logged once", type(exc).__name__, exc)
+        return None
+
+
+async def jvm_step(manager: Any) -> None:
+    """L1's JVM step: read the gateway JVM's memory; under pressure (warning or critical) ask it
+    to give back its free heap (a full GC; its launch-time uncommit delay then returns the pages).
+    The facts show the reading and the release's effect; nothing here fails the sweep."""
+    tier = str(getattr(getattr(manager, "memory", None), "last_state", "ok") or "ok")
+    if tier not in ("warning", "critical"):
+        raw = await _jvm_call(manager, "jvm_memory")
+        if raw is not None:
+            _note(manager, raw)
+        return
+    before = await _jvm_call(manager, "jvm_memory")
+    after = await _jvm_call(manager, "jvm_release")
+    if after is None:
+        return
+    released = {"at": time.time(),
+                "heap_used_before_mb": _mb((before or {}).get("heap_used_bytes")),
+                "heap_used_after_mb": _mb(after.get("heap_used_bytes"))}
+    _note(manager, after, released)
+    safety_net.record("jvm_release", **released)

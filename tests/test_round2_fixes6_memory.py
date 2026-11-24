@@ -320,7 +320,6 @@ class _Jvm:
         return self.jvm_memory()
 
 
-@pytest.mark.xfail(strict=True, reason="B5: a JVM step in L1")
 def test_b0_6_the_jvm_step_runs_under_pressure_and_the_facts_show_the_jvms_share(monkeypatch):
     from server.app.services import memory_gc  # noqa: PLC0415
     reading: Dict[str, Any] = {"mb": 10500.0}  # 73 %: warning

@@ -7,6 +7,7 @@ sources = \
     src/main/scala/repl/edit_utils.scala \
   src/main/scala/repl/ips_build.scala \
   src/main/scala/repl/ips_global_theories.scala \
+  src/main/scala/repl/jvm_memory.scala \
   src/main/scala/repl/json_reports.scala \
   src/main/scala/repl/repl_settings.scala \
   src/main/scala/repl/repl_backend.scala \

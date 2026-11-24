@@ -17,7 +17,7 @@ import py4j.java_collections
 from py4j.java_gateway import GatewayParameters, JavaGateway
 
 from server.app.core import isabelle_env
-from server.app.core.config import Logging, Repl
+from server.app.core.config import Logging, Memory, Repl
 from server.app.core.logging import get_logger
 from server.repl.src.python import process_tree
 
@@ -190,6 +190,15 @@ class ReplBackendGatewayEntry(Protocol):
     ) -> ReplBackend: ...
 
 
+def gateway_jvm_options(log_dir: Path) -> "list[str]":
+    """IPS's own launch options of the gateway JVM (``isabelle scala`` passes each ``-J`` option
+    to the JVM): its GC log (``ISABELLE_TOOL_JAVA_OPTIONS``, where ``ensure_settings.sh`` puts the
+    other JVMs' GC logs, does not reach it) and the uncommit delay the JVM step relies on (M5)."""
+    return [f"-J-XX:ZUncommitDelay={max(1, int(Memory.GATEWAY_UNCOMMIT_DELAY_S))}",
+            f"-J-Xlog:gc*:file={log_dir.resolve()}/gateway-jvm-gc.log:time,uptime,level,tags:"
+            "filecount=3,filesize=10M"]
+
+
 class ReplBackendGatewayProcess:
     """
     Class to manage an instance of the Scala REPL gateway process.
@@ -219,7 +228,7 @@ class ReplBackendGatewayProcess:
         logger.info("isabelle children inherit only %s; withheld from them: %s",
                     ", ".join(isabelle_env.OS_BASICS), ", ".join(isabelle_env.withheld_names()))
         self.process = subprocess.Popen(
-            [isabelle_executable, "scala", str(repl_gateway_path)],
+            [isabelle_executable, "scala", *gateway_jvm_options(log_dir), str(repl_gateway_path)],
             env=isabelle_env.child_env({GATEWAY_MARK_KEY: self.marker}),
             stdin=subprocess.PIPE,  # the token and the settings, read once at start
             # Isabelle uses many child processes, so we start a new process group
@@ -464,6 +473,14 @@ class ReplBackendGatewayProcess:
 
     def reap_fence(self) -> int:
         return int(self.entry.reap_fence())
+
+    def jvm_memory(self) -> "dict[str, int]":
+        """The gateway JVM's measured memory (Scala ``Jvm_Memory.facts``; M5)."""
+        return {str(k): int(v) for k, v in self.gateway.jvm.repl.Jvm_Memory.facts().items()}
+
+    def jvm_release(self) -> "dict[str, int]":
+        """A full GC in the gateway JVM, then its memory (Scala ``Jvm_Memory.release``; M5)."""
+        return {str(k): int(v) for k, v in self.gateway.jvm.repl.Jvm_Memory.release().items()}
 
     def reap_backends(self, live: "list[str]", fence: int) -> "list[str]":
         """Stop every tagged backend registered at or before ``fence`` whose tag

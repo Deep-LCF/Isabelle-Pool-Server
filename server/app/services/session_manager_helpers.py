@@ -469,6 +469,7 @@ class SessionManagerHelpersMixin:
             # evictions (L2), as the owner's ladder says (third fix round B2, NET4-4). No GC
             # pass in a sweep that found the gateway dead: its provers went with it.
             await self._await_gc_pass()
+            await memory_gc.jvm_step(self)  # the gateway JVM's share: read; released under pressure (M5)
 
         # L2: reclaim idle sessions if the container is under memory pressure, on a reading
         # taken after the GCs, independent of the idle-timeout sweep above.

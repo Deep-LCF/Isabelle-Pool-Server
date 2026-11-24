@@ -239,6 +239,10 @@ class Memory:
     JVM_HEAP_MB: Final = 4096
     SERVER_START_RETRIES: Final = int(os.getenv("ISABELLE_SERVER_START_RETRIES", "5"))
 
+    # The gateway JVM's uncommit delay (ZGC's ZUncommitDelay), set in IPS's own gateway launch
+    # options: free heap pages go back to the OS this long after a GC frees them (the JDK's default
+    # is 300 s). The sweep's JVM step (L1, at warning and critical) runs that GC (M5).
+    GATEWAY_UNCOMMIT_DELAY_S: Final = int(os.getenv("ISABELLE_GATEWAY_UNCOMMIT_DELAY_S", "30"))
 
 class Timeouts:
     # The largest request `timeout` any request model accepts (422 above it; REPL-23, D11).

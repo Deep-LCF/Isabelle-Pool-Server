@@ -146,6 +146,19 @@ Every `ISABELLE_CLEANUP_INTERVAL` (60 s), or every `ISABELLE_MEMORY_WARNING_SWEE
    (owner Q3 (a)); the relief then skips the session of the GC in progress, which is in use.
    Shutdown stops the pass. *Why:* a GC operation used to end at its probe's budget while the
    prover's GC went on, so "at most two passes" let four GCs run at once (MEM7-2).
+
+   **The JVM step** (M5; owner, 2026-11-24): after the pass, the sweep reads the gateway JVM's
+   memory (the JDK's `MemoryMXBean`, through IPS's Scala `Jvm_Memory`) and, at `warning` or
+   `critical`, asks it for a full GC (`System.gc()`). The gateway starts with IPS's own launch
+   options: ZGC's uncommit delay `ISABELLE_GATEWAY_UNCOMMIT_DELAY_S` (30 s; the JDK's default is
+   300 s), so the freed heap goes back to the OS within it, and its own GC log
+   (`logs/gateway-jvm-gc.log`): the GC-log option `Admin/ensure_settings.sh` puts in Isabelle's
+   tool JVM options never reached the gateway. A failure is
+   logged once and never fails the sweep. The facts show the JVM's share (`jvm`: heap used,
+   committed, maximum, non-heap committed, the last release). *Why:* measured live, about 3 GB of
+   free JVM heap stayed committed for over 6 minutes after two sessions closed, against a 14 GB
+   container. *Cost:* a short delay makes the JVM commit and uncommit again as sessions come and
+   go.
 7. **L2, relief** with memory management on, when a new reading says `critical`: the plan with
    nothing added (§2.1), each planned session closed in turn and the memory read after it.
 8. If the gateway JVM is dead: replace it, ending every session; else stop any prover no session

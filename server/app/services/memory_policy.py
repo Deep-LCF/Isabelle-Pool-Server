@@ -21,7 +21,7 @@ from server.app.core import metrics
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
-from server.app.services import clean_start, memory_plan, reap, safety_net
+from server.app.services import clean_start, memory_gc, memory_plan, reap, safety_net
 from server.app.services.session_ops import mid_operation
 from server.app.services.memory_monitor import (
     SOURCE_FALLBACK,
@@ -349,6 +349,7 @@ class MemoryPolicyMixin:
                 leased_truncated=le_cut,
             )
         facts["admission"] = self.admission_facts(snap, field)  # the plan (M3)
+        facts["jvm"] = memory_gc.jvm_facts(self)  # the gateway JVM's measured share (M5)
         # the last relief that stopped because a close failed to stop its prover (M2)
         facts["relief_stopped"] = safety_net.latest("relief_stopped")
         oom = getattr(self.memory, "oom_kills", None)  # the OOM-kill baseline, where readable
