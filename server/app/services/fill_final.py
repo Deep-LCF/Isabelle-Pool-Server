@@ -540,6 +540,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                 check = checks.get(id(r))
                 if _ran(check) and verdict(check) is None:
                     r.lemma_rests_on = [str(p) for p in (check or {}).get("prior") or []]
+                    r.may_links = fill_checks.may_links_of(check)  # its notes too (fifth round A2)
                     r.reason = fill_checks.depends_reason(job, r)
                 elif r in reread and not _ran(check) and r not in cut:
                     r.confirmed = False  # its check could not run here: not observed in patched_text
