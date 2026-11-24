@@ -29,7 +29,6 @@ from test_isolation_round2_mcp import DocFake
 from test_isolation_round_mcp import _clear, _thy
 
 pytest.importorskip("mcp")
-pytestmark = pytest.mark.usefixtures("c3_row_fields")  # the server's C3 row fields (tests/fixes5_row_fields.py)
 WHY = "every session is suspended after a memory error (a step ran out of memory)"
 # The fifth fix round's C3 row fields of a row that was tried, nothing cut, not refused
 TRIED = {"tried": True, "cut_by": None, "final_check_refused": False}

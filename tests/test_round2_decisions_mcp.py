@@ -33,7 +33,6 @@ from test_isolation_round2_mcp import SKELETON, DocFake, _start_job, _StepwiseFa
 from test_isolation_round_mcp import LspFake, _clear, _thy
 
 pytest.importorskip("mcp")
-pytestmark = pytest.mark.usefixtures("c3_row_fields")  # the server's C3 row fields (tests/fixes5_row_fields.py)
 
 
 def _call(coro):

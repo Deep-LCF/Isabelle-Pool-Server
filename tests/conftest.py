@@ -16,7 +16,6 @@ import pytest
 
 from server.app.core.logging import BASE_LOGGER_NAME
 from server.app.services import build_verify
-from tests.fixes5_row_fields import _c3_row_fields  # noqa: F401  (fixture c3_row_fields)
 
 #: What the unit tests take Isabelle's global theories to be (IR-20): the real table comes
 #: from `isabelle ips_global_theories`, which the host has not got.

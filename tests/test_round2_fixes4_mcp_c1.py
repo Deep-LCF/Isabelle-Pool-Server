@@ -35,13 +35,11 @@ import httpx
 import pytest
 
 pytest.importorskip("mcp")
-pytestmark = pytest.mark.usefixtures("c3_row_fields")  # the server's C3 row fields (tests/fixes5_row_fields.py)
 
 from mcp_servers.lsp import fill_tools  # noqa: E402  (after the mcp check)
 from tests import test_isolation_round as tir  # noqa: E402
 from tests.test_fill_sorry_check import _run_job  # noqa: E402
 from tests.test_fill_sorry_fix2 import THREE_PATCHED, _ans, _chain  # noqa: E402
-from tests.fixes5_row_fields import add_row_fields  # noqa: E402
 
 TERMINAL = ("done", "cancelled", "error")
 CALL_AGAIN = "call isabelle_fill_sorries again: the proofs they rested on are then in the file"
@@ -58,7 +56,7 @@ def _unconfirmed_body() -> Dict[str, Any]:
 
 @pytest.fixture(scope="module", name="head")
 def _head() -> Dict[str, Any]:
-    return add_row_fields(_unconfirmed_body())  # the fifth fix round's C3 row fields
+    return _unconfirmed_body()  # the server writes the fifth fix round's C3 row fields
 
 
 def _fields(body: Dict[str, Any], stopped_by: Optional[str], cause: Optional[str],

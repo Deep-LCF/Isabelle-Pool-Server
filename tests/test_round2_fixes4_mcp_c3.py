@@ -27,7 +27,6 @@ from typing import Any, Dict, List
 import pytest
 
 pytest.importorskip("mcp")
-pytestmark = pytest.mark.usefixtures("c3_row_fields")  # the server's C3 row fields (tests/fixes5_row_fields.py)
 
 from mcp_servers.lsp import fill_tools  # noqa: E402  (after the mcp check)
 from tests import test_isolation_round as tir  # noqa: E402

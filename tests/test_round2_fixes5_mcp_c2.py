@@ -28,7 +28,6 @@ import pytest
 pytest.importorskip("mcp")
 
 from mcp_servers.lsp import fill_advice, fill_tools  # noqa: E402  (after the mcp check)
-from tests.fixes5_row_fields import ended_fields  # noqa: E402
 
 AGAIN = "if you call it again for the rest"
 CALL_AGAIN = "call isabelle_fill_sorries again"
@@ -46,7 +45,7 @@ def _record(stopped_by: str, cause: str, error: str = RECORD_ERROR) -> Dict[str,
                if any(r["outcome"] == "awaiting_check" for r in b["results"])][0]
     running = copy.deepcopy(running)
     running["stopped_by"] = stopped_by
-    record = ended_fields(fill_final.ended_record(running, error))
+    record = fill_final.ended_record(running, error)
     record["final_check"]["cause"] = cause  # the server's word for the job's own memory error
     return record
 

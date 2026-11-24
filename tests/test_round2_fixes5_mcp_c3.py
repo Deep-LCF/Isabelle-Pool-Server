@@ -12,9 +12,8 @@ lemma advice, on every path (MCP6-1's three). A "not tried" list names only rows
 
 The reviewer's scratch tests ``r6audit_MCP/tests/test_r6_c3_inference.py``,
 ``test_r6_c5_cancelled_list.py`` and ``test_r6_c1_budget_rows.py``, inverted. The bodies are made
-by the server's own fill job on fakes; the server side of C3 is another helper's, so each test
-states the fields of its rows as the contract says (``tests/fixes5_row_fields.py``: a field the
-server already writes wins). Fakes only: no server."""
+by the server's own fill job on fakes, and each test asserts the fields the server wrote for the
+row it reads (``_server_says``; the join of the two helpers' C3 parts). Fakes only: no server."""
 from __future__ import annotations
 
 import asyncio
@@ -29,7 +28,6 @@ pytest.importorskip("mcp")
 from mcp_servers.lsp import fill_advice, fill_tools  # noqa: E402  (after the mcp check)
 from tests import test_isolation_round as tir  # noqa: E402
 from tests import test_round2_fixes4_c1 as c1  # noqa: E402
-from tests.fixes5_row_fields import add_row_fields, set_row  # noqa: E402
 from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job  # noqa: E402
 from tests.test_fill_sorry_fix2 import THREE_PATCHED, _ans  # noqa: E402
 from tests.test_round2_fixes3_a3 import (  # noqa: E402
@@ -38,6 +36,11 @@ from tests.test_round2_fixes3_a3 import (  # noqa: E402
 OWN_PROOFS = "rest on this job's own proofs"
 REFUSED = "The server's final check of patched_text refused"
 C = tir._cmd  # pylint: disable=protected-access
+
+
+def _server_says(row: Dict[str, Any], **fields: Any) -> None:
+    """The C3 fields the server wrote for ``row`` are the ones the test reads advice from."""
+    assert {k: row.get(k) for k in fields} == fields
 
 
 def _advice(body: Dict[str, Any]) -> List[str]:
@@ -90,8 +93,7 @@ def test_c3_a_row_load_1_refused_gets_the_refused_advice_when_load_2_raises():
     sess = _RaiseOnLoad({("using a by simp", 1): _ans(rests=["x"])}, raise_on=2)
     body = _run_job(sess, tir.THREE, tir.THREE_CMDS, try0_s=1).to_dict()
     _a, b, c = body["results"]
-    set_row(b, tried=True, cut_by=None, final_check_refused=True)  # the server's word for b
-    add_row_fields(body)
+    _server_says(b, tried=True, cut_by=None, final_check_refused=True)
     advice = _advice(body)
     print("C3 path 1:", body["final_check"], "|", advice)
     assert len(sess.loads) == 2 and body["final_check"]["status"] == "not_confirmed"
@@ -136,8 +138,8 @@ def _candidate(second_ok: bool) -> Dict[str, Any]:
     t2 = body["results"][1]
     if "final_check_refused" not in t2:  # a server before C3: state it as the contract does
         t2["rests_on"] = sorted(set(t2["rests_on"]) - {"a"} | {"y"})
-    set_row(t2, tried=True, cut_by=None, final_check_refused=True)
-    return add_row_fields(body)
+    _server_says(t2, tried=True, cut_by=None, final_check_refused=True)
+    return body
 
 
 def test_c3_a_candidate_the_final_check_refused_gets_the_refused_advice():
@@ -192,8 +194,7 @@ def test_c3_a_clean_row_the_final_reread_refused_keeps_its_lemma_advice(second):
     line with x, never the "own proofs" line."""
     body = _run_job(_A3Sess(second), A3TEXT, A3CMDS, try0_s=1).to_dict()
     t2 = body["results"][1]
-    set_row(t2, tried=True, cut_by=None, final_check_refused=True)
-    add_row_fields(body)
+    _server_says(t2, tried=True, cut_by=None, final_check_refused=True)
     advice = _advice(body)
     text = " ".join(advice)
     print(second, "C3 path 3:", body["final_check"]["status"], "|", advice)
@@ -244,7 +245,7 @@ def test_c3_a_cancelled_job_lists_only_rows_never_tried():
             await asyncio.sleep(0.02)
         return job.to_dict()
 
-    body = add_row_fields(asyncio.run(go()))
+    body = asyncio.run(go())
     rows = body["results"]
     advice = _advice(body)
     print("C3 cancelled:", [(r["line"], r["outcome"], r["tried"]) for r in rows], "|", advice)
@@ -278,7 +279,7 @@ def test_c3_rows_the_budget_left_unconfirmed_are_not_called_untried():
         return job.to_dict()
 
     with clock:
-        body = add_row_fields(asyncio.run(go()))
+        body = asyncio.run(go())
     advice = _advice(body)
     print("C3 budget rows:", [(r["line"], r["outcome"], r["tried"], r["cut_by"]) for r in
                               body["results"]], "|", advice)
