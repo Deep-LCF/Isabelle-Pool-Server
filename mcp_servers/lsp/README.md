@@ -243,9 +243,13 @@ shown only when the job's status says pass 1 before and after it, so a split pas
 during the read is never shown as the file; a job that ends during the read answers
 `fill_ended_during_call` (`state: unchanged`, `retry: safe`; nothing shown, not repeated: the
 next call loads the file and reads it). A job the server stopped ends `status: "error"` and keeps
-its results; its untried rows say "not tried: the job stopped (…)", and the advice lists them as
-not tried (not as "prove by hand"). The advice reads why from the server's fields only, never
-from the words of `error` or `reason`: `stopped_by` (null when the job ended by itself, else
+its results. Every row and split leaf says whether the job `tried` it, which end word cut some of
+its work (`cut_by`: the row untried, an untried leaf or a skipped isar retry; for example
+`max_total_s`, `memory_error`, `cancel`; null when nothing did) and whether the final check
+refused it (`final_check_refused`). The advice lists the rows never tried as not tried (not as
+"prove by hand"); a cancelled job's "not tried" line names only those, and the budget's line only
+the rows `max_total_s` cut ("call again", a larger `max_total_s`). The advice reads all this from
+the server's fields only, never from the words of `error` or `reason`: `stopped_by` (null when the job ended by itself, else
 `memory_error`, `cancel`, `release`, `close`, `reap`, `session_lost`) and `final_check.cause`
 (null when the check confirmed or was not needed, else `max_total_s`, `memory_critical`,
 `memory_error`, `release`, `close`, `reap`, `session_lost`, `job_error`, `load_failed`,
@@ -256,9 +260,9 @@ apart (the tier was critical, no memory error happened: read the memory facts be
 and `max_total_s` as the job's budget. A server older than these fields gets a neutral line
 (read the reason and the error, and decide). A row the final check did not confirm
 gets no "prove those lemmas first" advice: the lemmas it rests on are this job's own proofs. A row
-a check of patched_text refused keeps it (its `rests_on` names lemmas that still contain sorry
-there, beside the job's proofs in `depends_on`): a new job on the written file refuses it again
-until those lemmas are proved. A `proved` row whose `may_rest_on` names sorry facts stays proved,
+the final check refused (`final_check_refused: true`) keeps it: in patched_text it rests on the
+lemmas its `rests_on` names, which still contain sorry, so a new job on the written file refuses
+it again until those lemmas are proved. A `proved` row whose `may_rest_on` names sorry facts stays proved,
 as Isabelle accepts it, and the advice names those facts as unknown: Isabelle proved a fact the
 proof uses in parallel, so that fact's theorem lists every assumption of its block and the
 dependency cannot be read. A

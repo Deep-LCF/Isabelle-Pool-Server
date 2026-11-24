@@ -421,6 +421,8 @@ def test_the_lsp_advice_names_the_sorry_lemmas_and_the_job_s_own_proofs():
         {"index": 15, "line": 9, "outcome": "proved", "method": "using a by simp", "rests_on": [],
          "depends_on": [12], "reason": "rests on this job's own proof of the sorry at line 7; ..."},
     ]
+    for row in rows:  # the fifth fix round's C3 fields: each row was tried, nothing was cut
+        row.update(tried=True, cut_by=None, final_check_refused=False)
     body = {"status": "done", "n": 4, "filled": 2, "results": rows, "patched_text": "", "error": None}
     out = fill_tools.shape(body, continuing=False)
     text = " ".join(out["advice"])

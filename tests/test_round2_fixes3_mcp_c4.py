@@ -29,7 +29,10 @@ from test_isolation_round2_mcp import DocFake
 from test_isolation_round_mcp import _clear, _thy
 
 pytest.importorskip("mcp")
+pytestmark = pytest.mark.usefixtures("c3_row_fields")  # the server's C3 row fields (tests/fixes5_row_fields.py)
 WHY = "every session is suspended after a memory error (a step ran out of memory)"
+# The fifth fix round's C3 row fields of a row that was tried, nothing cut, not refused
+TRIED = {"tried": True, "cut_by": None, "final_check_refused": False}
 CHILD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp_stdio_child_lsp_slow.py")
 needs_posix = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
 
@@ -42,7 +45,7 @@ def _memory_stop_body() -> Dict[str, Any]:
             "final_check": {"status": "not_run", "cause": "memory_error", "loads": 0, "reason": WHY,
                             "document_holds_patched_text": False, "note": None},
             "patched_text": "...", "eta_s": {"typical": 0, "worst": 0},
-            "results": [
+            "results": [dict(r, **c3) for r, c3 in zip([
                 {"index": 1, "line": 3, "outcome": "proved", "method": "by simp",
                  "confirmed": False, "rests_on": [], "depends_on": []},
                 {"index": 2, "line": 5, "outcome": "rests_on_sorry", "method": "by (metis a)",
@@ -50,7 +53,8 @@ def _memory_stop_body() -> Dict[str, Any]:
                  "reason": "its proof (by (metis a)) rests on this job's own proofs, which the "
                            "final check could not confirm (it did not run: " + WHY + "); it is not used"},
                 {"index": 3, "line": 7, "outcome": "skipped", "method": None,
-                 "reason": "not tried: the job stopped (a memory error)"}]}
+                 "reason": "not tried: the job stopped (a memory error)"}], [TRIED, TRIED, {  # C3
+                     "tried": False, "cut_by": "memory_error", "final_check_refused": False}])]}
 
 
 def _rows_body(status: str, reason: str, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -67,11 +71,12 @@ def _rows_body(status: str, reason: str, rows: List[Dict[str, Any]]) -> Dict[str
 # (``fill_final.drop``), which keeps its lemma advice (fourth round C3, re-audit MCP5-3).
 UNCONF_ROWS = [
     {"index": 1, "line": 3, "outcome": "proved", "method": "by simp", "confirmed": True,
-     "rests_on": [], "depends_on": []},
+     "rests_on": [], "depends_on": [], **TRIED},
     {"index": 2, "line": 5, "outcome": "rests_on_sorry", "method": None, "confirmed": False,
-     "rests_on": [], "depends_on": [1],
+     "rests_on": [], "depends_on": [1], **TRIED,
      "reason": "its proof rests on this job's own proofs, which the final check could not confirm"},
-    {"index": 3, "line": 7, "outcome": "none", "method": None, "rests_on": [], "depends_on": []}]
+    {"index": 3, "line": 7, "outcome": "none", "method": None, "rests_on": [], "depends_on": [],
+     **TRIED}]
 
 
 # ------------------------------------------------------------------- MCP4-5: the fill advice
@@ -104,7 +109,8 @@ def test_c4_a_row_the_check_dropped_keeps_its_lemma_advice():
     """``dropped``: the check found a sorry the row rests on; the lemma advice stays."""
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
     rows = [dict(UNCONF_ROWS[0]), {**UNCONF_ROWS[1], "rests_on": ["T.b"],
-                                   "reason": "the final check of patched_text refused its proof"}]
+                                   "reason": "the final check of patched_text refused its proof",
+                                   "final_check_refused": True}]
     out = fill_tools.shape(_rows_body("dropped", None, rows), continuing=False)
     assert "T.b" in " ".join(out["advice"])
 

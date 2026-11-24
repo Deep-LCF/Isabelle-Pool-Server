@@ -187,16 +187,18 @@ def test_c2_an_isar_retry_skipped_by_the_deadline_says_so() -> None:
 
 def test_c2_the_lsp_advises_calling_again_for_work_the_budget_cut() -> None:
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+    tried = {"tried": True, "cut_by": None, "final_check_refused": False}  # C3 (fifth round)
     body = {"status": "done", "n": 3, "done": 3, "filled": 1, "patched_text": "…", "results": [
-        {"line": 2, "outcome": "proved", "method": "by simp", "reason": None},
+        {"line": 2, "outcome": "proved", "method": "by simp", "reason": None, **tried},
         {"line": 5, "outcome": "none", "method": None, "stage": "split",
-         "reason": "split into 2 leaves: 1 tried, none proved; 1 not tried (max_total_s ran out)"},
-        {"line": 8, "outcome": "none", "method": None, "reason": None},
+         "reason": "split into 2 leaves: 1 tried, none proved; 1 not tried (max_total_s ran out)",
+         **tried, "cut_by": "max_total_s"},  # the field the LSP reads, not the reason's words
+        {"line": 8, "outcome": "none", "method": None, "reason": None, **tried},
     ]}
     advice = " ".join(fill_tools.shape(body, continuing=False)["advice"])
     print("\nC2 LSP advice:", advice)
     assert "prove by hand): line(s) [8]" in advice  # only the row that was tried and failed
-    assert "before line(s) [5]" in advice and "isabelle_fill_sorries again" in advice
+    assert "part of the work on line(s) [5]" in advice and "isabelle_fill_sorries again" in advice
 
 
 # --- C3 (FILL-4): the probe and the reload check the deadline once they hold the lock ---------

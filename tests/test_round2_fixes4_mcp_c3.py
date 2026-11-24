@@ -27,6 +27,7 @@ from typing import Any, Dict, List
 import pytest
 
 pytest.importorskip("mcp")
+pytestmark = pytest.mark.usefixtures("c3_row_fields")  # the server's C3 row fields (tests/fixes5_row_fields.py)
 
 from mcp_servers.lsp import fill_tools  # noqa: E402  (after the mcp check)
 from tests import test_isolation_round as tir  # noqa: E402
@@ -163,7 +164,8 @@ def test_c3_a_cancelled_job_does_not_call_a_refused_row_untried():
     (tried, not confirmed)."""
     body = _job({("using a by simp", 1): _ans(rests=["x"])}, time_out=[2])
     body["results"][0].update(outcome="skipped", method=None, confirmed=None,
-                              reason="not tried: the job was cancelled")
+                              reason="not tried: the job was cancelled",
+                              tried=False, cut_by="cancel")  # its C3 fields (fifth round)
     body.update(status="cancelled", filled=0)
     advice = _shape(body)
     print("C3 cancelled:", advice)

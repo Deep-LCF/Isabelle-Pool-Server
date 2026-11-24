@@ -33,6 +33,7 @@ from test_isolation_round2_mcp import SKELETON, DocFake, _start_job, _StepwiseFa
 from test_isolation_round_mcp import LspFake, _clear, _thy
 
 pytest.importorskip("mcp")
+pytestmark = pytest.mark.usefixtures("c3_row_fields")  # the server's C3 row fields (tests/fixes5_row_fields.py)
 
 
 def _call(coro):
@@ -609,10 +610,12 @@ def test_m3_a_fill_job_a_memory_error_stopped_is_not_resubmitted_at_once(filled)
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
     not_tried = f"not tried: the job stopped ({STOPPED})"
 
-    def untried(index, line):
+    def untried(index, line):  # the fifth fix round's C3 fields: never tried, cut by the stop
         return {"index": index, "line": line, "outcome": "skipped", "method": None,
-                "reason": not_tried}
-    first = ({"index": 3, "line": 2, "outcome": "proved", "method": "by simp"} if filled
+                "reason": not_tried, "tried": False, "cut_by": "memory_error",
+                "final_check_refused": False}
+    first = ({"index": 3, "line": 2, "outcome": "proved", "method": "by simp", "tried": True,
+              "cut_by": None, "final_check_refused": False} if filled
              else untried(3, 2))
     body = {"status": "error", "n": 3, "done": filled, "filled": filled, "error": STOPPED,
             "stopped_by": "memory_error",  # the server's field, read since C1 of the fourth round

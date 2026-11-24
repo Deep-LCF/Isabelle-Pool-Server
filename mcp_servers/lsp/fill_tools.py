@@ -119,14 +119,15 @@ async def isabelle_fill_sorries(
     `queue_position` -1 = not queued; `parked` with the reason). Result:
     {filled, n, continuing, results: [{line, host_kind, subgoals, outcome
     (proved|none|timeout|error|false|split|rests_on_sorry|awaiting_check|pending|skipped), method,
-    reason, rests_on, depends_on, may_rest_on, confirmed, per_subgoal}], final_check,
-    patched_text, eta_s: {typical, worst}, queue_position, advice}. The tool
+    reason, rests_on, depends_on, may_rest_on, confirmed, tried, cut_by, final_check_refused,
+    per_subgoal}], final_check, patched_text, eta_s: {typical, worst}, queue_position,
+    advice}. The tool
     returns after `patience_s` (default 240) with `continuing: true` and the
     partial state — the job KEEPS RUNNING server-side until max_total_s; call
     isabelle_fill_status(file_path) to collect it, isabelle_fill_cancel to
     stop it. `max_total_s` bounds the job INCLUDING time parked at critical
     memory: a job parked that long ends with its untried sorries `skipped`
-    (reason `max_total_s while parked`) — call again later. `pending` is a
+    (`cut_by: max_total_s`) — call again later. `pending` is a
     sorry the running job has not reached yet (only with `continuing: true`); with `stopping:
     true` the job is ending (a cancel or a memory error stops it; ETA 0): do not resubmit, poll
     isabelle_fill_status until it is over. Until the job
@@ -160,7 +161,11 @@ async def isabelle_fill_sorries(
     reap, session_lost) and `final_check.cause` why the check did not confirm (null, or
     max_total_s, memory_critical, memory_error, release, close, reap, session_lost, job_error,
     load_failed, second_check): after `memory_error` whether a new job helps is unknown;
-    `memory_critical` is the tier alone (no memory error: read isabelle_memory_status()). A case
+    `memory_critical` is the tier alone (no memory error: read isabelle_memory_status()). Each
+    row and split leaf says whether the job `tried` it, which of those words cut some of its work
+    (`cut_by`: the row untried, an untried leaf, a skipped isar retry; null when nothing did) and
+    whether the final check refused it (`final_check_refused`: it rests on sorry in
+    patched_text); the advice reads only these fields, never a row's `reason`. A case
     fact of a rule that rests on sorry (a `consider … sorry`, a `cases`/`induct` rule of a sorry
     lemma) that a proof uses rests on it, as a fact of an `obtain … sorry` does, and so does
     that proof; `lemma_rests_on` names what every goal enclosing the target already rested on.

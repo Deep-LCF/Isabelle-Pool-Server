@@ -2,7 +2,9 @@
 fill_tools.py at the source-size gate, fourth fix round): ``shape`` turns the server's §3.2 status
 body into the §3.3 result. Why the server stopped a job and why its final check did not confirm
 are read from the server's fields only (``stopped_by``, ``final_check.cause``; fourth fix round
-C1), never from the words of ``error`` or ``reason``."""
+C1), never from the words of ``error`` or ``reason``; so is, per row and leaf, whether it was
+tried, what cut its work and whether the final check refused it (``tried``, ``cut_by``,
+``final_check_refused``; fifth fix round C3)."""
 
 from __future__ import annotations
 
@@ -162,17 +164,41 @@ def _rows(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
-def refused_by_check(row: Dict[str, Any], final: Dict[str, Any]) -> bool:
-    """A row a check of patched_text refused (``fill_final.drop``, re-audit MCP5-3): a check
-    loaded (``final_check.loads``), and the row is not proved, ``confirmed: false``, its
-    ``rests_on`` names lemmas that still contain sorry there, and its ``depends_on`` keeps the
-    job's proofs it also used. A row the check only could not confirm has an empty ``rests_on``
-    (its proof rested on the job's own proofs alone: ``fill_checks.mark_proved``), and a
-    candidate that waited for the check has no ``depends_on`` (its ``rests_on`` names the job's
-    own targets: ``fill_final.settle``)."""
-    return (bool(final.get("loads")) and row.get("confirmed") is False
-            and row.get("outcome") != "proved" and bool(row.get("rests_on"))
-            and bool(row.get("depends_on")))
+# What the server states per row and per split leaf (fifth fix round C3; owner Q8-4, MCP6-1,
+# MCP6-3): whether it was tried, which end word (``fill_ends``) cut some of its work (the row
+# untried, an untried leaf, a skipped isar retry), and whether the final check refused it. The
+# LSP reads these fields, never a phrase of ``reason``; a server older than them gets the
+# neutral wording.
+ROW_FIELDS = ("tried", "cut_by", "final_check_refused")
+ROWS_NEUTRAL = (
+    "Line(s) {lines} are not proved. This server does not state per row whether a row was tried "
+    "or what cut its work (no `tried`, `cut_by`): read each row's outcome and reason and the "
+    "job's error, and decide from them (and from isabelle_memory_status() when they name memory) "
+    "whether to prove them by hand or start a new fill job; nothing repeats it for you.")
+# ... and does not state which rows its final check refused (no `final_check_refused`)
+FINAL_ROWS_NEUTRAL = (
+    "The server's final check of patched_text did not confirm line(s) {lines} ({why}), so they "
+    "are not used. This server does not state per row whether the check refused a row (no "
+    "`final_check_refused`): a row whose `rests_on` names a lemma that still contains sorry needs "
+    "that lemma proved first; read each row's reason, write patched_text to the file (the proofs "
+    "in it stand) and decide whether a new fill job would help (from isabelle_memory_status() "
+    "when the reasons name memory); nothing repeats it for you.")
+
+
+def rows_stated(rows: List[Dict[str, Any]]) -> bool:
+    """Every row states the C3 fields (False for a server older than them)."""
+    return all(k in r for r in rows for k in ROW_FIELDS)
+
+
+def refused_by_check(row: Dict[str, Any]) -> bool:
+    """A row the server's final check of patched_text refused, as the row says
+    (``final_check_refused``, C3): it rests on sorry in patched_text (re-audit MCP5-3, MCP6-1)."""
+    return row.get("final_check_refused") is True
+
+
+def untried(row: Dict[str, Any]) -> bool:
+    """The server never tried the row, as the row says (``tried: false``, C3)."""
+    return row.get("tried") is False
 
 
 def _sorry_advice(rows: List[Dict[str, Any]], unconfirmed: List[int],
@@ -182,20 +208,21 @@ def _sorry_advice(rows: List[Dict[str, Any]], unconfirmed: List[int],
     the final check confirms it. A row the final check did not confirm (``unconfirmed``), or
     still waits for (``awaiting``), rests on lemmas the job proved: the final check's line speaks
     for it, not "prove those lemmas first" (MCP4-5, A1). A row the final check refused
-    (``refused_lines``) keeps the lemma advice: they still contain sorry in patched_text (MCP5-3)."""
+    (``refused_lines``, the row's ``final_check_refused``) keeps the lemma advice: it rests on
+    sorry in patched_text (MCP5-3, MCP6-1)."""
     advice: List[str] = []
+    refused = [r for r in rows if r["line"] in refused_lines]
     blocked = [r for r in rows if r.get("rests_on") and r.get("outcome") != "proved"
-               and r["line"] not in unconfirmed and r["line"] not in awaiting]
-    refused = [r for r in blocked if r["line"] in refused_lines]
-    blocked = [r for r in blocked if r["line"] not in refused_lines]
+               and r["line"] not in unconfirmed and r["line"] not in awaiting
+               and r["line"] not in refused_lines]
     if refused:
-        names = sorted({n for r in refused for n in r["rests_on"]})
+        names = sorted({n for r in refused for n in r.get("rests_on") or []})
         advice.append(
             "The server's final check of patched_text refused the proof(s) found for line(s) "
-            f"{[r['line'] for r in refused]}: in patched_text they rest on {', '.join(names)}, "
-            "which still contain(s) sorry, so they are not used (no lemma is proved from a sorry "
-            "lemma). Prove those first, or fix them (a false lemma makes anything provable), then "
-            "call isabelle_fill_sorries again.")
+            f"{[r['line'] for r in refused]}: in patched_text they rest on "
+            f"{', '.join(names) or 'a lemma (see each reason)'}, which still contain(s) sorry, so "
+            "they are not used (no lemma is proved from a sorry lemma). Prove those first, or fix "
+            "them (a false lemma makes anything provable), then call isabelle_fill_sorries again.")
     if blocked:
         names = sorted({n for r in blocked for n in r["rests_on"]})
         advice.append(
@@ -233,20 +260,22 @@ def _may_rest_advice(rows: List[Dict[str, Any]]) -> List[str]:
 
 
 def _stopped(body: Dict[str, Any], rows: List[Dict[str, Any]]) -> List[int]:
-    """Lines the server never tried because it stopped the job (status ``error``: a memory
-    error, a lost session, a failed step; caller-reporting G19): their rows say "not tried"."""
-    if body.get("status") != "error":
+    """Lines the server never tried because the job stopped or ended before them (caller-reporting
+    G19): ``tried: false`` and a ``cut_by`` other than the budget (C3). A cancelled job's untried
+    rows get the cancel's own line, the budget's rows the budget line."""
+    if body.get("status") == "cancelled":
         return []
-    return [r["line"] for r in rows
-            if r.get("outcome") == "skipped" and str(r.get("reason") or "").startswith("not tried")]
+    return [r["line"] for r in rows if untried(r) and r.get("cut_by") != BUDGET]
 
 
-def _stopped_advice(body: Dict[str, Any], lines: List[int]) -> str:
+def _stopped_advice(body: Dict[str, Any], rows: List[Dict[str, Any]], lines: List[int]) -> str:
     """No "call again at once" for a job a memory error stopped (owner decision M3): whether a new
     job helps is unknown, so the caller decides from the memory facts. Read from the server's
-    ``stopped_by`` / ``final_check.cause`` (C1); a server older than them gets the neutral line."""
+    ``stopped_by`` / ``final_check.cause`` (C1) and the rows' ``cut_by`` (C3); a server older than
+    them gets the neutral line."""
     stopped_by, _cause, stated = stop_fields(body)
-    if memory_stop(body):
+    if memory_stop(body) or any(r.get("cut_by") == MEMORY_ERROR for r in rows
+                                if r["line"] in lines):
         return (f"A memory error stopped the job before line(s) {lines} were tried (the results "
                 "so far are kept). Whether a new fill job would help is unknown: decide from the "
                 "memory facts (isabelle_memory_status()) whether and when to call "
@@ -260,45 +289,66 @@ def _stopped_advice(body: Dict[str, Any], lines: List[int]) -> str:
         return (f"The job was stopped (stopped_by {stopped_by}; see its error) before line(s) "
                 f"{lines} were tried; a new fill job tries them if you call isabelle_fill_sorries "
                 "again.")
-    return f"The job stopped before line(s) {lines} were tried (see its error)."
+    if body.get("error"):
+        return f"The job stopped before line(s) {lines} were tried (see its error)."
+    return f"Line(s) {lines} were not tried (see each row's reason)."
+
+
+def _budget_line(rows: List[Dict[str, Any]], lines: List[int]) -> str:
+    """The job's ``max_total_s`` cut work on ``lines`` (``cut_by``, C3): rows never tried, and
+    tried rows whose split leaf or isar retry it cut. "Call again", not "by hand"."""
+    cut = [r for r in rows if r["line"] in lines]
+    never = [r["line"] for r in cut if untried(r)]
+    part = [r["line"] for r in cut if not untried(r)]
+    what = " and before ".join(
+        ([f"line(s) {never} were tried"] if never else [])
+        + ([f"part of the work on line(s) {part} was tried (a split leaf or the isar retry)"]
+           if part else []))
+    why = str(cut[0].get("reason") or BUDGET) if cut else BUDGET
+    return (f"The job's max_total_s ran out before {what} ({why}): call isabelle_fill_sorries "
+            "again later (a parked job waits for the server's memory tier to drop) or with a "
+            "larger max_total_s.")
 
 
 def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
     """The tool result of §3.3 from a §3.2 status body, with the advice."""
     out: Dict[str, Any] = {k: body.get(k) for k in _RESULT_KEYS}
     out["continuing"] = continuing
-    out["results"] = _rows(body.get("results") or [])
-    stopped = _stopped(body, out["results"])
+    rows = out["results"] = _rows(body.get("results") or [])
+    stated = rows_stated(rows)  # C3: a server older than the per-row fields gets neutral lines
     final = body.get("final_check") or {}
-    refused = [r["line"] for r in out["results"] if refused_by_check(r, final)]  # MCP5-3
-    unconfirmed = [r["line"] for r in out["results"] if r.get("confirmed") is False
+    refused = [r["line"] for r in rows if refused_by_check(r)]  # MCP5-3, MCP6-1
+    unconfirmed = [r["line"] for r in rows if r.get("confirmed") is False
                    and r.get("outcome") != "proved" and r["line"] not in refused
                    ] if final.get("status") in UNCONFIRMED else []
-    awaiting = [r["line"] for r in out["results"] if awaits(r, continuing)]
+    awaiting = [r["line"] for r in rows if awaits(r, continuing)]
     late = [] if continuing else [ln for ln in awaiting if ln not in unconfirmed]  # job over
     unconfirmed += late  # a job over that still shows a waiting row: not proved, and said so
-    blocked = [r["line"] for r in out["results"] if r.get("rests_on") and r.get("outcome") != "proved"
-               and r["line"] not in unconfirmed and r["line"] not in awaiting]
-    unsolved = [
-        r["line"]
-        for r in out["results"]
-        if r.get("outcome") not in ("proved", "false") or not r.get("method")
-    ]
+    blocked = [r["line"] for r in rows if r["line"] in refused or (
+        r.get("rests_on") and r.get("outcome") != "proved" and r["line"] not in unconfirmed
+        and r["line"] not in awaiting)]
+    unsolved = [r["line"] for r in rows
+                if r.get("outcome") not in ("proved", "false") or not r.get("method")]
     # work max_total_s cut (an untried row, leaf or isar retry) is "call again", not "by hand"
-    budget = [r["line"] for r in out["results"] if r["line"] in unsolved
-              and "max_total_s" in str(r.get("reason") or "")]
+    budget = [r["line"] for r in rows if r["line"] in unsolved and r.get("cut_by") == BUDGET]
     # rows the server stopped before trying are neither "by hand" nor "call again" (M3)
-    by_hand = [line for line in unsolved if line not in budget and line not in stopped
-               and line not in blocked  # those need their sorry lemmas proved first (FILL2-10)
-               and line not in unconfirmed]  # a new job on the written file proves them (A2)
-    false_rows = [r for r in out["results"] if r.get("outcome") == "false"]
+    stopped = [ln for ln in _stopped(body, rows) if ln not in budget]
+    rest = [line for line in unsolved if line not in budget and line not in stopped
+            and line not in blocked  # those need their sorry lemmas proved first (FILL2-10)
+            and line not in unconfirmed]  # a new job on the written file proves them (A2)
+    never = {r["line"] for r in rows if untried(r)}
+    by_hand = [ln for ln in rest if ln not in never] if stated else []  # tried and not proved
+    cancelled = [ln for ln in rest if ln in never] if body.get("status") == "cancelled" else []
+    neutral = [] if stated else rest  # an older server: whether a row was tried is not stated
+    false_rows = [r for r in rows if r.get("outcome") == "false"]
     advice: List[str] = []
-    advice += _sorry_advice(out["results"], unconfirmed, awaiting, refused)
-    advice += _may_rest_advice(out["results"])  # A2: offered, the sorry named as unknown
+    advice += _sorry_advice(rows, unconfirmed, awaiting, refused)
+    advice += _may_rest_advice(rows)  # A2: offered, the sorry named as unknown
     if unconfirmed and not continuing:
-        advice.append(_final_line(body, final, unconfirmed,
-                                  LATE_AWAITING if late and final.get("status") not in UNCONFIRMED
-                                  else None))
+        why = LATE_AWAITING if late and final.get("status") not in UNCONFIRMED else None
+        advice.append(_final_line(body, final, unconfirmed, why) if stated else
+                      FINAL_ROWS_NEUTRAL.format(lines=unconfirmed,
+                                                why=why or final.get("reason") or "no reason given"))
     if awaiting and continuing:  # not proved until the final check confirms it (A1)
         when = ("The final check of patched_text runs now." if final.get("status") == "running"
                 else "The final check runs when the job ends.")
@@ -345,40 +395,27 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
         )
         if by_hand:
             advice.append(f"Still `sorry` (prove by hand): line(s) {by_hand}.")
-    elif body.get("status") == "cancelled":  # not "no sorry was closed": they were not tried (M21)
-        advice.append(f"The job was cancelled before line(s) "  # tried rows are not listed
-                      f"{[ln for ln in unsolved if ln not in unconfirmed and ln not in blocked]} "
-                      "were tried.")
     elif out["n"] and by_hand:
         advice.append(
             f"No sorry was closed (line(s) {by_hand}); prove them by hand, or "
             "state intermediate `have` steps and call isabelle_fill_sorries again."
         )
-    elif out["n"] and blocked:
-        pass  # the sorry lemmas they rest on come first: _sorry_advice says so
     elif out["n"]:
-        pass  # every open row was cut by max_total_s or the stop: the advice below says so
+        pass  # blocked rows, rows cut or never tried: the lines around this say so
     elif body.get("load_success") is False:  # not "no sorry": the file did not load (M10)
         advice.append(f"The file could not be loaded ({body.get('load_error') or 'see its diagnostics'}); "
                       "no fill job was started: fix it (isabelle_diagnostic_messages) and try again.")
     else:
         advice.append("The file has no `sorry`; nothing to fill.")
+    if not continuing and body.get("status") == "cancelled" and (cancelled or not stated):
+        advice.append(f"The job was cancelled before line(s) {cancelled} were tried." if stated
+                      else "The job was cancelled.")  # only rows never tried (M21, MCP6-3)
+    if neutral and not continuing:
+        advice.append(ROWS_NEUTRAL.format(lines=neutral))
     if budget and not continuing:
-        why = next(
-            (
-                str(r.get("reason"))
-                for r in out["results"]
-                if r["line"] in budget
-            ),
-            "max_total_s",
-        )
-        advice.append(
-            f"The job's max_total_s ran out before line(s) {budget} were tried ({why}): "
-            "call isabelle_fill_sorries again later (a parked job waits for the server's "
-            "memory tier to drop) or with a larger max_total_s."
-        )
+        advice.append(_budget_line(rows, budget))
     if stopped and not continuing:
-        advice.append(_stopped_advice(body, stopped))
+        advice.append(_stopped_advice(body, rows, stopped))
     if memory_stop(body) and not continuing and not (unconfirmed or stopped):
         advice.append(MEMORY_STOP_LINE)  # no line above said it (every row proved or refused)
     if body.get("error") and not is_stopping(body):  # a stopping job's error is its stop's why

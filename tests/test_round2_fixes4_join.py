@@ -11,6 +11,7 @@ from typing import Any, Dict
 import pytest
 
 pytest.importorskip("mcp")
+pytestmark = pytest.mark.usefixtures("c3_row_fields")  # the server's C3 row fields (tests/fixes5_row_fields.py)
 
 from mcp_servers.lsp import fill_tools  # noqa: E402
 from server.app.services import fill_ends  # noqa: E402

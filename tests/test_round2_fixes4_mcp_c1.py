@@ -35,11 +35,13 @@ import httpx
 import pytest
 
 pytest.importorskip("mcp")
+pytestmark = pytest.mark.usefixtures("c3_row_fields")  # the server's C3 row fields (tests/fixes5_row_fields.py)
 
 from mcp_servers.lsp import fill_tools  # noqa: E402  (after the mcp check)
 from tests import test_isolation_round as tir  # noqa: E402
 from tests.test_fill_sorry_check import _run_job  # noqa: E402
 from tests.test_fill_sorry_fix2 import THREE_PATCHED, _ans, _chain  # noqa: E402
+from tests.fixes5_row_fields import add_row_fields  # noqa: E402
 
 TERMINAL = ("done", "cancelled", "error")
 CALL_AGAIN = "call isabelle_fill_sorries again: the proofs they rested on are then in the file"
@@ -56,7 +58,7 @@ def _unconfirmed_body() -> Dict[str, Any]:
 
 @pytest.fixture(scope="module", name="head")
 def _head() -> Dict[str, Any]:
-    return _unconfirmed_body()
+    return add_row_fields(_unconfirmed_body())  # the fifth fix round's C3 row fields
 
 
 def _fields(body: Dict[str, Any], stopped_by: Optional[str], cause: Optional[str],
@@ -208,10 +210,12 @@ def test_c1_an_older_server_gets_the_neutral_wording(head, error, reason):
 
 
 def _untried(body: Dict[str, Any], why: str) -> Dict[str, Any]:
-    """``body`` with its third row never tried: the server stopped the job before it."""
+    """``body`` with its third row never tried: the server stopped the job before it (its C3
+    fields: ``tried: false``, ``cut_by`` the stop's word, ``job_error`` for the job's own)."""
     out = copy.deepcopy(body)
     out["results"][2].update(outcome="skipped", method=None, reason=f"not tried: {why}",
-                             confirmed=None, depends_on=[])
+                             confirmed=None, depends_on=[], tried=False,
+                             cut_by=out.get("stopped_by") or "job_error")
     out["status"] = "error"
     return out
 
