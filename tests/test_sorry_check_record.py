@@ -1,0 +1,361 @@
+"""The sorry check's ML answers, as recorded (design A, round 2 fixes 6: A0, A1, A2, A4).
+
+The host has no Isabelle, so the answers are recorded: ``tests/ml_harness/run_in_container.sh
+--record`` runs the harness ``tests/ml_harness/Sorry_Check_Harness.thy`` in the local container
+(``isabelle process_theories`` on the HOL heap, no build) and writes
+``tests/fixtures/sorry_check_record.txt`` with the sha256 of the REPL.ML it ran. Every case runs in
+three modes (``[plain]``: no parallel proofs; ``[parallel]``: the document's proofs forked, as a
+session's; ``[parallel, check in a worker]``: also the check in an interactive worker, as a PIDE
+query runs), and every mode must give the same answer. This test asserts every line against the
+specification below (CONTRACT §1, §2, §4; owner, 2026-11-24, design A):
+
+- a row (Q1): Isabelle accepts the found proof at its host, and its own closed theorem's oracles
+  are read; ``skip_proof`` refuses it, naming the sorried theorems the walk can name. An
+  assumption (an ``obtain``/``consider`` fact, a case premise, a ``subgoal`` premise) is a
+  hypothesis: the row is proved, its lemma reads ``rests_on_sorry``;
+- a lemma (Q3): Isabelle's record of each stored fact after the whole text, which must agree with
+  Isabelle's own ``Thm_Deps.all_oracles``; a failed proof makes the reading raise;
+- the interactive check: a suggestion is offered unless its own theorem holds ``skip_proof``;
+- the wrap: the check's own goal changes no found proof (the found proof run as Isar commands at
+  the host itself is accepted exactly when the check ran it, and at an Isar host ``this`` has the
+  same oracles).
+
+A failure case (a proof in the document failed) has no document without parallel proofs: there the
+document stops at the failed command with Isabelle's error (``[plain]``), and the two parallel modes
+agree with each other.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+from typing import Dict, List, Tuple
+
+import pytest
+
+#: tests first (A0): the record is written by the items that implement it (A1 rows, A2 lemmas,
+#: A4 the interactive check); until then every test here fails
+pytestmark = pytest.mark.xfail(strict=True, reason="A0: no record yet (A1, A2, A4 write it)")
+
+ROOT = Path(__file__).resolve().parents[1]
+RECORD = ROOT / "tests/fixtures/sorry_check_record.txt"
+ANSWERS = ROOT / "tests/fixtures/row_check_answers.json"
+REPL_ML = ROOT / "server/repl/src/ml/REPL.ML"
+
+PLAIN, PARALLEL, WORKER = "plain", "parallel", "parallel, check in a worker"
+MODES = (PLAIN, PARALLEL, WORKER)
+_LINE = re.compile(r"^CASE (mode|row|wrap checked|wrap|lemma|checked|hammer) (.*) \[([^\]]*)\] => (.*)$")
+
+
+def record() -> Dict[Tuple[str, str], Dict[str, str]]:
+    """``{(kind, label): {mode: answer}}`` of the record."""
+    out: Dict[Tuple[str, str], Dict[str, str]] = {}
+    for line in RECORD.read_text(encoding="utf-8").splitlines()[1:]:
+        m = _LINE.match(line)
+        assert m, line
+        kind, label, mode, answer = m.groups()
+        assert mode in MODES, line
+        out.setdefault((kind, label), {})[mode] = answer
+    return out
+
+
+def answers(kind: str) -> Dict[str, Dict[str, str]]:
+    return {label: modes for (k, label), modes in record().items() if k == kind}
+
+
+# --- the specification ----------------------------------------------------------------------------
+
+CLEAN = "checked=1 | skip_proof=0"
+
+
+def rests(*names: str) -> str:
+    return " | ".join(["checked=1 | skip_proof=1 | oracle=skip_proof"] + [f"rests_on={n}" for n in names])
+
+
+#: the failed-proof cases: no document without parallel proofs (it stops at the failed proof)
+FAILED_AT = {
+    "a found proof that does not close its goal": None,  # the row's own text fails, not the host
+    "the found proof uses a fact whose proof failed": "Failed to apply initial proof method (line 8):",
+    "a failed case beside a sorry rule (SORRY6-1)": "Failed to apply initial proof method (line 9):",
+}
+
+ROWS = {
+    "clean: by simp": CLEAN,
+    "clean: using a clean lemma": CLEAN,
+    "clean: an Isar proof": CLEAN,
+    "clean: an apply chain on two subgoals": CLEAN,
+    "clean: a have host": CLEAN,
+    "a sorry lemma used by name": rests("m2_false"),
+    "a simp rule resting on sorry": rests("bad"),
+    "an Isar proof resting on a sorry lemma": rests("m2_false"),
+    "a have host, the proof uses a sorry lemma": rests("m2_false"),
+    "a have sorry fact used (ISA-1)": rests("h"),
+    "a have sorry fact not used (ISA-1c)": CLEAN,
+    "a lemma that keeps a sorry, used (SORRY3-1a)": rests("ha"),
+    "control: that lemma with both subgoals proved (SORRY3-1a)": CLEAN,
+    "instance sorry, by (rule add.commute) (SORRY3-4)": rests("arity_ab_semigroup_add_foo"),
+    "instance sorry, by simp (SORRY3-4)": rests("arity_ab_semigroup_add_foo"),
+    # the simp rules of a function with `termination sorry` rest on it; the simpset's copies are no
+    # stored fact, so the walk names nothing (Isabelle's record: the oracle, no name)
+    "f.simps after termination sorry": rests(),
+    "obtain sorry, the proof uses the fact (SORRY3-2, ISA-3)": CLEAN,
+    "obtain sorry, the proof does not use the fact (ISA-3c)": CLEAN,
+    "the obtain chain (SORRY6-4)": CLEAN,
+    "a found Isar proof whose have uses the obtained fact (SORRY7-1)": CLEAN,
+    "a found Isar proof whose have is unrelated (RV6-1)": CLEAN,
+    "an unrelated have beside an obtain sorry (RV6-1, ISA-P1)": CLEAN,
+    "a have derived from the obtained fact (ISA-P2)": CLEAN,
+    "consider sorry, a case fact used (decision 4, ISA-4)": CLEAN,
+    "consider sorry, a case fact not used (ISA-4c)": CLEAN,
+    "a closed case premise used through metis (SORRY7-2)": CLEAN,
+    "a sorry induction rule, the step uses its hypothesis (decision 4, ISA-5)": CLEAN,
+    "termination sorry, f.induct's hypothesis (ISA-6)": CLEAN,
+    "apply style, subgoal premises after a sorry rule (ISA-7)": CLEAN,
+    "a sorry in another case (ISA-8)": CLEAN,
+    "apply-style host: the host's sorry lemma used again (SORRY3-1b)": rests("b"),
+    "apply-style host: a clean proof after a sorry lemma's step (SORRY3-1b)": CLEAN,
+    "apply-style host after a subgoal sorry sibling (SORRY3-1a)": CLEAN,
+    "apply-style host, two subgoals, a chain resting on a simp sorry rule": rests("bad"),
+    "a schematic host goal, clean": CLEAN,
+    "a schematic host goal, the proof uses a sorry lemma": rests("m2_false"),
+    "an unnamed lemma": CLEAN,
+    "a found proof that does not close its goal": "checked=0 | error=Failed to finish proof:",
+    "the found proof uses a fact whose proof failed":
+        "checked=1 | skip_proof=0 | error=could not be read: Failed to apply initial proof method (line 8):",
+    "a failed case beside a sorry rule (SORRY6-1)": CLEAN,
+}
+
+
+def fact(name: str, line: int, oracles: str = "", rests_on: str = "") -> str:
+    return f"{name} line:{line}: oracles={oracles} rests_on={rests_on}"
+
+
+def sorried(name: str, line: int, rests_on: str = "") -> str:
+    return fact(name, line, "skip_proof", rests_on)
+
+
+LEMMAS = {
+    "clean: by simp": fact("c1", 6),
+    "clean: using a clean lemma": fact("c2", 6),
+    "clean: an Isar proof": fact("c3", 6),
+    "clean: an apply chain on two subgoals": fact("c4", 6),
+    "clean: a have host": fact("c5", 6),
+    "a sorry lemma used by name": sorried("d1", 6, "m2_false"),
+    "a simp rule resting on sorry": sorried("d2", 6, "bad"),
+    "an Isar proof resting on a sorry lemma": sorried("d3", 6, "m2_false"),
+    "a have host, the proof uses a sorry lemma": sorried("d4", 6, "m2_false"),
+    # a local fact has no name in the stored lemma's record: the text's sorry line names it
+    "a have sorry fact used (ISA-1)": sorried("h1", 6),
+    # Isabelle records a sorry only where a result uses it: the record is clean, the text is not
+    "a have sorry fact not used (ISA-1c)": fact("h2", 6),
+    "a lemma that keeps a sorry, used (SORRY3-1a)": sorried("ha", 6) + " | " + sorried("hc", 10, "ha"),
+    "control: that lemma with both subgoals proved (SORRY3-1a)": fact("ha0", 6) + " | " + fact("hc0", 10),
+    "instance sorry, by (rule add.commute) (SORRY3-4)": sorried("ti", 13, "arity_ab_semigroup_add_foo"),
+    "instance sorry, by simp (SORRY3-4)": sorried("ti2", 13, "arity_ab_semigroup_add_foo"),
+    "f.simps after termination sorry": sorried("i3", 9),
+    # the assumption's rule enters at the export or the enclosing goal, used or not
+    "obtain sorry, the proof uses the fact (SORRY3-2, ISA-3)": sorried("o1", 6),
+    "obtain sorry, the proof does not use the fact (ISA-3c)": sorried("o2", 6),
+    "the obtain chain (SORRY6-4)": sorried("o3", 6),
+    "a found Isar proof whose have uses the obtained fact (SORRY7-1)": sorried("o4", 6),
+    "a found Isar proof whose have is unrelated (RV6-1)": sorried("o4b", 6),
+    "an unrelated have beside an obtain sorry (RV6-1, ISA-P1)": sorried("o5", 6),
+    "a have derived from the obtained fact (ISA-P2)": sorried("o6", 6),
+    "consider sorry, a case fact used (decision 4, ISA-4)": sorried("q1", 6),
+    "consider sorry, a case fact not used (ISA-4c)": sorried("q2", 6),
+    "a closed case premise used through metis (SORRY7-2)": sorried("q3", 7),
+    "a sorry induction rule, the step uses its hypothesis (decision 4, ISA-5)":
+        sorried("my_ind", 6) + " | " + sorried("i1", 7, "my_ind"),
+    "termination sorry, f.induct's hypothesis (ISA-6)":
+        sorried("g.induct", 8) + " | " + sorried("i2", 9, "g.induct"),
+    "apply style, subgoal premises after a sorry rule (ISA-7)": sorried("i4", 7, "my_ind"),
+    "a sorry in another case (ISA-8)": sorried("i5", 6),
+    "apply-style host: the host's sorry lemma used again (SORRY3-1b)": sorried("a", 8, "b"),
+    "apply-style host: a clean proof after a sorry lemma's step (SORRY3-1b)": sorried("a2", 8, "b"),
+    "apply-style host after a subgoal sorry sibling (SORRY3-1a)": sorried("a3", 6),
+    "apply-style host, two subgoals, a chain resting on a simp sorry rule": sorried("a5", 6, "bad"),
+    "a schematic host goal, clean": fact("s1", 6),
+    "a schematic host goal, the proof uses a sorry lemma": sorried("s2", 6, "m2_false"),
+    # a theorem with no name is not stored (specification.ML:409-410): nothing to read
+    "an unnamed lemma": "stored: none",
+    "a found proof that does not close its goal": "n1 line:6: failed=Failed to finish proof (line 7):",
+    "the found proof uses a fact whose proof failed":
+        "fp line:6: failed=Failed to apply initial proof method (line 8):",
+    "a failed case beside a sorry rule (SORRY6-1)":
+        "lf line:7: failed=Failed to apply initial proof method (line 9):",
+}
+LEMMA_FAILED_AT = {
+    "a found proof that does not close its goal": "Failed to finish proof (line 7):",
+    "the found proof uses a fact whose proof failed": "Failed to apply initial proof method (line 8):",
+    "a failed case beside a sorry rule (SORRY6-1)": "Failed to apply initial proof method (line 9):",
+}
+
+CHECKED = {
+    "two subgoals: apply, prefer 2 apply, a method that fails":
+        "rests_on_sorry=bad\tapply simp | clean=\tprefer 2 apply simp"
+        " | unchecked=Failed to apply proof method:\tapply (rule TrueI)",
+    "a last qed with a method": "unchecked=Illegal application of proof command in \"prove\" mode\tqed simp",
+    "an obtained fact used": "clean=\tusing hk by blast | clean=\tby blast",
+    "a have sorry fact used": "rests_on_sorry=h\tusing h by simp | clean=\tby simp",
+    "an instance arity": "rests_on_sorry=arity_ab_semigroup_add_foo\tby (rule add.commute)",
+    "a sorry rule's hypothesis used directly": "clean=\tusing 2 by simp",
+    "a fact whose proof failed":
+        "unchecked=could not be read: Failed to apply initial proof method (line 8):\tusing h by simp",
+}
+CHECKED_FAILED_AT = {"a fact whose proof failed": "Failed to apply initial proof method (line 8):"}
+
+HAMMER = {
+    "simp only, two subgoals": "outcome=some | method=apply simp",
+    "simp only, two subgoals, a simp sorry lemma":
+        "outcome=some | rests_on_sorry=bad\tapply simp | rests_on_sorry=bad, m2_false\tusing m2_false apply simp",
+    "simp only, an unrelated have chained beside an obtain sorry": "outcome=some | method=by simp",
+    "simp only, Rv63Over, host show ?case": "outcome=some | method=by simp",
+    "simp only, Rv63Over, host using hk k_def": "outcome=some | method=by simp",
+    "simp only, Rv63Over, host using 2": "outcome=some | method=by simp",
+}
+
+
+def _tabs(s: str) -> str:
+    """The record prints a tab as a space (one line per answer)."""
+    return s.replace("\t", " ")
+
+
+def _assert_modes(kind: str, spec: Dict[str, str], failed_at: Dict[str, object]) -> None:
+    got = answers(kind)
+    assert set(got) == set(spec), (sorted(set(spec) - set(got)), sorted(set(got) - set(spec)))
+    for label, want in spec.items():
+        modes = got[label]
+        assert set(modes) == set(MODES), (label, modes)
+        stop = failed_at.get(label)
+        if stop:  # no document without parallel proofs: it stops at the failed proof
+            assert modes[PLAIN] == f"document stops: {stop}", (label, modes[PLAIN])
+            assert modes[PARALLEL] == modes[WORKER] == _tabs(want), (label, modes)
+        else:
+            assert modes[PLAIN] == modes[PARALLEL] == modes[WORKER] == _tabs(want), (label, modes)
+
+
+# --- the record itself ----------------------------------------------------------------------------
+
+
+def test_the_record_is_of_the_current_repl_ml() -> None:
+    head = RECORD.read_text(encoding="utf-8").splitlines()[0]
+    sha = hashlib.sha256(REPL_ML.read_bytes()).hexdigest()
+    assert head == f"# REPL.ML sha256 {sha}", (
+        "REPL.ML changed since tests/fixtures/sorry_check_record.txt was recorded: rerun "
+        "tests/ml_harness/run_in_container.sh --record in the local container")
+
+
+def test_the_modes_are_what_they_say() -> None:
+    """The document forks in the parallel modes and not in the plain one; the third mode's check
+    runs where a PIDE query runs, an interactive worker that would fork a `by` (the check turns
+    that off for its own replay, interactive.ML:36-37)."""
+    got = answers("mode")
+    assert "fork_by=false" in got["document"][PLAIN] and "parallel_proofs()=0" in got["document"][PLAIN]
+    for mode in (PARALLEL, WORKER):
+        assert "interactive=true" in got["document"][mode] and "fork_by=true" in got["document"][mode]
+    assert "interactive=true" in got["check"][WORKER] and "fork_by=true" in got["check"][WORKER]
+    assert all("proofs_level=0" in a for modes in got.values() for a in modes.values())
+
+
+# --- A1: the rows (Q1) ----------------------------------------------------------------------------
+
+
+def test_every_row_answers_as_specified_in_every_mode() -> None:
+    _assert_modes("row", ROWS, FAILED_AT)
+
+
+def test_the_check_s_own_goal_changes_no_found_proof() -> None:
+    """The wrap: the found proof run as Isar commands at the host itself is accepted exactly when
+    the check ran it to its end (``checked=1``), and at an Isar host ``this`` holds the oracles the
+    row reads (or both readings raise)."""
+    rows, wraps = answers("row"), answers("wrap")
+    assert set(rows) == set(wraps)
+    for label, modes in wraps.items():
+        for mode, wrap in modes.items():
+            row = rows[label][mode]
+            if wrap.startswith("document stops:"):
+                assert row == wrap
+                continue
+            assert wrap.startswith("direct=ok") == row.startswith("checked=1"), (label, mode, wrap, row)
+            if " | this=" in wrap:
+                this = wrap.split(" | this=", 1)[1]
+                if this.startswith("RAISED "):
+                    assert "error=could not be read: " + this[len("RAISED "):] in row, (label, row)
+                else:
+                    oracles = ",".join(p[len("oracle="):] for p in row.split(" | ") if p.startswith("oracle="))
+                    assert this == oracles, (label, mode, this, row)
+
+
+def _json_of(answer: str) -> Dict[str, object]:
+    """The JSON Scala makes of the row's answer lines (Document_Utils.fill_check_at_command_json):
+    the exact object of CONTRACT §1."""
+    parts = answer.split(" | ")
+
+    def values(key: str) -> List[str]:
+        return [p[len(key) + 1:] for p in parts if p.startswith(key + "=")]
+
+    return {"checked": values("checked") == ["1"], "skip_proof": values("skip_proof") == ["1"],
+            "oracles": values("oracle"), "rests_on": values("rests_on"),
+            "error": (values("error") or [None])[0]}
+
+
+def test_the_real_answers_fixture_is_the_record_s_server_mode() -> None:
+    """``tests/fixtures/row_check_answers.json``: one real answer per row case, the JSON Scala
+    makes of the record's ``[parallel, check in a worker]`` lines (the server's mode), for the fill
+    job's own tests."""
+    fixture = json.loads(ANSWERS.read_text(encoding="utf-8"))
+    rows = answers("row")
+    assert fixture == {label: _json_of(modes[WORKER]) for label, modes in sorted(rows.items())}
+    assert all(set(a) == {"checked", "skip_proof", "oracles", "rests_on", "error"} for a in fixture.values())
+
+
+# --- A2: the lemmas (Q3) --------------------------------------------------------------------------
+
+
+def test_every_lemma_record_answers_as_specified_in_every_mode() -> None:
+    _assert_modes("lemma", LEMMAS, LEMMA_FAILED_AT)
+
+
+def test_every_lemma_record_agrees_with_thm_oracles() -> None:
+    """Each record's oracles are Isabelle's own Thm_Deps.all_oracles of the fact (the harness
+    prints DISAGREES otherwise; a reading that raises raises in both)."""
+    assert not [a for modes in answers("lemma").values() for a in modes.values() if "DISAGREES" in a]
+
+
+# --- A4: the interactive check --------------------------------------------------------------------
+
+
+def test_every_interactive_check_answers_as_specified_in_every_mode() -> None:
+    _assert_modes("checked", CHECKED, CHECKED_FAILED_AT)
+    _assert_modes("hammer", HAMMER, {})
+
+
+def test_no_interactive_answer_names_an_assumption_or_may_rest_on() -> None:
+    got = list(answers("checked").values()) + list(answers("hammer").values())
+    assert not [a for modes in got for a in modes.values() if "may_rest_on" in a or "assumption " in a]
+
+
+def test_the_interactive_wrap_follows_the_check() -> None:
+    """Each suggestion run at the host itself: ``ok`` exactly when the check read it (clean,
+    rests_on_sorry, or could not be read), ``failed`` with Isabelle's line exactly when the check
+    says unchecked with that line."""
+    checked, wraps = answers("checked"), answers("wrap checked")
+    assert set(checked) == set(wraps)
+    for label, modes in wraps.items():
+        for mode, wrap in modes.items():
+            if wrap.startswith("document stops:"):
+                assert checked[label][mode] == wrap
+                continue
+            verdicts = checked[label][mode].split(" | ")
+            directs = wrap.split(" | ")
+            assert len(verdicts) == len(directs)
+            for verdict, direct in zip(verdicts, directs):
+                kind, _, why = verdict.partition("=")
+                if direct.startswith("ok "):
+                    assert kind in ("clean", "rests_on_sorry") or why.startswith("could not be read: "), (
+                        label, verdict)
+                else:
+                    assert kind == "unchecked" and direct.startswith("failed: "), (label, verdict, direct)
+                    assert why.split(" ")[0] == direct[len("failed: "):].split(" ")[0], (label, verdict, direct)
