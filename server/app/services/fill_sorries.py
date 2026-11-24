@@ -194,6 +194,14 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
         reps = {r.target.index: r.replacement for r in self.results if r.replacement}
         return build_patch(self.text, self.targets, reps)
 
+    def split_pass_text(self) -> Tuple[str, List[int]]:
+        """The split pass's text: the submitted text with only the split skeletons in. Every other
+        target keeps its `sorry`, as in pass 1, so a leaf is checked where no other row's proof
+        stands in (owner D2, seventh round; LEMMA8-1): no row depends on another row's proof."""
+        reps = {r.target.index: r.replacement for r in self.results
+                if r.replacement and r.stage == fill_stages.STAGE_SPLIT}
+        return build_patch(self.text, self.targets, reps)
+
     def to_dict(
         self, queue_wait_s: float = 0.0, extra: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:

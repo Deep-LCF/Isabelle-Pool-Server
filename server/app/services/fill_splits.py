@@ -50,13 +50,15 @@ def split_with_leaves(k: int, methods: List[Optional[str]]) -> str:
 
 
 def skeleton_spans(job: Any, bad: List[int]) -> Dict[int, Tuple[int, int]]:
-    """Where each split skeleton's leaves lie in the second pass's text (``job.patched_text()``):
+    """Where each split skeleton's leaves lie in the second pass's text (``job.split_pass_text()``:
+    the submitted text with only the split skeletons in, owner D2):
     ``{split target index: (first line, last line)}``, 1-based. A replacement moves every
     target after it (document order) down by the lines it adds (audit F4). A skeleton's ``subgoal``
     lines are the ones after the split ``sorry``'s own line, up to its ``done``: the text's own
     ``subgoal sorry`` on that line (one-line apply style) is not a leaf (re-audit G4)."""
-    reps = {r.target.index: r.replacement for r in job.results if r.replacement}
     splits = {r.target.index for r in job.results if r.stage == STAGE_SPLIT}
+    reps = {r.target.index: r.replacement for r in job.results
+            if r.replacement and r.target.index in splits}  # only the skeletons are in that text
     spans: Dict[int, Tuple[int, int]] = {}
     shift = 0
     for t in sorted(job.targets, key=lambda x: (x.line, x.col)):

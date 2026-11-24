@@ -643,23 +643,27 @@ def test_g5_f4_end_to_end_the_text_s_own_subgoal_sorry_lines_take_no_leaf() -> N
     assert body["patched_text"].count("subgoal sorry") == 2  # L1's own, untouched
 
 
-def test_g5_f4_a_proved_apply_chain_before_a_split_moves_its_leaves() -> None:
-    """Agent F (mutation M4d: only split replacements move the later spans): a two-subgoal lemma
-    proved by a three-line apply chain, then a split."""
+def test_g5_f4_a_proved_apply_chain_before_a_split_does_not_move_its_leaves() -> None:
+    """A two-subgoal lemma proved by a three-line apply chain, then a split. Since the seventh
+    round (owner D2, LEMMA8-1) the split pass reloads the submitted text with only the split
+    skeletons in: the proved chain is not in that text, so it moves no leaf (Agent F's mutation
+    M4d, "only split replacements move the later spans", is now the rule); the final patched_text
+    holds both."""
     from test_premerge_fixes import _CONJ, _split_session, run_split_job  # pylint: disable=import-outside-toplevel
     from test_premerge_fixes import _proved  # pylint: disable=import-outside-toplevel
 
     text = 'lemma a: "A \\<and> B"\n  apply (rule conjI)\n  sorry\nlemma L2: "C \\<and> D"\n  sorry\n'
     cmds = [_cmd(0, "lemma", 1), _cmd(1, "apply", 2), _cmd(2, "sorry", 3, col=3),
             _cmd(3, "lemma", 4), _cmd(4, "sorry", 5, col=3)]
-    reload_cmds = [_cmd(0, "lemma", 1), _cmd(1, "apply", 2), _cmd(2, "apply", 3), _cmd(3, "apply", 4),
-                   _cmd(4, "done", 5), _cmd(5, "lemma", 6), _cmd(6, "apply", 7), _cmd(7, "subgoal", 8),
-                   _cmd(8, "sorry", 8, col=11), _cmd(9, "subgoal", 9), _cmd(10, "sorry", 9, col=11),
-                   _cmd(11, "done", 10)]
+    # the split pass's text: a's own sorry stays (its proved chain is not in it), L2's skeleton in
+    reload_cmds = [_cmd(0, "lemma", 1), _cmd(1, "apply", 2), _cmd(2, "sorry", 3, col=3),
+                   _cmd(3, "lemma", 4), _cmd(4, "apply", 5), _cmd(5, "subgoal", 6),
+                   _cmd(6, "sorry", 6, col=11), _cmd(7, "subgoal", 7), _cmd(8, "sorry", 7, col=11),
+                   _cmd(9, "done", 8)]
     two = {"ok": True, "subgoals": 2, "goal": "A", "shape": "atom", "split": 1, "try0": ""}
     replies = {(1, 1): {"found": True, "subgoals": 2, "results": ["outcome=some", "method=by simp"]},
                (1, 2): {"found": True, "subgoals": 2, "results": ["outcome=some", "method=by blast"]},
-               (7, 1): _proved("by simp"), (9, 1): _proved("by auto")}
+               (5, 1): _proved("by simp"), (7, 1): _proved("by auto")}
     body = run_split_job(_split_session(replies, {1: two, 3: _CONJ}, reload_cmds), text, cmds)
     rows = body["results"]
     assert rows[0]["outcome"] == "proved" and rows[1]["outcome"] == "proved", rows

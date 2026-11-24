@@ -407,14 +407,15 @@ def stage_counts(results: List[Any]) -> Dict[str, int]:
 
 
 async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, result_cls: Any) -> None:
-    """Load the pass-1 patch (proved replacements plus split skeletons), attack
+    """Load the submitted text with only the split skeletons in (owner D2: every other target keeps
+    its `sorry`, as in pass 1, so no leaf rests on another row's proof; LEMMA8-1), attack
     the skeletons' leaves with try0 and the hammer (no further split), then
     close out each split target: kept with its proved leaves, or reverted. Nothing starts after
     ``max_total_s`` (verify J12): a split whose leaves were not tried is the hammer's verdict."""
     if past_deadline(job):
         _unsplit_all(job)
         return
-    patched, bad = job.patched_text()
+    patched, bad = job.split_pass_text()
     watch = fill_memory.Watch(manager, job, session, "a fill job's split-pass reload")
     reload = reload_call(manager, job, session, patched, watch)  # a memory error resets it (FILL5-3)
 
