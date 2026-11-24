@@ -228,7 +228,7 @@ def test_a5_a_body_without_the_lemmas_field_gets_no_lemma_line():
     assert not [a for a in _advice(body) if "lemma" in a.lower()]
 
 
-def test_a5_the_404_record_gives_the_lemma_line(tmp_path):
+def test_a5_the_404_record_gives_the_lemma_line():
     """The 404 ``session_gone`` record (``fill_job``) carries ``lemmas: null`` and its cause: the
     LSP's result says the lemmas were not checked."""
     import httpx  # pylint: disable=import-outside-toplevel
