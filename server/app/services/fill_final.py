@@ -305,7 +305,9 @@ def drop(job: Any, row: Any, why: str) -> None:
 def _reclose_splits(job: Any, before: Dict[int, List[Optional[str]]],
                     why: str = "the final check refused a leaf's proof") -> None:
     """A split whose leaf lost its proof here is closed again with the leaves it keeps; one with a
-    leaf never tried says so (re-audit FILL-2), never "none proved"."""
+    leaf never tried says so (re-audit FILL-2), never "none proved", with the leaves' own cause
+    (a cancel, the budget), and adds why the check took a leaf's proof (fifth fix round A4,
+    FILL6-4)."""
     for r in job.results:
         leaves = (getattr(job, "leaves_by_split", None) or {}).get(r.target.index)
         if r.stage != fill_splits.STAGE_SPLIT or not leaves:
@@ -315,8 +317,11 @@ def _reclose_splits(job: Any, before: Dict[int, List[Optional[str]]],
             continue
         if all(fill_splits.tried(lr) for lr in leaves):
             fill_splits.finish_split(r, methods, why)
-        else:
-            fill_splits.close_split(r, leaves, methods, why)
+            continue
+        untried_why = getattr(r, "untried_why", None)
+        fill_splits.close_split(r, leaves, methods, untried_why or why)
+        if untried_why and r.stage == fill_splits.STAGE_SPLIT:
+            r.reason = f"{r.reason}; {why}"
 
 
 def _methods(job: Any) -> Dict[int, List[Optional[str]]]:

@@ -101,6 +101,7 @@ class TargetResult:
     candidate: Any = None  # fill_checks.Candidate: a proof the final check may use (A4)
     pending: bool = False  # a candidate in patched_text until the final check confirms it
     before_final: Any = None  # (outcome, reason, stage, depends_on) before it was put in
+    untried_why: Optional[str] = None  # a split: why some of its leaves were not tried (FILL6-4)
 
     def to_dict(self, running: bool = False) -> Dict[str, Any]:
         """The §3.2 row for this target (``fill_results.row_body``)."""

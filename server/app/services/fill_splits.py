@@ -153,6 +153,7 @@ def close_split(result: Any, leaves: List[Any], methods: List[Optional[str]],
     if why is None or not untried:
         finish_split(result, methods, None)
         return
+    result.untried_why = why  # a later close for another reason keeps it (fill_final, FILL6-4)
     for lr in untried:
         lr.reason = lr.reason or f"{why} before this leaf was tried"
     if len(untried) == len(leaves):

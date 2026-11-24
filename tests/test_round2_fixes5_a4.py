@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any
+from typing import Any, List, Tuple
 
+from server.app.services import fill_final, fill_splits
 from server.app.services import fill_sorries as fs
-from server.app.services.fill_ends import StoppedBy
+from server.app.services.fill_ends import CheckCause, StoppedBy
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess
 
@@ -94,3 +95,40 @@ def test_fill6_3_a_poisoned_jobs_own_discard_closes_the_job(monkeypatch: Any) ->
     assert job.final_check is not None and job.final_check["status"] == "not_run"
     assert job.stopped_by is StoppedBy.SESSION_LOST and job.final_check["cause"] == "session_lost"
     assert all(r.reason for r in job.results)  # every untried row says why
+
+
+# --- FILL6-4 and A1-m4: a reclosed split keeps its leaves' own "not tried" cause ------------------
+
+
+def _split_job() -> Tuple[fs.FillJob, Any, List[Any]]:
+    """lemma a (t0) proved with depends_on (waits); lemma c (t1) split into 3 leaves: leaf 1 proved
+    while t0 waited (depends_on [t0]), leaf 2 tried (none), leaf 3 not tried (the job was
+    cancelled)."""
+    text = 'lemma a: "A" sorry\nlemma c: "C & D & E" sorry\n'
+    cmds = [C(0, "lemma", 1), C(1, "sorry", 1, 14), C(2, "lemma", 2), C(3, "sorry", 2, 22)]
+    job = fs.FillJob(session_id="s", text=text, timeout_s=5, max_total_s=60.0, provers="",
+                     targets=fs.extract_targets(cmds))
+    t0, t1 = job.results
+    t0.outcome, t0.replacement, t0.depends_on = "proved", "using b by simp", [99]  # waits
+    t1.stage, t1.split_k, t1.shape = fill_splits.STAGE_SPLIT, 3, "conj"
+    leaves = [fs.TargetResult(target=fs.SorryTarget(index=10 + 2 * i, host_index=9 + 2 * i, line=3 + i,
+                                                    node_line=4 + i, col=9, end_col=14, host_kind="subgoal"))
+              for i in range(3)]
+    leaves[0].outcome, leaves[0].replacement, leaves[0].depends_on = "proved", "by simp", [t0.target.index]
+    leaves[1].outcome = "none"
+    leaves[2].reason = "the job was cancelled before this leaf was tried"
+    job.leaf_results, job.leaves_by_split, job.pass2_waits = leaves, {t1.target.index: leaves}, [t0.target.index]
+    job.splits_closed = True
+    fill_splits.close_split(t1, leaves, fill_splits.methods_of(t1, leaves), "the job was cancelled")
+    return job, t1, leaves
+
+
+def test_fill6_4_a_reclosed_split_keeps_the_leaves_own_not_tried_cause() -> None:
+    job, t1, leaves = _split_job()
+    assert t1.reason == "split into 3 leaves, 1 proved; 1 not tried (the job was cancelled)"
+    fill_final.skip(job, "the job stopped (cancelled)", CheckCause.RELEASE)
+    assert t1.outcome == "none" and t1.replacement is None
+    assert "1 not tried (the job was cancelled)" in t1.reason
+    assert "not tried (the final check" not in t1.reason
+    assert "the final check could not confirm a leaf's proof" in t1.reason  # why leaf 1 lost its proof
+    assert leaves[2].reason == "the job was cancelled before this leaf was tried"
