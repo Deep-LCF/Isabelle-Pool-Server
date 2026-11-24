@@ -264,7 +264,8 @@ and `max_total_s` as the job's budget. A server older than the row fields gets a
 (`confirmed: false`) is "prove by hand". Each lemma's verdict gets its own line: `rests_on_sorry`
 names the sorried theorems and the lines of a `sorry` left in its text, `cannot_be_read` gives
 Isabelle's error, and `lemmas: null` says the lemmas were not checked and why (the final load's
-cause). A
+cause). What Isabelle's records cannot show is listed once, in `client/fill_limits.py`
+(`FILL_CHECK_LIMITS`); the tool's description is generated from that list. A
 scratch call's lost session (`discarded`, `session_gone`) says that your next scratch call takes a
 fresh scratch session. The ATP processes a step spawns are attributed to the file's session as
 `sledgehammer_mb` (the server's `/api/v1/memory` rows; `isabelle_list_sessions` shows it once a

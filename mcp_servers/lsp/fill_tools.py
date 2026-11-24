@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional, TypeVar
 
 import httpx
 from mcp.server.fastmcp import Context
+
+from client.fill_limits import limits_text
 
 from ..common import dump_json as _j
 from ..common import is_lost
@@ -92,7 +94,19 @@ async def _status(binding: Any) -> Dict[str, Any]:
         raise
 
 
+_F = TypeVar("_F", bound=Callable[..., Any])
+
+
+def _with_limits(fn: _F) -> _F:
+    """Append the check's one known-limits list (``client/fill_limits.py``) to the tool's
+    description, before ``tool()`` registers it (replacement round A7: generated, no hand-kept
+    copy, REC7-1)."""
+    fn.__doc__ = (fn.__doc__ or "").rstrip() + "\n    " + limits_text()
+    return fn
+
+
 @tool()
+@_with_limits
 async def isabelle_fill_sorries(
     file_path: str,
     timeout_s: Optional[int] = None,
