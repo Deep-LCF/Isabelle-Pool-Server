@@ -11,6 +11,9 @@ a command Isabelle did not accept leaves ``patched_text`` (``confirmed: false``,
 ``patched_text`` is loaded once more, so the session's document holds the text the caller gets.
 A second load that still rejects a proof drops it too, and ``final_check`` says so
 (``second_check``). A row's verdict is its step's (``fill_checks``): the load never re-reads it.
+The load that accepts every kept proof also reads, in its own operation, Isabelle's record of each
+lemma of the text (``fill_lemmas``): the body's ``lemmas``, which describe the ``patched_text`` the
+caller gets (null when no load ran, or when the text it loaded is not ``patched_text``).
 
 No load runs (``final_check.status: not_run``; every row keeps ``confirmed: null``) for a job the
 server stopped after a memory error (a load is the heaviest step: the suspension holds every
@@ -32,10 +35,11 @@ from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import StrictRefused
-from server.app.services import (fill_checks, fill_ends, fill_memory, fill_patch, fill_splits,
+from server.app.services import (fill_checks, fill_ends, fill_lemmas, fill_memory, fill_patch, fill_splits,
                                  memory_suspension, session_ops)
 from server.app.services.fill_ends import CheckCause
-from server.app.services.backend_waits import discard_if_poisoned, report_call_wait_s
+from server.app.services.backend_waits import discard_if_poisoned, probe_wait_s, report_call_wait_s
+from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.fill_rows import ended_record as ended_record, kept as kept  # their old home
 from server.app.services.success_checker import SH_PROVED
 
@@ -54,8 +58,8 @@ class Failed(Exception):
 
 
 def wait_s(job: Any) -> float:
-    """The final load's operation."""
-    return report_call_wait_s(job.load_timeout)
+    """The final load's operation: the load, then the read of its record."""
+    return report_call_wait_s(job.load_timeout) + probe_wait_s()
 
 
 def eta_s(job: Any) -> Tuple[float, float]:
@@ -182,9 +186,19 @@ class NotNow(Exception):
         self.cause = cause
 
 
-def _load(manager: Any, job: Any, session: Any, plan: Plan, watch: fill_memory.Watch) -> List[Dict[str, Any]]:
-    """In the operation's thread: load the plan's text as the split pass's reload does, and return
-    the load's commands. Raises ``Failed`` when the load gives no report to read. Reads nothing of
+class Loaded(NamedTuple):
+    """What one final load gives: its commands, and Isabelle's record of the text's facts when the
+    load accepted every planned proof (else None: the text will change)."""
+
+    commands: List[Dict[str, Any]]
+    records: Optional[fill_lemmas.Records]
+
+
+def _load(manager: Any, job: Any, session: Any, plan: Plan, watch: fill_memory.Watch) -> Loaded:
+    """In the operation's thread: load the plan's text as the split pass's reload does; when the
+    load rejects no planned proof, read the text's record (``fill_lemmas.lemma_records``) under the
+    memory hooks with the load's watch, so a prover that dies there is read from the load's start
+    (FILLEND6-4's rule). Raises ``Failed`` when the load gives no report to read. Reads nothing of
     the job that may change meanwhile (A2): the plan holds it. A prover that died after Poly/ML's
     out-of-store line ran out of memory (``watch``, B1, MCP5-4)."""
     from server.app.services import fill_stages  # noqa: PLC0415  (cycle)
@@ -199,7 +213,15 @@ def _load(manager: Any, job: Any, session: Any, plan: Plan, watch: fill_memory.W
         raise Failed(f"the load timed out (load_timeout {job.load_timeout:g} s)")
     if result is None:
         raise Failed("the load gave no answer")
-    return list(report.get("commands") or [])
+    commands = list(report.get("commands") or [])
+    if rejections(plan, commands)[0]:
+        return Loaded(commands, None)
+    records, died = run_with_memory_hooks(lambda: fill_lemmas.lemma_records(session), session, watch)
+    if died:
+        watch.after((records, died))
+        raise Failed(fill_memory.text(watch, died, "its record read"), cause=CheckCause.SESSION_LOST,
+                     memory=watch.line if watch.died else None)
+    return Loaded(commands, records)
 
 
 def drop(job: Any, row: Any, why: str) -> None:
@@ -248,8 +270,10 @@ def after_end(job: Any, row: Any) -> None:
     """A proof that landed after the final load had fixed its text (a step that outlasted the
     cancel's wait, J1; fourth fix round A2, FILL5-2): no load covered it, so its ``confirmed``
     stays null, and a final check that has ended says the document no longer holds
-    ``patched_text``."""
+    ``patched_text``; its ``lemmas`` no longer describe ``patched_text``, so there are none."""
     fc = getattr(job, "final_check", None)
+    if fc is not None:
+        job.lemmas = None
     if fc is not None and fc.get("document_holds_patched_text"):
         fc.update(document_holds_patched_text=False,
                   note=f"the session's document does not hold patched_text (the proof at line "
@@ -328,7 +352,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
             plan = plan_of(job)  # before the lock wait: a late result is no part (A2)
             watch = fill_memory.Watch(manager, job, session, "a fill job's final load")  # B1
 
-            def call(p: Plan = plan, w: fill_memory.Watch = watch) -> List[Dict[str, Any]]:
+            def call(p: Plan = plan, w: fill_memory.Watch = watch) -> Loaded:
                 job.final_loads += 1  # final_check.loads on any path (MCP6-1)
                 return _load(manager, job, session, p, w)
 
@@ -336,7 +360,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                 fut = await session_ops.start_op(session, call, wait_s(job),
                                                   check=_load_check(manager, job, session))
                 watch.attach(fut)  # its memory error: the server-wide part runs (FILL4-3, B1)
-                commands = await asyncio.shield(fut)
+                loaded = await asyncio.shield(fut)
             except NotNow as exc:  # nothing was loaded: the status says why (FILL4-2, -4, -8)
                 job.final_loaded = n == 2  # the document holds the text still, or the first load's
                 _set(job, "not_run" if n == 1 else "not_confirmed", n - 1, str(exc), exc.cause)
@@ -348,11 +372,13 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                 await watch.settled()  # as a fill step's (FILL4-3): suspends only at critical
                 return
             job.document_text = plan.text
-            rejected, unseen = rejections(plan, commands)
+            rejected, unseen = rejections(plan, loaded.commands)
             for r, _span in plan.rows:
                 if id(r) not in rejected and r not in unseen:
                     r.confirmed = True
             if not rejected:
+                if loaded.records is not None and plan.text == job.patched_text()[0]:  # no late proof
+                    job.lemmas = fill_lemmas.verdicts(loaded.commands, loaded.records, plan.text)
                 if unseen:
                     lines = ", ".join(str(r.target.line) for r in unseen)
                     _set(job, "not_confirmed", n, f"the load's report holds no command where the proofs at line "

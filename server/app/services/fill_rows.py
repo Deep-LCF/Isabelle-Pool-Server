@@ -39,8 +39,8 @@ def ended_record(body: Dict[str, Any], why: str) -> Dict[str, Any]:
     """A running job's status body as the record of an end that runs no final load and leaves no
     job to read (a discard: the prover died or the session was poisoned; G18, FILL4-1): ``status:
     error``; a row not reached says why, with the end's word (``cut_by``); no lemma was checked
-    (``lemmas: null``); ``stopped_by`` says ``session_lost`` unless the job already named its stop
-    (C1)."""
+    (``lemmas: null``, ``final_check.cause`` says why); ``stopped_by`` says ``session_lost`` unless
+    the job already named its stop (C1)."""
     def row(r: Dict[str, Any]) -> Dict[str, Any]:
         r = dict(r)
         if r.get("outcome") == "pending":
@@ -66,4 +66,5 @@ def ended_record(body: Dict[str, Any], why: str) -> Dict[str, Any]:
             "loads": (fc or {}).get("loads", 0), "reason": why if needed else None,
             "cause": fill_ends.word(cause) if needed else None, "document_holds_patched_text": False,
             "note": f"the session's document does not hold patched_text ({why})"}
+        out["lemmas"] = None  # no final load ended: no lemma was checked
     return out

@@ -12,6 +12,7 @@ outcome and candidates.
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any, Dict, List, Optional
 
 from server.app.services import fill_checks
@@ -70,6 +71,14 @@ def hammer(table: Dict[int, str]) -> Any:
         return {"found": True, "subgoals": 1,
                 "results": [f"Try this: {method} (2 ms)"] if method else ["No proof found"]}
     return run
+
+
+def slow_b(s: Any, index: int, g: int, isar: bool) -> Any:
+    """a (host 0) is proved by ``by simp`` at once; b's step (host 2) is slow and finds nothing: an
+    end that lands while it runs ends the job before its own end."""
+    if index == 2:
+        time.sleep(0.4)
+    return hammer({0: "by simp"})(s, index, g, isar)
 
 
 def run_job(sess: Sess, text: str, cmds: List[Dict[str, Any]], **kw: Any) -> Any:
@@ -233,7 +242,7 @@ def test_a_command_before_the_proof_on_its_line_is_not_the_proofs() -> None:
 
 def test_an_end_with_no_final_load_leaves_confirmed_null() -> None:
     """A release ends the job with no load: the row keeps its step's verdict, ``confirmed: null``."""
-    sess = Sess({(0, "by simp"): clean()}, [], hammer=hammer({0: "by simp"}))
+    sess = Sess({(0, "by simp"): clean()}, [], hammer=slow_b)
 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access

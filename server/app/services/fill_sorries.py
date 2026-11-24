@@ -145,6 +145,7 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     final_phase: bool = False  # the final load runs (fill_final)
     final_loaded: bool = False  # its load began: the document is not the text (pass 2, MCP-4)
     final_loads: int = 0  # the final loads whose operation began (final_check.loads)
+    lemmas: Optional[List[Dict[str, Any]]] = None  # the lemma verdicts of the final load (fill_lemmas)
     ending: bool = False  # someone closes the job (its own end, or a cancel): others wait (C2)
     ended: Optional["asyncio.Event"] = None  # set once the status is terminal
     document_text: Optional[str] = None  # what the session's document holds (None: reset, unknown)

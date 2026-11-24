@@ -2,8 +2,8 @@
 fill job's loads and its dying provers).
 
 Every operation of a fill job that loads or runs on its prover (a sledgehammer step, the try0 and
-nitpick probe, the split pass's reload, the final check's load and its checks: fifth fix round C4,
-FILLEND6-4) and the fill POST's load read a memory error as the execution routes do
+nitpick probe, the split pass's reload, the final load and the read of its record: fifth fix round
+C4, FILLEND6-4) and the fill POST's load read a memory error as the execution routes do
 (``routes/execution.py``, ``_died_of_memory``; round 2 fixes F2):
 
 - a prover that died after Poly/ML's own out-of-store line ran out of memory: the line is read
