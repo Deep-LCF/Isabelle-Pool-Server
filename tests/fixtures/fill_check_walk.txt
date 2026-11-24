@@ -134,3 +134,9 @@ CASE proof (rule r), a sorry rule, fix and assume [forked] => sorry_hyp=ih	line:
 CASE a sorry induction rule, a have inside the case uses its hypothesis [forked] => proves_local=h	line:11 | sorry_hyp=2	line:10	Scratch.my_ind	my_ind | prior=my_ind
 CASE a sorry induction rule, an obtained fact of the case is no case premise [forked] => check=ok | may_rest_on=2	line:10	the obtain of hk | prior=my_ind
 CASE f.induct after termination sorry, the step uses its hypothesis [forked] => sorry_hyp=2	line:12	Scratch.g.induct	g.induct | prior=g.induct
+CASE hammer simp only, Rv63Over, host show ?case (the line's first command) [forked] => outcome=some | method=by simp
+CASE hammer simp only, Rv63Over, host show ?case (the line's first command) [not forked] => outcome=some | method=by simp
+CASE hammer simp only, Rv63Over, host using hk k_def [forked] => outcome=some | method=by simp | may_rest_on=2	hk	by simp
+CASE hammer simp only, Rv63Over, host using hk k_def [not forked] => outcome=some | method=by simp
+CASE hammer simp only, Rv63Over, host using 2 [forked] => outcome=some | rests_on_sorry=assumption 2	by simp
+CASE hammer simp only, Rv63Over, host using 2 [not forked] => outcome=some | rests_on_sorry=assumption 2	by simp

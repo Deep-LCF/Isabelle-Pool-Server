@@ -90,11 +90,17 @@ def test_rv63_over_the_fill_row_is_proved_and_names_the_hypothesis(api: Api) -> 
 
 @pytest.mark.both_modes
 def test_rv63_over_the_interactive_sledgehammer_offers_the_proof_and_names_the_hypothesis(api: Api) -> None:
+    """`/sledgehammer_at` hosts on the command at the line's first non-blank column
+    (Document_Utils.command_containing_line): `using hk k_def` gets a line of its own, so the query
+    runs where the facts are chained. On the line `  show ?case using hk k_def` it would host on
+    `show ?case`, where `by simp` needs and uses no fact: clean, rightly (the harness records all
+    three hosts: `show ?case`, after `using hk k_def`, after `using 2`)."""
     text = "\n".join(["theory Rv63HOver imports Main begin", 'sledgehammer_params [provers = "simp"]',
-                      *OVER, "  show ?case using hk k_def"])  # 12: the host; the document ends here
+                      *OVER, "  show ?case",  # 12
+                      "  using hk k_def"])  # 13: the host; the document ends here
     with api.session(label="live-r5-a2-Rv63HOver") as s:
         assert s.document(text).status_code == 200
-        at = s.post("sledgehammer_at", {"line": 12, "subgoal": 1, "timeout_s": 10}, timeout=200)
+        at = s.post("sledgehammer_at", {"line": 13, "subgoal": 1, "timeout_s": 10}, timeout=200)
     b = at.json()
     print(f"\nRv63HOver: {at.status_code} found={b.get('found')} outcome={b.get('outcome')} "
           f"method={b.get('method')!r} may_rest_on={b.get('may_rest_on')} "

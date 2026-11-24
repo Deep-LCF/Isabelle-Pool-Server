@@ -221,6 +221,23 @@ def test_the_interactive_answer_offers_the_suggestion_and_names_the_assumption()
     assert sc.sledgehammer_may_rest_on(_hammer_lines(N)) == []
 
 
+def test_the_interactive_query_on_rv63_at_each_host_the_case_gives_it() -> None:
+    """The coordinator's live finding (strict, da89042): `/sledgehammer_at` on the line
+    `  show ?case using hk k_def` answered clean. It hosts on that line's first command,
+    `show ?case`, where `by simp` uses no fact: clean in both modes, as on 76b802d. After
+    `using hk k_def` (its own line) the forked document names `2` through hk's parallel proof;
+    after `using 2` the use is direct and refused in both modes."""
+    pre = "hammer simp only, Rv63Over, host "
+    for mode in (F, N):
+        assert _rec(pre + "show ?case (the line's first command)" + mode) == "outcome=some | method=by simp"
+        assert _rec(pre + "using 2" + mode) == "outcome=some | rests_on_sorry=assumption 2\tby simp"
+    assert _rec(pre + "using hk k_def" + F) == "outcome=some | method=by simp | may_rest_on=2\thk\tby simp"
+    assert _rec(pre + "using hk k_def" + N) == "outcome=some | method=by simp"
+    lines = ["simp: Try this: by simp (0.4 ms)", *_rec(pre + "using hk k_def" + F).split(" | ")]
+    assert sc.classify_sledgehammer(lines) == ("proved", "by simp")
+    assert sc.sledgehammer_may_rest_on(lines)[0]["names"] == ["2"]
+
+
 def test_both_sledgehammer_routes_carry_may_rest_on() -> None:
     """The models carry the field; the routes fill it from the lines (success stays true)."""
     from server.app.api.v1.schemas.automation_models import (  # pylint: disable=import-outside-toplevel

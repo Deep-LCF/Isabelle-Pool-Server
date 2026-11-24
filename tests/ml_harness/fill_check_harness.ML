@@ -464,4 +464,22 @@ val _ = List.app (fn (tip, label, body, text) =>
     if tip then gen_tip forked_last_state (label ^ " [forked]") body text
     else gen_check forked_last_state (label ^ " [forked]") body text)
   (rev (! a4_cases));
+(* the interactive query on the reviewer's live Rv63Over text (a sorry rule's case, `define k`, an
+   unrelated `have hk … by simp`), at each host the case can give it. `/sledgehammer_at` hosts on
+   the command at a line's first non-blank column (Document_Utils.command_containing_line), so for
+   the line `  show ?case using hk k_def` that is `show ?case`, before the `using` command: there
+   the goal `Suc (Suc n) + 0 = Suc (Suc n)` needs no fact and `by simp` uses none (clean, as on
+   76b802d); after `using hk k_def` the chained facts are used (forked: the case premise `2` is
+   named through hk's parallel proof); after `using 2` it is a direct use (refused) *)
+val rv63 = ["sledgehammer_params [provers = \"simp\"]",
+  "lemma bad_ind2: \"P (0::nat) ==> (!!n. P n ==> P (Suc (Suc n))) ==> P m\" sorry",
+  "lemma t: \"(m::nat) + 0 = m\"", "proof (induct m rule: bad_ind2)", "  case 1", "  show ?case by simp",
+  "next", "  case (2 n)", "  define k where \"k = Suc (Suc n)\"", "  have hk: \"k + 0 = k\" by simp",
+  "  show ?case"];
+fun hammer_rv63 label tail =
+  (gen_hammer forked_last_state (label ^ " [forked]") (cat_lines (rv63 @ tail));
+   gen_hammer last_state (label ^ " [not forked]") (cat_lines (rv63 @ tail)));
+val _ = hammer_rv63 "simp only, Rv63Over, host show ?case (the line's first command)" [];
+val _ = hammer_rv63 "simp only, Rv63Over, host using hk k_def" ["  using hk k_def"];
+val _ = hammer_rv63 "simp only, Rv63Over, host using 2" ["  using 2"];
 val _ = Execution.reset ();
