@@ -173,9 +173,13 @@ def test_c2_session_of_reads_the_answering_session_from_the_request():
     req = httpx.Request("DELETE", "http://t/prefix/api/v1/sessions/xyz")
     assert session_of(httpx.HTTPStatusError("404", request=req,
                                             response=httpx.Response(404, request=req))) == "xyz"
-    req = httpx.Request("POST", "http://t/api/v1/bigstep")
+    req = httpx.Request("GET", "http://t/api/v1/sessions")  # the list: no session named
     assert session_of(httpx.HTTPStatusError("404", request=req,
                                             response=httpx.Response(404, request=req))) is None
+    # the client's own big-step URL (fifth round, MCP6-4): its route name reads as an id, harmless
+    req = httpx.Request("POST", "http://t/api/v1/sessions/bigstep")
+    assert session_of(httpx.HTTPStatusError("404", request=req,
+                                            response=httpx.Response(404, request=req))) == "bigstep"
     assert session_of(RuntimeError("no request")) is None
 
 

@@ -84,9 +84,13 @@ def is_discarded(body: Any) -> bool:
 
 
 def session_of(exc: BaseException) -> Optional[str]:
-    """The session an error answer is about: the ``/sessions/<id>`` segment of the request the
-    MCP sent (every session route of the client is ``/api/v1/sessions/<id>/…``); None when the
-    request names none. A late answer then drops only that session (re-audit MCP5-1)."""
+    """The session an error answer is about: the segment after ``/sessions/`` in the request the
+    MCP sent (a session route of the client is ``/api/v1/sessions/<id>/…``); None when the path
+    has none (the list, ``/api/v1/sessions``). A late answer then drops only that session
+    (re-audit MCP5-1). The client's acquire and big-step routes, ``/api/v1/sessions/acquire``
+    and ``/api/v1/sessions/bigstep``, read as the ids ``acquire`` and ``bigstep``: harmless, no
+    session has such an id, so a lost answer there drops no theory and forgets no record
+    (``registry.unregister`` of an unknown id does nothing; re-audit MCP6-4)."""
     try:
         path = exc.request.url.path if isinstance(exc, httpx.HTTPStatusError) else ""
     except RuntimeError:  # an error built without its request

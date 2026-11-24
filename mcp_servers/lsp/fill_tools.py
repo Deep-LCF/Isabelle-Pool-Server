@@ -63,8 +63,11 @@ def _fill_error(exc: httpx.HTTPStatusError) -> Optional[Dict[str, Any]]:
     return None
 
 
-GONE_LINE = ("The file's session was discarded, so the job ended (see detail); the results above "
-             "are what it had found. The MCP dropped that session")
+# Any end of the session: discarded (its prover died, poisoned, a gateway restart) or closed (the
+# reaper, a close); the 404's detail says which (re-audit MCP6-4: a reaped session was called
+# discarded).
+GONE_LINE = ("The file's session has ended (see detail), so the job ended with it; the results "
+             "above are what it had found. The MCP dropped that session")
 GONE_AGAIN = (": isabelle_fill_sorries(file_path) opens the file on a new session, if you call it "
               "again for the rest.")
 # ... after the job's own memory error (FILLEND6-1, owner Q5): no new job advised (M3)
