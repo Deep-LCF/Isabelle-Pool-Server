@@ -237,11 +237,16 @@ def drop(job: Any, row: Any, why: str) -> None:
                 lr.reason = f"its split skeleton was dropped ({why}); it is not used"
 
 
+#: why a split's leaves were not tried when no end cut its pass: each leaf's own reason (a busy
+#: session, an outdated snapshot), never the final load's (FILL7-2)
+UNTRIED_OWN = "each untried leaf says why"
+
+
 def _reclose_splits(job: Any, before: Dict[int, List[Optional[str]]], why: str) -> None:
     """A split whose leaf lost its proof here is closed again with the leaves it keeps; one with a
-    leaf never tried says so (re-audit FILL-2), never "none proved", with the leaves' own cause
-    (a cancel, the budget), and adds why the load took a leaf's proof (fifth fix round A4,
-    FILL6-4). Its new skeleton is not confirmed until a load accepts it."""
+    leaf never tried says so (re-audit FILL-2), never "none proved", with the leaves' own cause (a
+    cancel, the budget; else each leaf's own reason, FILL7-2), and adds why the load took a leaf's
+    proof (fifth fix round A4, FILL6-4). Its new skeleton is not confirmed until a load accepts it."""
     for r in job.results:
         leaves = (getattr(job, "leaves_by_split", None) or {}).get(r.target.index)
         if r.stage != fill_splits.STAGE_SPLIT or not leaves or r.outcome == fill_checks.OUTCOME_ERROR:
@@ -253,9 +258,9 @@ def _reclose_splits(job: Any, before: Dict[int, List[Optional[str]]], why: str) 
         if all(fill_splits.tried(lr) for lr in leaves):
             fill_splits.finish_split(r, methods, why)
             continue
-        untried_why = getattr(r, "untried_why", None)
-        fill_splits.close_split(r, leaves, methods, untried_why or why, getattr(r, "cut_by", None))
-        if untried_why and r.stage == fill_splits.STAGE_SPLIT:
+        fill_splits.close_split(r, leaves, methods, getattr(r, "untried_why", None) or UNTRIED_OWN,
+                                getattr(r, "cut_by", None))
+        if r.stage == fill_splits.STAGE_SPLIT:
             r.reason = f"{r.reason}; {why}"
 
 
@@ -302,7 +307,8 @@ def provisional(job: Any) -> Optional[Dict[str, Any]]:
     if not getattr(job, "final_phase", False) and not own:
         return None
     why = f"the job's prover ran out of memory and died ({own})" if own else None
-    return {"status": "running" if getattr(job, "final_phase", False) else "not_run", "loads": 0,
+    return {"status": "running" if getattr(job, "final_phase", False) else "not_run",
+            "loads": int(getattr(job, "final_loads", 0) or 0),  # the loads that began (FILL7-4, FILLEND7-3)
             "reason": why, "cause": fill_ends.word(CheckCause.MEMORY_ERROR) if own else None,
             "document_holds_patched_text": None if not own else False,
             "note": "the final load of patched_text runs" if not own else

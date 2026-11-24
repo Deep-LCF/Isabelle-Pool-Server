@@ -55,7 +55,10 @@ def ended_record(body: Dict[str, Any], why: str) -> Dict[str, Any]:
         if r.get("outcome") == "pending":
             r.update(outcome="skipped", reason=f"not tried: {why}", cut_by=by.value)  # C3
         if r.get("leaves"):
-            r["leaves"] = [row(lr) for lr in r["leaves"]]
+            leaves = [row(lr) for lr in r["leaves"]]
+            if r.get("cut_by") is None and any(old.get("outcome") == "pending" for old in r["leaves"]):
+                r["cut_by"] = by.value  # the record cut its leaf: the split says so (FILL7-4 (a))
+            r["leaves"] = leaves
         return r
 
     by = StoppedBy(body.get("stopped_by") or StoppedBy.SESSION_LOST.value)
