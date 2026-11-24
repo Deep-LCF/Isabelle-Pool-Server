@@ -17,22 +17,7 @@ from ..common import dump_json as _j
 from ..common import is_lost
 from ..common.memory_advice import parse_http_error
 from .config import Config
-from .fill_advice import (  # noqa: F401  (re-exported: they lived here until the size gate)
-    AWAITING,
-    FINAL_UNCONFIRMED,
-    FINAL_UNCONFIRMED_BUDGET,
-    FINAL_UNCONFIRMED_CRITICAL,
-    FINAL_UNCONFIRMED_MEMORY,
-    FINAL_UNCONFIRMED_NEUTRAL,
-    MEMORY_STOP_LINE,
-    awaits,
-    is_stopping,
-    memory_end,
-    memory_stop,
-    refused_by_check,
-    shape,
-    stop_fields,
-)
+from .fill_advice import is_stopping, memory_end, shape
 from .pool import FILL_TERMINAL
 from .server import _bound_synced, pool, tool
 
@@ -130,10 +115,10 @@ async def isabelle_fill_sorries(
     them globally by memory tier (2 at ok, 1 at warning, parked at critical —
     `queue_position` -1 = not queued; `parked` with the reason). Result:
     {filled, n, continuing, results: [{line, host_kind, subgoals, outcome
-    (proved|none|timeout|error|false|split|rests_on_sorry|awaiting_check|pending|skipped), method,
-    reason, rests_on, depends_on, may_rest_on, confirmed, tried, cut_by, final_check_refused,
-    per_subgoal}], final_check, patched_text, eta_s: {typical, worst}, queue_position,
-    advice}. The tool
+    (proved|none|timeout|error|false|split|rests_on_sorry|pending|skipped), method, reason,
+    rests_on, confirmed, tried, cut_by, per_subgoal}], lemmas: [{name, line, verdict
+    (proved|rests_on_sorry|cannot_be_read), rests_on, sorry_lines, error}] or null, final_check,
+    patched_text, eta_s: {typical, worst}, queue_position, advice}. The tool
     returns after `patience_s` (default 240) with `continuing: true` and the
     partial state — the job KEEPS RUNNING server-side until max_total_s; call
     isabelle_fill_status(file_path) to collect it, isabelle_fill_cancel to
@@ -155,52 +140,27 @@ async def isabelle_fill_sorries(
     is checked with nitpick (`nitpick_s`, default 10): outcome `false` with the
     counterexample means the STATEMENT is wrong, not the proof. Every failed
     row carries `goal`, the subgoal text. `parallel` sessions share the work.
-    Every proof found is checked by Isabelle's record of its dependencies: its closed theorem at
-    its host (the facts of an `obtain … sorry` it uses count, sort constraints solved). One that
-    rests on a lemma still containing `sorry` is not used (outcome `rests_on_sorry`, or `error`
-    when it could not be checked; `rests_on` names the lemmas; `lemma_rests_on` names what the
-    row's own lemma already rested on). A proof that rests on another sorry this job proved
-    (`depends_on` names that line), or on what the job may prove, is `awaiting_check` while the
-    job runs: not proved, not in `filled`, not in `patched_text`; poll until the job is over. When
-    the job ends by itself or by a cancel, the server loads `patched_text` with those proofs in,
-    in the file's session, and checks them there (`final_check: {status
-    (running|confirmed|dropped|not_confirmed|not_run|not_needed), cause, loads, reason,
-    document_holds_patched_text, note}`): a row it confirmed is `proved` with `confirmed: true`,
-    any other is `rests_on_sorry` with `confirmed: false` and the reason. An end that runs no
-    final check (a memory error's stop, a release, a close, a lost session, the job's own
-    failure) leaves such rows `rests_on_sorry` with `confirmed: false`. `stopped_by` says why
-    the server stopped the job (null: it ended by itself; memory_error, cancel, release, close,
-    reap, session_lost) and `final_check.cause` why the check did not confirm (null, or
-    max_total_s, memory_critical, memory_error, release, close, reap, session_lost, job_error,
-    load_failed, second_check): after `memory_error` whether a new job helps is unknown;
-    `memory_critical` is the tier alone (no memory error: read isabelle_memory_status()). Each
-    row and split leaf says whether the job `tried` it, which of those words cut some of its work
-    (`cut_by`: the row untried, an untried leaf, a skipped isar retry; null when nothing did) and
-    whether the final check refused it (`final_check_refused`: it rests on sorry in
-    patched_text); the advice reads only these fields, never a row's `reason`. A case
-    fact of a rule that rests on sorry (a `consider … sorry`, a `cases`/`induct` rule of a sorry
-    lemma) that a proof uses rests on it, as a fact of an `obtain … sorry` does, and so does
-    that proof; `lemma_rests_on` names what every goal enclosing the target already rested on.
-    A `proved` row's `may_rest_on` names sorry facts whose use by its proof is unknown: Isabelle
-    proved a fact the proof uses in parallel, so that fact's theorem lists every assumption of
-    its block (its `reason` says "unknown: …"); the row stays proved, as Isabelle accepts it.
-    Known limits (the server's one list is in its server/repl/src/ml/REPL.ML, numbered as here):
-    not seen, so a row may read proved although it rests on a sorry (the walk cannot see them):
-    (1) a goal or block that holds a proof that failed is read as a whole, so a sorry there is
-    not seen and `lemma_rests_on` says "a proof that failed" (fix that proof, then call again);
-    (2) what an enclosing goal receives after the target (a later sibling's proof or sorry; an
-    earlier sibling's sorry is read); (3) goals above the 16th enclosing one (the climb stops at
-    16 levels); (4) in apply style, a sorry rule's subgoal premise used inside the subgoal
-    without `subgoal premises`; (5) a rule whose premise has not the shape of the case premise
-    it made. Named as unknown (`proved`, with `may_rest_on`): (6) a sorry assumption that
-    reaches the proof only through a theorem Isabelle proved in parallel, whose theorem lists
-    every assumption of its block; (10) a use through the context's own premises beside such a
-    theorem, or a tool's theorem of that shape. Counted although unused, a refusal too many:
-    (7) an assumption at the level of an `obtain … sorry`; (8) another fact of the same
-    enclosing goal shaped like a sorry rule's case premise (a sorry fact given by `using` before
-    `proof`); (9) a fact equal to a case premise but made elsewhere (an obtained, defined or
-    presumed fact). An error, never proved: (11) a schematic host goal that already rests on
-    sorry or holds a proof that failed."""
+    Every proof found is checked at its place by Isabelle's record of its own closed theorem: one
+    that rests on a theorem still containing `sorry` (a sorry lemma, a `have … sorry` fact, a
+    simp rule or an instance that rests on sorry) is not used (outcome `rests_on_sorry`;
+    `rests_on` names those theorems), nor is one whose record cannot be read (outcome `error`,
+    its reason "could not be read: …"). No row waits on another row. When the job ends by itself
+    or by a cancel, the server loads `patched_text` once, in the file's session (`final_check:
+    {status, cause, loads, reason, document_holds_patched_text, note}`): a row that load
+    accepted reads `confirmed: true`; one it rejected reads `confirmed: false` (Isabelle's error
+    in its reason) and was dropped from `patched_text`; `confirmed: null` when no final load ran.
+    That load also gives each lemma of `patched_text` Isabelle's verdict (`lemmas`): `proved` (no
+    sorry and no oracle in its record, no `sorry` left in its text), `rests_on_sorry` (`rests_on`
+    names the sorried theorems its record shows, `sorry_lines` the lines of a `sorry` left in its
+    text, which an Isabelle build rejects), or `cannot_be_read` (a proof in it failed; `error` is
+    Isabelle's). `lemmas` is null when no final load ran: the lemmas were not checked.
+    `stopped_by` says why the server stopped the job (null: it ended by itself) and
+    `final_check.cause` why the final load did not run or confirm (null when it did): after
+    `memory_error` whether a new job helps is unknown; `memory_critical` is the tier alone (no
+    memory error: read isabelle_memory_status()); `max_total_s` is the job's budget. Each row and
+    split leaf says whether the job `tried` it and which of those words cut some of its work
+    (`cut_by`: the row untried, an untried leaf, a skipped isar retry; null when nothing did);
+    the advice reads only these fields, never a row's `reason`."""
     binding, _ = await _bound_synced(file_path, ctx)
     text = binding.cached_text
     if text is None:
@@ -259,10 +219,9 @@ async def isabelle_fill_status(file_path: str, ctx: Optional[Context] = None) ->
     the job runs (queue_position, parked, eta_s tell why), false once it is
     done/cancelled/error, then write `patched_text` to the file and verify.
     `stopping: true` (ETA 0): the job is ending (a cancel or a memory error stops it) and waits
-    for its last step to leave the session: do not resubmit, poll until it is over. A row
-    `awaiting_check` rests on the job's own proofs and waits for the server's final check of
-    patched_text: it is not proved yet (not in `filled`); poll until the job is over, when it is
-    `proved` (`confirmed: true`) or `rests_on_sorry` (`confirmed: false`).
+    for its last step to leave the session: do not resubmit, poll until it is over. Once the job
+    is over, `lemmas` holds each lemma's verdict after the final load of patched_text (null: no
+    final load ran, so the lemmas were not checked).
     Polling keeps the file session alive. Does not re-sync the file."""
     binding = pool.peek_binding(file_path, ctx=ctx)  # never opens (review aa96c6d S1)
     if binding is None:

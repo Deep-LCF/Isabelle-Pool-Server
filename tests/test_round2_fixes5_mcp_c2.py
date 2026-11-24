@@ -13,12 +13,11 @@ session, if you call it again for the rest" whatever the record said.
 
 The reviewer's scratch tests ``r6audit_FILLEND/test_r6_fillend.py::test_t1_…`` and
 ``::test_t1b_…`` printed this advice on the record (the server half is the FILL helper's); here
-the record is built as the contract says: the server's own ``ended_record`` of a running body,
-with the fields of a DELETE followed by the memory death. Fakes only: no server."""
+the record is built as the contract says (the replacement round's §2, §3), with the fields of a
+DELETE followed by the memory death. Fakes only: no server."""
 from __future__ import annotations
 
 import asyncio
-import copy
 import json
 from typing import Any, Dict
 
@@ -37,17 +36,21 @@ RECORD_ERROR = ("the job stopped: its prover process died (error_kind prover_die
 
 
 def _record(stopped_by: str, cause: str, error: str = RECORD_ERROR) -> Dict[str, Any]:
-    """The 404 ``fill_job`` record of a running job whose session was discarded, as the server's
-    own ``ended_record`` builds it, with the end's fields as the contract says."""
-    from server.app.services import fill_final  # pylint: disable=import-outside-toplevel
-    from tests.test_round2_fixes3_join import _bodies_during_the_final_check  # pylint: disable=import-outside-toplevel
-    running = [b for b in _bodies_during_the_final_check()
-               if any(r["outcome"] == "awaiting_check" for r in b["results"])][0]
-    running = copy.deepcopy(running)
-    running["stopped_by"] = stopped_by
-    record = fill_final.ended_record(running, error)
-    record["final_check"]["cause"] = cause  # the server's word for the job's own memory error
-    return record
+    """The 404 ``fill_job`` record of a job whose session was discarded, as the replacement
+    round's contract states it (§2, §3): a proved row no final load confirmed (``confirmed:
+    null``), a row never tried, ``lemmas: null``, and the end's fields. (It was built from a
+    running body with an ``awaiting_check`` row, an outcome the contract removed; the real
+    DELETE route's record is read in ``tests/test_round2_fixes5_join_mcp.py``.)"""
+    rows = [{"index": 3, "line": 2, "outcome": "proved", "method": "by simp", "reason": None,
+             "rests_on": [], "tried": True, "cut_by": None, "confirmed": None},
+            {"index": 5, "line": 4, "outcome": "skipped", "method": None,
+             "reason": f"not tried: {error}", "rests_on": [], "tried": False,
+             "cut_by": stopped_by, "confirmed": None}]
+    return {"status": "error", "n": 2, "done": 2, "filled": 1, "results": rows, "lemmas": None,
+            "patched_text": "theory T imports Main begin end", "error": error,
+            "stopped_by": stopped_by, "stopping": False,
+            "final_check": {"status": "not_run", "loads": 0, "reason": error, "cause": cause,
+                            "document_holds_patched_text": False, "note": None}}
 
 
 def _gone(record: Dict[str, Any], method: str) -> httpx.HTTPStatusError:
@@ -109,7 +112,7 @@ def test_c2_a_delete_then_a_memory_death_advises_no_new_job(lsp, tmp_path, tool)
 def test_c2_a_memory_cut_row_alone_also_says_unknown(lsp, tmp_path):
     """A record whose only memory word is a row's ``cut_by`` (C3): no new job advised either."""
     record = _record("cancel", "session_lost", "the job stopped: its session was lost")
-    record["results"][-1].update(outcome="skipped", method=None, confirmed=None, depends_on=[],
+    record["results"][-1].update(outcome="skipped", method=None, confirmed=None,
                                  reason="not tried", tried=False, cut_by="memory_error")
     text = " ".join(_through(lsp, tmp_path, "isabelle_fill_cancel", record)["advice"])
     assert AGAIN not in text and "unknown" in text

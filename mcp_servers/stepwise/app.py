@@ -259,19 +259,13 @@ async def sledgehammer(ctx: Context, timeout_s: int = 30) -> str:
     Paste a suggestion from `suggestions` verbatim into your next verify_chunk — do not
     paraphrase it. timeout_s (default 30) bounds the search; on timeout retry
     once on a smaller sub-goal rather than inventing your own solver call.
-    A proof found that rests on a lemma still containing `sorry`, or uses an assumption whose
-    `obtain`, `consider` or rule still rests on `sorry` (a case premise of a rule resting on
-    sorry: a `cases`/`induct` rule, `proof (rule r)`, `f.induct` after `termination sorry`,
-    `subgoal premises`), or that could not be checked for that, is no proof
-    and is never offered: it is never in `suggestions` or `raw_output`, only in `rests_on_sorry`
-    ({method, lemmas, assumptions, reason}), and `success` is false unless another proof rests
-    on none. Never paste a `rests_on_sorry` method: prove or fix the lemmas it names, or the
-    obtain / consider step or the sorry lemma used as the rule that gives the assumptions it
-    names, first. `may_rest_on` ({method, names,
-    reason}) lists offered proofs whose dependency on the sorry facts in `names` is unknown:
-    Isabelle proved a fact they use in parallel, so that fact's theorem lists every assumption
-    of its block. They stay in `suggestions` and `success` stays true, as Isabelle accepts them;
-    the named facts still rest on sorry."""
+    Each proof found is checked by Isabelle's record of its own closed theorem: one that rests
+    on a theorem still containing `sorry`, or whose record could not be read (it uses a fact
+    whose own proof failed), is no proof and is never offered: it is never in `suggestions` or
+    `raw_output`, only in `rests_on_sorry` ({method, lemmas, reason}), where `lemmas` names the
+    sorried theorems and `reason` why the record could not be read; `success` is false unless
+    another proof rests on none. Never paste a `rests_on_sorry` method: prove or fix what it
+    names first."""
     c = await pool.client()
     cur = pool.require_current(ctx)
     return json.dumps(sledgehammer_answer(_seen(ctx, cur, await c.sledgehammer(
@@ -417,8 +411,7 @@ def prove_theorem(theorem: str, imports: str = "Main") -> str:
         f"- source() — view current theory source text\n"
         f"- sledgehammer() — run automated proof search on open goal; paste only a method from\n"
         f"  its `suggestions`, never one from `rests_on_sorry` (it rests on a lemma that still\n"
-        f"  contains sorry: no proof); a suggestion in `may_rest_on` is offered, but whether it\n"
-        f"  rests on the sorry facts it names is unknown\n"
+        f"  contains sorry: no proof)\n"
         f"- diagnostic(command) — run read-only queries (thm, term, find_theorems, ...)\n"
         f"- checkpoint() — save current proof state\n"
         f"- restore(checkpoint_id) — restore a saved checkpoint\n"

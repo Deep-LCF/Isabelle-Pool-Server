@@ -29,30 +29,3 @@ def test_join_the_lsp_reads_the_real_delete_404_after_a_memory_death(monkeypatch
     assert AGAIN not in text and CALL_AGAIN not in text
     assert "unknown" in text and "isabelle_memory_status()" in text
     assert fill_advice.memory_stop(out)
-
-
-def test_join_an_interactive_may_rest_on_as_the_server_parses_it_stays_offered_and_is_named() -> None:
-    """A2: REPL.ML's ``may_rest_on=`` line, parsed by the server (``success_checker``), read by the
-    MCP's sledgehammer answer: the method stays offered and the fact is named as unknown."""
-    from mcp_servers.common import proof_search  # pylint: disable=import-outside-toplevel
-    from server.app.services import success_checker  # pylint: disable=import-outside-toplevel
-    may = success_checker.sledgehammer_may_rest_on(
-        ["Try this: by simp (1 ms)", "may_rest_on=hk\tthe obtain of hk\tby simp"])
-    assert may and may[0]["method"] == "by simp" and may[0]["names"] == ["hk"]
-    out = proof_search.sledgehammer_answer({"success": True, "suggestions": ["by simp"],
-                                            "rests_on_sorry": [], "may_rest_on": may})
-    assert out["suggestions"] == ["by simp"]
-    assert any("hk" in a and "may_rest_on" in a for a in out["advice"])
-
-
-def test_join_a_fill_row_s_may_rest_on_from_the_final_check_is_named_by_the_lsp() -> None:
-    """A2: the fill row's ``may_rest_on`` the final check re-read (the server's own body) gets the
-    LSP's unknown-dependency line, and the row counts as proved."""
-    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
-    from tests import test_isolation_round as tir  # pylint: disable=import-outside-toplevel
-    from tests.test_fill_sorry_fix2 import _ans, _chain, _run_job  # pylint: disable=import-outside-toplevel
-    hk = {"name": "hk", "key": "hk", "via": "the obtain of hk"}
-    sess = _chain({(2, "using a by simp"): dict(_ans(), may_rest_on=[hk]), (5, "using b by simp"): _ans()})
-    body = _run_job(sess, tir.THREE, tir.THREE_CMDS, try0_s=1).to_dict()
-    advice = " ".join(fill_tools.shape(body, continuing=False)["advice"])
-    assert "hk" in advice and "may_rest_on" in advice

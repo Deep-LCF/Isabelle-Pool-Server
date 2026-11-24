@@ -611,10 +611,9 @@ def test_m3_a_fill_job_a_memory_error_stopped_is_not_resubmitted_at_once(filled)
 
     def untried(index, line):  # the fifth fix round's C3 fields: never tried, cut by the stop
         return {"index": index, "line": line, "outcome": "skipped", "method": None,
-                "reason": not_tried, "tried": False, "cut_by": "memory_error",
-                "final_check_refused": False}
+                "reason": not_tried, "tried": False, "cut_by": "memory_error"}
     first = ({"index": 3, "line": 2, "outcome": "proved", "method": "by simp", "tried": True,
-              "cut_by": None, "final_check_refused": False} if filled
+              "cut_by": None} if filled
              else untried(3, 2))
     body = {"status": "error", "n": 3, "done": filled, "filled": filled, "error": STOPPED,
             "stopped_by": "memory_error",  # the server's field, read since C1 of the fourth round

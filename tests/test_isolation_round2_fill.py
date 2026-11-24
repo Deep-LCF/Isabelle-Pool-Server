@@ -187,7 +187,7 @@ def test_c2_an_isar_retry_skipped_by_the_deadline_says_so() -> None:
 
 def test_c2_the_lsp_advises_calling_again_for_work_the_budget_cut() -> None:
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
-    tried = {"tried": True, "cut_by": None, "final_check_refused": False}  # C3 (fifth round)
+    tried = {"tried": True, "cut_by": None}  # C3 (fifth round)
     body = {"status": "done", "n": 3, "done": 3, "filled": 1, "patched_text": "…", "results": [
         {"line": 2, "outcome": "proved", "method": "by simp", "reason": None, **tried},
         {"line": 5, "outcome": "none", "method": None, "stage": "split",

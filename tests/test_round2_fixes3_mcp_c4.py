@@ -1,16 +1,15 @@
 """C4 of the third fix round (``BUILDER_BRIEF_ROUND2_FIXES3.md`` Part C; re-audit MCP4-5,
 MCP4-6): the LSP's fill and scratch wording, and the mutants the builder's tests missed.
 
-- After a memory error's stop (the final check did not run) the advice gives no "call
-  isabelle_fill_sorries again": whether a new job helps is unknown, the caller decides from the
-  memory facts.
-- A row the final check did not confirm gets no "prove or fix those lemmas" advice: the lemmas it
-  rests on are the job's own proofs.
 - A read refused during the final check says so (not "its split pass").
 - A scratch call's ``discarded`` (or ``session_gone``) line names the scratch session, not "the
   next file-scoped call reopens it".
-- Mutants: E1-m5b (a dropped scratch session recorded only when its close fails), A2-m3
-  (``not_run`` not counted as unconfirmed), A2-m4 (unconfirmed lines also "prove by hand").
+- Mutant E1-m5b (a dropped scratch session recorded only when its close fails).
+
+Its tests of the rows the final check did not confirm (their advice after a memory stop, no lemma
+advice for the job's own proofs, mutants A2-m3 and A2-m4) went with that rule in the replacement
+round: no row waits on another row; ``tests/test_round2_fixes6_mcp_a5.py`` states the lemma
+verdicts and the not-checked line that replace them.
 
 The reviewer's scratch test ``r4audit_MCP/tests/test_r4_final_advice.py``, inverted, and
 ``test_r4_stdio_scratch_inflight.py``'s first test (child ``mcp_stdio_child_lsp_slow.py``).
@@ -29,111 +28,8 @@ from test_isolation_round2_mcp import DocFake
 from test_isolation_round_mcp import _clear, _thy
 
 pytest.importorskip("mcp")
-WHY = "every session is suspended after a memory error (a step ran out of memory)"
-# The fifth fix round's C3 row fields of a row that was tried, nothing cut, not refused
-TRIED = {"tried": True, "cut_by": None, "final_check_refused": False}
 CHILD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp_stdio_child_lsp_slow.py")
 needs_posix = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
-
-
-def _memory_stop_body() -> Dict[str, Any]:
-    """A job a memory error stopped; its final check did not run (fill_final.skip)."""
-    return {"status": "error", "stopping": False, "n": 3, "done": 3, "filled": 1, "pass": 1,
-            "error": "stopped by a memory error (a step ran out of memory)",
-            "stopped_by": "memory_error",  # the server's fields (fourth round C1): no phrase read
-            "final_check": {"status": "not_run", "cause": "memory_error", "loads": 0, "reason": WHY,
-                            "document_holds_patched_text": False, "note": None},
-            "patched_text": "...", "eta_s": {"typical": 0, "worst": 0},
-            "results": [dict(r, **c3) for r, c3 in zip([
-                {"index": 1, "line": 3, "outcome": "proved", "method": "by simp",
-                 "confirmed": False, "rests_on": [], "depends_on": []},
-                {"index": 2, "line": 5, "outcome": "rests_on_sorry", "method": "by (metis a)",
-                 "confirmed": False, "rests_on": ["T.a"], "depends_on": [1],
-                 "reason": "its proof (by (metis a)) rests on this job's own proofs, which the "
-                           "final check could not confirm (it did not run: " + WHY + "); it is not used"},
-                {"index": 3, "line": 7, "outcome": "skipped", "method": None,
-                 "reason": "not tried: the job stopped (a memory error)"}], [TRIED, TRIED, {  # C3
-                     "tried": False, "cut_by": "memory_error", "final_check_refused": False}])]}
-
-
-def _rows_body(status: str, reason: str, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
-    return {"status": "done", "stopping": False, "n": len(rows), "done": len(rows),
-            "filled": sum(1 for r in rows if r["outcome"] == "proved"), "pass": 2,
-            "final_check": {"status": status, "loads": 1, "reason": reason,
-                            "document_holds_patched_text": False, "note": None},
-            "patched_text": "...", "eta_s": {"typical": 0, "worst": 0}, "results": rows}
-
-
-# Row 5 has the server's shape of a row the check could not confirm: ``rests_on`` empty (cleared
-# when its proof was used, ``fill_checks.mark_proved``), ``depends_on`` naming the job's proof. A
-# row with both (``rests_on`` ["T.a"] and ``depends_on``) is one a check REFUSED
-# (``fill_final.drop``), which keeps its lemma advice (fourth round C3, re-audit MCP5-3).
-UNCONF_ROWS = [
-    {"index": 1, "line": 3, "outcome": "proved", "method": "by simp", "confirmed": True,
-     "rests_on": [], "depends_on": [], **TRIED},
-    {"index": 2, "line": 5, "outcome": "rests_on_sorry", "method": None, "confirmed": False,
-     "rests_on": [], "depends_on": [1], **TRIED,
-     "reason": "its proof rests on this job's own proofs, which the final check could not confirm"},
-    {"index": 3, "line": 7, "outcome": "none", "method": None, "rests_on": [], "depends_on": [],
-     **TRIED}]
-
-
-# ------------------------------------------------------------------- MCP4-5: the fill advice
-def test_c4_a_memory_stop_s_unconfirmed_rows_get_no_call_again():
-    """Reviewer's test, inverted: one line, no "call isabelle_fill_sorries again"; it says that
-    whether a new job helps is unknown and names the memory status tool."""
-    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
-    out = fill_tools.shape(_memory_stop_body(), continuing=False)
-    text = " ".join(out["advice"])
-    print("C4 memory stop:", out["advice"])
-    assert "call isabelle_fill_sorries again: the proofs they rested on" not in text
-    assert "[5]" in text and "final check" in text and "isabelle_memory_status()" in text
-    assert "unknown" in text
-    assert not any("prove by hand" in a and "5" in a for a in out["advice"])
-
-
-@pytest.mark.parametrize("status", ["not_run", "not_confirmed"])
-def test_c4_no_lemma_advice_for_lemmas_the_job_proved(status):
-    """A row the final check did not confirm rests on the job's own proofs (its ``rests_on``
-    names the job's targets): no "prove or fix those lemmas first"."""
-    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
-    out = fill_tools.shape(_rows_body(status, "the load timed out", UNCONF_ROWS), continuing=False)
-    text = " ".join(out["advice"])
-    print("C4 lemma advice:", out["advice"])
-    assert "still contain(s) sorry" not in text and "T.a" not in text
-    assert "[5]" in text and "final check" in text
-
-
-def test_c4_a_row_the_check_dropped_keeps_its_lemma_advice():
-    """``dropped``: the check found a sorry the row rests on; the lemma advice stays."""
-    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
-    rows = [dict(UNCONF_ROWS[0]), {**UNCONF_ROWS[1], "rests_on": ["T.b"],
-                                   "reason": "the final check of patched_text refused its proof",
-                                   "final_check_refused": True}]
-    out = fill_tools.shape(_rows_body("dropped", None, rows), continuing=False)
-    assert "T.b" in " ".join(out["advice"])
-
-
-def test_c4_not_run_rows_are_not_prove_by_hand():
-    """Kills A2-m3 (``not_run`` not counted as unconfirmed): a job whose final check did not
-    run (a release, an end without the check) lists its unconfirmed rows on the final-check line,
-    never as "prove by hand"."""
-    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
-    body = _rows_body("not_run", "the session's lease ended with the job", UNCONF_ROWS)
-    out = fill_tools.shape(body, continuing=False)
-    print("C4 not_run:", out["advice"])
-    by_hand = [a for a in out["advice"] if "prove by hand" in a]
-    assert by_hand == ["Still `sorry` (prove by hand): line(s) [7]."]
-    assert any("final check" in a and "[5]" in a for a in out["advice"])
-
-
-def test_c4_unconfirmed_lines_are_not_also_prove_by_hand():
-    """Kills A2-m4 (unconfirmed lines also listed "prove by hand")."""
-    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
-    out = fill_tools.shape(_rows_body("not_confirmed", "the load timed out", UNCONF_ROWS),
-                           continuing=False)
-    by_hand = [a for a in out["advice"] if "prove by hand" in a]
-    assert by_hand == ["Still `sorry` (prove by hand): line(s) [7]."], out["advice"]
 
 
 # ------------------------------------------------------- MCP4-5: the read during the final check

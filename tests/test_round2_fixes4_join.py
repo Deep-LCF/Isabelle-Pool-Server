@@ -2,7 +2,12 @@
 per cause (the brief's C1 test: "the LSP's answer on real HEAD bodies for each cause"). The
 bodies come from the server's own fill job on the fakes of its tests (the FILL helper's C1 tests,
 ``tests/test_round2_fixes4_c1.py``); the LSP reads only ``stopped_by`` and ``final_check.cause``.
-The MCP helper's tests check the LSP's reading of each word on a body with that word set."""
+The MCP helper's tests check the LSP's reading of each word on a body with that word set.
+
+Replacement round (A5): the cause is worded on the line that says the lemmas were not checked
+(``lemmas: null``, CONTRACT §2). A body from a server before the lemma verdicts gets ``lemmas:
+null`` as the contract states it for a job whose final load gave no record; the server's own
+``stopped_by`` and ``cause`` words are still checked as it wrote them."""
 from __future__ import annotations
 
 import asyncio
@@ -12,7 +17,7 @@ import pytest
 
 pytest.importorskip("mcp")
 
-from mcp_servers.lsp import fill_tools  # noqa: E402
+from mcp_servers.lsp import fill_advice, fill_tools  # noqa: E402
 from server.app.services import fill_ends  # noqa: E402
 from tests import test_isolation_round as tir  # noqa: E402
 from tests import test_round2_fixes4_c1 as c1  # noqa: E402
@@ -20,6 +25,7 @@ from tests.test_fill_sorry_check import _run_job  # noqa: E402
 from tests.test_fill_sorry_fix2 import THREE_PATCHED, _chain  # noqa: E402
 
 CALL_AGAIN = "call isabelle_fill_sorries again"
+NOT_CHECKED = "The lemmas of patched_text were not checked"
 
 
 def _advice(body: Dict[str, Any]) -> str:
@@ -29,13 +35,17 @@ def _advice(body: Dict[str, Any]) -> str:
 def _ended(body: Dict[str, Any], stopped_by: Any, cause: str) -> Dict[str, Any]:
     assert (body["stopped_by"], body["final_check"]["cause"]) == (stopped_by, cause), (
         body["stopped_by"], body["final_check"])
+    body.setdefault("lemmas", None)  # no lemma record: the final load did not run or failed
     return body
 
 
-def test_join_a_final_load_that_timed_out_reads_call_again():
+def test_join_a_final_load_that_timed_out_reads_the_plain_not_checked_line():
     body = _ended(_run_job(_chain({}, report=dict(THREE_PATCHED, timed_out=True)), tir.THREE,
                            tir.THREE_CMDS, try0_s=1).to_dict(), None, "load_failed")
-    assert CALL_AGAIN in _advice(body), _advice(body)
+    (line,) = [a for a in fill_tools.shape(body, continuing=False)["advice"]
+               if a.startswith(NOT_CHECKED)]
+    assert line.endswith(fill_advice.NOT_CHECKED.split("own place. ", 1)[1]), line
+    assert "memory" not in line
 
 
 def test_join_a_memory_error_at_critical_reads_no_call_again():

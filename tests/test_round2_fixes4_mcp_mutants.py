@@ -10,8 +10,8 @@ survive (``r5audit_MCP/mutate.py``).
 - C3-m2: the HTTP app's shared release runs inside the session manager's lifespan, before the
   runs ended (a scratch session a cut run's end leaves would stay leased);
 - A1-m10: a cancelled job's "not tried" list names rows that were tried: killed by
-  ``tests/test_round2_fixes4_mcp_c3.py::test_c3_a_cancelled_job_does_not_call_a_refused_row_untried``
-  (an unconfirmed row and a refused row, ``filled`` 0).
+  ``tests/test_round2_fixes5_mcp_c3.py::test_c3_a_cancelled_job_lists_only_rows_never_tried``
+  (the server's own job, a row tried and one never tried).
 
 Fakes only: no server."""
 from __future__ import annotations

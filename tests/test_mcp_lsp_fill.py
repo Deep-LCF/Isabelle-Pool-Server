@@ -25,7 +25,7 @@ ROW = {
     "method": "by simp",
     "reason": None,
     "per_subgoal": [{"i": 1, "outcome": "proved", "method": "by simp", "ms": 900}],
-    "tried": True, "cut_by": None, "final_check_refused": False,  # C3 (fifth fix round)
+    "tried": True, "cut_by": None,  # C3 (fifth fix round)
 }
 UNSOLVED = {**ROW, "index": 5, "line": 3, "outcome": "none", "method": None}
 

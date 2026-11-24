@@ -282,19 +282,13 @@ async def isabelle_sledgehammer(
     suggestions; paste a suggestion from `suggestions` / `results` verbatim into the file (or
     test it first with isabelle_multi_attempt). {found, results} or {found:false, error:'no
     open goal at line N'}. The server bounds concurrent sledgehammers globally.
-    A proof found that rests on a lemma still containing `sorry`, or uses an assumption whose
-    `obtain`, `consider` or rule still rests on `sorry` (a case premise of a rule resting on
-    sorry: a `cases`/`induct` rule, `proof (rule r)`, `f.induct` after `termination sorry`,
-    `subgoal premises`), or that could not be checked for that, is no proof
-    and is never offered: it is never in `suggestions`, `results` or `raw_output`, only in
-    `rests_on_sorry` ({method, lemmas, assumptions, reason}), and `found` / `success` is false
-    unless another proof rests on none. Never paste a `rests_on_sorry` method: prove or fix the
-    lemmas it names, or the obtain / consider step or the sorry lemma used as the rule that
-    gives the assumptions it names, first.
-    `may_rest_on` ({method, names, reason}) lists offered proofs whose dependency on the sorry
-    facts in `names` is unknown: Isabelle proved a fact they use in parallel, so that fact's
-    theorem lists every assumption of its block. They stay in `suggestions` / `results` and
-    `found` / `success` stays true, as Isabelle accepts them; the named facts still rest on sorry.
+    Each proof found is checked by Isabelle's record of its own closed theorem: one that rests
+    on a theorem still containing `sorry`, or whose record could not be read (it uses a fact
+    whose own proof failed), is no proof and is never offered: it is never in `suggestions`,
+    `results` or `raw_output`, only in `rests_on_sorry` ({method, lemmas, reason}), where
+    `lemmas` names the sorried theorems and `reason` why the record could not be read; `found` /
+    `success` is false unless another proof rests on none. Never paste a `rests_on_sorry`
+    method: prove or fix what it names first.
     """
     binding, _ = await _bound_synced(file_path, ctx)
     if line is None:
