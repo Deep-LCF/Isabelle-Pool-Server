@@ -290,9 +290,11 @@ def _stopped_advice(body: Dict[str, Any], rows: List[Dict[str, Any]], lines: Lis
     return f"Line(s) {lines} were not tried (see each row's reason)."
 
 
-def _budget_line(rows: List[Dict[str, Any]], lines: List[int]) -> str:
+def _budget_line(body: Dict[str, Any], rows: List[Dict[str, Any]], lines: List[int]) -> str:
     """The job's ``max_total_s`` cut work on ``lines`` (``cut_by``, C3): rows never tried, and
-    tried rows whose split leaf or isar retry it cut. "Call again", not "by hand"."""
+    tried rows whose split leaf or isar retry it cut. "Call again", not "by hand"; but after a
+    memory error no new job is advised (owner M3, Q5; re-audit MCP7-3): a ``parallel`` job's
+    helper step can pass the budget while the job's own step dies of memory."""
     cut = [r for r in rows if r["line"] in lines]
     never = [r["line"] for r in cut if untried(r)]
     part = [r["line"] for r in cut if not untried(r)]
@@ -301,6 +303,11 @@ def _budget_line(rows: List[Dict[str, Any]], lines: List[int]) -> str:
         + ([f"part of the work on line(s) {part} was tried (a split leaf or the isar retry)"]
            if part else []))
     why = str(cut[0].get("reason") or BUDGET) if cut else BUDGET
+    if memory_end(body):
+        return (f"The job's max_total_s ran out before {what} ({why}), and a memory error ended "
+                "the job: whether a new fill job would help is unknown after a memory error: "
+                "decide from the memory facts (isabelle_memory_status()) whether and when to "
+                "start one; nothing repeats it for you.")
     return (f"The job's max_total_s ran out before {what} ({why}): call isabelle_fill_sorries "
             "again later (a parked job waits for the server's memory tier to drop) or with a "
             "larger max_total_s.")
@@ -378,10 +385,11 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
         )
         if by_hand:
             advice.append(f"Still `sorry` (prove by hand): line(s) {by_hand}.")
-    elif out["n"] and by_hand:
+    elif out["n"] and by_hand:  # after a memory error no new job is advised (M3; MCP7-3)
         advice.append(
             f"No sorry was closed (line(s) {by_hand}); prove them by hand, or "
-            "state intermediate `have` steps and call isabelle_fill_sorries again."
+            "state intermediate `have` steps"
+            + ("." if memory_end(body) else " and call isabelle_fill_sorries again.")
         )
     elif out["n"]:
         pass  # blocked rows, rows cut or never tried: the lines around this say so
@@ -396,10 +404,10 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
     if neutral and not continuing:
         advice.append(ROWS_NEUTRAL.format(lines=neutral))
     if budget and not continuing:
-        advice.append(_budget_line(rows, budget))
+        advice.append(_budget_line(body, rows, budget))
     if stopped and not continuing:
         advice.append(_stopped_advice(body, rows, stopped))
-    if memory_end(body) and not continuing and not (worded_memory or stopped):
+    if memory_end(body) and not continuing and not (worded_memory or stopped or budget):
         advice.append(MEMORY_STOP_LINE)  # no line above said it
     if body.get("error") and not is_stopping(body):  # a stopping job's error is its stop's why
         advice.append(f"The job ended with an error: {body['error']}.")

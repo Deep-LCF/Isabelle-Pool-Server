@@ -254,9 +254,11 @@ the rows `max_total_s` cut ("call again", a larger `max_total_s`). The advice re
 the server's fields only, never from the words of `error` or `reason`: `stopped_by` (null when the job ended by itself, else
 `memory_error`, `cancel`, `release`, `close`, `reap`, `session_lost`) and `final_check.cause`
 (null when the final load ran, else a word such as `max_total_s`, `memory_critical`,
-`memory_error`, `release`, `close`, `reap` or `session_lost`). After a memory error (either
-field says `memory_error`) it does not tell you to resubmit: whether a new job helps is unknown, so you decide from the memory facts; the same holds
-for the lemmas the final load did not check after a memory error. `memory_critical` is worded
+`memory_error`, `release`, `close`, `reap` or `session_lost`). After a memory error
+(`stopped_by`, `final_check.cause`, or a row's or leaf's `cut_by` says `memory_error`) it does
+not tell you to resubmit, also on the budget's line: whether a new job helps is unknown, so you
+decide from the memory facts; the same holds for the lemmas the final load did not check after a
+memory error. `memory_critical` is worded
 apart (the tier was critical, no memory error happened: read the memory facts before a new job),
 and `max_total_s` as the job's budget. A server older than the row fields gets a neutral line
 (read the reason and the error, and decide). A row whose proof rests on a sorried theorem
