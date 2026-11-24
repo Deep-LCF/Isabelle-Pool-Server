@@ -29,15 +29,16 @@ def _limits():
     return fill_limits
 
 
-def test_a7_the_list_holds_the_three_blind_spots():
+def test_a7_the_list_holds_the_four_blind_spots():
     limits = _limits().FILL_CHECK_LIMITS
-    assert isinstance(limits, tuple) and len(limits) == 3
+    assert isinstance(limits, tuple) and len(limits) == 4
     assert all(isinstance(s, str) and s.strip() for s in limits)
-    failed, assumption, unused = (_flat(s) for s in limits)
+    failed, assumption, unused, unnamed = (_flat(s) for s in limits)
     assert "failed" in failed and "could not be read" in failed and "`cannot_be_read`" in failed
     for word in ("`obtain`", "`consider`", "case", "`subgoal`", "proved", "lemma"):
         assert word in assumption, word
     assert "no record" in unused and "`rests_on_sorry`" in unused and "text" in unused
+    assert "unnamed" in unnamed and "`cannot_be_read`" in unnamed  # Isabelle stores no fact for it
 
 
 def test_a7_the_client_module_imports_nothing_of_the_repo():
