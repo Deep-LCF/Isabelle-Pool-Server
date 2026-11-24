@@ -136,3 +136,25 @@ def test_c1_a_later_session_of_the_sweep_is_judged_again_before_its_job_is_cance
     assert asyncio.run(go()) == [one.session_id]
     assert two.session_id not in cancelled
     assert two.session_id in sm._lru and two.lease_id == "lease-B2"  # pylint: disable=protected-access
+
+
+def test_c4_fillend6_5_t9_inverted_a_gateway_restarts_404_carries_the_job_for_its_lease() -> None:
+    """The reviewer's T9 inverted: a gateway restart ends every session; the holder's 404 carries
+    its fill job's last state (no final check ran: ``session_lost``), and only the holder's."""
+    sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
+
+    async def go() -> Any:
+        job = sm.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+                            max_total_s=60, provers="")
+        await asyncio.sleep(0.05)
+        sm.gateway = None
+        sm._recover_gateway_locked()  # pylint: disable=protected-access
+        await asyncio.sleep(0.5)
+        return job
+
+    asyncio.run(go())
+    own = sm.missing(sess.session_id, "lease-1").extra()
+    record = own["fill_job"]
+    assert record["status"] == "error" and record["stopped_by"] == "session_lost"
+    assert "gateway" in record["error"]
+    assert "fill_job" not in sm.missing(sess.session_id, "lease-other").extra()

@@ -1,4 +1,7 @@
-"""The reaper's re-check (fifth fix round C1, FILLEND6-2, owner Q8-1 (a)).
+"""The server's own ends of a session: the reaper's re-check, and the fill job record of an end
+that runs no check.
+
+The reaper's re-check (fifth fix round C1, FILLEND6-2, owner Q8-1 (a)).
 
 The sweep judges a session idle, then cancels its fill job and closes it later, in a worker thread.
 Meanwhile its holder may release it and another client acquire it. So, under the pool's lock, before
@@ -7,7 +10,9 @@ judged idle, or is still unleased and idle; otherwise it skips the session this 
 record is then bound to the judged lease only."""
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Dict, Optional
+
+from server.app.services import fill_final
 
 
 def judged(session: Any, lease: Optional[str], bound: float) -> bool:
@@ -23,3 +28,14 @@ def still_judged(manager: Any, sid: Any, lease: Optional[str], bound: float) -> 
     with manager._lock:  # pylint: disable=protected-access
         session = manager._lru.get(sid)  # pylint: disable=protected-access
         return session is not None and judged(session, lease, bound)
+
+
+def ended_job(manager: Any, sid: Any, why: str) -> Dict[str, Any]:
+    """The ``extra`` of an end that runs no check (a discard, a gateway restart; FILLEND6-5): the
+    session's fill job's last state as ``fill_job``, a running job's as ``fill_final.ended_record``
+    gives it (G18, FILL4-1), or nothing without a job. Read before the end forgets the job; the
+    caller holds the pool's lock and binds the record to the session's lease."""
+    job = manager.fill_status(sid) if hasattr(manager, "fill_status") else None
+    if job is not None and job.get("status") in ("queued", "running"):
+        job = fill_final.ended_record(job, f"the job stopped: {why}")
+    return {"fill_job": job} if job is not None else {}

@@ -22,7 +22,7 @@ from server.app.core import metrics
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
-from server.app.services import clean_start, fill_final, prover_exit, release_ledger
+from server.app.services import clean_start, prover_exit, reap, release_ledger
 from server.app.services.session_ops import mid_operation
 from server.app.services.memory_monitor import (
     SOURCE_FALLBACK,
@@ -306,16 +306,13 @@ class MemoryPolicyMixin:
             held = self._lru.get(session_id)
             if held is None or (idle_only and mid_operation(held)):
                 return False
-            # its fill job's last state outlives it (G18), read before the end forgets the job
-            job = self.fill_status(session_id) if hasattr(self, "fill_status") else None
-            if job is not None and job.get("status") in ("queued", "running"):  # no final check
-                job = fill_final.ended_record(job, f"the job stopped: {why}")  # ran: A1, FILL4-1
+            # its fill job's last state outlives it (G18), read before the end forgets the job;
+            extra = reap.ended_job(self, session_id, why)  # no final check ran (A1, FILL4-1)
             session = self._lru.pop(session_id)  # a dead prover's memory is already freed: no
             # ledger credit (second fix round B2, MEM3-2)
             if hasattr(self, "note_ended"):  # its next caller learns why (G22); the job stops and
                 # is forgotten there (B2, J-N2); the job goes to the holder's lease only (J11b)
-                self.note_ended(session_id, why, getattr(session, "lease_id", None),
-                                **({"fill_job": job} if job is not None else {}))
+                self.note_ended(session_id, why, getattr(session, "lease_id", None), **extra)
             else:  # a manager without the ended record still stops and forgets the job
                 for end_job in ("cancel_job_nowait", "forget_job"):
                     getattr(self, end_job, lambda _sid: None)(session_id)

@@ -205,9 +205,9 @@ class SessionManagerHelpersMixin:
         metrics.gateway_restarts.inc()
         with self._lock:
             dead = list(self._lru.values())
-            for sid in list(self._lru):
-                self.note_ended(sid, "the server restarted its gateway (out of memory or "
-                                     "unresponsive), and every session on it ended")
+            why = "the server restarted its gateway (out of memory or unresponsive), and every session on it ended"
+            for sid, held in list(self._lru.items()):  # a job's last state to its lease (FILLEND6-5)
+                self.note_ended(sid, why, getattr(held, "lease_id", None), **reap.ended_job(self, sid, why))
             self._lru.clear()
         logger.error("purging %d session(s) belonging to the dead gateway", len(dead))
         for s in dead:
