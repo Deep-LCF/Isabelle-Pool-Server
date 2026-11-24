@@ -69,8 +69,8 @@ class Server:
     MAX_LEASE_AGE: Final = int(os.getenv("ISABELLE_MAX_LEASE_AGE", "7200")) # 2 hours
     # Bound concurrent sledgehammer (and other heavy ML) calls. sledgehammer is
     # itself a multi-prover parallel job; too many at once spikes memory and can
-    # OOM-kill the shared gateway JVM. Defaults to ~half the cores (capped), which
-    # tracks the empirical throughput knee.
+    # OOM-kill the shared gateway JVM. Defaults to an eighth of the cores, at least 1 and at most
+    # 8 (fifth fix round B3, RV6-3: this comment said "half the cores").
     MAX_CONCURRENT_SLEDGEHAMMER: Final = int(
         os.getenv("ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER", str(max(1, min(8, (os.cpu_count() or 4) // 8))))
     )

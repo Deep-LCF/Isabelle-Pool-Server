@@ -72,6 +72,8 @@ Expected `GET /` response:
   "memory_management_enabled": true,
   "ml_mode": "permissive",
   "memory_used_mb": 0, "memory_limit_mb": 0, "memory_pressure_pct": 0,
+  "memory_state": "ok", "memory_source": "cgroup", "external_pressure": false,
+  "host_available_mb": 0, "host_others_used_mb": 0, "sessions_rss_mb": 0,
   "timestamp": "..."
 }
 ```
@@ -327,12 +329,17 @@ ISABELLE_ENABLE_MEMORY_MANAGEMENT=true  # Enable Python/cgroup memory management
 # nothing idle remains. See server/app/services/memory_monitor.py.
 ISABELLE_MEMORY_PRESSURE_THRESHOLD=85.0 # Block new sessions above this used% (default 85.0)
 ISABELLE_MEMORY_MIN_AVAILABLE_MB=512    # Also block if available memory below this (default 512)
-ISABELLE_MEMORY_WARNING_THRESHOLD=70.0  # X-Memory-State header: warning from this used% (critical = refusing)
+ISABELLE_MEMORY_WARNING_THRESHOLD=70.0  # X-Memory-State header: warning from this used%; critical = the rule refuses
+                                        # with nothing added (a create, which adds its size, can be refused below it)
 ISABELLE_MEMORY_PROBE_MIN_INTERVAL_S=15 # Per-session ML memory probe at most once per interval (request path)
 ISABELLE_MEMORY_FACTS_LIST_CAP=50       # Max evictable/leased rows in memory 503 bodies and GET /api/v1/memory
 ISABELLE_MEMORY_ERROR_PATTERNS="Out of memory|Run out of store|exception Size raised"  # error_kind="memory" matches
 ISABELLE_MEMORY_SESSION_ESTIMATES="HOL=2048,HOL-Library=3072,HOL-Analysis=4096"  # budget admission: new-session size by field
+ISABELLE_MEMORY_SESSION_ESTIMATE_MB=2048 # budget admission: a new session of a field not in the estimates above
 ISABELLE_MEMORY_BUILD_ESTIMATE_MB=4096  # budget admission: one `isabelle build` process
+ISABELLE_MEMORY_EVICTION_SETTLE_S=10    # the relief waits at most this for an evicted prover to exit (was a 2 s pause)
+ISABELLE_MEMORY_RELEASE_LEDGER_S=20     # a closed session's RSS counts as freed while its prover lives, at most this long
+ISABELLE_GATEWAY_FATAL_ON_OOM=true      # a gateway JVM that runs out of memory is replaced (every session on it ends)
 ISABELLE_MEMORY_WARNING_SWEEP_INTERVAL_S=10  # sweep interval while warning/critical (normal: ISABELLE_CLEANUP_INTERVAL)
 ISABELLE_MEMORY_FALLBACK_SYSTEM_MB=4096 # Limit used when cgroup + MemTotal unreadable (default 4096)
 

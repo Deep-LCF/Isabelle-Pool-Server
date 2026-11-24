@@ -19,7 +19,7 @@ from typing import Any, Set
 
 import pytest
 
-from server.app.services import prover_exit
+from server.app.services import memory_monitor, prover_exit
 from tests.test_round2_fixes2_memory import MB, _IdleSession, _create_manager
 
 _PIDS = itertools.count(40000)
@@ -336,3 +336,55 @@ def test_b2_mem6_2_shutdown_stops_the_gc_pass(monkeypatch):
     cancel_at, left = asyncio.run(go())
     started_after = [e for e in log if e[0] == "start" and e[2] > cancel_at + 0.05]
     assert started_after == [] and left == [], (log, left)
+
+
+# ---- B3 (MEM6-4): value tests of the new rule; R3c with another type than OSError ----------------
+
+
+def test_b3_r3c_a_tier_read_that_raises_any_error_does_not_stop_the_sweep(monkeypatch):
+    """MEM6-4: the fourth round's test raised OSError only (mutant R3c narrowed to it survived)."""
+    from tests.test_round2_fixes3_memory import _idle_pool  # noqa: PLC0415
+    order: List[str] = []
+    sm = _idle_pool(monkeypatch, order, "critical", cached="critical")
+
+    def broken() -> Any:
+        order.append("read")
+        raise RuntimeError("the monitor's file parser broke")
+
+    sm.memory.read = broken  # type: ignore[method-assign]
+    asyncio.run(sm.cleanup_once())
+    assert order[0] == "read" and order.count("full_gc") == 3 and order[-1] == "relief", order
+
+
+def test_b3_a_prune_keeps_every_other_credit_unchanged(alive):
+    """MEM6-4: a prune never changes the credit of the entries it keeps."""
+    from tests.test_round2_fixes2_memory import _ledger_manager  # noqa: PLC0415
+    sm, _snapf = _ledger_manager(10000)
+    keep = [_Prover(mb, alive) for mb in (700, 1100)]
+    gone = _Prover(900, alive)
+    for p in (keep[0], gone, keep[1]):
+        sm.note_release(p)
+    alive.discard(gone.ml_pid)
+    before = _credit_mb(sm, 9000)
+    _prune(sm, 9000)
+    assert before == _credit_mb(sm, 9000) == 1800
+
+
+def test_b3_prover_alive_reads_the_process_table(tmp_path, monkeypatch):
+    """The liveness check itself, on a fake /proc: a running prover is alive; a zombie, a missing
+    pid or a pid reused by another start counts as gone; no pid is unknown."""
+    root = tmp_path / "proc"
+    for pid, state, start in ((501, "S", 100), (502, "Z", 100), (503, "R", 300)):
+        d = root / str(pid)
+        d.mkdir(parents=True)
+        (d / "stat").write_text(
+            f"{pid} (poly) {state} 1 {pid} {pid} 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {start} 0 0\n")
+    monkeypatch.setattr(memory_monitor, "_PROC_ROOT", str(root))
+    assert prover_exit.prover_alive(501, 100) is True
+    assert prover_exit.prover_alive(502, 100) is False  # a zombie counts as gone
+    assert prover_exit.prover_alive(504, 100) is False  # gone
+    assert prover_exit.prover_alive(503, 100) is False  # the pid reused by another process
+    assert prover_exit.prover_alive(None) is None
+    assert prover_exit.wait_prover_exit(502, 100, 1.0) is True
+    t0 = time.time()
+    assert prover_exit.wait_prover_exit(501, 100, 0.2) is False and time.time() - t0 < 1.0

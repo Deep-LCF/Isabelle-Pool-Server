@@ -523,8 +523,9 @@ class MemoryMonitor:  # pylint: disable=too-many-instance-attributes
         return snap
 
     def state_for(self, snapshot: MemorySnapshot) -> str:
-        """Tier of a snapshot: critical (admission refuses), warning (above
-        the warning threshold), else ok."""
+        """Tier of a snapshot: critical (the rule refuses with nothing added), warning (at or
+        above the warning threshold), else ok. A create can be refused at ok or warning too: its
+        rule adds the new session's size (RV6-3)."""
         if not self.can_admit(snapshot):
             return STATE_CRITICAL
         if snapshot.pressure_pct >= self.warning_threshold:

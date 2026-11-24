@@ -2,9 +2,10 @@
 
 One counter for every sledgehammer run on the server — the interactive
 ``/sledgehammer`` and ``/sledgehammer_at`` calls and the steps of ``fill_sorries``
-jobs — with a capacity that follows the memory tier the sweep caches:
+jobs — with a capacity that follows the tier of the last memory reading (any fresh reading sets
+it: a create, a build admission, each sweep, ``GET /``, ``/metrics``, the memory facts):
 ``ok`` → ``MAX_CONCURRENT_SLEDGEHAMMER``, ``warning`` → 1, ``critical`` or
-``external_pressure`` → 0. A running step is never interrupted when the tier
+``external_pressure`` → 0; with memory management off the tier is ignored (a queue, never a park). A running step is never interrupted when the tier
 drops; waiters are woken on every release and every ``PARK_POLL_S`` so a
 parked job resumes when capacity returns. ``acquire(parkable=False)`` (the
 synchronous endpoints) raises ``MemoryPressure`` instead of waiting at capacity
