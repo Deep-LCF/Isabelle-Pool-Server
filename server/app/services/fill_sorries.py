@@ -103,29 +103,8 @@ class TargetResult:
     before_final: Any = None  # (outcome, reason, stage, depends_on) before it was put in
 
     def to_dict(self, running: bool = False) -> Dict[str, Any]:
-        """The §3.2 row for this target. While the job runs, a target it has not
-        reached is `pending`; `skipped` is final and carries its reason."""
-        untried = running and self.outcome == OUTCOME_SKIPPED and self.reason is None
-        return {
-            "index": self.target.index,
-            "node_line": self.target.node_line,
-            "line": self.target.line,
-            "host_kind": self.target.host_kind,
-            "subgoals": self.subgoals,
-            "outcome": OUTCOME_PENDING if untried else self.outcome,
-            "method": self.replacement,
-            "reason": self.reason,
-            "stage": self.stage,
-            "goal": self.goal,
-            "shape": self.shape,
-            "split": {"k": self.split_k, "proved": self.split_proved} if self.stage == fill_splits.STAGE_SPLIT else None,
-            "nitpick": self.nitpick or None,
-            "probe_ms": self.probe_ms, **fill_checks.row_fields(self),
-            "per_subgoal": [
-                {"i": s.subgoal, "outcome": s.outcome, "method": s.method, "ms": s.ms}
-                for s in self.per_subgoal
-            ],
-        }
+        """The §3.2 row for this target (``fill_results.row_body``)."""
+        return fill_results.row_body(self, running)
 
 
 @dataclass

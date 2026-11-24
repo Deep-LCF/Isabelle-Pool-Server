@@ -19,6 +19,34 @@ from server.app.services import fill_checks, fill_ends, fill_final, fill_rows, f
 from server.app.services.success_checker import SH_PROVED
 
 OUTCOME_SKIPPED = "skipped"  # fill_sorries.OUTCOME_SKIPPED (that module imports this one)
+OUTCOME_PENDING = "pending"  # fill_sorries.OUTCOME_PENDING
+
+
+def row_body(row: Any, running: bool = False) -> Dict[str, Any]:
+    """The §3.2 row for one target (``TargetResult.to_dict``; moved here at fill_sorries.py's
+    600-line cap, fifth fix round). While the job runs, a target it has not reached is
+    `pending`; `skipped` is final and carries its reason."""
+    untried = running and row.outcome == OUTCOME_SKIPPED and row.reason is None
+    return {
+        "index": row.target.index,
+        "node_line": row.target.node_line,
+        "line": row.target.line,
+        "host_kind": row.target.host_kind,
+        "subgoals": row.subgoals,
+        "outcome": OUTCOME_PENDING if untried else row.outcome,
+        "method": row.replacement,
+        "reason": row.reason,
+        "stage": row.stage,
+        "goal": row.goal,
+        "shape": row.shape,
+        "split": {"k": row.split_k, "proved": row.split_proved} if row.stage == fill_splits.STAGE_SPLIT else None,
+        "nitpick": row.nitpick or None,
+        "probe_ms": row.probe_ms, **fill_checks.row_fields(row),
+        "per_subgoal": [
+            {"i": s.subgoal, "outcome": s.outcome, "method": s.method, "ms": s.ms}
+            for s in row.per_subgoal
+        ],
+    }
 
 
 def leaves_of(job: Any, row: Any) -> List[Any]:
