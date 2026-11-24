@@ -36,11 +36,20 @@ def shown_row(body: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def ended_record(body: Dict[str, Any], why: str) -> Dict[str, Any]:
-    """A running job's status body as the record of an end that runs no final load and leaves no
-    job to read (a discard: the prover died or the session was poisoned; G18, FILL4-1): ``status:
-    error``; a row not reached says why, with the end's word (``cut_by``); no lemma was checked
-    (``lemmas: null``, ``final_check.cause`` says why); ``stopped_by`` says ``session_lost`` unless
-    the job already named its stop (C1)."""
+    """A job's status body as the record of a session that ended and leaves no job to read (a
+    discard: the prover died or the session was poisoned, G18, FILL4-1; the DELETE whose session a
+    close by the same lease ended, FILLEND7-2). Whatever the job's state, the gone session's
+    document holds no ``patched_text`` (FILLEND7-4). A running job ends here with no final load:
+    ``status: error``; a row not reached says why, with the end's word (``cut_by``); no lemma was
+    checked (``lemmas: null``, ``final_check.cause`` says why); ``stopped_by`` says
+    ``session_lost`` unless the job already named its stop (C1)."""
+    gone = f"the session's document does not hold patched_text ({why})"
+    if body.get("status") not in ("queued", "running"):
+        out = dict(body)
+        if isinstance(body.get("final_check"), dict):
+            out["final_check"] = dict(body["final_check"], document_holds_patched_text=False, note=gone)
+        return out
+
     def row(r: Dict[str, Any]) -> Dict[str, Any]:
         r = dict(r)
         if r.get("outcome") == "pending":
@@ -65,6 +74,6 @@ def ended_record(body: Dict[str, Any], why: str) -> Dict[str, Any]:
             "status": "not_needed" if not needed else "not_run" if fc is None else "not_confirmed",
             "loads": (fc or {}).get("loads", 0), "reason": why if needed else None,
             "cause": fill_ends.word(cause) if needed else None, "document_holds_patched_text": False,
-            "note": f"the session's document does not hold patched_text ({why})"}
+            "note": gone}
         out["lemmas"] = None  # no final load ended: no lemma was checked
     return out

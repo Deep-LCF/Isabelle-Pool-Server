@@ -9,10 +9,11 @@ from fastapi import APIRouter, concurrency
 from fastapi.responses import JSONResponse
 
 from server.app.core.logging import get_logger
-from server.app.errors import BackendRunningTimeout, Refused, Retry, SessionNotFound, SessionPoisoned, State
+from server.app.errors import (BackendRunningTimeout, Refused, Retry, SessionGone, SessionNotFound,
+                               SessionPoisoned, State)
 from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
 from server.app.services.memory_hooks import PROVER_DIED_TEXT, first_error_text, run_with_memory_hooks
-from server.app.services import fill_memory, memory_suspension, strict_steps
+from server.app.services import fill_memory, fill_rows, memory_suspension, strict_steps
 from server.app.services.fill_ends import StoppedBy
 from server.app.services.session_ops import (check_request, claim_adds, current_claim, op_lock, op_wait_s,
                                              run_op)
@@ -188,17 +189,29 @@ async def fill_cancel(
     """Cancel the session\'s job; answers once its last step has left the session (audit F11), or
     says that it has not, when that step outlasted the wait (re-audit G3). A session discarded
     meanwhile (its prover died) answers the 404 ``session_gone`` a GET answers now, with the job's
-    record (``fill_job``) for this lease (fifth fix round C2, FILLEND6-1; owner Q5)."""
-    cancelled = await session_manager.cancel_job(  # returns once free (F11), its final check run (A2)
+    record (``fill_job``) for this lease (fifth fix round C2, FILLEND6-1; owner Q5). The job's body
+    is read before the thread hop that reads the session: a release or a close by this lease, which
+    waits for the end the DELETE runs (owner Q7), may forget the job meanwhile (FILLEND7-2)."""
+    cancelled = await session_manager.cancel_job(  # returns once free (F11), its final load run (A2)
         session.session_id, session, final=True, stopped_by=StoppedBy.CANCEL)
+    body: Optional[Dict[str, Any]] = session_manager.fill_status(session.session_id)  # no await since
     gone = await concurrency.run_in_threadpool(_gone, session_manager, session)  # the manager's lock
     if gone is not None:
-        raise gone
-    body: Optional[Dict[str, Any]] = session_manager.fill_status(session.session_id)
+        raise _with_record(gone, body)
     answer = {"cancelled": cancelled, **(body or {"status": "none"})}
     if cancelled and op_lock(session).locked():  # the job's last step still runs
         answer.update(state=State.UNKNOWN.value, retry=Retry.CHECK_STATE.value, note=STILL_RUNNING_NOTE)
     return answer
+
+
+def _with_record(gone: SessionNotFound, body: Optional[Dict[str, Any]]) -> SessionNotFound:
+    """The 404 of a session that ended during the DELETE's hop, with the job's last state when the
+    end recorded none (a close by this lease records no job): the gone session's document holds no
+    ``patched_text`` (``fill_rows.ended_record``)."""
+    if body is None or not isinstance(gone, SessionGone) or "fill_job" in gone.extra():
+        return gone
+    record = fill_rows.ended_record(body, "its session ended after the job did")
+    return SessionGone(str(gone), {**gone.extra(), "fill_job": record})
 
 
 def _gone(session_manager: Any, session: Any) -> Optional[SessionNotFound]:
