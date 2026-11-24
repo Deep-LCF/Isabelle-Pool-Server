@@ -110,28 +110,37 @@ def test_a_report_without_keyword_kinds_gives_no_lemmas() -> None:
     assert fill_lemmas.verdicts(plain, facts()) is None
 
 
-def test_the_records_come_from_isabelles_strict_after_rows(monkeypatch: Any) -> None:
-    """Until the per-fact call lands, ``lemma_records`` reads ``strict_after`` on the whole document
-    (every fact counts as new): its ``oracle`` and ``failed`` rows, with no binding place."""
-    from server.app.services import strict_steps  # pylint: disable=import-outside-toplevel
-    seen: List[Any] = []
+class _Recorded:
+    """A session whose backend answers ``fact_records`` as the Scala query does (CONTRACT §2;
+    the SORRY helper's CONTRACT_NOTES sample)."""
 
-    def after(sess: Any, before: Any, door: str) -> Any:
-        seen.append((before.token, door))
-        return strict_steps.After(rows=[{"fact": "a", "oracles": ["skip_proof"]}],
-                                  failed=[{"fact": "d", "error": "Failed"}])
+    def __init__(self, answer: Any) -> None:
+        self.answer, self.budgets = answer, []
 
-    monkeypatch.setattr(strict_steps, "after", after)
-    recs = fill_lemmas.lemma_records(object())
-    assert seen == [("", "document")]
-    assert recs == Records([Fact("a", None, ["skip_proof"], [], None), Fact("d", None, [], [], "Failed")],
-                           False, None)
+    def fact_records(self, budget_s: float) -> Any:
+        self.budgets.append(budget_s)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
 
-    def broken(*_a: Any) -> Any:
-        raise RuntimeError("the query timed out")
 
-    monkeypatch.setattr(strict_steps, "after", broken)
-    assert fill_lemmas.lemma_records(object()) == Records([], False, "the query timed out")
+def test_join_the_records_come_from_isabelles_fact_records_placed_by_index() -> None:
+    """The join of design A's two halves: ``lemma_records`` reads ``fact_records`` (every stored
+    fact, clean ones too, each with the report index of the command that bound it) and keeps its
+    ``complete`` flag; a failed read or a reply that says not ok proves nothing."""
+    sess = _Recorded({"ok": True, "complete": True, "facts": [
+        {"fact": "Scratch.hc", "name": "hc", "index": 9, "line": 10, "command": "lemma",
+         "kind": "thy_goal_stmt", "oracles": ["skip_proof"], "rests_on": ["ha"], "error": None},
+        {"fact": "Scratch.ok", "name": "ok", "index": 11, "line": 12, "command": "lemma",
+         "kind": "thy_goal_stmt", "oracles": [], "rests_on": [], "error": None}],
+        "statements": [{"index": 9, "line": 10, "command": "lemma", "kind": "thy_goal_stmt"}]})
+    recs = fill_lemmas.lemma_records(sess)
+    assert recs == Records([Fact("hc", 9, ["skip_proof"], ["ha"], None), Fact("ok", 11, [], [], None)],
+                           True, None)
+    assert sess.budgets and sess.budgets[0] > 0
+    assert fill_lemmas.lemma_records(_Recorded({"ok": False, "error": "timeout"})) == Records([], False, "timeout")
+    assert fill_lemmas.lemma_records(_Recorded(RuntimeError("the query timed out"))) == \
+        Records([], False, "the query timed out")
 
 
 # --- the job's body ---------------------------------------------------------------------------------
@@ -276,3 +285,20 @@ def test_none_proved_the_hammer_is_still_asked() -> None:
     sess = Sess({}, [FINAL], hammer=lambda *_a: NONE)
     body = run_job(sess, TWO, TWO_CMDS).to_dict()
     assert body["final_check"]["status"] == "not_needed" and body["lemmas"] is None and sess.loads == []
+
+
+def test_join_the_job_body_reads_the_real_record_call() -> None:
+    """End to end, with no stand-in: the final load's report carries keyword kinds, the session
+    answers ``fact_records`` as the Scala query does, and the body holds one verdict per lemma."""
+
+    class _Sess(Sess):  # type: ignore[misc,valid-type]
+        def fact_records(self, budget_s: float) -> Any:
+            return {"ok": True, "complete": True, "facts": [
+                {"fact": "T.a", "name": "a", "index": 0, "oracles": [], "rests_on": [], "error": None},
+                {"fact": "T.b", "name": "b", "index": 2, "oracles": ["skip_proof"], "rests_on": ["b"],
+                 "error": None}]}
+
+    sess = _Sess({(0, "by simp"): clean()}, [FINAL], hammer=hammer({0: "by simp"}))
+    got = by_name(run_job(sess, TWO, TWO_CMDS).to_dict()["lemmas"])
+    assert got["a"]["verdict"] == "proved"
+    assert (got["b"]["verdict"], got["b"]["rests_on"], got["b"]["sorry_lines"]) == ("rests_on_sorry", ["b"], [2])

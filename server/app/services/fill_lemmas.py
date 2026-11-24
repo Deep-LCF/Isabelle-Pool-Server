@@ -28,7 +28,7 @@ import re
 from typing import Any, Dict, List, NamedTuple, Optional
 
 from server.app.services import fill_patch, strict_steps
-from server.app.services.backend_waits import java_error_line, reraise_poisoned
+from server.app.services.backend_waits import java_error_line, probe_budget_ms, reraise_poisoned
 
 GOAL_KIND = "thy_goal_stmt"  # Isabelle's keyword kind of a theory-level goal statement
 THEORY_KIND = "thy_"  # Isabelle's theory-level keyword kinds all begin so (Keyword.theory)
@@ -59,17 +59,24 @@ class Records(NamedTuple):
 
 def lemma_records(session: Any) -> Records:
     """The per-fact record of the session's document, read in the final load's own operation (the
-    one place IPS asks the backend for it). Today: ``strict_after`` on the whole document, every
-    fact counted as new (``IPS_Strict.new_fact_rows``): its rows list the facts that rest on an
-    oracle and those whose proof failed, with no binding place, so the record is not complete."""
+    one place IPS asks the backend for it): Isabelle's record of every fact the theory stores
+    (``session.fact_records``, Scala ``Backend_Probes.fact_records``; CONTRACT §2), each placed on
+    its statement by the report index of the command that bound it, and ``complete`` when the list
+    holds every stored fact. A failed read proves nothing (``error``)."""
     try:
-        after = strict_steps.after(session, strict_steps.Before(), "document")
+        raw = session.fact_records(probe_budget_ms() / 1000.0)
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
         return Records([], False, java_error_line(exc))
-    facts = [Fact(str(r["fact"]), None, [str(o) for o in r.get("oracles") or []], [], None) for r in after.rows]
-    facts += [Fact(str(r["fact"]), None, [], [], str(r.get("error") or "its proof failed")) for r in after.failed]
-    return Records(facts, False, None)
+    if not isinstance(raw, dict) or not raw.get("ok"):
+        why = raw.get("error") if isinstance(raw, dict) else None
+        return Records([], False, str(why or "Isabelle's record could not be read"))
+    facts = [Fact(str(f.get("name") or f.get("fact") or ""),
+                  f["index"] if isinstance(f.get("index"), int) else None,
+                  [str(o) for o in f.get("oracles") or []], [str(n) for n in f.get("rests_on") or []],
+                  None if f.get("error") is None else str(f["error"]))
+             for f in raw.get("facts") or [] if isinstance(f, dict)]
+    return Records(facts, bool(raw.get("complete")), None)
 
 
 class Statement(NamedTuple):
