@@ -283,11 +283,14 @@ async def isabelle_sledgehammer(
     test it first with isabelle_multi_attempt). {found, results} or {found:false, error:'no
     open goal at line N'}. The server bounds concurrent sledgehammers globally.
     A proof found that rests on a lemma still containing `sorry`, or uses an assumption whose
-    `obtain` or `consider` still has `sorry` (or that could not be checked for that), is no proof
+    `obtain`, `consider` or rule still rests on `sorry` (a case premise of a rule resting on
+    sorry: a `cases`/`induct` rule, `proof (rule r)`, `f.induct` after `termination sorry`,
+    `subgoal premises`), or that could not be checked for that, is no proof
     and is never offered: it is never in `suggestions`, `results` or `raw_output`, only in
     `rests_on_sorry` ({method, lemmas, assumptions, reason}), and `found` / `success` is false
     unless another proof rests on none. Never paste a `rests_on_sorry` method: prove or fix the
-    lemmas it names, or the obtain / consider of the assumptions it names, first.
+    lemmas it names, or the obtain / consider step or the sorry lemma used as the rule that
+    gives the assumptions it names, first.
     `may_rest_on` ({method, names, reason}) lists offered proofs whose dependency on the sorry
     facts in `names` is unknown: Isabelle proved a fact they use in parallel, so that fact's
     theorem lists every assumption of its block. They stay in `suggestions` / `results` and

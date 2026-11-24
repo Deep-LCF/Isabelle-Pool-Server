@@ -260,11 +260,14 @@ async def sledgehammer(ctx: Context, timeout_s: int = 30) -> str:
     paraphrase it. timeout_s (default 30) bounds the search; on timeout retry
     once on a smaller sub-goal rather than inventing your own solver call.
     A proof found that rests on a lemma still containing `sorry`, or uses an assumption whose
-    `obtain` or `consider` still has `sorry` (or that could not be checked for that), is no proof
+    `obtain`, `consider` or rule still rests on `sorry` (a case premise of a rule resting on
+    sorry: a `cases`/`induct` rule, `proof (rule r)`, `f.induct` after `termination sorry`,
+    `subgoal premises`), or that could not be checked for that, is no proof
     and is never offered: it is never in `suggestions` or `raw_output`, only in `rests_on_sorry`
     ({method, lemmas, assumptions, reason}), and `success` is false unless another proof rests
     on none. Never paste a `rests_on_sorry` method: prove or fix the lemmas it names, or the
-    obtain / consider of the assumptions it names, first. `may_rest_on` ({method, names,
+    obtain / consider step or the sorry lemma used as the rule that gives the assumptions it
+    names, first. `may_rest_on` ({method, names,
     reason}) lists offered proofs whose dependency on the sorry facts in `names` is unknown:
     Isabelle proved a fact they use in parallel, so that fact's theorem lists every assumption
     of its block. They stay in `suggestions` and `success` stays true, as Isabelle accepts them;

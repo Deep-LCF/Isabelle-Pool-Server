@@ -1,7 +1,8 @@
 """Interactive sledgehammer answers as the agent sees them (owner Q3, round 2 fixes 2, A5).
 
 A proof sledgehammer found that rests on a lemma still containing ``sorry``, uses an assumption
-whose ``obtain`` or ``consider`` still has ``sorry``, or that could not be checked for that, is
+whose ``obtain``, ``consider`` or rule still rests on ``sorry`` (``RULE_KINDS``), or that could
+not be checked for that, is
 no proof: the server lists it only in ``rests_on_sorry`` (``{method, lemmas, assumptions,
 reason}``), never in ``suggestions``, ``raw_output`` or ``results`` (the
 printed "Try this" list the prompts quote). The MCP offers none of them as a proof: it drops
@@ -24,13 +25,20 @@ from typing import Any, Dict, List
 # "cvc5: Try this: by (metis foo) (12 ms)": the method text, its timing cut (as the server's
 # success_checker reads it)
 _TRY_THIS = re.compile(r"Try this:\s*(.+?)\s*(?:\(\s*[\d.]+\s*(?:ms|s)\s*\))?\s*$")
+# The rules whose case premise is an assumption resting on sorry when the rule does (fourth fix
+# round A4; the server's error: "an obtain or consider … sorry, or a rule that does"). One text,
+# also in both sledgehammer tools' docstrings (fifth fix round MCP6-2).
+RULE_KINDS = ("a `cases`/`induct` rule, `proof (rule r)`, `f.induct` after `termination sorry`, "
+              "`subgoal premises`")
 RESTING_ADVICE = (
     "rests_on_sorry lists proofs that sledgehammer found but that are NOT proofs: each rests on "
-    "a lemma that still contains sorry (its `lemmas`), uses an assumption whose `obtain` or "
-    "`consider` still has sorry (its `assumptions`), or could not be checked for that (its "
-    "`reason`). Never paste one: a false lemma makes anything provable. Prove or fix those "
-    "lemmas, and the `obtain` or `consider` steps that give those assumptions, first, then "
-    "call sledgehammer again.")
+    "a lemma that still contains sorry (its `lemmas`), uses an assumption whose `obtain`, "
+    "`consider` or rule still rests on sorry (its `assumptions`: a fact of an `obtain … sorry` "
+    "or `consider … sorry`, or a case premise of a rule resting on sorry: " + RULE_KINDS + "), "
+    "or could not be checked for that (its `reason`). Never paste one: a false lemma makes "
+    "anything provable. Prove or fix those lemmas, and the `obtain` or `consider` steps or the "
+    "sorry lemma used as the rule that give those assumptions, first, then call sledgehammer "
+    "again.")
 PRINTED_LISTS = ("suggestions", "results")
 MAY_REST_ON = "may_rest_on"
 # The sorry facts a proof may rest on, as Isabelle's record cannot tell (A2): the proof stands as
