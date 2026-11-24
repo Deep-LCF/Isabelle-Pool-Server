@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
-import dataclasses
 import contextvars
 import threading
 import time
@@ -22,7 +21,7 @@ from server.app.core import metrics
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
-from server.app.services import clean_start, reap, safety_net
+from server.app.services import clean_start, memory_plan, reap, safety_net
 from server.app.services.session_ops import mid_operation
 from server.app.services.memory_monitor import (
     SOURCE_FALLBACK,
@@ -156,36 +155,30 @@ class MemoryPolicyMixin:
         extra = self.session_budget_bytes(field) if extra_bytes is None else extra_bytes
         return self.memory.can_admit(snapshot, extra_bytes=extra)
 
-    def admission_facts(self, snapshot: MemorySnapshot) -> Dict[str, Any]:
-        """Whether the server's own admission rule would admit a new session (per field with an
-        estimate, and the default field) or a build now, and the headroom in MB (round 2 fixes
-        B3, M3): facts, no advice; the check under the lock still decides the real call."""
+    def admission_facts(self, snapshot: MemorySnapshot, field: Optional[str] = None) -> Dict[str, Any]:
+        """Whether a new session would be admitted now, per field of the estimate table, the
+        default field and ``field`` if asked, by the create path's own plan (``memory_plan.plan``:
+        ``admit``, ``headroom_mb``, ``closes``, the idle sessions it would close first, and
+        ``reason`` when refused), and whether a build would (no eviction): facts, no advice; a
+        create runs the same plan on its own fresh reading (the replacement round, M3)."""
         room_of = getattr(self.memory, "headroom_bytes", None)  # a monitor without it: null
-        seen = snapshot
 
-        def mb(extra: int) -> Optional[float]:
-            room = room_of(seen, extra) if callable(room_of) else None
+        def mb(room: Optional[int]) -> Optional[float]:
             return None if room is None else round(room / (1024.0 * 1024.0), 1)
 
         on = self.memory_management_enabled
-        fields = sorted({*SESSION_ESTIMATES_MB, Server.DEFAULT_FIELD})
+        fields = sorted({*SESSION_ESTIMATES_MB, Server.DEFAULT_FIELD, *([field] if field else [])})
         build_extra = self.reserved_bytes() + Memory.BUILD_ESTIMATE_MB * 1024 * 1024
-        dry = getattr(self, "would_admit_session", None)  # the create path's own rule (B3)
         sessions: Dict[str, Any] = {}
         for f in fields:
-            if callable(dry):
-                admit, after = dry(f, snapshot)
-                room = room_of(after, self.session_budget_bytes(f)) if callable(room_of) else None
-                sessions[f] = {"admit": admit, "headroom_mb": None if room is None
-                               else round(room / (1024.0 * 1024.0), 1)}
-            else:
-                sessions[f] = {"admit": (not on) or self.admits_session(snapshot, f),
-                               "headroom_mb": mb(self.session_budget_bytes(f))}
+            p = memory_plan.plan(self, f, snapshot)
+            sessions[f] = {"admit": p.admit, "headroom_mb": mb(p.headroom_bytes),
+                           "closes": len(p.closes), "reason": p.reason}
         return {
             "enforced": on,
             "sessions": sessions,
             "build": {"admit": (not on) or self.admits_build(snapshot),
-                      "headroom_mb": mb(build_extra)},
+                      "headroom_mb": mb(room_of(snapshot, build_extra) if callable(room_of) else None)},
         }
 
     def admits_build(self, snapshot: MemorySnapshot) -> bool:
@@ -215,22 +208,6 @@ class MemoryPolicyMixin:
         )
 
     # ----- size-aware eviction (batch 3) -------------------------------------
-    def pick_evictable_locked(self, exclude: Any = ()) -> Optional[Any]:
-        """Session id to evict under pressure: among idle UNLEASED sessions,
-        the largest by attributed RSS when any is known, else the oldest
-        (LRU). Leased sessions are never candidates (D3). Caller holds _lock.
-        ``exclude``: ids a dry run has already counted as evicted (B3)."""
-        candidates = [
-            (sid, s) for sid, s in self._lru.items()
-            if not s.in_use and not s.leased and sid not in exclude
-        ]
-        if not candidates:
-            return None
-        sized = [(sid, s) for sid, s in candidates if getattr(s, "rss_bytes", None)]
-        if sized:
-            return max(sized, key=lambda p: p[1].rss_bytes or 0)[0]
-        return candidates[0][0]
-
     def discard_dead(self, session_id: Any, reason: str = "prover_died",
                      idle_only: bool = False) -> bool:
         """Remove a session whose ML process is gone (plan-review B2).
@@ -325,7 +302,8 @@ class MemoryPolicyMixin:
         }
 
     def memory_facts(
-        self, snapshot: Optional[MemorySnapshot] = None, include_sessions: bool = True
+        self, snapshot: Optional[MemorySnapshot] = None, include_sessions: bool = True,
+        field: Optional[str] = None,
     ) -> Dict[str, Any]:
         """The structured facts behind a memory 503 and ``GET /api/v1/memory``
         (plan §3.1): snapshot + tier, builds in flight, and the pool's sessions
@@ -370,7 +348,7 @@ class MemoryPolicyMixin:
                 leased=leased,
                 leased_truncated=le_cut,
             )
-        facts["admission"] = self.admission_facts(snap)  # B3
+        facts["admission"] = self.admission_facts(snap, field)  # the plan (M3)
         # the last relief that stopped because a close failed to stop its prover (M2)
         facts["relief_stopped"] = safety_net.latest("relief_stopped")
         oom = getattr(self.memory, "oom_kills", None)  # the OOM-kill baseline, where readable

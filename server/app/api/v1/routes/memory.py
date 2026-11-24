@@ -4,6 +4,7 @@ safety net's recent actions (round 2 decision 8, F6) — no lease ids, no
 advice (the MCP words the advice; owner decision D4)."""
 
 import asyncio
+from typing import Optional
 
 from fastapi import APIRouter
 
@@ -41,7 +42,7 @@ _SESSION_FIELDS = (
 
 
 @router.get("/api/v1/memory")
-async def memory_status(session_manager: SessionManagerDep):
+async def memory_status(session_manager: SessionManagerDep, field: Optional[str] = None):
     """Memory facts: ``state`` (ok / warning / critical), ``memory`` (used,
     limit, available, pressure, source), ``builds_in_flight``,
     ``sledgehammer_inflight``, ``evictable`` / ``leased`` (capped, by RSS),
@@ -51,7 +52,7 @@ async def memory_status(session_manager: SessionManagerDep):
     ``admission`` (whether the server's own rule would admit a new session per field, or a
     build, now, with the headroom) and ``suspension`` (round 2 fixes B3). Facts only: the
     check under the lock decides a call; the safety net is shown here only."""
-    facts = await asyncio.to_thread(session_manager.memory_facts)
+    facts = await asyncio.to_thread(session_manager.memory_facts, None, True, field)  # any field (M3)
     listing = await asyncio.to_thread(session_manager.list_sessions)
     suspension = memory_suspension.suspension_facts(session_manager)  # B3, A9
     marked = set(suspension.pop("marked"))

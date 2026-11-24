@@ -64,18 +64,29 @@ Sledgehammer runs and shown per session; admission does not use them.
    `HOL=2048,HOL-Library=3072,HOL-Analysis=4096` MB; other fields
    `ISABELLE_MEMORY_SESSION_ESTIMATE_MB`, 2048), plus what is already reserved: creates in flight
    and running builds (`ISABELLE_MEMORY_BUILD_ESTIMATE_MB`, 4096 each).
-2. **Relief (L2):** while the rule refuses, close the largest idle session with no lease (by RSS;
-   else the least recently used), and read again once the close returns: a close returns after
-   its prover's exit (§2.4), so there is no separate exit wait. A close that fails to stop its
-   prover (the JVM's stop failed or timed out) stops the relief: no second session is closed in
-   that sweep, and the facts say so (`relief_stopped`). A leased session is never closed for
-   memory.
-3. **Decide on that one reading**, the fresh one (no release ledger, §2.4). No second reading, no
+2. **The plan** (`services/memory_plan.py`; the replacement round, M3), on a fresh reading, before
+   any prover starts:
+   - **the pool:** the sessions, the creates in flight and this one must fit `ISABELLE_POOL_SIZE`
+     once the planned sessions are closed;
+   - **the host floor:** when the host itself is under the available floor (other users'
+     memory), idle sessions are closed only if their counted memory would lift it; otherwise the
+     create is refused at once, and no session of IPS is closed for memory others hold;
+   - **the budget rule** (1): idle sessions with no lease are counted as closed, the largest RSS
+     first (unsized ones after, oldest first), while the rule refuses.
+
+   A plan refused even with every idle session closed closes nothing.
+3. **The closes:** the planned sessions are closed one at a time. A close returns after its
+   prover's exit (§2.4), so there is no separate wait. A close that fails to stop its prover (the
+   JVM's stop failed or timed out) closes no second session, and the facts say so
+   (`relief_stopped`). A leased session is never closed for memory.
+4. **Decide** on one fresh reading, with the same plan, closing nothing more: no second round, no
    retry (owner, round 2 decision 3).
-4. **Refused:** 503 `memory_pressure`, `state: unchanged`, `retry: unknown`, with the memory facts
-   and `check: /api/v1/memory`.
-5. **Pool size:** over `ISABELLE_POOL_SIZE`, the least recently used idle session is closed; if
-   none can be, 503 `pool_full`.
+5. **Refused:** 503 `memory_pressure` (`state: unchanged`, `retry: unknown`, the memory facts and
+   `check: /api/v1/memory`), or 503 `pool_full` when the pool cannot take one more session.
+
+Two differences between the plan and what a create then sees are inherent: the plan counts a
+session's last RSS reading, while a close frees what the kernel measures; and other calls can run
+between a plan and the create's decision.
 
 Reusing a pooled session (`acquire`) needs no memory check: its prover already runs.
 
@@ -87,10 +98,12 @@ deadline (409 `bigstep_busy` / `heap_busy` when it cannot finish in time).
 
 ### 2.3 The admission facts
 
-`GET /api/v1/memory` → `admission` is a dry run of the same rule, for each field and for a build:
-`admit` and `headroom_mb`, with the relief's possible evictions counted. It decides nothing; the
-check under the lock decides a call. The evaluation harnesses wait for `admit: true` before they
-try once.
+`GET /api/v1/memory` → `admission` reports the plan (§2.1) for each field of the estimate table,
+the default field and any field asked for (`?field=`): `admit`, `headroom_mb`, `closes` (how many
+idle sessions the create would close first) and `reason` when refused (`pool_full`, `host_floor`,
+`memory`); and for a build, `admit` and `headroom_mb`. It decides nothing: a create runs the same
+plan on its own fresh reading. The evaluation harnesses wait for `admit: true` before they try
+once.
 
 ### 2.4 No release ledger
 

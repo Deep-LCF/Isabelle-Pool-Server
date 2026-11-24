@@ -115,9 +115,11 @@ class _S:
             None,
         )
         self.closed = False
+        self.on_close = lambda: None
 
     def close(self):
         self.closed = True
+        self.on_close()
 
 
 def test_pick_evictable_prefers_largest_unleased_then_oldest():
@@ -131,35 +133,23 @@ def test_pick_evictable_prefers_largest_unleased_then_oldest():
     )
     for s in (small, big, leased_big, busy, unknown):
         sm._lru[s.session_id] = s
-    with sm._lock:
-        assert sm.pick_evictable_locked() == big.session_id
-    sm._lru.pop(big.session_id)
-    sm._lru.pop(small.session_id)
-    with sm._lock:
-        assert (
-            sm.pick_evictable_locked() == unknown.session_id
-        )  # no sizes: oldest idle unleased
-    sm._lru.pop(unknown.session_id)
-    with sm._lock:
-        assert sm.pick_evictable_locked() is None  # leased / busy are never candidates
+    from server.app.services import memory_plan  # noqa: PLC0415  (the plan's order, M3)
+    with sm._lock:  # the largest first, unsized ones after; leased / busy are never candidates
+        order = [sid for sid, _m in memory_plan._idle_in_order(sm)]  # pylint: disable=protected-access
+    assert order == [big.session_id, small.session_id, unknown.session_id]
 
 
 def test_relief_evicts_largest_first_and_never_leased(monkeypatch):
+    """14300 MB of 14336: the plain rule needs < 12185.6 MB. The relief closes b (2000), reads
+    12300, closes c (800), reads 11500: admitted. Never the leased l, never a (M3's plan order)."""
+    reading = {"mb": 14300.0}
     sm = SessionManager()
-    verdicts = iter(
-        [False, False, True]
-    )  # the loop's check, after b, after c: room (one check per round since the shared loop, B3)
-    sm.memory = type(
-        "M",
-        (),
-        {
-            "read": lambda self: _snap(13000, 14336),
-            "can_admit": lambda self, snapshot=None, extra_bytes=0: next(verdicts),
-            "state_for": lambda self, s: "critical",
-        },
-    )()
+    sm.memory = _monitor()
+    sm.memory.read = lambda: _snap(reading["mb"], 14336)  # type: ignore[method-assign]
+    sm.memory_management_enabled = True
     a, b, c, l = _S(300), _S(2000), _S(800), _S(9000, leased=True)
     for s in (a, b, c, l):
+        s.on_close = lambda s=s: reading.update(mb=reading["mb"] - (s.rss_bytes or 0) / MB)
         sm._lru[s.session_id] = s
     sm._relieve_memory_pressure("test")
     assert b.closed and c.closed and not a.closed and not l.closed
@@ -343,11 +333,13 @@ def test_budget_refusal_evicts_largest_idle_then_admits(tmp_path, monkeypatch):
     assert sm.memory.can_admit(snap) is True  # plain rule: fine at 70 %
     extra = sm.session_budget_bytes("HOL-Analysis")
     assert sm.memory.can_admit(snap, extra_bytes=extra) is False  # budget: 98 %
-    snap = sm._relieve_memory_pressure("test", extra)
+    from server.app.services import memory_plan  # noqa: PLC0415  (the create's plan, M3)
+    planned = memory_plan.plan(sm, "HOL-Analysis", snap)
+    assert planned.admit and planned.closes == (big.session_id,)
+    memory_plan.close_planned(sm, planned.closes, "evicted (test)")
     assert big.closed and not small.closed and not leased.closed
-    assert (
-        sm.memory.can_admit(snap, extra_bytes=extra) is True
-    )  # 10000 - 2001 + 4096 = 84 %
+    snap = sm.memory.read()
+    assert memory_plan.plan(sm, "HOL-Analysis", snap, may_close=False).admit  # 10000 - 2001 + 4096
     assert set(sm._lru) == {small.session_id, leased.session_id}
 
 

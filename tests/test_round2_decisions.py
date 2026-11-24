@@ -81,14 +81,14 @@ def test_r3_a_refused_create_reads_memory_once_and_never_waits(monkeypatch):
     sm.memory.read = lambda: _snap(13900, 14336)  # type: ignore[method-assign]  # 97 %: no room
     sm.gateway = _FakeGateway()
     sm._ensure_gateway = lambda: None  # type: ignore[method-assign]
-    reliefs: list[str] = []
-    real = sm._relieve_memory_pressure
+    reads: list[int] = []
+    real_read = sm.memory.read
 
-    def relieve(where: str, extra: int = 0) -> Any:
-        reliefs.append(where)
-        return real(where, extra)
+    def read() -> Any:
+        reads.append(1)
+        return real_read()
 
-    sm._relieve_memory_pressure = relieve  # type: ignore[method-assign]
+    sm.memory.read = read  # type: ignore[method-assign]
     slept: list[float] = []
     real_sleep = asyncio.sleep
 
@@ -107,7 +107,7 @@ def test_r3_a_refused_create_reads_memory_once_and_never_waits(monkeypatch):
 
     got = asyncio.run(create())
     assert type(got).__name__ == "MemoryPressure", got
-    assert len(reliefs) == 1, reliefs
+    assert len(reads) == 1, reads  # the plan refuses on one fresh reading, closing nothing (M3)
     assert not [s for s in slept if s >= 1.0], slept
     assert sm.gateway.created == 0
 

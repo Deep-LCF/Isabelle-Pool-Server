@@ -10,25 +10,24 @@ from __future__ import annotations
 
 import asyncio
 import collections
-import dataclasses
 import functools
 import hashlib
 import hmac
 import threading
 import time
 import uuid
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from server.app.services.backend_waits import (
     discard_if_poisoned, discard_state_unknown, effective_read_timeout_s, java_error_line)
 from server.repl.src.python.repl_backend_gateway import ReplBackendGatewayProcess
 from server.app.core.config import Memory, Server
-from server.app.core.logging import get_logger, logging_context
+from server.app.core.logging import get_logger
 from server.app.core import metrics
 from server.app.errors import (
     GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone, SessionNotFound, SessionStartError)
-from server.app.services.session import SessionStatus, _Isabelle_Session
-from server.app.services import kept_runs, memory_gc, oom_ranking, reap, safety_net, session_ops
+from server.app.services.session import SessionStatus
+from server.app.services import kept_runs, memory_gc, memory_plan, oom_ranking, reap, session_ops
 from server.app.services.fill_ends import StoppedBy
 from server.app.services.session_memory import expiry_fields, memory_fields
 
@@ -80,7 +79,6 @@ class SessionManagerHelpersMixin:
     _lru: Dict[uuid.UUID, Any]
     rss_totals: Callable[..., Dict[str, float]]
     sample_sessions_rss: Callable[..., Dict[str, int]]
-    pick_evictable_locked: Callable[..., Any]
     reap_orphan_backends: Callable[[], List[str]]  # BackendReaperMixin
     cleanup_interval: float
 
@@ -268,95 +266,27 @@ class SessionManagerHelpersMixin:
         return f"wrap_{dep_key[:16]}"
 
     # ----- memory-pressure relief -----------------------------------------
-    def _pop_evictable_locked(self) -> Optional[Tuple[uuid.UUID, _Isabelle_Session]]:
-        """Pop the eviction candidate under memory pressure: the LARGEST idle
-        unleased session when RSS is known (batch 3), else the oldest. Leased
-        sessions are never touched (D3). Caller holds _lock."""
-        sid = self.pick_evictable_locked()
-        if sid is None:
-            return None
-        return sid, self.pop_ended_locked(  # G22
-            sid, "the server evicted it under memory pressure (it was idle and unleased)")
-
-    def _relieve_memory_pressure(self, where: str, extra_bytes: int = 0):
-        """Evict idle UNLEASED sessions (largest first when sized) while the
-        admission rule refuses — INCLUDING the budget projection
-        ``extra_bytes`` (reserved in-flight work + the candidate's estimate,
-        review aa860ea B1): a create refused only by the budget must still
-        reclaim idle sessions, else the 503 lists `evictable` rows the server
-        never touches and the client's "retry" advice loops.
-
-        Returns the latest MemorySnapshot. Closes sessions outside the manager
-        lock. Stops when memory can admit again or no idle session remains.
-        Synchronous (closing a session blocks); call via asyncio.to_thread from
-        async contexts. The sweep calls it with ``extra_bytes=0`` (plain rule).
-        """
-        def evict_one(snap: Any) -> Any:
-            with self._lock:
-                popped = self._pop_evictable_locked()
-            if popped is None:
-                return None  # nothing idle left to reclaim
-            sid, sess = popped
-            try:
-                with logging_context(session_id=sid, field=sess.field):
-                    logger.warning(
-                        "evicting idle session under memory pressure "
-                        "pressure=%.1f%% used=%.0fMB available=%.0fMB where=%s",
-                        snap.pressure_pct, snap.used_mb, snap.available_mb, where,
-                    )
-                    sess.close()
-                    metrics.sessions_evicted.labels("memory").inc()
-            except Exception:
-                logger.exception("failed to close session during memory eviction sid=%s", sid)
-            # The close returned after its prover's exit (Session.stop), so the next reading shows
-            # the free: no separate exit wait (the replacement round, M2). A close that failed to
-            # stop its prover stops the relief: no second session is closed in this sweep.
-            failed = getattr(sess, "close_failure", None)
-            if failed:
-                safety_net.record("relief_stopped", session_id=str(sid), reason=str(failed)[:300])
-                return None
-            return self.memory.read()
-
-        return self._relief_loop(self.memory.read(), extra_bytes, evict_one)
-
-    def _relief_loop(self: Any, snap: Any, extra_bytes: int, evict_one: Callable[[Any], Any]) -> Any:
-        """The relief's rule, for the real create path and its dry run alike: evict the next idle
-        unleased candidate while the admission rule refuses; ``evict_one`` returns the reading
-        after an eviction, or None when no candidate is left."""
-        while not self.memory.can_admit(snap, extra_bytes=extra_bytes):
-            after = evict_one(snap)
-            if after is None:
+    def _relieve_memory_pressure(self, where: str) -> Any:
+        """The sweep's relief (L2) while the plain rule refuses: the admission plan with nothing
+        added (``memory_plan``: the host floor's rule, the largest idle session with no lease
+        first), each planned session closed in turn and the memory read again after its close,
+        until the rule admits. A refused plan closes nothing; a close that failed to stop its
+        prover stops the relief (M2). Returns the last reading. Synchronous: call it in a worker
+        thread. Leased sessions are never touched (D3)."""
+        snap = self.memory.read()
+        if self.memory.can_admit(snap):
+            return snap
+        planned = memory_plan.plan(self, None, snap, extra_bytes=0, adding=0)
+        why = "the server evicted it under memory pressure (it was idle and unleased)"
+        for sid in planned.closes:
+            logger.warning("relief under memory pressure pressure=%.1f%% used=%.0fMB where=%s",
+                           snap.pressure_pct, snap.used_mb, where)
+            if memory_plan.close_planned(self, (sid,), why) is not None:
                 break
-            snap = after
+            snap = self.memory.read()
+            if self.memory.can_admit(snap):
+                break
         return snap
-
-    def would_admit_session(self: Any, field: Optional[str], snapshot: Any) -> Tuple[bool, Any]:
-        """Whether a create of ``field`` would be admitted now, by the create path's own rule in a
-        dry run (second fix round B3, MEM3-3): the relief (``_relief_loop``, each idle unleased
-        candidate counted as freed by its last RSS reading, nothing closed), the budget rule
-        (``admits_session``) and the pool size (one more session, the excess evicted from the
-        idle unleased ones left). Returns the answer and the reading after the counted
-        evictions."""
-        extra = self.session_budget_bytes(field)
-        counted: Set[Any] = set()
-
-        def count_one(snap: Any) -> Any:
-            with self._lock:
-                sid = self.pick_evictable_locked(exclude=counted)
-                rss = getattr(self._lru.get(sid), "rss_bytes", None) or 0 if sid is not None else 0
-            if sid is None:
-                return None
-            counted.add(sid)
-            return dataclasses.replace(snap, used_bytes=max(0, snap.used_bytes - int(rss)))
-
-        on = self.memory_management_enabled
-        snap = self._relief_loop(snapshot, extra, count_one) if on else snapshot
-        mem_ok = (not on) or self.admits_session(snap, field, extra)
-        with self._lock:
-            after = len(self._lru) - len(counted) + 1
-            idle_left = sum(1 for sid, s in self._lru.items()
-                            if sid not in counted and not s.in_use and not s.leased)
-        return mem_ok and after - self.pool_size <= idle_left, snap
 
     # ----- read-only info / reporting + idle cleanup loop -----------------
     def list_sessions(self, *, include_lease: bool = False) -> List[Dict[str, Any]]:

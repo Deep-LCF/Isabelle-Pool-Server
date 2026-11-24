@@ -128,6 +128,7 @@ def test_backend_creation_wall_timeout(monkeypatch):
     mgr._creating_tags = set()
     mgr.thy_init = object()
     mgr.memory_management_enabled = False
+    mgr.pool_size = 24  # the pool is checked before a prover starts (the replacement round, M3)
 
     # Shrink the budget so the test doesn't actually wait 600 s.
     monkeypatch.setattr(Timeouts, "SESSION_CREATE", 0.2)

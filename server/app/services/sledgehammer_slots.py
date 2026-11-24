@@ -156,9 +156,7 @@ class SledgehammerSlots:
     def _refusal(self) -> MemoryPressure:
         facts: Dict[str, Any] = {}
         try:
-            facts = self._manager.memory_facts(
-                getattr(self._manager.memory, "last_snapshot", None)
-            )
+            facts = self._manager.memory_facts()  # a fresh reading (M3, D9)
         except Exception:  # pylint: disable=broad-exception-caught
             facts = {"state": "critical"}
         why = ("other processes on this host hold the memory (external_pressure), not this "

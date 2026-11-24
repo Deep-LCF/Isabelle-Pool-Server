@@ -192,7 +192,6 @@ def _run_sequence(monkeypatch: Any, seed: int) -> List[Any]:
     return wrong
 
 
-@pytest.mark.xfail(strict=True, reason="B3: one plan function for the facts and a create")
 def test_b0_2_the_facts_and_a_real_create_agree_on_every_sequence(monkeypatch):
     wrong = [w for seed in range(40) for w in _run_sequence(monkeypatch, seed)]
     assert not wrong, wrong
@@ -201,7 +200,6 @@ def test_b0_2_the_facts_and_a_real_create_agree_on_every_sequence(monkeypatch):
 # --- (3) the host floor -------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="B3: the host-floor rule of the plan")
 def test_b0_3_the_host_floor_closes_nothing_it_cannot_lift(monkeypatch):
     """Other users hold the host: 200 MB available, under the 512 MB floor. IPS's idle sessions
     count 250 MB: closing them cannot lift the floor, so the create is refused at once and no
@@ -216,7 +214,6 @@ def test_b0_3_the_host_floor_closes_nothing_it_cannot_lift(monkeypatch):
     assert not a.closed and not b.closed
 
 
-@pytest.mark.xfail(strict=True, reason="B3: the host-floor rule of the plan")
 def test_b0_3b_the_host_floor_lifted_by_counted_memory_admits_after_the_closes(monkeypatch):
     """200 MB available; one idle session counts 900 MB: closing it lifts the floor (1100 MB): the
     facts admit, and the create closes it and is admitted."""
@@ -232,7 +229,6 @@ def test_b0_3b_the_host_floor_lifted_by_counted_memory_admits_after_the_closes(m
 # --- (4) a full pool, refused before any prover starts ------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="B3: the pool check runs before a prover starts")
 def test_b0_4_a_full_pool_is_refused_before_any_prover_starts(monkeypatch):
     reading: Dict[str, Any] = {"mb": 2000.0}
     sm = _manager(monkeypatch, reading, pool_size=2)

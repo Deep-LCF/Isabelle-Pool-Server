@@ -13,7 +13,7 @@ from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
 from server.app.errors import GatewayUnavailable, PoolExhausted, SessionBusyError, SessionStartError
 from server.app.services.backend_reaper import BackendReaperMixin
-from server.app.services import clean_start, memory_gc, oom_ranking
+from server.app.services import clean_start, memory_gc, memory_plan, oom_ranking
 from server.app.services.memory_monitor import MemoryMonitor
 from server.app.services.fill_sorries import FillJobMixin
 from server.app.services.memory_policy import MemoryPolicyMixin
@@ -203,28 +203,10 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 logger.exception("failed to prepare initial theory file")
                 raise RuntimeError(f"{where}: failed to generate initial theory file: {e}") from e
 
-            # Memory admission control: before allocating a new backend (the real
-            # memory consumer), make sure the container has room. Reclaim idle
-            # sessions first; only refuse if pressure persists with nothing idle
-            # left to evict. Busy/leased sessions are never touched.
-            if self.memory_management_enabled:
-                # Budget (batch 3): reserved in-flight work + this field's estimate,
-                # applied to relief AND the decision (review aa860ea B1).
-                extra = self.session_budget_bytes(normalized_field)
-                snap = await asyncio.to_thread(
-                    self._relieve_memory_pressure, where, extra
-                )
-                # One relief decides: no re-reads before a refusal (owner, round 2
-                # decision 3: no automatic retry; the caller decides from the 503's
-                # facts). A close just before may still show in the cgroup reading.
-                # The decision: recompute the budget AFTER the awaits above (a
-                # concurrent create may have reserved meanwhile) and reserve
-                # with no await in between, so the next create sees this one.
-                extra = self.session_budget_bytes(normalized_field)
-                if not self.admits_session(snap, normalized_field, extra):
-                    raise self.create_refused(
-                        where, snap
-                    )  # MemoryPressure: 503 + facts
+            # Admission, before any prover starts (the replacement round, M3): the plan on a
+            # fresh reading (the pool, the host floor, the budget), its closes, one read, the
+            # same function's decision; then reserve with no await in between.
+            await memory_plan.admit_create(self, where, normalized_field)
             session_id = uuid.uuid4()
             tag = str(session_id)  # the backend's tag in the JVM (backend_reaper.py)
             self.begin_backend_create(tag)
