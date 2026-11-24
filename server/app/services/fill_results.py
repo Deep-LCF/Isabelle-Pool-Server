@@ -41,12 +41,27 @@ def row_body(row: Any, running: bool = False) -> Dict[str, Any]:
         "shape": row.shape,
         "split": {"k": row.split_k, "proved": row.split_proved} if row.stage == fill_splits.STAGE_SPLIT else None,
         "nitpick": row.nitpick or None,
-        "probe_ms": row.probe_ms, **fill_checks.row_fields(row),
+        "probe_ms": row.probe_ms, **fill_checks.row_fields(row), **row_facts(row),
         "per_subgoal": [
             {"i": s.subgoal, "outcome": s.outcome, "method": s.method, "ms": s.ms}
             for s in row.per_subgoal
         ],
     }
+
+
+ROW_FACTS = ("tried", "cut_by", "final_check_refused")
+
+
+def row_facts(row: Any) -> Dict[str, Any]:
+    """What a caller reads instead of a row's ``reason`` phrases (fifth fix round C3; owner Q8-4):
+    ``tried``, a stage settled the row or a sledgehammer step answered on it
+    (``fill_splits.tried``; a row whose try0/nitpick probe found nothing and whose step never ran
+    is not tried, as its reason says); ``cut_by``, the ``fill_ends`` word of the end that cut some
+    of its work (the row untried, an untried leaf, a skipped isar retry), else null; and
+    ``final_check_refused``, a check of patched_text ran on its proof and found a sorry under it
+    (its ``rests_on`` names what it found)."""
+    return {"tried": fill_splits.tried(row), "cut_by": fill_ends.word(getattr(row, "cut_by", None)),
+            "final_check_refused": bool(getattr(row, "final_check_refused", False))}
 
 
 def leaves_of(job: Any, row: Any) -> List[Any]:
@@ -71,8 +86,8 @@ def remaining_steps(job: Any) -> int:
 
 def _leaf_rows(job: Any, row: Any, running: bool) -> List[Dict[str, Any]]:
     keys = ("outcome", "method", "reason", "stage", "goal", "nitpick", "rests_on", "lemma_rests_on",
-            "may_rest_on", "confirmed")
-    return [{"leaf": i, **{k: d[k] for k in keys}}
+            "confirmed", "may_rest_on", *ROW_FACTS)  # may_rest_on: the row field, when it has one
+    return [{"leaf": i, **{k: d[k] for k in keys if k in d}}
             for i, d in enumerate((fill_rows.shown_row(job, lr, lr.to_dict(running=running))
                                    for lr in leaves_of(job, row)), 1)]
 
@@ -161,7 +176,7 @@ def late_step(job: Any, target: Any, subgoal: int, isar: bool, fut: Any) -> None
         rep = replacement_for(1, [step.method or ""])
         if (rep is not None and step.checked == rep
                 and not build_patch(_base_text(job, row), [target], {target.index: rep})[1]):
-            row.outcome, row.replacement = SH_PROVED, rep
+            row.outcome, row.replacement, row.cut_by = SH_PROVED, rep, None
             fill_checks.mark_proved(job, row)
             row.stage = fill_splits.STAGE_ISAR if isar else fill_splits.STAGE_HAMMER
             _reclose_split(job, row)
@@ -169,6 +184,7 @@ def late_step(job: Any, target: Any, subgoal: int, isar: bool, fut: Any) -> None
             return
     row.reason = (f"cancelled while this sorry was tried; its last step (subgoal {subgoal}) "
                   f"answered {step.outcome}" + (f": {step.reason}" if step.reason else ""))
+    row.cut_by = fill_stages.cut_by(job)  # the stop left the row unsettled (C3)
     _reclose_split(job, row)
     fill_final.after_end(job, row)
 
@@ -177,7 +193,7 @@ def _reclose_split(job: Any, row: Any) -> None:
     """A leaf's late result changes its split row: closed again with it (re-audit FILL-1)."""
     split = fill_splits.split_of(job, row)
     if split is not None:
-        fill_splits.reclose(job, split, fill_stages.cut_why(job) or "the job ended")
+        fill_splits.reclose(job, split, fill_stages.cut_why(job) or "the job ended", fill_stages.cut_by(job))
     fill_checks.drop_unsupported(job)
 
 
@@ -190,5 +206,6 @@ def late_probe(job: Any, row: Any, fut: Any) -> None:
     fill_stages.read_probe(row, reply)
     if fill_stages.apply_try0(row, reply, job) or fill_stages.apply_nitpick(row):
         row.reason = row.reason if row.outcome != SH_PROVED else fill_checks.depends_reason(job, row)
+        row.cut_by = None  # settled by the probe: nothing of it was cut (C3)
         _reclose_split(job, row)
     fill_final.after_end(job, row)  # past the end rule: not confirmed (A1)

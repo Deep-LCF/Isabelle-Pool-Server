@@ -52,7 +52,8 @@ from server.app.services.fill_splits import (  # noqa: F401  (re-exported: the s
     leaf_methods_by_split, mark_split, reclose, skeleton_spans, split_leaves, split_skeleton,
     split_with_leaves, unsplit)
 from server.app.services.fill_cuts import (  # re-exported: their old home (fifth fix round)
-    close_rows as close_rows, cut_why as cut_why, past_deadline as past_deadline)
+    close_rows as close_rows, cut_by as cut_by, cut_why as cut_why, past_deadline as past_deadline)
+from server.app.services.fill_ends import CheckCause
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.sledgehammer_budget import fill_check_s, fill_probe_wait_s, http_wait_at_s
 from server.app.services.success_checker import SH_PROVED
@@ -207,7 +208,7 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
         return
     if reply and apply_nitpick(result):
         return
-    subgoal, methods, cut = 1, [], None
+    subgoal, methods, cut, cut_word = 1, [], None, None
     while True:
         if job.cancelled:
             return
@@ -222,8 +223,8 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
                 step = retry
                 result.stage = STAGE_ISAR
             elif retry.outcome == OUTCOME_SKIPPED and retry.reason:  # it never ran (FILL-2)
-                cut = ("a prover found a proof that did not reconstruct; the isar retry was not "
-                       f"tried ({retry.reason})")
+                cut, cut_word = ("a prover found a proof that did not reconstruct; the isar retry was not "
+                                 f"tried ({retry.reason})"), retry.cut_by
         result.per_subgoal.append(step)
         if step.outcome != SH_PROVED:
             from server.app.services.fill_sorries import OUTCOME_PARTIAL, StepResult  # noqa: PLC0415
@@ -232,6 +233,7 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
             result.outcome = step.outcome if subgoal == 1 else OUTCOME_PARTIAL
             if step.reason or cut:
                 result.reason = cut or step.reason
+            result.cut_by = cut_word if cut else step.cut_by  # the end that cut its work (C3)
             fill_checks.keep_rests_note(result)  # a refused proof stays named (FILL2-10)
             if (result.outcome not in (OUTCOME_PARTIAL, OUTCOME_SKIPPED) and allow_split  # never a
                     and job.split and result.stage != STAGE_ISAR and cut is None  # skipped
@@ -441,24 +443,16 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
         return
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)  # the job's handler discards the session
-        job.document_text = None  # reset, or not known
         why = "; ".join(exc.findings) if isinstance(exc, StrictRefused) else \
             f"the reload failed ({(str(exc).splitlines() or [type(exc).__name__])[0]})"
         logger.warning("fill split pass: %s; splits reverted", why)
-        for r in job.results:
-            if r.stage == STAGE_SPLIT:
-                finish_split(r, [], why)
-        job.error = f"split pass: {why}; the splits were reverted"  # the job ends `error` (IR-61)
-        job.splits_closed = True
+        _end_split_pass(job, why, CheckCause.LOAD_FAILED)
         return
     if override or watch.line is not None:  # lost, or out of memory: the pass ends (B1)
         why = (f"the reload ran out of memory ({watch.line.splitlines()[0][:300]}); the document was "
                "reset" if watch.line is not None and not override else fill_memory.text(watch, str(override)))
-        job.document_text = None
-        for r in job.results:
-            if r.stage == STAGE_SPLIT:
-                finish_split(r, [], why)
-        job.error, job.splits_closed = f"split pass: {why}; the splits were reverted", True
+        _end_split_pass(job, why, CheckCause.MEMORY_ERROR if watch.line is not None and (watch.died or not override)
+                        else CheckCause.SESSION_LOST)
         await watch.settled()  # at critical: every session suspended, this job stopped (decision 1)
         return
     job.document_text = patched
@@ -472,7 +466,8 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     await run_pass(manager, job, job.leaf_results, [session], slots, allow_split=False)
     grouped, cut = leaf_methods_by_split(splits, job.leaf_results, spans), cut_why(job)
     for r in splits:  # not one leaf tried: the hammer's verdict (J12); some: says why (FILL-2)
-        close_split(r, job.leaves_by_split.get(r.target.index, []), grouped.get(r.target.index, []), cut)
+        close_split(r, job.leaves_by_split.get(r.target.index, []), grouped.get(r.target.index, []), cut,
+                    cut_by(job))
     job.splits_closed = True
     fill_checks.drop_unsupported(job)  # a proof resting on a reverted one goes too (FILL2-10)
 
@@ -509,6 +504,18 @@ def reload_call(manager: Any, job: Any, session: Any, text: str,
         return out
 
     return load
+
+
+def _end_split_pass(job: Any, why: str, by: CheckCause) -> None:
+    """The split reload failed or lost its session: the document is reset or not known, every
+    split reverts with its leaves never tried (``by`` cut them: the rows' ``cut_by``, C3), and the
+    job ends ``error`` saying why (IR-61)."""
+    job.document_text = None
+    for r in job.results:
+        if r.stage == STAGE_SPLIT:
+            finish_split(r, [], why)
+            r.cut_by = by
+    job.error, job.splits_closed = f"split pass: {why}; the splits were reverted", True
 
 
 def _unsplit_all(job: Any) -> None:

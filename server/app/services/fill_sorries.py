@@ -71,6 +71,7 @@ class StepResult:
     subgoals: int = -1  # the host goal's subgoal count as the backend reported it
     reason: Optional[str] = None  # for a skipped step: why (e.g. max_total_s while parked)
     checked: Optional[str] = None  # the whole replacement its check accepted (FILL2-10)
+    cut_by: Any = None  # a skipped step: the end that cut it (fill_ends word; C3)
 
 
 @dataclass
@@ -102,6 +103,8 @@ class TargetResult:
     pending: bool = False  # a candidate in patched_text until the final check confirms it
     before_final: Any = None  # (outcome, reason, stage, depends_on) before it was put in
     untried_why: Optional[str] = None  # a split: why some of its leaves were not tried (FILL6-4)
+    cut_by: Any = None  # the end that cut some of its work (fill_ends word; fifth fix round C3)
+    final_check_refused: bool = False  # a check of patched_text found a sorry under its proof (C3)
 
     def to_dict(self, running: bool = False) -> Dict[str, Any]:
         """The §3.2 row for this target (``fill_results.row_body``)."""
@@ -458,7 +461,7 @@ class FillJobMixin(AtpAttributionMixin):
         job.stopping = False
         if failed is not None:
             job.status = "error"
-            fill_stages.close_rows(job, f"not tried: the job failed ({failed})")
+            fill_stages.close_rows(job, f"not tried: the job failed ({failed})", CheckCause.JOB_ERROR)
         else:
             fill_stages.close_rows(job)
         _ended(job)
@@ -485,7 +488,8 @@ class FillJobMixin(AtpAttributionMixin):
 
         took: List[bool] = []
         if fill_stages.past_deadline(job):  # no step starts after max_total_s (J12)
-            return StepResult(subgoal, OUTCOME_SKIPPED, reason="max_total_s ran out before this step")
+            return StepResult(subgoal, OUTCOME_SKIPPED, reason="max_total_s ran out before this step",
+                              cut_by=CheckCause.MAX_TOTAL_S)
 
         async def take_slot() -> None:  # FILL-4: only once the session's lock is ours
             if slots is not None:
@@ -517,9 +521,10 @@ class FillJobMixin(AtpAttributionMixin):
             job.parked_reason, job.queue_position = None, -1
             parked = getattr(exc, "parked_reason", None)
             where = f"parked ({parked})" if parked else "queued"
+            busy = isinstance(exc, SessionBusyError)
             return StepResult(subgoal, OUTCOME_SKIPPED, reason=(
-                "session busy: another operation held it" if isinstance(exc, SessionBusyError)
-                else f"max_total_s while {where}"))
+                "session busy: another operation held it" if busy else f"max_total_s while {where}"),
+                cut_by=None if busy else CheckCause.MAX_TOTAL_S)  # C3
         except BaseException:  # the slot was taken but nothing started (executor shut down)
             if took and slots is not None:
                 await slots.release()

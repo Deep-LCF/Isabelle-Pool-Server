@@ -6,8 +6,10 @@ closing rules of that round (re-audit FILL-1, FILL-2)."""
 
 from __future__ import annotations
 
+from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
+from server.app.services.fill_ends import CheckCause
 from server.app.services.success_checker import SH_PROVED
 
 STAGE_TRY0 = "try0"
@@ -132,32 +134,35 @@ def finish_split(result: Any, leaf_methods: List[Optional[str]], first_fail_reas
     result.reason = f"split into {result.split_k} leaves, {proved} proved"
 
 
-def unsplit(result: Any, why: str = DEADLINE) -> None:
+def unsplit(result: Any, why: str = DEADLINE, by: Optional[Enum] = CheckCause.MAX_TOTAL_S) -> None:
     """A split whose leaves were never tried: back to the hammer's verdict, which it was, with
-    the hammer step's own reason when it had one (re-audit FILL-7)."""
+    the hammer step's own reason when it had one (re-audit FILL-7); ``by`` cut the leaves (C3)."""
     step = result.per_subgoal[0] if result.per_subgoal else None
-    result.stage, result.replacement = STAGE_HAMMER, None
+    result.stage, result.replacement, result.cut_by = STAGE_HAMMER, None, by
     result.outcome = step.outcome if step is not None else "none"
     hammer = step.reason if step is not None and step.reason else "the hammer found no proof"
     result.reason = f"{hammer}; {why} before its split leaves were tried"
 
 
 def close_split(result: Any, leaves: List[Any], methods: List[Optional[str]],
-                why: Optional[str]) -> None:
+                why: Optional[str], by: Optional[Enum] = None) -> None:
     """Close a split row once its pass has ended, or was cut (``why``: the budget, a cancel, the
-    job's error). No leaf tried: back to the hammer's verdict (``unsplit``). Else the skeleton is
-    kept with its proved leaves, or reverted when none was proved (``finish_split``). A leaf not
-    tried says why, and so does the row: a split with untried leaves never reads as "none
-    proved", which would mean tried and failed (re-audit FILL-2)."""
+    job's error; ``by``, its ``fill_ends`` word: the row's and its untried leaves' ``cut_by``, C3).
+    No leaf tried: back to the hammer's verdict (``unsplit``). Else the skeleton is kept with its
+    proved leaves, or reverted when none was proved (``finish_split``). A leaf not tried says
+    why, and so does the row: a split with untried leaves never reads as "none proved", which
+    would mean tried and failed (re-audit FILL-2)."""
     untried = [lr for lr in leaves if not tried(lr)]
     if why is None or not untried:
         finish_split(result, methods, None)
+        result.cut_by = None
         return
-    result.untried_why = why  # a later close for another reason keeps it (fill_final, FILL6-4)
+    result.untried_why, result.cut_by = why, by  # a later close keeps them (fill_final, FILL6-4)
     for lr in untried:
-        lr.reason = lr.reason or f"{why} before this leaf was tried"
+        if lr.reason is None:
+            lr.reason, lr.cut_by = f"{why} before this leaf was tried", by
     if len(untried) == len(leaves):
-        unsplit(result, why)
+        unsplit(result, why, by)
         return
     finish_split(result, methods, None)
     k, n, proved = result.split_k, len(untried), result.split_proved
@@ -179,17 +184,17 @@ def methods_of(result: Any, leaves: List[Any]) -> List[Optional[str]]:
     return out + [None] * (k - len(out))
 
 
-def reclose(job: Any, result: Any, why: str) -> None:
+def reclose(job: Any, result: Any, why: str, by: Optional[Enum] = None) -> None:
     """Close (again) a split row with the leaves known now, its late results included: a cancel
     or an error before the split pass closed it, or a leaf's step that answered after the cancel
     (re-audit FILL-1). No leaf known (the reload never ran): back to the hammer's verdict, so
-    ``patched_text`` never holds a skeleton Isabelle did not check."""
+    ``patched_text`` never holds a skeleton Isabelle did not check. ``by``: ``why``'s word (C3)."""
     leaves = list((getattr(job, "leaves_by_split", None) or {}).get(result.target.index, []))
     if not leaves:
-        unsplit(result, why)
+        unsplit(result, why, by)
         return
     result.stage = STAGE_SPLIT
-    close_split(result, leaves, methods_of(result, leaves), why)
+    close_split(result, leaves, methods_of(result, leaves), why, by)
 
 
 def split_of(job: Any, leaf: Any) -> Any:

@@ -282,27 +282,42 @@ def verdict(check: Any) -> Optional[str]:
     if not isinstance(check, dict) or not check.get("checked"):
         why = check.get("error") if isinstance(check, dict) else None
         return f"the final check could not check it ({why or 'no check ran'})"
+    labels = found(check)
+    if not labels:
+        return None
+    return f"rests on {', '.join(labels)}, which still contains sorry in patched_text"
+
+
+def found(check: Any) -> List[str]:
+    """What a check that ran found under the proof in ``patched_text``: the lemmas, local facts,
+    assumptions and unnamed facts that rest on sorry (``verdict``'s names)."""
+    if not _ran(check):
+        return []
     labels = [str(c.get("short") or c.get("name")) for c in check.get("sorry") or []]
     labels += [str(c.get("name")) for c in check.get("sorry_local") or []]
     labels += [fill_checks.hyp_label(c) for c in check.get("sorry_hyp") or []]
     labels += [fill_checks.UNNAMED] if check.get("sorry_unnamed") else []
-    if not labels:
-        return None
-    return f"rests on {', '.join(sorted(set(labels)))}, which still contains sorry in patched_text"
+    return sorted(set(labels))
 
 
-def drop(job: Any, row: Any, why: str) -> None:
-    """A proof the final check refused: it leaves ``patched_text``."""
+def drop(job: Any, row: Any, why: str, check: Any = None) -> None:
+    """A proof the final check refused: it leaves ``patched_text``. When a check that ran
+    refused it (``check``), the row says so (``final_check_refused``) and its ``rests_on`` holds
+    what that check found; a candidate's own labels, which the job may have proved, give way
+    (fifth fix round C3, MCP6-1)."""
+    names = found(check)
+    row.final_check_refused = row.final_check_refused or bool(names)
     if getattr(row, "pending", False):
+        labels = set(row.candidate.labels)
         settle(row, f"the final check of patched_text refused it ({why})")
         row.confirmed = False
+        if names:
+            row.rests_on = sorted((set(row.rests_on) - labels) | set(names))
         return
     text = fill_checks.brief(str(row.replacement or ""))
     row.outcome, row.replacement, row.confirmed = RESTS, None, False
     row.reason = f"the final check of patched_text refused its proof ({text}): {why}; it is not used"
-    if "rests on " in why:
-        names = why.split("rests on ", 1)[1].split(", which", 1)[0]
-        row.rests_on = sorted(set(row.rests_on) | {n.strip() for n in names.split(", ")})
+    row.rests_on = sorted(set(row.rests_on) | set(names))
 
 
 def _reclose_splits(job: Any, before: Dict[int, List[Optional[str]]],
@@ -322,7 +337,7 @@ def _reclose_splits(job: Any, before: Dict[int, List[Optional[str]]],
             fill_splits.finish_split(r, methods, why)
             continue
         untried_why = getattr(r, "untried_why", None)
-        fill_splits.close_split(r, leaves, methods, untried_why or why)
+        fill_splits.close_split(r, leaves, methods, untried_why or why, getattr(r, "cut_by", None))
         if untried_why and r.stage == fill_splits.STAGE_SPLIT:
             r.reason = f"{r.reason}; {why}"
 
@@ -472,6 +487,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
         return
     job.final_phase = True
     job.final_loaded = True  # the status says pass 2 from here: the document changes (MCP-4)
+    begun: List[int] = []  # the loads whose operation began: final_check.loads on any path (MCP6-1)
     try:
         for n in (1, 2):
             plan = [r for r in fill_checks.rows(job) if needs_check(r)]
@@ -481,7 +497,8 @@ async def run(manager: Any, job: Any, session: Any) -> None:
             text = fixed.text
             watch = fill_memory.Watch(manager, job, session, "a fill job's final check")  # B1
 
-            def call(p: Plan = fixed, w: fill_memory.Watch = watch) -> Dict[int, Any]:
+            def call(p: Plan = fixed, w: fill_memory.Watch = watch, k: int = n) -> Dict[int, Any]:
+                begun.append(k)
                 return _load_and_check(manager, job, session, p, w)
 
             try:
@@ -519,7 +536,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
             checked = [r for r in plan + reread if _ran(checks.get(id(r)))
                        and r not in [x for x, _ in refused]]
             for row, v in refused:
-                drop(job, row, v)
+                drop(job, row, v, checks.get(id(row)))
             _drop_chain(job)  # dropped with the proof it rested on (FILL4-9, FILL5-4)
             _reclose_splits(job, before)
             if cut:  # the rest past max_total_s: no second load either (A5)
@@ -542,7 +559,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
         lost = await asyncio.to_thread(discard_if_poisoned, exc, session, manager, "fill final check")
         job.document_text = None
         _unconfirm(job, f"it failed ({(str(exc).splitlines() or [type(exc).__name__])[0]})")
-        _set(job, "not_confirmed", 0, str(exc).splitlines()[0] if str(exc) else type(exc).__name__,
+        _set(job, "not_confirmed", len(begun), str(exc).splitlines()[0] if str(exc) else type(exc).__name__,
              CheckCause.SESSION_LOST if lost else CheckCause.JOB_ERROR)
     finally:
         job.final_phase = False

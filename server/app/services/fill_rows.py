@@ -189,7 +189,7 @@ def ended_record(body: Dict[str, Any], why: str) -> Dict[str, Any]:
                 and r["confirmed"] is None:
             r["confirmed"] = False
         elif r.get("outcome") == "pending":
-            r.update(outcome="skipped", reason=f"not tried: {why}")
+            r.update(outcome="skipped", reason=f"not tried: {why}", cut_by=by.value)  # C3
         if r.get("leaves"):
             r["leaves"] = [row(lr) for lr in r["leaves"]]
         return r

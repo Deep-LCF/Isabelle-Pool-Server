@@ -12,6 +12,12 @@ Two fields, each word defined here once (a caller acts on the field, never on a 
   null when it confirmed or was not needed. The words of an end that stops the job are the same
   words as in ``stopped_by``. Memory being critical is not a memory error: ``memory_critical``
   says the tier alone kept the load from starting, ``memory_error`` that a memory error did.
+
+A row's ``cut_by`` (fifth fix round C3; ``fill_results.row_facts``) is one of these words too: the
+``StoppedBy`` word of the end that left some of the row's work untried (a cancel, a release, a
+memory error, …), or ``max_total_s``, ``job_error`` (the job's own exception) or ``load_failed``
+(the split pass's reload failed); null when nothing of it was cut. A final check that did not
+confirm a found proof is no cut: ``final_check.cause`` says why.
 """
 
 from __future__ import annotations
