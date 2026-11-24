@@ -322,5 +322,7 @@ def test_c1_the_reapers_404_carries_the_jobs_last_state_for_its_lease():
     asyncio.run(go())
     gone = sm.missing(sess.session_id, "lease-1").extra()
     assert gone.get("fill_job", {}).get("stopped_by") == "reap", gone
-    assert gone["fill_job"]["final_check"]["cause"] == "reap"
+    # the reap lands during the first step, with nothing to check: not_needed (fifth round RV6-2)
+    assert (gone["fill_job"]["final_check"]["status"], gone["fill_job"]["final_check"]["cause"]) == (
+        "not_needed", None)
     assert "fill_job" not in sm.missing(sess.session_id).extra()  # another caller: none (J11b)

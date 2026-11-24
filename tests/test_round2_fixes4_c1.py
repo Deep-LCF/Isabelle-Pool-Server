@@ -396,5 +396,8 @@ def test_c1_the_reaper_says_reap() -> None:
 
     asyncio.run(go())
     body = out[0]
-    assert body["stopped_by"] == "reap" and body["final_check"]["cause"] == "reap"
-    assert "lease ended" not in body["final_check"]["reason"]
+    # the reap lands during the first step: nothing to check, so the check was not needed (fifth
+    # fix round A4, RV6-2); the reap's own words with a proof to check: the release/close test
+    assert body["stopped_by"] == "reap"
+    assert (body["final_check"]["status"], body["final_check"]["cause"]) == ("not_needed", None)
+    assert all("lease ended" not in str(r["reason"]) for r in body["results"])

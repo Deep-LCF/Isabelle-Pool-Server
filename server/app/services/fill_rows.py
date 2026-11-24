@@ -106,19 +106,36 @@ STAGE_OF = {"try0": fill_splits.STAGE_TRY0, "sledgehammer": fill_splits.STAGE_HA
             "the isar retry": fill_splits.STAGE_ISAR}
 
 
+def _eligible(row: Any) -> bool:
+    """A candidate (A4) the final check may put in: not proved, not false, not a split."""
+    return getattr(row, "candidate", None) is not None and not fill_checks.proved(row) and \
+        row.outcome != fill_splits.OUTCOME_FALSE and row.stage != fill_splits.STAGE_SPLIT
+
+
+def _supported(job: Any, row: Any) -> bool:
+    """No sorry under the candidate belongs to a target of this job that is not proved."""
+    cand = row.candidate
+    owners = [o for o in fill_checks.rows(job) if o is not row and any(k in {x for x, _ in o.proves}
+                                                                        for k in cand.keys)]
+    return not (any(not fill_checks.proved(o) for o in owners) or any(
+        not fill_checks.proved(o) for i in cand.depends_on for o in job.results if o.target.index == i))
+
+
+def check_needed(job: Any) -> bool:
+    """The final check has something to check: a row kept in ``patched_text``, or a candidate
+    ``promote`` would put in (fifth fix round A4, RV6-2: else every end reads ``not_needed``)."""
+    return any(kept(r) for r in fill_checks.rows(job)) or any(
+        _eligible(r) and _supported(job, r) for r in job.results)
+
+
 def promote(job: Any) -> None:
     """Put each candidate (A4) in patched_text for the final check, unless a sorry under it
     belongs to a target of this job that is not proved: that one cannot be gone there."""
     for r in job.results:
-        cand = getattr(r, "candidate", None)
-        if cand is None or fill_checks.proved(r) or r.outcome == fill_splits.OUTCOME_FALSE \
-                or r.stage == fill_splits.STAGE_SPLIT:
+        if not _eligible(r):
             continue
-        owners = [o for o in fill_checks.rows(job) if o is not r and any(k in {x for x, _ in o.proves}
-                                                                          for k in cand.keys)]
-        if any(not fill_checks.proved(o) for o in owners) or any(
-                not fill_checks.proved(o) for i in cand.depends_on
-                for o in job.results if o.target.index == i):
+        cand = r.candidate
+        if not _supported(job, r):
             settle(r, "a target of this job it rests on is not proved")
             continue
         r.before_final = (r.outcome, r.reason, r.stage, list(r.depends_on))
@@ -158,8 +175,9 @@ def ended_record(body: Dict[str, Any], why: str) -> Dict[str, Any]:
     read (a discard: the prover died or the session was poisoned; G18, FILL4-1): ``status:
     error``; an ``awaiting_check`` row is not proved (``rests_on_sorry``, ``confirmed: false``, its
     reason names the end); a kept row is not confirmed; a row not reached says why; no final check
-    ran. ``body`` already keeps every unconfirmed proof out of ``patched_text`` and ``filled``.
-    ``stopped_by`` says ``session_lost`` unless the job already named its stop (C1)."""
+    ran (``not_needed`` when the body held nothing to check, as ``fill_final.skip``, RV6-2). ``body``
+    already keeps every unconfirmed proof out of ``patched_text`` and ``filled``. ``stopped_by``
+    says ``session_lost`` unless the job already named its stop (C1)."""
     def row(r: Dict[str, Any]) -> Dict[str, Any]:
         r = dict(r)
         if r.get("outcome") == AWAITING:
@@ -183,9 +201,12 @@ def ended_record(body: Dict[str, Any], why: str) -> Dict[str, Any]:
     out["results"] = [row(r) for r in body.get("results") or []]
     fc = body.get("final_check")
     if fc is None or fc.get("status") == "running":
+        cause = fill_ends.check_cause(by) or CheckCause.SESSION_LOST
+        needed = fc is not None or cause is CheckCause.MEMORY_ERROR or any(  # as skip (RV6-2)
+            r.get("outcome") in (SH_PROVED, fill_splits.OUTCOME_SPLIT, AWAITING) for r in body.get("results") or [])
         out["final_check"] = {
-            "status": "not_run" if fc is None else "not_confirmed", "loads": (fc or {}).get("loads", 0),
-            "reason": why, "cause": fill_ends.word(fill_ends.check_cause(by) or CheckCause.SESSION_LOST),
-            "document_holds_patched_text": False,
+            "status": "not_needed" if not needed else "not_run" if fc is None else "not_confirmed",
+            "loads": (fc or {}).get("loads", 0), "reason": why if needed else None,
+            "cause": fill_ends.word(cause) if needed else None, "document_holds_patched_text": False,
             "note": f"the session's document does not hold patched_text ({why})"}
     return out

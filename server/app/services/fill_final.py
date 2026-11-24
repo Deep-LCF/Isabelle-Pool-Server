@@ -64,7 +64,7 @@ from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import StrictRefused
-from server.app.services import (fill_checks, fill_ends, fill_memory, fill_patch, fill_splits,
+from server.app.services import (fill_checks, fill_ends, fill_memory, fill_patch, fill_rows, fill_splits,
                                  memory_suspension, session_ops)
 from server.app.services.fill_ends import CheckCause
 from server.app.services.backend_waits import discard_if_poisoned, fill_check_wait_s, report_call_wait_s
@@ -416,7 +416,14 @@ def _set(job: Any, status: str, loads: int, reason: Optional[str],
 
 
 def skip(job: Any, why: str, cause: CheckCause) -> None:
-    """The final check did not run: every kept row is unconfirmed, and says why (``cause``, C1)."""
+    """The final check did not run: every kept row is unconfirmed, and says why (``cause``, C1).
+    With nothing to check it was not needed, whatever the end (fifth fix round A4, RV6-2: a
+    release or a close read ``not_run`` where a DELETE read ``not_needed``), unless a memory error
+    ended the job: that word stays, since after it no new job is advised (owner Q5)."""
+    if cause is not CheckCause.MEMORY_ERROR and not fill_rows.check_needed(job):
+        promote(job)  # settles a candidate no proof of the job can support; none is put in
+        _set(job, "not_needed", 0, None)
+        return
     for r in job.results:
         if getattr(r, "candidate", None) is not None and not fill_checks.proved(r):
             settle(r, f"the job's final check did not run ({why})")

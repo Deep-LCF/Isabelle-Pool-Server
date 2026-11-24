@@ -7,15 +7,17 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any, List, Tuple
+from typing import Any, Dict, List, Tuple
 
-from server.app.services import fill_final, fill_splits
+from server.app.services import fill_final, fill_rows, fill_splits
 from server.app.services import fill_sorries as fs
 from server.app.services.fill_ends import CheckCause, StoppedBy
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess
+from tests.test_fill_sorry_fix2 import _ans
 
 C = tir._cmd  # pylint: disable=protected-access
+NONE = {"found": True, "subgoals": 1, "results": ["No proof found"]}
 
 
 async def _until(pred: Any, limit: float = 10.0) -> None:
@@ -66,7 +68,7 @@ def test_fill6_3_a_poisoned_jobs_own_discard_closes_the_job(monkeypatch: Any) ->
     """A step raises SessionPoisoned: _run_fill's ``except Exception`` discards the session in a
     thread, and the discard (``note_ended`` -> ``cancel_job_nowait``) cancels the job's task on that
     very await. The job is closed as a discard closes it: status ``error``, ``ended`` set, its
-    final check not run, ``stopped_by: session_lost``."""
+    final check settled (nothing to check: ``not_needed``, RV6-2), ``stopped_by: session_lost``."""
     from server.app.errors import SessionPoisoned  # pylint: disable=import-outside-toplevel
     from server.app.services import backend_waits, fill_stages  # pylint: disable=import-outside-toplevel
 
@@ -92,8 +94,8 @@ def test_fill6_3_a_poisoned_jobs_own_discard_closes_the_job(monkeypatch: Any) ->
     job = asyncio.run(go())
     assert job.task.cancelled()
     assert job.status == "error" and job.ended.is_set()
-    assert job.final_check is not None and job.final_check["status"] == "not_run"
-    assert job.stopped_by is StoppedBy.SESSION_LOST and job.final_check["cause"] == "session_lost"
+    assert job.final_check is not None and job.final_check["status"] == "not_needed"
+    assert job.stopped_by is StoppedBy.SESSION_LOST
     assert all(r.reason for r in job.results)  # every untried row says why
 
 
@@ -132,3 +134,78 @@ def test_fill6_4_a_reclosed_split_keeps_the_leaves_own_not_tried_cause() -> None
     assert "not tried (the final check" not in t1.reason
     assert "the final check could not confirm a leaf's proof" in t1.reason  # why leaf 1 lost its proof
     assert leaves[2].reason == "the job was cancelled before this leaf was tried"
+
+
+# --- RV6-2: a release or a close with nothing to check reads not_needed ---------------------------
+
+
+def _released(by: StoppedBy, *, proofs: bool) -> Dict[str, Any]:
+    """c's step is slow; the end lands while it runs. ``proofs``: a and b are found (a proof to
+    check); else no row has a proof."""
+    def hammer(_s: Any, i: int, _g: int, _isar: bool) -> Any:
+        if i == 4:
+            time.sleep(0.3)
+        if proofs and i == 2:
+            return {"found": True, "subgoals": 1, "results": ["Try this: using a by simp (1 ms)"]}
+        return NONE
+
+    sess = _CheckSess({(0, "by simp"): _ans(proves=["a"]), (2, "using a by simp"): _ans(proves=["b"], rests=["a"])},
+                      probes={0: dict(tir.ATOM, try0="by simp" if proofs else ""), 2: tir.ATOM, 4: tir.ATOM},
+                      hammer=hammer)
+
+    async def go() -> Any:
+        mgr = tir._FMgr()  # pylint: disable=protected-access
+        job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
+        await _until(lambda: any(c[1] == 4 for c in sess.calls))
+        assert await mgr.cancel_job(sess.session_id, sess, final=False, stopped_by=by)
+        return job.to_dict()
+
+    return asyncio.run(go())
+
+
+def test_rv6_2_a_release_a_close_and_the_reap_with_nothing_to_check_read_not_needed() -> None:
+    for by in (StoppedBy.RELEASE, StoppedBy.CLOSE, StoppedBy.REAP):
+        body = _released(by, proofs=False)
+        fc = body["final_check"]
+        assert body["stopped_by"] == by.value
+        assert (fc["status"], fc["cause"], fc["loads"]) == ("not_needed", None, 0), by
+    body = _released(StoppedBy.RELEASE, proofs=True)  # control: a proof to check
+    assert (body["final_check"]["status"], body["final_check"]["cause"]) == ("not_run", "release")
+
+
+def test_rv6_2_a_memory_error_with_nothing_to_check_keeps_its_cause() -> None:
+    """The memory word stays: after a memory error no new job is advised (owner Q5)."""
+    body = _released(StoppedBy.MEMORY_ERROR, proofs=False)
+    assert (body["final_check"]["status"], body["final_check"]["cause"]) == ("not_run", "memory_error")
+
+
+def test_rv6_2_a_discard_record_with_nothing_to_check_reads_not_needed() -> None:
+    """The 404 record of a discard says the same as the job's own end would (``ended_record``)."""
+    job = fs.FillJob(session_id="s", text=tir.THREE, timeout_s=5, max_total_s=60.0, provers="",
+                     targets=fs.extract_targets(tir.THREE_CMDS))
+    job.status, job.results[0].outcome = "running", "none"
+    record = fill_rows.ended_record(job.to_dict(), "the job stopped: its prover died")
+    assert record["stopped_by"] == "session_lost"
+    assert (record["final_check"]["status"], record["final_check"]["cause"]) == ("not_needed", None)
+    job.results[0].outcome, job.results[0].replacement = "proved", "by simp"  # control: a proof
+    record = fill_rows.ended_record(job.to_dict(), "the job stopped: its prover died")
+    assert (record["final_check"]["status"], record["final_check"]["cause"]) == ("not_run", "session_lost")
+    body = dict(job.to_dict(), stopped_by="memory_error")  # a memory error keeps its word
+    body["results"] = [dict(r, outcome="none", method=None) for r in body["results"]]
+    record = fill_rows.ended_record(body, "the job stopped: its prover ran out of memory")
+    assert (record["final_check"]["status"], record["final_check"]["cause"]) == ("not_run", "memory_error")
+
+
+def test_rv6_2_a_candidate_alone_still_needs_the_check() -> None:
+    """A candidate on an unnamed sorry (no target of the job owns it) is put in by the check, so a
+    release that ends the job before it leaves the check not run, with the release's word."""
+    from server.app.services import fill_checks  # pylint: disable=import-outside-toplevel
+    job = fs.FillJob(session_id="s", text=tir.THREE, timeout_s=5, max_total_s=60.0, provers="",
+                     targets=fs.extract_targets(tir.THREE_CMDS))
+    row = job.results[1]
+    row.outcome, row.reason = "rests_on_sorry", f"found a proof; {fill_checks.PENDING}"
+    row.candidate = fill_checks.Candidate("by simp", "sledgehammer", [], [], [fill_checks.UNNAMED])
+    assert fill_rows.check_needed(job)
+    fill_final.skip(job, "the session's lease ended with the job", CheckCause.RELEASE)
+    assert (job.final_check["status"], job.final_check["cause"]) == ("not_run", "release")
+    assert row.candidate is None and row.outcome == "rests_on_sorry"
