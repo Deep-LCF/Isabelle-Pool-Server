@@ -239,20 +239,38 @@ def rejected(row: Dict[str, Any]) -> bool:
     return row.get("confirmed") is False
 
 
-def _sorry_advice(rows: List[Dict[str, Any]]) -> List[str]:
+def _sorry_advice(rows: List[Dict[str, Any]], lemmas: Optional[List[Dict[str, Any]]] = None) -> List[str]:
     """FILL2-10, by the row's own step check (Q1): a proof found whose own theorem rests on a
     sorried theorem is not used (owner: a lemma is never proved from one); ``rests_on`` names
-    those theorems."""
+    those theorems. Each row is checked against the submitted text, where every other target keeps
+    its sorry (owner D2, seventh round), so a name in ``rests_on`` may be a lemma this job proved:
+    its verdict after the final load is ``proved``. Those rows are told the next job can use it."""
     blocked = [r for r in rows if r.get("outcome") == RESTS_ON_SORRY and not rejected(r)]
     if not blocked:
         return []
-    names = sorted({str(n) for r in blocked for n in r.get("rests_on") or []})
-    what = (f"{', '.join(names)}, which still contain(s) sorry" if names
-            else "a sorry its walk cannot name (see each row's reason)")
-    return [f"A proof was found for line(s) {[r['line'] for r in blocked]}, but it rests on "
-            f"{what}, so it was not used (no lemma is proved from a sorry lemma). Prove those "
-            "first, or fix them (a false lemma makes anything provable), then call "
-            "isabelle_fill_sorries again."]
+    filled = {str(lem["name"]) for lem in lemmas or []
+              if lem.get("verdict") == PROVED and lem.get("name")}
+    names = {str(n) for r in blocked for n in r.get("rests_on") or []}
+    out: List[str] = []
+    done = sorted(names & filled)
+    if done:
+        lines = [r["line"] for r in blocked if set(map(str, r.get("rests_on") or [])) & filled]
+        out.append(f"A proof was found for line(s) {lines}, but it rests on {', '.join(done)}: "
+                   f"this job proved {', '.join(done)} in patched_text, but each row is checked "
+                   "against the submitted text, where its sorry still stands, so the proof was not "
+                   "used. Write patched_text to the file and call isabelle_fill_sorries again to use "
+                   "it.")
+    still = sorted(names - filled)
+    lines = [r["line"] for r in blocked
+             if not r.get("rests_on") or set(map(str, r.get("rests_on") or [])) - filled]
+    if lines:
+        what = (f"{', '.join(still)}, which still contain(s) sorry" if still
+                else "a sorry its walk cannot name (see each row's reason)")
+        out.append(f"A proof was found for line(s) {lines}, but it rests on "
+                   f"{what}, so it was not used (no lemma is proved from a sorry lemma). Prove those "
+                   "first, or fix them (a false lemma makes anything provable), then call "
+                   "isabelle_fill_sorries again.")
+    return out
 
 
 def _stopped(body: Dict[str, Any], rows: List[Dict[str, Any]]) -> List[int]:
@@ -338,7 +356,7 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
     neutral = [] if stated else rest  # an older server: whether a row was tried is not stated
     false_rows = [r for r in rows if r.get("outcome") == "false"]
     advice: List[str] = []
-    advice += _sorry_advice(rows)
+    advice += _sorry_advice(rows, body.get("lemmas"))
     if dropped:
         advice.append(REJECTED_LINE.format(lines=dropped))
     lemma_lines, worded_memory = _lemma_advice(body, final) if not continuing else ([], False)
