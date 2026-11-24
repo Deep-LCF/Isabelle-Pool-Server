@@ -8,10 +8,11 @@ Isabelle"): IPS refuses only what Isabelle's own records show. In a session's do
 them lists every assumption of their block (Goal.future_result, goal.ML:112-147). So:
 
 - Rv63Over (an unrelated ``have`` in a case of a sorry induction rule) and Rv68Chain (a nested
-  ``obtain`` that uses ``obtain … sorry``'s fact): the fill row is ``proved`` and ``may_rest_on``
-  names the assumption; its reason says it is unknown. The interactive sledgehammer offers
-  Rv63Over's proof with the same note.
-- A direct use of the ``obtain … sorry`` fact: refused.
+  ``obtain`` that uses ``obtain … sorry``'s fact): the fill row is ``proved`` (design A of the
+  replacement round, owner 2026-11-24: an assumption is a hypothesis, no oracle of the step), and
+  the lemma reads ``rests_on_sorry`` once the final load reads Isabelle's record. The interactive
+  sledgehammer offers Rv63Over's proof with the same note.
+- A direct use of the ``obtain … sorry`` fact: the row is proved too, and its lemma rests on sorry.
 - A fact derived from a ``have … sorry``: refused (an oracle, whatever runs in parallel).
 
 Light: the main server, one HOL session at a time, no build, and no solver: try0 settles the fill
@@ -57,10 +58,13 @@ def _fill(api: Api, name: str, lines: list) -> Dict[str, Any]:
     return body
 
 
+def _lemma(body: Dict[str, Any], name: str) -> Dict[str, Any]:
+    return {lem["name"]: lem for lem in body["lemmas"] or []}[name]
+
+
 def _row(body: Dict[str, Any], line: int) -> Dict[str, Any]:
     row = {r["line"]: r for r in body["results"]}[line]
-    print(f"\nline {line}: outcome={row['outcome']} method={row['method']!r} "
-          f"may_rest_on={row.get('may_rest_on')} rests_on={row['rests_on']} "
+    print(f"\nline {line}: outcome={row['outcome']} method={row['method']!r} rests_on={row['rests_on']} "
           f"confirmed={row['confirmed']} reason={row['reason']!r}")
     return row
 
@@ -79,13 +83,12 @@ OVER = [
 
 
 @pytest.mark.both_modes
-def test_rv63_over_the_fill_row_is_proved_and_names_the_hypothesis(api: Api) -> None:
+def test_rv63_over_the_fill_row_is_proved_and_its_lemma_rests_on_the_sorry_rule(api: Api) -> None:
     body = _fill(api, "Rv63Over", [*OVER, "  show ?case using hk k_def sorry", "qed"])  # 11: target
     row = _row(body, 11)
     assert row["outcome"] == "proved" and row["method"], row
-    assert row["may_rest_on"] == ["2"], row
-    assert UNKNOWN in str(row["reason"]) and "including 2" in str(row["reason"]), row
     assert row["method"] in body["patched_text"], body["patched_text"]
+    assert _lemma(body, "t")["verdict"] == "rests_on_sorry", body["lemmas"]
 
 
 @pytest.mark.both_modes
@@ -121,7 +124,7 @@ CHAIN = ['lemma oc: "\\<exists>n. n < (0::nat)"',                 # 2
 
 
 @pytest.mark.both_modes
-def test_rv68_chain_the_fill_row_is_proved_and_names_the_obtain_sorry_fact(api: Api) -> None:
+def test_rv68_chain_the_fill_row_is_proved_and_its_lemma_rests_on_sorry(api: Api) -> None:
     body = _fill(api, "Rv68Chain", [*CHAIN, "  proof -",
                                     '    obtain j :: nat where hj: "j < 0" using hk by blast',
                                     "    show ?thesis using hj sorry",  # 8: the target
@@ -129,17 +132,17 @@ def test_rv68_chain_the_fill_row_is_proved_and_names_the_obtain_sorry_fact(api: 
     assert _row(body, 4)["outcome"] != "proved"
     row = _row(body, 8)
     assert row["outcome"] == "proved" and row["method"], row
-    assert row["may_rest_on"] == ["hk"], row
-    assert UNKNOWN in str(row["reason"]) and "including hk" in str(row["reason"]), row
+    lemma = _lemma(body, "oc")
+    assert lemma["verdict"] == "rests_on_sorry" and 4 in lemma["sorry_lines"], lemma
 
 
 @pytest.mark.both_modes
-def test_a_direct_use_of_the_obtain_sorry_fact_is_refused(api: Api) -> None:
+def test_a_direct_use_of_the_obtain_sorry_fact_is_proved_and_its_lemma_rests_on_sorry(api: Api) -> None:
     body = _fill(api, "Rv68Direct", [*CHAIN[:3], "  show ?thesis using hk sorry", "qed"])  # 5: target
     row = _row(body, 5)
-    assert row["outcome"] != "proved" and row["method"] is None, row
-    assert "hk" in row["rests_on"] and row["may_rest_on"] == [], row
-    assert "using hk sorry" in body["patched_text"], body["patched_text"]
+    assert row["outcome"] == "proved" and row["method"], row
+    lemma = _lemma(body, "oc")
+    assert lemma["verdict"] == "rests_on_sorry" and 4 in lemma["sorry_lines"], lemma
 
 
 @pytest.mark.both_modes
@@ -154,4 +157,4 @@ def test_a_fact_derived_from_a_have_sorry_is_refused(api: Api) -> None:
     assert _row(body, 4)["outcome"] != "proved"
     row = _row(body, 6)
     assert row["outcome"] != "proved" and row["method"] is None, row
-    assert "h5" in row["rests_on"] and row["may_rest_on"] == [], row
+    assert "h5" in row["rests_on"] or "hk" in row["rests_on"], row

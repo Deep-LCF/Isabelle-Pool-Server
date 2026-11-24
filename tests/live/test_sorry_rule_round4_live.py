@@ -2,13 +2,14 @@
 ``claude-work/2026-11-23-review-round2-fixes3/gates/sorry5_live.py``, its Rv51 and Rv52 cases).
 
 A3 (SORRY5-1): an earlier case whose proof failed (a forked ``by``, Isabelle2026 proof.ML:1347-1359)
-never makes the check of a clean proof in a later case fail. The fill job proves the later case
-and names the failure apart (``lemma_rests_on: ["a proof that failed"]``, never a sorry); the
-interactive sledgehammer offers the clean proof. Controls: the same texts with the earlier case
-proved.
+never makes the check of a clean proof in a later case fail. The fill job proves the later case;
+under design A of the replacement round (owner, 2026-11-24) the lemma's verdict says the failure
+(``cannot_be_read``, Isabelle's error), never a sorry; the interactive sledgehammer offers the clean
+proof. Controls: the same texts with the earlier case proved (the lemma reads ``proved``).
 
-A4 (SORRY5-2 (1); owner Q2 (a), decision 4): a ``consider … sorry`` case fact used inside a raw
-``{ … }`` block is refused, as the same use without the block is (the control, unchanged).
+A4 under design A: a ``consider … sorry`` case fact used, also inside a raw ``{ … }`` block, is a
+hypothesis of the step: the row is proved, and the lemma reads ``rests_on_sorry`` (the consider's
+``sorry`` and its rule in Isabelle's record).
 
 Light: the main server, one HOL session at a time, no build, and no solver: try0 settles the fill
 targets, and the provers are try0's ``simp`` only (the fill request's ``provers``; for the
@@ -72,15 +73,16 @@ def test_a3_the_fill_job_proves_the_later_case_whatever_the_earlier_case(api: Ap
         body = _wait(s)
     row = {row["line"]: row for row in body["results"]}[8]
     print(f"\n{name}: outcome={row['outcome']} stage={row['stage']} method={row['method']!r} "
-          f"lemma_rests_on={row['lemma_rests_on']} confirmed={row['confirmed']} reason={row['reason']!r}")
+          f"confirmed={row['confirmed']} reason={row['reason']!r} lemmas={body['lemmas']}")
     assert body["status"] == "done", body
     assert row["outcome"] == "proved" and row["method"], row
     assert row["rests_on"] == [] and "could not be checked" not in str(row["reason"]), row
     assert row["method"] in body["patched_text"], body["patched_text"]
-    if case0 == FAILED_CASE0:  # the failure is named apart, never as a sorry
-        assert row["lemma_rests_on"] == ["a proof that failed"], row
+    lemma = {lem["name"]: lem for lem in body["lemmas"] or []}["l"]
+    if case0 == FAILED_CASE0:  # the failure is said, never as a sorry
+        assert lemma["verdict"] == "cannot_be_read" and lemma["error"], lemma
     else:
-        assert row["lemma_rests_on"] == [], row
+        assert lemma["verdict"] == "proved", lemma
 
 
 @pytest.mark.both_modes
@@ -109,8 +111,8 @@ def test_a3_the_interactive_sledgehammer_offers_the_later_case_s_proof(api: Api,
     assert b["rests_on_sorry"] == [] and b["retry"] is None and b["error"] is None, b
 
 
-# ---- A4 (SORRY5-2 (1)): a `consider … sorry` case fact used inside a raw `{ … }` block is refused,
-# as the same use without the block is (decision 4). The climb used to stop at the block.
+# ---- A4 under design A: a `consider … sorry` case fact used, inside a raw `{ … }` block or not, is a
+# hypothesis of the step: the row is proved; the lemma's record rests on the consider's sorry.
 
 def _consider_text(name: str, raw_block: bool) -> str:
     use = ('      { have h: "x = (0::nat)" using a sorry }' if raw_block  # 10: the target
@@ -139,7 +141,8 @@ def _consider_text(name: str, raw_block: bool) -> str:
 
 @pytest.mark.both_modes
 @pytest.mark.parametrize("raw_block", [True, False])
-def test_a4_a_consider_sorry_case_fact_is_refused_inside_a_raw_block_too(api: Api, raw_block: bool) -> None:
+def test_a4_a_consider_sorry_case_fact_s_row_is_proved_and_its_lemma_rests_on_sorry(api: Api,
+                                                                                     raw_block: bool) -> None:
     name = "Rv52Raw" if raw_block else "Rv52Plain"
     with api.session(label=f"live-r4-a4-{name}") as s:
         s.enter(name)
@@ -152,6 +155,6 @@ def test_a4_a_consider_sorry_case_fact_is_refused_inside_a_raw_block_too(api: Ap
           f"rests_on={use['rests_on']} confirmed={use['confirmed']} reason={use['reason']!r}")
     assert body["status"] == "done", body
     assert consider["outcome"] != "proved", consider
-    assert use["outcome"] != "proved" and use["method"] is None, use
-    assert "a" in use["rests_on"], use
-    assert 'have h: "x = (0::nat)" using a sorry' in body["patched_text"], body["patched_text"]
+    assert use["outcome"] == "proved" and use["method"], use
+    lemma = {lem["name"]: lem for lem in body["lemmas"] or []}["r"]
+    assert lemma["verdict"] == "rests_on_sorry" and 4 in lemma["sorry_lines"], lemma

@@ -1,6 +1,8 @@
 """FILL2-10 live (round 2 fixes E4; owner, 2026-11-21: "a lemma should never be proven by some
-lemma that contains sorry"): a fill job's try0 proof that rests on a false ``[simp]`` lemma left
-as ``sorry`` is not used, and the row names the lemma; a proof that rests on no sorry is used.
+lemma that contains sorry"; design A of the replacement round, owner 2026-11-24): a fill job's
+try0 proof whose own theorem rests on a false ``[simp]`` lemma left as ``sorry`` is not used, and
+the row names the lemma; a proof that rests on no sorry is used; a proof that uses an ``obtain …
+sorry`` fact (a hypothesis, no oracle of the step) is used, and its lemma reads ``rests_on_sorry``.
 
 Light: the main server, one HOL session at a time, no build. No verdict needs a solver: try0
 settles the provable targets; the job's hammer gets ``timeout_s: 1`` for the rest. Mode-neutral,
@@ -63,16 +65,17 @@ def test_a_try0_proof_resting_on_a_simp_sorry_lemma_is_not_proved(api: Api) -> N
         bad, t, ok = rows[4], rows[5], rows[6]
         assert t["outcome"] != "proved" and t["method"] is None, t
         assert "bad" in t["rests_on"] and "bad" in (t["reason"] or ""), t
-        assert ok["outcome"] == "proved" and ok["stage"] == "try0" and ok["depends_on"] == [], ok
+        assert ok["outcome"] == "proved" and ok["stage"] == "try0" and ok["rests_on"] == [], ok
         assert bad["outcome"] != "proved", bad
         patched = body["patched_text"]
         assert 'lemma t: "f (3::nat) = 0" sorry' in patched, patched
         assert ok["method"] in patched, body
 
 
-def test_a_local_fact_the_job_proved_is_credited_and_one_still_sorry_is_not(api: Api) -> None:
-    """i = (a), by Isabelle's names: a local fact is matched to its target by where its name was
-    bound (PIDE: the statement's command and offsets; Scala gives the report index)."""
+def test_a_proof_that_uses_another_target_s_fact_is_not_proved(api: Api) -> None:
+    """Design A: no row waits on another row. h2's ``have … sorry`` is a target the job proves, but
+    the job's document still holds its ``sorry``: a proof that uses h2 rests on it (CONTRACT §1),
+    as one that uses h3, which stays ``sorry``."""
     with api.session(label="live-fill-sorry-local") as s:
         s.enter("FillSorryCheck")
         r = s.post("fill_sorries", FILL)
@@ -81,14 +84,13 @@ def test_a_local_fact_the_job_proved_is_credited_and_one_still_sorry_is_not(api:
         rows = {row["line"]: row for row in body["results"]}
         h2, uses_h2, h3, uses_h3 = rows[9], rows[10], rows[14], rows[15]
         assert h2["outcome"] == "proved" and h2["stage"] == "try0", h2
-        assert uses_h2["outcome"] == "proved" and uses_h2["depends_on"] == [h2["index"]], uses_h2
-        assert "line 9" in (uses_h2["reason"] or ""), uses_h2
+        assert uses_h2["outcome"] != "proved" and "h2" in uses_h2["rests_on"], uses_h2
         assert h3["outcome"] != "proved", h3
         assert uses_h3["outcome"] != "proved" and uses_h3["method"] is None, uses_h3
         assert "h3" in uses_h3["rests_on"] and "h3" in (uses_h3["reason"] or ""), uses_h3
 
 
-# ---- second fix round A1 (SORRY3-2, SORRY3-4): the closed theorem, not the open goal -------------
+# ---- SORRY3-4 and the obtain under design A: the found proof's own closed theorem ----------------
 # Light: one HOL session, no build; try0 settles every verdict (no solver decides one); the job's
 # hammer gets `timeout_s: 1` for the targets try0 cannot close. Run in both passes.
 
@@ -117,7 +119,7 @@ INSTANCE_TEXT = "\n".join([
 
 
 @pytest.mark.both_modes
-def test_a1_a_try0_proof_from_an_obtain_sorry_with_a_false_fact_is_not_proved(api: Api) -> None:
+def test_a1_a_try0_proof_from_an_obtain_sorry_fact_is_proved_and_its_lemma_rests_on_sorry(api: Api) -> None:
     with api.session(label="live-fill-sorry-obtain") as s:
         s.enter("FillSorryObtain")
         r = s.post("fill_sorries", dict(FILL, text=OBTAIN_TEXT))
@@ -126,9 +128,9 @@ def test_a1_a_try0_proof_from_an_obtain_sorry_with_a_false_fact_is_not_proved(ap
         rows = {row["line"]: row for row in body["results"]}
         obtain, show = rows[4], rows[5]
         assert obtain["outcome"] != "proved", obtain
-        assert show["outcome"] != "proved" and show["method"] is None, show
-        assert "hk" in show["rests_on"] or "hk" in (show["reason"] or ""), show
-        assert "show ?thesis using hk sorry" in body["patched_text"], body["patched_text"]
+        assert show["outcome"] == "proved" and show["method"], show  # hk is a hypothesis of the step
+        lemma = {lem["name"]: lem for lem in body["lemmas"] or []}["e"]
+        assert lemma["verdict"] == "rests_on_sorry" and 4 in lemma["sorry_lines"], lemma
 
 
 @pytest.mark.both_modes

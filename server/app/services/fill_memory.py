@@ -123,7 +123,7 @@ class Watch:
 
 
 def text(watch: Optional[Watch], override: str, what: str = "the load") -> str:
-    """Why a fill load (``what``: or the final check's checks after it) lost its session: its
+    """Why a fill load (``what``: or the read of its record after it) lost its session: its
     memory error when the prover died of one."""
     if watch is not None and watch.line is not None and watch.died:
         return (f"{what} ran out of memory and its prover died ({watch.line.splitlines()[0][:300]}); "
