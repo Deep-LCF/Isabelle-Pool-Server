@@ -51,6 +51,8 @@ from server.app.services.fill_splits import (  # noqa: F401  (re-exported: the s
     STAGE_ISAR, STAGE_SPLIT, STAGE_TRY0, close_split, finish_split, group_leaves,
     leaf_methods_by_split, mark_split, reclose, skeleton_spans, split_leaves, split_skeleton,
     split_with_leaves, unsplit)
+from server.app.services.fill_cuts import (  # re-exported: their old home (fifth fix round)
+    close_rows as close_rows, cut_why as cut_why, past_deadline as past_deadline)
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.sledgehammer_budget import fill_check_s, fill_probe_wait_s, http_wait_at_s
 from server.app.services.success_checker import SH_PROVED
@@ -509,14 +511,6 @@ def reload_call(manager: Any, job: Any, session: Any, text: str,
     return load
 
 
-def cut_why(job: Any) -> Optional[str]:
-    """Why work of the job was left untried: its error, a cancel, the budget; None when nothing
-    cut it."""
-    if job.error:
-        return f"the job stopped ({job.error})"
-    return "the job was cancelled" if job.cancelled else DEADLINE if past_deadline(job) else None
-
-
 def _unsplit_all(job: Any) -> None:
     for r in job.results:
         if r.stage == STAGE_SPLIT:
@@ -538,11 +532,6 @@ def deadline_check(job: Any) -> Callable[[], None]:
     return check
 
 
-def past_deadline(job: Any) -> bool:
-    """The job's ``max_total_s`` has run out: no step, probe or reload starts now (verify J12)."""
-    return bool(time.time() - job.created_at > job.max_total_s)
-
-
 def _probe_not_run(result: Any, why: str) -> Dict[str, Any]:
     """The try0/nitpick probe gave no answer: the row says so, so a missing try0 or nitpick
     verdict is not read as "none" (caller-reporting G30)."""
@@ -559,27 +548,3 @@ def lost_session_text(job: Any, session: Any, override: str) -> str:
                 "was not tried: open a new session to fill the rest")
     return (f"a helper session (parallel > 1) was discarded: {what}; your own session is intact; "
             "the rest was not tried: submit again (parallel=1 uses no helpers)")
-
-
-def close_rows(job: Any, why: Optional[str] = None) -> None:
-    """End a fill job: its status, and a reason on every row that was not tried (caller-reporting
-    G19, G30). A job stopped by a lost session, or one whose split-pass reload failed (IR-61),
-    ends ``error``; one its caller cancelled, ``cancelled``; else ``done``."""
-    if why is None and not getattr(job, "stopping", False):  # a stop sets it once its steps left
-        job.status = "error" if job.error else "cancelled" if job.cancelled else "done"
-    if why is None:
-        why = (f"not tried: the job stopped ({job.error})" if job.error and job.cancelled
-               else "cancelled before this sorry was tried" if job.cancelled else None)
-    if not job.splits_closed:  # a cancel or an error came first: close each split row (FILL-1)
-        for r in job.results:
-            if r.stage == STAGE_SPLIT:
-                reclose(job, r, cut_why(job) or "the job ended")
-        job.splits_closed = True
-    fill_checks.drop_unsupported(job)  # i = (a): only while the proofs it rests on stay (FILL2-10)
-    for r in job.results:
-        if r.outcome != OUTCOME_SKIPPED:
-            continue
-        if why is not None and r.reason is None:
-            r.reason = why
-        elif r.subgoals < 0:
-            r.reason = r.reason or "max_total_s"
