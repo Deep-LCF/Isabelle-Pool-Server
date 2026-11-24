@@ -179,3 +179,19 @@ async def sweep(manager: Any, budget_s: Optional[float] = None) -> int:
         if await gc_session(session) is not None:
             done += 1
     return done
+
+
+async def stop_passes(manager: Any) -> None:
+    """At shutdown: cancel and await the sweep's GC passes, so no GC starts on a session being
+    closed (fifth fix round B2, MEM6-2); a GC already in its thread ends on its own."""
+    passes = list(getattr(manager, "_gc_passes", None) or [])
+    for task in passes:
+        task.cancel()
+    for task in passes:
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        except Exception:  # pylint: disable=broad-exception-caught
+            logger.exception("error awaiting a cancelled GC pass")
+    manager._gc_passes = []  # pylint: disable=protected-access

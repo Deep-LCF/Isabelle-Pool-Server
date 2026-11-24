@@ -97,6 +97,8 @@ def test_b5_mem5_1a_a_release_noted_when_the_prune_lets_the_lock_go_is_kept(monk
 def test_b5_mem5_1b_real_threads_lose_no_ledger_entry(monkeypatch):
     """The reviewer's test_mem5_1b, inverted: one thread notes releases, one prunes against a
     real reading in a loop (nothing expires or shows freed), with a 1 µs switch interval."""
+    from server.app.core.config import Memory  # noqa: PLC0415
+    monkeypatch.setattr(Memory, "RELEASE_LEDGER_S", 3600.0)  # the race alone: nothing expires
     reading = {"mb": 10500.0}
     sm = _create_manager(monkeypatch, reading)
     sm.memory.last_snapshot = sm.memory.read()
@@ -166,7 +168,9 @@ def test_b3_mem5_2_the_relief_starts_within_the_budget_while_a_gc_runs_on(monkey
     assert in_use_at_relief == [True]  # the GC's session is busy: the relief skips it
 
 
-def test_b3_a_second_sweep_starts_no_second_gc_pass_while_one_runs(monkeypatch):
+def test_b3_a_second_sweep_gives_another_due_session_its_gc_while_one_runs(monkeypatch):
+    """Since the fifth fix round (owner Q8-2 (a), MEM6-3) the second sweep starts its own pass
+    over the due sessions not already in a GC: two GCs, on two sessions, each its own."""
     order: List[str] = []
     sm = _idle_pool(monkeypatch, order, "critical", gc_s=0.6, cached="critical")
     sm.sweep_interval = lambda: 0.2  # type: ignore[method-assign]  # budget 0.1 s
@@ -174,12 +178,11 @@ def test_b3_a_second_sweep_starts_no_second_gc_pass_while_one_runs(monkeypatch):
     async def go() -> None:
         await sm.cleanup_once()
         await sm.cleanup_once()  # the first pass's GC still runs
-        running = getattr(sm, "_gc_pass", None)
-        if running is not None:
-            await running
+        for task in list(getattr(sm, "_gc_passes", [])):
+            await task
 
     asyncio.run(go())
-    assert order.count("full_gc") == 1 and order.count("relief") == 2, order
+    assert order.count("full_gc") == 2 and order.count("relief") == 2, order
 
 
 # ---- B4 (MEM4-4, MEM5-6; owner: before the merge): one credit rule for the dry run and the create -
