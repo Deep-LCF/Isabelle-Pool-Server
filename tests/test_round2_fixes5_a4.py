@@ -14,7 +14,8 @@ from server.app.services import fill_sorries as fs
 from server.app.services.fill_ends import CheckCause, StoppedBy
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess
-from tests.test_fill_sorry_fix2 import _ans
+from tests.test_fill_sorry_fix2 import _ans, _chain
+from tests.test_isolation_round import FakeClock
 
 C = tir._cmd  # pylint: disable=protected-access
 NONE = {"found": True, "subgoals": 1, "results": ["No proof found"]}
@@ -209,3 +210,84 @@ def test_rv6_2_a_candidate_alone_still_needs_the_check() -> None:
     fill_final.skip(job, "the session's lease ended with the job", CheckCause.RELEASE)
     assert (job.final_check["status"], job.final_check["cause"]) == ("not_run", "release")
     assert row.candidate is None and row.outcome == "rests_on_sorry"
+
+
+# --- test gaps the reviewer's mutants showed -------------------------------------------------------
+
+
+def test_a2_m3_a_split_with_a_kept_leaf_the_load_did_not_check_is_not_confirmed() -> None:
+    """A2-m3: ``_confirm`` marks a split only when every kept leaf was checked."""
+    job, t1, leaves = _split_job()
+    leaves[1].outcome, leaves[1].replacement = "proved", "by auto"  # a second kept leaf
+    leaves[0].depends_on = []
+    job.results[0].outcome, job.results[0].replacement = "none", None
+    t1.outcome, t1.replacement = "split", fill_splits.split_with_leaves(3, ["by simp", "by auto", None])
+    fill_final._confirm(job, [leaves[0]])  # pylint: disable=protected-access
+    assert (leaves[0].confirmed, leaves[1].confirmed) == (True, False)
+    assert t1.confirmed is False
+
+
+def test_a2_m5_the_final_load_loads_the_plans_text_not_the_jobs_text_now() -> None:
+    """A2-m5: a result that lands after the plan is fixed changes job.patched_text(); the load
+    loads the text the plan's rows were placed in."""
+    texts: List[str] = []
+
+    class _Sess(tir._FSess):  # pylint: disable=protected-access
+        def load_document(self, text: str, *a: Any, **k: Any) -> Any:
+            texts.append(text)
+            return super().load_document(text, *a, **k)
+
+    sess = _Sess()
+    job = fs.FillJob(session_id=str(sess.session_id), text=tir.THREE, timeout_s=5, max_total_s=60.0,
+                     provers="", targets=fs.extract_targets(tir.THREE_CMDS))
+    plan = fill_final.plan_of(job, [])
+    job.results[0].outcome, job.results[0].replacement = "proved", "by simp"  # lands meanwhile
+    assert job.patched_text()[0] != plan.text
+    fill_final._load_and_check(tir._FMgr(), job, sess, plan)  # pylint: disable=protected-access
+    assert texts == [plan.text]
+
+
+def test_a5_m3_a_cut_clean_row_with_a_reason_keeps_it_and_gains_the_note() -> None:
+    """A5-m3: a's own check named what its lemma rests on (its reason says so); max_total_s cuts
+    a's re-read: its reason keeps that and adds that the final check did not read it again."""
+    clock = FakeClock()
+    sess = _chain({(2, "using a by simp"): _ans(proves=["b"]), (5, "using b by simp"): _ans(proves=["c"])})
+    sess.checks_table[(0, "by simp")] = _ans(proves=["a"], prior=["P"])
+    plain = sess.fill_check_at_command
+
+    def check(index: int, text: str, check_s: int) -> Any:
+        if sess.pass2:
+            clock.advance(0.7)
+        return plain(index, text, check_s)
+
+    sess.fill_check_at_command = check  # type: ignore[method-assign]
+
+    async def go() -> Any:
+        mgr = tir._FMgr()  # pylint: disable=protected-access
+        job = clock.sync(tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1,  # pylint: disable=protected-access
+                                    max_total_s=1.0))
+        await _until(lambda: job.status in ("done", "cancelled", "error"))
+        return job
+
+    with clock:
+        job = asyncio.run(go())
+    a = job.to_dict()["results"][0]
+    assert a["outcome"] == "proved" and a["confirmed"] is False and a["lemma_rests_on"] == ["P"]
+    assert "its lemma still rests on P" in a["reason"]
+    assert "the final check did not read it again (max_total_s" in a["reason"]
+
+
+def test_a6_m1_a_discard_record_turns_awaiting_steps_rests_on_sorry() -> None:
+    """A6-m1: the 404 record's ``per_subgoal`` says what its row says."""
+    job = fs.FillJob(session_id="s", text=tir.THREE, timeout_s=5, max_total_s=60.0, provers="",
+                     targets=fs.extract_targets(tir.THREE_CMDS))
+    a, b, _c = job.results
+    a.outcome, a.replacement = "proved", "by simp"
+    b.outcome, b.replacement, b.depends_on, b.subgoals = "proved", "using a by simp", [a.target.index], 1
+    b.per_subgoal = [fs.StepResult(1, "proved", "using a by simp", ms=5)]
+    job.status = "running"
+    body = job.to_dict()
+    assert body["results"][1]["per_subgoal"][0]["outcome"] == "awaiting_check"
+    row = fill_rows.ended_record(body, "the job stopped: its prover died")["results"][1]
+    assert row["outcome"] == "rests_on_sorry"
+    assert row["per_subgoal"] == [{"i": 1, "outcome": "rests_on_sorry", "method": None, "ms": 5}]

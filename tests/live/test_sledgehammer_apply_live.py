@@ -6,7 +6,7 @@ pasteable, one that rests on a ``[simp]`` sorry lemma is not offered and names t
 
 Light: the main server, one HOL session, no build, and no solver: ``sledgehammer_params
 [provers = "simp"]`` leaves try0's ``simp`` as Sledgehammer's only prover (Isabelle2026 schedules
-try0's methods as provers, sledgehammer.ML:395-405; the offline record holds the same query's
+try0's methods as provers, sledgehammer.ML:409-418; the offline record holds the same query's
 answer, ``tests/fixtures/fill_check_walk.txt`` "hammer simp only, …"). Mode-neutral; run in both
 passes.
 """
