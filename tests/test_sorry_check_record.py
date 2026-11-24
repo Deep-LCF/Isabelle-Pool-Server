@@ -204,10 +204,9 @@ CHECKED = {
     "a failed earlier case, the later case's clean proof": "clean=\tby simp",
 }
 
-#: the fill hammer's `del:` (sorry_fact_override): the facts whose record holds skip_proof
+#: the fill hammer's `del:` (sorry_fact_override): every fact whose record holds skip_proof
 DEL = {
     "the sorried facts of the theory and the host": "del=Scratch.bad,Scratch.m2_false,local.h",
-    "the sorried facts, a proved target kept": "del=Scratch.bad,local.h",
 }
 CHECKED_FAILED_AT = {"a fact whose proof failed": "Failed to apply initial proof method (line 8):",
                      "a failed earlier case, the later case's clean proof":
@@ -454,8 +453,25 @@ def test_no_interactive_answer_names_an_assumption_or_may_rest_on() -> None:
 
 def test_the_fill_hammer_leaves_out_the_sorried_facts() -> None:
     """A6: sorry_fact_override on the oracle walk (a fact whose record holds skip_proof), the
-    same in every mode; `keep` (the job's proved targets) stays in."""
+    same in every mode."""
     _assert_modes("del", DEL, {})
+
+
+def test_keep_is_gone() -> None:
+    """The FILL helper's request (4): `keep` is dead under design A (a proved target still holds
+    its `sorry` in the job's document, so a proof that uses it reads skip_proof anyway); the fill
+    hammer's `del:` leaves out every sorried fact. No `keep` from REPL.ML to the Python wrapper."""
+    ml = REPL_ML.read_text(encoding="utf-8")
+    assert not re.search(r"\bkeep\b|\bkept\b", ml), "REPL.ML"
+    for rel in ("server/repl/src/main/scala/repl/document_utils.scala",
+                "server/repl/src/main/scala/repl/repl_session.scala",
+                "server/repl/src/main/scala/repl/backend_file_ops.scala",
+                "server/repl/src/python/repl_backend_gateway.py"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert not re.search(r"\bkeep: |, keep\)|`keep`", text), rel
+    import inspect  # pylint: disable=import-outside-toplevel
+    from server.app.services.session_memory import SessionFillMixin  # pylint: disable=import-outside-toplevel
+    assert "keep" not in inspect.signature(SessionFillMixin.sledgehammer_at_command).parameters
 
 
 def test_the_interactive_wrap_follows_the_check() -> None:

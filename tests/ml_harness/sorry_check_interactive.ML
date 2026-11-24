@@ -66,17 +66,16 @@ val _ = checked_case "a failed earlier case, the later case's clean proof"
     "  show ?case by (rule conjI)", "next", "  case (Suc m)", "  show ?case"]) 1 ["by simp"];
 
 (* the fill hammer's `del:` (sledgehammer_fill): the theory's own facts and the host's local facts
-   whose record holds `skip_proof`, but `keep` and `this` *)
-fun del_answer keep st =
-  #del (Repl.sorry_fact_override keep (Proof.enter_backward (Toplevel.proof_of st)))
+   whose record holds `skip_proof`, but `this` *)
+fun del_answer st =
+  #del (Repl.sorry_fact_override (Proof.enter_backward (Toplevel.proof_of st)))
   |> map (Facts.ref_name o #1) |> sort_strings |> space_implode "," |> prefix "del=";
-fun del_case label host keep =
+fun del_case label host =
   modes |> List.app (fn mode =>
-    with_state "del" label mode host (checking mode (del_answer keep)));
+    with_state "del" label mode host (checking mode del_answer));
 val del_host = lines ["lemma dh: \"(1::nat) + 1 = 2 & True\"", "proof -",
   "  have h: \"(1::nat) + 1 = 2\" sorry", "  have h2: \"(2::nat) + 2 = 4\" by simp", "  show ?thesis"];
-val _ = del_case "the sorried facts of the theory and the host" del_host [];
-val _ = del_case "the sorried facts, a proved target kept" del_host ["m2_false"];
+val _ = del_case "the sorried facts of the theory and the host" del_host;
 
 val _ = hammer_case "simp only, two subgoals"
   (lines ["lemma ah: \"rev [] = ([]::nat list) & True\"", "  apply (rule conjI)"]);

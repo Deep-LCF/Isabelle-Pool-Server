@@ -837,8 +837,8 @@ object Document_Utils {
    *  report emits as `i` — so the goal BEFORE a `sorry` can be targeted even when
    *  `lemma … sorry` share one line (a line-based lookup resolves to the `sorry`).
    *  Runs the `isabelle_pool_server_sledgehammer_fill` op (max_proofs, provers, and a
-   *  leading "subgoals=N" line). `keep`: space-separated names of the fill job's proved
-   *  targets; the other facts resting on sorry are sledgehammer's `del:` (FILL2-10).
+   *  leading "subgoals=N" line). Every fact resting on sorry is sledgehammer's `del:`
+   *  (FILL2-10, REPL.ML `sorry_fact_override`).
    *  JSON: {found, subgoals, results:[str]} or {found:false, subgoals, error}. */
   def sledgehammer_at_command_json(
       session: Headless.Session,
@@ -848,8 +848,7 @@ object Document_Utils {
       timeout_s: Int,
       max_proofs: Int,
       provers: String,
-      isar: Boolean = false,
-      keep: String = ""
+      isar: Boolean = false
   ): String = {
     val snapshot = node_snapshot(session, node_name)
     val commands = snapshot.node.command_iterator().toList
@@ -866,7 +865,7 @@ object Document_Utils {
         val (done, content, errors) = overlay_query(
           session, node_name, command,
           "isabelle_pool_server_sledgehammer_fill_query",
-          List(timeout_s.toString, subgoal.toString, max_proofs.toString, provers, if (isar) "1" else "0", keep),
+          List(timeout_s.toString, subgoal.toString, max_proofs.toString, provers, if (isar) "1" else "0"),
           timeout_s.toLong * 1000L + Backend_Probes.sledgehammer_grace_ms(timeout_s))
         val (subgoals, results) = content match {
           case head :: rest if head.startsWith("subgoals=") =>

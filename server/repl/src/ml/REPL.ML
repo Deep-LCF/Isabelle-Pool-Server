@@ -34,12 +34,12 @@
                                                    the Poly/ML statistics, one
                                                    "key=value" line each
      isabelle_pool_server_sledgehammer_fill
-                                        [timeout_s, subgoal, max_proofs, provers, isar, keep]
+                                        [timeout_s, subgoal, max_proofs, provers, isar]
                                                    "subgoals=N", then every line
                                                    sledgehammer prints; an
                                                    "error=..." line instead of raising;
-                                                   the facts resting on sorry, but
-                                                   `keep`, are sledgehammer's `del:`
+                                                   every fact resting on sorry is
+                                                   sledgehammer's `del:`
      isabelle_pool_server_fill_probe    [try0_s, subgoal, nitpick_s]
                                                    "key=value" lines: subgoals, goal,
                                                    shape, split, try0, nitpick
@@ -71,13 +71,12 @@ sig
   val global_facts: Toplevel.state -> int -> string list
   val proof_state: Toplevel.state -> string list
   val sledgehammer_results: int -> int -> Toplevel.state -> string list
-  val sledgehammer_fill:
-    int -> int -> int -> string -> bool -> string list -> Toplevel.state -> string list
+  val sledgehammer_fill: int -> int -> int -> string -> bool -> Toplevel.state -> string list
   val fill_probe: int -> int -> int -> Toplevel.state -> string list
   val checked_methods: int -> Toplevel.state -> string list -> (string * (string * string)) list
   val fill_check: int -> string -> Toplevel.state -> string list
   val fact_records: Toplevel.state -> string list
-  val sorry_fact_override: string list -> Proof.state -> Sledgehammer_Fact.fact_override
+  val sorry_fact_override: Proof.state -> Sledgehammer_Fact.fact_override
   val mem_stats: unit -> string list
 end;
 
@@ -391,21 +390,21 @@ fun fact_records st =
 
 (* the facts sledgehammer is told to leave out (`del:`; E4 part 2, no solver time on a proof the
    job could not use): the theory's own facts and the proof's local facts whose record holds
-   `skip_proof` (one walk for all), but those named in `keep` (the targets the fill job proved)
-   and `this`; a fact whose proof failed is left in *)
-fun sorry_fact_override keep bwd_state =
+   `skip_proof` (one walk for all), but `this`; a fact whose proof failed is left in. A target the
+   job proved still holds its `sorry` in the job's document, so a proof that uses it reads
+   skip_proof anyway: every sorried fact is left out (design A) *)
+fun sorry_fact_override bwd_state =
   let
     val ctxt = Proof.context_of bwd_state;
     val thy = Proof.theory_of bwd_state;
     val walk = oracle_walker Inttab.empty NONE;
-    val kept = Symtab.make_set keep;
     fun rests ths =
       (case Exn.result walk (map (Thm.transfer thy) ths) of
         Exn.Res (oracles, _) => member (op =) oracles skip_proof_oracle
       | Exn.Exn _ => false);
     fun wanted (name, ths) =
       let val base = Long_Name.base_name name in
-        base <> Auto_Bind.thisN andalso not (Symtab.defined kept base) andalso rests ths andalso
+        base <> Auto_Bind.thisN andalso rests ths andalso
         can (Proof_Context.get_fact ctxt) (Facts.named name)
       end;
     val del = map (fn (name, _) => (Facts.named name, [])) (filter wanted
@@ -531,10 +530,10 @@ fun sledgehammer_results timeout_s i state =
    knows how many subgoals to attack. Outside a proof, or for a subgoal index
    beyond N, it answers "subgoals=0"/"subgoals=N" plus an "error=..." line
    instead of raising, so the server reports `error` rather than a timeout.
-   `keep`: the fill job's proved targets; every other fact resting on sorry is left out
-   (`del:`, FILL2-10: no solver time on a proof the job could not use). === *)
+   Every fact resting on sorry is left out (`del:`, FILL2-10: no solver time on a proof the
+   job could not use). === *)
 
-fun sledgehammer_fill timeout_s i max_proofs provers isar keep state =
+fun sledgehammer_fill timeout_s i max_proofs provers isar state =
   (case try Toplevel.proof_of state of
     NONE => ["subgoals=0", "error=Unknown proof context"]
   | SOME proof_state =>
@@ -562,7 +561,7 @@ fun sledgehammer_fill timeout_s i max_proofs provers isar keep state =
               (collected := ! collected @ [clean_string s]; methods := ! methods @ sendback_texts s);
             val (_, (outcome, message)) =
               Sledgehammer.run_sledgehammer params Sledgehammer_Prover.Normal
-                (SOME on_output) i (sorry_fact_override keep bwd_state) bwd_state;
+                (SOME on_output) i (sorry_fact_override bwd_state) bwd_state;
             val extra_lines = if message = "" then [] else [clean_string message];
             val printed = ! collected @ extra_lines;
           in ("subgoals=" ^ string_of_int n) :: (printed @ outcome_lines outcome (! methods) printed) end
@@ -740,8 +739,7 @@ val _ =
         val max_proofs = the_default 1 (Int.fromString (nth args 2));
         val provers = (case drop 3 args of [] => "" | p :: _ => p);
         val isar = (case drop 4 args of [] => false | f :: _ => f = "1");
-        val keep = (case drop 5 args of [] => [] | k :: _ => space_explode " " k |> filter_out (fn s => s = ""));
-      in List.app writeln_result (Repl.sledgehammer_fill timeout_s i max_proofs provers isar keep st) end);
+      in List.app writeln_result (Repl.sledgehammer_fill timeout_s i max_proofs provers isar st) end);
 
 val _ =
   Query_Operation.register {name = "isabelle_pool_server_fill_check", pri = 0}

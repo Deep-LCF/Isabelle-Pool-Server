@@ -165,17 +165,16 @@ trait Backend_File_Ops { this: ReplBackend =>
    *  `max_proofs` and an optional space-separated `provers` list. JSON:
    *  {found, subgoals, results} or {found:false, subgoals, error}. Slot-bounded
    *  server-side (services/sledgehammer_slots.py) like the other sledgehammer
-   *  entry points. `keep`: space-separated names of the job's proved targets; every
-   *  other fact resting on sorry is left out (`del:`, FILL2-10). */
-  def sledgehammer_at_command(index: Int, subgoal: Int, timeout_s: Int, max_proofs: Int, provers: String, keep: String): String = {
+   *  entry points. Every fact resting on sorry is left out (`del:`, FILL2-10). */
+  def sledgehammer_at_command(index: Int, subgoal: Int, timeout_s: Int, max_proofs: Int, provers: String): String = {
     Repl_Output.reset()
-    repl_session.sledgehammer_at_command(index, subgoal, timeout_s, max_proofs, provers, false, keep)
+    repl_session.sledgehammer_at_command(index, subgoal, timeout_s, max_proofs, provers, false)
   }
 
   /** As above with `isar_proofs = true`: a structured proof when the one-liner fails (fill job, 2026-11-10). */
-  def sledgehammer_at_command_isar(index: Int, subgoal: Int, timeout_s: Int, max_proofs: Int, provers: String, keep: String): String = {
+  def sledgehammer_at_command_isar(index: Int, subgoal: Int, timeout_s: Int, max_proofs: Int, provers: String): String = {
     Repl_Output.reset()
-    repl_session.sledgehammer_at_command(index, subgoal, timeout_s, max_proofs, provers, true, keep)
+    repl_session.sledgehammer_at_command(index, subgoal, timeout_s, max_proofs, provers, true)
   }
 
   /** The fill job's check of a found proof (Q1, design A): `text` replayed at the state of the

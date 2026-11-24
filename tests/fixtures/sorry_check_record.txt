@@ -1,4 +1,4 @@
-# REPL.ML sha256 a1d9f54aab2d6dc94338e50d79b519d9d63788b0a6c93a78f90ca48ff6431b95
+# REPL.ML sha256 4382ecec583f5aa5c142e0a44460d3e148876d7c19678e3c924f33b8d0092041
 CASE mode document [plain] => proofs_level=0 interactive=true parallel_proofs()=0 worker=true fork_by=false
 CASE mode check [plain] => proofs_level=0 interactive=false parallel_proofs()=1 worker=true fork_by=false
 CASE mode document [parallel] => proofs_level=0 interactive=true parallel_proofs()=3 worker=true fork_by=true
@@ -416,9 +416,6 @@ CASE wrap checked a failed earlier case, the later case's clean proof [parallel,
 CASE del the sorried facts of the theory and the host [plain] => del=Scratch.bad,Scratch.m2_false,local.h
 CASE del the sorried facts of the theory and the host [parallel] => del=Scratch.bad,Scratch.m2_false,local.h
 CASE del the sorried facts of the theory and the host [parallel, check in a worker] => del=Scratch.bad,Scratch.m2_false,local.h
-CASE del the sorried facts, a proved target kept [plain] => del=Scratch.bad,local.h
-CASE del the sorried facts, a proved target kept [parallel] => del=Scratch.bad,local.h
-CASE del the sorried facts, a proved target kept [parallel, check in a worker] => del=Scratch.bad,local.h
 CASE hammer simp only, two subgoals [plain] => outcome=some | method=apply simp
 CASE hammer simp only, two subgoals [parallel] => outcome=some | method=apply simp
 CASE hammer simp only, two subgoals [parallel, check in a worker] => outcome=some | method=apply simp

@@ -256,16 +256,7 @@ def test_a_later_stage_s_own_reason_does_not_hide_the_refused_lemma():
     assert "bad" in row["reason"] and row["rests_on"] == ["bad"] and row["confirmed"] is None
 
 
-# ---- part 3: sledgehammer leaves out the facts that rest on sorry ------------------------------
-
-
-def test_session_passes_keep_to_the_backend_as_one_string():
-    from tests.test_fill_stage1a import _session as stage1a_session  # pylint: disable=import-outside-toplevel
-    s = stage1a_session(json.dumps({"found": True, "subgoals": 1, "results": []}))
-    s.sledgehammer_at_command(3, 1, 10, 1, "", keep=["a", "h1"])
-    assert s.backend.raw.keep == "a h1"
-    s.sledgehammer_at_command(3, 1, 10, 1, "")
-    assert s.backend.raw.keep == ""  # none: only the default `del:` of every sorry fact
+# ---- part 3: sledgehammer leaves out every fact that rests on sorry (design A: no `keep`) ---------
 
 
 def test_the_fill_hammer_has_del_and_the_interactive_one_does_not():
@@ -274,9 +265,8 @@ def test_the_fill_hammer_has_del_and_the_interactive_one_does_not():
     ml = REPL_ML.read_text(encoding="utf-8")
     fill = ml[ml.index("fun sledgehammer_fill"):ml.index("fun shape_of")]
     tip = ml[ml.index("fun sledgehammer_results"):ml.index("fun sledgehammer_fill")]
-    assert "(sorry_fact_override keep bwd_state)" in fill
+    assert "(sorry_fact_override bwd_state)" in fill  # every sorried fact (keep is gone, 6 A6)
     assert "Sledgehammer_Fact.no_fact_override" in tip
-    assert 'val keep = (case drop 5 args' in ml
 
 
 # ---- part 4: the interactive answers follow the same rule (owner, ii = (a)) -----------------------

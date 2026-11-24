@@ -26,7 +26,7 @@ import concurrent.futures
 import json
 import threading
 import time
-from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol
 
 from server.app.core.config import Memory, Repl, Timeouts
 from server.app.core.logging import get_logger
@@ -327,13 +327,11 @@ class SessionFillMixin:  # pylint: disable=too-few-public-methods
         provers: str = "",
         http_timeout: Optional[float] = None,
         isar: bool = False,
-        keep: Sequence[str] = (),
     ) -> Dict[str, Any]:
         """``{found, subgoals, results}`` or ``{found: False, subgoals, error}``
         from the backend (JSON parsed); ``subgoals`` is the number of goals the
         ``sorry`` at that position would close (-1 when the op never ran).
-        ``isar``: ask for a structured Isar proof (``isar_proofs = true``).
-        ``keep``: the lemma names of the targets the job proved; every other fact that
+        ``isar``: ask for a structured Isar proof (``isar_proofs = true``). Every fact that
         rests on sorry is left out of sledgehammer's facts (``del:``, FILL2-10)."""
         self.update_activity()
         self._acquire_request()
@@ -355,7 +353,6 @@ class SessionFillMixin:  # pylint: disable=too-few-public-methods
                     int(timeout_s),
                     int(max_proofs),
                     str(provers or ""),
-                    " ".join(str(k) for k in keep if k),
                 ),
                 timeout=http_timeout or sledgehammer_budget.http_wait_at_s(timeout_s),
             )
