@@ -91,9 +91,10 @@ def test_the_query_is_registered_where_scala_calls_it():
     scala = DOC_UTILS.read_text(encoding="utf-8")
     assert 'name = "isabelle_pool_server_fill_check"' in ml
     assert '"isabelle_pool_server_fill_check_query"' in scala
-    # the answer keys Scala reads are the ones ML writes
-    for key in ("check=ok", "sorry=", "sorry_local=", "sorry_unnamed=1", "error="):
-        assert key in ml
+    # the answer keys Scala reads are the ones ML writes (design A, CONTRACT §1; the full check:
+    # tests/test_sorry_check_record.py)
+    for key in ('"checked=1"', '"skip_proof=" ^', '"oracle="', '"rests_on="', '"error=" ^'):
+        assert key in ml, key
 
 
 # ---- part 2: the fill job uses only proofs that rest on no sorry it did not prove ----------------

@@ -4,8 +4,6 @@
   asserts the correct behaviour and kills a mutant that survived the third round's tests (A2-8,
   A3-2; ``r5audit_SORRY/mutants_gap.txt``). A3-7 (the second load's re-read) went with the re-read
   (design A of the replacement round, owner 2026-11-24).
-- The six lines of the offline record that no test asserted (SORRY5-7; the re-audit's 3.4): a
-  change of the walk that alters one of them now fails a test after the record is made again.
 """
 from __future__ import annotations
 
@@ -13,29 +11,8 @@ import asyncio
 
 from server.app.services import fill_final, fill_splits
 from server.app.services import fill_sorries as fs
-from server.app.services import success_checker as sc
 from tests import test_isolation_round as tir
-from tests.test_fill_check_walk import _record
 from tests.test_round2_fixes3_a5 import SPLIT_AGAIN, SPLIT_CMDS, SPLIT_TEXT
-
-
-# --- the six record lines --------------------------------------------------------------------------
-
-def test_sorry5_7_the_record_lines_no_test_asserted() -> None:
-    rec = _record()
-    # a clean proof that uses a clean lemma, and a clean apply chain: nothing to name
-    assert rec["ok using good"] == "proves=Scratch.t3b\tt3b | check=ok"
-    assert rec["apply chain ok"] == "proves=Scratch.t6\tt6 | check=ok"
-    # an Isar proof whose inner `have` uses a sorry lemma: the closed theorem names it
-    assert rec["isar proof resting on m2_false"] == "proves=Scratch.t1\tt1 | sorry=Scratch.m2_false\tm2_false"
-    # the known limit: a plain assumption at an `obtain … sorry`'s level is not told apart
-    assert rec["obtain + assume at one level: the plain assumption is not told apart"] == (
-        "sorry_hyp=p\tline:7\t?\t? | prior=an unnamed sorry")
-    # an unnamed `have … sorry` reached through `moreover`/`ultimately` (the calculation)
-    assert rec["SORRY3-3 calculation"] == "sorry_unnamed=1"
-    # the interactive check does not run a proof that ends with `qed <method>`: unchecked
-    assert rec["checked a last qed with a method is not checked"] == (
-        "unchecked=cannot check a proof that ends with `qed <method>`\tqed simp")
 
 
 # --- A3-2: a split row is not checked as a whole in the final check ---------------------------------

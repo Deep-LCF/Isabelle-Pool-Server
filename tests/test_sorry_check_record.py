@@ -43,7 +43,7 @@ REPL_ML = ROOT / "server/repl/src/ml/REPL.ML"
 
 PLAIN, PARALLEL, WORKER = "plain", "parallel", "parallel, check in a worker"
 MODES = (PLAIN, PARALLEL, WORKER)
-_LINE = re.compile(r"^CASE (mode|row|wrap checked|wrap|lemma|checked|hammer) (.*) \[([^\]]*)\] => (.*)$")
+_LINE = re.compile(r"^CASE (mode|row|wrap checked|wrap|lemma|checked|hammer|del) (.*) \[([^\]]*)\] => (.*)$")
 
 
 def record() -> Dict[Tuple[str, str], Dict[str, str]]:
@@ -200,8 +200,18 @@ CHECKED = {
     "a sorry rule's hypothesis used directly": "clean=\tusing 2 by simp",
     "a fact whose proof failed":
         "unchecked=could not be read: Failed to apply initial proof method (line 8):\tusing h by simp",
+    # SORRY5-1's shape: the later case's proof does not use the failed one, so it reads clean
+    "a failed earlier case, the later case's clean proof": "clean=\tby simp",
 }
-CHECKED_FAILED_AT = {"a fact whose proof failed": "Failed to apply initial proof method (line 8):"}
+
+#: the fill hammer's `del:` (sorry_fact_override): the facts whose record holds skip_proof
+DEL = {
+    "the sorried facts of the theory and the host": "del=Scratch.bad,Scratch.m2_false,local.h",
+    "the sorried facts, a proved target kept": "del=Scratch.bad,local.h",
+}
+CHECKED_FAILED_AT = {"a fact whose proof failed": "Failed to apply initial proof method (line 8):",
+                     "a failed earlier case, the later case's clean proof":
+                         "Failed to apply initial proof method (line 9):"}
 
 HAMMER = {
     "simp only, two subgoals": "outcome=some | method=apply simp",
@@ -417,6 +427,12 @@ def test_no_interactive_answer_names_an_assumption_or_may_rest_on() -> None:
     assert got and not [a for modes in got for a in modes.values() if "may_rest_on" in a or "assumption " in a]
 
 
+def test_the_fill_hammer_leaves_out_the_sorried_facts() -> None:
+    """A6: sorry_fact_override on the oracle walk (a fact whose record holds skip_proof), the
+    same in every mode; `keep` (the job's proved targets) stays in."""
+    _assert_modes("del", DEL, {})
+
+
 def test_the_interactive_wrap_follows_the_check() -> None:
     """Each suggestion run at the host itself: ``ok`` exactly when the check read it (clean,
     rests_on_sorry, or could not be read), ``failed`` with Isabelle's line exactly when the check
@@ -439,3 +455,56 @@ def test_the_interactive_wrap_follows_the_check() -> None:
                 else:
                     assert kind == "unchecked" and direct.startswith("failed: "), (label, verdict, direct)
                     assert why.split(" ")[0] == direct[len("failed: "):].split(" ")[0], (label, verdict, direct)
+
+
+# --- A6: the old detection is gone ----------------------------------------------------------------
+
+#: every function and value of the fifth round's detection the new design does not use, in REPL.ML
+#: (A6, owner: "all the code for old unused detections are all removed")
+REMOVED_ML = (
+    "enclosing_goals", "climb_step", "close_with_probe", "probe_name", "goal_nodes",
+    "case_instance", "states_case_premise", "shown_premises", "subgoal_hyps", "rulified",
+    "block_levels", "block_contexts", "assumption_fact", "parallel_node", "node_holds",
+    "node_statement", "link_of", "join_link", "Parallel", "no_rests", "no_rests_in", "merge_rests",
+    "may_line", "may_kind", "prior_line", "hyp_line", "hyp_mark", "is_assumption", "assm_mark",
+    "mark_locals", "local_mark", "culprit_line", "culprit_name", "culprit_names", "sorry_culprits",
+    "statement_names", "check_proof", "fill_check_v5", "checked_methods_v5", "failed_mark",
+    "not_failed", "sorry_parts", "sorry_walker", "walker_of", "walk_of", "body_parts",
+    "generator_node", "generator_heads", "is_sorry_oracle", "eq_lhs_head", "local_key", "closing",
+    "finished", "goal_of", "Known limits: the ONE list")
+#: the old answers' words, in every file of the SORRY helper (the others are the FILL and MCP
+#: helpers')
+REMOVED_WORDS = ("may_rest_on", "sorry_hyp", "sorry_local", "sorry_unnamed", "proves_local", "prior=",
+                 "ips_assm", "ips_local", "ips_hyp", "ips_probe", "assumptions")
+MINE = ("server/repl/src/ml/REPL.ML", "server/repl/src/main/scala/repl/document_utils.scala",
+        "server/repl/src/main/scala/repl/repl_session.scala",
+        "server/repl/src/main/scala/repl/backend_file_ops.scala",
+        "server/repl/src/main/scala/repl/backend_probes.scala",
+        "server/app/api/v1/routes/automation.py", "server/app/api/v1/routes/positional.py",
+        "server/app/api/v1/schemas/automation_models.py", "server/app/services/success_checker.py")
+
+
+def _left(text: str, names: Tuple[str, ...]) -> List[str]:
+    return [n for n in names if re.search(r"(?<![\w])" + re.escape(n) + r"(?![\w])", text)]
+
+
+def test_the_old_detection_is_gone() -> None:
+    assert not _left(REPL_ML.read_text(encoding="utf-8"), REMOVED_ML)
+    for rel in MINE:
+        assert not _left((ROOT / rel).read_text(encoding="utf-8"), REMOVED_WORDS), rel
+    # the FILL helper's request (5): the fifth round's interactive names are gone with their users
+    from server.app.services import success_checker  # pylint: disable=import-outside-toplevel
+    for name in ("UNNAMED_ASSUMPTION", "may_reason", "sledgehammer_may_rest_on"):
+        assert not hasattr(success_checker, name), name
+    for rel in ("tests/fixtures/fill_check_walk.txt", "tests/ml_harness/fill_check_harness.ML",
+                "tests/ml_harness/Fill_Check_Harness.thy", "tests/test_fill_check_walk.py"):
+        assert not (ROOT / rel).exists(), rel
+    runner = (ROOT / "tests/ml_harness/run_in_container.sh").read_text(encoding="utf-8")
+    assert "Fill_Check_Harness" not in runner and "fill_check_walk" not in runner
+
+
+def test_repl_ml_points_to_the_one_known_limits_list() -> None:
+    """CONTRACT §5: the known limits are one list, client/fill_limits.py; REPL.ML only points."""
+    ml = REPL_ML.read_text(encoding="utf-8")
+    assert "Known limits: one list, client/fill_limits.py (FILL_CHECK_LIMITS)." in ml
+    assert "(11)" not in ml and "Not seen (a proof that rests on sorry may read proved)" not in ml

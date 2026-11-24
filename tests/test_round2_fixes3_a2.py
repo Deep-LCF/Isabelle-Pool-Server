@@ -2,17 +2,17 @@
 2026-11-23, Q3 = (a)).
 
 The reviewer's scratch tests (``r4audit_SORRY/snap/tests/test_r4audit_sorry.py``
-``test_sorry4_2…``, ``test_sorry4_2b…``), copied here and inverted. What REPL.ML answers is in
-the offline record (``tests/fixtures/fill_check_walk.txt``): a last ``apply`` and ``prefer i
-apply`` are checked on their subgoal; an assumption is named as one. The routes answer a check
-that could not run apart from a proof that rests on sorry, with a ``retry`` other than ``safe``.
+``test_sorry4_2…``), copied here and inverted. What REPL.ML answers is in the offline record
+(``tests/fixtures/sorry_check_record.txt``, design A): a last ``apply`` and ``prefer i apply`` are
+checked on their subgoal. The routes answer a check that could not run apart from a proof that
+rests on sorry, with a ``retry`` other than ``safe``.
 """
 from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
 
 from server.app.services import success_checker as sc
-from tests.test_fill_check_walk import _record
+from tests.test_sorry_check_record import WORKER, answers
 
 #: what REPL.ML's tip query answers now for a clean ``apply`` suggestion (a goal with two subgoals)
 APPLY_CLEAN = ["cvc5: Try this: apply (simp add: foo) (0.4 ms)", "outcome=some", "method=apply (simp add: foo)"]
@@ -43,22 +43,20 @@ def _both_routes(lines: List[str]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
 
 
 def test_sorry4_2_the_walk_checks_apply_and_prefer_apply_suggestions() -> None:
-    """REPL.ML (the record): a last ``apply`` and ``prefer 2 apply`` are checked on their
-    subgoal; one that rests on a ``[simp]`` sorry lemma names it; the fill job's check, which must
-    close the goal, still refuses a last ``apply``."""
-    rec = _record()
-    assert rec["tip apply on the first of two subgoals"] == ""  # clean
-    assert rec["tip prefer 2 apply"] == ""
-    assert rec["tip apply resting on a simp sorry lemma"] == "Scratch.bad"
-    assert rec["checked apply suggestions on two subgoals"].startswith(
-        "rests_on_sorry=bad\tapply simp | clean=\tprefer 2 apply simp")
-    assert rec["fill: a last apply is not a closed proof"].endswith(
-        'error=cannot check a proof that ends with "apply"')
+    """REPL.ML (the record, design A, the server's mode): a last ``apply`` and ``prefer 2 apply``
+    are checked on their subgoal; one that rests on a ``[simp]`` sorry lemma names it; one that
+    does not close its subgoal is unchecked with Isabelle's line."""
+    checked = answers("checked")["two subgoals: apply, prefer 2 apply, a method that fails"][WORKER]
+    assert checked == ("rests_on_sorry=bad apply simp | clean= prefer 2 apply simp"
+                       " | unchecked=Failed to apply proof method: apply (rule TrueI)")
     # the sledgehammer query itself, with try0's simp as its only prover (no solver; the live
     # test's premise): an `apply` suggestion is offered, or named with the sorry lemma it uses
-    assert rec["hammer simp only, two subgoals"] == "outcome=some | method=apply simp"
-    assert rec["hammer simp only, two subgoals, a simp sorry lemma"].startswith(
-        "outcome=some | rests_on_sorry=bad\tapply simp")
+    hammer = answers("hammer")
+    assert hammer["simp only, two subgoals"][WORKER] == "outcome=some | method=apply simp"
+    assert hammer["simp only, two subgoals, a simp sorry lemma"][WORKER].startswith(
+        "outcome=some | rests_on_sorry=bad apply simp")
+    # a fill row must close its host's goal: a found proof that does not is not checked
+    assert answers("row")["a found proof that does not close its goal"][WORKER].startswith("checked=0")
 
 
 def test_sorry4_2_a_clean_apply_suggestion_is_a_success_in_both_routes() -> None:
@@ -95,7 +93,6 @@ def test_design_a_an_assumption_is_no_theorem_and_an_unnamed_sorry_still_rests()
     """Design A (owner, 2026-11-24; CONTRACT §4): an obtained fact is an assumption, no theorem of
     the suggestion's own closed theorem, so a suggestion that uses it is offered (the new record);
     a suggestion whose theorem holds skip_proof that the walk cannot name still rests on sorry."""
-    from tests.test_sorry_check_record import WORKER, answers  # pylint: disable=import-outside-toplevel
     assert answers("checked")["an obtained fact used"][WORKER] == "clean= using hk by blast | clean= by blast"
     assert sc.classify_sledgehammer(UNNAMED_LINES) == ("rests_on_sorry", None)
     resting = sc.sledgehammer_resting(UNNAMED_LINES)

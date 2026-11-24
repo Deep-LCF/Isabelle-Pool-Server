@@ -28,17 +28,6 @@ _SH_FIELDS = ("outcome=", "method=", "preplay=", "reason=")
 #: own theorem holds `skip_proof`; the names the walk gives, comma-separated, possibly none) or
 #: "unchecked=<Isabelle's line>\t<method>" (it did not close its subgoal, or its reading raised)
 _SH_RESTING = ("rests_on_sorry=", "unchecked=")
-#: what an assumption with no fact name is called (fill_checks.py's old answers only; goes with
-#: fill_checks' may_rest_on, design A, A3)
-UNNAMED_ASSUMPTION = "an assumption with no name"
-
-
-def may_reason(links: List[Tuple[str, str]]) -> str:
-    """The fifth round's ``may_rest_on`` reason (fill_checks.py only, until its removal, design A,
-    A3): each ``(assumption, via)`` reached the proof only through ``via``."""
-    return "unknown: " + "; ".join(
-        f"Isabelle proved {via} in parallel, so its theorem lists every assumption of its block, "
-        f"including {name}" for name, via in links)
 
 
 def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str, str]]:

@@ -1,4 +1,4 @@
-# REPL.ML sha256 558a4a5dfaa22e464d377ccf3e3f93ece69f7fc83bc28b1169b90b17dbe5f6a4
+# REPL.ML sha256 d97c613d47e6413eaca9cfd6fed33847a8b69038d9e81403c62482bb94ae7d07
 CASE mode document [plain] => proofs_level=0 interactive=true parallel_proofs()=0 worker=true fork_by=false
 CASE mode check [plain] => proofs_level=0 interactive=false parallel_proofs()=1 worker=true fork_by=false
 CASE mode document [parallel] => proofs_level=0 interactive=true parallel_proofs()=3 worker=true fork_by=true
@@ -407,6 +407,18 @@ CASE checked a fact whose proof failed [parallel] => unchecked=could not be read
 CASE wrap checked a fact whose proof failed [parallel] => ok using h by simp
 CASE checked a fact whose proof failed [parallel, check in a worker] => unchecked=could not be read: Failed to apply initial proof method (line 8): using h by simp
 CASE wrap checked a fact whose proof failed [parallel, check in a worker] => ok using h by simp
+CASE checked a failed earlier case, the later case's clean proof [plain] => document stops: Failed to apply initial proof method (line 9):
+CASE wrap checked a failed earlier case, the later case's clean proof [plain] => document stops: Failed to apply initial proof method (line 9):
+CASE checked a failed earlier case, the later case's clean proof [parallel] => clean= by simp
+CASE wrap checked a failed earlier case, the later case's clean proof [parallel] => ok by simp
+CASE checked a failed earlier case, the later case's clean proof [parallel, check in a worker] => clean= by simp
+CASE wrap checked a failed earlier case, the later case's clean proof [parallel, check in a worker] => ok by simp
+CASE del the sorried facts of the theory and the host [plain] => del=Scratch.bad,Scratch.m2_false,local.h
+CASE del the sorried facts of the theory and the host [parallel] => del=Scratch.bad,Scratch.m2_false,local.h
+CASE del the sorried facts of the theory and the host [parallel, check in a worker] => del=Scratch.bad,Scratch.m2_false,local.h
+CASE del the sorried facts, a proved target kept [plain] => del=Scratch.bad,local.h
+CASE del the sorried facts, a proved target kept [parallel] => del=Scratch.bad,local.h
+CASE del the sorried facts, a proved target kept [parallel, check in a worker] => del=Scratch.bad,local.h
 CASE hammer simp only, two subgoals [plain] => outcome=some | method=apply simp
 CASE hammer simp only, two subgoals [parallel] => outcome=some | method=apply simp
 CASE hammer simp only, two subgoals [parallel, check in a worker] => outcome=some | method=apply simp
