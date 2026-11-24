@@ -126,14 +126,21 @@ def _ended(rss_mb: float) -> Any:
     return s
 
 
-def test_b2_a_partial_release_keeps_only_the_part_not_yet_freed(monkeypatch):
+def test_b2_the_credit_is_whole_while_the_prover_lives_and_none_once_gone(monkeypatch):
+    """Superseded rule (fifth fix round B1, owner Q4): the partial credit by the reading's drop is
+    gone; a closed session's RSS counts while its prover exists, whatever the reading."""
     from server.app.services import memory_policy as mp  # noqa: PLC0415
+    from tests.test_round2_fixes5_memory import live_table, with_prover  # noqa: PLC0415
+    table = live_table(monkeypatch)
     monkeypatch.setitem(mp.SESSION_ESTIMATES_MB, "HOL-Analysis", 4096)
     sm, snap = _ledger_manager(11500)
-    sm.note_release(_ended(3000))
-    assert sm.pending_release_bytes(snap(11500, 14336)) / MB == 3000  # nothing freed yet
-    after = snap(8510, 14336)  # 2990 MB of it freed
-    assert sm.pending_release_bytes(after) / MB == pytest.approx(10, abs=1)
+    s = with_prover(_ended(3000), table)
+    sm.note_release(s)
+    assert sm.pending_release_bytes(snap(11500, 14336)) / MB == 3000
+    assert sm.pending_release_bytes(snap(8510, 14336)) / MB == 3000  # a drop changes nothing
+    table.discard(s.ml_pid)  # its prover exited: the reading shows the free
+    after = snap(8510, 14336)
+    assert sm.pending_release_bytes(after) == 0
     raw = sm.memory.can_admit(after, extra_bytes=sm.session_budget_bytes("HOL-Analysis"))
     assert raw is False and sm.admits_session(after, "HOL-Analysis") is False
 

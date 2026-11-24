@@ -550,17 +550,23 @@ def test_b4_a_create_right_after_a_close_is_admitted_on_one_reading():
         mp.SESSION_ESTIMATES_MB.update(old)
 
 
-def test_b4_the_ledger_ends_when_the_reading_shows_the_release_or_its_bound_passes(monkeypatch):
+def test_b4_the_ledger_ends_when_the_prover_is_gone_or_its_bound_passes(monkeypatch):
+    """Since the fifth fix round (B1, owner Q4): a credit ends when its prover exits, or at its
+    bound."""
     from server.app.services.session_manager import SessionManager  # noqa: PLC0415
     from tests.test_memory_batch3 import _monitor, _snap  # noqa: PLC0415
+    from tests.test_round2_fixes5_memory import live_table, with_prover  # noqa: PLC0415
+    table = live_table(monkeypatch)
     sm = SessionManager()
     sm.memory = _monitor()
     sm.memory.last_snapshot = _snap(11500, 14336)
-    s = _undo_session()
+    s = with_prover(_undo_session(), table)
     s.rss_bytes = 3000 * 1024 * 1024
     sm.note_release(s)
     assert sm.pending_release_bytes(_snap(11500, 14336)) == s.rss_bytes
-    assert sm.pending_release_bytes(_snap(8400, 14336)) == 0  # the reading shows it: gone
+    table.discard(s.ml_pid)
+    assert sm.pending_release_bytes(_snap(11500, 14336)) == 0  # the prover is gone
+    with_prover(s, table)
     sm.note_release(s)
     import server.app.services.memory_policy as mpol  # noqa: PLC0415
     monkeypatch.setattr(mpol.time, "time", lambda: 10 ** 10)

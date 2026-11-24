@@ -22,7 +22,7 @@ from server.app.core import metrics
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
-from server.app.services import clean_start, release_ledger, fill_final
+from server.app.services import clean_start, fill_final, prover_exit, release_ledger
 from server.app.services.session_ops import mid_operation
 from server.app.services.memory_monitor import (
     SOURCE_FALLBACK,
@@ -161,46 +161,45 @@ class MemoryPolicyMixin:
 
     # ----- pending releases (round 2 fixes B4, M5) --------------------------------------------
 
-    def _ledger(self) -> "Tuple[threading.Lock, List[Tuple[int, Optional[int], float]]]":
+    def _ledger(self) -> "Tuple[threading.Lock, List[release_ledger.Entry]]":
         held = self.__dict__.get("_release_ledger")
         if held is None:
             held = self.__dict__["_release_ledger"] = (threading.Lock(), [])
         return held
 
     def note_release(self, session: Any) -> None:
-        """A session ended: its last RSS reading counts as free for admission until the memory
-        reading shows it freed (below the reading at its end by that much), at most
-        ``Memory.RELEASE_LEDGER_S``. A session never measured adds nothing."""
+        """A session ended: its last RSS reading counts as free for admission while its prover
+        process still exists, at most ``Memory.RELEASE_LEDGER_S`` (``release_ledger``; fifth fix
+        round B1). A session never measured adds nothing."""
         rss = getattr(session, "rss_bytes", None)
         if not rss:
             return
-        last = getattr(self.memory, "last_snapshot", None)
-        before = getattr(last, "used_bytes", None)
+        pid = getattr(session, "ml_pid", None)
+        start = getattr(session, "ml_starttime", None)
         lock, ledger = self._ledger()
         with lock:
-            ledger.append((int(rss), before, time.time() + Memory.RELEASE_LEDGER_S))
+            ledger.append((int(rss), pid if isinstance(pid, int) else None,
+                           start if isinstance(start, int) else None,
+                           time.time() + Memory.RELEASE_LEDGER_S))
 
     def _pending_parts(self, snapshot: MemorySnapshot) -> List[release_ledger.Part]:
-        lock, ledger = self._ledger()
+        lock, ledger = self._ledger()  # the reading is not used: liveness decides (MEM6-1)
         with lock:
-            return release_ledger.parts_of(ledger, snapshot.used_bytes, time.time())
+            return release_ledger.parts_of(ledger, time.time(), prover_exit.prover_alive)
 
     def pending_release_bytes(self, snapshot: MemorySnapshot) -> int:
-        """The memory of ended sessions that ``snapshot`` does not yet show as freed: for each, its
-        RSS less what the reading has dropped since its end (second fix round B2, MEM3-2: the
-        credit used to stay whole until the whole drop showed, so a drop counted twice). A pure
-        read (third fix round B1, MEM4-1): the admission facts' dry runs pass hypothetical
-        readings, and a read that rewrote the ledger erased a real credit."""
-        return sum(part for _r, _b, _u, part in self._pending_parts(snapshot))
+        """The memory of ended sessions whose prover still exists: their last RSS readings
+        (``release_ledger``; fifth fix round B1, MEM6-1). A pure read (third fix round B1, MEM4-1).
+        ``snapshot`` is kept for the callers; the credit does not depend on it."""
+        return sum(part[-1] for part in self._pending_parts(snapshot))
 
     def prune_release_ledger(self, snapshot: MemorySnapshot) -> None:
-        """Drop the entries a REAL reading shows freed or that expired (only a real path calls it:
-        the create path, a build's admission, the memory facts before their dry runs). Read and
-        written in one hold of the ledger's lock (fourth fix round B5, MEM5-1: in two holds, a close
-        noted between them was lost)."""
+        """Drop the entries whose prover is gone or whose bound passed (the create path, a build's
+        admission, the memory facts call it). Read and written in one hold of the ledger's lock
+        (fourth fix round B5, MEM5-1)."""
         lock, ledger = self._ledger()
-        with lock:  # the rule: release_ledger (FIFO, fourth fix round B4)
-            release_ledger.prune(ledger, snapshot.used_bytes, time.time())
+        with lock:  # the rule: release_ledger (fifth fix round B1)
+            release_ledger.prune(ledger, time.time(), prover_exit.prover_alive)
 
     def admission_snapshot(self, snapshot: MemorySnapshot,
                            pending: Optional[int] = None) -> MemorySnapshot:

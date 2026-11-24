@@ -1,0 +1,230 @@
+"""Fifth fix round, Part B (memory; the reviewer's MEM re-audit of the fourth fix round,
+2026-11-24). Unit-level fakes only: no server, no Isabelle.
+
+B1 (MEM6-1; owner Q4, "the common procedure"): a closed session's last RSS counts as credit only
+while its prover process exists (a zombie counts as gone); once it is gone the fresh reading shows
+the free, so the credit is 0. No drop is split, no base, no fold; 20 s stays an upper bound, and
+the only bound where liveness cannot be read. The relief closes one idle session with no lease and
+waits until its prover has exited (bounded), then reads again. Each test starts from the reviewer's
+scratch test (``r6audit_MEM/snap2/tests/test_mem6_scratch.py``), inverted; the provers here have
+pids, and a fake process table says which are alive.
+"""
+from __future__ import annotations
+
+import asyncio
+import itertools
+import threading
+import time
+from typing import Any, Set
+
+import pytest
+
+from server.app.services import prover_exit
+from tests.test_round2_fixes2_memory import MB, _IdleSession, _create_manager
+
+_PIDS = itertools.count(40000)
+
+
+def live_table(monkeypatch: Any) -> Set[int]:
+    """A fake process table for the release ledger and the relief: the pids that exist (a gone pid
+    reads gone; no pid reads unknown). Also used by the earlier rounds' ledger tests."""
+    table: Set[int] = set()
+    monkeypatch.setattr(prover_exit, "prover_alive",
+                        lambda pid, starttime=None: None if pid is None else pid in table)
+    return table
+
+
+def with_prover(session: Any, table: Set[int]) -> Any:
+    """Give ``session`` a live prover pid in ``table``."""
+    session.ml_pid, session.ml_starttime = next(_PIDS), 1
+    table.add(session.ml_pid)
+    return session
+
+
+@pytest.fixture(name="alive")
+def _alive(monkeypatch: Any) -> Set[int]:
+    """The process table: the pids that exist (a gone pid reads gone; no pid reads unknown)."""
+    table: Set[int] = set()
+    monkeypatch.setattr(prover_exit, "prover_alive",
+                        lambda pid, starttime=None: None if pid is None else pid in table)
+    return table
+
+
+class _Prover(_IdleSession):
+    """A pool session with a prover process: it exits when the session closes (``gone_after``
+    seconds later in a thread when given: a slow exit)."""
+
+    def __init__(self, rss_mb: float, alive: Set[int], on_close: Any = lambda: None,
+                 gone_after: float = 0.0) -> None:
+        super().__init__(rss_mb, on_close)
+        self.ml_pid, self.ml_starttime = next(_PIDS), 1
+        alive.add(self.ml_pid)
+        self._alive, self._after = alive, gone_after
+
+    def close(self) -> None:
+        if self._after <= 0:
+            super().close()
+            self._alive.discard(self.ml_pid)
+            return
+        self.closed = True
+
+        def exit_later() -> None:
+            time.sleep(self._after)
+            self._on_close()
+            self._alive.discard(self.ml_pid)
+
+        threading.Thread(target=exit_later, daemon=True).start()
+
+
+def _reads(sm: Any, reading: dict) -> None:
+    from tests.test_memory_batch3 import _snap  # noqa: PLC0415
+
+    def read() -> Any:
+        s = _snap(reading["mb"], 14336)
+        sm.memory.last_snapshot = s
+        return s
+
+    sm.memory.read = read  # type: ignore[method-assign]
+
+
+def _credit_mb(sm: Any, used_mb: float) -> float:
+    from tests.test_memory_batch3 import _snap  # noqa: PLC0415
+    return sm.pending_release_bytes(_snap(used_mb, 14336)) / MB
+
+
+def _prune(sm: Any, used_mb: float) -> None:
+    from tests.test_memory_batch3 import _snap  # noqa: PLC0415
+    sm.prune_release_ledger(_snap(used_mb, 14336))
+
+
+async def _create(sm: Any) -> Any:
+    try:
+        return await sm._create_session(["Main"], "HOL", lease_id="L1")  # pylint: disable=protected-access
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        return exc
+
+
+# ---- B1 (MEM6-1) ------------------------------------------------------------------------------
+
+
+def test_b1_mem6_1a_a_rise_elsewhere_changes_nothing_the_facts_and_the_create_agree(monkeypatch, alive):
+    """The reviewer's test_mem6_1a, inverted: X (300 MB) ended, its prover still alive; the reading
+    rises by 250 MB elsewhere; Y (idle, 300 MB) is evicted and its prover exits. Truth: X's 300 MB
+    still to come: 10450 - 300 + 2048 = 12198 > 12185.6: both refuse."""
+    reading = {"mb": 10500.0}
+    sm = _create_manager(monkeypatch, reading)
+    _reads(sm, reading)
+    sm.memory.read()
+    sm.note_release(_Prover(300, alive))  # X: ended, prover alive
+    reading["mb"] = 10750.0  # a rise elsewhere
+    sm.memory.read()
+    y = _Prover(300, alive, on_close=lambda: reading.update(mb=reading["mb"] - 300))
+    sm._lru[y.session_id] = y  # pylint: disable=protected-access
+    said = sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]
+    got = asyncio.run(_create(sm))
+    if hasattr(got, "close"):
+        got.close()
+    assert said["admit"] is False and y.closed, said
+    assert type(got).__name__ == "MemoryPressure", got  # the create agrees with the facts
+    assert _credit_mb(sm, reading["mb"]) == 300  # X alone: Y's prover is gone
+
+
+def test_b1_mem6_1b_an_alive_prover_keeps_its_credit_a_gone_one_has_none(alive):
+    """The reviewer's test_mem6_1b, inverted: X (2000 MB) alive, B (1000 MB) gone; a rise between
+    them changes nothing; a prune keeps X whole."""
+    from tests.test_round2_fixes2_memory import _ledger_manager  # noqa: PLC0415
+    sm, _snapf = _ledger_manager(10000)
+    sm.note_release(_Prover(2000, alive))  # X
+    b = _Prover(1000, alive)
+    sm.note_release(b)
+    alive.discard(b.ml_pid)  # B freed
+    assert _credit_mb(sm, 11000) == 2000
+    _prune(sm, 11000)
+    assert _credit_mb(sm, 11000) == 2000
+
+
+def test_b1_mem6_1c_an_expired_entry_takes_nothing_and_a_gone_one_neither(alive):
+    """The reviewer's test_mem6_1c, inverted: X expired (its prover still alive: the bound ends
+    the credit); B gone: no credit at all, before and after a prune."""
+    from tests.test_round2_fixes2_memory import _ledger_manager  # noqa: PLC0415
+    sm, _snapf = _ledger_manager(10000)
+    sm.note_release(_Prover(2000, alive))  # X
+    lock, ledger = sm._ledger()  # pylint: disable=protected-access
+    with lock:
+        ledger[0] = ledger[0][:-1] + (time.time() - 1.0,)  # X's 20 s have passed
+    b = _Prover(1000, alive)
+    sm.note_release(b)
+    alive.discard(b.ml_pid)
+    assert _credit_mb(sm, 9000) == 0
+    _prune(sm, 9000)
+    assert _credit_mb(sm, 9000) == 0 and ledger == []
+
+
+def test_b1_mem6_1d_the_facts_and_the_create_agree(monkeypatch, alive):
+    """The reviewer's test_mem6_1d, inverted: X (300) and Z (200) ended, both provers alive; Y idle
+    (300) is evicted and exits. Facts: 10700 - 300 - 500 + 2048 = 11948: admit; the create: 10400 -
+    500 + 2048 = 11948: admit."""
+    reading = {"mb": 10900.0}
+    sm = _create_manager(monkeypatch, reading)
+    _reads(sm, reading)
+    sm.memory.read()
+    sm.note_release(_Prover(300, alive))  # X
+    reading["mb"] = 10700.0
+    sm.memory.read()
+    sm.note_release(_Prover(200, alive))  # Z
+    y = _Prover(300, alive, on_close=lambda: reading.update(mb=reading["mb"] - 300))
+    sm._lru[y.session_id] = y  # pylint: disable=protected-access
+    said = sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]
+    got = asyncio.run(_create(sm))
+    if hasattr(got, "close"):
+        got.close()
+    assert said["admit"] is True and y.closed, said
+    assert type(got).__name__ != "MemoryPressure", got
+
+
+def test_b1_mem6_1e_one_rise_hides_no_later_close(alive):
+    """The reviewer's test_mem6_1e, inverted: X frees at once, a rise of 4000 MB elsewhere, three
+    1000 MB closes that free at once, a prune after each: nothing is still to come."""
+    from tests.test_round2_fixes2_memory import _ledger_manager  # noqa: PLC0415
+    sm, _snapf = _ledger_manager(10000)
+    x = _Prover(2000, alive)
+    sm.note_release(x)
+    alive.discard(x.ml_pid)
+    used = 12000.0
+    for _ in range(3):
+        p = _Prover(1000, alive)
+        sm.note_release(p)
+        alive.discard(p.ml_pid)
+        used -= 1000.0
+        _prune(sm, used)
+    assert _credit_mb(sm, used) == 0
+
+
+def test_b1_a_prover_whose_liveness_cannot_be_read_keeps_its_credit_to_the_bound(monkeypatch, alive):
+    """No pid: liveness unknown; the 20 s bound alone applies (the brief)."""
+    from tests.test_round2_fixes2_memory import _ledger_manager  # noqa: PLC0415
+    sm, _snapf = _ledger_manager(10000)
+    sm.note_release(_IdleSession(1500, lambda: None))  # never probed: no pid
+    assert _credit_mb(sm, 8000) == 1500  # a drop changes nothing either
+
+
+def test_b1_the_relief_waits_for_the_evicted_prover_to_exit(monkeypatch, alive):
+    """A slow exit: the evicted prover leaves 2.5 s after its close. The old fixed 2 s pause read
+    too early and evicted a second session; waiting for the exit evicts one."""
+    from server.app.core.config import Memory  # noqa: PLC0415
+    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from tests.test_memory_batch3 import _monitor  # noqa: PLC0415
+    monkeypatch.setattr(Memory, "EVICTION_SETTLE_S", Memory.EVICTION_SETTLE_S)  # the default bound
+    reading = {"mb": 13000.0}  # above 85 %
+    sm = SessionManager()
+    sm.memory = _monitor()
+    _reads(sm, reading)
+    sm.memory_management_enabled = True
+    s1 = _Prover(2000, alive, on_close=lambda: reading.update(mb=reading["mb"] - 2000), gone_after=2.5)
+    s2 = _Prover(1500, alive, on_close=lambda: reading.update(mb=reading["mb"] - 1500))
+    s1.last_activity, s2.last_activity = time.time() - 60, time.time() - 30  # s1 first (larger)
+    with sm._lock:  # pylint: disable=protected-access
+        sm._lru[s1.session_id] = s1  # pylint: disable=protected-access
+        sm._lru[s2.session_id] = s2  # pylint: disable=protected-access
+    sm._relieve_memory_pressure("test")  # pylint: disable=protected-access
+    assert s1.closed and not s2.closed, (s1.closed, s2.closed)

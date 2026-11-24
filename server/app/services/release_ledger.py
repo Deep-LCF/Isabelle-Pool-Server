@@ -1,51 +1,46 @@
-"""The release ledger's rule (round 2 fixes B4; second fix round B2; third fix round B1; fourth
-fix round B4, B5): a session that ended counts as freed for admission until the memory reading
-shows it, at most ``Memory.RELEASE_LEDGER_S``.
+"""The release ledger's rule (fifth fix round B1, MEM6-1; owner Q4, 2026-11-24: "the common
+procedure" of other systems, kubelet, earlyoom, lmkd; ``docs/MEMORY.md`` §2.4).
 
-Each entry is ``(rss, before, until)``: the session's last RSS reading, the memory reading at its
-end (None when there was none) and when the entry expires. The reading's drop since the
-first-ended entry's end is given to the entries in the order the sessions ended (FIFO), so two
-ends never both claim one drop (MEM4-4), and a create that evicts reads the same credit as the
-admission facts' dry run (MEM5-6). The caller holds the ledger's lock around each function: a
-read writes nothing; a prune reads and writes in that one hold (MEM5-1).
+A session that ended counts as freed for admission by its last RSS reading, but only while its
+prover process still exists: until then the memory reading still holds that prover; once it has
+exited, the fresh reading shows the free, so the credit is 0. A zombie, or a pid reused by another
+process, counts as gone. No drop of the reading is split among ends, and there is no base and no
+fold: a rise or a free elsewhere changes nothing. ``Memory.RELEASE_LEDGER_S`` (20 s) stays an upper
+bound, and is the only bound where liveness cannot be read (no pid: a session never probed).
+
+Each entry is ``(rss, pid, starttime, until)``. ``alive(pid, starttime)`` answers True, False or
+None (unknown): ``memory_monitor.prover_alive``. The caller holds the ledger's lock around each
+function: a read writes nothing; a prune reads and writes in that one hold (MEM5-1).
 """
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
-Entry = Tuple[int, Optional[int], float]
-Part = Tuple[int, Optional[int], float, int]
+Entry = Tuple[int, Optional[int], Optional[int], float]
+Part = Tuple[int, Optional[int], Optional[int], float, int]
+Alive = Callable[[Optional[int], Optional[int]], Optional[bool]]
 
 
-def parts_of(ledger: List[Entry], used_bytes: int, now: float) -> List[Part]:
-    """The entries the reading ``used_bytes`` does not yet show freed, with their pending part.
-    One pass: a pure read."""
+def credit_of(entry: Entry, now: float, alive: Alive) -> int:
+    """The entry's credit now: its RSS while within its bound and its prover not gone, else 0."""
+    rss, pid, start, until = entry
+    if now >= until or alive(pid, start) is False:
+        return 0
+    return rss
+
+
+def parts_of(ledger: List[Entry], now: float, alive: Alive) -> List[Part]:
+    """The entries with a credit now, each with it. A pure read."""
     out: List[Part] = []
-    if not ledger:
-        return out
-    head = ledger[0][1]
-    drop = max(0, head - used_bytes) if head is not None else 0
-    for rss, before, until in ledger:
-        freed = min(rss, drop)
-        drop -= freed
-        if now < until and rss - freed > 0:
-            out.append((rss, before, until, rss - freed))
+    for entry in ledger:
+        credit = credit_of(entry, now, alive)
+        if credit > 0:
+            out.append((*entry, credit))
     return out
 
 
-def prune(ledger: List[Entry], used_bytes: int, now: float) -> None:
-    """Drop the first-ended entries, while the REAL reading ``used_bytes`` shows them freed or they
-    expired. The part of a dropped entry's drop that came after the next entry's end moves into
-    that entry's base (``before``), so the next read does not count that drop again."""
-    while ledger:
-        rss, before, until = ledger[0]
-        freed = min(rss, max(0, before - used_bytes)) if before is not None else 0
-        if now < until and freed < rss:
-            return
-        ledger.pop(0)
-        if ledger and before is not None:
-            nrss, nbefore, nuntil = ledger[0]
-            if nbefore is not None:
-                after = freed - min(freed, max(0, before - nbefore))
-                ledger[0] = (nrss, nbefore - after, nuntil)
+def prune(ledger: List[Entry], now: float, alive: Alive) -> None:
+    """Drop the entries whose prover is gone or whose bound passed; the others keep their credit
+    unchanged."""
+    ledger[:] = [entry for entry in ledger if credit_of(entry, now, alive) > 0]

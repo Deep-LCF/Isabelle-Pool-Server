@@ -28,7 +28,7 @@ from server.app.core import metrics
 from server.app.errors import (
     GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone, SessionNotFound, SessionStartError)
 from server.app.services.session import SessionStatus, _Isabelle_Session
-from server.app.services import kept_runs, memory_gc, oom_ranking, session_ops
+from server.app.services import kept_runs, memory_gc, oom_ranking, prover_exit, session_ops
 from server.app.services.fill_ends import StoppedBy
 from server.app.services.session_memory import expiry_fields, memory_fields
 
@@ -301,6 +301,7 @@ class SessionManagerHelpersMixin:
             if popped is None:
                 return None  # nothing idle left to reclaim
             sid, sess = popped
+            pid, start = getattr(sess, "ml_pid", None), getattr(sess, "ml_starttime", None)
             try:
                 with logging_context(session_id=sid, field=sess.field):
                     logger.warning(
@@ -312,9 +313,13 @@ class SessionManagerHelpersMixin:
                     metrics.sessions_evicted.labels("memory").inc()
             except Exception:
                 logger.exception("failed to close session during memory eviction sid=%s", sid)
-            # cgroup accounting lags the close (poly exit + kernel reclaim);
-            # settle briefly so we don't over-evict on a stale snapshot.
-            time.sleep(Memory.EVICTION_SETTLE_S)
+            # Wait until the evicted prover has exited, at most EVICTION_SETTLE_S, then read again
+            # (fifth fix round B1, MEM6-1; owner Q4: earlyoom and lmkd wait for the killed
+            # process's exit, not a fixed pause): one eviction at a time is enough for a slow
+            # exit. A prover whose liveness cannot be read (no pid) is not waited for.
+            prover_exit.wait_prover_exit(pid if isinstance(pid, int) else None,
+                                         start if isinstance(start, int) else None,
+                                         Memory.EVICTION_SETTLE_S, prover_exit.prover_alive)
             return self.memory.read()
 
         return self._relief_loop(self.memory.read(), extra_bytes, evict_one)

@@ -60,11 +60,12 @@ def test_b1_b3f_a_ledger_credit_changes_a_sessions_admit_fact(monkeypatch):
 
 
 def test_b1_the_ledger_read_is_pure_whatever_reading_it_is_given(monkeypatch):
-    """A hypothetical reading (the counted sessions' RSS subtracted) changes no ledger entry."""
+    """A hypothetical reading changes no ledger entry, and since the fifth fix round's rule (B1,
+    liveness) no credit either: a prover whose liveness cannot be read keeps its credit."""
     sm = _with_ended_and_idle(monkeypatch, idle=False)
     from tests.test_memory_batch3 import _snap  # noqa: PLC0415
     _lock, ledger = sm._ledger()  # pylint: disable=protected-access
-    assert sm.pending_release_bytes(_snap(4000, 14336)) == 0  # as if 6500 MB were freed
+    assert sm.pending_release_bytes(_snap(4000, 14336)) / MB == 3000  # as if 6500 MB were freed
     assert len(ledger) == 1 and sm.pending_release_bytes(sm.memory.read()) / MB == 3000
 
 
@@ -76,16 +77,21 @@ def test_b1_a_sessions_headroom_counts_the_eviction_and_the_credit_once_each(mon
     assert hol == {"admit": True, "headroom_mb": 5637.6}, hol
 
 
-def test_b1_a_real_admission_still_prunes_what_the_reading_shows_freed(monkeypatch):
-    """Only the real path prunes: once a real reading shows the 3000 MB freed, the entry goes."""
+def test_b1_a_real_admission_still_prunes_a_gone_provers_entry(monkeypatch):
+    """Only a real path prunes; since the fifth fix round (B1) it drops the entry of a prover that
+    exited (liveness, not the reading)."""
+    from tests.test_round2_fixes5_memory import live_table, with_prover  # noqa: PLC0415
+    table = live_table(monkeypatch)
     reading = {"mb": 10500.0}
     sm = _create_manager(monkeypatch, reading)
     sm.memory.last_snapshot = sm.memory.read()
-    sm.note_release(_IdleSession(3000, lambda: None))
+    x = with_prover(_IdleSession(3000, lambda: None), table)
+    sm.note_release(x)
     _lock, ledger = sm._ledger()  # pylint: disable=protected-access
-    sm.memory_facts(sm.memory.read())  # a read with the credit still pending: kept
+    sm.memory_facts(sm.memory.read())  # its prover lives: kept
     assert len(ledger) == 1
-    reading["mb"] = 7500.0  # the real reading shows the close
+    table.discard(x.ml_pid)
+    reading["mb"] = 7500.0
     sm.require_memory_for_build("bigstep")  # a build's admission: the real path
     assert ledger == [], ledger
 

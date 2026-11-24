@@ -211,31 +211,35 @@ def test_b4_mem5_6_the_facts_and_the_create_agree(monkeypatch):
     assert type(got).__name__ != "MemoryPressure", got  # the create agrees with the facts
 
 
-def test_b4_mem4_4_two_closes_do_not_both_take_one_drop(monkeypatch):
-    """The reviewer's test_mem4_4, inverted: two 3000 MB closes, one 3000 MB drop: the drop is the
-    first-ended's, the other's 3000 MB stays pending."""
-    from server.app.services import memory_policy as mp  # noqa: PLC0415
+def test_b4_mem4_4_two_closes_one_gone_credit_the_other(monkeypatch):
+    """The reviewer's test_mem4_4 under the fifth round's rule (B1, liveness): two 3000 MB closes,
+    one prover gone: the other's 3000 MB stays; both gone: none."""
     from tests.test_round2_fixes2_memory import _ended, _ledger_manager  # noqa: PLC0415
-    monkeypatch.setitem(mp.SESSION_ESTIMATES_MB, "HOL-Analysis", 4096)
+    from tests.test_round2_fixes5_memory import live_table, with_prover  # noqa: PLC0415
+    table = live_table(monkeypatch)
     sm, snap = _ledger_manager(11500)
-    sm.note_release(_ended(3000))
-    sm.note_release(_ended(3000))
+    a, b = with_prover(_ended(3000), table), with_prover(_ended(3000), table)
+    sm.note_release(a)
+    sm.note_release(b)
     assert sm.pending_release_bytes(snap(11500, 14336)) / MB == 6000
-    assert sm.pending_release_bytes(snap(8500, 14336)) / MB == 3000  # one of the two is freed
-    assert sm.pending_release_bytes(snap(5500, 14336)) / MB == 0  # both
+    table.discard(a.ml_pid)
+    assert sm.pending_release_bytes(snap(8500, 14336)) / MB == 3000
+    table.discard(b.ml_pid)
+    assert sm.pending_release_bytes(snap(5500, 14336)) / MB == 0
 
 
-def test_b4_a_drop_before_a_later_close_is_not_taken_twice(monkeypatch):
-    """X ended at 10500 and showed freed (7500) before Y ended there; then Y frees too (5500): X's
-    drop happened before Y's end, so Y's whole drop is its own and its credit ends."""
-    from tests.test_memory_batch3 import _snap  # noqa: PLC0415
+def test_b4_a_free_elsewhere_takes_nothing_from_a_live_provers_credit(monkeypatch):
+    """Under the fifth round's rule no drop is taken at all: a free elsewhere leaves Y's credit."""
     from tests.test_round2_fixes2_memory import _ended, _ledger_manager  # noqa: PLC0415
+    from tests.test_round2_fixes5_memory import live_table, with_prover  # noqa: PLC0415
+    table = live_table(monkeypatch)
     sm, snap = _ledger_manager(10500)
-    sm.note_release(_ended(3000))  # X, before 10500
-    sm.memory.last_snapshot = _snap(7500, 14336)  # X shows freed
-    sm.note_release(_ended(2000))  # Y, before 7500
-    assert sm.pending_release_bytes(snap(7500, 14336)) / MB == 2000  # X freed, Y not yet
-    assert sm.pending_release_bytes(snap(5500, 14336)) / MB == 0  # Y freed too
+    x = with_prover(_ended(3000), table)
+    sm.note_release(x)
+    table.discard(x.ml_pid)  # X shows freed
+    sm.note_release(with_prover(_ended(2000), table))  # Y
+    assert sm.pending_release_bytes(snap(7500, 14336)) / MB == 2000
+    assert sm.pending_release_bytes(snap(5500, 14336)) / MB == 2000
 
 
 # ---- B6 (MEM5-7): the named survivors and records --------------------------------------------------
