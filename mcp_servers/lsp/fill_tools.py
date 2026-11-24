@@ -184,15 +184,23 @@ async def isabelle_fill_sorries(
     A `proved` row's `may_rest_on` names sorry facts whose use by its proof is unknown: Isabelle
     proved a fact the proof uses in parallel, so that fact's theorem lists every assumption of
     its block (its `reason` says "unknown: …"); the row stays proved, as Isabelle accepts it.
-    Known limits (the shapes the walk cannot see, as REPL.ML lists them; fourth fix round A4):
-    not seen, so a row may read clean although it rests on a sorry rule: what an enclosing goal
-    receives after the target (a later sibling's proof or sorry; an earlier sibling's sorry is
-    read), goals above the 16th enclosing one (the climb stops at 16 levels), in apply style a
-    sorry rule's subgoal premise used inside the subgoal without `subgoal premises`, a rule whose
-    premise has not the shape of the case premise it made; counted although unused, a refusal too
-    many: an assumption at the level of an `obtain … sorry`, or equal to a case premise of such a
-    rule, and another fact of the same enclosing goal shaped like that case premise (a sorry fact
-    given by `using` before `proof`)."""
+    Known limits (the server's one list is in its server/repl/src/ml/REPL.ML, numbered as here):
+    not seen, so a row may read proved although it rests on a sorry (the walk cannot see them):
+    (1) a goal or block that holds a proof that failed is read as a whole, so a sorry there is
+    not seen and `lemma_rests_on` says "a proof that failed" (fix that proof, then call again);
+    (2) what an enclosing goal receives after the target (a later sibling's proof or sorry; an
+    earlier sibling's sorry is read); (3) goals above the 16th enclosing one (the climb stops at
+    16 levels); (4) in apply style, a sorry rule's subgoal premise used inside the subgoal
+    without `subgoal premises`; (5) a rule whose premise has not the shape of the case premise
+    it made. Named as unknown (`proved`, with `may_rest_on`): (6) a sorry assumption that
+    reaches the proof only through a theorem Isabelle proved in parallel, whose theorem lists
+    every assumption of its block; (10) a use through the context's own premises beside such a
+    theorem, or a tool's theorem of that shape. Counted although unused, a refusal too many:
+    (7) an assumption at the level of an `obtain … sorry`; (8) another fact of the same
+    enclosing goal shaped like a sorry rule's case premise (a sorry fact given by `using` before
+    `proof`); (9) a fact equal to a case premise but made elsewhere (an obtained, defined or
+    presumed fact). An error, never proved: (11) a schematic host goal that already rests on
+    sorry or holds a proof that failed."""
     binding, _ = await _bound_synced(file_path, ctx)
     text = binding.cached_text
     if text is None:

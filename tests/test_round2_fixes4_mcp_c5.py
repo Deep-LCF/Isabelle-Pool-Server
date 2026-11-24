@@ -65,6 +65,21 @@ def test_c5_mcp5_6_the_fill_docstring_states_the_current_limits():
     assert "equal to a case premise" in limits and "`obtain … sorry`" in limits
     assert "later sibling" in limits and "16 levels" in limits
     assert "cannot see" in limits and "REPL.ML" in limits
+    assert "a proof that failed" in limits and "in parallel" in limits  # fifth fix round A1, A2
+
+
+def test_eval6_4_the_docstring_numbers_every_item_of_repl_ml_s_one_list():
+    """EVAL6-4: REPL.ML holds the one known-limits list; the agent-facing docstring (its reader
+    cannot open REPL.ML) copies it in short, numbered as there: every item, no other."""
+    import pathlib  # pylint: disable=import-outside-toplevel
+    import re  # pylint: disable=import-outside-toplevel
+    ml = (pathlib.Path(__file__).resolve().parents[1] / "server/repl/src/ml/REPL.ML").read_text()
+    head = ml.index("Known limits: the ONE list")
+    block = ml[head:ml.index("The proof's commands run as Isar transitions", head)]
+    items = sorted({int(n) for n in re.findall(r"^\s+\((\d+)\)", block, re.M)})
+    assert items == list(range(1, len(items) + 1)) and len(items) >= 11
+    limits = _fill_doc().split("Known limits", 1)[1]
+    assert sorted({int(n) for n in re.findall(r"\((\d+)\) ", limits)}) == items
 
 
 def test_c5_the_limits_line_carries_the_ml_list():
