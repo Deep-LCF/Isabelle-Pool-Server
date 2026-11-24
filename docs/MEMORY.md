@@ -137,11 +137,17 @@ Every `ISABELLE_CLEANUP_INTERVAL` (60 s), or every `ISABELLE_MEMORY_WARNING_SWEE
    operation and no GC since its last activity: at `ok` only sessions idle for 60 s, at `warning`
    and `critical` every such session, largest heap first, leased ones included. A GC runs as the
    session's operation, so it never runs during a step; a call that arrives waits for it, and a
-   release or a close waits too, bounded. Each sweep starts its own pass over the due sessions not
-   already in a GC; a pass starts no GC after half the sweep interval, and the sweep waits for it
-   at most that long (a GC still running goes on, and the relief skips its session, which is in
-   use). At most two passes, so two GCs, run at once. Shutdown stops the passes.
-7. **L2, relief** with memory management on, when a new reading says `critical`, as in §2.1.
+   release or a close waits too, bounded. **One GC at a time** (the replacement round, M4): a GC
+   ends when the prover's GC ends, seen by a fresh heap probe after it (a probe that hits its
+   budget means the GC still runs), at most two probes' budget; then the session's RSS is read
+   again. A GC still running at that bound is waited for first by the next pass, which starts no
+   other GC before it ends. One pass at a time: a sweep whose earlier pass still runs starts none.
+   A pass starts no GC after half the sweep interval, and the sweep waits for it at most that long
+   (owner Q3 (a)); the relief then skips the session of the GC in progress, which is in use.
+   Shutdown stops the pass. *Why:* a GC operation used to end at its probe's budget while the
+   prover's GC went on, so "at most two passes" let four GCs run at once (MEM7-2).
+7. **L2, relief** with memory management on, when a new reading says `critical`: the plan with
+   nothing added (§2.1), each planned session closed in turn and the memory read after it.
 8. If the gateway JVM is dead: replace it, ending every session; else stop any prover no session
    owns.
 

@@ -242,7 +242,6 @@ def test_b0_4_a_full_pool_is_refused_before_any_prover_starts(monkeypatch):
 # --- (5) M4: never more than one GC running in provers ------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="B4: one GC at a time, ended by its post-GC probe")
 def test_b0_5_never_more_than_one_gc_runs_in_provers(monkeypatch):
     """The reviewer's MEM7-2, inverted: a prover GC takes 1.0 s while a probe's budget is 0.1 s;
     four due sessions, one sweep with a 2 s pass budget. The GC operation ends only when the
@@ -266,8 +265,9 @@ def test_b0_5_never_more_than_one_gc_runs_in_provers(monkeypatch):
 
         def probe(*_a: Any, **_k: Any) -> bool:  # a fresh heap sample only after the GC
             left = state["until"] - (time.time() - t0[0])
-            if left > 0:
+            if left > 0:  # the overlay waits behind the GC and hits its budget, as the real one
                 time.sleep(min(left, 0.1))
+                sess.mem_probe_error = "budget"
                 return False
             sess.ml_heap = {"size_heap": 500 * MB}
             return True
@@ -364,3 +364,48 @@ def test_b2_the_relief_waits_for_the_close_and_reads_once_after_it(monkeypatch):
     sm._relieve_memory_pressure("test")  # pylint: disable=protected-access
     assert s1.closed and not s2.closed  # 11000 MB after s1: admitted (85 % is 12185.6)
     assert importlib.util.find_spec("server.app.services.prover_exit") is None
+
+
+# --- B4, the settle's two other answers ---------------------------------------------------------
+
+
+def test_b4_a_probe_with_nothing_to_host_it_ends_the_settle_at_once():
+    """A session with no theory begun answers the heap probe with nothing and no error: the GC's
+    end cannot be seen there, so the settle does not wait (it used to spin to its bound)."""
+    from server.app.services import memory_gc  # noqa: PLC0415
+
+    class _S:
+        mem_probe_error = None
+
+        def maybe_probe_mem(self, **_k: Any) -> bool:
+            return False
+
+    t0 = time.time()
+    assert memory_gc._settle(_S()) is True  # pylint: disable=protected-access
+    assert time.time() - t0 < 0.5
+
+
+def test_b4_a_gc_unsettled_at_its_bound_holds_the_next_pass(monkeypatch):
+    """A GC whose prover still collects at the settle bound marks its session; the next pass
+    waits for it first and starts no other GC while it runs."""
+    from server.app.services import memory_gc  # noqa: PLC0415
+    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from tests import test_isolation_round as tir  # noqa: PLC0415
+    from tests.test_round2_fixes3_memory import _Tier  # noqa: PLC0415
+    monkeypatch.setattr(memory_gc, "settle_bound_s", lambda: 0.2)
+    sm = SessionManager()
+    sm.memory_management_enabled = True
+    sm.memory = _Tier("critical", [], "critical")
+    busy, other = tir._session(sm), tir._session(sm)  # pylint: disable=protected-access
+    gcs: List[Any] = []
+
+    def still_collecting(*_a: Any, **_k: Any) -> bool:
+        busy.mem_probe_error = "budget"
+        return False
+
+    busy.maybe_probe_mem = still_collecting  # type: ignore[method-assign]
+    for s in (busy, other):
+        s.last_activity = time.time() - 5
+        monkeypatch.setattr(type(s.backend.raw), "full_gc", lambda _self: gcs.append(1), raising=False)
+    assert memory_gc._settle(busy) is False and vars(busy).get("gc_unsettled")  # pylint: disable=protected-access
+    assert asyncio.run(memory_gc.sweep(sm, 5.0)) == 0 and gcs == []

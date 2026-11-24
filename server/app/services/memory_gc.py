@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import time
 from typing import Any, AsyncIterator, Dict, List, Optional
 
@@ -46,9 +47,14 @@ LOCK_WAIT_S = 1.0  # the sweep never waits long for a session: a busy one waits 
 CALL_S = 10.0  # the protocol command's send (it returns at once; the GC runs in the prover)
 
 
+def settle_bound_s() -> float:
+    """How long a GC's operation waits for the prover's GC to end (two memory probes' worth)."""
+    return 2 * (Repl.MEM_TIMEOUT_S + Timeouts.BACKEND_GRACE_S)
+
+
 def gc_bound_s() -> float:
-    """The GC's own bound: the command and two memory probes, each with its Python grace."""
-    return CALL_S + 2 * (Repl.MEM_TIMEOUT_S + Timeouts.BACKEND_GRACE_S)
+    """The GC's own bound: the command and the settle wait."""
+    return CALL_S + settle_bound_s()
 
 
 def _heap_mb(session: Any) -> Optional[float]:
@@ -83,21 +89,55 @@ def candidates(sessions: List[Any], tier: str, now: Optional[float] = None) -> L
     return due
 
 
+SETTLE_POLL_S = 0.1  # between two probes that answered at once with an error
+
+
+def _settle(session: Any) -> bool:
+    """Wait for the prover's GC to end: probe the heap until a fresh sample answers (the probe's
+    overlay runs after the GC in the prover's protocol loop; a probe that hits its budget answers
+    an error, ``mem_probe_error``), at most ``settle_bound_s``. A probe that answers without a
+    heap and without an error has nothing to host it (no theory begun): the GC's end cannot be
+    seen there, and the wait ends. Settled, the session's RSS is read again (M4)."""
+    probe = getattr(session, "maybe_probe_mem", None)
+    if not callable(probe):
+        return True
+    deadline = time.time() + settle_bound_s()
+    while True:
+        session.mem_probe_error = None
+        if probe(min_interval=0.0) or getattr(session, "mem_probe_error", None) is None:
+            _own(session).pop("gc_unsettled", None)
+            _refresh_rss(session)
+            return True
+        if time.time() >= deadline:
+            _own(session)["gc_unsettled"] = True  # its prover may still collect: no next GC yet
+            return False
+        time.sleep(SETTLE_POLL_S)
+
+
+def _refresh_rss(session: Any) -> None:
+    """The session's RSS after its GC (the plan counts it; M3, M4): one read of its prover's tree."""
+    from server.app.services.memory_monitor import rss_tree  # noqa: PLC0415  (cycle)
+    pid = getattr(session, "ml_pid", None)
+    if isinstance(pid, int) and callable(getattr(session, "set_rss", None)):
+        rss = rss_tree({pid}).get(pid)
+        if rss:
+            session.set_rss(rss)
+
+
 def _gc_and_measure(session: Any) -> Dict[str, Any]:
-    """In the session's operation: probe the heap, send the GC, probe again. The second probe's
-    overlay is read after the GC (the protocol loop's order), so it is the settle (NET3-2)."""
+    """In the session's operation: probe the heap, send the GC, and wait for the prover's GC to
+    end (``_settle``): the operation ends with the GC, so GCs never overlap (M4; MEM7-2)."""
     t0 = time.time()
     probe = getattr(session, "maybe_probe_mem", None)
     if callable(probe):
         probe(min_interval=0.0)
     before = _heap_mb(session)
     session._call_backend(lambda: session.backend.raw.full_gc(), timeout=CALL_S)  # pylint: disable=protected-access
-    if callable(probe):
-        probe(min_interval=0.0)
-    after = _heap_mb(session)
+    settled = _settle(session)
+    after = _heap_mb(session) if settled else None
     freed = round(before - after, 1) if before is not None and after is not None else None
     return {"heap_before_mb": before, "heap_after_mb": after, "freed_mb": freed,
-            "took_s": round(time.time() - t0, 2)}
+            "settled": settled, "took_s": round(time.time() - t0, 2)}
 
 
 def _own(session: Any) -> Dict[str, Any]:
@@ -165,15 +205,34 @@ def pass_budget_s(interval_s: float) -> float:
     return PASS_SHARE * float(interval_s)
 
 
+async def _settled_before(sessions: List[Any]) -> bool:
+    """A GC of an earlier pass that had not ended by its bound is waited for first, as that
+    session's operation: no other GC starts while a prover may still collect (M4)."""
+    from server.app.services import session_ops  # noqa: PLC0415  (cycle)
+    for session in [s for s in sessions if _own(s).get("gc_unsettled")]:
+        session_ops.no_request()
+        try:
+            fut = await session_ops.start_op(session, functools.partial(_settle, session), LOCK_WAIT_S)
+            if not await asyncio.shield(fut):
+                return False
+        except Exception:  # pylint: disable=broad-exception-caught  # busy, closed: next sweep
+            return False
+    return True
+
+
 async def sweep(manager: Any, budget_s: Optional[float] = None) -> int:
     """The sweep's L1 pass, before the relief's evictions (third fix round B2) and only with a live
-    gateway; returns how many sessions had a GC. No GC starts once ``budget_s`` is spent; one GC
-    already running goes on to its own bound (``gc_bound_s``), and the relief waits for the pass at
-    most ``budget_s`` (fourth fix round B3, MEM5-2), skipping that GC's session, which is in use."""
+    gateway; returns how many sessions had a GC. One GC at a time: each ends when its prover's GC
+    ends (``_settle``), and a GC left unsettled by an earlier pass is waited for first (M4). No GC
+    starts once ``budget_s`` is spent; the relief waits for the pass at most ``budget_s`` (owner
+    Q3 (a)), skipping the session of a GC still running, which is in use."""
     from server.app.services.memory_suspension import sessions_of  # noqa: PLC0415
     tier = str(getattr(getattr(manager, "memory", None), "last_state", "ok") or "ok")
     t0, done = time.time(), 0
-    for session in candidates(sessions_of(manager), tier):
+    sessions = sessions_of(manager)
+    if not await _settled_before(sessions):
+        return 0
+    for session in candidates(sessions, tier):
         if budget_s is not None and time.time() - t0 >= budget_s:
             break
         if await gc_session(session) is not None:
@@ -181,17 +240,17 @@ async def sweep(manager: Any, budget_s: Optional[float] = None) -> int:
     return done
 
 
-async def stop_passes(manager: Any) -> None:
-    """At shutdown: cancel and await the sweep's GC passes, so no GC starts on a session being
-    closed (fifth fix round B2, MEM6-2); a GC already in its thread ends on its own."""
-    passes = list(getattr(manager, "_gc_passes", None) or [])
-    for task in passes:
-        task.cancel()
-    for task in passes:
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-        except Exception:  # pylint: disable=broad-exception-caught
-            logger.exception("error awaiting a cancelled GC pass")
-    manager._gc_passes = []  # pylint: disable=protected-access
+async def stop_pass(manager: Any) -> None:
+    """At shutdown: cancel and await the sweep's GC pass, so no GC starts on a session being
+    closed (MEM6-2); a GC already in its thread ends on its own."""
+    task = getattr(manager, "_gc_pass", None)
+    if task is None:
+        return
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    except Exception:  # pylint: disable=broad-exception-caught
+        logger.exception("error awaiting a cancelled GC pass")
+    manager._gc_pass = None  # pylint: disable=protected-access

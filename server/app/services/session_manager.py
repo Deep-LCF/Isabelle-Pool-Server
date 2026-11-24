@@ -125,7 +125,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
             except Exception:
                 logger.exception("error awaiting cancelled cleanup task")
             self._cleanup_task = None
-        await memory_gc.stop_passes(self)  # no GC starts on a session being closed (MEM6-2)
+        await memory_gc.stop_pass(self)  # no GC starts on a session being closed (MEM6-2)
 
         with self._lock:
             sessions = list(self._lru.values())

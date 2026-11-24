@@ -366,22 +366,17 @@ class SessionManagerHelpersMixin:
                 logger.exception("stopping a kept run failed session_id=%s", session.session_id)
 
     async def _await_gc_pass(self) -> None:
-        """Run this sweep's GC pass as a task and wait for it at most its budget (half the sweep
-        interval; owner Q3 (a), fourth fix round B3, MEM5-2): the pass starts no GC past its
-        budget, but a GC already running goes on to its own bound; the relief then runs on and
-        skips that session, which is in use. A pass of an earlier sweep may still run: this sweep
-        starts its own over the due sessions not already in a GC (``memory_gc.candidates`` skips a
-        session in use), so L1 runs before L2 in every sweep; at most two passes run at once, so
-        at most two GCs (owner Q8-2 (a), fifth fix round B2, MEM6-3). Never raises."""
+        """Run the GC pass as a task and wait for it at most its budget (half the sweep interval;
+        owner Q3 (a)). One pass at a time, one GC at a time (the replacement round, M4): a pass
+        of an earlier sweep still running gets no second one, and the relief then runs on, skipping
+        the session of the GC in progress, which is in use. Never raises."""
         budget = 0.0
         try:
             budget = memory_gc.pass_budget_s(self.sweep_interval())
-            passes = [t for t in getattr(self, "_gc_passes", []) if not t.done()]
-            if len(passes) < 2:
-                passes.append(asyncio.create_task(_gc_pass(self, budget)))
-            self._gc_passes = passes
-            self._gc_pass = passes[-1]
-            await asyncio.wait_for(asyncio.shield(passes[-1]), timeout=max(0.0, budget))
+            task = getattr(self, "_gc_pass", None)
+            if task is None or task.done():
+                task = self._gc_pass = asyncio.create_task(_gc_pass(self, budget))
+            await asyncio.wait_for(asyncio.shield(task), timeout=max(0.0, budget))
         except asyncio.TimeoutError:
             logger.info("the relief does not wait longer for the idle GC pass (budget %.1f s)", budget)
         except Exception:  # pylint: disable=broad-exception-caught  # the sweep must never die

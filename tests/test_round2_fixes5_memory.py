@@ -1,4 +1,4 @@
-"""Fifth fix round, Part B: the sweep's GC passes (MEM6-3, MEM6-2) and its tier read (R3c).
+"""Fifth fix round, Part B: shutdown stops the GC pass (MEM6-2) and the sweep's tier read (R3c).
 Unit-level fakes only: no server, no Isabelle. (Its release-ledger tests went with the ledger in
 the replacement round, M1.)
 """
@@ -43,53 +43,9 @@ def _pool(monkeypatch: Any, durations: List[float], log: List[Any], t0: List[flo
 
 
 async def _all_passes(sm: Any) -> None:
-    for task in list(getattr(sm, "_gc_passes", []) or [getattr(sm, "_gc_pass", None)]):
-        if task is not None:
-            await asyncio.gather(task, return_exceptions=True)
-
-
-def test_b2_mem6_3_a_sweep_while_a_pass_runs_gives_the_other_due_sessions_their_gc(monkeypatch):
-    """The reviewer's test_mem6_3, inverted: A's GC takes 1.5 s, B and C are due (0.05 s each),
-    budget 0.5 s; the second sweep starts a pass over the due sessions not in a GC, so every due
-    session has its GC started before the second relief (L1 before L2 in every sweep)."""
-    log: List[Any] = []
-    t0 = [time.time()]
-    sm = _pool(monkeypatch, [1.5, 0.05, 0.05], log, t0, interval=1.0)
-
-    async def go() -> None:
-        t0[0] = time.time()
-        await sm.cleanup_once()
-        await sm.cleanup_once()
-        await _all_passes(sm)
-
-    asyncio.run(go())
-    reliefs = [e[1] for e in log if e[0] == "relief"]
-    starts = [e for e in log if e[0] == "start"]
-    assert len(reliefs) == 2 and len([e for e in starts if e[2] < reliefs[1]]) == 3, log
-    assert len({e[1] for e in starts}) == 3  # no session got two GCs
-
-
-def test_b2_at_most_two_gc_passes_run_at_once(monkeypatch):
-    log: List[Any] = []
-    t0 = [time.time()]
-    sm = _pool(monkeypatch, [0.8, 0.8, 0.8, 0.8], log, t0, interval=0.2)  # budget 0.1 s
-
-    async def go() -> int:
-        t0[0] = time.time()
-        for _ in range(3):
-            await sm.cleanup_once()
-        running = len([t for t in getattr(sm, "_gc_passes", []) if not t.done()])
-        await _all_passes(sm)
-        return running
-
-    running = asyncio.run(go())
-    assert running <= 2
-    ends = sorted([(e[2], +1) for e in log if e[0] == "start"] + [(e[2], -1) for e in log if e[0] == "end"])
-    at_once = peak = 0
-    for _t, step in ends:
-        at_once += step
-        peak = max(peak, at_once)
-    assert peak <= 2, log
+    task = getattr(sm, "_gc_pass", None)
+    if task is not None:
+        await asyncio.gather(task, return_exceptions=True)
 
 
 def test_b2_mem6_2_shutdown_stops_the_gc_pass(monkeypatch):
@@ -107,8 +63,7 @@ def test_b2_mem6_2_shutdown_stops_the_gc_pass(monkeypatch):
         cancel_at = time.time() - t0[0]
         await sm.shutdown()
         await asyncio.sleep(1.2)
-        left = [t for t in (getattr(sm, "_gc_passes", None) or [getattr(sm, "_gc_pass", None)])
-                if t is not None and not t.done()]
+        left = [t for t in [getattr(sm, "_gc_pass", None)] if t is not None and not t.done()]
         return cancel_at, left
 
     cancel_at, left = asyncio.run(go())
