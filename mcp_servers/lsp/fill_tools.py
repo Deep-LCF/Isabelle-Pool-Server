@@ -27,6 +27,7 @@ from .fill_advice import (  # noqa: F401  (re-exported: they lived here until th
     MEMORY_STOP_LINE,
     awaits,
     is_stopping,
+    memory_end,
     memory_stop,
     refused_by_check,
     shape,
@@ -54,14 +55,22 @@ def _fill_error(exc: httpx.HTTPStatusError) -> Optional[Dict[str, Any]]:
     if info["status"] == 404 and info["error"] == "no_fill_job":
         return _no_fill_job()
     if info["status"] == 404 and info["error"] == "session_gone":  # the job's last state (M11)
-        job = info["body"].get("fill_job")
+        job = info["body"].get("fill_job")  # also on a DELETE's 404 (fifth fix round C2)
         out = shape(job, continuing=False) if job else {}
         out.update(error="session_gone", detail=info["detail"], advice=out.get("advice", []) + [
-            "The file's session was discarded, so the job ended (see detail); the results above "
-            "are what it had found. The MCP dropped that session: isabelle_fill_sorries(file_path) "
-            "opens the file on a new session, if you call it again for the rest."])
+            GONE_LINE + (GONE_MEMORY if job and memory_end(job) else GONE_AGAIN)])
         return out
     return None
+
+
+GONE_LINE = ("The file's session was discarded, so the job ended (see detail); the results above "
+             "are what it had found. The MCP dropped that session")
+GONE_AGAIN = (": isabelle_fill_sorries(file_path) opens the file on a new session, if you call it "
+              "again for the rest.")
+# ... after the job's own memory error (FILLEND6-1, owner Q5): no new job advised (M3)
+GONE_MEMORY = (". A memory error ended the job (memory_error): whether a new fill job would help is "
+               "unknown; decide from the memory facts (isabelle_memory_status()) whether and when "
+               "to start one; nothing repeats it for you.")
 
 
 def _lost(exc: httpx.HTTPStatusError) -> bool:
@@ -266,7 +275,11 @@ async def isabelle_fill_cancel(file_path: str, ctx: Optional[Context] = None) ->
     `patched_text` (the proofs found so far) is returned in the same shape.
     Also the way to free the session when the job is parked at critical. A job already
     stopping (`stopping: true`) is waited for, as the first stop waits; an answer that still
-    says `stopping` means it is ending: poll isabelle_fill_status until it is over."""
+    says `stopping` means it is ending: poll isabelle_fill_status until it is over. A file
+    session discarded during the cancel answers `error: session_gone` with the job's record
+    (its results, `patched_text`, `stopped_by`, `final_check`); after the job's own memory error
+    (`final_check.cause: memory_error`, also when `stopped_by` says cancel) no new job is
+    advised: whether one helps is unknown."""
     binding = pool.peek_binding(file_path, ctx=ctx)  # never opens (review aa96c6d S1)
     if binding is None:
         return _j(_no_fill_job())

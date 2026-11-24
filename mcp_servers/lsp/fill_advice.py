@@ -118,13 +118,21 @@ def memory_stop(body: Dict[str, Any]) -> bool:
     return MEMORY_ERROR in (stopped_by, cause)
 
 
+def memory_end(body: Dict[str, Any]) -> bool:
+    """A memory error ended the job or cut a row's work, as the server's fields say
+    (``stopped_by``, ``final_check.cause``, a row's or leaf's ``cut_by``): no new job is advised
+    then (owner M3, Q5)."""
+    rows = [p for r in body.get("results") or [] for p in [r, *(r.get("leaves") or [])]]
+    return memory_stop(body) or any(p.get("cut_by") == MEMORY_ERROR for p in rows)
+
+
 def _final_line(body: Dict[str, Any], final: Dict[str, Any], lines: List[int],
                 why: Optional[str] = None) -> str:
     """The final check's line for its unconfirmed rows, worded by the server's fields (never by
     the words of ``error`` or ``reason``)."""
     why = why or final.get("reason") or "no reason given"
     _stopped_by, cause, stated = stop_fields(body)
-    if memory_stop(body):
+    if memory_end(body):  # also a row's memory cut (C2: whatever stopped_by says)
         text = FINAL_UNCONFIRMED_MEMORY
     elif cause == MEMORY_CRITICAL:
         text = FINAL_UNCONFIRMED_CRITICAL
@@ -416,7 +424,7 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
         advice.append(_budget_line(rows, budget))
     if stopped and not continuing:
         advice.append(_stopped_advice(body, rows, stopped))
-    if memory_stop(body) and not continuing and not (unconfirmed or stopped):
+    if memory_end(body) and not continuing and not (unconfirmed or stopped):
         advice.append(MEMORY_STOP_LINE)  # no line above said it (every row proved or refused)
     if body.get("error") and not is_stopping(body):  # a stopping job's error is its stop's why
         advice.append(f"The job ended with an error: {body['error']}.")

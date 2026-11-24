@@ -33,7 +33,10 @@ fresh one). A call whose answer says `state: discarded` (its prover died: a 200 
 memory 503 when one came) shows that answer, and the MCP drops the session at once: the file's
 next call opens it on a fresh session, and the scratch pool never hands that session out again.
 A fill status or cancel that answers 404 `session_gone` drops the file's session the same way
-(re-audit MCP4-1). A read during which the file's fill job ended answers `fill_ended_during_call`
+(re-audit MCP4-1), and shows the job's record the 404 carries (`fill_job`: its results,
+`patched_text`, `stopped_by`, `final_check`); after the job's own memory error
+(`final_check.cause: memory_error`, also after a cancel) it advises no new job, since whether one
+helps is unknown. A read during which the file's fill job ended answers `fill_ended_during_call`
 (nothing shown; the next call loads the file and reads it). What the MCP still repeats is its
 own cleanup, never your work: offering a busy session's close again (until the server accepts,
 for at most 60 s while the MCP process lives) and polling a running fill job's status.
