@@ -14,7 +14,8 @@ read once, after the final load.
 
   - ``proved``: no oracle in its record, and no ``sorry`` left in its text;
   - ``rests_on_sorry``: ``skip_proof`` in its record (``rests_on``: the sorried theorems the walk
-    names), or a ``sorry`` left in its text (``sorry_lines``), even when the record is clean: an
+    names), or a ``sorry`` (or its alias ``\\<proof>``) left in its text (``sorry_lines``), even when
+    the record is clean: an
     Isabelle build rejects it (``Pure/Isar/method.ML:155-158``; owner decision 3);
   - ``cannot_be_read``: a failed proof in it (Isabelle's error: its record cannot be read, as
     ``thm_oracles`` says "Malformed proofs"), or no record to read (an unnamed statement stores no
@@ -32,7 +33,10 @@ from server.app.services.backend_waits import java_error_line, probe_budget_ms, 
 
 GOAL_KIND = "thy_goal_stmt"  # Isabelle's keyword kind of a theory-level goal statement
 THEORY_KIND = "thy_"  # Isabelle's theory-level keyword kinds all begin so (Keyword.theory)
-SORRY = "sorry"  # the command a `sorry` is (fill_patch.extract_targets reads it so too)
+# Isabelle's skip-proof commands: `sorry` and its alias `\<proof>` (Pure.thy), as the report names
+# them; the same list as IPS_Strict.ML's `cheat_commands` (tests/test_round2_fixes7.py holds them
+# equal). A `sorry` left in a statement's text is any of them (LEMMA8-2)
+SKIP_PROOF_COMMANDS = frozenset({"sorry", "\\<proof>"})
 SORRY_ORACLE = strict_steps.SORRY_ORACLE
 
 PROVED, RESTS, UNREADABLE = "proved", "rests_on_sorry", "cannot_be_read"
@@ -133,7 +137,8 @@ def _placed(facts: List[Fact], stmts: List[Statement], commands: List[Dict[str, 
 
 
 def _verdict(s: Statement, facts: List[Fact], records: Records) -> Dict[str, Any]:
-    sorry_lines = sorted({int(c.get("line", 0) or 0) for c in s.commands if c.get("kind") == SORRY})
+    sorry_lines = sorted({int(c.get("line", 0) or 0) for c in s.commands
+                          if c.get("kind") in SKIP_PROOF_COMMANDS})
     rests_on = sorted({n for f in facts for n in f.rests_on})
     oracles = {str(o) for f in facts for o in f.oracles}
     skip = any(o.rsplit(".", 1)[-1] == SORRY_ORACLE for o in oracles)
