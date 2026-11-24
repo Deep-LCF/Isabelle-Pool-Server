@@ -120,13 +120,11 @@ def _said(sm: Any, field: str = "HOL") -> Dict[str, Any]:
 # --- (1) M1: no credit anywhere; a completed close is already in the reading ---------------------
 
 
-@pytest.mark.xfail(strict=True, reason="B1 removes the release ledger")
 def test_b0_1_a_create_right_after_a_completed_close_decides_on_the_fresh_reading(monkeypatch):
     """The reviewer's MEM7-1 (a reset session's close credited the gone prover's RSS for 20 s),
     inverted. Others hold 11000 MB; S's prover (2500 MB) was replaced at a reset by one of
     1000 MB; the client closes S, and the reading shows 11000. A HOL create needs 11000 + 2048 =
     13048 > 12185.6 (85 %): refused, and the facts say so, on the fresh reading alone."""
-    from server.app.services import session_manager_helpers  # noqa: PLC0415
     reading: Dict[str, Any] = {"mb": 12000.0}
     sm = _manager(monkeypatch, reading)
     s = _Idle(2500, reading, leased=True)  # rss_bytes kept from before the reset (MEM7-1)
@@ -141,7 +139,6 @@ def test_b0_1_a_create_right_after_a_completed_close_decides_on_the_fresh_readin
     assert said["admit"] is False and not _admitted(got), (said, got)
     assert type(got).__name__ == "MemoryPressure"
     assert not hasattr(sm, "pending_release_bytes") and not hasattr(sm, "note_release")
-    assert not hasattr(session_manager_helpers, "prover_exit")
 
 
 # --- (2) M3: the facts and a real create agree --------------------------------------------------

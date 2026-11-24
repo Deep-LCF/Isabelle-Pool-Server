@@ -109,53 +109,11 @@ def test_b1_no_log_text_reader_is_left_on_the_big_step_path():
 # ---- B2 (MEM3-2): the ledger credits only what the reading does not show freed -------------------
 
 
-def _ledger_manager(used_mb: float):
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
-    from tests.test_memory_batch3 import _monitor, _snap  # noqa: PLC0415
-    sm = SessionManager()
-    sm.memory = _monitor()
-    sm.memory.last_snapshot = _snap(used_mb, 14336)
-    sm.memory_management_enabled = True
-    return sm, _snap
-
-
 def _ended(rss_mb: float) -> Any:
     from tests.test_round2_decisions_memory import _undo_session  # noqa: PLC0415
     s = _undo_session()
     s.rss_bytes = int(rss_mb * MB)
     return s
-
-
-def test_b2_the_credit_is_whole_while_the_prover_lives_and_none_once_gone(monkeypatch):
-    """Superseded rule (fifth fix round B1, owner Q4): the partial credit by the reading's drop is
-    gone; a closed session's RSS counts while its prover exists, whatever the reading."""
-    from server.app.services import memory_policy as mp  # noqa: PLC0415
-    from tests.test_round2_fixes5_memory import live_table, with_prover  # noqa: PLC0415
-    table = live_table(monkeypatch)
-    monkeypatch.setitem(mp.SESSION_ESTIMATES_MB, "HOL-Analysis", 4096)
-    sm, snap = _ledger_manager(11500)
-    s = with_prover(_ended(3000), table)
-    sm.note_release(s)
-    assert sm.pending_release_bytes(snap(11500, 14336)) / MB == 3000
-    assert sm.pending_release_bytes(snap(8510, 14336)) / MB == 3000  # a drop changes nothing
-    table.discard(s.ml_pid)  # its prover exited: the reading shows the free
-    after = snap(8510, 14336)
-    assert sm.pending_release_bytes(after) == 0
-    raw = sm.memory.can_admit(after, extra_bytes=sm.session_budget_bytes("HOL-Analysis"))
-    assert raw is False and sm.admits_session(after, "HOL-Analysis") is False
-
-
-def test_b2_a_dead_prover_is_credited_nothing(monkeypatch):
-    from server.app.services import memory_policy as mp  # noqa: PLC0415
-    monkeypatch.setitem(mp.SESSION_ESTIMATES_MB, "HOL-Analysis", 4096)
-    sm, snap = _ledger_manager(8500)
-    dead = _ended(3000)
-    sm._lru[dead.session_id] = dead
-    assert sm.discard_dead(dead.session_id, "prover_died") is True
-    now = snap(8500, 14336)
-    assert sm.pending_release_bytes(now) == 0
-    assert sm.admits_session(now, "HOL-Analysis") is False
-    assert sm.admission_facts(now)["sessions"]["HOL-Analysis"]["admit"] is False
 
 
 # ---- B3 (MEM3-3): the facts use the create path's own rule, in a dry run -------------------------
@@ -232,17 +190,6 @@ def test_b3_the_facts_follow_the_pool_size(monkeypatch):
     assert sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["admit"] is False
     held.leased = False  # an idle unleased one: the create would evict it for the slot
     assert sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["admit"] is True
-
-
-def test_b3_the_headroom_counts_the_release_ledger(monkeypatch):
-    reading = {"mb": 9000.0}
-    sm = _create_manager(monkeypatch, reading)
-    sm.memory.last_snapshot = sm.memory.read()
-    before = sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["headroom_mb"]
-    gone = _IdleSession(1000, lambda: None)
-    sm.note_release(gone)
-    after = sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["headroom_mb"]
-    assert after == pytest.approx(before + 1000, abs=1), (before, after)
 
 
 # ---- B4 (Q4 (a)): a prover that died at its own cap answers retry unknown ----------------------

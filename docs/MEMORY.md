@@ -69,7 +69,7 @@ Sledgehammer runs and shown per session; admission does not use them.
    `ISABELLE_MEMORY_EVICTION_SETTLE_S` (10 s), then read again. One session at a time: a slow exit
    no longer makes the relief close a second one. A prover whose liveness cannot be read (no pid
    yet) is not waited for. A leased session is never closed for memory.
-3. **Decide on that one reading**, with the release ledger's credit (§2.4). No second reading, no
+3. **Decide on that one reading**, the fresh one (no release ledger, §2.4). No second reading, no
    retry (owner, round 2 decision 3).
 4. **Refused:** 503 `memory_pressure`, `state: unchanged`, `retry: unknown`, with the memory facts
    and `check: /api/v1/memory`.
@@ -91,30 +91,20 @@ deadline (409 `bigstep_busy` / `heap_busy` when it cannot finish in time).
 check under the lock decides a call. The evaluation harnesses wait for `admit: true` before they
 try once.
 
-### 2.4 The release ledger
+### 2.4 No release ledger
 
-**Why.** When a session closes, its prover exits and the kernel frees its memory, but the
-container's reading shows the free only some seconds later. A create right after a close would see
-memory that is about to be freed and be refused. The server may not read again and retry (the
-caller decides), so it remembers recent closes.
+**Rule.** Admission decides on the fresh reading alone; no close is credited.
 
-**What it holds.** At each close by a client, the reaper, the relief or the pool-size eviction, one
-entry: the session's last RSS reading, its prover's process id and start time, and an expiry 20 s
-later (`ISABELLE_MEMORY_RELEASE_LEDGER_S`; the window starts when the close begins, before the
-close returns). A session whose prover died, a discarded session and a gateway restart add none:
-their memory left with the prover.
+**Why.** A close returns only after its prover has exited and the kernel has freed its memory:
+Isabelle's `Session.stop` waits for the prover's reset, which follows the JVM's wait on
+`bash_process`, which exits after `poly` (since 2026-11-15). Measured live: 4 of 4 client closes
+returned in 0.6–0.7 s with the prover gone and the reading already lower by its RSS. A ledger that
+credited recent closes (2026-11-21 to 2026-11-24) answered a lag that no longer existed; its five
+credit rules each inferred "freed" from the container's total reading, and each failed on a
+sequence a test showed (the replacement round, M1; owner, 2026-11-24: "remove it").
 
-**How it counts** (`services/release_ledger.py`, `services/prover_exit.py`). An entry's credit is
-the session's last RSS while its prover process still exists, and 0 once it is gone: the fresh
-reading then shows the free. A zombie, or a process id another process now holds (another start
-time), counts as gone. Where the process cannot be checked (no process id: a session never
-probed), the 20 s expiry alone ends the credit. No drop of the reading is split among closes, and a
-rise or a free elsewhere changes no credit. Admission subtracts the sum from the used memory. The
-create path, a build's admission and the memory facts read it (the facts take one value for the
-whole answer); the relief, the tier and the slots use the raw reading. The create path, a build's
-admission and the memory facts also drop the entries that are gone or expired. This is the common
-procedure of the systems in §8 (the kubelet, earlyoom, Android lmkd, Ray): count a process's
-memory until it has exited, then trust the next reading (owner, 2026-11-24).
+**Cost.** A create that runs while another close is still in progress sees the old reading and may
+be refused (`retry: unknown`; the caller decides).
 
 ## 3. The sweep
 

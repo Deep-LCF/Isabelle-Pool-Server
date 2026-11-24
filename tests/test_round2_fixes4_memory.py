@@ -7,7 +7,6 @@ import asyncio
 import time
 from typing import Any, List
 
-from tests.test_round2_fixes2_memory import MB, _IdleSession, _create_manager
 from tests.test_round2_fixes3_memory import _idle_pool
 
 
@@ -57,8 +56,6 @@ def test_b2_with_management_on_critical_still_parks(monkeypatch):
 
 # ---- B5 (MEM5-1): the prune reads and writes the ledger in one hold of its lock -----------------
 
-import sys  # noqa: E402
-import threading  # noqa: E402
 
 
 class _HookLock:
@@ -77,57 +74,6 @@ class _HookLock:
         hook, self.hook = self.hook, None
         if hook is not None:
             hook()
-
-
-def test_b5_mem5_1a_a_release_noted_when_the_prune_lets_the_lock_go_is_kept(monkeypatch):
-    """The reviewer's test_mem5_1a, inverted, with the interleaving forced at the lock itself (not
-    at an inner function): a close noted right after the prune's first release of the lock stays."""
-    reading = {"mb": 10500.0}
-    sm = _create_manager(monkeypatch, reading)
-    sm.memory.last_snapshot = sm.memory.read()  # the reading at both closes
-    sm.note_release(_IdleSession(3000, lambda: None))  # X ended
-    late = _IdleSession(2000, lambda: None)  # Y ends while the prune runs
-    lock, ledger = sm._ledger()  # pylint: disable=protected-access
-    sm.__dict__["_release_ledger"] = (_HookLock(lock, lambda: sm.note_release(late)), ledger)
-    sm.prune_release_ledger(sm.memory.read())
-    pending = sm.pending_release_bytes(sm.memory.read()) / MB
-    assert len(ledger) == 2 and pending == 5000, (len(ledger), pending)
-
-
-def test_b5_mem5_1b_real_threads_lose_no_ledger_entry(monkeypatch):
-    """The reviewer's test_mem5_1b, inverted: one thread notes releases, one prunes against a
-    real reading in a loop (nothing expires or shows freed), with a 1 µs switch interval."""
-    from server.app.core.config import Memory  # noqa: PLC0415
-    monkeypatch.setattr(Memory, "RELEASE_LEDGER_S", 3600.0)  # the race alone: nothing expires
-    reading = {"mb": 10500.0}
-    sm = _create_manager(monkeypatch, reading)
-    sm.memory.last_snapshot = sm.memory.read()
-    snap = sm.memory.read()
-    n = 5000
-    done = threading.Event()
-    sess = _IdleSession(10, lambda: None)
-
-    def closer() -> None:
-        for _ in range(n):
-            sm.note_release(sess)
-        done.set()
-
-    def pruner() -> None:
-        while not done.is_set():
-            sm.prune_release_ledger(snap)
-
-    old = sys.getswitchinterval()
-    sys.setswitchinterval(1e-6)
-    try:
-        threads = [threading.Thread(target=pruner), threading.Thread(target=closer)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-    finally:
-        sys.setswitchinterval(old)
-    _lock, ledger = sm._ledger()  # pylint: disable=protected-access
-    assert len(ledger) == n, n - len(ledger)
 
 
 # ---- B3 (MEM5-2; owner Q3 (a)): the relief waits for the GC pass at most its budget -------------
@@ -188,85 +134,7 @@ def test_b3_a_second_sweep_gives_another_due_session_its_gc_while_one_runs(monke
 # ---- B4 (MEM4-4, MEM5-6; owner: before the merge): one credit rule for the dry run and the create -
 
 
-def test_b4_mem5_6_the_facts_and_the_create_agree(monkeypatch):
-    """The reviewer's test_mem5_6, inverted: X ended with 300 MB not yet shown freed; Y, idle and
-    unleased, holds 300 MB; 10500 of 14336 MB. The facts count Y's eviction and X's credit; the
-    create evicts Y and reads 10200: the drop is Y's (each drop taken once, in end order), X keeps
-    its 300 MB: 10200 - 300 + 2048 = 11948, admitted, as the facts said."""
-    reading = {"mb": 10500.0}
-    sm = _create_manager(monkeypatch, reading)
-    sm.memory.last_snapshot = sm.memory.read()
-    sm.note_release(_IdleSession(300, lambda: None))  # X
-    idle = _IdleSession(300, lambda: reading.update(mb=reading["mb"] - 300))  # Y
-    sm._lru[idle.session_id] = idle  # pylint: disable=protected-access
-    said = sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]
-
-    async def create() -> Any:
-        try:
-            return await sm._create_session(["Main"], "HOL", lease_id="L1")  # pylint: disable=protected-access
-        except Exception as exc:  # pylint: disable=broad-exception-caught
-            return exc
-
-    got = asyncio.run(create())
-    if hasattr(got, "close"):
-        got.close()
-    assert said["admit"] is True and idle.closed, said
-    assert type(got).__name__ != "MemoryPressure", got  # the create agrees with the facts
-
-
-def test_b4_mem4_4_two_closes_one_gone_credit_the_other(monkeypatch):
-    """The reviewer's test_mem4_4 under the fifth round's rule (B1, liveness): two 3000 MB closes,
-    one prover gone: the other's 3000 MB stays; both gone: none."""
-    from tests.test_round2_fixes2_memory import _ended, _ledger_manager  # noqa: PLC0415
-    from tests.test_round2_fixes5_memory import live_table, with_prover  # noqa: PLC0415
-    table = live_table(monkeypatch)
-    sm, snap = _ledger_manager(11500)
-    a, b = with_prover(_ended(3000), table), with_prover(_ended(3000), table)
-    sm.note_release(a)
-    sm.note_release(b)
-    assert sm.pending_release_bytes(snap(11500, 14336)) / MB == 6000
-    table.discard(a.ml_pid)
-    assert sm.pending_release_bytes(snap(8500, 14336)) / MB == 3000
-    table.discard(b.ml_pid)
-    assert sm.pending_release_bytes(snap(5500, 14336)) / MB == 0
-
-
-def test_b4_a_free_elsewhere_takes_nothing_from_a_live_provers_credit(monkeypatch):
-    """Under the fifth round's rule no drop is taken at all: a free elsewhere leaves Y's credit."""
-    from tests.test_round2_fixes2_memory import _ended, _ledger_manager  # noqa: PLC0415
-    from tests.test_round2_fixes5_memory import live_table, with_prover  # noqa: PLC0415
-    table = live_table(monkeypatch)
-    sm, snap = _ledger_manager(10500)
-    x = with_prover(_ended(3000), table)
-    sm.note_release(x)
-    table.discard(x.ml_pid)  # X shows freed
-    sm.note_release(with_prover(_ended(2000), table))  # Y
-    assert sm.pending_release_bytes(snap(7500, 14336)) / MB == 2000
-    assert sm.pending_release_bytes(snap(5500, 14336)) / MB == 2000
-
-
 # ---- B6 (MEM5-7): the named survivors and records --------------------------------------------------
-
-
-def _one_ended(monkeypatch: Any, credit_mb: float) -> Any:
-    reading = {"mb": 10500.0}
-    sm = _create_manager(monkeypatch, reading)
-    sm.memory.last_snapshot = sm.memory.read()
-    sm.note_release(_IdleSession(credit_mb, lambda: None))
-    return sm
-
-
-def test_b6_build_headroom_takes_the_credit(monkeypatch):
-    """The reviewer's killer of R5_B3c: 10500 - 3000 + 4096 = 11596; 12185.6 - 11596 = 589.6 MB."""
-    build = _one_ended(monkeypatch, 3000).memory_facts()["admission"]["build"]
-    assert build == {"admit": True, "headroom_mb": 589.6}, build
-
-
-def test_b6_build_admit_takes_the_credit_once(monkeypatch):
-    """The reviewer's killer of R1g (a double credit that admits): 10500 - 2000 + 4096 = 12596 >
-    12185.6: refused, headroom -410.4 MB; admit and headroom from one ledger value."""
-    build = _one_ended(monkeypatch, 2000).memory_facts()["admission"]["build"]
-    assert build == {"admit": False, "headroom_mb": -410.4}, build
 
 
 def test_b6_r3c_a_tier_read_that_raises_does_not_stop_the_sweep(monkeypatch):

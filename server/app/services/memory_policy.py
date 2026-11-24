@@ -22,7 +22,7 @@ from server.app.core import metrics
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
-from server.app.services import clean_start, prover_exit, reap, release_ledger
+from server.app.services import clean_start, reap
 from server.app.services.session_ops import mid_operation
 from server.app.services.memory_monitor import (
     SOURCE_FALLBACK,
@@ -146,80 +146,22 @@ class MemoryPolicyMixin:
         snapshot: MemorySnapshot,
         field: Optional[str],
         extra_bytes: Optional[int] = None,
-        pending: Optional[int] = None,
     ) -> bool:
-        """THE budget rule for a new session (single definition, review 4815c37
-        S2): the plain rule, then used + ``extra_bytes`` (reserved in-flight
-        work + the field's estimate; computed here unless the caller already
-        has it) under the threshold and the floor. ``pending``: the release
-        ledger's credit taken once for a whole answer (``admission_snapshot``)."""
-        snapshot = self.admission_snapshot(snapshot, pending)  # ended sessions count as freed (B4)
+        """THE budget rule for a new session (single definition, review 4815c37 S2): the plain
+        rule, then used + ``extra_bytes`` (reserved in-flight work + the field's estimate;
+        computed here unless the caller already has it) under the threshold and the floor, on
+        the reading as it is: a completed close is already in it (the replacement round, M1)."""
         if not self.memory.can_admit(snapshot):
             return False
         extra = self.session_budget_bytes(field) if extra_bytes is None else extra_bytes
         return self.memory.can_admit(snapshot, extra_bytes=extra)
-
-    # ----- pending releases (round 2 fixes B4, M5) --------------------------------------------
-
-    def _ledger(self) -> "Tuple[threading.Lock, List[release_ledger.Entry]]":
-        held = self.__dict__.get("_release_ledger")
-        if held is None:
-            held = self.__dict__["_release_ledger"] = (threading.Lock(), [])
-        return held
-
-    def note_release(self, session: Any) -> None:
-        """A session ended: its last RSS reading counts as free for admission while its prover
-        process still exists, at most ``Memory.RELEASE_LEDGER_S`` (``release_ledger``; fifth fix
-        round B1). A session never measured adds nothing."""
-        rss = getattr(session, "rss_bytes", None)
-        if not rss:
-            return
-        pid = getattr(session, "ml_pid", None)
-        start = getattr(session, "ml_starttime", None)
-        lock, ledger = self._ledger()
-        with lock:
-            ledger.append((int(rss), pid if isinstance(pid, int) else None,
-                           start if isinstance(start, int) else None,
-                           time.time() + Memory.RELEASE_LEDGER_S))
-
-    def _pending_parts(self, snapshot: MemorySnapshot) -> List[release_ledger.Part]:
-        lock, ledger = self._ledger()  # the reading is not used: liveness decides (MEM6-1)
-        with lock:
-            return release_ledger.parts_of(ledger, time.time(), prover_exit.prover_alive)
-
-    def pending_release_bytes(self, snapshot: MemorySnapshot) -> int:
-        """The memory of ended sessions whose prover still exists: their last RSS readings
-        (``release_ledger``; fifth fix round B1, MEM6-1). A pure read (third fix round B1, MEM4-1).
-        ``snapshot`` is kept for the callers; the credit does not depend on it."""
-        return sum(part[-1] for part in self._pending_parts(snapshot))
-
-    def prune_release_ledger(self, snapshot: MemorySnapshot) -> None:
-        """Drop the entries whose prover is gone or whose bound passed (the create path, a build's
-        admission, the memory facts call it). Read and written in one hold of the ledger's lock
-        (fourth fix round B5, MEM5-1)."""
-        lock, ledger = self._ledger()
-        with lock:  # the rule: release_ledger (fifth fix round B1)
-            release_ledger.prune(ledger, time.time(), prover_exit.prover_alive)
-
-    def admission_snapshot(self, snapshot: MemorySnapshot,
-                           pending: Optional[int] = None) -> MemorySnapshot:
-        """``snapshot`` with the pending releases counted as free: the reading admission uses.
-        ``pending``: one ledger value for every reading of one answer (MEM4-1); None reads it
-        against ``snapshot``, which must then be a real reading."""
-        if pending is None:
-            pending = self.pending_release_bytes(snapshot)
-        if not pending:
-            return snapshot
-        return dataclasses.replace(snapshot, used_bytes=max(0, snapshot.used_bytes - pending))
 
     def admission_facts(self, snapshot: MemorySnapshot) -> Dict[str, Any]:
         """Whether the server's own admission rule would admit a new session (per field with an
         estimate, and the default field) or a build now, and the headroom in MB (round 2 fixes
         B3, M3): facts, no advice; the check under the lock still decides the real call."""
         room_of = getattr(self.memory, "headroom_bytes", None)  # a monitor without it: null
-        self.prune_release_ledger(snapshot)  # a real reading (every caller's)
-        pending = self.pending_release_bytes(snapshot)  # one ledger value for the answer (MEM4-1)
-        seen = self.admission_snapshot(snapshot, pending)  # the reading admission uses (B4)
+        seen = snapshot
 
         def mb(extra: int) -> Optional[float]:
             room = room_of(seen, extra) if callable(room_of) else None
@@ -232,24 +174,22 @@ class MemoryPolicyMixin:
         sessions: Dict[str, Any] = {}
         for f in fields:
             if callable(dry):
-                admit, after = dry(f, snapshot, pending)
-                room = room_of(self.admission_snapshot(after, pending), self.session_budget_bytes(f)) \
-                    if callable(room_of) else None
+                admit, after = dry(f, snapshot)
+                room = room_of(after, self.session_budget_bytes(f)) if callable(room_of) else None
                 sessions[f] = {"admit": admit, "headroom_mb": None if room is None
                                else round(room / (1024.0 * 1024.0), 1)}
             else:
-                sessions[f] = {"admit": (not on) or self.admits_session(snapshot, f, pending=pending),
+                sessions[f] = {"admit": (not on) or self.admits_session(snapshot, f),
                                "headroom_mb": mb(self.session_budget_bytes(f))}
         return {
             "enforced": on,
             "sessions": sessions,
-            "build": {"admit": (not on) or self.admits_build(snapshot, pending),
+            "build": {"admit": (not on) or self.admits_build(snapshot),
                       "headroom_mb": mb(build_extra)},
         }
 
-    def admits_build(self, snapshot: MemorySnapshot, pending: Optional[int] = None) -> bool:
+    def admits_build(self, snapshot: MemorySnapshot) -> bool:
         """Budget rule for one more `isabelle build` process."""
-        snapshot = self.admission_snapshot(snapshot, pending)  # ended sessions count as freed (B4)
         if not self.memory.can_admit(snapshot):
             return False
         extra = self.reserved_bytes() + Memory.BUILD_ESTIMATE_MB * 1024 * 1024
@@ -308,8 +248,7 @@ class MemoryPolicyMixin:
                 return False
             # its fill job's last state outlives it (G18), read before the end forgets the job;
             extra = reap.ended_job(self, session_id, why)  # no final check ran (A1, FILL4-1)
-            session = self._lru.pop(session_id)  # a dead prover's memory is already freed: no
-            # ledger credit (second fix round B2, MEM3-2)
+            session = self._lru.pop(session_id)
             if hasattr(self, "note_ended"):  # its next caller learns why (G22); the job stops and
                 # is forgotten there (B2, J-N2); the job goes to the holder's lease only (J11b)
                 self.note_ended(session_id, why, getattr(session, "lease_id", None), **extra)
@@ -509,7 +448,6 @@ class MemoryPolicyMixin:
         if not self.memory_management_enabled:
             return
         snap = self.memory.read()
-        self.prune_release_ledger(snap)  # a real reading
         if self.admits_build(snap):
             return
         metrics.pool_exhausted.labels("memory_build").inc()

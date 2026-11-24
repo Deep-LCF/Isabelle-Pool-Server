@@ -244,10 +244,6 @@ class Memory:
     # large heap's release on a loaded host while keeping a create's wait bounded; past it the
     # relief reads anyway, and the release ledger keeps the prover's RSS credited while it lives.
     EVICTION_SETTLE_S: Final    = float(os.getenv("ISABELLE_MEMORY_EVICTION_SETTLE_S", "10"))
-    # A closed session's memory (its last RSS reading) counts as free for admission while its
-    # prover process exists, at most this long (fifth fix round B1; the only bound where the
-    # prover's liveness cannot be read).
-    RELEASE_LEDGER_S: Final = float(os.getenv("ISABELLE_MEMORY_RELEASE_LEDGER_S", "20"))
 
 
 class Timeouts:

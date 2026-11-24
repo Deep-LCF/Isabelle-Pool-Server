@@ -110,11 +110,7 @@ class SessionManagerHelpersMixin:
         """Take a session out of the pool and record why (``extra`` for ``lease_id``'s 404 only,
         as ``note_ended``). Caller holds ``_lock``."""
         self.note_ended(sid, reason, lease_id, **extra)
-        session = self._lru.pop(sid, None)
-        note = getattr(self, "note_release", None)  # its memory counts as freed (round 2 fixes B4)
-        if session is not None and note is not None:
-            note(session)
-        return session
+        return self._lru.pop(sid, None)
 
     def missing(self, sid: uuid.UUID, lease_id: Optional[str] = None) -> SessionNotFound:
         """The 404 for an id not in the pool: why it ended, if this server ended it. Session ids
@@ -335,18 +331,14 @@ class SessionManagerHelpersMixin:
             snap = after
         return snap
 
-    def would_admit_session(self: Any, field: Optional[str], snapshot: Any,
-                            pending: Optional[int] = None) -> Tuple[bool, Any]:  # the mixin's peers
+    def would_admit_session(self: Any, field: Optional[str], snapshot: Any) -> Tuple[bool, Any]:
         """Whether a create of ``field`` would be admitted now, by the create path's own rule in a
         dry run (second fix round B3, MEM3-3): the relief (``_relief_loop``, each idle unleased
-        candidate counted as freed by its last RSS reading, nothing closed), the budget rule with
-        the release ledger (``admits_session``) and the pool size (one more session, the excess
-        evicted from the idle unleased ones left). Returns the answer and the reading after the
-        counted evictions. ``pending``: the release ledger's credit, read once from the real
-        ``snapshot`` (third fix round B1, MEM4-1: never against a counted reading)."""
+        candidate counted as freed by its last RSS reading, nothing closed), the budget rule
+        (``admits_session``) and the pool size (one more session, the excess evicted from the
+        idle unleased ones left). Returns the answer and the reading after the counted
+        evictions."""
         extra = self.session_budget_bytes(field)
-        if pending is None:
-            pending = self.pending_release_bytes(snapshot)
         counted: Set[Any] = set()
 
         def count_one(snap: Any) -> Any:
@@ -360,7 +352,7 @@ class SessionManagerHelpersMixin:
 
         on = self.memory_management_enabled
         snap = self._relief_loop(snapshot, extra, count_one) if on else snapshot
-        mem_ok = (not on) or self.admits_session(snap, field, extra, pending=pending)
+        mem_ok = (not on) or self.admits_session(snap, field, extra)
         with self._lock:
             after = len(self._lru) - len(counted) + 1
             idle_left = sum(1 for sid, s in self._lru.items()

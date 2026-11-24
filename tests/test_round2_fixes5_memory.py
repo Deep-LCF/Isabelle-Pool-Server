@@ -20,25 +20,9 @@ from typing import Any, Set
 import pytest
 
 from server.app.services import memory_monitor, prover_exit
-from tests.test_round2_fixes2_memory import MB, _IdleSession, _create_manager
+from tests.test_round2_fixes2_memory import _IdleSession
 
 _PIDS = itertools.count(40000)
-
-
-def live_table(monkeypatch: Any) -> Set[int]:
-    """A fake process table for the release ledger and the relief: the pids that exist (a gone pid
-    reads gone; no pid reads unknown). Also used by the earlier rounds' ledger tests."""
-    table: Set[int] = set()
-    monkeypatch.setattr(prover_exit, "prover_alive",
-                        lambda pid, starttime=None: None if pid is None else pid in table)
-    return table
-
-
-def with_prover(session: Any, table: Set[int]) -> Any:
-    """Give ``session`` a live prover pid in ``table``."""
-    session.ml_pid, session.ml_starttime = next(_PIDS), 1
-    table.add(session.ml_pid)
-    return session
 
 
 @pytest.fixture(name="alive")
@@ -87,16 +71,6 @@ def _reads(sm: Any, reading: dict) -> None:
     sm.memory.read = read  # type: ignore[method-assign]
 
 
-def _credit_mb(sm: Any, used_mb: float) -> float:
-    from tests.test_memory_batch3 import _snap  # noqa: PLC0415
-    return sm.pending_release_bytes(_snap(used_mb, 14336)) / MB
-
-
-def _prune(sm: Any, used_mb: float) -> None:
-    from tests.test_memory_batch3 import _snap  # noqa: PLC0415
-    sm.prune_release_ledger(_snap(used_mb, 14336))
-
-
 async def _create(sm: Any) -> Any:
     try:
         return await sm._create_session(["Main"], "HOL", lease_id="L1")  # pylint: disable=protected-access
@@ -105,107 +79,6 @@ async def _create(sm: Any) -> Any:
 
 
 # ---- B1 (MEM6-1) ------------------------------------------------------------------------------
-
-
-def test_b1_mem6_1a_a_rise_elsewhere_changes_nothing_the_facts_and_the_create_agree(monkeypatch, alive):
-    """The reviewer's test_mem6_1a, inverted: X (300 MB) ended, its prover still alive; the reading
-    rises by 250 MB elsewhere; Y (idle, 300 MB) is evicted and its prover exits. Truth: X's 300 MB
-    still to come: 10450 - 300 + 2048 = 12198 > 12185.6: both refuse."""
-    reading = {"mb": 10500.0}
-    sm = _create_manager(monkeypatch, reading)
-    _reads(sm, reading)
-    sm.memory.read()
-    sm.note_release(_Prover(300, alive))  # X: ended, prover alive
-    reading["mb"] = 10750.0  # a rise elsewhere
-    sm.memory.read()
-    y = _Prover(300, alive, on_close=lambda: reading.update(mb=reading["mb"] - 300))
-    sm._lru[y.session_id] = y  # pylint: disable=protected-access
-    said = sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]
-    got = asyncio.run(_create(sm))
-    if hasattr(got, "close"):
-        got.close()
-    assert said["admit"] is False and y.closed, said
-    assert type(got).__name__ == "MemoryPressure", got  # the create agrees with the facts
-    assert _credit_mb(sm, reading["mb"]) == 300  # X alone: Y's prover is gone
-
-
-def test_b1_mem6_1b_an_alive_prover_keeps_its_credit_a_gone_one_has_none(alive):
-    """The reviewer's test_mem6_1b, inverted: X (2000 MB) alive, B (1000 MB) gone; a rise between
-    them changes nothing; a prune keeps X whole."""
-    from tests.test_round2_fixes2_memory import _ledger_manager  # noqa: PLC0415
-    sm, _snapf = _ledger_manager(10000)
-    sm.note_release(_Prover(2000, alive))  # X
-    b = _Prover(1000, alive)
-    sm.note_release(b)
-    alive.discard(b.ml_pid)  # B freed
-    assert _credit_mb(sm, 11000) == 2000
-    _prune(sm, 11000)
-    assert _credit_mb(sm, 11000) == 2000
-
-
-def test_b1_mem6_1c_an_expired_entry_takes_nothing_and_a_gone_one_neither(alive):
-    """The reviewer's test_mem6_1c, inverted: X expired (its prover still alive: the bound ends
-    the credit); B gone: no credit at all, before and after a prune."""
-    from tests.test_round2_fixes2_memory import _ledger_manager  # noqa: PLC0415
-    sm, _snapf = _ledger_manager(10000)
-    sm.note_release(_Prover(2000, alive))  # X
-    lock, ledger = sm._ledger()  # pylint: disable=protected-access
-    with lock:
-        ledger[0] = ledger[0][:-1] + (time.time() - 1.0,)  # X's 20 s have passed
-    b = _Prover(1000, alive)
-    sm.note_release(b)
-    alive.discard(b.ml_pid)
-    assert _credit_mb(sm, 9000) == 0
-    _prune(sm, 9000)
-    assert _credit_mb(sm, 9000) == 0 and ledger == []
-
-
-def test_b1_mem6_1d_the_facts_and_the_create_agree(monkeypatch, alive):
-    """The reviewer's test_mem6_1d, inverted: X (300) and Z (200) ended, both provers alive; Y idle
-    (300) is evicted and exits. Facts: 10700 - 300 - 500 + 2048 = 11948: admit; the create: 10400 -
-    500 + 2048 = 11948: admit."""
-    reading = {"mb": 10900.0}
-    sm = _create_manager(monkeypatch, reading)
-    _reads(sm, reading)
-    sm.memory.read()
-    sm.note_release(_Prover(300, alive))  # X
-    reading["mb"] = 10700.0
-    sm.memory.read()
-    sm.note_release(_Prover(200, alive))  # Z
-    y = _Prover(300, alive, on_close=lambda: reading.update(mb=reading["mb"] - 300))
-    sm._lru[y.session_id] = y  # pylint: disable=protected-access
-    said = sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]
-    got = asyncio.run(_create(sm))
-    if hasattr(got, "close"):
-        got.close()
-    assert said["admit"] is True and y.closed, said
-    assert type(got).__name__ != "MemoryPressure", got
-
-
-def test_b1_mem6_1e_one_rise_hides_no_later_close(alive):
-    """The reviewer's test_mem6_1e, inverted: X frees at once, a rise of 4000 MB elsewhere, three
-    1000 MB closes that free at once, a prune after each: nothing is still to come."""
-    from tests.test_round2_fixes2_memory import _ledger_manager  # noqa: PLC0415
-    sm, _snapf = _ledger_manager(10000)
-    x = _Prover(2000, alive)
-    sm.note_release(x)
-    alive.discard(x.ml_pid)
-    used = 12000.0
-    for _ in range(3):
-        p = _Prover(1000, alive)
-        sm.note_release(p)
-        alive.discard(p.ml_pid)
-        used -= 1000.0
-        _prune(sm, used)
-    assert _credit_mb(sm, used) == 0
-
-
-def test_b1_a_prover_whose_liveness_cannot_be_read_keeps_its_credit_to_the_bound(monkeypatch, alive):
-    """No pid: liveness unknown; the 20 s bound alone applies (the brief)."""
-    from tests.test_round2_fixes2_memory import _ledger_manager  # noqa: PLC0415
-    sm, _snapf = _ledger_manager(10000)
-    sm.note_release(_IdleSession(1500, lambda: None))  # never probed: no pid
-    assert _credit_mb(sm, 8000) == 1500  # a drop changes nothing either
 
 
 def test_b1_the_relief_waits_for_the_evicted_prover_to_exit(monkeypatch, alive):
@@ -354,20 +227,6 @@ def test_b3_r3c_a_tier_read_that_raises_any_error_does_not_stop_the_sweep(monkey
     sm.memory.read = broken  # type: ignore[method-assign]
     asyncio.run(sm.cleanup_once())
     assert order[0] == "read" and order.count("full_gc") == 3 and order[-1] == "relief", order
-
-
-def test_b3_a_prune_keeps_every_other_credit_unchanged(alive):
-    """MEM6-4: a prune never changes the credit of the entries it keeps."""
-    from tests.test_round2_fixes2_memory import _ledger_manager  # noqa: PLC0415
-    sm, _snapf = _ledger_manager(10000)
-    keep = [_Prover(mb, alive) for mb in (700, 1100)]
-    gone = _Prover(900, alive)
-    for p in (keep[0], gone, keep[1]):
-        sm.note_release(p)
-    alive.discard(gone.ml_pid)
-    before = _credit_mb(sm, 9000)
-    _prune(sm, 9000)
-    assert before == _credit_mb(sm, 9000) == 1800
 
 
 def test_b3_prover_alive_reads_the_process_table(tmp_path, monkeypatch):

@@ -221,7 +221,6 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 # concurrent create may have reserved meanwhile) and reserve
                 # with no await in between, so the next create sees this one.
                 extra = self.session_budget_bytes(normalized_field)
-                self.prune_release_ledger(snap)  # a real reading (MEM4-1)
                 if not self.admits_session(snap, normalized_field, extra):
                     raise self.create_refused(
                         where, snap
