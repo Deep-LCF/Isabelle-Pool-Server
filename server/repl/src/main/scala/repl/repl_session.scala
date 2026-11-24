@@ -329,6 +329,13 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
       case None    => Document_Utils.fill_check_not_run("no theory entered")
     }
 
+  /** Isabelle's record of every fact the theory stores (Q3; the fill job's final check). */
+  def fact_records(budget_ms: Long): String =
+    current_thy_info match {
+      case Some(_) => Document_Utils.fact_records_json(session, current_thy_node_name, budget_ms)
+      case None    => JSON.Format(JSON.Object("ok" -> false, "error" -> "no theory entered"))
+    }
+
   /** The fill job's probe (try0 / shape / nitpick) hosted on the command with the given report index. */
   def fill_probe_at_command(index: Int, subgoal: Int, try0_s: Int, nitpick_s: Int): String =
     current_thy_info match {

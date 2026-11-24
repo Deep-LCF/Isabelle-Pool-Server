@@ -156,6 +156,7 @@ ROW_OF_METHOD: Dict[str, str] = {
     "fill_check_at_command": "fill_check_at_command",
     "enter_thy": "enter_thy", "seal_document_load": "enter_thy",
     "strict_before": "strict_walk", "strict_after": "strict_walk",
+    "fact_records": "strict_walk",  # design A, Q3: a walk of the theory on its last command
     "exit": "exit", "store_lines_since": "store_lines_since", "full_gc": "full_gc",
 }
 

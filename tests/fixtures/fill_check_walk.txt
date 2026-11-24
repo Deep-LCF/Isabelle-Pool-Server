@@ -1,4 +1,4 @@
-# REPL.ML sha256 03fc4acf91e08c3198ec959c7f3ff08cc6b69a2879318db1d9eb4effa050a471
+# REPL.ML sha256 5d5f10648f6d33336a5a8095d79b31719f60e847dd28df78d7832a7029b21c52
 CASE M2 using m2_false by auto => proves=Scratch.t1	t1 | sorry=Scratch.m2_false	m2_false
 CASE simp-sorry by auto => proves=Scratch.t2	t2 | sorry=Scratch.bad	bad
 CASE ok rev => proves=Scratch.t3	t3 | check=ok

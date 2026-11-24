@@ -433,6 +433,30 @@ class SessionFillMixin:  # pylint: disable=too-few-public-methods
             self._release_request()
 
 
+    def fact_records(self, budget_s: float, http_timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Isabelle's record of every fact the theory stores (design A, Q3; the fill job's final
+        check), read on the document's last command before the theory's ``end``: ``{ok: True,
+        facts: [{fact, name, line, command, kind, oracles, rests_on, error}], statements: [{line,
+        command, kind}]}`` or ``{ok: False, error}`` (Scala ``Document_Utils.fact_records_json``).
+        Runs in the caller's operation; the JVM bounds the query by ``budget_s``."""
+        self.update_activity()
+        self._acquire_request()
+        try:
+            logger.info("running fact_records budget_s=%s", budget_s)
+            result = self._call_backend(
+                lambda: self.backend.raw.fact_records(int(budget_s * 1000)),
+                timeout=http_timeout or budget_s + Timeouts.BACKEND_GRACE_S,
+            )
+            try:
+                parsed = json.loads(result) if result else None
+            except (ValueError, TypeError):
+                parsed = None
+            if not isinstance(parsed, dict):
+                return {"ok": False, "error": "unparseable backend reply"}
+            return parsed
+        finally:
+            self._release_request()
+
 class MemoryAwareSession(SessionMemoryMixin, SessionFillMixin, _Isabelle_Session):
     """The session class the manager creates: a plain session + memory facts."""
 

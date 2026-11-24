@@ -58,6 +58,10 @@
                                                    the proof failed at its host, or
                                                    when the reading raised ("could not
                                                    be read: ...")
+     isabelle_pool_server_fact_records  []                  one line per fact the theory stores
+                                                   (Q3, design A): "fact\t<name>\t
+                                                   <where>\t<oracles>\t<rests_on>" or
+                                                   "failed\t<name>\t<where>\t<error>"
    Serves BOTH MCP workflows: the chunk-centric one queries the document tip,
    the LSP-like one hosts sledgehammer on the command at a given line, and the
    fill_sorries job hosts sledgehammer_fill / fill_probe on the command before
@@ -77,6 +81,7 @@ sig
   val checked_methods: int -> Toplevel.state -> string list -> (string * (string * string)) list
   val fill_check: int -> string -> Toplevel.state -> string list
   val fill_check_v5: int -> string -> Toplevel.state -> string list
+  val fact_records: Toplevel.state -> string list
   val mem_stats: unit -> string list
 end;
 
@@ -1252,6 +1257,38 @@ fun fill_check timeout_s text st =
     | Not_closed msg => ["checked=0", "error=" ^ msg]
     | Unreadable msg => ["checked=1", "skip_proof=0", "error=could not be read: " ^ msg]);
 
+(* Q3 (query isabelle_pool_server_fact_records): Isabelle's record of every fact the theory
+   stores itself, concealed ones left out (a statement's fact is never concealed), read in state
+   `st`, one walk for all (shared memo). One line per fact, tab-separated: "fact", its name,
+   where its name was bound (a command id and offsets under PIDE, a line here), its oracles and
+   the sorried theorems the walk names (comma-separated, short names); or "failed", its name,
+   where, and the error of a proof it rests on that failed *)
+fun fact_records st =
+  let
+    val thy = Proof_Context.theory_of (Toplevel.context_of st);
+    val facts = Global_Theory.facts_of thy;
+    val walk = oracle_walker Inttab.empty;
+    fun where_ name =
+      (case try (Name_Space.the_entry (Facts.space_of facts)) name of
+        SOME entry =>
+          Position.properties_of (Name_Space.entry_pos entry)
+          |> filter (fn (k, _) => member (op =) ["id", "line", "offset", "end_offset"] k)
+          |> map (fn (k, v) => k ^ ":" ^ v) |> space_implode ";"
+      | NONE => "");
+    fun record (name, ths) =
+      (case Exn.result (walk (SOME name)) (map (Thm.transfer thy) ths) of
+        Exn.Res (os, ns) =>
+          space_implode "\t" ["fact", name, where_ name,
+            space_implode "," (sort_strings (distinct (op =) (map Long_Name.base_name os))),
+            space_implode "," (sort_strings (map (short_name thy) ns))]
+      | Exn.Exn exn =>
+          space_implode "\t" ["failed", name, where_ name, translate_string
+            (fn "\t" => " " | c => c) (first_line exn)]);
+  in
+    Facts.dest_static false (map Global_Theory.facts_of (Theory.parents_of thy)) facts
+    |> map record
+  end;
+
 (* === Open subgoals === *)
 
 fun open_subgoals state =
@@ -1590,6 +1627,10 @@ val _ =
         val timeout_s = the_default 30 (Int.fromString (nth args 0));
         val text = (case drop 1 args of [] => "" | t :: _ => t);
       in List.app writeln_result (Repl.fill_check timeout_s text st) end);
+
+val _ =
+  Query_Operation.register {name = "isabelle_pool_server_fact_records", pri = 0}
+    (fn {state = st, writeln_result, ...} => List.app writeln_result (Repl.fact_records st));
 
 val _ =
   Query_Operation.register {name = "isabelle_pool_server_fill_probe", pri = 0}

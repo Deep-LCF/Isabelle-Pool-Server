@@ -157,6 +157,13 @@ trait Backend_Probes { this: ReplBackend =>
         skip_end = true).mkString("\n")
     }
 
+  /** Q3 (design A; the fill job's final check): Isabelle's record of every fact the theory
+   *  stores itself, read on the last command before the theory's `end`, as JSON
+   *  {ok, facts: [{fact, name, line, command, kind, oracles, rests_on, error}], statements:
+   *  [{line, command, kind}]} or {ok: false, error}; see Document_Utils.fact_records_json.
+   *  The query waits for every proof of the theory to finish, as reading a theorem does. */
+  def fact_records(budget_ms: Long): String = repl_session.fact_records(budget_ms)
+
   /** Isabelle session phase (`Ready`, `Terminated(...)`, ...); see
    *  Repl_Session.phase_string. */
   def session_phase(): String = repl_session.phase_string

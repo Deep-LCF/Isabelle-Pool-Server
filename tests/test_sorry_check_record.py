@@ -298,7 +298,8 @@ def test_the_lines_ml_writes_are_the_lines_scala_reads() -> None:
     for line in ('"checked=1"', '"checked=0"', '"skip_proof=" ^', 'prefix "oracle="',
                  'prefix "rests_on="', '"error=" ^', '"error=could not be read: " ^'):
         assert line in fill_check, line
-    json = scala[scala.index("def fill_check_at_command_json("):scala.index("def fill_check_budget_ms(")]
+    json = scala[scala.index("def fill_check_at_command_json("):
+                 scala.index("\n\n", scala.index("def fill_check_not_run("))]
     for key in ('values("checked")', 'values("skip_proof")', 'values("oracle")', 'values("rests_on")',
                 'values("error")'):
         assert key in json, key
@@ -333,17 +334,77 @@ def test_the_real_answers_fixture_is_the_record_s_server_mode() -> None:
 # --- A2: the lemmas (Q3) --------------------------------------------------------------------------
 
 
-@A2_LEMMAS
 def test_every_lemma_record_answers_as_specified_in_every_mode() -> None:
     _assert_modes("lemma", LEMMAS, LEMMA_FAILED_AT)
 
 
-@A2_LEMMAS
 def test_every_lemma_record_agrees_with_thm_oracles() -> None:
     """Each record's oracles are Isabelle's own Thm_Deps.all_oracles of the fact (the harness
     prints DISAGREES otherwise; a reading that raises raises in both)."""
     got = answers("lemma")
     assert got and not [a for modes in got.values() for a in modes.values() if "DISAGREES" in a]
+
+
+def test_the_fact_records_lines_ml_writes_are_the_lines_scala_reads() -> None:
+    """REPL.ML's fact_records writes "fact\\t<name>\\t<where>\\t<oracles>\\t<rests_on>" or
+    "failed\\t<name>\\t<where>\\t<error>"; Document_Utils.fact_records_json reads exactly those
+    and gives each fact {fact, name, line, command, kind, oracles, rests_on, error} (CONTRACT §2),
+    and the statements the lemmas belong to by Isabelle's keyword kinds, no hand-kept list."""
+    ml = REPL_ML.read_text(encoding="utf-8")
+    fn = ml[ml.index("fun fact_records st ="):]
+    fn = fn[:fn.index("\n\n")]
+    assert '["fact", name, where_ name,' in fn and '["failed", name, where_ name,' in fn
+    assert 'name = "isabelle_pool_server_fact_records"' in ml
+    scala = (ROOT / "server/repl/src/main/scala/repl/document_utils.scala").read_text(encoding="utf-8")
+    json_ = scala[scala.index("def fact_records_json("):scala.index("def fill_check_budget_ms(")]
+    assert '"isabelle_pool_server_fact_records_query"' in json_
+    assert 'case List("fact", name, where, oracles, rests_on) =>' in json_
+    assert 'case List("failed", name, where, error) =>' in json_
+    for key in ("fact", "name", "line", "command", "kind", "oracles", "rests_on", "error",
+                "statements", "ok"):
+        assert f'"{key}" ->' in json_, key
+    assert "Keyword.theory_goal_kinds" in json_ and "skip_end = true" in json_
+
+
+class _RecordsRaw:
+    def __init__(self, reply: str) -> None:
+        self.reply, self.calls = reply, []  # type: ignore[var-annotated]
+
+    def fact_records(self, budget_ms: int) -> str:
+        self.calls.append(budget_ms)
+        return self.reply
+
+
+def _records_session(reply: str):  # type: ignore[no-untyped-def]
+    import concurrent.futures  # pylint: disable=import-outside-toplevel
+    import uuid  # pylint: disable=import-outside-toplevel
+    from server.app.services.session_memory import MemoryAwareSession  # pylint: disable=import-outside-toplevel
+
+    class _Backend:
+        def __init__(self) -> None:
+            self.raw = _RecordsRaw(reply)
+
+        def submit(self, fn):  # type: ignore[no-untyped-def]
+            fut: concurrent.futures.Future = concurrent.futures.Future()
+            fut.set_result(fn())
+            return fut
+
+        def close(self) -> None:
+            return None
+
+    return MemoryAwareSession(
+        session_id=uuid.uuid4(), session_theories=[], loaded_theories=["x"], dependency_key="k",
+        wrapper_theory=None, session_field="HOL", backend=_Backend(), task_group="default")
+
+
+def test_the_session_reads_the_fact_records_with_its_budget() -> None:
+    reply = {"ok": True, "facts": [{"fact": "Scratch.hc", "name": "hc", "line": 10, "command": "lemma",
+                                    "kind": "thy_goal_stmt", "oracles": ["skip_proof"], "rests_on": ["ha"],
+                                    "error": None}],
+             "statements": [{"line": 10, "command": "lemma", "kind": "thy_goal_stmt"}]}
+    s = _records_session(json.dumps(reply))
+    assert s.fact_records(2.5) == reply and s.backend.raw.calls == [2500]
+    assert _records_session("not json").fact_records(1.0) == {"ok": False, "error": "unparseable backend reply"}
 
 
 # --- A4: the interactive check --------------------------------------------------------------------

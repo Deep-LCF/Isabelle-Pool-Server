@@ -997,6 +997,73 @@ object Document_Utils {
     JSON.Format(JSON.Object("checked" -> false, "skip_proof" -> false, "oracles" -> Nil,
       "rests_on" -> Nil, "error" -> error))
 
+  /** Q3 (design A; the fill job's final check): Isabelle's record of every fact the theory
+   *  stores itself, read by REPL.ML `fact_records` on the node's last command before the
+   *  theory's `end` (the state the theory closed with). JSON {ok: true, facts, statements}:
+   *  facts, one per stored fact: {fact (qualified name), name (short name), line (1-based line
+   *  of the command that bound its name; null when not this node's), command (that command's
+   *  keyword), kind (its keyword kind, e.g. "thy_goal_stmt"), oracles (every oracle it rests
+   *  on, short names, sorted), rests_on (the sorried theorems the walk names, short names),
+   *  error (null, or the error of a proof it rests on that failed: then `oracles` and
+   *  `rests_on` are empty, nothing could be read)}; statements: every command of the node whose
+   *  keyword kind is a theory goal (Keyword.theory_goal_kinds), {line, command, kind}, so a
+   *  statement that stores no fact (an unnamed lemma) is seen too. {ok: false, error} when the
+   *  query did not answer within `budget_ms`, or failed. */
+  def fact_records_json(
+      session: Headless.Session,
+      node_name: Document.Node.Name,
+      budget_ms: Long
+  ): String =
+    current_state_host(session, node_name, skip_end = true) match {
+      case None => JSON.Format(JSON.Object("ok" -> true, "facts" -> Nil, "statements" -> Nil))
+      case Some(host) =>
+        val (done, content, errors) = overlay_query(
+          session, node_name, host, "isabelle_pool_server_fact_records_query", Nil, budget_ms)
+        if (!done)
+          JSON.Format(JSON.Object("ok" -> false,
+            "error" -> s"the fact records timed out (budget ${budget_ms / 1000L}s)"))
+        else if (errors.nonEmpty) JSON.Format(JSON.Object("ok" -> false, "error" -> errors.head))
+        else {
+          val snapshot = current_node_snapshot(session, node_name)
+          val node = snapshot.node
+          val kinds = node.syntax.map(_.keywords.kinds).getOrElse(Map.empty[String, String])
+          val by_id: Map[Long, Command] =
+            node.command_iterator().map { case (c, _) => c.id -> c }.toMap
+          def command_fields(command: Option[Command]): JSON.Object.T =
+            JSON.Object(
+              "line" -> (command.flatMap(node.command_start_line) match {
+                case Some(line) => line
+                case None => null }),
+              "command" -> command.map(_.span.name).orNull,
+              "kind" -> command.flatMap(c => kinds.get(c.span.name)).orNull)
+          def bound_by(where: String): Option[Command] =
+            space_explode(';', where).collectFirst {
+              case kv if kv.startsWith("id:") => kv.stripPrefix("id:").toLongOption
+            }.flatten.flatMap(by_id.get)
+          def short(name: String): String = space_explode('.', name).drop(1).mkString(".")
+          def names(field: String): List[String] = space_explode(',', field).filter(_.nonEmpty)
+          val facts: List[JSON.T] = content.flatMap { line =>
+            space_explode('\t', line) match {
+              case List("fact", name, where, oracles, rests_on) =>
+                Some(JSON.Object("fact" -> name, "name" -> short(name)) ++
+                  command_fields(bound_by(where)) ++
+                  JSON.Object("oracles" -> names(oracles), "rests_on" -> names(rests_on),
+                    "error" -> null))
+              case List("failed", name, where, error) =>
+                Some(JSON.Object("fact" -> name, "name" -> short(name)) ++
+                  command_fields(bound_by(where)) ++
+                  JSON.Object("oracles" -> Nil, "rests_on" -> Nil, "error" -> error))
+              case _ => None
+            }
+          }
+          val statements: List[JSON.T] =
+            node.command_iterator().map(_._1).filter(c =>
+              !c.is_ignored && kinds.get(c.span.name).exists(Keyword.theory_goal_kinds.contains))
+              .map(c => command_fields(Some(c))).toList
+          JSON.Format(JSON.Object("ok" -> true, "facts" -> facts, "statements" -> statements))
+        }
+    }
+
   /** The fill check's overlay budget: the replay's own timeout and a margin for the walk,
    *  the snapshot and an interrupt that reaches a busy tactic late (measured: 10 s for 3). */
   def fill_check_budget_ms(check_s: Int): Long = (check_s.toLong + 30L) * 1000L

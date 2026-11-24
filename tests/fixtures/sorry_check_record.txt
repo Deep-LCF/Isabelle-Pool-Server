@@ -1,4 +1,4 @@
-# REPL.ML sha256 03fc4acf91e08c3198ec959c7f3ff08cc6b69a2879318db1d9eb4effa050a471
+# REPL.ML sha256 5d5f10648f6d33336a5a8095d79b31719f60e847dd28df78d7832a7029b21c52
 CASE mode document [plain] => proofs_level=0 interactive=true parallel_proofs()=0 worker=true fork_by=false
 CASE mode check [plain] => proofs_level=0 interactive=false parallel_proofs()=1 worker=true fork_by=false
 CASE mode document [parallel] => proofs_level=0 interactive=true parallel_proofs()=3 worker=true fork_by=true
@@ -245,3 +245,123 @@ CASE row a failed case beside a sorry rule (SORRY6-1) [parallel] => checked=1 | 
 CASE wrap a failed case beside a sorry rule (SORRY6-1) [parallel] => direct=ok | this=
 CASE row a failed case beside a sorry rule (SORRY6-1) [parallel, check in a worker] => checked=1 | skip_proof=0
 CASE wrap a failed case beside a sorry rule (SORRY6-1) [parallel, check in a worker] => direct=ok | this=
+CASE lemma clean: by simp [plain] => c1 line:6: oracles= rests_on=
+CASE lemma clean: by simp [parallel] => c1 line:6: oracles= rests_on=
+CASE lemma clean: by simp [parallel, check in a worker] => c1 line:6: oracles= rests_on=
+CASE lemma clean: using a clean lemma [plain] => c2 line:6: oracles= rests_on=
+CASE lemma clean: using a clean lemma [parallel] => c2 line:6: oracles= rests_on=
+CASE lemma clean: using a clean lemma [parallel, check in a worker] => c2 line:6: oracles= rests_on=
+CASE lemma clean: an Isar proof [plain] => c3 line:6: oracles= rests_on=
+CASE lemma clean: an Isar proof [parallel] => c3 line:6: oracles= rests_on=
+CASE lemma clean: an Isar proof [parallel, check in a worker] => c3 line:6: oracles= rests_on=
+CASE lemma clean: an apply chain on two subgoals [plain] => c4 line:6: oracles= rests_on=
+CASE lemma clean: an apply chain on two subgoals [parallel] => c4 line:6: oracles= rests_on=
+CASE lemma clean: an apply chain on two subgoals [parallel, check in a worker] => c4 line:6: oracles= rests_on=
+CASE lemma clean: a have host [plain] => c5 line:6: oracles= rests_on=
+CASE lemma clean: a have host [parallel] => c5 line:6: oracles= rests_on=
+CASE lemma clean: a have host [parallel, check in a worker] => c5 line:6: oracles= rests_on=
+CASE lemma a sorry lemma used by name [plain] => d1 line:6: oracles=skip_proof rests_on=m2_false
+CASE lemma a sorry lemma used by name [parallel] => d1 line:6: oracles=skip_proof rests_on=m2_false
+CASE lemma a sorry lemma used by name [parallel, check in a worker] => d1 line:6: oracles=skip_proof rests_on=m2_false
+CASE lemma a simp rule resting on sorry [plain] => d2 line:6: oracles=skip_proof rests_on=bad
+CASE lemma a simp rule resting on sorry [parallel] => d2 line:6: oracles=skip_proof rests_on=bad
+CASE lemma a simp rule resting on sorry [parallel, check in a worker] => d2 line:6: oracles=skip_proof rests_on=bad
+CASE lemma an Isar proof resting on a sorry lemma [plain] => d3 line:6: oracles=skip_proof rests_on=m2_false
+CASE lemma an Isar proof resting on a sorry lemma [parallel] => d3 line:6: oracles=skip_proof rests_on=m2_false
+CASE lemma an Isar proof resting on a sorry lemma [parallel, check in a worker] => d3 line:6: oracles=skip_proof rests_on=m2_false
+CASE lemma a have host, the proof uses a sorry lemma [plain] => d4 line:6: oracles=skip_proof rests_on=m2_false
+CASE lemma a have host, the proof uses a sorry lemma [parallel] => d4 line:6: oracles=skip_proof rests_on=m2_false
+CASE lemma a have host, the proof uses a sorry lemma [parallel, check in a worker] => d4 line:6: oracles=skip_proof rests_on=m2_false
+CASE lemma a have sorry fact used (ISA-1) [plain] => h1 line:6: oracles=skip_proof rests_on=
+CASE lemma a have sorry fact used (ISA-1) [parallel] => h1 line:6: oracles=skip_proof rests_on=
+CASE lemma a have sorry fact used (ISA-1) [parallel, check in a worker] => h1 line:6: oracles=skip_proof rests_on=
+CASE lemma a have sorry fact not used (ISA-1c) [plain] => h2 line:6: oracles= rests_on=
+CASE lemma a have sorry fact not used (ISA-1c) [parallel] => h2 line:6: oracles= rests_on=
+CASE lemma a have sorry fact not used (ISA-1c) [parallel, check in a worker] => h2 line:6: oracles= rests_on=
+CASE lemma a lemma that keeps a sorry, used (SORRY3-1a) [plain] => ha line:6: oracles=skip_proof rests_on= | hc line:10: oracles=skip_proof rests_on=ha
+CASE lemma a lemma that keeps a sorry, used (SORRY3-1a) [parallel] => ha line:6: oracles=skip_proof rests_on= | hc line:10: oracles=skip_proof rests_on=ha
+CASE lemma a lemma that keeps a sorry, used (SORRY3-1a) [parallel, check in a worker] => ha line:6: oracles=skip_proof rests_on= | hc line:10: oracles=skip_proof rests_on=ha
+CASE lemma control: that lemma with both subgoals proved (SORRY3-1a) [plain] => ha0 line:6: oracles= rests_on= | hc0 line:10: oracles= rests_on=
+CASE lemma control: that lemma with both subgoals proved (SORRY3-1a) [parallel] => ha0 line:6: oracles= rests_on= | hc0 line:10: oracles= rests_on=
+CASE lemma control: that lemma with both subgoals proved (SORRY3-1a) [parallel, check in a worker] => ha0 line:6: oracles= rests_on= | hc0 line:10: oracles= rests_on=
+CASE lemma instance sorry, by (rule add.commute) (SORRY3-4) [plain] => ti line:13: oracles=skip_proof rests_on=arity_ab_semigroup_add_foo
+CASE lemma instance sorry, by (rule add.commute) (SORRY3-4) [parallel] => ti line:13: oracles=skip_proof rests_on=arity_ab_semigroup_add_foo
+CASE lemma instance sorry, by (rule add.commute) (SORRY3-4) [parallel, check in a worker] => ti line:13: oracles=skip_proof rests_on=arity_ab_semigroup_add_foo
+CASE lemma instance sorry, by simp (SORRY3-4) [plain] => ti2 line:13: oracles=skip_proof rests_on=arity_ab_semigroup_add_foo
+CASE lemma instance sorry, by simp (SORRY3-4) [parallel] => ti2 line:13: oracles=skip_proof rests_on=arity_ab_semigroup_add_foo
+CASE lemma instance sorry, by simp (SORRY3-4) [parallel, check in a worker] => ti2 line:13: oracles=skip_proof rests_on=arity_ab_semigroup_add_foo
+CASE lemma f.simps after termination sorry [plain] => i3 line:9: oracles=skip_proof rests_on=
+CASE lemma f.simps after termination sorry [parallel] => i3 line:9: oracles=skip_proof rests_on=
+CASE lemma f.simps after termination sorry [parallel, check in a worker] => i3 line:9: oracles=skip_proof rests_on=
+CASE lemma obtain sorry, the proof uses the fact (SORRY3-2, ISA-3) [plain] => o1 line:6: oracles=skip_proof rests_on=
+CASE lemma obtain sorry, the proof uses the fact (SORRY3-2, ISA-3) [parallel] => o1 line:6: oracles=skip_proof rests_on=
+CASE lemma obtain sorry, the proof uses the fact (SORRY3-2, ISA-3) [parallel, check in a worker] => o1 line:6: oracles=skip_proof rests_on=
+CASE lemma obtain sorry, the proof does not use the fact (ISA-3c) [plain] => o2 line:6: oracles=skip_proof rests_on=
+CASE lemma obtain sorry, the proof does not use the fact (ISA-3c) [parallel] => o2 line:6: oracles=skip_proof rests_on=
+CASE lemma obtain sorry, the proof does not use the fact (ISA-3c) [parallel, check in a worker] => o2 line:6: oracles=skip_proof rests_on=
+CASE lemma the obtain chain (SORRY6-4) [plain] => o3 line:6: oracles=skip_proof rests_on=
+CASE lemma the obtain chain (SORRY6-4) [parallel] => o3 line:6: oracles=skip_proof rests_on=
+CASE lemma the obtain chain (SORRY6-4) [parallel, check in a worker] => o3 line:6: oracles=skip_proof rests_on=
+CASE lemma a found Isar proof whose have uses the obtained fact (SORRY7-1) [plain] => o4 line:6: oracles=skip_proof rests_on=
+CASE lemma a found Isar proof whose have uses the obtained fact (SORRY7-1) [parallel] => o4 line:6: oracles=skip_proof rests_on=
+CASE lemma a found Isar proof whose have uses the obtained fact (SORRY7-1) [parallel, check in a worker] => o4 line:6: oracles=skip_proof rests_on=
+CASE lemma a found Isar proof whose have is unrelated (RV6-1) [plain] => o4b line:6: oracles=skip_proof rests_on=
+CASE lemma a found Isar proof whose have is unrelated (RV6-1) [parallel] => o4b line:6: oracles=skip_proof rests_on=
+CASE lemma a found Isar proof whose have is unrelated (RV6-1) [parallel, check in a worker] => o4b line:6: oracles=skip_proof rests_on=
+CASE lemma an unrelated have beside an obtain sorry (RV6-1, ISA-P1) [plain] => o5 line:6: oracles=skip_proof rests_on=
+CASE lemma an unrelated have beside an obtain sorry (RV6-1, ISA-P1) [parallel] => o5 line:6: oracles=skip_proof rests_on=
+CASE lemma an unrelated have beside an obtain sorry (RV6-1, ISA-P1) [parallel, check in a worker] => o5 line:6: oracles=skip_proof rests_on=
+CASE lemma a have derived from the obtained fact (ISA-P2) [plain] => o6 line:6: oracles=skip_proof rests_on=
+CASE lemma a have derived from the obtained fact (ISA-P2) [parallel] => o6 line:6: oracles=skip_proof rests_on=
+CASE lemma a have derived from the obtained fact (ISA-P2) [parallel, check in a worker] => o6 line:6: oracles=skip_proof rests_on=
+CASE lemma consider sorry, a case fact used (decision 4, ISA-4) [plain] => q1 line:6: oracles=skip_proof rests_on=
+CASE lemma consider sorry, a case fact used (decision 4, ISA-4) [parallel] => q1 line:6: oracles=skip_proof rests_on=
+CASE lemma consider sorry, a case fact used (decision 4, ISA-4) [parallel, check in a worker] => q1 line:6: oracles=skip_proof rests_on=
+CASE lemma consider sorry, a case fact not used (ISA-4c) [plain] => q2 line:6: oracles=skip_proof rests_on=
+CASE lemma consider sorry, a case fact not used (ISA-4c) [parallel] => q2 line:6: oracles=skip_proof rests_on=
+CASE lemma consider sorry, a case fact not used (ISA-4c) [parallel, check in a worker] => q2 line:6: oracles=skip_proof rests_on=
+CASE lemma a closed case premise used through metis (SORRY7-2) [plain] => q3 line:7: oracles=skip_proof rests_on=
+CASE lemma a closed case premise used through metis (SORRY7-2) [parallel] => q3 line:7: oracles=skip_proof rests_on=
+CASE lemma a closed case premise used through metis (SORRY7-2) [parallel, check in a worker] => q3 line:7: oracles=skip_proof rests_on=
+CASE lemma a sorry induction rule, the step uses its hypothesis (decision 4, ISA-5) [plain] => my_ind line:6: oracles=skip_proof rests_on= | i1 line:7: oracles=skip_proof rests_on=my_ind
+CASE lemma a sorry induction rule, the step uses its hypothesis (decision 4, ISA-5) [parallel] => my_ind line:6: oracles=skip_proof rests_on= | i1 line:7: oracles=skip_proof rests_on=my_ind
+CASE lemma a sorry induction rule, the step uses its hypothesis (decision 4, ISA-5) [parallel, check in a worker] => my_ind line:6: oracles=skip_proof rests_on= | i1 line:7: oracles=skip_proof rests_on=my_ind
+CASE lemma termination sorry, f.induct's hypothesis (ISA-6) [plain] => g.induct line:8: oracles=skip_proof rests_on= | i2 line:9: oracles=skip_proof rests_on=g.induct
+CASE lemma termination sorry, f.induct's hypothesis (ISA-6) [parallel] => g.induct line:8: oracles=skip_proof rests_on= | i2 line:9: oracles=skip_proof rests_on=g.induct
+CASE lemma termination sorry, f.induct's hypothesis (ISA-6) [parallel, check in a worker] => g.induct line:8: oracles=skip_proof rests_on= | i2 line:9: oracles=skip_proof rests_on=g.induct
+CASE lemma apply style, subgoal premises after a sorry rule (ISA-7) [plain] => i4 line:7: oracles=skip_proof rests_on=my_ind
+CASE lemma apply style, subgoal premises after a sorry rule (ISA-7) [parallel] => i4 line:7: oracles=skip_proof rests_on=my_ind
+CASE lemma apply style, subgoal premises after a sorry rule (ISA-7) [parallel, check in a worker] => i4 line:7: oracles=skip_proof rests_on=my_ind
+CASE lemma a sorry in another case (ISA-8) [plain] => i5 line:6: oracles=skip_proof rests_on=
+CASE lemma a sorry in another case (ISA-8) [parallel] => i5 line:6: oracles=skip_proof rests_on=
+CASE lemma a sorry in another case (ISA-8) [parallel, check in a worker] => i5 line:6: oracles=skip_proof rests_on=
+CASE lemma apply-style host: the host's sorry lemma used again (SORRY3-1b) [plain] => a line:8: oracles=skip_proof rests_on=b
+CASE lemma apply-style host: the host's sorry lemma used again (SORRY3-1b) [parallel] => a line:8: oracles=skip_proof rests_on=b
+CASE lemma apply-style host: the host's sorry lemma used again (SORRY3-1b) [parallel, check in a worker] => a line:8: oracles=skip_proof rests_on=b
+CASE lemma apply-style host: a clean proof after a sorry lemma's step (SORRY3-1b) [plain] => a2 line:8: oracles=skip_proof rests_on=b
+CASE lemma apply-style host: a clean proof after a sorry lemma's step (SORRY3-1b) [parallel] => a2 line:8: oracles=skip_proof rests_on=b
+CASE lemma apply-style host: a clean proof after a sorry lemma's step (SORRY3-1b) [parallel, check in a worker] => a2 line:8: oracles=skip_proof rests_on=b
+CASE lemma apply-style host after a subgoal sorry sibling (SORRY3-1a) [plain] => a3 line:6: oracles=skip_proof rests_on=
+CASE lemma apply-style host after a subgoal sorry sibling (SORRY3-1a) [parallel] => a3 line:6: oracles=skip_proof rests_on=
+CASE lemma apply-style host after a subgoal sorry sibling (SORRY3-1a) [parallel, check in a worker] => a3 line:6: oracles=skip_proof rests_on=
+CASE lemma apply-style host, two subgoals, a chain resting on a simp sorry rule [plain] => a5 line:6: oracles=skip_proof rests_on=bad
+CASE lemma apply-style host, two subgoals, a chain resting on a simp sorry rule [parallel] => a5 line:6: oracles=skip_proof rests_on=bad
+CASE lemma apply-style host, two subgoals, a chain resting on a simp sorry rule [parallel, check in a worker] => a5 line:6: oracles=skip_proof rests_on=bad
+CASE lemma a schematic host goal, clean [plain] => s1 line:6: oracles= rests_on=
+CASE lemma a schematic host goal, clean [parallel] => s1 line:6: oracles= rests_on=
+CASE lemma a schematic host goal, clean [parallel, check in a worker] => s1 line:6: oracles= rests_on=
+CASE lemma a schematic host goal, the proof uses a sorry lemma [plain] => s2 line:6: oracles=skip_proof rests_on=m2_false
+CASE lemma a schematic host goal, the proof uses a sorry lemma [parallel] => s2 line:6: oracles=skip_proof rests_on=m2_false
+CASE lemma a schematic host goal, the proof uses a sorry lemma [parallel, check in a worker] => s2 line:6: oracles=skip_proof rests_on=m2_false
+CASE lemma an unnamed lemma [plain] => stored: none
+CASE lemma an unnamed lemma [parallel] => stored: none
+CASE lemma an unnamed lemma [parallel, check in a worker] => stored: none
+CASE lemma a found proof that does not close its goal [plain] => document stops: Failed to finish proof (line 7):
+CASE lemma a found proof that does not close its goal [parallel] => n1 line:6: failed=Failed to finish proof (line 7):
+CASE lemma a found proof that does not close its goal [parallel, check in a worker] => n1 line:6: failed=Failed to finish proof (line 7):
+CASE lemma the found proof uses a fact whose proof failed [plain] => document stops: Failed to apply initial proof method (line 8):
+CASE lemma the found proof uses a fact whose proof failed [parallel] => fp line:6: failed=Failed to apply initial proof method (line 8):
+CASE lemma the found proof uses a fact whose proof failed [parallel, check in a worker] => fp line:6: failed=Failed to apply initial proof method (line 8):
+CASE lemma a failed case beside a sorry rule (SORRY6-1) [plain] => document stops: Failed to apply initial proof method (line 9):
+CASE lemma a failed case beside a sorry rule (SORRY6-1) [parallel] => lf line:7: failed=Failed to apply initial proof method (line 9):
+CASE lemma a failed case beside a sorry rule (SORRY6-1) [parallel, check in a worker] => lf line:7: failed=Failed to apply initial proof method (line 9):
