@@ -942,19 +942,16 @@ object Document_Utils {
     }
   }
 
-  /** The fill job's check of a found proof (FILL2-10, round 2 fixes E4), hosted like
-   *  `fill_probe_at_command_json`: runs the `isabelle_pool_server_fill_check` op, which
-   *  replays `text` from the command's state with a `check_s` timeout and walks the
-   *  theorems its derivation uses. JSON: {checked: true, sorry: [{name, short}],
-   *  sorry_local: [{name, key}], sorry_unnamed, sorry_hyp: [{name, key, rests}],
-   *  may_rest_on: [{name, key, via}], prior: [label], proves: [{name, short}], proves_local:
-   *  [{name, key}]} (empty `sorry*`: the proof rests on no sorry; `sorry_hyp`: an assumption
-   *  the proof uses whose block rests on sorry, with the (qualified, short) names it rests on,
-   *  "?" for an unnamed sorry; `may_rest_on`: an assumption resting on sorry that reaches the
-   *  proof only through `via`, a theorem Isabelle proved in parallel (not a refusal); `prior`:
-   *  what the host goal and its blocks already rested on; `proves*`: the names the target's
-   *  statement stores) or {checked: false, error, proves, proves_local} (the proof could not
-   *  be checked). A local fact's `key` is where its name was bound. */
+  /** The fill job's check of a found proof (Q1, design A; CONTRACT §1), hosted like
+   *  `fill_probe_at_command_json`: runs the `isabelle_pool_server_fill_check` op, which replays
+   *  `text` at the command's state on a goal of its own (`check_s` timeout) and reads Isabelle's
+   *  oracles of the theorem it closes (REPL.ML `fill_check`). JSON, always these five keys:
+   *  checked (the found proof ran at its host and closed its goal), skip_proof (that theorem
+   *  holds the `skip_proof` oracle: a sorry), oracles (every oracle of it, short names, sorted),
+   *  rests_on (the sorried theorems the walk names, short names; [] when none can be named),
+   *  error (null; or Isabelle's line when the found proof failed at its host, `checked` false;
+   *  or "could not be read: <line>" when the reading raised, a fact it uses whose own proof
+   *  failed, `checked` true; or why the check could not run, `checked` false). */
   def fill_check_at_command_json(
       session: Headless.Session,
       node_name: Document.Node.Name,
@@ -965,13 +962,12 @@ object Document_Utils {
     val snapshot = node_snapshot(session, node_name)
     val commands = snapshot.node.command_iterator().toList
     if (snapshot.is_outdated)  // the index would name a command of the previous version (IR-34)
-      JSON.Format(JSON.Object("checked" -> false, "outdated" -> true, "error" -> OUTDATED_SNAPSHOT))
+      fill_check_not_run(OUTDATED_SNAPSHOT)
     else if (index < 0 || index >= commands.length)
-      JSON.Format(JSON.Object("checked" -> false, "error" -> s"no command with index $index"))
+      fill_check_not_run(s"no command with index $index")
     else {
       val (command, _) = commands(index)
-      if (command.is_ignored)
-        JSON.Format(JSON.Object("checked" -> false, "error" -> s"command $index is not a proper command"))
+      if (command.is_ignored) fill_check_not_run(s"command $index is not a proper command")
       else {
         val budget = fill_check_budget_ms(check_s)
         val (done, content, errors) = overlay_query(
@@ -979,60 +975,27 @@ object Document_Utils {
           List(check_s.toString, text), budget)
         def values(key: String): List[String] =
           content.collect { case l if l.startsWith(key + "=") => l.stripPrefix(key + "=") }
-        // a local key names its statement's command by id; the report index is the same in
-        // every session holding this text (a parallel job's helpers), the id is not
-        val index_of_id: Map[Long, Int] =
-          commands.zipWithIndex.map { case ((c, _), i) => c.id -> i }.toMap
-        def stable(key: String): String =
-          space_explode(';', key).map { kv =>
-            if (kv.startsWith("id:"))
-              kv.stripPrefix("id:").toLongOption.flatMap(index_of_id.get).map(i => s"cmd:$i").getOrElse(kv)
-            else kv
-          }.mkString(";")
-        def pairs(key: String, second: String): List[JSON.T] =
-          values(key).map { v =>
-            val name = v.takeWhile(_ != '\t')
-            val rest = v.dropWhile(_ != '\t').drop(1)
-            JSON.Object("name" -> name, second -> (if (second == "key") stable(rest) else rest))
-          }
-        val proves = JSON.Object("proves" -> pairs("proves", "short"),
-          "proves_local" -> pairs("proves_local", "key"))
-        if (!done)
-          JSON.Format(JSON.Object("checked" -> false,
-            "error" -> s"the check timed out (budget ${budget / 1000L}s)"))
+        if (!done) fill_check_not_run(s"the check timed out (budget ${budget / 1000L}s)")
         else if (errors.nonEmpty)
-          JSON.Format(JSON.Object("checked" -> false,
-            "error" -> (if (errors.head.contains("Unknown proof context"))
-                          s"no open goal at command $index"
-                        else errors.head)))
-        else if (values("error").nonEmpty)
-          JSON.Format(proves ++ JSON.Object("checked" -> false, "error" -> values("error").head))
-        else if (values("check").isEmpty && values("sorry").isEmpty &&
-                 values("sorry_local").isEmpty && values("sorry_unnamed").isEmpty &&
-                 values("sorry_hyp").isEmpty)
-          JSON.Format(proves ++ JSON.Object("checked" -> false, "error" -> "the check gave no answer"))
+          fill_check_not_run(
+            if (errors.head.contains("Unknown proof context")) s"no open goal at command $index"
+            else errors.head)
+        else if (values("checked").isEmpty) fill_check_not_run("the check gave no answer")
         else
-          JSON.Format(proves ++ JSON.Object(
-            "checked" -> true,
-            "sorry" -> pairs("sorry", "short"),
-            "sorry_local" -> pairs("sorry_local", "key"),
-            "sorry_unnamed" -> values("sorry_unnamed").nonEmpty,
-            "sorry_hyp" -> values("sorry_hyp").map { v =>
-              val f = space_explode('\t', v)  // explicit nulls: Isabelle's own split
-              JSON.Object("name" -> f.headOption.getOrElse(""),
-                "key" -> stable(f.lift(1).getOrElse("")), "rests" -> f.drop(2))
-            },
-            // fifth fix round A2 (RV6-1, owner Q8-3 (i)): an assumption resting on sorry that
-            // reaches the proof only through a theorem Isabelle proved in parallel (`via`)
-            "may_rest_on" -> values("may_rest_on").map { v =>
-              val f = space_explode('\t', v)
-              JSON.Object("name" -> f.headOption.getOrElse(""),
-                "key" -> stable(f.lift(1).getOrElse("")), "via" -> f.drop(2).mkString("\t"))
-            },
-            "prior" -> values("prior")))
+          JSON.Format(JSON.Object(
+            "checked" -> values("checked").contains("1"),
+            "skip_proof" -> values("skip_proof").contains("1"),
+            "oracles" -> values("oracle"),
+            "rests_on" -> values("rests_on"),
+            "error" -> values("error").headOption.orNull))
       }
     }
   }
+
+  /** The check's answer when it did not run: CONTRACT §1's object, `checked` false. */
+  def fill_check_not_run(error: String): String =
+    JSON.Format(JSON.Object("checked" -> false, "skip_proof" -> false, "oracles" -> Nil,
+      "rests_on" -> Nil, "error" -> error))
 
   /** The fill check's overlay budget: the replay's own timeout and a margin for the walk,
    *  the snapshot and an interrupt that reaches a busy tactic late (measured: 10 s for 3). */

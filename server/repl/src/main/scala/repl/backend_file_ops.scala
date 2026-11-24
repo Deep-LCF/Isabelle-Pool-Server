@@ -178,10 +178,10 @@ trait Backend_File_Ops { this: ReplBackend =>
     repl_session.sledgehammer_at_command(index, subgoal, timeout_s, max_proofs, provers, true, keep)
   }
 
-  /** The fill job's check of a found proof (FILL2-10): `text` replayed from the state of the
-   *  command with report index `index` (`check_s` timeout), and the theorems its derivation
-   *  uses walked for `sorry`. JSON: {checked, sorry, sorry_local, sorry_unnamed} or
-   *  {checked:false, error}. */
+  /** The fill job's check of a found proof (Q1, design A): `text` replayed at the state of the
+   *  command with report index `index` (`check_s` timeout), and Isabelle's oracles of the
+   *  theorem it closes read. JSON: {checked, skip_proof, oracles, rests_on, error}
+   *  (Document_Utils.fill_check_at_command_json). */
   def fill_check_at_command(index: Int, text: String, check_s: Int): String = {
     Repl_Output.reset()
     repl_session.fill_check_at_command(index, text, check_s)

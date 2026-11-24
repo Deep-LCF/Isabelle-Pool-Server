@@ -184,15 +184,6 @@ def test_both_sledgehammer_routes_carry_may_rest_on() -> None:
         assert "sledgehammer_may_rest_on(" in src and "may_rest_on=" in src, mod.__name__
 
 
-def test_the_key_ml_writes_is_the_key_scala_reads() -> None:
-    from pathlib import Path  # pylint: disable=import-outside-toplevel
-    root = Path(__file__).resolve().parents[1]
-    ml = (root / "server/repl/src/ml/REPL.ML").read_text(encoding="utf-8")
-    scala = (root / "server/repl/src/main/scala/repl/document_utils.scala").read_text(encoding="utf-8")
-    assert 'fun may_line (name, key, via) = "may_rest_on=" ^' in ml
-    assert 'values("may_rest_on")' in scala and '"via" ->' in scala
-
-
 def test_the_known_limits_list_holds_the_unknown_rule_and_no_longer_lists_the_traced_chain() -> None:
     from tests.test_round2_fixes5_a1 import _limits  # pylint: disable=import-outside-toplevel
     limits = _limits()

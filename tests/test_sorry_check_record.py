@@ -35,9 +35,9 @@ from typing import Dict, List, Tuple
 
 import pytest
 
-#: tests first (A0): the record is written by the items that implement it (A1 rows, A2 lemmas,
-#: A4 the interactive check); until then every test here fails
-pytestmark = pytest.mark.xfail(strict=True, reason="A0: no record yet (A1, A2, A4 write it)")
+#: tests first (A0): the record is written by the items that implement it; until then these fail
+A2_LEMMAS = pytest.mark.xfail(strict=True, reason="the lemma records come with A2 (Q3)")
+A4_INTERACTIVE = pytest.mark.xfail(strict=True, reason="the interactive check comes with A4")
 
 ROOT = Path(__file__).resolve().parents[1]
 RECORD = ROOT / "tests/fixtures/sorry_check_record.txt"
@@ -271,7 +271,7 @@ def test_the_check_s_own_goal_changes_no_found_proof() -> None:
     the check ran it to its end (``checked=1``), and at an Isar host ``this`` holds the oracles the
     row reads (or both readings raise)."""
     rows, wraps = answers("row"), answers("wrap")
-    assert set(rows) == set(wraps)
+    assert wraps and set(rows) == set(wraps)
     for label, modes in wraps.items():
         for mode, wrap in modes.items():
             row = rows[label][mode]
@@ -286,6 +286,25 @@ def test_the_check_s_own_goal_changes_no_found_proof() -> None:
                 else:
                     oracles = ",".join(p[len("oracle="):] for p in row.split(" | ") if p.startswith("oracle="))
                     assert this == oracles, (label, mode, this, row)
+
+
+def test_the_lines_ml_writes_are_the_lines_scala_reads() -> None:
+    """REPL.ML's fill_check writes one line per field; Document_Utils.fill_check_at_command_json
+    reads exactly those and makes CONTRACT §1's five keys of them (a check that did not run too)."""
+    ml = REPL_ML.read_text(encoding="utf-8")
+    scala = (ROOT / "server/repl/src/main/scala/repl/document_utils.scala").read_text(encoding="utf-8")
+    fill_check = ml[ml.index("fun fill_check timeout_s text st ="):]
+    fill_check = fill_check[:fill_check.index("\n\n")]
+    for line in ('"checked=1"', '"checked=0"', '"skip_proof=" ^', 'prefix "oracle="',
+                 'prefix "rests_on="', '"error=" ^', '"error=could not be read: " ^'):
+        assert line in fill_check, line
+    json = scala[scala.index("def fill_check_at_command_json("):scala.index("def fill_check_budget_ms(")]
+    for key in ('values("checked")', 'values("skip_proof")', 'values("oracle")', 'values("rests_on")',
+                'values("error")'):
+        assert key in json, key
+    for key in ("checked", "skip_proof", "oracles", "rests_on", "error"):
+        assert json.count(f'"{key}" ->') == 2, key  # the answer, and the answer of a check not run
+    assert '"outdated"' not in json and "may_rest_on" not in json and "proves" not in json
 
 
 def _json_of(answer: str) -> Dict[str, object]:
@@ -314,35 +333,41 @@ def test_the_real_answers_fixture_is_the_record_s_server_mode() -> None:
 # --- A2: the lemmas (Q3) --------------------------------------------------------------------------
 
 
+@A2_LEMMAS
 def test_every_lemma_record_answers_as_specified_in_every_mode() -> None:
     _assert_modes("lemma", LEMMAS, LEMMA_FAILED_AT)
 
 
+@A2_LEMMAS
 def test_every_lemma_record_agrees_with_thm_oracles() -> None:
     """Each record's oracles are Isabelle's own Thm_Deps.all_oracles of the fact (the harness
     prints DISAGREES otherwise; a reading that raises raises in both)."""
-    assert not [a for modes in answers("lemma").values() for a in modes.values() if "DISAGREES" in a]
+    got = answers("lemma")
+    assert got and not [a for modes in got.values() for a in modes.values() if "DISAGREES" in a]
 
 
 # --- A4: the interactive check --------------------------------------------------------------------
 
 
+@A4_INTERACTIVE
 def test_every_interactive_check_answers_as_specified_in_every_mode() -> None:
     _assert_modes("checked", CHECKED, CHECKED_FAILED_AT)
     _assert_modes("hammer", HAMMER, {})
 
 
+@A4_INTERACTIVE
 def test_no_interactive_answer_names_an_assumption_or_may_rest_on() -> None:
     got = list(answers("checked").values()) + list(answers("hammer").values())
-    assert not [a for modes in got for a in modes.values() if "may_rest_on" in a or "assumption " in a]
+    assert got and not [a for modes in got for a in modes.values() if "may_rest_on" in a or "assumption " in a]
 
 
+@A4_INTERACTIVE
 def test_the_interactive_wrap_follows_the_check() -> None:
     """Each suggestion run at the host itself: ``ok`` exactly when the check read it (clean,
     rests_on_sorry, or could not be read), ``failed`` with Isabelle's line exactly when the check
     says unchecked with that line."""
     checked, wraps = answers("checked"), answers("wrap checked")
-    assert set(checked) == set(wraps)
+    assert wraps and set(checked) == set(wraps)
     for label, modes in wraps.items():
         for mode, wrap in modes.items():
             if wrap.startswith("document stops:"):

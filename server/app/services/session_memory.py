@@ -407,12 +407,12 @@ class SessionFillMixin:  # pylint: disable=too-few-public-methods
 
     def fill_check_at_command(self, index: int, text: str, check_s: int = 10,
                               http_timeout: Optional[float] = None) -> Dict[str, Any]:
-        """The fill job's check of a proof it found (FILL2-10): ``text`` replayed from the
-        state of the command with report index ``index`` (the target's host), and the
-        theorems its derivation uses walked. ``{checked: True, sorry, sorry_local,
-        sorry_unnamed}`` (empty: the proof rests on no sorry) or ``{checked: False, error}``
-        (it could not be checked). Runs in the caller's operation, after the step that found
-        the proof (fill_checks.py)."""
+        """The fill job's check of a proof it found (design A, Q1): ``text`` replayed at the
+        state of the command with report index ``index`` (the target's host), on a goal of its
+        own, and Isabelle's oracles of the theorem it closes read. ``{checked, skip_proof,
+        oracles, rests_on, error}`` (Scala ``Document_Utils.fill_check_at_command_json``; an
+        unparseable reply is ``checked`` false with ``error``). Runs in the caller's operation,
+        after the step that found the proof."""
         self.update_activity()
         self._acquire_request()
         try:
@@ -426,7 +426,8 @@ class SessionFillMixin:  # pylint: disable=too-few-public-methods
             except (ValueError, TypeError):
                 parsed = None
             if not isinstance(parsed, dict):
-                return {"checked": False, "error": "unparseable backend reply"}
+                return {"checked": False, "skip_proof": False, "oracles": [], "rests_on": [],
+                        "error": "unparseable backend reply"}
             return parsed
         finally:
             self._release_request()

@@ -47,33 +47,17 @@
      isabelle_pool_server_fill_probe    [try0_s, subgoal, nitpick_s]
                                                    "key=value" lines: subgoals, goal,
                                                    shape, split, try0, nitpick
-     isabelle_pool_server_fill_check    [timeout_s, text]  "proves=" / "proves_local="
-                                                   lines (the names the statement
-                                                   stores), then "check=ok", or one
-                                                   "sorry=", "sorry_local=" or
-                                                   "sorry_unnamed=" line per lemma
-                                                   the closed theorem of the proof
-                                                   `text` rests on that contains
-                                                   sorry and a "sorry_hyp=" line per
-                                                   assumption it uses whose block
-                                                   rests on sorry, or that equals a
-                                                   case premise of a rule resting
-                                                   on sorry, then one
-                                                   "may_rest_on=<fact>\t<key>\t
-                                                   <via>" line per assumption
-                                                   resting on sorry that reaches
-                                                   the proof only through a
-                                                   theorem proved in parallel
-                                                   (A2), then "prior="
-                                                   lines (what the host already
-                                                   rested on; "a proof that
-                                                   failed" for a goal that
-                                                   holds a forked proof that
-                                                   failed, read as a whole,
-                                                   never a sorry); or
-                                                   "error=..." (FILL2-10, A1;
-                                                   known limits: the check's
-                                                   own comment below)
+     isabelle_pool_server_fill_check    [timeout_s, text]  the found proof `text` replayed at
+                                                   the host on a goal of its own, and
+                                                   Isabelle's oracles of the theorem
+                                                   it closes (Q1, design A):
+                                                   "checked=1|0", "skip_proof=1|0", one
+                                                   "oracle=" line per oracle, one
+                                                   "rests_on=" line per sorried theorem
+                                                   the walk names, and "error=..." when
+                                                   the proof failed at its host, or
+                                                   when the reading raised ("could not
+                                                   be read: ...")
    Serves BOTH MCP workflows: the chunk-centric one queries the document tip,
    the LSP-like one hosts sledgehammer on the command at a given line, and the
    fill_sorries job hosts sledgehammer_fill / fill_probe on the command before
@@ -92,6 +76,7 @@ sig
   val sorry_culprits: bool -> int -> string -> Toplevel.state -> string list
   val checked_methods: int -> Toplevel.state -> string list -> (string * (string * string)) list
   val fill_check: int -> string -> Toplevel.state -> string list
+  val fill_check_v5: int -> string -> Toplevel.state -> string list
   val mem_stats: unit -> string list
 end;
 
@@ -987,10 +972,10 @@ fun statement_names st =
       end
   end;
 
-(* the fill job's check of one found replacement text (query isabelle_pool_server_fill_check):
+(* the fifth round's check of one found text (the old harness only, until the removal, A6):
    the statement's names (when they can be read), then the walk's answer, then "may_rest_on=",
    then "prior=" *)
-fun fill_check timeout_s text st =
+fun fill_check_v5 timeout_s text st =
   if not (Toplevel.is_proof st) then ["error=Unknown proof context"]
   else
     let
@@ -1069,6 +1054,203 @@ fun sorry_fact_override keep bwd_state =
     val del = map (fn (name, _) => (Facts.named name, [])) (filter wanted
       (IPS_Strict.own_facts thy @ local_facts thy ctxt));
   in {add = [], del = del, only = false} end;
+
+(* === Isabelle's two records: a found proof's own theorem (Q1), the stored facts (Q3) ===
+
+   Design (A) (owner, 2026-11-24: "Adapte A"; the first priority: "stick to the behaviour match
+   the Isabelle"). IPS reads the two records Isabelle itself keeps, and builds no third one.
+   - A `sorry` is the oracle `skip_proof` in a theorem's derivation (skip_proof.ML:28-29,
+     36-42). Isabelle reads what a closed theorem rests on with Thm_Deps.all_oracles
+     (thm_deps.ML:23-33), the function behind `thm_oracles` (Pure.thy:1385-1393).
+   - Q1, a found proof (a fill row, an interactive suggestion): replayed at its host, it must
+     close its goal, and the oracles of the theorem it closes are read. That theorem is the
+     one Proof.conclude_goal makes (proof.ML:488-505: Thm.close_derivation, which solves the
+     sort constraints, thm.ML:1210-1213; an `instance … sorry` arity enters there) and
+     `local_qed` hands to the goal's after_qed (proof.ML:1119-1121). No hypothesis is read:
+     an `obtain`ed fact, a case fact or a `subgoal` premise is an assumption, and what its
+     rule rests on enters only the enclosing goal or the export (obtain.ML:53-71,
+     assumption.ML:150-159), which Q3 reads at the lemma.
+   - The host's own goal also holds what the steps before the found proof rest on (an earlier
+     `apply`), which is not the found proof's. So the found proof runs on a goal of its own:
+     Isabelle's `subgoal` (subgoal.ML:198-239) without its focus, i.e. Proof.internal_goal
+     (proof.ML:1233-1235) of exactly the host's subgoals, in the host's context, with the
+     host's chained facts (as `subgoal` passes them on). A fill row must close every subgoal
+     of its host; an interactive suggestion closes subgoal i (its own `prefer k` runs first,
+     and a last `apply m` is followed by `done`: Sledgehammer prints `apply m` for a subgoal
+     it closes, sledgehammer_proof_methods.ML:230-232).
+   - The replay runs with no parallel proofs (Interactive.setmp_parallel_proofs 0,
+     interactive.ML:36-37): a PIDE query runs in an interactive worker (execution.ML:204-213),
+     where a `by` would be forked (proof.ML:1347-1357), and a found proof that fails would fail
+     only when read. Unforked, it fails at once with Isabelle's own error, in every mode. The
+     oracles do not depend on forking; the hypotheses do (goal.ML:112-147), and are not read.
+   - Reading joins every proof below the theorem (Thm.proof_body_of, thm.ML:823-842;
+     proofterm.ML:274-287, 1998-2013): when the found proof uses a fact whose own proof failed,
+     the reading raises, as `thm_oracles` says "Malformed proofs" (thm_deps.ML:38-49): "could not
+     be read".
+   - Q3, the facts a theory stores (the fill job's final check): the same reading of each one,
+     in the last command's state. A theorem with no name is not stored (specification.ML:
+     409-410), so an unnamed lemma has no record to read.
+   - What rests on sorry is named by a walk of the same derivation (Isabelle has no function
+     for it): the nearest named theorem above each `skip_proof` (a stored fact's node carries
+     its name, global_theory.ML:327-336; a local fact of the host is named by the serial of its
+     closed theorem's node). It never decides a verdict.
+   Known limits: one list, client/fill_limits.py (FILL_CHECK_LIMITS). *)
+
+val skip_proof_oracle = \<^oracle_name>\<open>skip_proof\<close>;
+
+(* The oracles below theorems (every one, IPS_Strict.walker's traversal, memoised by serial for
+   the call) and the nearest named theorem above each `skip_proof`; `names`: names of unnamed
+   nodes by serial; `own`: a stored fact's own name, so its node names what is below it *)
+fun oracle_walker (names: string Inttab.table) =
+  let
+    val cache = Unsynchronized.ref (Inttab.empty: (string list * string list) Inttab.table);
+    fun name_of (i, node) =
+      (case #1 (Proofterm.thm_node_name node) of "" => Inttab.lookup names i | n => SOME n);
+    fun add own t (os, ns) =
+      let
+        val (os', ns') = of_node t;
+        val named =
+          if not (member (op =) os' skip_proof_oracle) then []
+          else (case name_of t of SOME n => if SOME n = own then ns' else [n] | NONE => ns');
+      in (union (op =) os' os, union (op =) named ns) end
+    and of_parts own (oracles, thms) =
+      (Proofterm.join_thms thms;
+       fold (add own) thms (distinct (op =) (map (#1 o #1) oracles), []))
+    and of_node (i, node) =
+      (case Inttab.lookup (! cache) i of
+        SOME r => r
+      | NONE =>
+          let
+            val Proofterm.PBody {oracles, thms, ...} = Future.join (Proofterm.thm_node_body node);
+            val r = of_parts NONE (oracles, thms);
+          in cache := Inttab.update (i, r) (! cache); r end);
+  in
+    fn own => fn ths =>
+      fold (fn th => fn (os, ns) =>
+        let
+          val Proofterm.PBody {oracles, thms, ...} = Thm.proof_body_of th;
+          val (os', ns') = of_parts own (oracles, thms);
+        in (union (op =) os' os, union (op =) ns' ns) end) ths ([], [])
+  end;
+
+(* the host's local facts by the serial of their closed theorem's node: the one unnamed node of
+   the fact's own derivation (Proof.conclude_goal closes the goal, then Goal.conclude adds
+   Pure.protectD, proof.ML:500-501; a local fact's node has no name, thm.ML:1210-1213); a fact
+   whose proof failed is left out *)
+fun local_names thy ctxt =
+  fold (fn (name, ths) =>
+    if Long_Name.base_name name = Auto_Bind.thisN then I
+    else fold (fn th =>
+      (case Exn.result (Thm.proof_body_of o Thm.transfer thy) th of
+        Exn.Res (Proofterm.PBody {thms, ...}) =>
+          (case filter (fn (_, node) => #1 (Proofterm.thm_node_name node) = "") thms of
+            [(i, _)] => Inttab.default (i, Long_Name.base_name name)
+          | _ => I)
+      | Exn.Exn _ => I)) ths) (local_facts thy ctxt) Inttab.empty;
+
+(* Q1: the found proof `text` at host state `st` on a goal of its own (`whole`: every subgoal of
+   the host, as a fill row must close them; else subgoal `i`): the theorems it closes *)
+fun own_theorems whole i text st =
+  let
+    val thy = Proof_Context.theory_of (Toplevel.context_of st);
+    val keywords = Thy_Header.get_keywords thy;
+    fun spans_of s =
+      Token.explode keywords Position.none s
+      |> Outer_Syntax.parse_spans (Keyword.command_kind keywords)
+      |> filter_out Command_Span.is_ignored;
+    val (prefers, body) = chop_prefix (fn s => span_name s = "prefer") (spans_of text);
+    val _ = if null body then error "no proof text" else ();
+    val body' =
+      if not whole andalso span_name (List.last body) = "apply" then body @ spans_of "done"
+      else body;
+    val result = Unsynchronized.ref (NONE: thm list option);
+    fun own_goal pst =
+      let
+        val {context = ctxt, facts, goal} = Proof.raw_goal pst;
+        val n = Thm.nprems_of goal;
+        val k = if null prefers then i else 1;
+        val props =
+          if whole then Thm.prems_of goal
+          else if 1 <= k andalso k <= n then [Logic.nth_prem (k, Thm.prop_of goal)]
+          else error ("No subgoal " ^ string_of_int k);
+        val _ = if null props then error "no goal to prove" else ();
+        val mode =
+          if exists Term.is_schematic props then Proof_Context.mode_schematic
+          else Proof_Context.get_mode ctxt;
+        fun after_qed (_, results) = (result := SOME (flat results); I);
+      in
+        pst
+        |> Proof.enter_forward
+        |> Proof.using_facts []
+        |> Proof.begin_block
+        |> Proof.internal_goal (K (K ())) mode true "ips_check" NONE after_qed [] []
+          [(Binding.empty_atts, map (rpair []) props)]
+        |> #2
+        |> Proof.using_facts facts
+      end;
+    fun run span = Toplevel.command_exception (parse_span thy (Command_Span.content span));
+    val st1 =
+      Toplevel.command_exception (Toplevel.proof Proof.enter_backward Toplevel.empty) st
+      |> fold run prefers;
+    val _ =
+      Interactive.setmp_parallel_proofs 0
+        (fold run body' o Toplevel.command_exception (Toplevel.proof own_goal Toplevel.empty)) st1;
+  in
+    (case ! result of
+      SOME ths => map Thm.solve_constraints ths
+    | NONE => error "the proof does not close its goal")
+  end;
+
+datatype reading =
+  Read of {skip_proof: bool, oracles: string list, rests_on: string list}
+| Not_closed of string  (* the found proof failed at its host: Isabelle's line *)
+| Unreadable of string;  (* the reading raised: a used fact whose own proof failed *)
+
+(* Q1 within `timeout`: Isabelle's oracles of the found proof's own theorems
+   (Thm_Deps.all_oracles); what rests on sorry is named only when `skip_proof` is there *)
+fun row_reading timeout whole i text st =
+  let
+    val deadline = Time.now () + timeout;
+    fun within f x =
+      let val left = deadline - Time.now () in
+        if Timeout.ignored left then error "no time was left" else Timeout.apply left f x
+      end;
+  in
+    (case Exn.result (within (own_theorems whole i text)) st of
+      Exn.Exn exn => Not_closed (first_line exn)
+    | Exn.Res ths =>
+        (case Exn.result (within (fn () =>
+            let
+              val thy = Proof_Context.theory_of (Toplevel.context_of st);
+              val oracles = map (#1 o #1) (Thm_Deps.all_oracles ths);
+              val skip = member (op =) oracles skip_proof_oracle;
+              val rests_on =
+                if not skip then []
+                else
+                  #2 (oracle_walker (local_names thy (Toplevel.context_of st)) NONE ths)
+                  |> map (fn n => if Long_Name.is_qualified n then short_name thy n else n)
+                  |> sort_strings;
+            in
+              Read {skip_proof = skip, oracles = sort_strings (distinct (op =)
+                (map Long_Name.base_name oracles)), rests_on = rests_on}
+            end)) () of
+          Exn.Exn exn => Unreadable (first_line exn)
+        | Exn.Res r => r))
+  end;
+
+fun bit b = if b then "1" else "0";
+
+(* the fill job's check of one found text (query isabelle_pool_server_fill_check), one line per
+   field of the Scala JSON (Document_Utils.fill_check_at_command_json) *)
+fun fill_check timeout_s text st =
+  if not (Toplevel.is_proof st) then ["checked=0", "error=Unknown proof context"]
+  else
+    (case row_reading (Time.fromSeconds timeout_s) true 1 text st of
+      Read {skip_proof, oracles, rests_on} =>
+        ["checked=1", "skip_proof=" ^ bit skip_proof] @ map (prefix "oracle=") oracles @
+          map (prefix "rests_on=") rests_on
+    | Not_closed msg => ["checked=0", "error=" ^ msg]
+    | Unreadable msg => ["checked=1", "skip_proof=0", "error=could not be read: " ^ msg]);
 
 (* === Open subgoals === *)
 

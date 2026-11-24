@@ -1,0 +1,247 @@
+# REPL.ML sha256 03fc4acf91e08c3198ec959c7f3ff08cc6b69a2879318db1d9eb4effa050a471
+CASE mode document [plain] => proofs_level=0 interactive=true parallel_proofs()=0 worker=true fork_by=false
+CASE mode check [plain] => proofs_level=0 interactive=false parallel_proofs()=1 worker=true fork_by=false
+CASE mode document [parallel] => proofs_level=0 interactive=true parallel_proofs()=3 worker=true fork_by=true
+CASE mode check [parallel] => proofs_level=0 interactive=false parallel_proofs()=1 worker=true fork_by=false
+CASE mode document [parallel, check in a worker] => proofs_level=0 interactive=true parallel_proofs()=3 worker=true fork_by=true
+CASE mode check [parallel, check in a worker] => proofs_level=0 interactive=true parallel_proofs()=3 worker=true fork_by=true
+CASE row clean: by simp [plain] => checked=1 | skip_proof=0
+CASE wrap clean: by simp [plain] => direct=ok
+CASE row clean: by simp [parallel] => checked=1 | skip_proof=0
+CASE wrap clean: by simp [parallel] => direct=ok
+CASE row clean: by simp [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap clean: by simp [parallel, check in a worker] => direct=ok
+CASE row clean: using a clean lemma [plain] => checked=1 | skip_proof=0
+CASE wrap clean: using a clean lemma [plain] => direct=ok
+CASE row clean: using a clean lemma [parallel] => checked=1 | skip_proof=0
+CASE wrap clean: using a clean lemma [parallel] => direct=ok
+CASE row clean: using a clean lemma [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap clean: using a clean lemma [parallel, check in a worker] => direct=ok
+CASE row clean: an Isar proof [plain] => checked=1 | skip_proof=0
+CASE wrap clean: an Isar proof [plain] => direct=ok
+CASE row clean: an Isar proof [parallel] => checked=1 | skip_proof=0
+CASE wrap clean: an Isar proof [parallel] => direct=ok
+CASE row clean: an Isar proof [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap clean: an Isar proof [parallel, check in a worker] => direct=ok
+CASE row clean: an apply chain on two subgoals [plain] => checked=1 | skip_proof=0
+CASE wrap clean: an apply chain on two subgoals [plain] => direct=ok
+CASE row clean: an apply chain on two subgoals [parallel] => checked=1 | skip_proof=0
+CASE wrap clean: an apply chain on two subgoals [parallel] => direct=ok
+CASE row clean: an apply chain on two subgoals [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap clean: an apply chain on two subgoals [parallel, check in a worker] => direct=ok
+CASE row clean: a have host [plain] => checked=1 | skip_proof=0
+CASE wrap clean: a have host [plain] => direct=ok | this=
+CASE row clean: a have host [parallel] => checked=1 | skip_proof=0
+CASE wrap clean: a have host [parallel] => direct=ok | this=
+CASE row clean: a have host [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap clean: a have host [parallel, check in a worker] => direct=ok | this=
+CASE row a sorry lemma used by name [plain] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=m2_false
+CASE wrap a sorry lemma used by name [plain] => direct=ok
+CASE row a sorry lemma used by name [parallel] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=m2_false
+CASE wrap a sorry lemma used by name [parallel] => direct=ok
+CASE row a sorry lemma used by name [parallel, check in a worker] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=m2_false
+CASE wrap a sorry lemma used by name [parallel, check in a worker] => direct=ok
+CASE row a simp rule resting on sorry [plain] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=bad
+CASE wrap a simp rule resting on sorry [plain] => direct=ok
+CASE row a simp rule resting on sorry [parallel] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=bad
+CASE wrap a simp rule resting on sorry [parallel] => direct=ok
+CASE row a simp rule resting on sorry [parallel, check in a worker] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=bad
+CASE wrap a simp rule resting on sorry [parallel, check in a worker] => direct=ok
+CASE row an Isar proof resting on a sorry lemma [plain] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=m2_false
+CASE wrap an Isar proof resting on a sorry lemma [plain] => direct=ok
+CASE row an Isar proof resting on a sorry lemma [parallel] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=m2_false
+CASE wrap an Isar proof resting on a sorry lemma [parallel] => direct=ok
+CASE row an Isar proof resting on a sorry lemma [parallel, check in a worker] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=m2_false
+CASE wrap an Isar proof resting on a sorry lemma [parallel, check in a worker] => direct=ok
+CASE row a have host, the proof uses a sorry lemma [plain] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=m2_false
+CASE wrap a have host, the proof uses a sorry lemma [plain] => direct=ok | this=skip_proof
+CASE row a have host, the proof uses a sorry lemma [parallel] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=m2_false
+CASE wrap a have host, the proof uses a sorry lemma [parallel] => direct=ok | this=skip_proof
+CASE row a have host, the proof uses a sorry lemma [parallel, check in a worker] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=m2_false
+CASE wrap a have host, the proof uses a sorry lemma [parallel, check in a worker] => direct=ok | this=skip_proof
+CASE row a have sorry fact used (ISA-1) [plain] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=h
+CASE wrap a have sorry fact used (ISA-1) [plain] => direct=ok | this=skip_proof
+CASE row a have sorry fact used (ISA-1) [parallel] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=h
+CASE wrap a have sorry fact used (ISA-1) [parallel] => direct=ok | this=skip_proof
+CASE row a have sorry fact used (ISA-1) [parallel, check in a worker] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=h
+CASE wrap a have sorry fact used (ISA-1) [parallel, check in a worker] => direct=ok | this=skip_proof
+CASE row a have sorry fact not used (ISA-1c) [plain] => checked=1 | skip_proof=0
+CASE wrap a have sorry fact not used (ISA-1c) [plain] => direct=ok | this=
+CASE row a have sorry fact not used (ISA-1c) [parallel] => checked=1 | skip_proof=0
+CASE wrap a have sorry fact not used (ISA-1c) [parallel] => direct=ok | this=
+CASE row a have sorry fact not used (ISA-1c) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap a have sorry fact not used (ISA-1c) [parallel, check in a worker] => direct=ok | this=
+CASE row a lemma that keeps a sorry, used (SORRY3-1a) [plain] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=ha
+CASE wrap a lemma that keeps a sorry, used (SORRY3-1a) [plain] => direct=ok
+CASE row a lemma that keeps a sorry, used (SORRY3-1a) [parallel] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=ha
+CASE wrap a lemma that keeps a sorry, used (SORRY3-1a) [parallel] => direct=ok
+CASE row a lemma that keeps a sorry, used (SORRY3-1a) [parallel, check in a worker] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=ha
+CASE wrap a lemma that keeps a sorry, used (SORRY3-1a) [parallel, check in a worker] => direct=ok
+CASE row control: that lemma with both subgoals proved (SORRY3-1a) [plain] => checked=1 | skip_proof=0
+CASE wrap control: that lemma with both subgoals proved (SORRY3-1a) [plain] => direct=ok
+CASE row control: that lemma with both subgoals proved (SORRY3-1a) [parallel] => checked=1 | skip_proof=0
+CASE wrap control: that lemma with both subgoals proved (SORRY3-1a) [parallel] => direct=ok
+CASE row control: that lemma with both subgoals proved (SORRY3-1a) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap control: that lemma with both subgoals proved (SORRY3-1a) [parallel, check in a worker] => direct=ok
+CASE row instance sorry, by (rule add.commute) (SORRY3-4) [plain] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=arity_ab_semigroup_add_foo
+CASE wrap instance sorry, by (rule add.commute) (SORRY3-4) [plain] => direct=ok
+CASE row instance sorry, by (rule add.commute) (SORRY3-4) [parallel] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=arity_ab_semigroup_add_foo
+CASE wrap instance sorry, by (rule add.commute) (SORRY3-4) [parallel] => direct=ok
+CASE row instance sorry, by (rule add.commute) (SORRY3-4) [parallel, check in a worker] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=arity_ab_semigroup_add_foo
+CASE wrap instance sorry, by (rule add.commute) (SORRY3-4) [parallel, check in a worker] => direct=ok
+CASE row instance sorry, by simp (SORRY3-4) [plain] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=arity_ab_semigroup_add_foo
+CASE wrap instance sorry, by simp (SORRY3-4) [plain] => direct=ok
+CASE row instance sorry, by simp (SORRY3-4) [parallel] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=arity_ab_semigroup_add_foo
+CASE wrap instance sorry, by simp (SORRY3-4) [parallel] => direct=ok
+CASE row instance sorry, by simp (SORRY3-4) [parallel, check in a worker] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=arity_ab_semigroup_add_foo
+CASE wrap instance sorry, by simp (SORRY3-4) [parallel, check in a worker] => direct=ok
+CASE row f.simps after termination sorry [plain] => checked=1 | skip_proof=1 | oracle=skip_proof
+CASE wrap f.simps after termination sorry [plain] => direct=ok
+CASE row f.simps after termination sorry [parallel] => checked=1 | skip_proof=1 | oracle=skip_proof
+CASE wrap f.simps after termination sorry [parallel] => direct=ok
+CASE row f.simps after termination sorry [parallel, check in a worker] => checked=1 | skip_proof=1 | oracle=skip_proof
+CASE wrap f.simps after termination sorry [parallel, check in a worker] => direct=ok
+CASE row obtain sorry, the proof uses the fact (SORRY3-2, ISA-3) [plain] => checked=1 | skip_proof=0
+CASE wrap obtain sorry, the proof uses the fact (SORRY3-2, ISA-3) [plain] => direct=ok | this=
+CASE row obtain sorry, the proof uses the fact (SORRY3-2, ISA-3) [parallel] => checked=1 | skip_proof=0
+CASE wrap obtain sorry, the proof uses the fact (SORRY3-2, ISA-3) [parallel] => direct=ok | this=
+CASE row obtain sorry, the proof uses the fact (SORRY3-2, ISA-3) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap obtain sorry, the proof uses the fact (SORRY3-2, ISA-3) [parallel, check in a worker] => direct=ok | this=
+CASE row obtain sorry, the proof does not use the fact (ISA-3c) [plain] => checked=1 | skip_proof=0
+CASE wrap obtain sorry, the proof does not use the fact (ISA-3c) [plain] => direct=ok | this=
+CASE row obtain sorry, the proof does not use the fact (ISA-3c) [parallel] => checked=1 | skip_proof=0
+CASE wrap obtain sorry, the proof does not use the fact (ISA-3c) [parallel] => direct=ok | this=
+CASE row obtain sorry, the proof does not use the fact (ISA-3c) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap obtain sorry, the proof does not use the fact (ISA-3c) [parallel, check in a worker] => direct=ok | this=
+CASE row the obtain chain (SORRY6-4) [plain] => checked=1 | skip_proof=0
+CASE wrap the obtain chain (SORRY6-4) [plain] => direct=ok | this=
+CASE row the obtain chain (SORRY6-4) [parallel] => checked=1 | skip_proof=0
+CASE wrap the obtain chain (SORRY6-4) [parallel] => direct=ok | this=
+CASE row the obtain chain (SORRY6-4) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap the obtain chain (SORRY6-4) [parallel, check in a worker] => direct=ok | this=
+CASE row a found Isar proof whose have uses the obtained fact (SORRY7-1) [plain] => checked=1 | skip_proof=0
+CASE wrap a found Isar proof whose have uses the obtained fact (SORRY7-1) [plain] => direct=ok | this=
+CASE row a found Isar proof whose have uses the obtained fact (SORRY7-1) [parallel] => checked=1 | skip_proof=0
+CASE wrap a found Isar proof whose have uses the obtained fact (SORRY7-1) [parallel] => direct=ok | this=
+CASE row a found Isar proof whose have uses the obtained fact (SORRY7-1) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap a found Isar proof whose have uses the obtained fact (SORRY7-1) [parallel, check in a worker] => direct=ok | this=
+CASE row a found Isar proof whose have is unrelated (RV6-1) [plain] => checked=1 | skip_proof=0
+CASE wrap a found Isar proof whose have is unrelated (RV6-1) [plain] => direct=ok | this=
+CASE row a found Isar proof whose have is unrelated (RV6-1) [parallel] => checked=1 | skip_proof=0
+CASE wrap a found Isar proof whose have is unrelated (RV6-1) [parallel] => direct=ok | this=
+CASE row a found Isar proof whose have is unrelated (RV6-1) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap a found Isar proof whose have is unrelated (RV6-1) [parallel, check in a worker] => direct=ok | this=
+CASE row an unrelated have beside an obtain sorry (RV6-1, ISA-P1) [plain] => checked=1 | skip_proof=0
+CASE wrap an unrelated have beside an obtain sorry (RV6-1, ISA-P1) [plain] => direct=ok | this=
+CASE row an unrelated have beside an obtain sorry (RV6-1, ISA-P1) [parallel] => checked=1 | skip_proof=0
+CASE wrap an unrelated have beside an obtain sorry (RV6-1, ISA-P1) [parallel] => direct=ok | this=
+CASE row an unrelated have beside an obtain sorry (RV6-1, ISA-P1) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap an unrelated have beside an obtain sorry (RV6-1, ISA-P1) [parallel, check in a worker] => direct=ok | this=
+CASE row a have derived from the obtained fact (ISA-P2) [plain] => checked=1 | skip_proof=0
+CASE wrap a have derived from the obtained fact (ISA-P2) [plain] => direct=ok | this=
+CASE row a have derived from the obtained fact (ISA-P2) [parallel] => checked=1 | skip_proof=0
+CASE wrap a have derived from the obtained fact (ISA-P2) [parallel] => direct=ok | this=
+CASE row a have derived from the obtained fact (ISA-P2) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap a have derived from the obtained fact (ISA-P2) [parallel, check in a worker] => direct=ok | this=
+CASE row consider sorry, a case fact used (decision 4, ISA-4) [plain] => checked=1 | skip_proof=0
+CASE wrap consider sorry, a case fact used (decision 4, ISA-4) [plain] => direct=ok | this=
+CASE row consider sorry, a case fact used (decision 4, ISA-4) [parallel] => checked=1 | skip_proof=0
+CASE wrap consider sorry, a case fact used (decision 4, ISA-4) [parallel] => direct=ok | this=
+CASE row consider sorry, a case fact used (decision 4, ISA-4) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap consider sorry, a case fact used (decision 4, ISA-4) [parallel, check in a worker] => direct=ok | this=
+CASE row consider sorry, a case fact not used (ISA-4c) [plain] => checked=1 | skip_proof=0
+CASE wrap consider sorry, a case fact not used (ISA-4c) [plain] => direct=ok | this=
+CASE row consider sorry, a case fact not used (ISA-4c) [parallel] => checked=1 | skip_proof=0
+CASE wrap consider sorry, a case fact not used (ISA-4c) [parallel] => direct=ok | this=
+CASE row consider sorry, a case fact not used (ISA-4c) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap consider sorry, a case fact not used (ISA-4c) [parallel, check in a worker] => direct=ok | this=
+CASE row a closed case premise used through metis (SORRY7-2) [plain] => checked=1 | skip_proof=0
+CASE wrap a closed case premise used through metis (SORRY7-2) [plain] => direct=ok | this=
+CASE row a closed case premise used through metis (SORRY7-2) [parallel] => checked=1 | skip_proof=0
+CASE wrap a closed case premise used through metis (SORRY7-2) [parallel] => direct=ok | this=
+CASE row a closed case premise used through metis (SORRY7-2) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap a closed case premise used through metis (SORRY7-2) [parallel, check in a worker] => direct=ok | this=
+CASE row a sorry induction rule, the step uses its hypothesis (decision 4, ISA-5) [plain] => checked=1 | skip_proof=0
+CASE wrap a sorry induction rule, the step uses its hypothesis (decision 4, ISA-5) [plain] => direct=ok | this=
+CASE row a sorry induction rule, the step uses its hypothesis (decision 4, ISA-5) [parallel] => checked=1 | skip_proof=0
+CASE wrap a sorry induction rule, the step uses its hypothesis (decision 4, ISA-5) [parallel] => direct=ok | this=
+CASE row a sorry induction rule, the step uses its hypothesis (decision 4, ISA-5) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap a sorry induction rule, the step uses its hypothesis (decision 4, ISA-5) [parallel, check in a worker] => direct=ok | this=
+CASE row termination sorry, f.induct's hypothesis (ISA-6) [plain] => checked=1 | skip_proof=0
+CASE wrap termination sorry, f.induct's hypothesis (ISA-6) [plain] => direct=ok | this=
+CASE row termination sorry, f.induct's hypothesis (ISA-6) [parallel] => checked=1 | skip_proof=0
+CASE wrap termination sorry, f.induct's hypothesis (ISA-6) [parallel] => direct=ok | this=
+CASE row termination sorry, f.induct's hypothesis (ISA-6) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap termination sorry, f.induct's hypothesis (ISA-6) [parallel, check in a worker] => direct=ok | this=
+CASE row apply style, subgoal premises after a sorry rule (ISA-7) [plain] => checked=1 | skip_proof=0
+CASE wrap apply style, subgoal premises after a sorry rule (ISA-7) [plain] => direct=ok
+CASE row apply style, subgoal premises after a sorry rule (ISA-7) [parallel] => checked=1 | skip_proof=0
+CASE wrap apply style, subgoal premises after a sorry rule (ISA-7) [parallel] => direct=ok
+CASE row apply style, subgoal premises after a sorry rule (ISA-7) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap apply style, subgoal premises after a sorry rule (ISA-7) [parallel, check in a worker] => direct=ok
+CASE row a sorry in another case (ISA-8) [plain] => checked=1 | skip_proof=0
+CASE wrap a sorry in another case (ISA-8) [plain] => direct=ok | this=
+CASE row a sorry in another case (ISA-8) [parallel] => checked=1 | skip_proof=0
+CASE wrap a sorry in another case (ISA-8) [parallel] => direct=ok | this=
+CASE row a sorry in another case (ISA-8) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap a sorry in another case (ISA-8) [parallel, check in a worker] => direct=ok | this=
+CASE row apply-style host: the host's sorry lemma used again (SORRY3-1b) [plain] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=b
+CASE wrap apply-style host: the host's sorry lemma used again (SORRY3-1b) [plain] => direct=ok
+CASE row apply-style host: the host's sorry lemma used again (SORRY3-1b) [parallel] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=b
+CASE wrap apply-style host: the host's sorry lemma used again (SORRY3-1b) [parallel] => direct=ok
+CASE row apply-style host: the host's sorry lemma used again (SORRY3-1b) [parallel, check in a worker] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=b
+CASE wrap apply-style host: the host's sorry lemma used again (SORRY3-1b) [parallel, check in a worker] => direct=ok
+CASE row apply-style host: a clean proof after a sorry lemma's step (SORRY3-1b) [plain] => checked=1 | skip_proof=0
+CASE wrap apply-style host: a clean proof after a sorry lemma's step (SORRY3-1b) [plain] => direct=ok
+CASE row apply-style host: a clean proof after a sorry lemma's step (SORRY3-1b) [parallel] => checked=1 | skip_proof=0
+CASE wrap apply-style host: a clean proof after a sorry lemma's step (SORRY3-1b) [parallel] => direct=ok
+CASE row apply-style host: a clean proof after a sorry lemma's step (SORRY3-1b) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap apply-style host: a clean proof after a sorry lemma's step (SORRY3-1b) [parallel, check in a worker] => direct=ok
+CASE row apply-style host after a subgoal sorry sibling (SORRY3-1a) [plain] => checked=1 | skip_proof=0
+CASE wrap apply-style host after a subgoal sorry sibling (SORRY3-1a) [plain] => direct=ok
+CASE row apply-style host after a subgoal sorry sibling (SORRY3-1a) [parallel] => checked=1 | skip_proof=0
+CASE wrap apply-style host after a subgoal sorry sibling (SORRY3-1a) [parallel] => direct=ok
+CASE row apply-style host after a subgoal sorry sibling (SORRY3-1a) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap apply-style host after a subgoal sorry sibling (SORRY3-1a) [parallel, check in a worker] => direct=ok
+CASE row apply-style host, two subgoals, a chain resting on a simp sorry rule [plain] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=bad
+CASE wrap apply-style host, two subgoals, a chain resting on a simp sorry rule [plain] => direct=ok
+CASE row apply-style host, two subgoals, a chain resting on a simp sorry rule [parallel] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=bad
+CASE wrap apply-style host, two subgoals, a chain resting on a simp sorry rule [parallel] => direct=ok
+CASE row apply-style host, two subgoals, a chain resting on a simp sorry rule [parallel, check in a worker] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=bad
+CASE wrap apply-style host, two subgoals, a chain resting on a simp sorry rule [parallel, check in a worker] => direct=ok
+CASE row a schematic host goal, clean [plain] => checked=1 | skip_proof=0
+CASE wrap a schematic host goal, clean [plain] => direct=ok
+CASE row a schematic host goal, clean [parallel] => checked=1 | skip_proof=0
+CASE wrap a schematic host goal, clean [parallel] => direct=ok
+CASE row a schematic host goal, clean [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap a schematic host goal, clean [parallel, check in a worker] => direct=ok
+CASE row a schematic host goal, the proof uses a sorry lemma [plain] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=m2_false
+CASE wrap a schematic host goal, the proof uses a sorry lemma [plain] => direct=ok
+CASE row a schematic host goal, the proof uses a sorry lemma [parallel] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=m2_false
+CASE wrap a schematic host goal, the proof uses a sorry lemma [parallel] => direct=ok
+CASE row a schematic host goal, the proof uses a sorry lemma [parallel, check in a worker] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=m2_false
+CASE wrap a schematic host goal, the proof uses a sorry lemma [parallel, check in a worker] => direct=ok
+CASE row an unnamed lemma [plain] => checked=1 | skip_proof=0
+CASE wrap an unnamed lemma [plain] => direct=ok
+CASE row an unnamed lemma [parallel] => checked=1 | skip_proof=0
+CASE wrap an unnamed lemma [parallel] => direct=ok
+CASE row an unnamed lemma [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap an unnamed lemma [parallel, check in a worker] => direct=ok
+CASE row a found proof that does not close its goal [plain] => checked=0 | error=Failed to finish proof:
+CASE wrap a found proof that does not close its goal [plain] => direct=failed: Failed to finish proof:
+CASE row a found proof that does not close its goal [parallel] => checked=0 | error=Failed to finish proof:
+CASE wrap a found proof that does not close its goal [parallel] => direct=failed: Failed to finish proof:
+CASE row a found proof that does not close its goal [parallel, check in a worker] => checked=0 | error=Failed to finish proof:
+CASE wrap a found proof that does not close its goal [parallel, check in a worker] => direct=failed: Failed to finish proof:
+CASE row the found proof uses a fact whose proof failed [plain] => document stops: Failed to apply initial proof method (line 8):
+CASE wrap the found proof uses a fact whose proof failed [plain] => document stops: Failed to apply initial proof method (line 8):
+CASE row the found proof uses a fact whose proof failed [parallel] => checked=1 | skip_proof=0 | error=could not be read: Failed to apply initial proof method (line 8):
+CASE wrap the found proof uses a fact whose proof failed [parallel] => direct=ok | this=RAISED Failed to apply initial proof method (line 8):
+CASE row the found proof uses a fact whose proof failed [parallel, check in a worker] => checked=1 | skip_proof=0 | error=could not be read: Failed to apply initial proof method (line 8):
+CASE wrap the found proof uses a fact whose proof failed [parallel, check in a worker] => direct=ok | this=RAISED Failed to apply initial proof method (line 8):
+CASE row a failed case beside a sorry rule (SORRY6-1) [plain] => document stops: Failed to apply initial proof method (line 9):
+CASE wrap a failed case beside a sorry rule (SORRY6-1) [plain] => document stops: Failed to apply initial proof method (line 9):
+CASE row a failed case beside a sorry rule (SORRY6-1) [parallel] => checked=1 | skip_proof=0
+CASE wrap a failed case beside a sorry rule (SORRY6-1) [parallel] => direct=ok | this=
+CASE row a failed case beside a sorry rule (SORRY6-1) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap a failed case beside a sorry rule (SORRY6-1) [parallel, check in a worker] => direct=ok | this=

@@ -46,7 +46,7 @@ fun forked_last_state body =
   |> Future.join;
 
 fun gen_check state_of label body text =
-  (case Exn.result (fn () => Repl.fill_check 20 text (state_of body)) () of
+  (case Exn.result (fn () => Repl.fill_check_v5 20 text (state_of body)) () of
     Exn.Res res => show_answer label res
   | Exn.Exn exn => writeln ("CASE " ^ label ^ " => RAISED " ^ Runtime.exn_message exn));
 
@@ -445,7 +445,7 @@ fun worker_check label body text =
       (singleton o Future.forks)
         {name = "worker_check", group = SOME (Future.new_group NONE), deps = [], pri = 0,
           interrupts = true}
-        (fn () => Interactive.setmp true (fn () => Repl.fill_check 20 text (last_state body)) ())
+        (fn () => Interactive.setmp true (fn () => Repl.fill_check_v5 20 text (last_state body)) ())
       |> Future.join) () of
     Exn.Res res => show_answer (label ^ " [checked in a worker]") res
   | Exn.Exn exn => writeln ("CASE " ^ label ^ " [checked in a worker] => RAISED " ^ Runtime.exn_message exn));
