@@ -310,50 +310,24 @@ class ExecutionMixin(ClientBase):
         ``n``, ``eta_s``, ``queue_position``; poll with :meth:`fill_status`.
         409 ``fill_in_flight`` while a job runs on the session.
 
-        Each proof found is checked before its row says ``proved`` (FILL2-10): the closed
-        theorem of the proof is walked (what the goal already rested on is not the proof's;
-        ``lemma_rests_on`` names it). A proof that rests on a lemma still containing
-        ``sorry`` is ``rests_on_sorry`` (``error`` when the check could not run, or could not
-        tell) and ``rests_on`` names the lemmas; ``patched_text`` never holds that proof. A
-        proof that rests on other targets of this job (``depends_on``: their ``index``), or on
-        an unnamed fact, a ``calculation`` or a lemma whose sorries this job may prove, is
-        used only once the job's final check confirmed it: until then its row reads
-        ``awaiting_check`` (no ``method``), it is not in ``filled``, and the ``patched_text``
-        the status shows does not hold it. When the job ends by itself, or by a DELETE, or lost
-        only a helper session, the check loads the text with those proofs in (in the job's own
-        session; no load starts past ``max_total_s``, at the critical memory tier while memory
-        management is on, or once a memory error suspended the session) and checks them
-        again there; a confirmed row reads ``proved`` with ``confirmed: true``, one that still
-        rests on a sorry is dropped (``rests_on_sorry``) with the rows resting on it. Each row
-        says ``confirmed`` (true, false, or null while the job runs), and the body's
-        ``final_check`` says whether that check ran, why not, and whether the session's
-        document now holds ``patched_text``. At every end that runs no check (a discard of the
-        session, the job's own exception, a release, a close, the reap, a stop after a memory
-        error, ``max_total_s``) or when the check could not finish, a row whose own proof rests
-        on no sorry stays ``proved`` with ``confirmed: false``; a row that waited for the check
-        is ``rests_on_sorry`` with ``confirmed: false`` and a reason naming that end. An
-        assumption a proof uses that equals a case premise of a rule resting on ``sorry`` rests
-        on it, as a fact obtained by ``obtain … sorry`` does, in Isar and apply style: a
-        ``consider … sorry`` case, a ``cases``/``induct`` rule (also one stated with ``∀``/``⟶``),
-        ``proof (rule r)`` with ``fix``/``assume``, ``f.induct`` after ``termination sorry``,
-        ``subgoal premises`` after ``apply (cases rule: r)``, also inside a raw ``{ … }`` block;
-        an ``obtain``ed or ``define``d fact of the case is no case premise unless its statement
-        equals one. A fact that an ``obtain`` or a ``consider`` derives from such an assumption
-        rests on it too, as the same fact by ``have`` does. An assumption resting on sorry that
-        reaches the proof only through a theorem Isabelle proved in parallel (in a session's
-        document every local ``by``, and the proof of an ``obtain`` or ``consider``: its theorem
-        lists every assumption of its block) does not stop the row: it stays ``proved``, its
-        ``may_rest_on`` names the assumption and its ``reason`` reads "unknown: Isabelle proved
-        <fact> in parallel, so its theorem lists every assumption of its block, including
-        <name>" (owner, 2026-11-24: as Isabelle accepts it). ``lemma_rests_on`` names what
-        every goal enclosing the target already rested on (a ``consider … sorry`` at ``proof
-        cases``, a ``cases``/``induct`` rule, a ``using`` fact; an earlier sibling's ``sorry``
-        when no proof in that goal failed), read
-        again in ``patched_text`` by the final check. A goal that holds a proof that failed is
-        read as a whole, as Isabelle2026 reads it: ``lemma_rests_on`` then says only "a proof
-        that failed", and a sorry in that goal is not seen until the failed proof is fixed.
-        Known limits: the one list is the check's own, in the server's
-        ``server/repl/src/ml/REPL.ML`` ("Known limits", above ``local_mark``)."""
+        Each proof found is checked before its row says ``proved`` (FILL2-10; design A, owner
+        2026-11-24): Isabelle accepts it at its place, and its own closed theorem rests on no
+        oracle. One that rests on ``sorry`` (a sorry lemma, by name or through the simpset, a
+        ``have … sorry`` fact, ``instance … sorry``, or another target of this job, which still
+        has ``sorry`` in the job's document) is ``rests_on_sorry``, and ``rests_on`` names the
+        sorried theorems; one whose check could not run, or that rests on another oracle, is
+        ``error`` with the reason; ``patched_text`` never holds either. A row never waits on
+        another row. An assumption a proof uses (an ``obtain … sorry`` fact, a case premise of a
+        rule resting on ``sorry``) is no oracle of the proof's theorem: the row is proved, as
+        Isabelle accepts the step. When the job ends by itself, by a DELETE, or with only a
+        helper session lost, ``patched_text`` is loaded once in the job's own session (no load
+        starts past ``max_total_s``, at the critical memory tier while memory management is on,
+        or once a memory error suspended the session): each row says ``confirmed`` (true: the
+        load accepted its proof where it stands; false: Isabelle rejected it there, so it left
+        ``patched_text``, with Isabelle's error in ``reason``, and the text was loaded again;
+        null: no load covered it), and the body's ``final_check`` says whether the load ran,
+        why not, and whether the session's document now holds ``patched_text``. Known limits:
+        ``client.fill_limits.FILL_CHECK_LIMITS``."""
         body: dict[str, Any] = {
             "text": text,
             "mode": mode,
@@ -381,15 +355,15 @@ class ExecutionMixin(ClientBase):
         self, session_id: str, *, lease_id: str | None = None
     ) -> dict[str, Any]:
         """The job state (``GET …/fill_sorries``): status, per-sorry results (with
-        ``rests_on``, ``depends_on``, ``lemma_rests_on``, ``may_rest_on`` and ``confirmed``, see
-        :meth:`fill_sorries`), ``patched_text``, ``final_check``, ``eta_s``,
+        ``rests_on`` and ``confirmed``, see :meth:`fill_sorries`), ``patched_text``,
+        ``final_check``, ``eta_s``,
         ``queue_position``, parked flags, and ``stopping``: true while a cancel or a stop by the
         server waits for the job's last step (ETA 0; no step starts; the status turns terminal
         once that step left, a parallel job's helpers' too). Two fields say why, as words (read
         them, never the ``error`` or ``reason`` texts): ``stopped_by`` (also in a 404's
         ``fill_job``), null when the job ended by itself, else ``memory_error``, ``cancel``,
         ``release``, ``close``, ``reap`` or ``session_lost``; ``final_check.cause``, null when the
-        check confirmed or was not needed, else ``max_total_s``, ``memory_critical`` (the tier
+        load confirmed or was not needed, else ``max_total_s``, ``memory_critical`` (the tier
         alone: no memory error), ``memory_error``, ``release``, ``close``, ``reap``,
         ``session_lost``, ``job_error``, ``load_failed`` or ``second_check``."""
         return await self._get_json(

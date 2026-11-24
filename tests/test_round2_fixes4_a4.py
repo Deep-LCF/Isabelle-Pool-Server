@@ -16,13 +16,7 @@ on the HOL heap, ``tests/ml_harness/``). The walk now
 """
 from __future__ import annotations
 
-from tests import test_isolation_round as tir
 from tests.test_fill_check_walk import _record
-from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job
-from tests.test_round2_fixes3_a3 import CONSIDER, CONSIDER_CMDS
-from tests.test_round2_fixes4_a3 import answer_of
-
-C = tir._cmd  # pylint: disable=protected-access
 
 RAW = "raw block: consider sorry, case a, using a"
 ALL_ISAR = "a sorry induction rule with ALL and -->, the step uses its hypothesis"
@@ -67,42 +61,3 @@ def test_sorry5_3_an_obtained_fact_of_a_sorry_rule_s_case_is_no_case_premise() -
     no case premise (the rule's ``?P n`` used to match it), so the proof is clean; the lemma
     still rests on the rule."""
     assert _record()[OBTAINED] == "check=ok | prior=my_ind"
-
-
-# --- the fill job, on REPL.ML's recorded answers --------------------------------------------------
-
-def test_sorry5_2_a_case_fact_used_inside_a_raw_block_is_not_proved_by_the_fill_job() -> None:
-    """The consider stays sorry; t2's proof uses the case fact inside a raw block. REPL.ML's
-    answer (the record) names the case fact: the row is refused, as the same use without the
-    block is (``test_round2_fixes3_a3``). Before, the answer was ``check=ok``: proved."""
-    raw = answer_of(_record()[RAW])
-    sess = _CheckSess({(8, "using a by simp"): raw}, final={(8, "using a by simp"): raw},
-                      probes={2: tir.ATOM, 8: dict(tir.ATOM, try0="using a by simp"), 12: tir.ATOM},
-                      hammer=_hammer({}), reload_report={"success": True, "commands": CONSIDER_CMDS})
-    body = _run_job(sess, CONSIDER, CONSIDER_CMDS, try0_s=1).to_dict()
-    t1, t2, _t3 = body["results"]
-    assert t1["outcome"] != "proved"
-    assert t2["outcome"] == "rests_on_sorry" and t2["method"] is None and "a" in t2["rests_on"], t2
-    assert "case a\n    show ?thesis sorry" in body["patched_text"]
-
-
-def test_sorry5_3_a_proof_from_an_obtained_fact_under_a_sorry_rule_is_proved_by_the_fill_job() -> None:
-    """The row's proof uses only a fact the case block obtained: REPL.ML's answer (the record)
-    is clean, so the row is proved; its lemma still rests on the rule. Before, the rule's
-    wildcard matched the obtained fact and the row was refused."""
-    text = ('lemma ih: "(m::nat) + 0 = m"\nproof (induct m rule: my_ind)\n  case 1 show ?case by simp\n'
-            'next\n  case (2 n)\n  obtain k :: nat where hk: "k = 0" by blast\n  show ?case sorry\nqed\n')
-    cmds = [C(0, "lemma", 1), C(1, "proof", 2), C(2, "case", 3, 3), C(3, "show", 3, 10), C(4, "by", 3, 20),
-            C(5, "next", 4), C(6, "case", 5, 3), C(7, "obtain", 6, 3), C(8, "by", 6, 43),
-            C(9, "show", 7, 3), C(10, "sorry", 7, 14), C(11, "qed", 8)]
-    patched = {"success": True, "commands": cmds[:10] + [C(10, "using", 7, 14), C(11, "by", 7, 23),
-                                                         C(12, "qed", 8)]}
-    obtained = answer_of(_record()[OBTAINED])
-    sess = _CheckSess({(9, "using hk by simp"): obtained}, final={(9, "using hk by simp"): obtained},
-                      probes={9: dict(tir.ATOM, try0="using hk by simp")},
-                      hammer=_hammer({}), reload_report=patched)
-    body = _run_job(sess, text, cmds, try0_s=1).to_dict()
-    row = body["results"][0]
-    assert row["outcome"] == "proved" and row["method"] == "using hk by simp", row
-    assert row["rests_on"] == [] and row["lemma_rests_on"] == ["my_ind"], row
-    assert "show ?case using hk by simp" in body["patched_text"]

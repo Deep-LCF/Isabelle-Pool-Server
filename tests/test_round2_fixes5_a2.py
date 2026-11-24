@@ -17,11 +17,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from server.app.services import fill_checks
 from server.app.services import success_checker as sc
 from tests import test_isolation_round as tir
 from tests.test_fill_check_walk import _record
-from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job
 from tests.test_round2_fixes4_a3 import answer_of
 
 C = tir._cmd  # pylint: disable=protected-access
@@ -135,71 +133,6 @@ def test_a_by_inside_a_found_isar_proof_is_proved_in_parallel_when_the_check_run
     assert "may_rest_on=hk\tline:7\ta fact this proof proves" in _rec(uses + worker)
     assert _rec(unrel + N) == "check=ok | prior=an unnamed sorry"
     assert _rec(uses + N).startswith("sorry_hyp=hk\tline:7")
-
-
-# --- the fill job: the row's contract ------------------------------------------------------------
-
-LINES = ['lemma ob: "(y::nat) + 0 = y"', "proof -", '  obtain k :: nat where hk: "k > 100" sorry',
-         '  have h5: "(5::nat) + 0 = 5" by simp', "  show ?thesis using h5 sorry", "qed"]
-TEXT = "\n".join(LINES) + "\n"
-CMDS = [C(0, "lemma", 1), C(1, "proof", 2), C(2, "obtain", 3, 3), C(3, "sorry", 3, LINES[2].index("sorry") + 1),
-        C(4, "have", 4, 3), C(5, "by", 4, LINES[3].index("by") + 1), C(6, "show", 5, 3),
-        C(7, "using", 5, LINES[4].index("using") + 1), C(8, "sorry", 5, LINES[4].index("sorry") + 1),
-        C(9, "qed", 6)]
-PATCHED = {"success": True, "commands": CMDS[:8] + [C(8, "by", 5, LINES[4].index("sorry") + 1), C(9, "qed", 6)]}
-
-
-def _job(answer: Dict[str, Any]) -> Dict[str, Any]:
-    sess = _CheckSess({(7, "by simp"): answer}, final={(7, "by simp"): answer},
-                      probes={3: tir.ATOM, 7: dict(tir.ATOM, try0="by simp")},
-                      hammer=_hammer({}), reload_report=PATCHED)
-    return _run_job(sess, TEXT, CMDS, try0_s=1).to_dict()
-
-
-def test_a_fill_row_is_proved_and_names_what_it_may_rest_on() -> None:
-    body = _job(answer_with_may(_rec("RV6-1 obtain sorry, an unrelated have h5 used" + F)))
-    obtain, row = body["results"]
-    assert obtain["outcome"] != "proved" and obtain["may_rest_on"] == []
-    assert row["outcome"] == "proved" and row["method"] == "by simp", row
-    assert row["may_rest_on"] == ["hk"] and row["rests_on"] == [], row
-    assert UNKNOWN.format(via="h5", name="hk") in str(row["reason"]), row["reason"]
-    assert "show ?thesis using h5 by simp" in body["patched_text"]
-
-
-def test_a_fill_row_with_nothing_unknown_carries_an_empty_list() -> None:
-    body = _job(answer_with_may(_rec("RV6-1 obtain sorry, an unrelated have h5 used" + N)))
-    row = body["results"][1]
-    assert row["outcome"] == "proved" and row["may_rest_on"] == [], row
-    assert "unknown" not in str(row["reason"]), row["reason"]
-
-
-def test_a_fill_row_whose_proof_is_refused_names_nothing_as_unknown() -> None:
-    """Not forked, h5 derived from hk: refused (Isabelle records the link)."""
-    body = _job(answer_with_may(_rec("RV6-1 obtain sorry, h5 derived from hk" + N)))
-    row = body["results"][1]
-    assert row["outcome"] != "proved" and row["may_rest_on"] == [], row
-    assert "hk" in row["rests_on"], row
-    assert "using h5 sorry" in body["patched_text"]
-
-
-def test_may_links_and_row_fields_contract() -> None:
-    check = {"checked": True, "may_rest_on": [{"name": "hk", "key": "cmd:2", "via": "h5"},
-                                              {"name": "", "key": "", "via": "the obtain of hj"}]}
-    links = fill_checks.may_links_of(check)
-    assert links == [("hk", "h5"), (sc.UNNAMED_ASSUMPTION, "the obtain of hj")]
-    assert fill_checks.may_links_of({"checked": False, "error": "x"}) == []
-
-    class Row:  # pylint: disable=too-few-public-methods
-        depends_on: List[int] = []
-        rests_on: List[str] = []
-        lemma_rests_on: List[str] = []
-        confirmed = None
-        replacement = "by simp"
-        candidate = None
-        may_links = links
-    assert fill_checks.row_fields(Row())["may_rest_on"] == ["hk", sc.UNNAMED_ASSUMPTION]
-    Row.replacement = None  # a row that holds no proof names nothing
-    assert fill_checks.row_fields(Row())["may_rest_on"] == []
 
 
 # --- the interactive answers ----------------------------------------------------------------------

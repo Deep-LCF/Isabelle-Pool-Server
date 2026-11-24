@@ -5,9 +5,10 @@ FILLEND6-6; the reviewer's scratch tests ``r6audit_FILLEND/test_r6_fillend.py`` 
   strict check before its memory error, so a load that ran out of memory was refused as "the
   strict check could not run": Poly/ML's line was never read, and at the critical tier no
   server-wide part ran. ``fill_stages.reload_call`` now reads the load's memory error first.
-- FILLEND6-4: a prover that ran out of store and died during the final check's re-checks (after
-  its load, outside the memory hooks) read ``session_lost``. The re-checks now run inside the
-  hooks, with the load's watch: the line is read from the load's start.
+- FILLEND6-4: a prover that ran out of store and died during the final check's re-checks read
+  ``session_lost``. The re-checks went with design A of the replacement round (owner,
+  2026-11-24); what the final load reads after its load runs inside the hooks with the load's
+  watch (``tests/test_round2_fixes6_a2.py``).
 - FILLEND6-6: the fill POST's load reads Poly/ML's line from its own start (``since``); no test
   said so (mutant B1-m10, ``since=None``, survived).
 """
@@ -16,18 +17,15 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from typing import Any, Dict, List
+from typing import Any, List
 
 from fastapi.testclient import TestClient
 
 from server.app.dependencies import get_session_manager
 from server.app.main import app
-from server.app.services import memory_hooks, memory_suspension, strict_steps
+from server.app.services import memory_suspension, strict_steps
 from tests import test_fill_routes as tfr
 from tests import test_isolation_round as tir
-from tests.test_fill_sorry_check import _hammer
-from tests.test_fill_sorry_fix2 import THREE_PATCHED, _ans
-from tests.test_round2_fixes3_a1 import _GoneMgr, _register
 from tests.test_round2_fixes3_a4 import _CriticalMgr
 from tests.test_round2_fixes4_b1 import SCMDS, STEXT, _OomReload
 
@@ -110,57 +108,6 @@ def test_fillend6_3_control_a_strict_reload_with_no_memory_error_is_still_checke
 
 
 # --- FILLEND6-4: a store-out during the final check's re-checks is a memory error -----------------
-
-
-def test_fillend6_4_a_prover_that_dies_of_memory_in_a_final_recheck_is_a_memory_error(monkeypatch: Any) -> None:
-    """The final load succeeds; the prover then runs out of store and dies during the re-check of
-    b. The line is read from the load's start: the record says ``memory_error``, and at critical
-    the server-wide part runs."""
-    lines: List[tuple] = []
-
-    class _Sess(tir._FSess):  # pylint: disable=protected-access
-        dying = False
-        since: List[float] = []
-
-        def store_lines_since(self, since: float) -> List[str]:
-            self.since.append(since)
-            return [t for at, t in lines if at >= since]
-
-        def fill_check_at_command(self, index: int, text: str, check_s: int) -> Any:
-            if not self.pass2:
-                table = {(0, "by simp"): _ans(proves=["a"]), (2, "using a by simp"): _ans(proves=["b"], rests=["a"])}
-                return table.get((index, text)) or {"checked": False, "error": "no answer"}
-            lines.append((time.time(), STORE))  # the re-check runs the prover out of store
-            self.dying = True
-            raise RuntimeError("Isabelle session terminated")
-
-    real = memory_hooks.check_prover_dead
-    monkeypatch.setattr(memory_hooks, "check_prover_dead",
-                        lambda s: bool(getattr(s, "dying", False)) or real(s))
-    monkeypatch.setattr(memory_hooks, "prover_dead", lambda s: bool(getattr(s, "dying", False)))
-    sess = _Sess(probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
-                 hammer=_hammer({2: "using a by simp"}), reload_report=THREE_PATCHED)
-    sess.since = []
-
-    class _CritGone(_GoneMgr):
-        def memory_facts(self, snap: Any = None) -> Dict[str, Any]:
-            return {"state": "critical", "retry_after_s": 5}
-
-    async def go() -> Any:
-        mgr = _CritGone()
-        _register(mgr, sess)
-        job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
-        await _until(lambda: job.task.done())
-        await asyncio.sleep(0.1)
-        return mgr, job
-
-    mgr, job = asyncio.run(go())
-    rec = mgr.missing(sess.session_id, "L").extra()["fill_job"]
-    assert lines and len(sess.loads) == 1  # one load: nothing loaded on the dead prover
-    assert rec["stopped_by"] == "memory_error"
-    assert rec["final_check"]["cause"] == "memory_error"
-    assert job.final_check["cause"] == "memory_error"
-    assert getattr(mgr, "memory_suspension", None) is not None
 
 
 # --- FILLEND6-6: the fill POST reads Poly/ML's line from its own load's start ---------------------

@@ -1,7 +1,7 @@
 """Patching a fill job's text: the replacement text of a proved ``sorry`` and the patch of the
 submitted text (review B5, B6), moved out of fill_sorries.py at its 600-line cap (second fix
-round), with the positions the final check needs: where each replacement starts in the patched
-text, and the command before it in that text's report (``host_in``)."""
+round), with the positions the final load needs: where each replacement starts in the patched
+text, and where a report's command starts (``command_start``)."""
 
 from __future__ import annotations
 
@@ -118,29 +118,10 @@ def replacement_lines(targets: List[Any], replacements: Dict[int, str],
     return out
 
 
-def _start(cmd: Dict[str, Any]) -> Tuple[int, int]:
+def command_start(cmd: Dict[str, Any]) -> Tuple[int, int]:
+    """Where a report's command starts in the loaded text: its line (chunk-relative) and column."""
     col = int((((cmd.get("range") or {}).get("start") or {}).get("col")) or 0)
     return int(cmd.get("line", 0) or 0), col
-
-
-def host_in(commands: List[Dict[str, Any]], line: int, col: int) -> Optional[int]:
-    """The report index of the last command that starts before ``(line, col)`` (the replacement's
-    first command starts there): the host a replacement continues, in a patched text's report."""
-    host = None
-    for cmd in commands or []:
-        if _start(cmd) < (line, col):
-            host = int(cmd.get("i", -1))
-        else:
-            break
-    return host
-
-
-def subgoal_at(commands: List[Dict[str, Any]], line: int) -> Optional[int]:
-    """The report index of the ``subgoal`` command on ``line`` (a split leaf's host)."""
-    for cmd in commands or []:
-        if int(cmd.get("line", 0) or 0) == line and cmd.get("kind") == "subgoal":
-            return int(cmd.get("i", -1))
-    return None
 
 
 # --------------------------------------------------------------- targets

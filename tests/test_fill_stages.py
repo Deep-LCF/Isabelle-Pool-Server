@@ -50,7 +50,7 @@ class _Session:
 
     def fill_check_at_command(self, host_index, text, check_s):  # FILL2-10: no sorry under the proof
         self.checks = getattr(self, "checks", []) + [(host_index, text)]
-        return {"checked": True, "sorry": [], "sorry_local": [], "sorry_unnamed": False, "proves": [], "proves_local": []}
+        return {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}
 
 
 def run(coro):

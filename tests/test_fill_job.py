@@ -22,6 +22,7 @@ def _cmd(i, kind, line, node_line=None, col=1, end_col=6):
         "kind": kind,
         "line": line,
         "node_line": node_line or line + 1,
+        "status": "ok",
         "range": {
             "start": {"line": node_line or line + 1, "col": col},
             "end": {"line": node_line or line + 1, "col": end_col},
@@ -151,11 +152,11 @@ def test_eta_and_remaining_steps():
     )
     job.status = "running"
     from server.app.services import fill_final  # pylint: disable=import-outside-toplevel
-    check = round(2 * fill_final.wait_s(job, 0), 1)  # the final check still to run (A4, FILL4-4)
+    check = round(2 * fill_final.wait_s(job), 1)  # the final load still to run (A4, FILL4-4)
     assert job.eta(10.0) == {
         "worst": 130.0 + check,
         "typical": 22.0,
-    }  # 2 steps × (30 + 30) + 10 / 2 × 6 + 10, each plus the final check (no row kept yet)
+    }  # 2 steps × (30 + 30) + 10 / 2 × 6 + 10, each plus the final load
     job.results[0].subgoals = 2
     assert job.eta(0.0)["worst"] == 180.0 + check
     job.parked_reason = "critical"
@@ -249,7 +250,7 @@ class _Session(SessionMemoryMixin):
         return self.replies[(index, subgoal)]
 
     def fill_check_at_command(self, index, text, check_s):  # FILL2-10: no sorry under the proof
-        return {"checked": True, "sorry": [], "sorry_local": [], "sorry_unnamed": False, "proves": [], "proves_local": []}
+        return {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}
 
     def update_activity(self):
         self.activity += 1

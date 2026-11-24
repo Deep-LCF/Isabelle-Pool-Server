@@ -157,21 +157,20 @@ def try0_text(command: str) -> str:
     return str(ascii_output(str(command or ""))).strip()
 
 
-def apply_try0(result: Any, reply: Dict[str, Any], job: Any = None) -> bool:
-    """A try0 command closes every remaining goal of the host: it is the
-    replacement, once its check finds it rests on no sorry the job did not prove (FILL2-10;
-    refused, the next stages run and the row's reason says why). Returns True when the target
-    is settled here."""
+def apply_try0(result: Any, reply: Dict[str, Any]) -> bool:
+    """A try0 command closes every remaining goal of the host: it is the replacement, once its
+    check finds that its own theorem rests on no sorry (FILL2-10; refused, the next stages run
+    and the row's reason says why). Returns True when the target is settled here."""
     cmd = try0_text(str(reply.get("try0") or ""))
     if not cmd:
         return False
     check = reply.get("check") if reply.get("check_text") == cmd else None
-    why = fill_checks.judge(job, result, check, cmd, "try0")
+    why = fill_checks.judge(result, check, cmd, "try0")
     if why is not None:
         result.reason = why
         return False
     result.outcome, result.replacement, result.stage = SH_PROVED, cmd, STAGE_TRY0
-    fill_checks.mark_proved(job, result)
+    fill_checks.mark_proved(result)
     return True
 
 
@@ -198,13 +197,13 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
     existing slot-bounded sledgehammer step."""
     reply = await probe_target(manager, job, result, session)
     if job.cancelled:  # a try0 proof or a counterexample the probe found still counts (J1), whoever
-        if reply and not reply.get("outdated") and not apply_try0(result, reply, job):  # stops
+        if reply and not reply.get("outdated") and not apply_try0(result, reply):  # stops
             apply_nitpick(result)  # the job (a cancel, or the server's stop seen by this loop)
         return
     if reply.get("outdated"):  # not tried; a later job sees the settled document (IR-53)
         result.reason = OUTDATED_REASON
         return
-    if reply and apply_try0(result, reply, job):
+    if reply and apply_try0(result, reply):
         return
     if reply and apply_nitpick(result):
         return
@@ -236,9 +235,8 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
             result.cut_by = cut_word if cut else step.cut_by  # the end that cut its work (C3)
             fill_checks.keep_rests_note(result)  # a refused proof stays named (FILL2-10)
             if (result.outcome not in (OUTCOME_PARTIAL, OUTCOME_SKIPPED) and allow_split  # never a
-                    and job.split and result.stage != STAGE_ISAR and cut is None  # skipped
-                    and getattr(result, "candidate", None) is None):  # target (J2), one whose isar
-                mark_split(result)  # retry was cut (FILL-2), nor one the final check may use (A4)
+                    and job.split and result.stage != STAGE_ISAR and cut is None):  # skipped target
+                mark_split(result)  # (J2), nor one whose isar retry was cut (FILL-2)
             if result.stage is None:
                 result.stage = STAGE_HAMMER
             return
@@ -257,7 +255,7 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
     last = result.per_subgoal[-1].checked if result.per_subgoal else None
     if rep is None:
         result.outcome, result.reason = OUTCOME_PARTIAL, "unpatchable"
-    elif fill_checks.accept(job, result, rep, last,  # checked as this exact text (FILL2-10)
+    elif fill_checks.accept(result, rep, last,  # checked as this exact text (FILL2-10)
                             "the isar retry" if result.stage == STAGE_ISAR else "sledgehammer"):
         result.outcome, result.replacement = SH_PROVED, rep
     if result.stage is None:
@@ -397,11 +395,10 @@ def new_leaf_targets(commands: List[Dict[str, Any]]) -> List[Any]:
     return [t for t in extract_targets(commands) if t.host_kind == "subgoal"]
 
 
-def stage_counts(results: List[Any], open_: int = 0) -> Dict[str, int]:
+def stage_counts(results: List[Any]) -> Dict[str, int]:
     """How many targets each stage settled (proved by try0 / sledgehammer /
-    isar, split with leaves proved, found false) and how many stay open (``open_`` more: rows
-    the final check has not confirmed yet, third fix round A1)."""
-    c: Dict[str, int] = {"open": open_} if open_ else {}
+    isar, split with leaves proved, found false) and how many stay open."""
+    c: Dict[str, int] = {}
     for r in results:
         settled = r.outcome in (SH_PROVED, OUTCOME_SPLIT, OUTCOME_FALSE)
         key = (r.stage or "open") if settled else "open"
@@ -418,8 +415,6 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
         _unsplit_all(job)
         return
     patched, bad = job.patched_text()
-    from server.app.services.fill_rows import waiting  # noqa: PLC0415  (cycle)
-    job.pass2_waits = waiting(job)  # every leaf found in this text waits with them (FILL5-1, Q1 (a))
     watch = fill_memory.Watch(manager, job, session, "a fill job's split-pass reload")
     reload = reload_call(manager, job, session, patched, watch)  # a memory error resets it (FILL5-3)
 
@@ -461,7 +456,6 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
         close_split(r, job.leaves_by_split.get(r.target.index, []), grouped.get(r.target.index, []), cut,
                     cut_by(job))
     job.splits_closed = True
-    fill_checks.drop_unsupported(job)  # a proof resting on a reverted one goes too (FILL2-10)
 
 
 def reload_call(manager: Any, job: Any, session: Any, text: str,
@@ -522,7 +516,6 @@ def _unsplit_all(job: Any) -> None:
         if r.stage == STAGE_SPLIT:
             unsplit(r)
     job.splits_closed = True
-    fill_checks.drop_unsupported(job)
 
 
 class PastDeadline(Exception):

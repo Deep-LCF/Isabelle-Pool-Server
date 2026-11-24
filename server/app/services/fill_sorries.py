@@ -93,18 +93,10 @@ class TargetResult:
     nitpick: str = ""                 # genuine | quasi_genuine | potential | none | unknown | error
     nitpick_text: str = ""
     probe_ms: int = 0
-    depends_on: List[int] = field(default_factory=list)  # FILL2-10 (fill_checks): the job's proofs it uses
-    rests_on: List[str] = field(default_factory=list)  # lemmas with sorry its found proofs used
-    proves: List[Tuple[str, str]] = field(default_factory=list)  # (key, name) its statement stores
-    confirmed: Optional[bool] = None  # the final check's verdict on its proof (fill_final, A2)
-    lemma_rests_on: List[str] = field(default_factory=list)  # its host already rested on (A3)
-    may_links: List[Tuple[str, str]] = field(default_factory=list)  # (assumption, via): may_rest_on (r5 A2)
-    candidate: Any = None  # fill_checks.Candidate: a proof the final check may use (A4)
-    pending: bool = False  # a candidate in patched_text until the final check confirms it
-    before_final: Any = None  # (outcome, reason, stage, depends_on) before it was put in
+    rests_on: List[str] = field(default_factory=list)  # sorried theorems its refused proofs used (FILL2-10)
+    confirmed: Optional[bool] = None  # the final load accepted its proof (fill_final; null: no load)
     untried_why: Optional[str] = None  # a split: why some of its leaves were not tried (FILL6-4)
     cut_by: Any = None  # the end that cut some of its work (fill_ends word; fifth fix round C3)
-    final_check_refused: bool = False  # a check of patched_text found a sorry under its proof (C3)
 
     def to_dict(self, running: bool = False) -> Dict[str, Any]:
         """The §3.2 row for this target (``fill_results.row_body``)."""
@@ -131,7 +123,6 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     leaf_results: List["TargetResult"] = field(default_factory=list)   # the split pass's targets
     leaves_by_split: Dict[int, List["TargetResult"]] = field(default_factory=dict)  # J4
     pass2_text: Optional[str] = None  # the split pass's text; ``text`` stays the submitted (J3)
-    pass2_waits: List[int] = field(default_factory=list)  # its proofs awaiting the check (FILL5-1)
     splits_closed: bool = False  # the split pass closed its rows; else the job's end does (FILL-1)
     split_started: bool = False  # the split pass's reload began: the document is not the text
     stopping: bool = False  # a stop waits for its steps: the status stays until they left (A4)
@@ -151,8 +142,9 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     inflight: Optional["asyncio.Future[Any]"] = None  # the step running in the executor
     session: Any = None  # the job's own session: cancel_job waits until it is free (F11)
     final_check: Optional[Dict[str, Any]] = None  # fill_final's answer (A2)
-    final_phase: bool = False  # the final check runs (fill_final)
+    final_phase: bool = False  # the final load runs (fill_final)
     final_loaded: bool = False  # its load began: the document is not the text (pass 2, MCP-4)
+    final_loads: int = 0  # the final loads whose operation began (final_check.loads)
     ending: bool = False  # someone closes the job (its own end, or a cancel): others wait (C2)
     ended: Optional["asyncio.Event"] = None  # set once the status is terminal
     document_text: Optional[str] = None  # what the session's document holds (None: reset, unknown)
@@ -244,7 +236,7 @@ async def wait_ended(job: FillJob) -> None:
     the longest a step of the job and its final check may take."""
     if job.ended is None:
         job.ended = asyncio.Event()
-    bound = fill_stages.job_wait_s(job) + fill_final.wait_s(job, len(fill_checks.rows(job))) + 5.0
+    bound = fill_stages.job_wait_s(job) + 2 * fill_final.wait_s(job) + 5.0
     with contextlib.suppress(asyncio.TimeoutError):
         await asyncio.wait_for(job.ended.wait(), bound)
 
@@ -450,8 +442,8 @@ class FillJobMixin(AtpAttributionMixin):
         self._close_job(job, failed, "the job failed ({})" if failed else "the job stopped ({})")
 
     def _close_job(self, job: FillJob, failed: Optional[str], end: str) -> None:
-        """The end with no await: the rows the final check did not settle (``fill_final.skip``,
-        no load), every row's reason, then the status and ``ended``."""
+        """The end with no await: the final load did not run (``fill_final.skip``), every row's
+        reason, then the status and ``ended``."""
         if failed is not None:
             job.error = failed
         if job.final_check is None:  # no check ran: say which end (A1) and why (C1)
@@ -501,12 +493,10 @@ class FillJobMixin(AtpAttributionMixin):
                     await slots.release()
                     raise SlotWaitExpired(None)
 
-        kw = fill_checks.keep_kw(job)  # FILL2-10: the other facts resting on sorry are `del:`
-
         def call() -> Any:  # a proof it finds is checked in the same operation (FILL2-10)
             reply = (session.sledgehammer_at_command(target.host_index, subgoal, job.timeout_s, 1,
-                                                     job.provers, isar=True, **kw) if isar else
-                     session.sledgehammer_at_command(target.host_index, subgoal, job.timeout_s, 1, job.provers, **kw))
+                                                     job.provers, isar=True) if isar else
+                     session.sledgehammer_at_command(target.host_index, subgoal, job.timeout_s, 1, job.provers))
             return fill_checks.with_step_check(session, job, target, subgoal, reply, replacement_for, _classify_step)
 
         t0 = time.time()

@@ -2,25 +2,21 @@
 
 - The reviewer's gap tests (``r5audit_SORRY/snap/tests/test_r5audit_sorry_gaps.py``), copied: each
   asserts the correct behaviour and kills a mutant that survived the third round's tests (A2-8,
-  A3-2, A3-7; ``r5audit_SORRY/mutants_gap.txt``).
+  A3-2; ``r5audit_SORRY/mutants_gap.txt``). A3-7 (the second load's re-read) went with the re-read
+  (design A of the replacement round, owner 2026-11-24).
 - The six lines of the offline record that no test asserted (SORRY5-7; the re-audit's 3.4): a
   change of the walk that alters one of them now fails a test after the record is made again.
 """
 from __future__ import annotations
 
 import asyncio
-from typing import Any
 
 from server.app.services import fill_final, fill_splits
 from server.app.services import fill_sorries as fs
 from server.app.services import success_checker as sc
 from tests import test_isolation_round as tir
 from tests.test_fill_check_walk import _record
-from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job
-from tests.test_fill_sorry_fix2 import _ans
-from tests.test_round2_fixes3_a5 import SPLIT_CMDS, SPLIT_LOADED, SPLIT_TEXT
-
-C = tir._cmd  # pylint: disable=protected-access
+from tests.test_round2_fixes3_a5 import SPLIT_AGAIN, SPLIT_CMDS, SPLIT_TEXT
 
 
 # --- the six record lines --------------------------------------------------------------------------
@@ -52,22 +48,11 @@ def test_gap_a2_8_an_unnamed_assumption_is_listed_as_an_assumption() -> None:
 
 # --- A3-2: a split row is not checked as a whole in the final check ---------------------------------
 
-class _SplitFinal(tir._FSess):  # pylint: disable=protected-access
-    """Isabelle's answer for a text that still holds a leaf's `subgoal sorry`: it rests on it."""
-
-    def __init__(self) -> None:
-        super().__init__(reload_report=SPLIT_LOADED)
-        self.texts: list = []
-
-    def fill_check_at_command(self, index: int, text: str, check_s: int) -> Any:
-        self.texts.append(text)
-        return _ans(unnamed=True) if "sorry" in text else _ans()
-
 
 def test_gap_a3_2_a_split_row_with_an_unproved_leaf_keeps_its_proved_leaf() -> None:
     """A split whose leaf 2 stays `subgoal sorry`: its skeleton holds that sorry by design. The
-    final check re-reads the leaves, never the skeleton as a proof (kills A3-2: the skeleton's
-    own check finds the leaf's sorry and the split loses its proved leaf)."""
+    final load accepts the skeleton and its proved leaf (kills A3-2: the split loses its proved
+    leaf)."""
     job = fs.FillJob(session_id="s", text=SPLIT_TEXT, timeout_s=5, max_total_s=60.0, provers="",
                      targets=fs.extract_targets(SPLIT_CMDS))
     split, d = job.results
@@ -81,41 +66,8 @@ def test_gap_a3_2_a_split_row_with_an_unproved_leaf_keeps_its_proved_leaf() -> N
     d.outcome, d.replacement = "proved", "by simp"
     assert split.outcome == fill_splits.OUTCOME_SPLIT and "subgoal sorry" in job.patched_text()[0]
 
-    sess = _SplitFinal()
+    sess = tir._FSess(reload_report=SPLIT_AGAIN)  # pylint: disable=protected-access
     asyncio.run(fill_final.run(tir._FMgr(), job, sess))  # pylint: disable=protected-access
     assert split.outcome == fill_splits.OUTCOME_SPLIT and split.replacement is not None
     assert leaves[0].outcome == "proved" and "by simp" in job.patched_text()[0]
-    assert job.final_check["status"] == "confirmed"
-
-
-# --- A3-7: the second load re-reads the kept rows too -----------------------------------------------
-
-A3TEXT = 'lemma a3: "(1::nat) = 1 & True"\n  apply (rule conjI)\n  subgoal sorry\n  sorry\n'
-A3CMDS = [C(0, "lemma", 1), C(1, "apply", 2), C(2, "subgoal", 3, 3), C(3, "sorry", 3, 11), C(4, "sorry", 4, 3)]
-A3PATCHED = {"success": True, "commands": [C(0, "lemma", 1), C(1, "apply", 2), C(2, "subgoal", 3, 3),
-                                          C(3, "by", 3, 11), C(4, "by", 4, 3)]}
-
-
-class _TwoLoads(_CheckSess):
-    """Load 1: t1's proof now rests on x (dropped); load 2: t1's sorry is back, so t2's lemma
-    rests on it again (its prior)."""
-
-    def fill_check_at_command(self, index: int, text: str, check_s: int) -> Any:
-        if self.pass2 and index == 2:
-            return _ans(rests=["x"])
-        if self.pass2 and index == 3:
-            return _ans(proves=["a3"], prior=["an unnamed sorry"] if len(self.loads) >= 2 else [])
-        return super().fill_check_at_command(index, text, check_s)
-
-
-def test_gap_a3_7_the_second_load_reads_lemma_rests_on_again() -> None:
-    """t1 is dropped by the first final load; in the second load's text t1's sorry is back, and
-    t2's lemma rests on it: `lemma_rests_on` says so (kills A3-7: t2 keeps the first load's [])."""
-    sess = _TwoLoads({(2, "by simp"): _ans(), (3, "by simp"): _ans(proves=["a3"])},
-                     probes={2: dict(tir.ATOM, try0="by simp"), 3: dict(tir.ATOM, try0="by simp")},
-                     hammer=_hammer({}), reload_report=A3PATCHED)
-    body = _run_job(sess, A3TEXT, A3CMDS, try0_s=1).to_dict()
-    t1, t2 = body["results"]
-    assert len(sess.loads) == 2
-    assert t1["outcome"] == "rests_on_sorry" and t2["outcome"] == "proved"
-    assert t2["lemma_rests_on"] == ["an unnamed sorry"]
+    assert job.final_check["status"] == "confirmed" and split.confirmed is True and leaves[0].confirmed is True

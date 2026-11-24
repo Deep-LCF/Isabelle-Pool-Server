@@ -49,19 +49,16 @@ def row_body(row: Any, running: bool = False) -> Dict[str, Any]:
     }
 
 
-ROW_FACTS = ("tried", "cut_by", "final_check_refused")
+ROW_FACTS = ("tried", "cut_by")
 
 
 def row_facts(row: Any) -> Dict[str, Any]:
     """What a caller reads instead of a row's ``reason`` phrases (fifth fix round C3; owner Q8-4):
     ``tried``, a stage settled the row or a sledgehammer step answered on it
     (``fill_splits.tried``; a row whose try0/nitpick probe found nothing and whose step never ran
-    is not tried, as its reason says); ``cut_by``, the ``fill_ends`` word of the end that cut some
-    of its work (the row untried, an untried leaf, a skipped isar retry), else null; and
-    ``final_check_refused``, a check of patched_text ran on its proof and found a sorry under it
-    (its ``rests_on`` names what it found)."""
-    return {"tried": fill_splits.tried(row), "cut_by": fill_ends.word(getattr(row, "cut_by", None)),
-            "final_check_refused": bool(getattr(row, "final_check_refused", False))}
+    is not tried, as its reason says); and ``cut_by``, the ``fill_ends`` word of the end that cut
+    some of its work (the row untried, an untried leaf, a skipped isar retry), else null."""
+    return {"tried": fill_splits.tried(row), "cut_by": fill_ends.word(getattr(row, "cut_by", None))}
 
 
 def leaves_of(job: Any, row: Any) -> List[Any]:
@@ -85,23 +82,21 @@ def remaining_steps(job: Any) -> int:
 
 
 def _leaf_rows(job: Any, row: Any, running: bool) -> List[Dict[str, Any]]:
-    keys = ("outcome", "method", "reason", "stage", "goal", "nitpick", "rests_on", "lemma_rests_on",
-            "confirmed", "may_rest_on", *ROW_FACTS)  # may_rest_on: the row field, when it has one
+    keys = ("outcome", "method", "reason", "stage", "goal", "nitpick", "rests_on", "confirmed", *ROW_FACTS)
     return [{"leaf": i, **{k: d[k] for k in keys if k in d}}
-            for i, d in enumerate((fill_rows.shown_row(job, lr, lr.to_dict(running=running))
+            for i, d in enumerate((fill_rows.shown_row(lr.to_dict(running=running))
                                    for lr in leaves_of(job, row)), 1)]
 
 
 def status_body(job: Any, queue_wait_s: float = 0.0,
                 extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """The §3.2 status body (was ``FillJob.to_dict``). A proof the final check has not confirmed
-    yet is not shown as one: its row reads ``awaiting_check``, and neither ``patched_text`` nor
-    ``filled`` holds it (third fix round A1, ``fill_final.shown_text``)."""
-    patched = fill_rows.shown_text(job)
+    """The §3.2 status body (was ``FillJob.to_dict``): a row's verdict is its step's
+    (``fill_checks``), and ``patched_text`` holds every proof the job kept."""
+    patched = job.patched_text()[0]
     over = job.status in ("done", "cancelled", "error")
     rows = []
     for r in job.results:
-        row = fill_rows.shown_row(job, r, r.to_dict(running=not over))
+        row = fill_rows.shown_row(r.to_dict(running=not over))
         if r.stage == fill_splits.STAGE_SPLIT and leaves_of(job, r):
             row["leaves"] = _leaf_rows(job, r, not over)
         rows.append(row)
@@ -113,7 +108,7 @@ def status_body(job: Any, queue_wait_s: float = 0.0,
         "filled": sum(1 for r in rows if r["outcome"] == SH_PROVED and r["method"]),
         "current": job.current,
         "pass": 2 if (job.leaf_results or job.split_started  # from the reload on (MCP-4), and
-                      or getattr(job, "final_loaded", False)) else 1,  # from the final check's load
+                      or getattr(job, "final_loaded", False)) else 1,  # from the final load
         "queue_position": job.queue_position,
         "parked": bool(job.parked_reason),
         "parked_reason": job.parked_reason,
@@ -125,8 +120,7 @@ def status_body(job: Any, queue_wait_s: float = 0.0,
         "error": job.error,
         "stopped_by": fill_ends.word(getattr(job, "stopped_by", None)),  # who stopped it (C1)
         "sledgehammer_peak_mb": round(job.peak_rss_bytes / (1024.0 * 1024.0), 1),
-        "stages": fill_stages.stage_counts([r for r in job.results if not fill_rows.awaiting(job, r)],
-                                           open_=sum(1 for r in job.results if fill_rows.awaiting(job, r))),
+        "stages": fill_stages.stage_counts(job.results),
         "parallel": job.parallel,
         "final_check": getattr(job, "final_check", None) or fill_final.provisional(job),  # A2, C2
     }
@@ -177,10 +171,10 @@ def late_step(job: Any, target: Any, subgoal: int, isar: bool, fut: Any) -> None
         if (rep is not None and step.checked == rep
                 and not build_patch(_base_text(job, row), [target], {target.index: rep})[1]):
             row.outcome, row.replacement, row.cut_by = SH_PROVED, rep, None
-            fill_checks.mark_proved(job, row)
+            fill_checks.mark_proved(row)
             row.stage = fill_splits.STAGE_ISAR if isar else fill_splits.STAGE_HAMMER
             _reclose_split(job, row)
-            fill_final.after_end(job, row)  # past the end rule: not confirmed (A1)
+            fill_final.after_end(job, row)  # past the end rule: no load covered it
             return
     row.reason = (f"cancelled while this sorry was tried; its last step (subgoal {subgoal}) "
                   f"answered {step.outcome}" + (f": {step.reason}" if step.reason else ""))
@@ -194,7 +188,6 @@ def _reclose_split(job: Any, row: Any) -> None:
     split = fill_splits.split_of(job, row)
     if split is not None:
         fill_splits.reclose(job, split, fill_stages.cut_why(job) or "the job ended", fill_stages.cut_by(job))
-    fill_checks.drop_unsupported(job)
 
 
 def late_probe(job: Any, row: Any, fut: Any) -> None:
@@ -204,8 +197,7 @@ def late_probe(job: Any, row: Any, fut: Any) -> None:
     if reply is None or not reply.get("ok") or row.outcome != OUTCOME_SKIPPED:
         return
     fill_stages.read_probe(row, reply)
-    if fill_stages.apply_try0(row, reply, job) or fill_stages.apply_nitpick(row):
-        row.reason = row.reason if row.outcome != SH_PROVED else fill_checks.depends_reason(job, row)
+    if fill_stages.apply_try0(row, reply) or fill_stages.apply_nitpick(row):
         row.cut_by = None  # settled by the probe: nothing of it was cut (C3)
         _reclose_split(job, row)
-    fill_final.after_end(job, row)  # past the end rule: not confirmed (A1)
+    fill_final.after_end(job, row)  # past the end rule: no load covered it

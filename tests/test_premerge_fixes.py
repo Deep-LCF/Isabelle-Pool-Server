@@ -264,7 +264,7 @@ def _split_session(replies: Dict[Any, Any], probes: Dict[int, Dict[str, Any]], r
             return replies.get((index, subgoal, isar)) or replies.get((index, subgoal)) or _NO_PROOF
 
         def fill_check_at_command(self, index: int, text: str, check_s: int) -> Any:  # FILL2-10
-            return {"checked": True, "sorry": [], "sorry_local": [], "sorry_unnamed": False, "proves": [], "proves_local": []}
+            return {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}
 
         def load_document(self, text: str, *a: Any, **k: Any) -> Any:
             self.loaded.append(text)

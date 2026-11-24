@@ -26,7 +26,7 @@ from server.app.services import fill_ends, memory_suspension
 from tests import test_fill_routes as tfr
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job
-from tests.test_fill_sorry_fix2 import THREE_PATCHED, _ans, _chain
+from tests.test_fill_sorry_fix2 import THREE_PATCHED, _ans, _chain, _failed
 from tests.test_isolation_round import FakeClock
 from tests.test_round2_fixes3_a1 import _GoneMgr, _register
 from tests.test_round2_fixes3_a4 import _CriticalMgr, _OomSess
@@ -66,7 +66,7 @@ def test_c1_the_words_are_the_contract() -> None:
 
 
 def test_c1_a_job_that_ends_by_itself_and_confirms_has_no_stop_and_no_cause() -> None:
-    sess = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
+    sess = _chain()
     body = _run_job(sess, tir.THREE, tir.THREE_CMDS, try0_s=1).to_dict()
     assert _fields(body) == (None, "confirmed", None)
 
@@ -78,7 +78,7 @@ def test_c1_a_job_with_nothing_to_check_says_not_needed_with_no_cause() -> None:
 
 
 def test_c1_a_running_job_says_no_stop_and_its_running_check_no_cause() -> None:
-    sess = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
+    sess = _chain()
     plain = sess.load_document
 
     def slow(text: str, *a: Any, **k: Any) -> Any:
@@ -103,7 +103,7 @@ def test_c1_a_running_job_says_no_stop_and_its_running_check_no_cause() -> None:
 
 
 def test_c1_max_total_s_before_the_load() -> None:
-    sess = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
+    sess = _chain()
     slow, clock = sess.hammer, FakeClock()
 
     def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
@@ -126,7 +126,7 @@ def test_c1_max_total_s_before_the_load() -> None:
 
 
 def test_c1_memory_critical_alone_is_not_a_memory_error() -> None:
-    sess = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
+    sess = _chain()
     plain, holder = sess.hammer, {}
 
     def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
@@ -151,7 +151,7 @@ def test_c1_memory_critical_alone_is_not_a_memory_error() -> None:
 
 def test_c1_the_final_load_s_own_memory_error_below_critical() -> None:
     """A prover at its own cap (the tier ok): the job ended by itself; its check says memory_error."""
-    sess = _OomSess({(0, "by simp"): _ans(proves=["a"]), (2, "using a by simp"): _ans(proves=["b"], rests=["a"])},
+    sess = _OomSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
                     probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
                     hammer=_hammer({2: "using a by simp"}))
 
@@ -166,7 +166,7 @@ def test_c1_the_final_load_s_own_memory_error_below_critical() -> None:
 
 
 def test_c1_the_final_load_s_own_memory_error_at_critical_stops_the_job() -> None:
-    sess = _OomSess({(0, "by simp"): _ans(proves=["a"]), (2, "using a by simp"): _ans(proves=["b"], rests=["a"])},
+    sess = _OomSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
                     probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
                     hammer=_hammer({2: "using a by simp"}))
 
@@ -182,10 +182,10 @@ def test_c1_the_final_load_s_own_memory_error_at_critical_stops_the_job() -> Non
 
 
 def test_c1_a_load_that_timed_out_or_was_refused_says_load_failed() -> None:
-    sess = _chain({}, report=dict(THREE_PATCHED, timed_out=True))
+    sess = _chain(report=dict(THREE_PATCHED, timed_out=True))
     body = _run_job(sess, tir.THREE, tir.THREE_CMDS, try0_s=1).to_dict()
     assert _fields(body) == (None, "not_confirmed", "load_failed")
-    sess2 = _chain({})
+    sess2 = _chain()
     plain = sess2.load_document
 
     def refuse(text: str, *a: Any, **k: Any) -> Any:
@@ -202,28 +202,27 @@ def test_c1_a_second_check_that_disagrees() -> None:
     cmds = tir.THREE_CMDS + [C(6, "lemma", 4), C(7, "sorry", 4, 14)]
     patched = {"success": True, "commands": THREE_PATCHED["commands"] + [
         C(8, "lemma", 4), C(9, "using", 4, 14), C(10, "by", 4, 22)]}
-    sess = _CheckSess({(0, "by simp"): _ans(proves=["a"]), (2, "using a by simp"): _ans(proves=["b"], rests=["a"]),
-                       (4, "using a by simp"): _ans(proves=["c"], rests=["a"]),
-                       (6, "using a by simp"): _ans(proves=["d"], rests=["a"])},
+    sess = _CheckSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans(),
+                       (4, "using a by simp"): _ans(),
+                       (6, "using a by simp"): _ans()},
                       probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM, 6: tir.ATOM},
                       hammer=_hammer({2: "using a by simp", 4: "using a by simp", 6: "using a by simp"}),
                       reload_report=patched)
-    answers = {2: [_ans(rests=["x"])], 5: [_ans(), _ans(rests=["y"])], 8: [_ans(), _ans()]}
-    first = _CheckSess.fill_check_at_command
+    loads = [_failed(patched, 4), _failed(patched, 7)]  # load 1 rejects b's proof, load 2 c's
+    plain = sess.load_document
 
-    def final_check(index: int, text_: str, check_s: int) -> Any:
-        if not sess.pass2 or index not in answers:
-            return first(sess, index, text_, check_s)
-        queue = answers[index]
-        return queue.pop(0) if len(queue) > 1 else queue[0]
+    def load(text_: str, *a: Any, **k: Any) -> Any:
+        out = plain(text_, *a, **k)
+        sess.last_chunk_report = {"report": loads[min(len(sess.loads), 2) - 1]}
+        return out
 
-    sess.fill_check_at_command = final_check  # type: ignore[method-assign]
+    sess.load_document = load  # type: ignore[method-assign]
     body = _run_job(sess, text, cmds, try0_s=1).to_dict()
     assert _fields(body) == (None, "not_confirmed", "second_check")
 
 
 def test_c1_the_job_s_own_exception_says_job_error() -> None:
-    sess = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
+    sess = _chain()
     plain = sess.hammer
 
     def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
@@ -247,7 +246,7 @@ def _stopped(final: bool, **kw: Any) -> Dict[str, Any]:
             time.sleep(0.3)
         return {"found": True, "subgoals": 1, "results": [f"Try this: using {'a' if i == 2 else 'b'} by simp (1 ms)"]}
 
-    sess = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
+    sess = _chain()
     sess.hammer = hammer
 
     async def go() -> Any:
@@ -273,13 +272,12 @@ def test_c1_a_release_a_close_and_the_reap_say_which_with_distinct_reasons() -> 
         assert _fields(body) == (by.value, "not_run", by.value)
         assert body["status"] == "cancelled"
         reasons.add(body["final_check"]["reason"])
-        assert body["results"][1]["outcome"] == "rests_on_sorry"
-        assert body["final_check"]["reason"] in body["results"][1]["reason"]
+        assert (body["results"][1]["outcome"], body["results"][1]["confirmed"]) == ("proved", None)
     assert len(reasons) == 3  # EVAL5-3: each end its own words
 
 
 def test_c1_a_memory_suspension_s_stop_says_memory_error() -> None:
-    sess = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
+    sess = _chain()
     slow = sess.hammer
 
     def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
@@ -307,7 +305,7 @@ def test_c1_a_memory_suspension_s_stop_says_memory_error() -> None:
 
 def test_c1_a_discard_s_404_record_says_session_lost() -> None:
     holder: Dict[str, Any] = {}
-    sess = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
+    sess = _chain()
     plain = sess.hammer
 
     def hammer(s: Any, i: int, g: int, isar: bool) -> Any:

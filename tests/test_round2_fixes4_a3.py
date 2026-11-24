@@ -18,12 +18,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from server.app.services import success_checker as sc
-from tests import test_isolation_round as tir
 from tests.test_fill_check_walk import _record
-from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job
-from tests.test_fill_sorry_fix2 import _ans
-
-C = tir._cmd  # pylint: disable=protected-access
 
 FAILED = "forked: a failed earlier case, the later case's clean proof"
 FIXED = "forked: the earlier case proved, the later case's clean proof"
@@ -67,30 +62,6 @@ def test_the_record_answers_after_a_failed_sibling() -> None:
     assert rec[FAILED_OBTAIN] == "check=ok | prior=a proof that failed"
     assert rec[HAMMER] == "outcome=some | method=by simp"
 
-
-# --- the fill job (inverted test_sorry5_1_a_clean_row_whose_check_raises_is_not_proved…) ----------
-
-A3TEXT = 'lemma a3: "(1::nat) = 1 & True"\n  apply (rule conjI)\n  subgoal sorry\n  sorry\n'
-A3CMDS = [C(0, "lemma", 1), C(1, "apply", 2), C(2, "subgoal", 3, 3), C(3, "sorry", 3, 11), C(4, "sorry", 4, 3)]
-A3PATCHED = {"success": True, "commands": [C(0, "lemma", 1), C(1, "apply", 2), C(2, "subgoal", 3, 3),
-                                          C(3, "by", 3, 11), C(4, "by", 4, 3)]}
-
-
-def test_sorry5_1_a_clean_proof_after_a_failed_sibling_is_proved_in_the_fill_job() -> None:
-    """t2's proof is clean; the goal around it holds an earlier sibling's failed proof. REPL.ML's
-    answer (the record) is clean, so the row is proved and its lemma names the failure apart;
-    the reviewer's fake answered "error=Failed to finish proof", as REPL.ML did before."""
-    failed_sibling = answer_of(_record()[FAILED])
-    sess = _CheckSess({(2, "by simp"): _ans(), (3, "by simp"): failed_sibling},
-                      probes={2: dict(tir.ATOM, try0="by simp"), 3: dict(tir.ATOM, try0="by simp")},
-                      hammer=_hammer({}), reload_report=A3PATCHED)
-    body = _run_job(sess, A3TEXT, A3CMDS, try0_s=1).to_dict()
-    t2 = body["results"][1]
-    assert t2["outcome"] == "proved" and t2["method"] == "by simp" and t2["stage"] == "try0", t2
-    assert t2["rests_on"] == [] and t2["lemma_rests_on"] == ["a proof that failed"], t2
-    assert "could not be checked" not in str(t2["reason"]), t2
-    assert "a proof that failed" in str(t2["reason"]) and "contains sorry" not in str(t2["reason"]), t2
-    assert body["patched_text"].splitlines()[3] == "  by simp", body["patched_text"]
 
 
 # --- the interactive answer (inverted test_sorry5_1_every_unchecked_suggestion_is_hidden…) -------

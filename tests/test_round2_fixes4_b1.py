@@ -107,7 +107,7 @@ def _final_load_dies(monkeypatch: Any, via_discard: bool) -> Any:
     """a (try0), b from a: the final load's prover dies after Poly/ML's out-of-store line. With
     ``via_discard`` the real hooks find it dead and discard (MCP5-4); else a hook answers
     ``prover_died`` with no discard (the reviewer's FILL5-3b)."""
-    sess = _OomSess({(0, "by simp"): _ans(proves=["a"]), (2, "using a by simp"): _ans(proves=["b"], rests=["a"])},
+    sess = _OomSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
                     probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
                     hammer=_hammer({2: "using a by simp"}))
     discards: List[str] = []
@@ -166,7 +166,7 @@ def test_mcp5_4_the_line_is_read_before_the_discard_and_the_job_names_it(monkeyp
     fc = body["final_check"]
     assert fc["cause"] == "memory_error" and "ran out of memory" in fc["reason"]
     assert body["stopped_by"] == "memory_error" and getattr(mgr, "memory_suspension", None) is not None
-    assert body["results"][1]["outcome"] == "rests_on_sorry"  # b waited for the check
+    assert (body["results"][1]["outcome"], body["results"][1]["confirmed"]) == ("proved", None)
 
 
 # --- a fill step and the probe whose prover dies after Poly/ML's line -------------------------------
@@ -198,7 +198,7 @@ def _dies_in(monkeypatch: Any, where: str) -> Any:
             s.dying = True
         return NONE
 
-    sess = _DyingSess({(0, "by simp"): _ans(proves=["a"])},
+    sess = _DyingSess({(0, "by simp"): _ans()},
                       probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
                       hammer=hammer)
     if where == "probe":

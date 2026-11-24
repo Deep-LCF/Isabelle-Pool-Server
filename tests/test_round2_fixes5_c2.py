@@ -84,7 +84,7 @@ def _delete_then(monkeypatch: Any, where: str) -> Any:
                 self.dying = True
             return out
 
-    sess = _Sess({(0, "by simp"): _ans(proves=["a"]), (2, "using a by simp"): _ans(proves=["b"], rests=["a"])},
+    sess = _Sess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
                  probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM}, hammer=hammer)
 
     async def go() -> Any:
@@ -125,7 +125,7 @@ def test_t1c_control_without_a_delete_the_record_says_memory_error_twice(monkeyp
     real = memory_hooks.check_prover_dead
     monkeypatch.setattr(memory_hooks, "check_prover_dead",
                         lambda s: bool(getattr(s, "pass2", False)) or real(s))
-    sess = _OomSess({(0, "by simp"): _ans(proves=["a"]), (2, "using a by simp"): _ans(proves=["b"], rests=["a"])},
+    sess = _OomSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
                     probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
                     hammer=_hammer({2: "using a by simp"}))
 

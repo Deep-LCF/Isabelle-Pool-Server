@@ -102,19 +102,17 @@ import asyncio  # noqa: E402
 import time  # noqa: E402
 from typing import Any, Callable, Dict, List, Optional  # noqa: E402
 
-from server.app.services import fill_splits, fill_stages, session_ops  # noqa: E402
+from server.app.services import fill_stages, session_ops  # noqa: E402
 from tests import test_isolation_round as tir  # noqa: E402
 
 RESTS = "rests_on_sorry"  # RESTS
 
 
-def _fact(name: str) -> Dict[str, str]:
-    return {"name": f"Scratch.{name}", "short": name}
-
-
-def _answer(proves: List[str], rests: List[str] = ()) -> Dict[str, Any]:  # type: ignore[assignment]
-    return {"checked": True, "sorry": [_fact(n) for n in rests], "sorry_local": [], "sorry_unnamed": False,
-            "proves": [_fact(n) for n in proves], "proves_local": []}
+def _answer(rests: List[str] = ()) -> Dict[str, Any]:  # type: ignore[assignment]
+    """The check's answer (CONTRACT §1): ``rests`` the sorried theorems the found proof's own
+    theorem rests on (none: clean)."""
+    return {"checked": True, "skip_proof": bool(rests), "oracles": ["skip_proof"] if rests else [],
+            "rests_on": list(rests), "error": None}
 
 
 class _CheckSess(tir._FSess):  # pylint: disable=protected-access
@@ -164,7 +162,7 @@ def test_m2_a_proof_from_a_still_sorry_target_is_not_proved_and_names_it():
     """EVAL_D8b §12 M2 run 1: sledgehammer proved a later target `using m2_false by auto`,
     m2_false an earlier target that is false and still sorry; the row said `proved`."""
     text, cmds = _two('lemma m2_false: "(1::nat) = 2" sorry', 'lemma t: "(1::nat) = 2 | False" sorry')
-    sess = _CheckSess({(2, "using m2_false by auto"): _answer(["t"], rests=["m2_false"])},
+    sess = _CheckSess({(2, "using m2_false by auto"): _answer(rests=["m2_false"])},
                       hammer=_hammer({2: "using m2_false by auto"}))
     job = _run_job(sess, text, cmds)
     body = job.to_dict()
@@ -181,46 +179,9 @@ TWO_PATCHED = {"success": True, "commands": [
     tir._cmd(3, "using", 2, 14), tir._cmd(4, "by", 2, 22)]}  # pylint: disable=protected-access
 
 
-def test_a_proof_from_a_target_this_job_proved_is_proved_with_depends_on():
-    text, cmds = _two('lemma a: "A" sorry', 'lemma b: "B" sorry')
-    sess = _CheckSess({(0, "by simp"): _answer(["a"]), (2, "using a by simp"): _answer(["b"], rests=["a"])},
-                      final={(2, "using a by simp"): _answer(["b"])},  # a is proved there
-                      probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM},
-                      hammer=_hammer({2: "using a by simp"}), reload_report=TWO_PATCHED)
-    job = _run_job(sess, text, cmds, try0_s=1)
-    body = job.to_dict()
-    a, b = body["results"]
-    assert a["outcome"] == "proved" and a["stage"] == "try0" and a["depends_on"] == []
-    assert b["outcome"] == "proved" and b["depends_on"] == [1] and "line 1" in b["reason"]
-    assert a["confirmed"] is True and b["confirmed"] is True
-    assert body["final_check"]["status"] == "confirmed" and body["final_check"]["document_holds_patched_text"]
-    assert "using a by simp" in body["patched_text"] and body["filled"] == 2
-
-
-def test_a_dropped_proof_drops_the_rows_that_rest_on_it_until_stable():
-    """i = (a): a row counts as proved only while the target it rests on is proved in
-    patched_text; here A's proof goes when its split is reverted (``unsplit``, as
-    ``_unsplit_all`` does), B rests on A and C on B."""
-    text = 'lemma a: "A" sorry\nlemma b: "B" sorry\nlemma c: "C" sorry\n'
-    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
-    targets = fs.extract_targets(tir.THREE_CMDS)  # pylint: disable=protected-access
-    job = fs.FillJob(session_id="s", text=text, timeout_s=5, max_total_s=60.0, provers="", targets=targets)
-    a, b, c = job.results
-    a.stage, a.outcome, a.replacement = fill_splits.STAGE_SPLIT, "proved", fill_splits.split_with_leaves(2, ["by simp", "by simp"])
-    a.per_subgoal = [fs.StepResult(1, "none")]
-    b.outcome, b.replacement, b.depends_on = "proved", "using a by simp", [a.target.index]
-    c.outcome, c.replacement, c.depends_on = "proved", "using b by simp", [b.target.index]
-    fill_splits.unsplit(a, "the job was cancelled")
-    fill_stages.close_rows(job)
-    rows = job.to_dict()["results"]
-    assert [r["outcome"] for r in rows] == ["none", RESTS, RESTS]
-    assert "line 1" in rows[1]["reason"] and "line 2" in rows[2]["reason"]
-    assert "using a by simp" not in job.patched_text()[0] and "using b by simp" not in job.patched_text()[0]
-
-
 def test_a_simp_sorry_lemma_that_try0_s_auto_picks_up_is_caught():
     text, cmds = _two('lemma bad [simp]: "f x = 0" sorry', 'lemma t: "f 3 = 0" sorry')
-    sess = _CheckSess({(2, "by auto"): _answer(["t"], rests=["bad"])},
+    sess = _CheckSess({(2, "by auto"): _answer(rests=["bad"])},
                       probes={0: tir.ATOM, 2: dict(tir.ATOM, try0="by auto")}, hammer=_hammer({}))
     job = _run_job(sess, text, cmds, try0_s=1)
     body = job.to_dict()
@@ -248,7 +209,7 @@ def test_a_multi_subgoal_replacement_is_checked_once_as_patched():
         return {"found": True, "subgoals": 2, "results": [f"Try this: by {'simp' if g == 1 else 'auto'} (1 ms)"]}
 
     composed = "apply simp\napply auto\ndone"
-    sess = _CheckSess({(1, composed): _answer(["a"])}, hammer=hammer)
+    sess = _CheckSess({(1, composed): _answer()}, hammer=hammer)
     job = _run_job(sess, text, cmds)
     row = job.to_dict()["results"][0]
     assert row["outcome"] == "proved" and row["method"] == composed
@@ -263,7 +224,7 @@ def test_a_late_proof_after_a_cancel_is_judged_by_its_own_check():
         return {"found": True, "subgoals": 1, "results": ["Try this: using b by simp (1 ms)"]}
 
     text, cmds = _two('lemma a: "A" sorry', 'lemma b: "B" sorry')
-    sess = _CheckSess({(0, "using b by simp"): _answer(["a"], rests=["b"])}, hammer=slow)
+    sess = _CheckSess({(0, "using b by simp"): _answer(rests=["b"])}, hammer=slow)
 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
@@ -285,26 +246,16 @@ def test_a_later_stage_s_own_reason_does_not_hide_the_refused_lemma():
     def broken(_s: Any, index: int, _g: int, _isar: bool) -> Any:
         return {"found": False, "subgoals": 1, "error": "the provers failed (stand-in)"}
 
-    sess = _CheckSess({(2, "by auto"): _answer(["t"], rests=["bad"])},
+    sess = _CheckSess({(2, "by auto"): _answer(rests=["bad"])},
                       probes={0: tir.ATOM, 2: dict(tir.ATOM, try0="by auto")}, hammer=broken)
     row = _run_job(sess, text, cmds, try0_s=1).to_dict()["results"][1]
-    # try0's proof was a candidate the final check refused: not proved, rests_on_sorry (third fix
-    # round A1: "dropped, it becomes rests_on_sorry with the reason"); the later stage's own
-    # reason is still there
-    assert row["outcome"] == "rests_on_sorry" and "the provers failed" in row["reason"]
-    assert "bad" in row["reason"] and row["rests_on"] == ["bad"] and row["confirmed"] is False
+    # try0's proof rests on bad: not proved; the later stage's own reason is there, and the
+    # refused theorem stays named
+    assert row["outcome"] == "error" and "the provers failed" in row["reason"]
+    assert "bad" in row["reason"] and row["rests_on"] == ["bad"] and row["confirmed"] is None
 
 
-# ---- part 3: sledgehammer leaves out the facts that rest on sorry, but the job's proved targets ---
-
-
-def test_the_job_keeps_its_proved_targets_among_sledgehammer_s_facts():
-    text, cmds = _two('lemma a: "A" sorry', 'lemma b: "B" sorry')
-    sess = _CheckSess({(0, "by simp"): _answer(["a"]), (2, "using a by simp"): _answer(["b"], rests=["a"])},
-                      probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM},
-                      hammer=_hammer({2: "using a by simp"}))
-    _run_job(sess, text, cmds, try0_s=1)
-    assert sess.keeps == [["a"]]  # b's step: a is proved, so sledgehammer may use it
+# ---- part 3: sledgehammer leaves out the facts that rest on sorry ------------------------------
 
 
 def test_session_passes_keep_to_the_backend_as_one_string():
@@ -432,31 +383,6 @@ def test_the_lsp_advice_names_the_sorry_lemmas():
 
 
 # ---- review fixes: the split pass's own document; the cancel's wait --------------------------------
-
-
-def test_a_leaf_s_local_lemma_is_never_matched_to_a_first_pass_target_by_its_key():
-    """The split pass reloads another text: a command index and offsets of the first pass name
-    nothing there, so a leaf's local culprit with the same key is not that target's proof."""
-    from server.app.services import fill_checks  # pylint: disable=import-outside-toplevel
-    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
-    targets = fs.extract_targets(tir.THREE_CMDS)  # pylint: disable=protected-access
-    job = fs.FillJob(session_id="s", text="", timeout_s=5, max_total_s=60.0, provers="", targets=targets)
-    first = job.results[0]
-    pass1 = {"checked": True, "sorry": [], "sorry_local": [], "sorry_unnamed": False, "proves": [],
-             "proves_local": [{"name": "h", "key": "cmd:10;offset:6;end_offset:7"}]}
-    assert fill_checks.judge(job, first, pass1, "by simp", "try0") is None
-    first.outcome, first.replacement = "proved", "by simp"
-    leaf = fs.TargetResult(target=fs.SorryTarget(index=10, host_index=9, line=4, node_line=4, col=12,
-                                                 end_col=17, host_kind="subgoal"))
-    job.leaf_results = [leaf]
-    pass2 = {"checked": True, "sorry": [], "sorry_unnamed": False, "proves": [], "proves_local": [],
-             "sorry_local": [{"name": "h", "key": "cmd:10;offset:6;end_offset:7"}]}
-    why = fill_checks.judge(job, leaf, pass2, "using h by simp", "sledgehammer")
-    assert why is not None and "h" in why and leaf.rests_on == ["h"] and leaf.depends_on == []
-    # the same key in the first pass's document is that target's proof
-    second = job.results[1]
-    assert fill_checks.judge(job, second, dict(pass2), "using h by simp", "sledgehammer") is None
-    assert second.depends_on == [first.target.index]
 
 
 def test_a_cancel_waits_for_the_check_in_the_step_s_operation(monkeypatch):

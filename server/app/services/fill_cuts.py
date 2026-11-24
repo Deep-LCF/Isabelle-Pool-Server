@@ -9,7 +9,6 @@ import time
 from enum import Enum
 from typing import Any, Optional
 
-from server.app.services import fill_checks
 from server.app.services.fill_ends import CheckCause, StoppedBy
 from server.app.services.fill_splits import DEADLINE, OUTCOME_SKIPPED, STAGE_SPLIT, reclose
 
@@ -53,7 +52,6 @@ def close_rows(job: Any, why: Optional[str] = None, by: Optional[Enum] = None) -
             if r.stage == STAGE_SPLIT:
                 reclose(job, r, cut_why(job) or "the job ended", cut_by(job))
         job.splits_closed = True
-    fill_checks.drop_unsupported(job)  # i = (a): only while the proofs it rests on stay (FILL2-10)
     for r in job.results:
         if r.outcome != OUTCOME_SKIPPED:
             continue

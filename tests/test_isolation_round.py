@@ -74,7 +74,7 @@ def _session(sm: SessionManager) -> MemoryAwareSession:
         "found": True, "subgoals": 1, "results": ["Try this: by (simp add: A_private_fact) (1 ms)"]}
     s.check_prover_dead = lambda *a, **k: False  # type: ignore[method-assign]
     s.maybe_probe_mem = lambda *a, **k: False  # type: ignore[method-assign]
-    s.fill_check_at_command = lambda *a, **k: {"checked": True, "sorry": [], "sorry_local": [], "sorry_unnamed": False, "proves": [], "proves_local": []}  # type: ignore[method-assign]  # FILL2-10
+    s.fill_check_at_command = lambda *a, **k: {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}  # type: ignore[method-assign]  # FILL2-10
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
     return s
@@ -305,7 +305,7 @@ from server.app.services.sledgehammer_slots import SledgehammerSlots  # noqa: E4
 
 
 def _cmd(i: int, kind: str, line: int, col: int = 1) -> Dict[str, Any]:
-    return {"i": i, "kind": kind, "line": line, "node_line": line + 1,
+    return {"i": i, "kind": kind, "line": line, "node_line": line + 1, "status": "ok",
             "range": {"start": {"line": line + 1, "col": col}, "end": {"line": line + 1, "col": col + 5}}}
 
 
@@ -354,7 +354,7 @@ class _FSess:
         return self.hammer(self, index, subgoal, isar)
 
     def fill_check_at_command(self, index: int, text: str, check_s: int) -> Any:  # FILL2-10
-        return {"checked": True, "sorry": [], "sorry_local": [], "sorry_unnamed": False, "proves": [], "proves_local": []}
+        return {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}
 
     def load_document(self, text: str, *_a: Any, **_k: Any) -> Any:
         self.loads.append(time.time())

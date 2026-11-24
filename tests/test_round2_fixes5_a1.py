@@ -15,13 +15,9 @@ import inspect
 from pathlib import Path
 
 from client.execution import ExecutionMixin
-from tests import test_isolation_round as tir
 from tests.test_fill_check_walk import _record
-from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job
-from tests.test_round2_fixes4_a3 import answer_of
 
 ROOT = Path(__file__).resolve().parents[1]
-C = tir._cmd  # pylint: disable=protected-access
 
 A = "SORRY6-1 forked: a failed case 1, a sorry rule, the step uses its hypothesis"
 A_CONTROL = "SORRY6-1 control forked: case 1 proved, a sorry rule, the step uses its hypothesis"
@@ -54,53 +50,6 @@ def test_sorry6_1_the_controls_without_the_failure_are_refused() -> None:
 
 
 # --- the reviewer's scratch tests (r6audit_SORRY), on REPL.ML's own recorded answers ------------
-
-TEXT = ('lemma my_ind: "P (0::nat) ==> (!!n. P n ==> P (Suc (Suc n))) ==> P m" sorry\n'
-        'lemma l: "(m::nat) + 0 = m"\nproof (induct m rule: my_ind)\n'
-        '  case 1 show ?case by (rule conjI)\nnext\n  case (2 n) show ?case sorry\nqed\n')
-CMDS = [C(0, "lemma", 1), C(1, "sorry", 1, 72), C(2, "lemma", 2), C(3, "proof", 3),
-        C(4, "case", 4, 3), C(5, "show", 4, 10), C(6, "by", 4, 20), C(7, "next", 5),
-        C(8, "case", 6, 3), C(9, "show", 6, 14), C(10, "sorry", 6, 25), C(11, "qed", 7)]
-PATCHED = {"success": True, "commands": CMDS[:10] + [C(10, "using", 6, 25), C(11, "by", 6, 33),
-                                                     C(12, "qed", 7)]}
-
-
-def test_sorry6_1_a_case_premise_of_a_sorry_rule_reads_proved_beside_a_failed_sibling() -> None:
-    """Accepted (owner Q1 (b)): the row is proved and confirmed, ``lemma_rests_on`` says only "a
-    proof that failed"; the rule (my_ind) is not named until case 1 is fixed."""
-    ans = answer_of(_record()[A])
-    sess = _CheckSess({(9, "using 2 by simp"): ans}, final={(9, "using 2 by simp"): ans},
-                      probes={1: tir.ATOM, 9: dict(tir.ATOM, try0="using 2 by simp")},
-                      hammer=_hammer({}), reload_report=PATCHED)
-    body = _run_job(sess, TEXT, CMDS, try0_s=1).to_dict()
-    rule, row = body["results"]
-    assert rule["outcome"] != "proved"  # my_ind stays sorry
-    assert row["outcome"] == "proved" and row["method"] == "using 2 by simp", row
-    assert row["confirmed"] is True and body["final_check"]["status"] == "confirmed", body["final_check"]
-    assert row["rests_on"] == [] and row["lemma_rests_on"] == ["a proof that failed"], row
-
-
-OBTAIN_TEXT = ('lemma e: "EX n. n < (0::nat)"\nproof -\n'
-               '  obtain j :: nat where hj: "j = j" by (rule conjI)\n'
-               '  obtain k :: nat where hk: "k < 0" sorry\n  show ?thesis using hk sorry\nqed\n')
-OBTAIN_CMDS = [C(0, "lemma", 1), C(1, "proof", 2), C(2, "obtain", 3, 3), C(3, "by", 3, 39),
-               C(4, "obtain", 4, 3), C(5, "sorry", 4, 39), C(6, "show", 5, 3), C(7, "using", 5, 16),
-               C(8, "sorry", 5, 25), C(9, "qed", 6)]
-OBTAIN_PATCHED = {"success": True, "commands": OBTAIN_CMDS[:8] + [C(8, "by", 5, 25), C(9, "qed", 6)]}
-
-
-def test_sorry6_1b_an_obtain_sorry_fact_reads_proved_beside_a_failed_obtain() -> None:
-    """Accepted (owner Q1 (b)): the level holds a failed obtain, so it reads as a whole."""
-    ans = answer_of(_record()[C_CASE])
-    sess = _CheckSess({(7, "by blast"): ans}, final={(7, "by blast"): ans},
-                      probes={5: tir.ATOM, 7: dict(tir.ATOM, try0="by blast")},
-                      hammer=_hammer({}), reload_report=OBTAIN_PATCHED)
-    body = _run_job(sess, OBTAIN_TEXT, OBTAIN_CMDS, try0_s=1).to_dict()
-    obtain_k, row = body["results"]
-    assert obtain_k["outcome"] != "proved"  # `k < 0` stays sorry
-    assert row["outcome"] == "proved" and row["confirmed"] is True, row
-    assert row["rests_on"] == [] and row["lemma_rests_on"] == ["a proof that failed"], row
-
 
 # --- SORRY6-2: the statements, inverted (REPL.ML, client/execution.py) ---------------------------
 
@@ -137,10 +86,13 @@ def test_sorry6_2_repl_ml_holds_the_one_known_limits_list() -> None:
         assert words in limits, words
 
 
-def test_sorry6_2_the_client_points_to_the_one_list_and_drops_the_unconditional_sibling_claim() -> None:
+def test_sorry6_2_the_client_points_to_the_one_list_and_keeps_no_copy() -> None:
+    """The client's fill docs point to the one known-limits list (CONTRACT §5) and name no field
+    the replacement round removed (round 2 fixes6 A3)."""
     doc = inspect.getdoc(ExecutionMixin.fill_sorries) or ""
     flat = " ".join(doc.split())
-    assert "an earlier sibling's ``sorry``;" not in flat  # it holds only when no proof there failed
-    assert "an earlier sibling's ``sorry`` when no proof in that goal failed" in flat
     assert "Known limits, not seen" not in flat  # no second list
-    assert "server/repl/src/ml/REPL.ML" in flat and "Known limits" in flat
+    assert "client.fill_limits.FILL_CHECK_LIMITS" in flat
+    status = " ".join((inspect.getdoc(ExecutionMixin.fill_status) or "").split())
+    for gone in ("lemma_rests_on", "depends_on", "may_rest_on", "awaiting_check"):
+        assert gone not in flat and gone not in status, gone

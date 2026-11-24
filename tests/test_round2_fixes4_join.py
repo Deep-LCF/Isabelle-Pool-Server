@@ -40,7 +40,7 @@ def _ended(body: Dict[str, Any], stopped_by: Any, cause: str) -> Dict[str, Any]:
 
 
 def test_join_a_final_load_that_timed_out_reads_the_plain_not_checked_line():
-    body = _ended(_run_job(_chain({}, report=dict(THREE_PATCHED, timed_out=True)), tir.THREE,
+    body = _ended(_run_job(_chain(report=dict(THREE_PATCHED, timed_out=True)), tir.THREE,
                            tir.THREE_CMDS, try0_s=1).to_dict(), None, "load_failed")
     (line,) = [a for a in fill_tools.shape(body, continuing=False)["advice"]
                if a.startswith(NOT_CHECKED)]
@@ -49,8 +49,8 @@ def test_join_a_final_load_that_timed_out_reads_the_plain_not_checked_line():
 
 
 def test_join_a_memory_error_at_critical_reads_no_call_again():
-    sess = c1._OomSess({(0, "by simp"): c1._ans(proves=["a"]),  # pylint: disable=protected-access
-                        (2, "using a by simp"): c1._ans(proves=["b"], rests=["a"])},
+    sess = c1._OomSess({(0, "by simp"): c1._ans(),  # pylint: disable=protected-access
+                        (2, "using a by simp"): c1._ans()},
                        probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
                        hammer=c1._hammer({2: "using a by simp"}))
 
@@ -66,7 +66,7 @@ def test_join_a_memory_error_at_critical_reads_no_call_again():
 
 
 def test_join_memory_critical_alone_is_worded_apart():
-    sess = c1._chain({(2, "using a by simp"): c1._ans(), (5, "using b by simp"): c1._ans()})  # pylint: disable=protected-access
+    sess = c1._chain()  # pylint: disable=protected-access
     plain, holder = sess.hammer, {}
 
     def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
@@ -98,7 +98,7 @@ def test_join_a_release_a_close_and_the_reap_read_as_themselves(by):
 
 
 def test_join_max_total_s_reads_as_the_budget():
-    sess = c1._chain({(2, "using a by simp"): c1._ans(), (5, "using b by simp"): c1._ans()})  # pylint: disable=protected-access
+    sess = c1._chain()  # pylint: disable=protected-access
     slow, clock = sess.hammer, c1.FakeClock()
 
     def hammer(s: Any, i: int, g: int, isar: bool) -> Any:

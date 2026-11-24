@@ -77,7 +77,9 @@ def test_c2_a_second_delete_and_a_release_wait_as_the_first_delete_does() -> Non
         return PROVED
 
     async def go() -> Any:
-        mgr, sess = _FMgr(), _FSess(hammer=hammer)
+        mgr = _FMgr()
+        sess = _FSess(hammer=hammer, reload_report={"success": True, "commands": [_cmd(0, "lemma", 1),
+                                                                                  _cmd(1, "by", 1, 14)]})
         job = _start(mgr, sess, ONE, ONE_CMDS)
         await _until(lambda: bool(sess.calls))
         first = asyncio.ensure_future(mgr.cancel_job(sess.session_id, sess, final=True))

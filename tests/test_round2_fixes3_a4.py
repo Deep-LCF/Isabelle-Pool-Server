@@ -1,5 +1,6 @@
-"""The final check's memory and time rules (third fix round A4: FILL4-2, -3, -4, -8; owner,
-2026-11-23, decisions 1 = (a) and 4).
+"""The final load's memory and time rules (third fix round A4: FILL4-2, -3, -4, -8; owner,
+2026-11-23, decisions 1 = (a) and 4; kept under design A of the replacement round, where no end
+without a load changes a row's verdict: ``confirmed`` stays null).
 
 The reviewer's scratch tests (``r4audit_FILL/test_fill_r4.py`` ``test_r2…``, ``test_r3…``,
 ``test_r4…``, ``test_r6…``, ``test_r8…``), copied here and inverted: each asserted what the job did
@@ -17,7 +18,7 @@ from server.app.services import fill_final, memory_suspension
 from server.app.services import fill_sorries as fs
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess, _hammer
-from tests.test_fill_sorry_fix2 import _ans, _chain
+from tests.test_fill_sorry_fix2 import THREE_PATCHED, _ans, _chain, _failed
 from tests.test_isolation_round import FakeClock
 
 C = tir._cmd  # pylint: disable=protected-access
@@ -47,10 +48,10 @@ def _slow_loads(sess: Any, starts: List[float], delay: float = 0.3) -> None:
 
 
 def _suspended_in_the_first_load(tier: str) -> Any:
-    """_chain: a (clean), b from a, c from b; the final check refuses b, so a second load would
+    """_chain: three proved rows; the first final load rejects b's proof, so a second load would
     follow. While the first load runs, another session's memory error suspends every session
     (the job's session is in the pool, so it is marked); the tier is ``tier`` then."""
-    sess = _chain({(2, "using a by simp"): _ans(rests=["x"]), (5, "using b by simp"): _ans()})
+    sess = _chain(report=_failed(THREE_PATCHED, 4))
     starts: List[float] = []
     _slow_loads(sess, starts)
 
@@ -77,14 +78,14 @@ def test_r2_no_second_final_load_starts_after_a_suspension_began() -> None:
     fc = body["final_check"]
     assert fc["status"] == "not_confirmed" and fc["loads"] == 1 and "suspended" in fc["reason"]
     a, b, c = body["results"]
-    assert b["outcome"] == c["outcome"] == "rests_on_sorry" and c["confirmed"] is False
-    assert a["outcome"] == "proved" and a["confirmed"] is False
+    assert (b["outcome"], b["confirmed"]) == ("error", False)
+    assert (a["outcome"], a["confirmed"]) == (c["outcome"], c["confirmed"]) == ("proved", True)
 
 
 def test_a4_the_critical_tier_alone_stops_the_final_load() -> None:
     """No mark; the tier turns critical as the last step ends, memory management on: no final load
     (kills F2)."""
-    sess = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
+    sess = _chain()
     plain = sess.hammer
     holder: Dict[str, Any] = {}
 
@@ -105,7 +106,7 @@ def test_a4_the_critical_tier_alone_stops_the_final_load() -> None:
 
     body = asyncio.run(go()).to_dict()
     assert body["final_check"]["status"] == "not_run" and body["final_check"]["reason"] == "memory is critical"
-    assert sess.loads == [] and body["results"][1]["outcome"] == "rests_on_sorry"
+    assert sess.loads == [] and (body["results"][1]["outcome"], body["results"][1]["confirmed"]) == ("proved", None)
 
 
 # --- FILL4-3: the final load's own memory error ---------------------------------------------------
@@ -152,8 +153,7 @@ def test_r3_a_memory_error_of_the_final_load_at_critical_suspends_every_session(
     """The tier was below critical when the check began and is critical when its load runs out
     of memory: the load's own out-of-store line (read since the load began) counts, the document
     is reset, and the server-wide part runs as for a fill step's memory error (kills F8)."""
-    sess = _OomSess({(0, "by simp"): _ans(proves=["a"]), (2, "using a by simp"): _ans(proves=["b"], rests=["a"]),
-                     (4, "using b by simp"): _ans(proves=["c"], rests=["b"])},
+    sess = _OomSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans(), (4, "using b by simp"): _ans()},
                     probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
                     hammer=_hammer({2: "using a by simp", 4: "using b by simp"}))
 
@@ -170,7 +170,7 @@ def test_r3_a_memory_error_of_the_final_load_at_critical_suspends_every_session(
     assert sess.resets == 1
     assert sess.since and sess.since[-1] >= sess.loads[-1] - 1.0  # read since the load began
     assert getattr(mgr, "memory_suspension", None) is not None  # the server-wide part ran
-    assert body["results"][1]["outcome"] == "rests_on_sorry" and body["status"] == "error"
+    assert body["results"][1]["confirmed"] is None and body["status"] == "error"
 
 
 # --- FILL4-4: max_total_s bounds the final check --------------------------------------------------
@@ -178,9 +178,8 @@ def test_r3_a_memory_error_of_the_final_load_at_critical_suspends_every_session(
 
 def test_r4_no_final_load_starts_after_max_total_s() -> None:
     """c's step starts in time and ends past max_total_s (a fake clock): no final load; the rows
-    that waited for it are not proved and name max_total_s; a clean row stays proved, not
-    confirmed."""
-    sess = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
+    keep ``proved``, not confirmed, and ``final_check`` names max_total_s."""
+    sess = _chain()
     slow = sess.hammer
     clock = FakeClock()
 
@@ -204,15 +203,14 @@ def test_r4_no_final_load_starts_after_max_total_s() -> None:
     a, b, c = body["results"]
     assert sess.loads == []
     assert body["final_check"]["status"] == "not_run" and "max_total_s" in body["final_check"]["reason"]
-    assert a["outcome"] == "proved" and a["confirmed"] is False
-    assert b["outcome"] == c["outcome"] == "rests_on_sorry"
-    assert "max_total_s" in b["reason"] and "max_total_s" in c["reason"]
+    assert body["final_check"]["cause"] == "max_total_s"
+    assert [(r["outcome"], r["confirmed"]) for r in (a, b, c)] == [("proved", None)] * 3
 
 
 def test_a4_the_eta_counts_the_final_check_and_no_step_during_it() -> None:
-    """While the job's steps run, the ETA adds the final check still to run; during the check it
-    is the check alone (FILL4-4; the reviewer's R5 read 35 s for steps that never run)."""
-    sess = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
+    """While the job's steps run, the ETA adds the final load still to run; during the load it is
+    the load alone (FILL4-4; the reviewer's R5 read 35 s for steps that never run)."""
+    sess = _chain()
     starts: List[float] = []
     _slow_loads(sess, starts)
 
@@ -228,10 +226,9 @@ def test_a4_the_eta_counts_the_final_check_and_no_step_during_it() -> None:
 
     job, before, mid = asyncio.run(go())
     steps = 3 * (job.timeout_s + fs.STEP_OVERHEAD_S)
-    assert before["worst"] == round(steps + 2 * fill_final.wait_s(job, 0), 1)
+    assert before["worst"] == round(steps + 2 * fill_final.wait_s(job), 1)
     assert before["typical"] == round(3 * fs.TYPICAL_STEP_S + 2.0, 1)
-    assert mid["eta_s"] == {"worst": round(2 * fill_final.wait_s(job, 3), 1),
-                            "typical": round(2.0 + 3 * fill_final.TYPICAL_CHECK_S, 1)}
+    assert mid["eta_s"] == {"worst": round(2 * fill_final.wait_s(job), 1), "typical": 2.0}
     assert job.to_dict()["eta_s"] == {"worst": 0.0, "typical": 0.0}
 
 
@@ -239,8 +236,8 @@ def test_a4_the_eta_counts_the_final_check_and_no_step_during_it() -> None:
 
 
 def test_r8_management_off_the_final_check_loads_at_critical() -> None:
-    """Owner Q8 / decision 4: with memory management off, the check reads no tier."""
-    sess = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
+    """Owner Q8 / decision 4: with memory management off, the load reads no tier."""
+    sess = _chain()
 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
@@ -259,12 +256,10 @@ def test_r8_management_off_the_final_check_loads_at_critical() -> None:
 
 
 def _lost(helper_lost: bool) -> Any:
-    """parallel=2. The main session proves a (try0) and then c from a (depends_on [a]); one step
-    returns the hook's prover_died override (G19): the helper's (``helper_lost``) or the main
-    session's own."""
+    """parallel=2. The main session proves a (try0) and then c; one step returns the hook's
+    prover_died override (G19): the helper's (``helper_lost``) or the main session's own."""
     from server.app.services import fill_sorries  # pylint: disable=import-outside-toplevel
-    sess = _CheckSess({(0, "by simp"): _ans(proves=["a"]), (4, "using a by simp"): _ans(proves=["c"], rests=["a"])},
-                      final={(4, "using a by simp"): _ans(proves=["c"])},  # its host in the patched text
+    sess = _CheckSess({(0, "by simp"): _ans(), (4, "using a by simp"): _ans()},
                       probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
                       hammer=_hammer({4: "using a by simp"}),
                       reload_report={"success": True, "commands": [
@@ -310,7 +305,7 @@ def _lost(helper_lost: bool) -> Any:
 
 
 def test_r6_a_lost_helper_does_not_stop_the_final_check() -> None:
-    """The helper's step meets a dead prover; the job's own session is intact: the final check
+    """The helper's step meets a dead prover; the job's own session is intact: the final load
     runs there and confirms c."""
     job, sess = _lost(helper_lost=True)
     body = job.to_dict()

@@ -10,11 +10,11 @@ import time
 from typing import Any, List, Tuple
 
 from tests import test_isolation_round as tir
-from tests.test_fill_sorry_fix2 import _ans, _chain
+from tests.test_fill_sorry_fix2 import _chain
 
 
 def test_the_status_says_pass_2_from_the_final_checks_load_on() -> None:
-    sess = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
+    sess = _chain()
     plain = sess.load_document
 
     def slow(text: str, *a: Any, **k: Any) -> Any:
