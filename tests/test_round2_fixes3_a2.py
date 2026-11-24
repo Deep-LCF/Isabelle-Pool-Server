@@ -19,8 +19,8 @@ APPLY_CLEAN = ["cvc5: Try this: apply (simp add: foo) (0.4 ms)", "outcome=some",
 #: a suggestion whose check could not run (the reviewer's APPLY_LINES, as a `qed <method>` is)
 UNCHECKED = ["cvc5: Try this: proof - qed simp (0.4 ms)", "outcome=some",
              "unchecked=cannot check a proof that ends with `qed <method>`\tproof - qed simp"]
-#: a proof that uses an obtained fact: REPL.ML names it as an assumption now
-ASSUME_LINES = ["Try this: using p by simp (0.2 ms)", "outcome=some", "rests_on_sorry=assumption p\tusing p by simp"]
+#: a proof whose own theorem holds skip_proof that the walk cannot name (design A: no names)
+UNNAMED_LINES = ["Try this: using p by simp (0.2 ms)", "outcome=some", "rests_on_sorry=\tusing p by simp"]
 
 
 def _both_routes(lines: List[str]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
@@ -91,14 +91,16 @@ def test_a2_proofs_resting_on_sorry_and_unchecked_ones_are_named_each() -> None:
     assert tip2["retry"] == at2["retry"] == "change_input" and "could not be checked" not in tip2["error"]
 
 
-def test_sorry4_2b_an_assumption_is_named_as_an_assumption() -> None:
-    """The known limit (an assumption at an obtain-sorry's level): the interactive answer names
-    ``p`` as an assumption whose block rests on sorry, not as a lemma that "still contains sorry"."""
-    assert _record()["checked an obtained fact is named as an assumption"] == "rests_on_sorry=assumption hk\tby blast"
-    assert sc.classify_sledgehammer(ASSUME_LINES) == ("rests_on_sorry", None)
-    resting = sc.sledgehammer_resting(ASSUME_LINES)
-    assert resting[0]["assumptions"] == ["p"] and resting[0]["lemmas"] == []
+def test_design_a_an_assumption_is_no_theorem_and_an_unnamed_sorry_still_rests() -> None:
+    """Design A (owner, 2026-11-24; CONTRACT §4): an obtained fact is an assumption, no theorem of
+    the suggestion's own closed theorem, so a suggestion that uses it is offered (the new record);
+    a suggestion whose theorem holds skip_proof that the walk cannot name still rests on sorry."""
+    from tests.test_sorry_check_record import WORKER, answers  # pylint: disable=import-outside-toplevel
+    assert answers("checked")["an obtained fact used"][WORKER] == "clean= using hk by blast | clean= by blast"
+    assert sc.classify_sledgehammer(UNNAMED_LINES) == ("rests_on_sorry", None)
+    resting = sc.sledgehammer_resting(UNNAMED_LINES)
+    assert resting == [{"method": "using p by simp", "lemmas": [], "reason": None}] and sc.rests(resting[0])
     msg = sc.resting_error(resting)
-    assert "uses the assumption p, whose proof block rests on sorry" in msg
-    assert "p, which still contains sorry" not in msg
-    assert sc.sledgehammer_fields(ASSUME_LINES)[0] == []  # not offered
+    assert "a sorry that the walk of its theorem cannot name" in msg and "could not be checked" not in msg
+    assert sc.resting_retry(resting) == "change_input"
+    assert sc.sledgehammer_fields(UNNAMED_LINES)[0] == []  # not offered

@@ -1,4 +1,4 @@
-# REPL.ML sha256 5d5f10648f6d33336a5a8095d79b31719f60e847dd28df78d7832a7029b21c52
+# REPL.ML sha256 558a4a5dfaa22e464d377ccf3e3f93ece69f7fc83bc28b1169b90b17dbe5f6a4
 CASE mode document [plain] => proofs_level=0 interactive=true parallel_proofs()=0 worker=true fork_by=false
 CASE mode check [plain] => proofs_level=0 interactive=false parallel_proofs()=1 worker=true fork_by=false
 CASE mode document [parallel] => proofs_level=0 interactive=true parallel_proofs()=3 worker=true fork_by=true
@@ -365,3 +365,63 @@ CASE lemma the found proof uses a fact whose proof failed [parallel, check in a 
 CASE lemma a failed case beside a sorry rule (SORRY6-1) [plain] => document stops: Failed to apply initial proof method (line 9):
 CASE lemma a failed case beside a sorry rule (SORRY6-1) [parallel] => lf line:7: failed=Failed to apply initial proof method (line 9):
 CASE lemma a failed case beside a sorry rule (SORRY6-1) [parallel, check in a worker] => lf line:7: failed=Failed to apply initial proof method (line 9):
+CASE checked two subgoals: apply, prefer 2 apply, a method that fails [plain] => rests_on_sorry=bad apply simp | clean= prefer 2 apply simp | unchecked=Failed to apply proof method: apply (rule TrueI)
+CASE wrap checked two subgoals: apply, prefer 2 apply, a method that fails [plain] => ok apply simp | ok prefer 2 apply simp | failed: Failed to apply proof method: apply (rule TrueI)
+CASE checked two subgoals: apply, prefer 2 apply, a method that fails [parallel] => rests_on_sorry=bad apply simp | clean= prefer 2 apply simp | unchecked=Failed to apply proof method: apply (rule TrueI)
+CASE wrap checked two subgoals: apply, prefer 2 apply, a method that fails [parallel] => ok apply simp | ok prefer 2 apply simp | failed: Failed to apply proof method: apply (rule TrueI)
+CASE checked two subgoals: apply, prefer 2 apply, a method that fails [parallel, check in a worker] => rests_on_sorry=bad apply simp | clean= prefer 2 apply simp | unchecked=Failed to apply proof method: apply (rule TrueI)
+CASE wrap checked two subgoals: apply, prefer 2 apply, a method that fails [parallel, check in a worker] => ok apply simp | ok prefer 2 apply simp | failed: Failed to apply proof method: apply (rule TrueI)
+CASE checked a last qed with a method [plain] => unchecked=Illegal application of proof command in "prove" mode qed simp
+CASE wrap checked a last qed with a method [plain] => failed: Illegal application of proof command in "prove" mode qed simp
+CASE checked a last qed with a method [parallel] => unchecked=Illegal application of proof command in "prove" mode qed simp
+CASE wrap checked a last qed with a method [parallel] => failed: Illegal application of proof command in "prove" mode qed simp
+CASE checked a last qed with a method [parallel, check in a worker] => unchecked=Illegal application of proof command in "prove" mode qed simp
+CASE wrap checked a last qed with a method [parallel, check in a worker] => failed: Illegal application of proof command in "prove" mode qed simp
+CASE checked an obtained fact used [plain] => clean= using hk by blast | clean= by blast
+CASE wrap checked an obtained fact used [plain] => ok using hk by blast | ok by blast
+CASE checked an obtained fact used [parallel] => clean= using hk by blast | clean= by blast
+CASE wrap checked an obtained fact used [parallel] => ok using hk by blast | ok by blast
+CASE checked an obtained fact used [parallel, check in a worker] => clean= using hk by blast | clean= by blast
+CASE wrap checked an obtained fact used [parallel, check in a worker] => ok using hk by blast | ok by blast
+CASE checked a have sorry fact used [plain] => rests_on_sorry=h using h by simp | clean= by simp
+CASE wrap checked a have sorry fact used [plain] => ok using h by simp | ok by simp
+CASE checked a have sorry fact used [parallel] => rests_on_sorry=h using h by simp | clean= by simp
+CASE wrap checked a have sorry fact used [parallel] => ok using h by simp | ok by simp
+CASE checked a have sorry fact used [parallel, check in a worker] => rests_on_sorry=h using h by simp | clean= by simp
+CASE wrap checked a have sorry fact used [parallel, check in a worker] => ok using h by simp | ok by simp
+CASE checked an instance arity [plain] => rests_on_sorry=arity_ab_semigroup_add_foo by (rule add.commute)
+CASE wrap checked an instance arity [plain] => ok by (rule add.commute)
+CASE checked an instance arity [parallel] => rests_on_sorry=arity_ab_semigroup_add_foo by (rule add.commute)
+CASE wrap checked an instance arity [parallel] => ok by (rule add.commute)
+CASE checked an instance arity [parallel, check in a worker] => rests_on_sorry=arity_ab_semigroup_add_foo by (rule add.commute)
+CASE wrap checked an instance arity [parallel, check in a worker] => ok by (rule add.commute)
+CASE checked a sorry rule's hypothesis used directly [plain] => clean= using 2 by simp
+CASE wrap checked a sorry rule's hypothesis used directly [plain] => ok using 2 by simp
+CASE checked a sorry rule's hypothesis used directly [parallel] => clean= using 2 by simp
+CASE wrap checked a sorry rule's hypothesis used directly [parallel] => ok using 2 by simp
+CASE checked a sorry rule's hypothesis used directly [parallel, check in a worker] => clean= using 2 by simp
+CASE wrap checked a sorry rule's hypothesis used directly [parallel, check in a worker] => ok using 2 by simp
+CASE checked a fact whose proof failed [plain] => document stops: Failed to apply initial proof method (line 8):
+CASE wrap checked a fact whose proof failed [plain] => document stops: Failed to apply initial proof method (line 8):
+CASE checked a fact whose proof failed [parallel] => unchecked=could not be read: Failed to apply initial proof method (line 8): using h by simp
+CASE wrap checked a fact whose proof failed [parallel] => ok using h by simp
+CASE checked a fact whose proof failed [parallel, check in a worker] => unchecked=could not be read: Failed to apply initial proof method (line 8): using h by simp
+CASE wrap checked a fact whose proof failed [parallel, check in a worker] => ok using h by simp
+CASE hammer simp only, two subgoals [plain] => outcome=some | method=apply simp
+CASE hammer simp only, two subgoals [parallel] => outcome=some | method=apply simp
+CASE hammer simp only, two subgoals [parallel, check in a worker] => outcome=some | method=apply simp
+CASE hammer simp only, two subgoals, a simp sorry lemma [plain] => outcome=some | rests_on_sorry=bad apply simp | rests_on_sorry=bad, m2_false using m2_false apply simp
+CASE hammer simp only, two subgoals, a simp sorry lemma [parallel] => outcome=some | rests_on_sorry=bad apply simp | rests_on_sorry=bad, m2_false using m2_false apply simp
+CASE hammer simp only, two subgoals, a simp sorry lemma [parallel, check in a worker] => outcome=some | rests_on_sorry=bad apply simp | rests_on_sorry=bad, m2_false using m2_false apply simp
+CASE hammer simp only, an unrelated have chained beside an obtain sorry [plain] => outcome=some | method=by simp
+CASE hammer simp only, an unrelated have chained beside an obtain sorry [parallel] => outcome=some | method=by simp
+CASE hammer simp only, an unrelated have chained beside an obtain sorry [parallel, check in a worker] => outcome=some | method=by simp
+CASE hammer simp only, Rv63Over, host show ?case [plain] => outcome=some | method=by simp
+CASE hammer simp only, Rv63Over, host show ?case [parallel] => outcome=some | method=by simp
+CASE hammer simp only, Rv63Over, host show ?case [parallel, check in a worker] => outcome=some | method=by simp
+CASE hammer simp only, Rv63Over, host using hk k_def [plain] => outcome=some | method=by simp
+CASE hammer simp only, Rv63Over, host using hk k_def [parallel] => outcome=some | method=by simp
+CASE hammer simp only, Rv63Over, host using hk k_def [parallel, check in a worker] => outcome=some | method=by simp
+CASE hammer simp only, Rv63Over, host using 2 [plain] => outcome=some | method=by simp
+CASE hammer simp only, Rv63Over, host using 2 [parallel] => outcome=some | method=by simp
+CASE hammer simp only, Rv63Over, host using 2 [parallel, check in a worker] => outcome=some | method=by simp

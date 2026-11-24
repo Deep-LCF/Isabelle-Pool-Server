@@ -35,9 +35,6 @@ from typing import Dict, List, Tuple
 
 import pytest
 
-#: tests first (A0): the record is written by the items that implement it; until then these fail
-A2_LEMMAS = pytest.mark.xfail(strict=True, reason="the lemma records come with A2 (Q3)")
-A4_INTERACTIVE = pytest.mark.xfail(strict=True, reason="the interactive check comes with A4")
 
 ROOT = Path(__file__).resolve().parents[1]
 RECORD = ROOT / "tests/fixtures/sorry_check_record.txt"
@@ -410,19 +407,16 @@ def test_the_session_reads_the_fact_records_with_its_budget() -> None:
 # --- A4: the interactive check --------------------------------------------------------------------
 
 
-@A4_INTERACTIVE
 def test_every_interactive_check_answers_as_specified_in_every_mode() -> None:
     _assert_modes("checked", CHECKED, CHECKED_FAILED_AT)
     _assert_modes("hammer", HAMMER, {})
 
 
-@A4_INTERACTIVE
 def test_no_interactive_answer_names_an_assumption_or_may_rest_on() -> None:
     got = list(answers("checked").values()) + list(answers("hammer").values())
     assert got and not [a for modes in got for a in modes.values() if "may_rest_on" in a or "assumption " in a]
 
 
-@A4_INTERACTIVE
 def test_the_interactive_wrap_follows_the_check() -> None:
     """Each suggestion run at the host itself: ``ok`` exactly when the check read it (clean,
     rests_on_sorry, or could not be read), ``failed`` with Isabelle's line exactly when the check

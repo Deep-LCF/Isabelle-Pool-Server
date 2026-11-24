@@ -24,16 +24,12 @@
      isabelle_pool_server_sledgehammer  [timeout_s, subgoal] every line sledgehammer prints;
                                                    error "Unknown proof context"
                                                    outside a proof; each found
-                                                   method is checked (FILL2-10):
-                                                   "method=" names the first that
-                                                   rests on no sorry, the others
-                                                   are "rests_on_sorry=" or
-                                                   "unchecked=" lines; an offered
-                                                   method that may rest on an
-                                                   assumption through a theorem
-                                                   proved in parallel has one
-                                                   "may_rest_on=<fact>\t<via>\t
-                                                   <method>" line per assumption
+                                                   method is checked (Q1 on its
+                                                   subgoal, design A): "method="
+                                                   names the first whose own theorem
+                                                   holds no sorry; each other is a
+                                                   "rests_on_sorry=<names>\t<method>"
+                                                   or "unchecked=<line>\t<method>" line
      isabelle_pool_server_mem           []                  "pid=N" (where /proc exists) and
                                                    the Poly/ML statistics, one
                                                    "key=value" line each
@@ -79,6 +75,7 @@ sig
   val fill_probe: int -> int -> int -> Toplevel.state -> string list
   val sorry_culprits: bool -> int -> string -> Toplevel.state -> string list
   val checked_methods: int -> Toplevel.state -> string list -> (string * (string * string)) list
+  val checked_methods_v5: int -> Toplevel.state -> string list -> (string * (string * string)) list
   val fill_check: int -> string -> Toplevel.state -> string list
   val fill_check_v5: int -> string -> Toplevel.state -> string list
   val fact_records: Toplevel.state -> string list
@@ -996,14 +993,14 @@ fun fill_check_v5 timeout_s text st =
         | Exn.Exn exn => ["error=" ^ first_line exn]);
     in proves @ answer end;
 
-(* the interactive answers' check (owner, ii = (a)): each found method, replayed from the host
+(* the fifth round's interactive check (the old harness only, until the removal, A6): each found method, replayed from the host
    state on subgoal `i` (it need not close the goal), within 10 s in all: the grace of the
    overlay budget is at least 30 s. "clean"; "may_rest_on" (offered: its only links to an
    assumption resting on sorry are theorems proved in parallel; `why` holds "<fact>\t<via>" for
    each, tab-separated; fifth fix round A2); "rests_on_sorry"; "unchecked" *)
 val may_kind = "may_rest_on";
 
-fun checked_methods i st methods =
+fun checked_methods_v5 i st methods =
   let
     val thy = Proof_Context.theory_of (Toplevel.context_of st);
     val deadline = Time.now () + Time.fromSeconds 10;
@@ -1022,24 +1019,6 @@ fun checked_methods i st methods =
           | Exn.Exn exn => ("unchecked", first_line exn))
       end;
   in map (fn m => (m, check m)) (distinct (op =) methods) end;
-
-(* "method=" (and "preplay=") for the first method that rests on no sorry (a "may_rest_on" one
-   is offered too); a "may_rest_on=<fact>\t<via>\t<method>" line for each assumption such a method
-   may rest on; a "rests_on_sorry=<lemmas>\t<method>" or "unchecked=<reason>\t<method>" line for
-   each other *)
-fun checked_outcome_lines outcome i st methods printed =
-  let
-    val checked = checked_methods i st methods;
-    fun offered k = k = "clean" orelse k = may_kind;
-    val clean = map #1 (filter (offered o #1 o #2) checked);
-    fun pairs (n :: v :: rest) = (n, v) :: pairs rest
-      | pairs _ = [];
-    val notes = checked |> maps (fn (m, (k, why)) =>
-      if k <> may_kind then []
-      else map (fn (n, v) => "may_rest_on=" ^ n ^ "\t" ^ v ^ "\t" ^ m) (pairs (space_explode "\t" why)));
-    val others = map_filter (fn (m, (k, why)) =>
-      if offered k then NONE else SOME (k ^ "=" ^ why ^ "\t" ^ m)) checked;
-  in outcome_lines outcome clean printed @ notes @ others end;
 
 (* the facts sledgehammer is told to leave out (`del:`; E4 part 2, no solver time on a proof the
    job could not use): the theory's own facts and the proof's local facts that rest on sorry,
@@ -1256,6 +1235,32 @@ fun fill_check timeout_s text st =
           map (prefix "rests_on=") rests_on
     | Not_closed msg => ["checked=0", "error=" ^ msg]
     | Unreadable msg => ["checked=1", "skip_proof=0", "error=could not be read: " ^ msg]);
+
+(* The interactive check (CONTRACT §4; owner, ii = (a)): each method Sledgehammer found, Q1 on
+   subgoal `i` of the host, within 10 s in all (the overlay budget's grace is at least 30 s):
+   ("clean", "") when its own theorem holds no `skip_proof` (offered); ("rests_on_sorry", the names
+   the walk gives, comma-separated, possibly none); ("unchecked", Isabelle's line: it did not close
+   its subgoal, or its reading raised) *)
+fun checked_methods i st methods =
+  let
+    val deadline = Time.now () + Time.fromSeconds 10;
+    fun check m =
+      (case row_reading (deadline - Time.now ()) false i m st of
+        Read {skip_proof = false, ...} => ("clean", "")
+      | Read {rests_on, ...} => ("rests_on_sorry", commas rests_on)
+      | Not_closed msg => ("unchecked", msg)
+      | Unreadable msg => ("unchecked", "could not be read: " ^ msg));
+  in map (fn m => (m, check m)) (distinct (op =) methods) end;
+
+(* "method=" (and "preplay=") for the first method offered; a "rests_on_sorry=<names>\t<method>"
+   or "unchecked=<reason>\t<method>" line for each other *)
+fun checked_outcome_lines outcome i st methods printed =
+  let
+    val checked = checked_methods i st methods;
+    val clean = map #1 (filter (fn (_, (k, _)) => k = "clean") checked);
+    val others = checked |> map_filter (fn (m, (k, why)) =>
+      if k = "clean" then NONE else SOME (k ^ "=" ^ why ^ "\t" ^ m));
+  in outcome_lines outcome clean printed @ others end;
 
 (* Q3 (query isabelle_pool_server_fact_records): Isabelle's record of every fact the theory
    stores itself, concealed ones left out (a statement's fact is never concealed), read in state

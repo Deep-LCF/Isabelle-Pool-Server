@@ -38,14 +38,6 @@ def test_sorry5_7_the_record_lines_no_test_asserted() -> None:
         "unchecked=cannot check a proof that ends with `qed <method>`\tqed simp")
 
 
-# --- A2-8: an assumption with no name is an assumption, not a lemma ----------------------------------
-
-def test_gap_a2_8_an_unnamed_assumption_is_listed_as_an_assumption() -> None:
-    lines = ["Try this: by blast (1 ms)", "outcome=some", "rests_on_sorry=an assumption with no name\tby blast"]
-    row = sc.sledgehammer_resting(lines)[0]
-    assert row["lemmas"] == [] and row["assumptions"] == ["an assumption with no name"]
-
-
 # --- A3-2: a split row is not checked as a whole in the final check ---------------------------------
 
 

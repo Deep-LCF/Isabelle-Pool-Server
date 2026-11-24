@@ -10,27 +10,21 @@ from server.app.core.config import Timeouts
 
 from .answer_fields import ANSWER_ERROR, ANSWER_RETRY, ANSWER_STATE
 
-FOUND = ("True only when a proof was found (a 'Try this:' line) that rests on no sorry (FILL2-10: "
-         "Isabelle's record of its dependencies is walked; one that rests on a lemma still "
-         "containing sorry is listed in `rests_on_sorry` instead).")
-OUTCOMES = ("proved | rests_on_sorry (every proof found rests on a lemma that still contains "
+FOUND = ("True only when a proof was found (a 'Try this:' line) whose own closed theorem holds no "
+         "sorry (design A: Isabelle's oracles of the theorem the proof closes at its subgoal; one "
+         "whose theorem holds the `skip_proof` oracle is listed in `rests_on_sorry` instead).")
+OUTCOMES = ("proved | rests_on_sorry (every proof found rests on a theorem that still contains "
             "sorry) | none | timeout | error")
-METHOD = "The first 'Try this:' method text that rests on no sorry, timing cut."
-RESTS = ("The proofs found that are no success (FILL2-10, owner ii = (a)), each {method: str, "
-         "lemmas: [str], assumptions: [str], reason: str | null}: `lemmas` names the lemmas "
-         "still containing sorry it rests on, `assumptions` the assumptions it uses whose proof "
-         "block rests on sorry (an obtain or consider … sorry fact); a proof that could not be "
-         "checked has neither and a `reason`. An `apply` or `prefer i apply` suggestion (a goal "
-         "with two or more subgoals) is checked on its subgoal as a `by` is. A step may still "
-         "use one; the step then reports `used_sorry`.")
-MAY = ("Offered proofs that may rest on sorry (fifth fix round A2; owner, 2026-11-24: the step "
-       "is accepted as Isabelle accepts it, and the sorry is named as unknown), each {method: "
-       "str, names: [str], reason: str}: `names` are assumptions resting on sorry (an obtain or "
-       "consider fact, a case premise of a rule resting on sorry) that reach the proof only "
-       "through a theorem Isabelle proved in parallel, whose theorem lists every assumption of "
-       "its block; `reason` says so ('unknown: Isabelle proved <fact> in parallel, so its theorem "
-       "lists every assumption of its block, including <name>'). The method stays in the "
-       "suggestions and counts as found.")
+METHOD = "The first 'Try this:' method text whose own theorem holds no sorry, timing cut."
+RESTS = ("The proofs found that are not offered (design A, owner ii = (a)), each {method: str, "
+         "lemmas: [str], reason: str | null}: a proof whose own closed theorem holds the "
+         "`skip_proof` oracle (a sorry) has `reason` null and `lemmas` the sorried theorems the walk "
+         "of that theorem names (possibly none: a sorry the walk cannot name); a proof that could "
+         "not be checked (it did not close its subgoal, or a fact it uses has a proof that failed) "
+         "has `lemmas` [] and a `reason`. An `apply` or `prefer i apply` suggestion (a goal with two "
+         "or more subgoals) is checked on its subgoal as a `by` is. An assumption (an obtained or "
+         "case fact) is no theorem: a proof that uses one is offered, and the lemma around it still "
+         "rests on that assumption's sorry; a step reports that as `used_sorry`.")
 
 
 class SledgehammerRequest(BaseModel):
@@ -54,7 +48,6 @@ class SledgehammerResponse(BaseModel):
     preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out (REPL-29)
     method: Optional[str] = Field(default=None, description=METHOD)
     rests_on_sorry: List[Dict[str, Any]] = Field(default_factory=list, description=RESTS)
-    may_rest_on: List[Dict[str, Any]] = Field(default_factory=list, description=MAY)
     error: Optional[str] = Field(default=None, description=ANSWER_ERROR)
     error_kind: Optional[str] = None
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)
@@ -78,7 +71,6 @@ class SledgehammerAtResponse(BaseModel):
     preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out (REPL-29)
     method: Optional[str] = Field(default=None, description=METHOD)
     rests_on_sorry: List[Dict[str, Any]] = Field(default_factory=list, description=RESTS)
-    may_rest_on: List[Dict[str, Any]] = Field(default_factory=list, description=MAY)
     # when every proof found is in rests_on_sorry (third fix round A2): unchanged, and
     # change_input (each rests on sorry) or unknown (a check could not run)
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)

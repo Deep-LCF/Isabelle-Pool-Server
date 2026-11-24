@@ -24,40 +24,21 @@ _TRY_THIS_RE = re.compile(r"Try this:\s*(.+?)\s*(?:\(\s*[\d.]+\s*(?:ms|s)\s*\))?
 
 
 _SH_FIELDS = ("outcome=", "method=", "preplay=", "reason=")
-#: REPL.ML's checked suggestions (FILL2-10): "<key>=<lemmas or reason>\t<method>", one per proof
+#: REPL.ML's checked suggestions (design A, CONTRACT §4): "rests_on_sorry=<names>\t<method>" (its
+#: own theorem holds `skip_proof`; the names the walk gives, comma-separated, possibly none) or
+#: "unchecked=<Isabelle's line>\t<method>" (it did not close its subgoal, or its reading raised)
 _SH_RESTING = ("rests_on_sorry=", "unchecked=")
-#: REPL.ML's note on an OFFERED suggestion (fifth fix round A2, owner Q8-3 (i)):
-#: "may_rest_on=<assumption>\t<via>\t<method>", one per assumption it may rest on
-_SH_MAY = "may_rest_on="
-#: what an assumption with no fact name is called (REPL.ML's ``culprit_name``)
+#: what an assumption with no fact name is called (fill_checks.py's old answers only; goes with
+#: fill_checks' may_rest_on, design A, A3)
 UNNAMED_ASSUMPTION = "an assumption with no name"
 
 
 def may_reason(links: List[Tuple[str, str]]) -> str:
-    """The reason that names what a used proof may rest on (owner, 2026-11-24, Q8-3 (i), the
-    first priority): each ``(assumption, via)`` reaches the proof only through ``via``, a theorem
-    Isabelle proved in parallel, whose theorem lists every assumption of its block, so whether
-    the proof uses it is unknown."""
+    """The fifth round's ``may_rest_on`` reason (fill_checks.py only, until its removal, design A,
+    A3): each ``(assumption, via)`` reached the proof only through ``via``."""
     return "unknown: " + "; ".join(
         f"Isabelle proved {via} in parallel, so its theorem lists every assumption of its block, "
         f"including {name}" for name, via in links)
-
-
-def sledgehammer_may_rest_on(lines: Optional[List[str]]) -> List[Dict[str, Any]]:
-    """The offered suggestions that may rest on sorry: ``[{method, names, reason}]``, one per
-    method, ``names`` the assumptions (an ``obtain``/``consider`` fact, a case premise of a rule
-    resting on sorry) that reach it only through a theorem Isabelle proved in parallel. The
-    method stays in ``suggestions``/``results`` and counts as found."""
-    by_method: Dict[str, List[Tuple[str, str]]] = {}
-    for line in lines or []:
-        text = str(line).strip()
-        if not text.startswith(_SH_MAY):
-            continue
-        name, _, rest = text[len(_SH_MAY):].partition("\t")
-        via, _, method = rest.partition("\t")
-        by_method.setdefault(method.strip(), []).append((name.strip() or UNNAMED_ASSUMPTION, via.strip()))
-    return [{"method": method, "names": [n for n, _ in links], "reason": may_reason(links)}
-            for method, links in by_method.items()]
 
 
 def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str, str]]:
@@ -69,16 +50,15 @@ def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str
     Nor is a status line of a prover that is that proof's method (R-1, fourth fix round A6):
     Isabelle2026 runs try0's methods as provers (sledgehammer.ML:409-418), and "simp found a
     proof..." or "simp: Duplicate proof" (:563-565, :587-592) names the method; an ATP's line
-    names only the prover and stays. A ``may_rest_on=`` note is structured too
-    (``sledgehammer_may_rest_on``); its method's lines stay shown (fifth fix round A2)."""
+    names only the prover and stays."""
     resting = [r["method"] for r in sledgehammer_resting(lines) if r["method"]]
     methods = {name for name in map(_method_name, resting) if name}
     shown: List[str] = []
     fields: Dict[str, str] = {}
     for line in lines or []:
         text = str(line).strip()
-        if (text.startswith(_SH_RESTING) or text.startswith(_SH_MAY)
-                or any(_tries(text, m) for m in resting) or _status_of(text, methods)):
+        if (text.startswith(_SH_RESTING) or any(_tries(text, m) for m in resting)
+                or _status_of(text, methods)):
             continue
         key = next((k for k in _SH_FIELDS if text.startswith(k)), None)
         if key is None:
@@ -113,16 +93,12 @@ def _tries(line: str, method: str) -> bool:
     return after == method or after.startswith(method + " (")
 
 
-#: REPL.ML's names of an assumption a proof uses whose block (or rule) rests on sorry (A2)
-_ASSUMPTION = ("assumption ", "an assumption with no name")
-
-
 def sledgehammer_resting(lines: Optional[List[str]]) -> List[Dict[str, Any]]:
-    """The proofs sledgehammer found that are no success (FILL2-10, owner ii = (a)): each
-    ``{method, lemmas, assumptions, reason}``; ``lemmas`` names the lemmas still containing
-    sorry it rests on, ``assumptions`` the assumptions it uses whose block rests on sorry (an
-    ``obtain … sorry`` or ``consider … sorry`` fact: third fix round A2, SORRY4-2), ``reason``
-    says why one could not be checked (then both lists are empty)."""
+    """The proofs sledgehammer found that are not offered (design A, CONTRACT §4): each
+    ``{method, lemmas, reason}``. A proof whose own closed theorem holds ``skip_proof`` (a sorry)
+    has ``reason`` null and ``lemmas`` the sorried theorems the walk names (possibly none: a sorry
+    the walk cannot name); a proof that could not be checked (it did not close its subgoal, or its
+    reading raised: a fact it uses whose own proof failed) has ``lemmas`` [] and a ``reason``."""
     out: List[Dict[str, Any]] = []
     for line in lines or []:
         text = str(line).strip()
@@ -131,22 +107,18 @@ def sledgehammer_resting(lines: Optional[List[str]]) -> List[Dict[str, Any]]:
         key, _, rest = text.partition("=")
         what, _, method = rest.partition("\t")
         if key == "rests_on_sorry":
-            names = [n.strip() for n in what.split(",") if n.strip()]
             out.append({"method": method.strip(),
-                        "lemmas": [n for n in names if not n.startswith(_ASSUMPTION)],
-                        "assumptions": [n.removeprefix("assumption ") for n in names
-                                        if n.startswith(_ASSUMPTION)],
+                        "lemmas": [n.strip() for n in what.split(",") if n.strip()],
                         "reason": None})
         else:
-            out.append({"method": method.strip(), "lemmas": [], "assumptions": [],
+            out.append({"method": method.strip(), "lemmas": [],
                         "reason": f"it could not be checked for sorry ({what.strip()})"})
     return out
 
 
 def rests(row: Dict[str, Any]) -> bool:
-    """A found proof that rests on sorry (a lemma or an assumption), as opposed to one that
-    could not be checked."""
-    return bool(row.get("lemmas") or row.get("assumptions"))
+    """A found proof that rests on sorry, as opposed to one that could not be checked."""
+    return row.get("reason") is None
 
 
 def classify_sledgehammer(
@@ -206,23 +178,17 @@ def classify_sledgehammer(
 
 
 def resting_error(resting: List[Dict[str, Any]]) -> str:
-    """Why no proof found is a success (FILL2-10): the lemmas still containing sorry, the
-    assumptions whose block rests on sorry, and apart from them the proofs whose check could
-    not run (third fix round A2, SORRY4-2)."""
-    lemmas = sorted({n for r in resting for n in r["lemmas"]})
-    assumptions = sorted({n for r in resting for n in r.get("assumptions") or []})
+    """Why no proof found is a success (design A): the sorried theorems the proofs found rest on,
+    and apart from them the proofs whose check could not run (third fix round A2, SORRY4-2)."""
+    resting_rows = [r for r in resting if rests(r)]
+    lemmas = sorted({n for r in resting_rows for n in r["lemmas"]})
     unchecked = [r for r in resting if not rests(r)]
-    parts = []
-    if lemmas:
-        parts.append(f"rests on {', '.join(lemmas)}, which still contains sorry")
-    if assumptions:
-        parts.append(f"uses the assumption {', '.join(assumptions)}, whose proof block rests on "
-                     "sorry (an obtain or consider … sorry, or a rule that does)")
     says = []
-    if parts:
-        says.append(f"{'every' if not unchecked else 'a'} proof found " + " and ".join(parts)
-                    + " (see rests_on_sorry): prove that first, or use the proof as a step (it "
-                    "reports used_sorry)")
+    if resting_rows:
+        what = (f"rests on {', '.join(lemmas)}, which still contains sorry" if lemmas
+                else "rests on a sorry that the walk of its theorem cannot name")
+        says.append(f"{'every' if not unchecked else 'a'} proof found {what} (see rests_on_sorry): "
+                    "prove that first, or use the proof as a step (it reports used_sorry)")
     if unchecked:
         says.append(f"{len(unchecked)} proof(s) found could not be checked for sorry, so none is "
                     "offered: " + "; ".join(str(r["reason"]) for r in unchecked))

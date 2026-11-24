@@ -57,7 +57,7 @@ fun gen_tip state_of label body text =
 
 (* the interactive check of each suggestion, as the sledgehammer query answers it (A2) *)
 fun gen_checked state_of label body i methods =
-  (case Exn.result (fn () => Repl.checked_methods i (state_of body) methods) () of
+  (case Exn.result (fn () => Repl.checked_methods_v5 i (state_of body) methods) () of
     Exn.Res res =>
       show_answer ("checked " ^ label) (map (fn (m, (k, why)) => k ^ "=" ^ why ^ "\t" ^ m) res)
   | Exn.Exn exn => writeln ("CASE checked " ^ label ^ " => RAISED " ^ Runtime.exn_message exn));

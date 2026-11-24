@@ -226,31 +226,24 @@ class ExecutionMixin(ClientBase):
         Returns a dict with keys: success (bool), suggestions (list of strings),
         raw_output (str), execution_time (float), outcome, method, rests_on_sorry.
 
-        ``success`` and ``outcome == "proved"`` only for a suggestion whose closed theorem
-        rests on no ``sorry`` that the suggestion itself uses (Isabelle's record of its
-        dependencies is walked, with the sort constraints solved: ``rule``, ``fact`` and the
-        classical reasoner only insert them, Isabelle2026 thm.ML:2556-2558; and the
-        assumptions it uses of an ``obtain … sorry`` block, or equal to a case premise of a rule
-        resting on sorry: a ``consider … sorry`` case, a ``cases``/``induct`` rule, ``proof
-        (rule r)``, ``subgoal premises``; FILL2-10); ``method`` is the first such one. An ``apply`` or ``prefer i apply``
-        suggestion (a goal with two or more subgoals) is checked on its subgoal as a ``by``
-        is. What the goal already rested on before the suggestion is not counted. A
-        suggestion that rests on sorry, or that could not be checked, is listed only in
-        ``rests_on_sorry`` (``[{method, lemmas, assumptions, reason}]``: the lemmas still
-        containing ``sorry``, the assumptions whose block rests on one, or why the check
-        could not run): ``suggestions`` and ``raw_output`` never show it. When every
-        suggestion is such one, ``outcome`` is ``"rests_on_sorry"`` (or ``"error"`` when none
-        could be checked), ``error`` says why, and ``retry`` is ``change_input`` (each rests on
-        sorry) or ``unknown`` (a check could not run).
+        ``success`` and ``outcome == "proved"`` only for a suggestion whose own closed theorem
+        holds no ``sorry`` (design A: Isabelle's oracles of the theorem the suggestion closes at
+        its subgoal, read as ``thm_oracles`` reads them; a sorry is the oracle ``skip_proof``);
+        ``method`` is the first such one. An ``apply`` or ``prefer i apply`` suggestion (a goal
+        with two or more subgoals) is checked on its subgoal as a ``by`` is. What the goal
+        already rested on before the suggestion is not counted. A suggestion whose theorem holds
+        ``skip_proof``, or that could not be checked, is listed only in ``rests_on_sorry``
+        (``[{method, lemmas, reason}]``: the sorried theorems the walk of its theorem names,
+        possibly none, or why the check could not run): ``suggestions`` and ``raw_output`` never
+        show it. When every suggestion is such one, ``outcome`` is ``"rests_on_sorry"`` (or
+        ``"error"`` when none could be checked), ``error`` says why, and ``retry`` is
+        ``change_input`` (each rests on sorry) or ``unknown`` (a check could not run).
 
-        ``may_rest_on`` (``[{method, names, reason}]``) lists the offered suggestions that may rest
-        on sorry: ``names`` are assumptions resting on sorry (an ``obtain``/``consider`` fact, a
-        case premise of a rule resting on sorry) that reach the suggestion only through a
-        theorem Isabelle proved in parallel, whose theorem lists every assumption of its block;
-        ``reason`` reads "unknown: Isabelle proved <fact> in parallel, so its theorem lists every
-        assumption of its block, including <name>". Such a suggestion stays in ``suggestions``
-        and counts for ``success``, as Isabelle accepts it (owner, 2026-11-24). The check's known
-        limits are listed once, in the server's ``server/repl/src/ml/REPL.ML``.
+        An assumption the suggestion uses (an ``obtain``/``consider`` fact, a case premise, a
+        ``subgoal`` premise) is no theorem: its sorry is in the lemma around it, not in the
+        suggestion's theorem, so the suggestion is offered, as Isabelle accepts it, and the step
+        that uses it reports ``used_sorry``. The check's known limits are listed once, in
+        ``client/fill_limits.py``.
 
         The session must already be in an active proof state.
         """
@@ -272,12 +265,10 @@ class ExecutionMixin(ClientBase):
         lease_id: str | None = None,
     ) -> dict[str, Any]:
         """Position-explicit sledgehammer (overlay; no text edits):
-        ``{found, results, outcome, method, rests_on_sorry, may_rest_on}`` or
-        ``{found: False, error}``. ``found`` only for a suggestion that rests on no ``sorry``;
-        the others are only in ``rests_on_sorry`` (``results`` never shows them), with ``state``
-        and ``retry`` when none is offered, as for :meth:`sledgehammer`; an offered one that
-        may rest on sorry through a theorem proved in parallel is in ``results`` and named in
-        ``may_rest_on``, as for :meth:`sledgehammer`."""
+        ``{found, results, outcome, method, rests_on_sorry}`` or ``{found: False, error}``.
+        ``found`` only for a suggestion whose own closed theorem holds no ``sorry``; the others
+        are only in ``rests_on_sorry`` (``results`` never shows them), with ``state`` and
+        ``retry`` when none is offered, as for :meth:`sledgehammer`."""
         response = await self._request(
             "POST", f"{BASE_URL}/{session_id}/sledgehammer_at",
             json_body={"line": int(line), "subgoal": int(subgoal), "timeout_s": int(timeout_s)},

@@ -92,12 +92,15 @@ def test_rv63_over_the_fill_row_is_proved_and_its_lemma_rests_on_the_sorry_rule(
 
 
 @pytest.mark.both_modes
-def test_rv63_over_the_interactive_sledgehammer_offers_the_proof_and_names_the_hypothesis(api: Api) -> None:
-    """`/sledgehammer_at` hosts on the command at the line's first non-blank column
-    (Document_Utils.command_containing_line): `using hk k_def` gets a line of its own, so the query
-    runs where the facts are chained. On the line `  show ?case using hk k_def` it would host on
-    `show ?case`, where `by simp` needs and uses no fact: clean, rightly (the harness records all
-    three hosts: `show ?case`, after `using hk k_def`, after `using 2`)."""
+def test_rv63_over_the_interactive_sledgehammer_offers_the_proof(api: Api) -> None:
+    """Design A (owner, 2026-11-24; CONTRACT §4): a suggestion is offered unless its own closed
+    theorem holds `skip_proof`. The case premise `2` and `hk` are assumptions, no theorem of the
+    suggestion's own theorem, so `by simp` after `using hk k_def` is offered and nothing is named
+    (`may_rest_on` is gone); the lemma `t` still rests on `bad_ind2`, which Isabelle's record of
+    `t` shows once it is stored (the harness: tests/fixtures/sorry_check_record.txt, "hammer simp
+    only, Rv63Over, …", the same in every mode). `/sledgehammer_at` hosts on the command at the
+    line's first non-blank column (Document_Utils.command_containing_line): `using hk k_def` gets
+    a line of its own, so the query runs where the facts are chained."""
     text = "\n".join(["theory Rv63HOver imports Main begin", 'sledgehammer_params [provers = "simp"]',
                       *OVER, "  show ?case",  # 12
                       "  using hk k_def"])  # 13: the host; the document ends here
@@ -106,14 +109,11 @@ def test_rv63_over_the_interactive_sledgehammer_offers_the_proof_and_names_the_h
         at = s.post("sledgehammer_at", {"line": 13, "subgoal": 1, "timeout_s": 10}, timeout=200)
     b = at.json()
     print(f"\nRv63HOver: {at.status_code} found={b.get('found')} outcome={b.get('outcome')} "
-          f"method={b.get('method')!r} may_rest_on={b.get('may_rest_on')} "
-          f"rests_on_sorry={b.get('rests_on_sorry')}")
+          f"method={b.get('method')!r} rests_on_sorry={b.get('rests_on_sorry')}")
     assert at.status_code == 200, at.text[:400]
     assert b["found"] is True and b["outcome"] == "proved" and b["method"], b
     assert b["rests_on_sorry"] == [] and b["retry"] is None, b
-    may = {m["method"]: m for m in b["may_rest_on"]}
-    assert b["method"] in may and "2" in may[b["method"]]["names"], b
-    assert may[b["method"]]["reason"].startswith(UNKNOWN), b
+    assert "may_rest_on" not in b, b
     assert any(b["method"] in r for r in b["results"]), b  # the method stays shown
 
 

@@ -15,9 +15,8 @@ The offline harness records REPL.ML's answers in both modes (``[forked]`` as a s
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict
 
-from server.app.services import success_checker as sc
 from tests import test_isolation_round as tir
 from tests.test_fill_check_walk import _record
 from tests.test_round2_fixes4_a3 import answer_of
@@ -135,53 +134,6 @@ def test_a_by_inside_a_found_isar_proof_is_proved_in_parallel_when_the_check_run
     assert _rec(uses + N).startswith("sorry_hyp=hk\tline:7")
 
 
-# --- the interactive answers ----------------------------------------------------------------------
-
-def _hammer_lines(mode: str) -> List[str]:
-    rec = _rec(f"hammer simp only, RV6-1 obtain sorry, an unrelated have h5 chained{mode}")
-    return ["simp found a proof...", "simp: Try this: by simp (0.4 ms)", "Done", *rec.split(" | ")]
-
-
-def test_the_interactive_answer_offers_the_suggestion_and_names_the_assumption() -> None:
-    lines = _hammer_lines(F)
-    assert sc.classify_sledgehammer(lines) == ("proved", "by simp")
-    shown, fields = sc.sledgehammer_fields(lines)
-    assert "simp: Try this: by simp (0.4 ms)" in shown and fields["method"] == "by simp"
-    assert not any(str(l).startswith("may_rest_on=") for l in shown), shown
-    assert sc.sledgehammer_resting(lines) == []
-    assert sc.sledgehammer_may_rest_on(lines) == [
-        {"method": "by simp", "names": ["hk"], "reason": UNKNOWN.format(via="h5", name="hk")}]
-    assert sc.sledgehammer_may_rest_on(_hammer_lines(N)) == []
-
-
-def test_the_interactive_query_on_rv63_at_each_host_the_case_gives_it() -> None:
-    """The coordinator's live finding (strict, da89042): `/sledgehammer_at` on the line
-    `  show ?case using hk k_def` answered clean. It hosts on that line's first command,
-    `show ?case`, where `by simp` uses no fact: clean in both modes, as on 76b802d. After
-    `using hk k_def` (its own line) the forked document names `2` through hk's parallel proof;
-    after `using 2` the use is direct and refused in both modes."""
-    pre = "hammer simp only, Rv63Over, host "
-    for mode in (F, N):
-        assert _rec(pre + "show ?case (the line's first command)" + mode) == "outcome=some | method=by simp"
-        assert _rec(pre + "using 2" + mode) == "outcome=some | rests_on_sorry=assumption 2\tby simp"
-    assert _rec(pre + "using hk k_def" + F) == "outcome=some | method=by simp | may_rest_on=2\thk\tby simp"
-    assert _rec(pre + "using hk k_def" + N) == "outcome=some | method=by simp"
-    lines = ["simp: Try this: by simp (0.4 ms)", *_rec(pre + "using hk k_def" + F).split(" | ")]
-    assert sc.classify_sledgehammer(lines) == ("proved", "by simp")
-    assert sc.sledgehammer_may_rest_on(lines)[0]["names"] == ["2"]
-
-
-def test_both_sledgehammer_routes_carry_may_rest_on() -> None:
-    """The models carry the field; the routes fill it from the lines (success stays true)."""
-    from server.app.api.v1.schemas.automation_models import (  # pylint: disable=import-outside-toplevel
-        SledgehammerAtResponse, SledgehammerResponse)
-    assert "may_rest_on" in SledgehammerResponse.model_fields
-    assert "may_rest_on" in SledgehammerAtResponse.model_fields
-    import inspect  # pylint: disable=import-outside-toplevel
-    from server.app.api.v1.routes import automation, positional  # pylint: disable=import-outside-toplevel
-    for mod in (automation, positional):
-        src = inspect.getsource(mod)
-        assert "sledgehammer_may_rest_on(" in src and "may_rest_on=" in src, mod.__name__
 
 
 def test_the_known_limits_list_holds_the_unknown_rule_and_no_longer_lists_the_traced_chain() -> None:

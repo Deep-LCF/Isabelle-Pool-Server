@@ -1,4 +1,4 @@
-# REPL.ML sha256 5d5f10648f6d33336a5a8095d79b31719f60e847dd28df78d7832a7029b21c52
+# REPL.ML sha256 558a4a5dfaa22e464d377ccf3e3f93ece69f7fc83bc28b1169b90b17dbe5f6a4
 CASE M2 using m2_false by auto => proves=Scratch.t1	t1 | sorry=Scratch.m2_false	m2_false
 CASE simp-sorry by auto => proves=Scratch.t2	t2 | sorry=Scratch.bad	bad
 CASE ok rev => proves=Scratch.t3	t3 | check=ok
@@ -116,7 +116,7 @@ CASE SORRY6-4 a consider derived from hk, its case fact used [forked] => check=o
 CASE SORRY6-4 a consider derived from hk, its case fact used [not forked] => sorry_hyp=a	line:11	?	? | prior=an unnamed sorry
 CASE SORRY6-4 decision 4: an obtain in the case uses the hypothesis, the target uses its fact [forked] => check=ok | may_rest_on=2	line:10	the obtain of hj | prior=my_ind
 CASE SORRY6-4 decision 4: an obtain in the case uses the hypothesis, the target uses its fact [not forked] => sorry_hyp=hj	line:11	Scratch.my_ind	my_ind | prior=my_ind
-CASE hammer simp only, RV6-1 obtain sorry, an unrelated have h5 chained [forked] => outcome=some | method=by simp | may_rest_on=hk	h5	by simp
+CASE hammer simp only, RV6-1 obtain sorry, an unrelated have h5 chained [forked] => outcome=some | method=by simp
 CASE hammer simp only, RV6-1 obtain sorry, an unrelated have h5 chained [not forked] => outcome=some | method=by simp
 CASE RV6-1 obtain sorry, a found Isar proof whose have is unrelated [checked in a worker] => check=ok | may_rest_on=hk	line:7	a fact this proof proves | prior=an unnamed sorry
 CASE RV6-1 obtain sorry, a found Isar proof whose have is unrelated [not forked] => check=ok | prior=an unnamed sorry
@@ -136,7 +136,7 @@ CASE a sorry induction rule, an obtained fact of the case is no case premise [fo
 CASE f.induct after termination sorry, the step uses its hypothesis [forked] => sorry_hyp=2	line:12	Scratch.g.induct	g.induct | prior=g.induct
 CASE hammer simp only, Rv63Over, host show ?case (the line's first command) [forked] => outcome=some | method=by simp
 CASE hammer simp only, Rv63Over, host show ?case (the line's first command) [not forked] => outcome=some | method=by simp
-CASE hammer simp only, Rv63Over, host using hk k_def [forked] => outcome=some | method=by simp | may_rest_on=2	hk	by simp
+CASE hammer simp only, Rv63Over, host using hk k_def [forked] => outcome=some | method=by simp
 CASE hammer simp only, Rv63Over, host using hk k_def [not forked] => outcome=some | method=by simp
-CASE hammer simp only, Rv63Over, host using 2 [forked] => outcome=some | rests_on_sorry=assumption 2	by simp
-CASE hammer simp only, Rv63Over, host using 2 [not forked] => outcome=some | rests_on_sorry=assumption 2	by simp
+CASE hammer simp only, Rv63Over, host using 2 [forked] => outcome=some | method=by simp
+CASE hammer simp only, Rv63Over, host using 2 [not forked] => outcome=some | method=by simp

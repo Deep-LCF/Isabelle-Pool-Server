@@ -7,7 +7,9 @@ pasteable, one that rests on a ``[simp]`` sorry lemma is not offered and names t
 Light: the main server, one HOL session, no build, and no solver: ``sledgehammer_params
 [provers = "simp"]`` leaves try0's ``simp`` as Sledgehammer's only prover (Isabelle2026 schedules
 try0's methods as provers, sledgehammer.ML:409-418; the offline record holds the same query's
-answer, ``tests/fixtures/fill_check_walk.txt`` "hammer simp only, …"). Mode-neutral; run in both
+answer in every mode, ``tests/fixtures/sorry_check_record.txt`` "hammer simp only, two subgoals,
+…"). Design A (CONTRACT §4): a suggestion is offered unless its own closed theorem holds
+`skip_proof`; a resting one is listed as {method, lemmas, reason}. Mode-neutral; run in both
 passes.
 """
 
@@ -50,5 +52,6 @@ def test_a2_an_apply_suggestion_on_two_subgoals_is_checked(api: Api) -> None:
         assert resting["method"] is None, resting
         row = resting["rests_on_sorry"][0]
         assert str(row["method"]).startswith("apply") and row["lemmas"] == ["bad"], resting
+        assert set(row) == {"method", "lemmas", "reason"} and "may_rest_on" not in resting, resting
         assert (resting["state"], resting["retry"]) == ("unchanged", "change_input"), resting
         s.command("oops")
