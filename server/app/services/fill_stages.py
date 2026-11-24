@@ -421,15 +421,7 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     from server.app.services.fill_rows import waiting  # noqa: PLC0415  (cycle)
     job.pass2_waits = waiting(job)  # every leaf found in this text waits with them (FILL5-1, Q1 (a))
     watch = fill_memory.Watch(manager, job, session, "a fill job's split-pass reload")
-    load = reload_call(manager, job, session, patched, watch)
-
-    def reload() -> Any:  # read as the final load is (B1, FILL5-3): a memory error resets it
-        out = load()
-        rep = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
-        line = memory_suspension.load_undone(session, manager, out, rep, since=watch.since)
-        if line is not None:
-            watch.noted(line)
-        return out
+    reload = reload_call(manager, job, session, patched, watch)  # a memory error resets it (FILL5-3)
 
     job.split_started = True  # the status says pass 2 from here: the document changes (MCP-4)
     try:
@@ -478,7 +470,10 @@ def reload_call(manager: Any, job: Any, session: Any, text: str,
     final check's load. In the strict mode the load is checked as the fill input was (IR-47): a door
     finding, an oracle, a failed proof, a check that could not run or a timeout resets the document
     and raises ``StrictRefused`` saying so; a timed-out load is discarded, never kept (IR-48).
-    ``watch``: a prover that dies there is read for Poly/ML's out-of-store line (B1)."""
+    ``watch``: a prover that dies there is read for Poly/ML's out-of-store line (B1), and a load
+    that ran out of memory resets the document and says so in ``watch.line`` (``load_undone``),
+    read before the strict check (fifth fix round C4, FILLEND6-3: a starved load's walk could
+    not run, and the memory error was refused as a strict finding)."""
 
     def load() -> Any:
         if watch is not None:
@@ -489,10 +484,14 @@ def reload_call(manager: Any, job: Any, session: Any, text: str,
                 session, watch if watch is not None else manager)
         except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
             strict_steps.ran_unchecked(session, exc)
+        rep = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
         if watch is not None:
             watch.after(out)
+            line = memory_suspension.load_undone(session, manager, out, rep, since=watch.since)
+            if line is not None:  # reset: no strict walk on it (FILLEND6-3); the caller reads it
+                watch.noted(line)
+                return out
         if out[1] is None and strict_steps.strict():  # checked as the fill input was (IR-47)
-            rep = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
             try:
                 v = strict_steps.check_document(session, ok=bool(getattr(out[0], "success", False)),
                                                 timed_out=bool(rep.get("timed_out")))

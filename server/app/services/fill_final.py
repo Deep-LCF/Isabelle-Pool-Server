@@ -68,6 +68,7 @@ from server.app.services import (fill_checks, fill_ends, fill_memory, fill_patch
                                  memory_suspension, session_ops)
 from server.app.services.fill_ends import CheckCause
 from server.app.services.backend_waits import discard_if_poisoned, fill_check_wait_s, report_call_wait_s
+from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.services.sledgehammer_budget import fill_check_s
 from server.app.services.success_checker import SH_PROVED
 from server.app.services.fill_rows import (  # re-exported: their old home (fourth fix round)
@@ -212,7 +213,9 @@ def _load_and_check(manager: Any, job: Any, session: Any, plan: Plan,
     """In the operation's thread: load the plan's text as the split pass's reload does, then check
     each planned row at its host in the loaded text. Raises ``Failed`` when no verdict can be
     read. Reads nothing of the job that may change meanwhile (A2): the plan holds it. A prover
-    that died after Poly/ML's out-of-store line ran out of memory (``watch``, B1, MCP5-4)."""
+    that died after Poly/ML's out-of-store line ran out of memory (``watch``, B1, MCP5-4), also
+    during the checks: they run under the memory hooks with the load's watch, so the line is
+    read from the load's start (fifth fix round C4, FILLEND6-4)."""
     from server.app.services import fill_stages  # noqa: PLC0415  (cycle)
     watch = watch if watch is not None else fill_memory.Watch(manager, job, session, "a fill job's final check")
     out = fill_stages.reload_call(manager, job, session, plan.text, watch)()
@@ -221,25 +224,32 @@ def _load_and_check(manager: Any, job: Any, session: Any, plan: Plan,
         raise Failed(fill_memory.text(watch, override), cause=CheckCause.SESSION_LOST,
                      memory=watch.line if watch.died else None)
     report = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
-    line = memory_suspension.load_undone(session, manager, out, report, since=watch.since)
-    if line is not None:
-        watch.noted(line)
-        raise Failed(f"the load ran out of memory ({line}); the document was reset", memory=line)
+    if watch.line is not None:  # reload_call read the load's memory error first (FILLEND6-3)
+        raise Failed(f"the load ran out of memory ({watch.line}); the document was reset", memory=watch.line)
     if report.get("timed_out"):
         raise Failed(f"the load timed out (load_timeout {job.load_timeout:g} s)")
     if result is None:
         raise Failed("the load gave no answer")
     commands = report.get("commands") or []
-    checks: Dict[int, Any] = {}
-    for row, where, proof in plan.rows:
-        if fill_stages.past_deadline(job):  # no check starts past max_total_s (A5, SORRY5-4)
-            checks[id(row)] = {"checked": False, CUT: True,
-                               "error": f"max_total_s ({job.max_total_s:g} s) ran out before its check"}
-            continue
-        host = host_at(commands, where)
-        checks[id(row)] = ({"checked": False, "error": "its place in patched_text was not found"}
-                           if host is None else fill_checks.run_check(session, host, proof, job.timeout_s))
-    return checks
+
+    def check_all() -> Dict[int, Any]:
+        checks: Dict[int, Any] = {}
+        for row, where, proof in plan.rows:
+            if fill_stages.past_deadline(job):  # no check starts past max_total_s (A5, SORRY5-4)
+                checks[id(row)] = {"checked": False, CUT: True,
+                                   "error": f"max_total_s ({job.max_total_s:g} s) ran out before its check"}
+                continue
+            host = host_at(commands, where)
+            checks[id(row)] = ({"checked": False, "error": "its place in patched_text was not found"}
+                               if host is None else fill_checks.run_check(session, host, proof, job.timeout_s))
+        return checks
+
+    checks, died = run_with_memory_hooks(check_all, session, watch)  # a death in a check (FILLEND6-4)
+    if died:
+        watch.after((checks, died))
+        raise Failed(fill_memory.text(watch, died, "its checks"), cause=CheckCause.SESSION_LOST,
+                     memory=watch.line if watch.died else None)
+    return checks or {}
 
 
 def _ran(check: Any) -> bool:

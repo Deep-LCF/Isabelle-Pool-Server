@@ -1,10 +1,10 @@
-"""A fill operation's memory error (fourth fix round B1: FILL5-3, MCP5-4; the fill paths of
-NET3-7).
+"""A fill operation's memory error (fourth fix round B1: FILL5-3, MCP5-4; part of NET3-7, for the
+fill job's loads and its dying provers).
 
 Every operation of a fill job that loads or runs on its prover (a sledgehammer step, the try0 and
-nitpick probe, the split pass's reload, the final check's load) and the fill POST's load read a
-memory error as the execution routes do (``routes/execution.py``, ``_died_of_memory``; round 2
-fixes F2):
+nitpick probe, the split pass's reload, the final check's load and its checks: fifth fix round C4,
+FILLEND6-4) and the fill POST's load read a memory error as the execution routes do
+(``routes/execution.py``, ``_died_of_memory``; round 2 fixes F2):
 
 - a prover that died after Poly/ML's own out-of-store line ran out of memory: the line is read
   from the operation's start on, in the operation's thread, *before* the hooks discard the
@@ -12,7 +12,12 @@ fixes F2):
   (``stopped_by: memory_error`` and the job's ``error``); a hook that answered ``prover_died``
   without that discard is read after it (``Watch.after``);
 - a load whose own error says so (``memory_suspension.load_undone``, with the load's ``since``)
-  resets the document, as before.
+  resets the document, as before; a reload reads it before its strict check (FILLEND6-3).
+
+Known limits (FILLEND6-6; the general case of NET3-7 is recorded in PENDING): the fill POST whose
+load raises on a dead prover answers the plain 404 (no memory word); a step or probe whose prover
+lives reads only its own answer's text, not Poly/ML's line; a parallel job's helpers' loads
+(``fill_stages.acquire_siblings``) read no memory error.
 
 Once the operation's thread has ended, a memory error runs the server-wide part
 (``memory_suspension.on_memory_error``: at the critical tier only, with memory management on),
@@ -117,9 +122,10 @@ class Watch:
             await asyncio.shield(self.task)
 
 
-def text(watch: Optional[Watch], override: str) -> str:
-    """Why a fill load lost its session: its memory error when the prover died of one."""
+def text(watch: Optional[Watch], override: str, what: str = "the load") -> str:
+    """Why a fill load (``what``: or the final check's checks after it) lost its session: its
+    memory error when the prover died of one."""
     if watch is not None and watch.line is not None and watch.died:
-        return (f"the load ran out of memory and its prover died ({watch.line.splitlines()[0][:300]}); "
+        return (f"{what} ran out of memory and its prover died ({watch.line.splitlines()[0][:300]}); "
                 "the session was discarded")
-    return f"the load lost the session ({override})"
+    return f"{what} lost the session ({override})"
