@@ -83,11 +83,16 @@ def admission_lines(facts: Dict[str, Any]) -> List[str]:
     if isinstance(adm, dict):
         parts = []
         sessions = adm.get("sessions") if isinstance(adm.get("sessions"), dict) else {}
-        for admit, words in ((True, "would admit a new session for"),
-                             (False, "would not admit a new session for")):
+        def kind(row: Dict[str, Any]) -> str:
+            return "admit" if row.get("admit") else "unknown" if row.get("unknown") else "refuse"
+
+        for want, words in (("admit", "would admit a new session for"),
+                            ("unknown", "might admit, after closing idle sessions whose memory "
+                                        "is not known yet, a new session for"),
+                            ("refuse", "would not admit a new session for")):
             fields = [f"{name} (headroom {_num(row.get('headroom_mb'))} MB)"
                       for name, row in sorted(sessions.items())
-                      if isinstance(row, dict) and bool(row.get("admit")) is admit]
+                      if isinstance(row, dict) and kind(row) == want]
             if fields:
                 parts.append(f"{words} {', '.join(fields)}")
         build = adm.get("build")

@@ -267,18 +267,18 @@ class SessionManagerHelpersMixin:
 
     # ----- memory-pressure relief -----------------------------------------
     def _relieve_memory_pressure(self, where: str) -> Any:
-        """The sweep's relief (L2) while the plain rule refuses: the admission plan with nothing
-        added (``memory_plan``: the host floor's rule, the largest idle session with no lease
-        first), each planned session closed in turn and the memory read again after its close,
-        until the rule admits. A refused plan closes nothing; a close that failed to stop its
-        prover stops the relief (M2). Returns the last reading. Synchronous: call it in a worker
-        thread. Leased sessions are never touched (D3)."""
+        """The sweep's relief (L2) while the tier is critical (the plain rule refuses): the idle
+        sessions with no lease closed one at a time, in the plan's order (the largest RSS first,
+        unsized ones after), with a reading after each, while the tier stays critical, whatever a
+        plan would say (owner D1, seventh round, MEM8-1); none when the host floor's rule holds
+        (``memory_plan.relief_order``). A close that failed to stop its prover stops the relief
+        (M2). Returns the last reading. Synchronous: call it in a worker thread. Leased sessions
+        are never touched (D3)."""
         snap = self.memory.read()
         if self.memory.can_admit(snap):
             return snap
-        planned = memory_plan.plan(self, None, snap, extra_bytes=0, adding=0)
         why = "the server evicted it under memory pressure (it was idle and unleased)"
-        for sid in planned.closes:
+        for sid in memory_plan.relief_order(self, snap):
             logger.warning("relief under memory pressure pressure=%.1f%% used=%.0fMB where=%s",
                            snap.pressure_pct, snap.used_mb, where)
             if memory_plan.close_planned(self, (sid,), why) is not None:

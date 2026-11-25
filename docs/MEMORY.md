@@ -82,7 +82,14 @@ Sledgehammer runs and shown per session; admission does not use them.
    - **the budget rule** (1): idle sessions with no lease are counted as closed, the largest RSS
      first (unsized ones after, oldest first), while the rule refuses.
 
-   A plan refused even with every idle session closed closes nothing.
+   A plan refused even with every idle session closed closes nothing, with one exception: an idle
+   session with no RSS reading (no theory begun yet, so no prover pid to read) is **unknown**, not
+   0 MB. When such sessions are among the closes, the facts say `unknown: true` and a create
+   closes them and decides on its reading after the closes (4). *Why:* pre-warmed sessions and
+   sessions released before their first theory have no reading, and counting them 0 refused
+   creates that closing them would admit (owner D1, seventh round, MEM8-2). *Cost:* such a create
+   may close idle sessions and still be refused. The host floor's rule counts only measured
+   memory.
 3. **The closes:** the planned sessions are closed one at a time. A close returns after its
    prover's exit (§2.4), so there is no separate wait. A close that fails to stop its prover (the
    JVM's stop failed or timed out) closes no second session, and the facts say so
@@ -113,8 +120,10 @@ deadline (409 `bigstep_busy` / `heap_busy` when it cannot finish in time).
 
 `GET /api/v1/memory` → `admission` reports the plan (§2.1) for each field of the estimate table,
 the default field and any field asked for (`?field=`): `admit`, `headroom_mb`, `closes` (how many
-idle sessions the create would close first) and `reason` when refused (`pool_full`, `host_floor`,
-`memory`); and for a build, `admit` and `headroom_mb`. It decides nothing: a create runs the same
+idle sessions the create would close first), `reason` when refused (`pool_full`, `host_floor`,
+`memory`) and `unknown` (refused on the measured memory, but the create would close idle sessions
+of unknown size and decide on its reading after them, §2.1); and for a build, `admit` and
+`headroom_mb`. It decides nothing: a create runs the same
 plan on its own fresh reading. The evaluation harnesses wait for `admit: true` before they try
 once.
 
@@ -172,8 +181,14 @@ Every `ISABELLE_CLEANUP_INTERVAL` (60 s), or every `ISABELLE_MEMORY_WARNING_SWEE
    free JVM heap stayed committed for over 6 minutes after two sessions closed, against a 14 GB
    container. *Cost:* a short delay makes the JVM commit and uncommit again as sessions come and
    go.
-7. **L2, relief** with memory management on, when a new reading says `critical`: the plan with
-   nothing added (§2.1), each planned session closed in turn and the memory read after it.
+7. **L2, relief** with memory management on, when a new reading says `critical`: the idle
+   sessions with no lease, in the plan's order (the largest RSS first, unsized ones after), closed
+   one at a time with a reading after each, while the tier stays critical; whatever a plan would
+   say, but never against the host floor's rule (§2.1). *Why:* at critical the server must give
+   memory back even when one round cannot end the pressure, as the kubelet's eviction does; the
+   earlier rule ("a refused plan closes nothing") closed nothing exactly then (owner D1, seventh
+   round, MEM8-1). *Cost:* idle sessions can be closed while the pressure stays, which a later
+   create then has to start again.
 8. If the gateway JVM is dead: replace it, ending every session; else stop any prover no session
    owns.
 

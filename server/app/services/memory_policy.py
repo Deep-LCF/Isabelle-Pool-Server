@@ -158,8 +158,10 @@ class MemoryPolicyMixin:
     def admission_facts(self, snapshot: MemorySnapshot, field: Optional[str] = None) -> Dict[str, Any]:
         """Whether a new session would be admitted now, per field of the estimate table, the
         default field and ``field`` if asked, by the create path's own plan (``memory_plan.plan``:
-        ``admit``, ``headroom_mb``, ``closes``, the idle sessions it would close first, and
-        ``reason`` when refused), and whether a build would (no eviction): facts, no advice; a
+        ``admit``, ``headroom_mb``, ``closes``, the idle sessions it would close first,
+        ``reason`` when refused, and ``unknown`` when a create would close idle sessions of
+        unknown size and decide on its reading after them, owner D1), and whether a build would
+        (no eviction): facts, no advice; a
         create runs the same plan on its own fresh reading (the replacement round, M3)."""
         room_of = getattr(self.memory, "headroom_bytes", None)  # a monitor without it: null
 
@@ -173,7 +175,7 @@ class MemoryPolicyMixin:
         for f in fields:
             p = memory_plan.plan(self, f, snapshot)
             sessions[f] = {"admit": p.admit, "headroom_mb": mb(p.headroom_bytes),
-                           "closes": len(p.closes), "reason": p.reason}
+                           "closes": len(p.closes), "reason": p.reason, "unknown": p.unknown}
         return {
             "enforced": on,
             "sessions": sessions,
