@@ -7,7 +7,7 @@ under ``safety_net``. Facts only, never advice: the MCP words the advice.
 Kinds in use (each entry also carries ``kind`` and ``at``, epoch seconds):
 
 - ``out_of_store`` (L9): ``session_id``, ``line`` (Poly/ML's own line), ``line_at`` (its own
-  time), once per line, when a call reads it (``memory_suspension.store_line``);
+  time), once per line, when a call reads it (``memory_error.store_line``);
 - ``oom_score_adj`` (L10): ``cls``, ``value`` (``oom_ranking``), once per value change; never a
   process id, an internal handle (NET3-11).
 

@@ -32,9 +32,9 @@ import pytest
 
 from server.app.core.config import Timeouts
 from server.app.errors import GatewayUnavailable
-from server.app.services.memory_monitor import read_starttime
+from server.app.memory.memory_monitor import read_starttime
 from server.app.services.session_manager import SessionManager
-from server.app.services.session_memory import MemoryAwareSession
+from server.app.services.session_class import MemoryAwareSession
 from server.app.gateway.threaded_backend import ThreadedBackend
 from server.app.core import process_tree
 from server.app.gateway import repl_backend_gateway as gw_mod

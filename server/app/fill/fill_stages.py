@@ -42,7 +42,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import BackendRunningTimeout, State, StrictRefused
-from server.app.services import memory_suspension
+from server.app.memory import memory_error
 from server.app.smallstep import session_ops
 from server.app.fill import fill_memory
 from server.app.sorry_check import fill_checks
@@ -58,7 +58,7 @@ from server.app.fill.fill_cuts import cut_by, cut_why, past_deadline
 from server.app.fill.fill_model import OUTCOME_PARTIAL, OUTCOME_SKIPPED, StepResult
 from server.app.fill.fill_patch import build_patch, extract_targets, replacement_for
 from server.app.fill.fill_ends import CheckCause
-from server.app.services.memory_hooks import run_with_memory_hooks
+from server.app.memory.memory_hooks import run_with_memory_hooks
 from server.app.core.budgets import fill_check_s, fill_probe_wait_s, http_wait_at_s
 from server.app.automation.sledgehammer_results import SH_PROVED
 from server.app.smallstep.unicode_normaliser import ascii_output
@@ -475,7 +475,7 @@ def reload_call(manager: Any, job: Any, session: Any, text: str,
         rep = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
         if watch is not None:
             watch.after(out)
-            line = memory_suspension.load_undone(session, manager, out, rep, since=watch.since)
+            line = memory_error.load_undone(session, manager, out, rep, since=watch.since)
             if line is not None:  # reset: no strict walk on it (FILLEND6-3); the caller reads it
                 watch.noted(line)
                 return out

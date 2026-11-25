@@ -17,9 +17,9 @@ from server.app.gateway.backend_waits import (
 )
 from server.app.errors import ERROR_KIND_PROBE_FAILED, ERROR_KIND_SESSION_POISONED
 from server.app.smallstep.import_coverage import as_header_failed, header_error_text, uncovered_imports
-from server.app.services import memory_suspension
+from server.app.memory import memory_error
 from server.app.strict import strict_steps
-from server.app.services.build_memory import KILLED_TEXTS
+from server.app.memory.build_memory import KILLED_TEXTS
 from server.app.smallstep.session_ops import op_wait_s, run_op
 from server.app.errors import ERROR_KIND_MEMORY, ERROR_KIND_PROVER_DIED
 from server.app.smallstep.theory_parsing import parse_theory_header, suggested_field
@@ -29,7 +29,7 @@ from ..outcomes import (
     RESET_TIMEOUT_TEXT, STEP_UNCHANGED, bigstep_outcome, chunk_failure_text, chunk_outcome,
     document_outcome, enter_note, session_note, step_outcome)
 from ..deps import EditingSession, LeasedSession, SessionManagerDep
-from server.app.services.memory_hooks import (
+from server.app.memory.memory_hooks import (
     PROVER_DIED_TEXT,
     first_error_text,
     kind_for,
@@ -64,9 +64,9 @@ async def _died_of_memory(session: Any, manager: Any, override: Optional[str], b
     otherwise the call keeps its prover_died answer."""
     if override != ERROR_KIND_PROVER_DIED:
         return
-    line = await asyncio.to_thread(memory_suspension.store_line, session, began)
+    line = await asyncio.to_thread(memory_error.store_line, session, began)
     if line is not None:
-        raise await memory_suspension.failed(manager, what=what, state=State.DISCARDED,
+        raise await memory_error.failed(manager, what=what, state=State.DISCARDED,
                                              error_text=line, session=session)
 
 
@@ -94,12 +94,12 @@ async def execute_command(
             kept=lambda out: bool(getattr(out[0], "success", False)), ran=lambda out: out[1] is None,
             ok=lambda out: bool(getattr(out[0], "success", False)),
             in_node=lambda out: bool(getattr(out[0], "in_node", False)))
-        return out, verdict, memory_suspension.step_undone(session, session_manager, out, verdict,
+        return out, verdict, memory_error.step_undone(session, session_manager, out, verdict,
                                                            since=began)
 
     (result, override), verdict, memory = await run_op(session, step, op_wait_s(request.timeout))
     if memory is not None:  # 503: this call's own memory error
-        raise await memory_suspension.failed(session_manager, what="a step", state=memory[0],
+        raise await memory_error.failed(session_manager, what="a step", state=memory[0],
                                              error_text=memory[1], session=session)
     await _died_of_memory(session, session_manager, override, began, "a step")
     logger.info(
@@ -198,10 +198,10 @@ async def verify_chunk(
     state, retry = chunk_outcome(success, report, override)
     await _died_of_memory(session, session_manager, override, began, "a chunk")
     memory = None if success or override else (  # the prover's own line first (F2)
-        await asyncio.to_thread(memory_suspension.store_line, session, began)
-        or memory_suspension.report_line(report, session_manager))
+        await asyncio.to_thread(memory_error.store_line, session, began)
+        or memory_error.report_line(report, session_manager))
     if memory is not None:  # the backend rolled the chunk back; 503 (round 2 decision 1)
-        raise await memory_suspension.failed(session_manager, what="a chunk", session=session,
+        raise await memory_error.failed(session_manager, what="a chunk", session=session,
                                              state=State(state or "rolled_back"), error_text=memory)
     chunk_error = override_error(override, report.get("error") or (  # a failure says why (G11)
         None if success else chunk_failure_text(report, error_text)))
@@ -255,7 +255,7 @@ async def load_document(
         except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
             strict_steps.ran_unchecked(session, exc)
         rep = (session.last_chunk_report or {}).get("report")
-        memory = memory_suspension.load_undone(session, session_manager, out, rep, since=began)
+        memory = memory_error.load_undone(session, session_manager, out, rep, since=began)
         if memory is not None:  # (owner, round 2 decision 1)
             return out, rep, session.entered_thy, memory
         verdict = (strict_steps.check_document(  # U16: the door and the walk, after the load
@@ -268,7 +268,7 @@ async def load_document(
     (result, override), report, theory, verdict = await run_op(  # a load resets by itself (A3)
         session, load_and_report, op_wait_s(request.timeout), resets=True)
     if isinstance(verdict, str):  # out of memory: the document was reset (round 2 decision 1)
-        raise await memory_suspension.failed(session_manager, what="a document load",
+        raise await memory_error.failed(session_manager, what="a document load",
                                              state=State.RESET, error_text=verdict, session=session)
     await _died_of_memory(session, session_manager, override, began, "a document load")
     logger.info(
@@ -350,9 +350,9 @@ async def enter_theory(
                 session, session_manager), op_wait_s(budget))
     except SessionError as exc:  # a rejected header is the client's input: 422
         own = type(exc) is SessionError  # pylint: disable=unidiomatic-typecheck  (the header's)
-        if own and memory_suspension.memory_error(header_error_text(str(exc)), session_manager,
+        if own and memory_error.memory_error(header_error_text(str(exc)), session_manager,
                                                   timed_out=bool(exc.timed_out)):  # A2
-            raise await memory_suspension.failed(session_manager, what="a theory entry", session=session,
+            raise await memory_error.failed(session_manager, what="a theory entry", session=session,
                                                  state=State.ROLLED_BACK, error_text=str(exc)) from None
         raise as_header_failed(exc) from None
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
@@ -379,7 +379,7 @@ async def execute_big_step(request: BigStepTheoryRequest, session_manager: Sessi
     # facts only, never the log's text (second fix round B1, MEM3-1)
     error_kind = result.error_kind
     if error_kind == ERROR_KIND_MEMORY:  # no verdict: 503, this build's own memory error
-        raise await memory_suspension.failed(  # killed by signal 9: the server's memory (B1)
+        raise await memory_error.failed(  # killed by signal 9: the server's memory (B1)
             session_manager, what="a big-step build", state=State.UNCHANGED, error_text=result.error,
             scope_hint="container" if result.error in KILLED_TEXTS else None)
     state, retry, note = bigstep_outcome(result.success, result.retry, error_kind)

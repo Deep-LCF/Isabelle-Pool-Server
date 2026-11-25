@@ -12,7 +12,7 @@ from server.app.automation.sledgehammer_results import SH_PROVED, classify_sledg
 from server.app.errors import State
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
-from server.app.services.memory_hooks import track_atps
+from server.app.memory.memory_hooks import track_atps
 from ..schemas.API_models import (
     CommandAtLineResponse,
     DefinitionResponse,

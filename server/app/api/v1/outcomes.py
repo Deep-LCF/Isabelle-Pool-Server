@@ -101,7 +101,7 @@ def bigstep_outcome(success: bool, retry: str, error_kind: Optional[str]) -> Tup
     """``POST …/bigstep``: ``(state, retry, note)``. A build keeps nothing, so a failure leaves
     the state unchanged (G31), with the build's own ``retry`` (``change_input`` for a failed
     proof, ``larger_timeout``, ``safe``). A build that ran out of memory never comes here: it
-    is no verdict, answered 503 ``memory_pressure`` (``memory_suspension.failed``; owner,
+    is no verdict, answered 503 ``memory_pressure`` (``memory_error.failed``; owner,
     round 2 decision 1, replacing B2's 200 ``after_seconds``)."""
     del error_kind  # the memory case is the route's 503
     if success:

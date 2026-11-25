@@ -173,7 +173,7 @@ class Repl:
 class Memory:
     # Python/cgroup-based memory management (server-side). The pressure %, the
     # available-memory floor, and the host-memory fallback are read from the
-    # container cgroup by server.app.services.memory_monitor.MemoryMonitor.
+    # container cgroup by server.app.memory.memory_monitor.MemoryMonitor.
     PRESSURE_THRESHOLD: Final   = float(os.getenv("ISABELLE_MEMORY_PRESSURE_THRESHOLD", "85.0"))
     # 512 (was 256): matches .env.example and the documented deployments.
     MIN_AVAILABLE_MB: Final = int(os.getenv("ISABELLE_MEMORY_MIN_AVAILABLE_MB", "512"))
@@ -227,7 +227,7 @@ class Memory:
         ).split("|")
         if p
     )
-    # Capacity sanity check at startup (server/app/services/memory_policy.py):
+    # Capacity sanity check at startup (server/app/memory/memory_policy.py):
     # expected resident size of one session, the hard per-process ML heap cap
     # (the same ISABELLE_ML_MAXHEAP_MB the entrypoint writes into the Isabelle
     # user settings — read here for the check only; Python never enforces it)

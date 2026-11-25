@@ -10,8 +10,8 @@ import uuid
 import pytest
 
 from server.app.fill import fill_sorries as fs
-from server.app.services import memory_monitor as mm
-from server.app.services.session_memory import MemoryAwareSession
+from server.app.memory import memory_monitor as mm
+from server.app.services.session_class import MemoryAwareSession
 
 
 def _fake_proc(tmp_path, procs):
@@ -179,7 +179,7 @@ def test_sample_walks_the_gateway_tree_and_excludes_provers(tmp_path, monkeypatc
 
 def test_facts_row_and_memory_route_fields():
     from server.app.api.v1.routes import memory as memory_route
-    from server.app.services.memory_policy import session_facts_row
+    from server.app.memory.memory_policy import session_facts_row
 
     s = _session()
     s.note_sledgehammer_rss(1234 * 1024**2, shared_with=1)

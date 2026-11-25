@@ -24,9 +24,9 @@ from fastapi.testclient import TestClient
 from client.async_client import PoolAsyncClient
 from server.app.dependencies import get_heap_pool, get_session_manager
 from server.app.main import app
-from server.app.services import memory_monitor as mm
+from server.app.memory import memory_monitor as mm
 from server.app.smallstep.internal_models import SmallStepExecuteResult
-from server.app.services.session_memory import MemoryAwareSession
+from server.app.services.session_class import MemoryAwareSession
 
 SID = "11111111-1111-1111-1111-111111111111"
 LEASE = {"X-Lease-Id": "lease-1"}

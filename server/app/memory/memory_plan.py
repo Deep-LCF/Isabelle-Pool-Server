@@ -36,8 +36,8 @@ from typing import Any, List, Optional, Tuple
 from server.app.core import metrics
 from server.app.core.logging import get_logger, logging_context
 from server.app.errors import PoolExhausted
-from server.app.services import safety_net
-from server.app.services.memory_monitor import MemorySnapshot
+from server.app.memory import safety_net
+from server.app.memory.memory_monitor import MemorySnapshot
 
 logger = get_logger(__name__)
 

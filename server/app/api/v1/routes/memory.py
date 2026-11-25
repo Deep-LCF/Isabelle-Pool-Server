@@ -9,7 +9,7 @@ from typing import Optional
 from fastapi import APIRouter
 
 from server.app.core.logging import get_logger
-from server.app.services import safety_net
+from server.app.memory import safety_net
 
 from ..deps import SessionManagerDep
 

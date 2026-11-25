@@ -45,7 +45,7 @@ import threading
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from server.app.core.logging import get_logger
-from server.app.services import memory_monitor, safety_net
+from server.app.memory import memory_monitor, safety_net
 from server.app.core import process_tree
 
 logger = get_logger(__name__)

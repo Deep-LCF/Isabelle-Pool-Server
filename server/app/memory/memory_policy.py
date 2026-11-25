@@ -21,9 +21,10 @@ from server.app.core import metrics
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
-from server.app.services import memory_plan, reap, safety_net
+from server.app.services import reap
+from server.app.memory import memory_plan, safety_net
 from server.app.smallstep.session_ops import mid_operation
-from server.app.services.memory_monitor import (
+from server.app.memory.memory_monitor import (
     SOURCE_FALLBACK,
     MemoryMonitor,
     MemorySnapshot,
@@ -353,7 +354,7 @@ class MemoryPolicyMixin:
         oom = getattr(self.memory, "oom_kills", None)  # the OOM-kill baseline, where readable
         seen = oom() if callable(oom) else None
         if seen is not None:
-            self._oom_kills_seen = seen  # memory_suspension._oom_rose compares with it
+            self._oom_kills_seen = seen  # memory_error._oom_rose compares with it
         return facts
 
     def create_refused(self, where: str, snap: MemorySnapshot) -> MemoryPressure:

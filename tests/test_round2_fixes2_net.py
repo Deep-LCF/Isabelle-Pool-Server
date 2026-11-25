@@ -21,7 +21,7 @@ from tests import test_isolation_round as tir
 
 # ---- F4 (NET3-4, NET3-11) ------------------------------------------------------------------
 
-from server.app.services import memory_suspension, oom_ranking, safety_net  # noqa: E402
+from server.app.memory import memory_error, oom_ranking, safety_net  # noqa: E402
 from tests.test_memory_api import api  # noqa: E402,F401  (fixture)
 from tests.test_round2_fixes_net import PROVER_A, _Sess, client, proc  # noqa: E402,F401
 
@@ -56,13 +56,13 @@ class _RawLines:
 
 
 def test_f4_the_entry_keeps_the_lines_own_time_and_is_recorded_once():
-    from server.app.services.session_memory import SessionMemoryMixin  # noqa: PLC0415
+    from server.app.memory.session_memory import SessionMemoryMixin  # noqa: PLC0415
     safety_net.reset()
     s = SessionMemoryMixin.__new__(SessionMemoryMixin)
     s.session_id = "sess-1"
     s.backend = type("B", (), {"raw": _RawLines("1700000000000\tRun out of store - interrupting threads")})()
-    assert memory_suspension.store_line(s, 1.0) == "Run out of store - interrupting threads"
-    assert memory_suspension.store_line(s, 1.0) == "Run out of store - interrupting threads"
+    assert memory_error.store_line(s, 1.0) == "Run out of store - interrupting threads"
+    assert memory_error.store_line(s, 1.0) == "Run out of store - interrupting threads"
     got = _out_of_store()
     assert len(got) == 1, got  # read twice, recorded once
     assert got[0]["line_at"] == 1700000000.0 and got[0]["session_id"] == "sess-1"
@@ -124,7 +124,7 @@ def _load(client: Any) -> Any:
 
 
 def _dead_prover(s: Any, tmp_path: Any, monkeypatch: Any) -> None:
-    from server.app.services import memory_monitor as mm  # noqa: PLC0415
+    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
     (tmp_path / "proc-empty").mkdir()
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     s.record_mem_stats({"pid": "999", "size_heap": "1"})  # pid known, process gone
@@ -140,7 +140,7 @@ def test_f6_m2a_a_line_from_before_the_call_does_not_count(api):  # noqa: F811
 
 
 def test_f6_m2b_the_jvm_is_asked_in_milliseconds():
-    from server.app.services.session_memory import SessionMemoryMixin  # noqa: PLC0415
+    from server.app.memory.session_memory import SessionMemoryMixin  # noqa: PLC0415
     s = SessionMemoryMixin.__new__(SessionMemoryMixin)
     raw = _RawLines("")
     s.backend = type("B", (), {"raw": raw})()

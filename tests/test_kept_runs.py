@@ -19,7 +19,7 @@ import pytest
 
 from server.app.core.config import Timeouts
 from server.app.smallstep import kept_runs, session_ops
-from server.app.services.memory_policy import session_facts_row
+from server.app.memory.memory_policy import session_facts_row
 from server.app.services.session_manager import SessionManager
 
 from test_document_sync import _DOC_V1, _DOC_V2, _SYNC_OK_REPORT, _make_session

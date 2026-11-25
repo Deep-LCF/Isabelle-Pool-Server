@@ -16,7 +16,7 @@ from server.app.errors import SessionGone, SessionPoisoned
 from server.app.fill import fill_cuts
 from server.app.fill import fill_sorries as fs
 from server.app.fill import fill_stages as st
-from server.app.services.memory_policy import MemoryPolicyMixin
+from server.app.memory.memory_policy import MemoryPolicyMixin
 from server.app.services.session_manager_helpers import SessionManagerHelpersMixin
 from tests.test_fill_stages import _job
 

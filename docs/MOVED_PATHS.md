@@ -3,8 +3,8 @@
 The records in `docs/ISSUES.md` and `claude-work/` name files by the paths they had then. File
 names stayed; this table gives each old path its new place. Phase 0 and phase 1 part 1 (branch
 `restructure-phase01`): every component moved into a package of its own under `server/app/`,
-except the session pool and memory, which stay in `server/app/services/` until the memory design
-(B) lands (restructure steps 9 and 10).
+except the session pool and memory. Memory moved with the memory design (B) (restructure step 9,
+branch `memory-round`); the session pool stays in `server/app/services/` until step 10.
 
 ## Python
 
@@ -26,6 +26,10 @@ except the session pool and memory, which stay in `server/app/services/` until t
 | `server/app/services/threaded_backend.py`, `backend_waits.py`, `backend_reaper.py` | `server/app/gateway/` |
 | `server/app/services/session.py`, `session_ops.py`, `clean_start.py`, `kept_runs.py`, `internal_models.py`, `import_coverage.py`, `theory_parsing.py`, `theory_chunks.py`, `unicode_normaliser.py`, `success_checker.py` (its result half) | `server/app/smallstep/` |
 | `server/repl/src/python/isabelle_client.py`, `isabelle_repl.py`; `server/app/api/v1/memory_hooks.py` (a re-export) | removed (phase 0, dead code) |
+| `server/app/services/memory_monitor.py`, `memory_plan.py`, `memory_policy.py`, `memory_hooks.py`, `oom_ranking.py`, `safety_net.py`, `atp_attribution.py`, `build_memory.py` | `server/app/memory/` (step 9) |
+| `server/app/services/memory_suspension.py` (what stayed of it: a memory error's undo and 503) | `server/app/memory/memory_error.py` (step 9; the suspension removed) |
+| `server/app/services/session_memory.py` | `server/app/memory/session_memory.py` (`SessionMemoryMixin` and helpers); its `SessionFillMixin`: `server/app/fill/fill_queries.py`; its `MemoryAwareSession`: `server/app/services/session_class.py` (step 9) |
+| `server/app/services/memory_gc.py` | removed (step 9: no GC lever, sub-decision ②) |
 
 ## Scala (`server/repl/src/main/scala/repl/`, `package repl` kept)
 
@@ -36,5 +40,5 @@ except the session pool and memory, which stay in `server/app/services/` until t
 | `repl_session.scala`, `edit_utils.scala`, `thy_info.scala`, `thy_status.scala`, `thy_parsing.scala`, `document_utils.scala`, `backend_lifecycle.scala`, `backend_chunk_ops.scala`, `backend_file_ops.scala` | `document/` |
 | `backend_probes.scala` | `queries/` |
 | `ips_build.scala`, `ips_global_theories.scala` | `build/` |
-| `jvm_memory.scala` | `memory/` |
+| `jvm_memory.scala` | `memory/`, then removed (step 9: no JVM step, sub-decision ②) |
 | `vector_env.scala` | removed (phase 0, dead code) |

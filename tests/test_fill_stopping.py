@@ -36,7 +36,8 @@ async def _until(pred: Any, limit: float = 5.0) -> None:
 
 
 def _server_stop(mgr: Any, job: Any) -> "asyncio.Task[bool]":
-    """What ``memory_suspension.suspend_all`` does to a job since the main builder's C1."""
+    """A server stop of a job (the job's error set at once, then ``cancel_job``), as the main
+    builder's C1 had it."""
     job.cancelled, job.error = True, WHY
     return asyncio.get_running_loop().create_task(mgr.cancel_job(job.session_id, why=WHY))
 

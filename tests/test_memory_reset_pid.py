@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import uuid
 
-from server.app.services.memory_hooks import run_with_memory_hooks
-from server.app.services.session_memory import MemoryAwareSession
+from server.app.memory.memory_hooks import run_with_memory_hooks
+from server.app.services.session_class import MemoryAwareSession
 
 
 class _Raw:

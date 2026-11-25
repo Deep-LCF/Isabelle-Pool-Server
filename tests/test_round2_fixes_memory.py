@@ -13,7 +13,7 @@ import asyncio
 import time
 from typing import Any
 
-from server.app.services import memory_suspension
+from server.app.memory import memory_error
 from server.app.smallstep.internal_models import SmallStepExecuteResult
 from server.app.smallstep import success_checker
 from server.app.smallstep.success_checker import classify_error_kind
@@ -101,8 +101,8 @@ def test_a1_s1c_a_memory_error_below_critical_resets_no_other_kept_run():
     other.background_since = time.time() - 5
 
     async def run() -> Any:
-        exc = await memory_suspension.failed(mgr, what="a step",
-                                             state=memory_suspension.State.UNCHANGED,
+        exc = await memory_error.failed(mgr, what="a step",
+                                             state=memory_error.State.UNCHANGED,
                                              error_text=OOM)
         await asyncio.sleep(0.2)
         return exc
@@ -303,7 +303,7 @@ def test_b1_an_admission_refusal_is_container():
 
 
 def test_b1_the_scope_is_documented_for_callers():
-    from server.app.services import memory_suspension as ms  # noqa: PLC0415
+    from server.app.memory import memory_error as ms  # noqa: PLC0415
     doc = getattr(ms, "SCOPES", {})
     assert set(doc) == {"prover_cap", "container", "unknown"}, doc
     assert "fails again" in doc["prover_cap"] and "frees" in doc["container"]
@@ -455,7 +455,7 @@ def test_f2_a_failed_step_whose_prover_printed_the_line_is_a_memory_error(api):
 
 
 def test_f2_a_prover_that_died_after_the_line_answers_as_a_memory_error(api, tmp_path, monkeypatch):
-    from server.app.services import memory_monitor as mm  # noqa: PLC0415
+    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s, other, mgr = _two_clients("ok")
@@ -470,7 +470,7 @@ def test_f2_a_prover_that_died_after_the_line_answers_as_a_memory_error(api, tmp
 
 
 def test_f2_a_dead_prover_without_the_line_keeps_its_answer(api, tmp_path, monkeypatch):
-    from server.app.services import memory_monitor as mm  # noqa: PLC0415
+    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s, other, mgr = _two_clients("ok")

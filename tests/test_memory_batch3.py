@@ -17,8 +17,8 @@ from server.app.core.config import Memory
 from server.app.dependencies import get_session_manager
 from server.app.errors import MemoryPressure
 from server.app.main import app
-from server.app.services import memory_monitor as mm
-from server.app.services import memory_policy as mp
+from server.app.memory import memory_monitor as mm
+from server.app.memory import memory_policy as mp
 from server.app.services.session_manager import SessionManager
 
 MB = 1024**2
@@ -133,7 +133,7 @@ def test_the_plan_closes_the_largest_unleased_first_then_the_unsized_oldest():  
     )
     for s in (small, big, leased_big, busy, unknown):
         sm._lru[s.session_id] = s
-    from server.app.services import memory_plan  # noqa: PLC0415  (the plan's order, M3)
+    from server.app.memory import memory_plan  # noqa: PLC0415  (the plan's order, M3)
     with sm._lock:  # the largest first, unsized ones after; leased / busy are never candidates
         order = [sid for sid, _m in memory_plan._idle_in_order(sm)]  # pylint: disable=protected-access
     assert order == [big.session_id, small.session_id, unknown.session_id]
@@ -332,7 +332,7 @@ def test_budget_refusal_evicts_largest_idle_then_admits(tmp_path, monkeypatch):
     assert sm.memory.can_admit(snap) is True  # plain rule: fine at 70 %
     extra = sm.session_budget_bytes("HOL-Analysis")
     assert sm.memory.can_admit(snap, extra_bytes=extra) is False  # budget: 98 %
-    from server.app.services import memory_plan  # noqa: PLC0415  (the create's plan, M3)
+    from server.app.memory import memory_plan  # noqa: PLC0415  (the create's plan, M3)
     planned = memory_plan.plan(sm, "HOL-Analysis", snap)
     assert planned.admit and planned.closes == (big.session_id,)
     memory_plan.close_planned(sm, planned.closes, "evicted (test)")

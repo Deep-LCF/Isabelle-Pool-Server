@@ -17,7 +17,7 @@ import time
 import uuid
 from typing import Any, Dict, Optional
 
-from server.app.services import memory_monitor as mm
+from server.app.memory import memory_monitor as mm
 from tests.test_memory_batch3 import _FakeGateway, _FakeRaw, _monitor
 
 MB = 1024 * 1024

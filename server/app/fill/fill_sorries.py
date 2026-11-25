@@ -25,14 +25,14 @@ from typing import Any, Dict, List, Optional, Tuple
 from server.app.core import metrics
 from server.app.core.logging import get_logger
 from server.app.errors import ERROR_KIND_SESSION_POISONED, SessionBusyError
-from server.app.services.atp_attribution import AtpAttributionMixin
+from server.app.memory.atp_attribution import AtpAttributionMixin
 from server.app.smallstep import session_ops
 from server.app.gateway import backend_waits
 from server.app.fill import fill_ends, fill_final, fill_memory, fill_results, fill_splits, fill_stages
 from server.app.sorry_check import fill_checks
 from server.app.fill.fill_ends import CheckCause, StoppedBy
 from server.app.core.budgets import http_wait_at_s
-from server.app.services.memory_hooks import run_with_memory_hooks
+from server.app.memory.memory_hooks import run_with_memory_hooks
 from server.app.automation.sledgehammer_slots import SlotWaitExpired
 from server.app.automation.sledgehammer_results import SH_ERROR
 from server.app.fill.fill_cuts import close_rows, past_deadline

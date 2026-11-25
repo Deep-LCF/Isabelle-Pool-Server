@@ -157,7 +157,7 @@ def _real(sm: Any, lease: str) -> Any:
     import time  # pylint: disable=import-outside-toplevel
     import uuid  # pylint: disable=import-outside-toplevel
 
-    from server.app.services.session_memory import MemoryAwareSession  # pylint: disable=import-outside-toplevel
+    from server.app.services.session_class import MemoryAwareSession  # pylint: disable=import-outside-toplevel
 
     s = MemoryAwareSession(session_id=uuid.uuid4(), session_theories=[], loaded_theories=["x"],
                            dependency_key="k", wrapper_theory=None, session_field="HOL",

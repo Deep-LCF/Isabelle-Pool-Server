@@ -11,7 +11,7 @@ C4, FILLEND6-4) and the fill POST's load read a memory error as the execution ro
   session (``Watch.discard_dead``), so the discard's 404 ``fill_job`` record already names it
   (``stopped_by: memory_error`` and the job's ``error``); a hook that answered ``prover_died``
   without that discard is read after it (``Watch.after``);
-- a load whose own error says so (``memory_suspension.load_undone``, with the load's ``since``)
+- a load whose own error says so (``memory_error.load_undone``, with the load's ``since``)
   resets the document, as before; a reload reads it before its strict check (FILLEND6-3).
 
 Known limits (FILLEND6-6; the general case of NET3-7 is recorded in PENDING): the fill POST whose
@@ -27,7 +27,7 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, Optional
 
-from server.app.services import memory_suspension
+from server.app.memory import memory_error
 from server.app.fill.fill_ends import StoppedBy, mark_stopped
 from server.app.errors import ERROR_KIND_PROVER_DIED
 
@@ -89,7 +89,7 @@ class Watch:
         if self._read:
             return
         self._read = True
-        line = memory_suspension.store_line(self._session, self.since)
+        line = memory_error.store_line(self._session, self.since)
         if line is not None:
             self.noted(line, died=True)
 

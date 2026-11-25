@@ -232,7 +232,7 @@ def test_a_prover_that_dies_of_memory_while_the_record_is_read_is_a_memory_error
     (FILLEND6-4's rule, now for the record read): a prover that runs out of store and dies there is a
     memory error, read from the load's start."""
     import time  # pylint: disable=import-outside-toplevel
-    from server.app.services import memory_hooks  # pylint: disable=import-outside-toplevel
+    from server.app.memory import memory_hooks  # pylint: disable=import-outside-toplevel
     from tests.test_round2_fixes3_a1 import _GoneMgr, _register, _until  # pylint: disable=import-outside-toplevel
     store = "Run out of store - interrupting threads"
     lines: List[Any] = []

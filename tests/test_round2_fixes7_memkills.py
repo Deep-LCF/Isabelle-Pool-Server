@@ -6,7 +6,7 @@ import asyncio
 import time
 from typing import Any, Dict, List
 
-from server.app.services import memory_plan, safety_net
+from server.app.memory import memory_plan, safety_net
 from tests.test_round2_fixes6_memory import MB, _Idle, _add, _create, _manager
 
 

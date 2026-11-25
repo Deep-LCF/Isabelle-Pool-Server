@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from server.app.services import memory_monitor as mm
+from server.app.memory import memory_monitor as mm
 
 GIB = 1024**3
 

@@ -24,7 +24,7 @@ from server.app.core.config import Memory, Server
 from server.app.dependencies import get_heap_pool, get_session_manager
 from server.app.errors import PoolExhausted
 from server.app.main import app
-from server.app.services import memory_monitor as mm
+from server.app.memory import memory_monitor as mm
 from server.app.services.session_manager import SessionManager
 
 

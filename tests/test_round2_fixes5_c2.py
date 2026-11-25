@@ -27,9 +27,9 @@ from fastapi.testclient import TestClient
 
 from server.app.dependencies import get_session_manager
 from server.app.main import app
-from server.app.services import memory_hooks
+from server.app.memory import memory_hooks
 from server.app.fill.fill_ends import StoppedBy
-from server.app.services.memory_policy import MemoryPolicyMixin
+from server.app.memory.memory_policy import MemoryPolicyMixin
 from server.app.services.session_manager_helpers import SessionManagerHelpersMixin
 from tests import test_fill_routes as tfr
 from tests import test_isolation_round as tir

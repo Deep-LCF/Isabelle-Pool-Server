@@ -85,7 +85,7 @@ def _session_db(heaps: Path, session: str, rc: int) -> Path:
 
 
 def test_b1_the_sessions_own_return_code_in_isabelles_build_db_is_read(tmp_path, monkeypatch):
-    from server.app.services import build_memory  # noqa: PLC0415
+    from server.app.memory import build_memory  # noqa: PLC0415
     monkeypatch.setenv("ISABELLE_HEAPS", str(tmp_path / "heaps"))
     _session_db(tmp_path / "heaps", "Build_x", 137)
     since = time.time() - 5
@@ -100,7 +100,7 @@ def test_b1_the_sessions_own_return_code_in_isabelles_build_db_is_read(tmp_path,
 def test_b1_no_log_text_reader_is_left_on_the_big_step_path():
     import inspect  # noqa: PLC0415
 
-    from server.app.services import build_memory  # noqa: PLC0415
+    from server.app.memory import build_memory  # noqa: PLC0415
     from server.app.bigstep import build_verify  # noqa: PLC0415
     for mod in (build_memory, build_verify):
         src = inspect.getsource(mod)
@@ -186,7 +186,7 @@ def test_b3_the_facts_follow_the_pool_size(monkeypatch):
 
 
 def test_b4_a_prover_that_died_after_the_line_answers_retry_unknown(api, tmp_path, monkeypatch):
-    from server.app.services import memory_monitor as mm  # noqa: PLC0415
+    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
@@ -238,13 +238,13 @@ def test_b6_a_load_memory_error_keeps_the_probe_facts_read_before_its_reset(api)
 
 
 def test_b6_a_failed_probe_keeps_the_old_readings_age():
-    from server.app.services import memory_suspension  # noqa: PLC0415
+    from server.app.memory import memory_error  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _undo_session  # noqa: PLC0415
     s = _undo_session()
     s.record_mem_stats({"size_heap": str(1536 * MB)}, now=time.time() - 600)
     s.set_rss(2048 * MB, now=time.time() - 900)
     s.record_mem_stats({"error": "probe timed out"})  # a probe after the step that read nothing
-    facts = memory_suspension.probe_facts(s)
+    facts = memory_error.probe_facts(s)
     assert facts["heap_mb"] == 1536.0 and facts["probe_age_s"] >= 599, facts
     assert facts["rss_mb"] == 2048.0 and facts["rss_age_s"] >= 899, facts
 

@@ -437,7 +437,7 @@ class _RecordsRaw:
 def _records_session(reply: str):  # type: ignore[no-untyped-def]
     import concurrent.futures  # pylint: disable=import-outside-toplevel
     import uuid  # pylint: disable=import-outside-toplevel
-    from server.app.services.session_memory import MemoryAwareSession  # pylint: disable=import-outside-toplevel
+    from server.app.services.session_class import MemoryAwareSession  # pylint: disable=import-outside-toplevel
 
     class _Backend:
         def __init__(self) -> None:
@@ -497,7 +497,7 @@ def test_keep_is_gone() -> None:
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert not re.search(r"\bkeep: |, keep\)|`keep`", text), rel
     import inspect  # pylint: disable=import-outside-toplevel
-    from server.app.services.session_memory import SessionFillMixin  # pylint: disable=import-outside-toplevel
+    from server.app.fill.fill_queries import SessionFillMixin  # pylint: disable=import-outside-toplevel
     assert "keep" not in inspect.signature(SessionFillMixin.sledgehammer_at_command).parameters
 
 

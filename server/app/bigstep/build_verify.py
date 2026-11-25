@@ -20,8 +20,8 @@ from server.app.core.config import Heap, RegularExp, Server, Timeouts
 from server.app.errors import BigStepBusy, BigStepTimeCut, TheoryNameRefused
 from server.app.smallstep.internal_models import BigStepExecuteResult
 from server.app.strict import strict_check
-from server.app.services import oom_ranking
-from server.app.services.build_memory import build_memory_fact, session_return_code
+from server.app.memory import oom_ranking
+from server.app.memory.build_memory import build_memory_fact, session_return_code
 from server.app.errors import ERROR_KIND_MEMORY
 from server.app.core import process_tree
 

@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from server.app.dependencies import get_heap_pool, get_session_manager
 from server.app.main import app
 from server.app.services.session_manager import SessionManager
-from server.app.services.session_memory import MemoryAwareSession
+from server.app.services.session_class import MemoryAwareSession
 
 A_TEXT = 'lemma secret_of_A: "A" sorry\n'
 B_TEXT = 'lemma b: "True" by simp\n'
@@ -285,7 +285,7 @@ def test_a4_an_eviction_prunes_the_fill_registry(world: Any) -> None:
         sid = a["session_id"]
         _fill_and_wait(client, sid, a["lease_id"], A_TEXT)
     sess.release_lease()
-    from server.app.services import memory_plan  # noqa: PLC0415
+    from server.app.memory import memory_plan  # noqa: PLC0415
     memory_plan.close_planned(sm, (sess.session_id,), "evicted (test)")  # the plan's close (M3)
     assert sess.session_id not in sm._lru  # pylint: disable=protected-access
     assert sm.fill_job(sid) is None

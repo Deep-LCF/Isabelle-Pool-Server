@@ -5,7 +5,7 @@ session under the in-flight request, which then hung. No Isabelle: /proc is fake
 
 from __future__ import annotations
 
-from server.app.services import memory_monitor as mm
+from server.app.memory import memory_monitor as mm
 
 from test_session_memory import STATS, _manager_with, _session
 

@@ -13,7 +13,7 @@ from server.app.smallstep.unicode_normaliser import ascii_output
 from server.app.automation.sledgehammer_results import SH_ERROR, SH_NOT_RUN, SH_PROVED, SH_TIMEOUT, classify_sledgehammer, resting_error, resting_retry, sledgehammer_fields, sledgehammer_resting
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
-from server.app.services.memory_hooks import override_error, run_with_memory_hooks, track_atps
+from server.app.memory.memory_hooks import override_error, run_with_memory_hooks, track_atps
 from ..schemas.automation_models import SledgehammerRequest, SledgehammerResponse
 from ..serializers import to_ascii
 

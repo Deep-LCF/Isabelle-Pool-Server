@@ -19,7 +19,7 @@ from pathlib import Path
 
 from server.app.gateway import backend_waits
 from server.app.core import budgets
-from server.app.services.session_memory import MemoryAwareSession
+from server.app.services.session_class import MemoryAwareSession
 
 ROOT = Path(__file__).resolve().parents[1]
 REPL_ML = ROOT / "server/repl/src/ml/REPL.ML"

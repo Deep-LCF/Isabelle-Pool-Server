@@ -27,7 +27,7 @@ from server.app.gateway.backend_waits import (
     discard_state_unknown,
 )
 from server.app.errors import ERROR_KIND_SESSION_POISONED
-from server.app.services.session_memory import (
+from server.app.memory.session_memory import (
     check_prover_dead,
     probe_memory,
     prover_dead,

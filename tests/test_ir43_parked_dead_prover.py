@@ -15,7 +15,7 @@ from typing import Any, List
 
 import pytest
 
-from server.app.services import memory_policy
+from server.app.memory import memory_policy
 from server.app.smallstep import session_ops
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 

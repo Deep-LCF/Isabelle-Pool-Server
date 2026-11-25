@@ -27,10 +27,11 @@ from server.app.core import metrics
 from server.app.errors import (
     GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone, SessionNotFound, SessionStartError)
 from server.app.smallstep.session import SessionStatus
-from server.app.services import memory_plan, oom_ranking, reap
+from server.app.services import reap
+from server.app.memory import memory_plan, oom_ranking
 from server.app.smallstep import kept_runs, session_ops
 from server.app.fill.fill_ends import StoppedBy
-from server.app.services.session_memory import expiry_fields, memory_fields
+from server.app.memory.session_memory import expiry_fields, memory_fields
 
 # Single global lock guarding gateway (re)creation across all manager operations.
 _gateway_lock = threading.Lock()

@@ -9,7 +9,7 @@ import uuid
 from typing import Any
 
 from server.app.fill import fill_final
-from server.app.services.session_memory import MemoryAwareSession
+from server.app.services.session_class import MemoryAwareSession
 from tests import test_fill_routes as tfr
 
 TERMINAL = ("done", "cancelled", "error")

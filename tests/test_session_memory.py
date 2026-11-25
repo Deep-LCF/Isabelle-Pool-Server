@@ -17,11 +17,11 @@ import uuid
 import pytest
 
 from server.app.core import metrics
-from server.app.services import memory_monitor as mm
+from server.app.memory import memory_monitor as mm
 from server.app.smallstep.session import SessionStatus
 from server.app.services.session_manager import SessionManager
-from server.app.services.session_memory import (
-    MemoryAwareSession,
+from server.app.services.session_class import MemoryAwareSession
+from server.app.memory.session_memory import (
     SessionMemoryMixin,
     expiry_fields,
     memory_fields,

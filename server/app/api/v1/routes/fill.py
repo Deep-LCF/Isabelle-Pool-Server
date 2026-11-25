@@ -13,8 +13,8 @@ from server.app.errors import (BackendRunningTimeout, Refused, Retry, SessionGon
                                SessionPoisoned, State)
 from server.app.gateway.backend_waits import POISONED_TEXT
 from server.app.errors import ERROR_KIND_SESSION_POISONED
-from server.app.services.memory_hooks import PROVER_DIED_TEXT, first_error_text, run_with_memory_hooks
-from server.app.services import memory_suspension
+from server.app.memory.memory_hooks import PROVER_DIED_TEXT, first_error_text, run_with_memory_hooks
+from server.app.memory import memory_error
 from server.app.fill import fill_memory, fill_rows
 from server.app.strict import strict_steps
 from server.app.fill.fill_ends import StoppedBy
@@ -83,7 +83,7 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
             strict_steps.ran_unchecked(session, exc)
         watch.after(out)
         rep = (session.last_chunk_report or {}).get("report")
-        memory = memory_suspension.load_undone(session, session_manager, out, rep,  # reset
+        memory = memory_error.load_undone(session, session_manager, out, rep,  # reset
                                                since=watch.since)  # Poly/ML's own line too (F2)
         if memory is not None:
             return out, (rep, memory)
@@ -102,12 +102,12 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
         session, load_and_report, op_wait_s(request.load_timeout), resets=True)  # A3
     load_s = time.time() - t0  # the final check's typical load, for the job's ETA (FILL4-4)
     if isinstance(verdict, str):  # out of memory: reset, no job, 503
-        raise await memory_suspension.failed(session_manager, what="a fill_sorries load",
+        raise await memory_error.failed(session_manager, what="a fill_sorries load",
                                              state=State.RESET, error_text=verdict, session=session)
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
         raise SessionPoisoned(POISONED_TEXT)
     if override and watch.died and watch.line is not None:  # its prover died of memory (B1, F2)
-        raise await memory_suspension.failed(session_manager, what="a fill_sorries load",
+        raise await memory_error.failed(session_manager, what="a fill_sorries load",
                                              state=State.DISCARDED, error_text=watch.line,
                                              session=session)
     if override:

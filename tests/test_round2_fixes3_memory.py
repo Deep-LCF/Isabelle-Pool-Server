@@ -71,7 +71,7 @@ def test_b3_the_sweep_reads_the_tier_whatever_the_flag(monkeypatch, managed):
 # ---- B4: the mutants NET4-5 (N3, N4, N10) and MEM4-8 (B1d, B1e, the B5 test) named -------------
 
 
-from server.app.services import oom_ranking, safety_net  # noqa: E402
+from server.app.memory import oom_ranking, safety_net  # noqa: E402
 from tests.test_isolation_round2_bigstep import fake_build  # noqa: E402,F401  (fixture)
 from tests.test_memory_api import api  # noqa: E402,F401  (fixture)
 from tests.test_round2_fixes_net import PROVER_A, _kernel, _Sess, proc  # noqa: E402,F401
@@ -90,7 +90,7 @@ def test_b4_n10_the_raise_only_entry_shows_no_pid(proc, monkeypatch):  # noqa: F
 
 
 def test_b4_b1d_an_exit_by_signal_minus_9_is_no_verdict(fake_build, tmp_path):  # noqa: F811
-    from server.app.services import build_memory  # noqa: PLC0415
+    from server.app.memory import build_memory  # noqa: PLC0415
     from tests.test_round2_fixes2_memory import KILL_THEORY, _bigstep  # noqa: PLC0415
     from tests.test_round2_fixes_memory import _big_mgr  # noqa: PLC0415
     assert build_memory.build_memory_fact(-9, None) is not None

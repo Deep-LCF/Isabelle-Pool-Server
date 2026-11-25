@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 
 from server.app.dependencies import get_session_manager
 from server.app.main import app
-from server.app.services import memory_suspension
+from server.app.memory import memory_error
 from server.app.strict import strict_steps
 from tests import test_fill_routes as tfr
 from tests import test_isolation_round as tir
@@ -126,7 +126,7 @@ def test_fillend6_6_the_post_load_failing_with_only_the_store_line_is_a_memory_5
         def store_lines_since(self, since: float) -> List[str]:
             return [STORE] if since and since > 0 else []
 
-    monkeypatch.setattr(memory_suspension, "reset_document", lambda s, why: None)
+    monkeypatch.setattr(memory_error, "reset_document", lambda s, why: None)
     saved = app.router.lifespan_context
     app.router.lifespan_context = tfr._no_lifespan  # pylint: disable=protected-access
     mgr = tfr._Manager(_Oom())  # pylint: disable=protected-access

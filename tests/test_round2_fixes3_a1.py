@@ -20,7 +20,7 @@ from typing import Any, Dict, List
 
 from server.app.fill import fill_final, fill_results, fill_stages
 from server.app.fill import fill_sorries as fs
-from server.app.services.memory_policy import MemoryPolicyMixin
+from server.app.memory.memory_policy import MemoryPolicyMixin
 from server.app.services.session_manager_helpers import SessionManagerHelpersMixin
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job

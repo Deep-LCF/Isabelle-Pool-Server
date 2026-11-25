@@ -256,7 +256,7 @@ class _Backend:
 def _real_manager_with_job():
     """A real SessionManager (no gateway) holding one leased MemoryAwareSession
     with a slow fill job in flight."""
-    from server.app.services.session_memory import MemoryAwareSession
+    from server.app.services.session_class import MemoryAwareSession
 
     sm = SessionManager()
     sm.memory_management_enabled = False

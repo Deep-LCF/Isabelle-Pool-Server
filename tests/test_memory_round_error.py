@@ -93,7 +93,7 @@ def test_there_is_no_suspension_machinery():
     from server.app.smallstep import clean_start, session_ops  # noqa: PLC0415
     assert not hasattr(clean_start, "SUSPENSION_MARK")
     assert not hasattr(session_ops, "claim_adds")
-    for mod in ("server.app.services.memory_suspension", "server.app.memory.memory_error"):
+    for mod in ("server.app.memory.memory_error", "server.app.memory.memory_error"):
         with contextlib.suppress(ImportError):
             m = importlib.import_module(mod)
             for name in ("suspend_all", "Suspension", "admit", "post_stopped", "suspension_facts",

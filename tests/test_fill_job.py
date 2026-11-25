@@ -12,7 +12,7 @@ import pytest
 
 from server.app.errors import MemoryPressure
 from server.app.fill import fill_sorries as fs
-from server.app.services.session_memory import SessionMemoryMixin
+from server.app.memory.session_memory import SessionMemoryMixin
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 
 
