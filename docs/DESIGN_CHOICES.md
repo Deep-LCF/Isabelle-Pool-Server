@@ -121,7 +121,7 @@ still handed a used session to the next client with its document, history, last 
 checkpoints and fill job (verify finding J-N1). Now a used session that goes to a new lease starts
 clean: those records are cleared at acquire, and the document is reset (a new prover) before
 the new holder's first call, unless that call is a whole-document load, which resets anyway
-(`services/clean_start.py`). `reuse_dirty` only chooses whether a used session may be reused.
+(`smallstep/clean_start.py`). `reuse_dirty` only chooses whether a used session may be reused.
 
 ### 1.6 Memory management: JVM-heap heuristics → cgroup admission control
 
@@ -434,7 +434,7 @@ Two requests on one session interleaved call by call: a command sent while a res
 trials, and a lemma sent beside a `by simp` reported no subgoal in 17 of 21 (live, before the
 fix). Read routes did not mark the session busy, so the reaper and `close` could act during
 them. **Chosen** (owner: L1–L4 (a)): an `asyncio.Lock` per session, taken by one helper
-(`services/session_ops.py`) at every session route, every fill-job step and the S16 sweep;
+(`smallstep/session_ops.py`) at every session route, every fill-job step and the S16 sweep;
 held until the operation's thread ends (a done-callback releases it), so a cancelled request
 or an expired Python wait never frees the session under a running call; the session counts
 as `in_use` while it is held. A request waits at most its own wait budget (the D12 rule), then
@@ -690,7 +690,7 @@ decide what to do. A prover death is detected on the next call, reported as such
 discarded; a gateway crash restarts the gateway. Project heaps are built with `isabelle build -b` and
 recorded with a manifest of source fingerprints; a mismatch returns a stale-heap error.
 
-**Where to look.** Session start in `server/repl/src/main/scala/repl/session_manager.scala`; document
+**Where to look.** Session start in `server/repl/src/main/scala/repl/prover/session_manager.scala`; document
 edits in `repl_session.scala` and `edit_utils.scala`; overlay queries in `document_utils.scala` and
 `src/ml/REPL.ML`; the per-command report in `document_utils.scala`; the HTTP layer in `server/app`; the
 pool and memory monitor in `server/app/services`; the guards in `server/app/core`; the MCP servers in

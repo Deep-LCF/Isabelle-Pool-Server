@@ -1,0 +1,40 @@
+# Moved paths (the restructure, 2026-11-25)
+
+The records in `docs/ISSUES.md` and `claude-work/` name files by the paths they had then. File
+names stayed; this table gives each old path its new place. Phase 0 and phase 1 part 1 (branch
+`restructure-phase01`): every component moved into a package of its own under `server/app/`,
+except the session pool and memory, which stay in `server/app/services/` until the memory design
+(B) lands (restructure steps 9 and 10).
+
+## Python
+
+| Old path | New path |
+|---|---|
+| `server/app/services/heap_pool.py`, `heap_errors.py` | `server/app/heaps/` |
+| `server/app/services/build_verify.py` | `server/app/bigstep/build_verify.py` |
+| `server/app/core/input_guards.py` | `server/app/strict/input_guards.py` (the strict text guard); its name and path validators: `server/app/core/validate.py` |
+| `server/app/core/diagnostic_guard.py` | `server/app/strict/diagnostic_guard.py` |
+| `server/app/services/strict_steps.py`, `strict_check.py` | `server/app/strict/` |
+| `server/app/services/fill_checks.py`, `fill_lemmas.py` | `server/app/sorry_check/` (`command_error` moved from `fill_patch.py` into `fill_lemmas.py`) |
+| `server/app/services/sledgehammer_slots.py` | `server/app/automation/sledgehammer_slots.py` |
+| `server/app/services/sledgehammer_budget.py` | `server/app/core/budgets.py` (with `COVERAGE_TIMEOUT_S`, from `import_coverage.py`, and `SETTLED_CHECK_MS`, from `kept_runs.py`) |
+| `server/app/services/success_checker.py`, its sledgehammer half (`SH_*`, `classify_sledgehammer`, `sledgehammer_fields`, `sledgehammer_resting`, `resting_error`, `resting_retry`) | `server/app/automation/sledgehammer_results.py` |
+| the `ERROR_KIND_*` words of `success_checker.py` and `backend_waits.py` | `server/app/errors.py` |
+| `server/app/services/fill_sorries.py`, `fill_stages.py`, `fill_results.py`, `fill_patch.py`, `fill_splits.py`, `fill_cuts.py`, `fill_ends.py`, `fill_rows.py`, `fill_memory.py`, `fill_final.py` | `server/app/fill/` (`StepResult`, `OUTCOME_*`, `_classify_step` from `fill_sorries.py`: `fill/fill_model.py`; `is_isar_proof` from `fill_stages.py`: `fill/fill_patch.py`) |
+| `server/repl/src/python/repl_backend_gateway.py`, `thy_init.py` (with `operation.py`) | `server/app/gateway/` |
+| `server/repl/src/python/process_tree.py` | `server/app/core/process_tree.py` |
+| `server/app/services/threaded_backend.py`, `backend_waits.py`, `backend_reaper.py` | `server/app/gateway/` |
+| `server/app/services/session.py`, `session_ops.py`, `clean_start.py`, `kept_runs.py`, `internal_models.py`, `import_coverage.py`, `theory_parsing.py`, `theory_chunks.py`, `unicode_normaliser.py`, `success_checker.py` (its result half) | `server/app/smallstep/` |
+| `server/repl/src/python/isabelle_client.py`, `isabelle_repl.py`; `server/app/api/v1/memory_hooks.py` (a re-export) | removed (phase 0, dead code) |
+
+## Scala (`server/repl/src/main/scala/repl/`, `package repl` kept)
+
+| Old file | New folder |
+|---|---|
+| `repl_backend_gateway.scala`, `repl_settings.scala`, `repl_backend.scala`, `repl_output.scala`, `json_reports.scala` | `gateway/` |
+| `session_manager.scala`, `server_utils.scala`, `session_teardown.scala` | `prover/` |
+| `repl_session.scala`, `edit_utils.scala`, `thy_info.scala`, `thy_status.scala`, `thy_parsing.scala`, `document_utils.scala`, `backend_lifecycle.scala`, `backend_chunk_ops.scala`, `backend_file_ops.scala` | `document/` |
+| `backend_probes.scala` | `queries/` |
+| `ips_build.scala`, `ips_global_theories.scala` | `build/` |
+| `jvm_memory.scala` | `memory/` |
+| `vector_env.scala` | removed (phase 0, dead code) |
