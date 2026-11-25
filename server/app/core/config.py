@@ -122,7 +122,7 @@ class Heap:
     DEFAULT_TASK_GROUP: Final = "default"
     # The Isabelle tool every server-run build uses (big-step, the heap pool): our
     # component's `ips_build`, Isabelle's `build` without the user's preferences file
-    # (server/repl/src/main/scala/repl/ips_build.scala; REPL-33). Same name there.
+    # (server/repl/src/main/scala/repl/build/ips_build.scala; REPL-33). Same name there.
     BUILD_TOOL: Final = "ips_build"
     # Our component's tool that prints the theory names Isabelle resolves to a global theory
     # (`Main`, `Pure`, ...): big-step refuses them as `theory_name` (IR-20, SRV-27).

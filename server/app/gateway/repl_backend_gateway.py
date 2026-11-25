@@ -26,7 +26,7 @@ logger = get_logger(__name__)
 # Locate the Scala gateway source RELATIVE TO THIS FILE (server/app/gateway/ → server/repl),
 # never via a hard-coded /app/repl: it must keep working wherever the repo is mounted.
 REPL_ROOT = Path(__file__).resolve().parents[2] / "repl"
-repl_gateway_path = REPL_ROOT / "src" / "main" / "scala" / "repl" / "repl_backend_gateway.scala"
+repl_gateway_path = REPL_ROOT / "src" / "main" / "scala" / "repl" / "gateway" / "repl_backend_gateway.scala"
 isabelle_executable = Path(os.environ.get("ISABELLE_HOME", "/opt/isabelle")) / "bin" / "isabelle"
 
 # The per-start Py4J auth token (REPL-28, decision D16) and IPS's settings reach the gateway

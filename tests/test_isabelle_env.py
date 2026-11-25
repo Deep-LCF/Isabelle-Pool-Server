@@ -123,7 +123,7 @@ def test_no_scala_source_reads_the_environment() -> None:
 
 
 def test_every_setting_scala_reads_is_declared() -> None:
-    settings = (SCALA / "repl_settings.scala").read_text(encoding="utf-8")
+    settings = (SCALA / "gateway" / "repl_settings.scala").read_text(encoding="utf-8")
     declared = set(re.findall(r'"(ISABELLE_[A-Z_]+)"', settings.split("@volatile")[0]))
     used = set()
     for path in SCALA.rglob("*.scala"):

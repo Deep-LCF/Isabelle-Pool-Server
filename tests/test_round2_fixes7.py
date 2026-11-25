@@ -274,7 +274,7 @@ def test_the_record_carries_each_statements_names() -> None:
 def test_one_goal_kind_isabelles_goal_statement_kind() -> None:
     """RMV8-2: Scala lists the statements by Isabelle's goal-statement kind (Keyword.THY_GOAL_STMT),
     the kind the Python verdicts read from the report; no field nobody reads."""
-    scala = (ROOT / "server/repl/src/main/scala/repl/document_utils.scala").read_text(encoding="utf-8")
+    scala = (ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala").read_text(encoding="utf-8")
     json_ = scala[scala.index("def fact_records_json("):scala.index("def fill_check_budget_ms(")]
     assert "Keyword.THY_GOAL_STMT" in json_ and "theory_goal_kinds" not in json_
     assert fill_lemmas.GOAL_KIND == "thy_goal_stmt"

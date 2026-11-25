@@ -23,7 +23,7 @@ from server.app.services.session_memory import MemoryAwareSession
 
 ROOT = Path(__file__).resolve().parents[1]
 REPL_ML = ROOT / "server/repl/src/ml/REPL.ML"
-DOC_UTILS = ROOT / "server/repl/src/main/scala/repl/document_utils.scala"
+DOC_UTILS = ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala"
 
 
 class _Raw:

@@ -22,7 +22,7 @@ from server.app.services.session_memory import MemoryAwareSession
 from tests.test_memory_api import LEASE, SID, _Backend, _HeapPool, _Manager
 
 ROOT = Path(__file__).resolve().parents[1]
-SCALA = ROOT / "server/repl/src/main/scala/repl/document_utils.scala"
+SCALA = ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala"
 
 
 def _scala_outdated_text() -> str:

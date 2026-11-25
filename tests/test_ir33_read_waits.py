@@ -13,7 +13,7 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 def test_the_snapshot_wait_mirrors_the_scala_constant() -> None:
-    scala = (REPO / "server/repl/src/main/scala/repl/document_utils.scala").read_text()
+    scala = (REPO / "server/repl/src/main/scala/repl/document/document_utils.scala").read_text()
     ms = int(re.search(r"UNBUDGETED_SNAPSHOT_MS = (\d+)L", scala).group(1))  # type: ignore[union-attr]
     assert bw.SNAPSHOT_WAIT_S == ms / 1000
 

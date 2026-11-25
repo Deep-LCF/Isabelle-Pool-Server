@@ -3,27 +3,27 @@ module = lib/repl.jar
 requirements = \
   env:ISABELLE_SCALA_JAR 
 sources = \
-  src/main/scala/repl/document_utils.scala \
-    src/main/scala/repl/edit_utils.scala \
-  src/main/scala/repl/ips_build.scala \
-  src/main/scala/repl/ips_global_theories.scala \
-  src/main/scala/repl/jvm_memory.scala \
-  src/main/scala/repl/json_reports.scala \
-  src/main/scala/repl/repl_settings.scala \
-  src/main/scala/repl/repl_backend.scala \
-  src/main/scala/repl/backend_lifecycle.scala \
-  src/main/scala/repl/backend_probes.scala \
-  src/main/scala/repl/backend_chunk_ops.scala \
-  src/main/scala/repl/backend_file_ops.scala \
-  src/main/scala/repl/repl_backend_gateway.scala \
-  src/main/scala/repl/repl_output.scala \
-  src/main/scala/repl/repl_session.scala \
-  src/main/scala/repl/server_utils.scala \
-  src/main/scala/repl/session_manager.scala \
-  src/main/scala/repl/session_teardown.scala \
-  src/main/scala/repl/thy_info.scala \
-  src/main/scala/repl/thy_parsing.scala \
-  src/main/scala/repl/thy_status.scala
+  src/main/scala/repl/gateway/json_reports.scala \
+  src/main/scala/repl/gateway/repl_backend.scala \
+  src/main/scala/repl/gateway/repl_backend_gateway.scala \
+  src/main/scala/repl/gateway/repl_output.scala \
+  src/main/scala/repl/gateway/repl_settings.scala \
+  src/main/scala/repl/prover/server_utils.scala \
+  src/main/scala/repl/prover/session_manager.scala \
+  src/main/scala/repl/prover/session_teardown.scala \
+  src/main/scala/repl/document/backend_chunk_ops.scala \
+  src/main/scala/repl/document/backend_file_ops.scala \
+  src/main/scala/repl/document/backend_lifecycle.scala \
+  src/main/scala/repl/document/document_utils.scala \
+  src/main/scala/repl/document/edit_utils.scala \
+  src/main/scala/repl/document/repl_session.scala \
+  src/main/scala/repl/document/thy_info.scala \
+  src/main/scala/repl/document/thy_parsing.scala \
+  src/main/scala/repl/document/thy_status.scala \
+  src/main/scala/repl/queries/backend_probes.scala \
+  src/main/scala/repl/build/ips_build.scala \
+  src/main/scala/repl/build/ips_global_theories.scala \
+  src/main/scala/repl/memory/jvm_memory.scala
 main = repl.Gateway_App
 services = \
   repl.Ips_Build_Tools

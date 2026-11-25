@@ -30,11 +30,11 @@ PROTOCOL_FILE = ROOT / "server" / "app" / "gateway" / "repl_backend_gateway.py"
 
 # (file, kind, name): the class and the traits that make up its public surface
 SCALA_SOURCES = [
-    ("repl_backend.scala", "class", "ReplBackend"),
-    ("backend_lifecycle.scala", "trait", "Backend_Lifecycle"),
-    ("backend_probes.scala", "trait", "Backend_Probes"),
-    ("backend_chunk_ops.scala", "trait", "Backend_Chunk_Ops"),
-    ("backend_file_ops.scala", "trait", "Backend_File_Ops"),
+    ("gateway/repl_backend.scala", "class", "ReplBackend"),
+    ("document/backend_lifecycle.scala", "trait", "Backend_Lifecycle"),
+    ("queries/backend_probes.scala", "trait", "Backend_Probes"),
+    ("document/backend_chunk_ops.scala", "trait", "Backend_Chunk_Ops"),
+    ("document/backend_file_ops.scala", "trait", "Backend_File_Ops"),
 ]
 # public but not a wire method: the generic result wrapper of the class
 EXCLUDED = {"build_result"}
@@ -425,7 +425,7 @@ def test_protocol_matches_scala() -> None:
 
 def test_class_mixes_in_exactly_the_scanned_traits() -> None:
     """A new Backend_* trait must be added to SCALA_SOURCES, or it goes unchecked."""
-    src = (SCALA_DIR / "repl_backend.scala").read_text(encoding="utf-8")
+    src = (SCALA_DIR / "gateway" / "repl_backend.scala").read_text(encoding="utf-8")
     scanned = {name for _, kind, name in SCALA_SOURCES if kind == "trait"}
     assert set(class_mixins(src, "ReplBackend")) == scanned
 
@@ -541,7 +541,7 @@ class ReplBackend(Protocol):
 
 
 def _gateway_surface() -> Dict[str, Sig]:
-    src = (SCALA_DIR / "repl_backend_gateway.scala").read_text(encoding="utf-8")
+    src = (SCALA_DIR / "gateway" / "repl_backend_gateway.scala").read_text(encoding="utf-8")
     return {n: sig for n, sig in scala_members(src, "object", "ReplBackendGateway")
             if n not in GATEWAY_EXCLUDED}
 
@@ -588,7 +588,7 @@ RESULT_EXCLUDED = {
 
 
 def _result_surface() -> Dict[str, Sig]:
-    src = (SCALA_DIR / "repl_output.scala").read_text(encoding="utf-8")
+    src = (SCALA_DIR / "gateway" / "repl_output.scala").read_text(encoding="utf-8")
     return {n: sig for n, sig in scala_members(src, "class", "Repl_Result")
             if n not in RESULT_EXCLUDED}
 
@@ -596,7 +596,7 @@ def _result_surface() -> Dict[str, Sig]:
 def _outputs_fields() -> Dict[str, Sig]:
     """``case class Outputs(output: String, error: String)``: each field is a Py4J
     accessor without parameters."""
-    src = strip_scala((SCALA_DIR / "repl_output.scala").read_text(encoding="utf-8"))
+    src = strip_scala((SCALA_DIR / "gateway" / "repl_output.scala").read_text(encoding="utf-8"))
     m = re.search(r"case\s+class\s+Outputs\s*\(([^)]*)\)", src)
     assert m is not None
     return {_param_name(p): Sig([], _param_type(p), []) for p in _split_top(m.group(1))}
