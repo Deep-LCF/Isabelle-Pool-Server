@@ -159,7 +159,8 @@ Every `ISABELLE_CLEANUP_INTERVAL` (60 s), or every `ISABELLE_MEMORY_WARNING_SWEE
 6. **L1, idle GC** (`services/memory_gc.py`), only with a live gateway: a full GC
    (`ML_Heap.full_gc`, the command Isabelle/jEdit's memory monitor sends) in each session with no
    operation and no GC since its last activity: at `ok` only sessions idle for 60 s, at `warning`
-   and `critical` every such session, largest heap first, leased ones included. A GC runs as the
+   and `critical` every such session, largest heap first, leased ones included; never a session
+   whose document still runs (a kept run, `background_since`), until that run ends. A GC runs as the
    session's operation, so it never runs during a step; a call that arrives waits for it, and a
    release or a close waits too, bounded. **One GC at a time** (the replacement round, M4): a GC
    ends when the prover's GC ends, seen by a fresh heap probe after it (a probe that hits its
@@ -171,9 +172,13 @@ Every `ISABELLE_CLEANUP_INTERVAL` (60 s), or every `ISABELLE_MEMORY_WARNING_SWEE
    than the bound, the pass goes on. Any fresh heap sample of the session clears the mark (the
    probe ran after the GC in the prover's protocol loop). *Why:* a probe that cannot answer (a
    kept run whose last command still runs) used to stop L1 for every session for up to an hour,
-   and its re-settle answered a release with 409 (seventh round, MEM8-3). *Cost:* the GC of a
-   session with no theory begun ends its pass. One pass at a time: a sweep whose earlier pass
-   still runs starts none.
+   and its re-settle answered a release with 409 (seventh round, MEM8-3); and a kept-run session
+   whose holder kept calling got a new GC every pass, which ended every pass, so the sessions
+   after it got none (owner, 2026-11-25, decision 2 (a); MEM9-1). *Cost:* the GC of a session
+   with no theory begun ends its pass; a kept-run session gets no GC until its run ends, the next
+   load clears its mark, or the sweep finds it settled past `ISABELLE_KEEP_MAX_S`; a session whose
+   probe fails for another reason, while its holder keeps calling, can still end each pass it is
+   first in. One pass at a time: a sweep whose earlier pass still runs starts none.
    A pass starts no GC after half the sweep interval, and the sweep waits for it at most that long
    (owner Q3 (a)); the relief then skips the session of the GC in progress, which is in use.
    Shutdown stops the pass. *Why:* a GC operation used to end at its probe's budget while the

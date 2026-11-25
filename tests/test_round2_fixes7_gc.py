@@ -255,3 +255,33 @@ def test_g6_a_gc_whose_end_cannot_be_seen_ends_the_pass(monkeypatch):
     assert asyncio.run(memory_gc.sweep(sm, 5.0)) == 1 and gcs == [blind.session_id]
     assert vars(blind).get("gc_unsettled")
     assert asyncio.run(memory_gc.sweep(sm, 5.0)) == 1 and gcs == [blind.session_id, other.session_id]
+
+
+# ---- decision 2 (owner, 2026-11-25: "a"; MEM9-1): a session whose document still runs gets no GC ---
+
+
+def test_mem9_1_a_session_with_a_kept_run_gets_no_gc_and_holds_no_pass(monkeypatch):
+    """The reviewer's S1b with the server's own fact set: a session whose document still runs
+    (`background_since`, a kept run) and whose holder keeps calling. It gets no GC until its run
+    ends, so it never ends a pass, and the sessions after it in heap order get theirs."""
+    monkeypatch.setattr(memory_gc, "settle_bound_s", lambda: 0.2)
+    sm = _manager()
+    spans: List[Any] = []
+    t0 = [time.time()]
+    big, kept, small = tir._session(sm), tir._session(sm), tir._session(sm)
+    for s, heap, probe_never in ((big, 1200, False), (kept, 900, True), (small, 100, False)):
+        s.last_activity = time.time() - 5
+        _wire(monkeypatch, s, 0.01, spans, t0, probe_never=probe_never)
+        s.ml_heap = {"size_heap": heap * MB}
+    kept.background_since = time.time() - 30  # a kept run: its probe cannot answer
+    for _ in range(3):
+        asyncio.run(memory_gc.sweep(sm, 5.0))
+        kept.last_activity = big.last_activity = time.time()  # the holders call between passes
+    ids = [sid for sid, _a, _b in spans]
+    assert ids.count(kept.session_id) == 0
+    assert ids.count(small.session_id) >= 1 and ids.count(big.session_id) == 3
+    kept.background_since = None  # the run ended: due again
+    kept.last_activity = time.time() - 5
+    kept.maybe_probe_mem = lambda *a, **k: True  # type: ignore[method-assign]
+    asyncio.run(memory_gc.sweep(sm, 5.0))
+    assert [sid for sid, _a, _b in spans].count(kept.session_id) == 1

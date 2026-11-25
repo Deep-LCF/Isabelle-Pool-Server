@@ -14,7 +14,9 @@ no document, in either mode. Which sessions:
 
 Leased sessions are included (owner), but not a session that owes a new lease's reset
 (``clean_start.owed``): the GC's operation would run that reset first, and the GC edits no
-document (second fix round F3, NET3-1). The GC runs as the session's operation (``start_op``, a
+document (second fix round F3, NET3-1); nor a session whose document still runs (a kept run,
+``background_since``): no probe answers until it ends, so its GC's end could not be seen and it
+would end every pass (owner, 2026-11-25, decision 2 (a); MEM9-1). The GC runs as the session's operation (``start_op``, a
 short lock wait: a busy session is skipped this sweep), so it never overlaps a step, and a call
 that arrives meanwhile waits for it on the session's lock. A release or a close waits for it too
 (``held_off``, bounded by the GC's own bound ``gc_bound_s``; second fix round F1, NET3-2), and no
@@ -27,7 +29,9 @@ One prover GC at a time (M4; seventh round, MEM8-3): a GC whose end was not seen
 reached, or no probe can see it: no theory begun) marks its session ``gc_unsettled`` (the time)
 and ends the pass. The next pass waits for it first, once, as the GC's own operation (the same
 guard: a release or a close waits, no owed reset runs); when its end is still not seen, or the
-mark is older than the settle bound, the pass goes on: an unsettled GC never stops L1. Any fresh
+mark is older than the settle bound, the pass goes on: an unsettled GC never holds L1 for good.
+A session whose document still runs (a kept run) gets no GC, since no probe can see one end
+(MEM9-1). Any fresh
 heap sample clears the mark (``session_memory.record_mem_stats``). The heap before and after (Poly/ML's ``size_heap`` from the memory probe;
 in Isabelle2026 a full GC shrinks it) gives ``freed_mb``; each session keeps ``last_gc_at`` and
 ``gc_freed_mb``, and the action goes to the safety net's facts (``safety_net.record("gc", …)``).
@@ -85,6 +89,8 @@ def candidates(sessions: List[Any], tier: str, now: Optional[float] = None) -> L
             continue
         if _owes_reset(s):
             continue  # its holder's first call resets it; the GC edits no document (NET3-1)
+        if getattr(s, "background_since", None) is not None:
+            continue  # its document still runs (a kept run): no probe can see a GC end (MEM9-1)
         last_gc = vars(s).get("last_gc_at") if hasattr(s, "__dict__") else None
         activity = float(getattr(s, "last_activity", 0.0) or 0.0)
         if last_gc is not None and last_gc >= activity:
@@ -236,7 +242,7 @@ async def _settled_before(sessions: List[Any]) -> bool:
     """A GC of an earlier pass whose end was not seen is waited for first, once, as the GC's own
     operation: no other GC starts while a prover may still collect (M4). Its end still not seen
     after that bound, or a mark older than the settle bound, the pass goes on (MEM8-3: an unsettled
-    GC never stops L1). False only when the wait could not start (the session busy, a release or
+    GC never holds L1 for good). False only when the wait could not start (the session busy, a release or
     close waiting, a reset owed): this pass gives no GC, the next one looks again."""
     for session in [s for s in sessions if _own(s).get(UNSETTLED)]:
         own = _own(session)
