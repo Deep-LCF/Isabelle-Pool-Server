@@ -1,19 +1,13 @@
 """Third fix round, Part B (memory and the safety net; the reviewer's MEM and NET re-audit of the
 second fix round, 2026-11-23). Unit-level fakes only: no server, no Isabelle.
 
-B1 (MEM4-1): the release ledger's read is pure. The admission facts' dry run passes hypothetical
-readings (the counted sessions' RSS already subtracted); reading the ledger against them used to
-rewrite the real ledger, so a ``GET /api/v1/memory`` erased an ended session's credit and a later
-build was refused. Every fact of one answer now comes from one ledger value, taken from the real
-reading; only a real admission prunes.
+B1's tests (the release ledger's read) went with the ledger (the replacement round, M1); the
+sweep's order (L1 before L2) and its tier read stay.
 """
 from __future__ import annotations
 
 from typing import Any
 
-
-
-# ---- B1 (MEM4-1) ------------------------------------------------------------------------------
 
 
 # ---- B2 (NET4-4: L1 before L2) and B3 (NET4-2 = MEM4-9: the tier read every sweep) -------------

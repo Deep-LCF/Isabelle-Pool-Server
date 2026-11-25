@@ -19,9 +19,6 @@ import pytest
 from server.app.errors import SessionGone
 from tests import test_fill_routes as tfr
 
-TERMINAL = ("done", "cancelled", "error")
-
-
 async def _until(pred: Any, limit: float = 10.0) -> None:
     end = time.monotonic() + limit
     while not pred():

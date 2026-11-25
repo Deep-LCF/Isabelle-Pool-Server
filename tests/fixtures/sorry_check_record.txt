@@ -227,6 +227,30 @@ CASE row an unnamed lemma [parallel] => checked=1 | skip_proof=0
 CASE wrap an unnamed lemma [parallel] => direct=ok
 CASE row an unnamed lemma [parallel, check in a worker] => checked=1 | skip_proof=0
 CASE wrap an unnamed lemma [parallel, check in a worker] => direct=ok
+CASE row a found proof using a lemma proved by eval (ROW8-2) [plain] => checked=1 | skip_proof=0 | oracle=holds_by_evaluation
+CASE wrap a found proof using a lemma proved by eval (ROW8-2) [plain] => direct=ok
+CASE row a found proof using a lemma proved by eval (ROW8-2) [parallel] => checked=1 | skip_proof=0 | oracle=holds_by_evaluation
+CASE wrap a found proof using a lemma proved by eval (ROW8-2) [parallel] => direct=ok
+CASE row a found proof using a lemma proved by eval (ROW8-2) [parallel, check in a worker] => checked=1 | skip_proof=0 | oracle=holds_by_evaluation
+CASE wrap a found proof using a lemma proved by eval (ROW8-2) [parallel, check in a worker] => direct=ok
+CASE row a chained sorry fact the proof does not need (ROW8-5) [plain] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=h
+CASE wrap a chained sorry fact the proof does not need (ROW8-5) [plain] => direct=ok | this=skip_proof
+CASE row a chained sorry fact the proof does not need (ROW8-5) [parallel] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=h
+CASE wrap a chained sorry fact the proof does not need (ROW8-5) [parallel] => direct=ok | this=skip_proof
+CASE row a chained sorry fact the proof does not need (ROW8-5) [parallel, check in a worker] => checked=1 | skip_proof=1 | oracle=skip_proof | rests_on=h
+CASE wrap a chained sorry fact the proof does not need (ROW8-5) [parallel, check in a worker] => direct=ok | this=skip_proof
+CASE row a have host with if and for (ROW8-6) [plain] => checked=1 | skip_proof=0
+CASE wrap a have host with if and for (ROW8-6) [plain] => direct=ok | this=
+CASE row a have host with if and for (ROW8-6) [parallel] => checked=1 | skip_proof=0
+CASE wrap a have host with if and for (ROW8-6) [parallel] => direct=ok | this=
+CASE row a have host with if and for (ROW8-6) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap a have host with if and for (ROW8-6) [parallel, check in a worker] => direct=ok | this=
+CASE row an obtain statement as the host (ROW8-7) [plain] => checked=1 | skip_proof=0
+CASE wrap an obtain statement as the host (ROW8-7) [plain] => direct=ok | this=
+CASE row an obtain statement as the host (ROW8-7) [parallel] => checked=1 | skip_proof=0
+CASE wrap an obtain statement as the host (ROW8-7) [parallel] => direct=ok | this=
+CASE row an obtain statement as the host (ROW8-7) [parallel, check in a worker] => checked=1 | skip_proof=0
+CASE wrap an obtain statement as the host (ROW8-7) [parallel, check in a worker] => direct=ok | this=
 CASE row a found proof that does not close its goal [plain] => checked=0 | error=Failed to finish proof:
 CASE wrap a found proof that does not close its goal [plain] => direct=failed: Failed to finish proof:
 CASE row a found proof that does not close its goal [parallel] => checked=0 | error=Failed to finish proof:
@@ -356,6 +380,18 @@ CASE lemma a schematic host goal, the proof uses a sorry lemma [parallel, check 
 CASE lemma an unnamed lemma [plain] => stored: none
 CASE lemma an unnamed lemma [parallel] => stored: none
 CASE lemma an unnamed lemma [parallel, check in a worker] => stored: none
+CASE lemma a found proof using a lemma proved by eval (ROW8-2) [plain] => ev line:6: oracles=holds_by_evaluation rests_on= | e1 line:7: oracles=holds_by_evaluation rests_on=
+CASE lemma a found proof using a lemma proved by eval (ROW8-2) [parallel] => ev line:6: oracles=holds_by_evaluation rests_on= | e1 line:7: oracles=holds_by_evaluation rests_on=
+CASE lemma a found proof using a lemma proved by eval (ROW8-2) [parallel, check in a worker] => ev line:6: oracles=holds_by_evaluation rests_on= | e1 line:7: oracles=holds_by_evaluation rests_on=
+CASE lemma a chained sorry fact the proof does not need (ROW8-5) [plain] => r8c line:6: oracles=skip_proof rests_on=
+CASE lemma a chained sorry fact the proof does not need (ROW8-5) [parallel] => r8c line:6: oracles=skip_proof rests_on=
+CASE lemma a chained sorry fact the proof does not need (ROW8-5) [parallel, check in a worker] => r8c line:6: oracles=skip_proof rests_on=
+CASE lemma a have host with if and for (ROW8-6) [plain] => r8i line:6: oracles= rests_on=
+CASE lemma a have host with if and for (ROW8-6) [parallel] => r8i line:6: oracles= rests_on=
+CASE lemma a have host with if and for (ROW8-6) [parallel, check in a worker] => r8i line:6: oracles= rests_on=
+CASE lemma an obtain statement as the host (ROW8-7) [plain] => r8o line:6: oracles= rests_on=
+CASE lemma an obtain statement as the host (ROW8-7) [parallel] => r8o line:6: oracles= rests_on=
+CASE lemma an obtain statement as the host (ROW8-7) [parallel, check in a worker] => r8o line:6: oracles= rests_on=
 CASE lemma a found proof that does not close its goal [plain] => document stops: Failed to finish proof (line 7):
 CASE lemma a found proof that does not close its goal [parallel] => n1 line:6: failed=Failed to finish proof (line 7):
 CASE lemma a found proof that does not close its goal [parallel, check in a worker] => n1 line:6: failed=Failed to finish proof (line 7):

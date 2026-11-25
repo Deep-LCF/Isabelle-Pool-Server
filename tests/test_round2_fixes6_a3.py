@@ -21,7 +21,9 @@ from tests import test_isolation_round as tir
 
 TERMINAL = ("done", "cancelled", "error")
 NONE = {"found": True, "subgoals": 1, "results": ["No proof found"]}
-REMOVED = ("depends_on", "may_rest_on", "lemma_rests_on", "final_check_refused")
+#: the one list of the row fields the contract removed (§3, §4); the MCP test imports it (RMV8-6)
+REMOVED_ROW_FIELDS = ("depends_on", "may_rest_on", "lemma_rests_on", "prior", "final_check_refused")
+REMOVED = REMOVED_ROW_FIELDS + ("awaiting_check",)
 
 
 def clean(**kw: Any) -> Dict[str, Any]:

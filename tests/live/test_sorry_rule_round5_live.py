@@ -11,7 +11,7 @@ them lists every assumption of their block (Goal.future_result, goal.ML:112-147)
   ``obtain`` that uses ``obtain … sorry``'s fact): the fill row is ``proved`` (design A of the
   replacement round, owner 2026-11-24: an assumption is a hypothesis, no oracle of the step), and
   the lemma reads ``rests_on_sorry`` once the final load reads Isabelle's record. The interactive
-  sledgehammer offers Rv63Over's proof with the same note.
+  sledgehammer offers Rv63Over's proof (design A: no note; the lemma's own record says it).
 - A direct use of the ``obtain … sorry`` fact: the row is proved too, and its lemma rests on sorry.
 - A fact derived from a ``have … sorry``: refused (an oracle, whatever runs in parallel).
 
@@ -31,7 +31,6 @@ from .support import Api, LiveSession
 
 FILL = {"mode": "document", "timeout_s": 2, "max_total_s": 120, "try0_s": 2, "nitpick_s": 0,
         "isar": False, "split": False, "provers": "simp"}
-UNKNOWN = "unknown: Isabelle proved"
 
 
 def _wait(s: LiveSession, deadline_s: float = 240.0) -> Dict[str, Any]:

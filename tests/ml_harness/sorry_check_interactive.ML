@@ -35,6 +35,8 @@ fun checked_case label host i methods =
     (with_state "checked" label mode host (checking mode (checked_answer i methods));
      with_state "wrap checked" label mode host (checking mode (direct_methods methods))));
 
+(* "may_rest_on=" is kept in the filter as a guard: the removed answer's line would show in the
+   record, and tests/test_sorry_check_record.py fails on it (RMV8-4) *)
 fun hammer_answer_at i st =
   Repl.sledgehammer_results 20 i st
   |> filter (fn l => exists (fn p => String.isPrefix p l)

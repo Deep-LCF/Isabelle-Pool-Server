@@ -42,12 +42,6 @@ def _pool(monkeypatch: Any, durations: List[float], log: List[Any], t0: List[flo
     return sm
 
 
-async def _all_passes(sm: Any) -> None:
-    task = getattr(sm, "_gc_pass", None)
-    if task is not None:
-        await asyncio.gather(task, return_exceptions=True)
-
-
 def test_b2_mem6_2_shutdown_stops_the_gc_pass(monkeypatch):
     """The reviewer's test_mem6_2, inverted: shutdown cancels the cleanup task and the pass: no GC
     starts after it, and no pass task is left running."""

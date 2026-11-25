@@ -490,9 +490,6 @@ def test_b3_a_suspension_shows_with_its_marked_sessions():
     assert "marked" not in sus  # the ids live on the rows, not in the summary
 
 
-# ---- B4 (M5, MEM2-10): a create right after a close is admitted on one reading ---------------
-
-
 # ---- F2 (L9): Poly/ML's out-of-store line, read from the prover's stderr ---------------------
 
 

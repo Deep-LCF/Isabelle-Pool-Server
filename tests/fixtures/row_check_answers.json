@@ -1,4 +1,15 @@
 {
+ "a chained sorry fact the proof does not need (ROW8-5)": {
+  "checked": true,
+  "skip_proof": true,
+  "oracles": [
+   "skip_proof"
+  ],
+  "rests_on": [
+   "h"
+  ],
+  "error": null
+ },
  "a closed case premise used through metis (SORRY7-2)": {
   "checked": true,
   "skip_proof": false,
@@ -34,7 +45,23 @@
   "rests_on": [],
   "error": "Failed to finish proof:"
  },
+ "a found proof using a lemma proved by eval (ROW8-2)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [
+   "holds_by_evaluation"
+  ],
+  "rests_on": [],
+  "error": null
+ },
  "a have derived from the obtained fact (ISA-P2)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "a have host with if and for (ROW8-6)": {
   "checked": true,
   "skip_proof": false,
   "oracles": [],
@@ -144,6 +171,13 @@
   "rests_on": [
    "m2_false"
   ],
+  "error": null
+ },
+ "an obtain statement as the host (ROW8-7)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
   "error": null
  },
  "an unnamed lemma": {

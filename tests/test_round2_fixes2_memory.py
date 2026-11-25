@@ -106,16 +106,6 @@ def test_b1_no_log_text_reader_is_left_on_the_big_step_path():
         assert "log_memory_line" not in src and "KILL SIGNAL" not in src, mod.__name__
 
 
-# ---- B2 (MEM3-2): the ledger credits only what the reading does not show freed -------------------
-
-
-def _ended(rss_mb: float) -> Any:
-    from tests.test_round2_decisions_memory import _undo_session  # noqa: PLC0415
-    s = _undo_session()
-    s.rss_bytes = int(rss_mb * MB)
-    return s
-
-
 # ---- B3 (MEM3-3): the facts use the create path's own rule, in a dry run -------------------------
 
 

@@ -60,3 +60,17 @@ def test_no_removed_memory_mechanism_is_named_as_present():
     for path in (DOC, ROOT / "CLAUDE.md"):
         text = path.read_text()
         assert not [r for r in removed if r in text], (path.name, [r for r in removed if r in text])
+
+
+def test_agents_md_and_design_choices_name_no_removed_memory_rule():
+    """RMV8-5 (seventh round): AGENTS.md and docs/DESIGN_CHOICES.md are guarded too; the latter's
+    1.6 points to docs/MEMORY.md for the rules now in force."""
+    removed = ("release_ledger.py", "prover_exit", "ISABELLE_MEMORY_RELEASE_LEDGER_S",
+               "ISABELLE_MEMORY_EVICTION_SETTLE_S", "pending_release_bytes", "_gc_passes",
+               "settle between evictions, retry admission", "settle/retry came from")
+    for path in (ROOT / "AGENTS.md", ROOT / "docs" / "DESIGN_CHOICES.md"):
+        text = path.read_text()
+        assert not [r for r in removed if r in text], (path.name, [r for r in removed if r in text])
+    choices = (ROOT / "docs" / "DESIGN_CHOICES.md").read_text()
+    section = choices[choices.index("### 1.6"):choices.index("### 1.7") if "### 1.7" in choices else None]
+    assert "docs/MEMORY.md" in section

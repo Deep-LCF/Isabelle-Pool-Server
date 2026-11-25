@@ -132,8 +132,10 @@ session's memory lives in a separate `poly` OS process the JVM cannot see).
 killer actually uses) — or, on a native cgroup-v2 host, the server's **own cgroup directory**
 (`/proc/self/cgroup`), so a systemd `MemoryMax` on the unit or a `systemd-run --scope` applies
 to the gate (2026-10-20) — corrected by subtracting reclaimable `inactive_file` page cache;
-admission control before session creation; under pressure, evict idle LRU sessions (never
-busy/leased ones), settle between evictions, retry admission briefly before refusing with 503.
+admission control before session creation; under pressure, evict idle sessions (never
+busy/leased ones) before refusing with 503. *Superseded in part:* the rules now in force (one
+plan function, a close that waits for its prover's exit, no retry, the relief at critical) are
+stated, each with its reason, in `docs/MEMORY.md`, the one source; this section keeps the history.
 
 - *Per-session quotas (alternative):* poly offers no cooperative way to cap or account its
   heap from outside; enforcing per-process rlimits kills sessions mid-proof unpredictably.
@@ -141,8 +143,9 @@ busy/leased ones), settle between evictions, retry admission briefly before refu
   (biggest RSS) — one greedy request destroys every session (Bug 6's failure mode).
 
 **Why:** admission at create time plus bounded eviction is the only lever that matches where
-the memory actually is. The page-cache correction and settle/retry came from the
-close-then-create race: teardown → kernel accounting lags → false "no memory" rejections.
+the memory actually is. The page-cache correction came from the close-then-create race:
+teardown → kernel accounting lags → false "no memory" rejections (the close now waits for the
+prover's exit instead, `docs/MEMORY.md` §2.4).
 
 **Update 2026-10-17 (memory awareness, plan `claude-work/2026-10-17-plan-memory-mcp-awareness`):**
 the cgroup stays the truth for the total; on top of it:

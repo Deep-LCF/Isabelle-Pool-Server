@@ -49,8 +49,8 @@ def _admit_row(rows: Any, key: str) -> Optional[bool]:
 def session_fact(facts: Facts, field: str) -> Tuple[Optional[bool], Optional[str]]:
     """Would the server admit a new session of ``field`` now, and which fact says so.
 
-    ``admission.sessions[field]`` is the create path's own rule run dry (round 5, B3: the relief
-    by evicting idle unleased sessions, the pool size, the release ledger). A heap with no row
+    ``admission.sessions[field]`` is the create path's own plan run dry (round 5, B3; the
+    replacement round M3: the relief by closing idle unleased sessions, the pool size). A heap with no row
     is not "no facts" (re-audit EVAL3-4): the default field's row answers for it, else the
     build's row, and the fact's name says which. (None, None): no ``admission`` at all, a
     server older than these facts."""

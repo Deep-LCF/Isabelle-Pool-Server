@@ -255,6 +255,26 @@ val cases: case_ list = [
     text = "apply (rule refl)\napply (rule m2_false)\ndone", rest = "", facts = ["s2"], isar = false},
   {label = "an unnamed lemma", host = "lemma \"(3::nat) + 3 = 6\"", text = "by simp", rest = "",
     facts = [], isar = false},
+  (* ROW8-5 (seventh round): the shapes the record lacked. Another oracle than skip_proof (`eval`):
+     Isabelle accepts the proof and records the oracle (owner D3) *)
+  {label = "a found proof using a lemma proved by eval (ROW8-2)",
+    host = lines ["lemma ev: \"(2::nat) ^ 10 = 1024\" by eval", "lemma e1: \"(2::nat) ^ 10 = 1024 & True\""],
+    text = "using ev by simp", rest = "", facts = ["ev", "e1"], isar = false},
+  (* `then show` chains `this` (Method.insert_tac): the proof's own theorem uses h, needed or not *)
+  {label = "a chained sorry fact the proof does not need (ROW8-5)",
+    host = lines ["lemma r8c: \"(2::nat) + 2 = 4\"", "proof -", "  have h: \"(1::nat) = 2\" sorry",
+      "  then show ?thesis"],
+    text = "by simp", rest = "qed", facts = ["r8c"], isar = true},
+  {label = "a have host with if and for (ROW8-6)",
+    host = lines ["lemma r8i: \"(3::nat) + 0 = 3\"", "proof -",
+      "  have h: \"x + 0 = x\" if \"x > (0::nat)\" for x :: nat"],
+    text = "using that by simp", rest = lines ["  show ?thesis by simp", "qed"], facts = ["r8i"],
+    isar = true},
+  {label = "an obtain statement as the host (ROW8-7)",
+    host = lines ["lemma r8o: \"EX k. k > (1::nat)\"", "proof -",
+      "  obtain k :: nat where hk: \"k > 1\""],
+    text = "using that [of 2] by simp", rest = lines ["  then show ?thesis by blast", "qed"],
+    facts = ["r8o"], isar = true},
   (* failures *)
   {label = "a found proof that does not close its goal", host = "lemma n1: \"(1::nat) = 2\"",
     text = "by simp", rest = "", facts = ["n1"], isar = false},

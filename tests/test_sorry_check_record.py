@@ -118,6 +118,13 @@ ROWS = {
     "a schematic host goal, clean": CLEAN,
     "a schematic host goal, the proof uses a sorry lemma": rests("m2_false"),
     "an unnamed lemma": CLEAN,
+    # ROW8-5 (seventh round): another oracle is read and named, the row proved (owner D3); a
+    # chained sorry fact is in the proof's own theorem, needed or not (Isabelle's record agrees);
+    # two Isar host shapes
+    "a found proof using a lemma proved by eval (ROW8-2)": CLEAN + " | oracle=holds_by_evaluation",
+    "a chained sorry fact the proof does not need (ROW8-5)": rests("h"),
+    "a have host with if and for (ROW8-6)": CLEAN,
+    "an obtain statement as the host (ROW8-7)": CLEAN,
     "a found proof that does not close its goal": "checked=0 | error=Failed to finish proof:",
     "the found proof uses a fact whose proof failed":
         "checked=1 | skip_proof=0 | error=could not be read: Failed to apply initial proof method (line 8):",
@@ -177,6 +184,11 @@ LEMMAS = {
     "a schematic host goal, the proof uses a sorry lemma": sorried("s2", 6, "m2_false"),
     # a theorem with no name is not stored (specification.ML:409-410): nothing to read
     "an unnamed lemma": "stored: none",
+    "a found proof using a lemma proved by eval (ROW8-2)":
+        fact("ev", 6, "holds_by_evaluation") + " | " + fact("e1", 7, "holds_by_evaluation"),
+    "a chained sorry fact the proof does not need (ROW8-5)": sorried("r8c", 6),
+    "a have host with if and for (ROW8-6)": fact("r8i", 6),
+    "an obtain statement as the host (ROW8-7)": fact("r8o", 6),
     "a found proof that does not close its goal": "n1 line:6: failed=Failed to finish proof (line 7):",
     "the found proof uses a fact whose proof failed":
         "fp line:6: failed=Failed to apply initial proof method (line 8):",

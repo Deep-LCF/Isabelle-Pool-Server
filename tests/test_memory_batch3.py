@@ -122,7 +122,7 @@ class _S:
         self.on_close()
 
 
-def test_pick_evictable_prefers_largest_unleased_then_oldest():
+def test_the_plan_closes_the_largest_unleased_first_then_the_unsized_oldest():  # once pick_evictable
     sm = SessionManager()
     small, big, leased_big, busy, unknown = (
         _S(100),

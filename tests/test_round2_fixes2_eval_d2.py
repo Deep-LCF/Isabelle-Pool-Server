@@ -1,7 +1,7 @@
 """D2 of the second fix round (``BUILDER_BRIEF_ROUND2_FIXES2.md`` Part D; re-audit EVAL3-2,
 EVAL3-4): memscale E3's recovery gate reads round 5's corrected admission facts (B3:
 ``admission.sessions[<field>].admit`` is the create path's own rule run dry: the relief by
-evicting idle unleased sessions, the pool size, the release ledger), and a heap with no row of
+evicting idle unleased sessions, the pool size; since the replacement round M3 one plan function), and a heap with no row of
 its own is not "no facts": the default field's row answers, else the build's, and the gate
 records which (``recovery_gate.fact``).
 

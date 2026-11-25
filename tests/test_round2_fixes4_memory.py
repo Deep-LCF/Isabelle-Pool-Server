@@ -54,28 +54,6 @@ def test_b2_with_management_on_critical_still_parks(monkeypatch):
     assert slots.capacity_now() == 0 and slots.parked_reason() == "critical"
 
 
-# ---- B5 (MEM5-1): the prune reads and writes the ledger in one hold of its lock -----------------
-
-
-
-class _HookLock:
-    """The ledger's lock, which runs ``hook`` once, right after its first release: another
-    thread's close landing the moment the prune lets the lock go."""
-
-    def __init__(self, inner: Any, hook: Any) -> None:
-        self.inner, self.hook = inner, hook
-
-    def __enter__(self) -> "_HookLock":
-        self.inner.acquire()
-        return self
-
-    def __exit__(self, *_exc: Any) -> None:
-        self.inner.release()
-        hook, self.hook = self.hook, None
-        if hook is not None:
-            hook()
-
-
 # ---- B3 (MEM5-2; owner Q3 (a)): the relief waits for the GC pass at most its budget -------------
 
 
@@ -130,9 +108,6 @@ def test_b3_a_second_sweep_starts_no_gc_while_one_runs(monkeypatch):
 
     asyncio.run(go())
     assert order.count("full_gc") == 1 and order.count("relief") == 2, order
-
-
-# ---- B4 (MEM4-4, MEM5-6; owner: before the merge): one credit rule for the dry run and the create -
 
 
 # ---- B6 (MEM5-7): the named survivors and records --------------------------------------------------

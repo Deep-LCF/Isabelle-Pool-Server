@@ -27,8 +27,6 @@ def _ans(rests: Sequence[str] = (), oracles: Sequence[str] = ()) -> Dict[str, An
             "rests_on": list(rests), "error": None}
 
 
-NONE = {"found": True, "subgoals": 1, "results": ["No proof found"]}
-
 
 def test_an_instance_sorry_named_by_its_arity_blocks_the_proof() -> None:
     """SORRY3-4: the found proof's own theorem rests on the arity of an ``instance … sorry``."""

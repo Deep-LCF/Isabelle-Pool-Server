@@ -64,7 +64,8 @@ def _session(reply):
 
 
 def test_fill_check_at_command_passes_the_text_and_parses_the_walk():
-    reply = {"checked": True, "sorry": ["Scratch.m2_false"], "sorry_local": [], "sorry_unnamed": False}
+    reply = {"checked": True, "skip_proof": True, "oracles": ["skip_proof"], "rests_on": ["m2_false"],
+             "error": None}  # CONTRACT §1's five keys
     s = _session(json.dumps(reply))
     out = s.fill_check_at_command(7, "using m2_false by auto", 30)
     assert out == reply
@@ -172,12 +173,6 @@ def test_m2_a_proof_from_a_still_sorry_target_is_not_proved_and_names_it():
     assert "m2_false" in row["reason"] and row["rests_on"] == ["m2_false"]
     assert "using m2_false" not in body["patched_text"] and body["filled"] == 0
     assert sess.checks == [(2, "using m2_false by auto", True)]  # in the step's own operation
-
-
-#: the report of ``lemma a: "A" by simp`` / ``lemma b: "B" using a by simp`` (the final check's load)
-TWO_PATCHED = {"success": True, "commands": [
-    tir._cmd(0, "lemma", 1), tir._cmd(1, "by", 1, 14), tir._cmd(2, "lemma", 2),  # pylint: disable=protected-access
-    tir._cmd(3, "using", 2, 14), tir._cmd(4, "by", 2, 22)]}  # pylint: disable=protected-access
 
 
 def test_a_simp_sorry_lemma_that_try0_s_auto_picks_up_is_caught():
