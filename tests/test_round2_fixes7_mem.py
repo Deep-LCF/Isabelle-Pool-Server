@@ -191,3 +191,39 @@ def test_the_mcp_words_an_unknown_admission_as_unknown():
     assert "might admit, after closing idle sessions whose memory is not known yet, a new session for HOL (headroom -40 MB)" in line
     assert "would not admit a new session for HOL-Library" in line
     assert "would not admit a new session for HOL (" not in line
+
+
+# --- item 9, END8-3 (owner D5): every call under a lease counts as use for the reaper ------------
+
+def _leased_session_with_old_activity() -> Any:
+    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from tests import test_isolation_round as tir  # noqa: PLC0415
+    sm = SessionManager()
+    s = tir._session(sm)  # pylint: disable=protected-access
+    s.acquire_lease("L1")
+    s.last_activity = time.time() - 7000
+    return sm, s
+
+
+def test_a_read_under_a_lease_moves_the_activity_time_the_reaper_reads() -> None:
+    """Any call under the lease (here: its lease check, as every session route does) moves the
+    session's activity time, so a holder that only reads (goals, hover, source, facts), rolls back
+    or deletes a fill job keeps its session; the reaper's "no use for ISABELLE_MAX_LEASE_AGE"
+    counts it (one place: deps)."""
+    from server.app.api.v1 import deps  # noqa: PLC0415
+    sm, s = _leased_session_with_old_activity()
+    assert deps.leased_session(str(s.session_id), "L1", sm) is s
+    assert time.time() - s.last_activity < 60
+
+
+def test_a_call_with_a_wrong_lease_moves_nothing() -> None:
+    from server.app.api.v1 import deps  # noqa: PLC0415
+    sm, s = _leased_session_with_old_activity()
+    old = s.last_activity
+    try:
+        deps.leased_session(str(s.session_id), "not-the-lease", sm)
+    except Exception:  # pylint: disable=broad-exception-caught
+        pass
+    else:
+        raise AssertionError("a wrong lease was accepted")
+    assert s.last_activity == old

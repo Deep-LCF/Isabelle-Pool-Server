@@ -93,8 +93,11 @@ def leased_session(
         raise SessionPoisoned(POISONED_TEXT)  # main.py's handler discards it (SRV-28)
     if isinstance(getattr(session, "__dict__", None), dict):
         # any call under a lease counts as use: `acquire` with reuse_dirty=false then skips the
-        # session, which enter_theory and verify_chunk used to leave looking clean (audit F13)
+        # session, which enter_theory and verify_chunk used to leave looking clean (audit F13);
+        # and the reaper's "no use for ISABELLE_MAX_LEASE_AGE" reads its activity time, which
+        # every call under the lease moves here, reads too (owner D5, seventh round, END8-3)
         session.__dict__["used"] = True
+        session.__dict__["last_activity"] = time.time()
     _claim(session_id, lease_id, session_manager)  # a direct caller's task (tests)
     return session
 
