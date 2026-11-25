@@ -1,4 +1,4 @@
-# REPL.ML sha256 4382ecec583f5aa5c142e0a44460d3e148876d7c19678e3c924f33b8d0092041
+# REPL.ML sha256 1f4c26484b545ad300958a48f231e804df391d4a6321c9aed6d87739a5313bd2
 CASE mode document [plain] => proofs_level=0 interactive=true parallel_proofs()=0 worker=true fork_by=false
 CASE mode check [plain] => proofs_level=0 interactive=false parallel_proofs()=1 worker=true fork_by=false
 CASE mode document [parallel] => proofs_level=0 interactive=true parallel_proofs()=3 worker=true fork_by=true
@@ -365,6 +365,9 @@ CASE lemma the found proof uses a fact whose proof failed [parallel, check in a 
 CASE lemma a failed case beside a sorry rule (SORRY6-1) [plain] => document stops: Failed to apply initial proof method (line 9):
 CASE lemma a failed case beside a sorry rule (SORRY6-1) [parallel] => lf line:7: failed=Failed to apply initial proof method (line 9):
 CASE lemma a failed case beside a sorry rule (SORRY6-1) [parallel, check in a worker] => lf line:7: failed=Failed to apply initial proof method (line 9):
+CASE statement names of statement sources [plain] => 0:fa | 1: | 2: | 3:t | 4:a,b | 5:c | 6:s | 7:d | 8:p_1' | 9:
+CASE statement names of statement sources [parallel] => 0:fa | 1: | 2: | 3:t | 4:a,b | 5:c | 6:s | 7:d | 8:p_1' | 9:
+CASE statement names of statement sources [parallel, check in a worker] => 0:fa | 1: | 2: | 3:t | 4:a,b | 5:c | 6:s | 7:d | 8:p_1' | 9:
 CASE checked two subgoals: apply, prefer 2 apply, a method that fails [plain] => rests_on_sorry=bad apply simp | clean= prefer 2 apply simp | unchecked=Failed to apply proof method: apply (rule TrueI)
 CASE wrap checked two subgoals: apply, prefer 2 apply, a method that fails [plain] => ok apply simp | ok prefer 2 apply simp | failed: Failed to apply proof method: apply (rule TrueI)
 CASE checked two subgoals: apply, prefer 2 apply, a method that fails [parallel] => rests_on_sorry=bad apply simp | clean= prefer 2 apply simp | unchecked=Failed to apply proof method: apply (rule TrueI)
@@ -413,15 +416,30 @@ CASE checked a failed earlier case, the later case's clean proof [parallel] => c
 CASE wrap checked a failed earlier case, the later case's clean proof [parallel] => ok by simp
 CASE checked a failed earlier case, the later case's clean proof [parallel, check in a worker] => clean= by simp
 CASE wrap checked a failed earlier case, the later case's clean proof [parallel, check in a worker] => ok by simp
+CASE checked subgoal 2, using before prefer [plain] => clean= using h prefer 2 apply blast | clean= using h prefer 2 apply metis | clean= prefer 2 apply (simp add: h)
+CASE wrap checked subgoal 2, using before prefer [plain] => ok using h prefer 2 apply blast | ok using h prefer 2 apply metis | ok prefer 2 apply (simp add: h)
+CASE checked subgoal 2, using before prefer [parallel] => clean= using h prefer 2 apply blast | clean= using h prefer 2 apply metis | clean= prefer 2 apply (simp add: h)
+CASE wrap checked subgoal 2, using before prefer [parallel] => ok using h prefer 2 apply blast | ok using h prefer 2 apply metis | ok prefer 2 apply (simp add: h)
+CASE checked subgoal 2, using before prefer [parallel, check in a worker] => clean= using h prefer 2 apply blast | clean= using h prefer 2 apply metis | clean= prefer 2 apply (simp add: h)
+CASE wrap checked subgoal 2, using before prefer [parallel, check in a worker] => ok using h prefer 2 apply blast | ok using h prefer 2 apply metis | ok prefer 2 apply (simp add: h)
+CASE checked subgoal 1, a using clause, no prefer [plain] => clean= apply (rule TrueI) | clean= using h apply simp
+CASE wrap checked subgoal 1, a using clause, no prefer [plain] => ok apply (rule TrueI) | ok using h apply simp
+CASE checked subgoal 1, a using clause, no prefer [parallel] => clean= apply (rule TrueI) | clean= using h apply simp
+CASE wrap checked subgoal 1, a using clause, no prefer [parallel] => ok apply (rule TrueI) | ok using h apply simp
+CASE checked subgoal 1, a using clause, no prefer [parallel, check in a worker] => clean= apply (rule TrueI) | clean= using h apply simp
+CASE wrap checked subgoal 1, a using clause, no prefer [parallel, check in a worker] => ok apply (rule TrueI) | ok using h apply simp
+CASE hammer blast only, subgoal 2, try0's line names no subgoal [plain] => outcome=some | unchecked=Failed to apply proof method: apply blast
+CASE hammer blast only, subgoal 2, try0's line names no subgoal [parallel] => outcome=some | unchecked=Failed to apply proof method: apply blast
+CASE hammer blast only, subgoal 2, try0's line names no subgoal [parallel, check in a worker] => outcome=some | unchecked=Failed to apply proof method: apply blast
 CASE del the sorried facts of the theory and the host [plain] => del=Scratch.bad,Scratch.m2_false,local.h
 CASE del the sorried facts of the theory and the host [parallel] => del=Scratch.bad,Scratch.m2_false,local.h
 CASE del the sorried facts of the theory and the host [parallel, check in a worker] => del=Scratch.bad,Scratch.m2_false,local.h
 CASE hammer simp only, two subgoals [plain] => outcome=some | method=apply simp
 CASE hammer simp only, two subgoals [parallel] => outcome=some | method=apply simp
 CASE hammer simp only, two subgoals [parallel, check in a worker] => outcome=some | method=apply simp
-CASE hammer simp only, two subgoals, a simp sorry lemma [plain] => outcome=some | rests_on_sorry=bad apply simp | rests_on_sorry=bad, m2_false using m2_false apply simp
-CASE hammer simp only, two subgoals, a simp sorry lemma [parallel] => outcome=some | rests_on_sorry=bad apply simp | rests_on_sorry=bad, m2_false using m2_false apply simp
-CASE hammer simp only, two subgoals, a simp sorry lemma [parallel, check in a worker] => outcome=some | rests_on_sorry=bad apply simp | rests_on_sorry=bad, m2_false using m2_false apply simp
+CASE hammer simp only, two subgoals, a simp sorry lemma [plain] => outcome=some | rests_on_sorry=bad apply simp
+CASE hammer simp only, two subgoals, a simp sorry lemma [parallel] => outcome=some | rests_on_sorry=bad apply simp
+CASE hammer simp only, two subgoals, a simp sorry lemma [parallel, check in a worker] => outcome=some | rests_on_sorry=bad apply simp
 CASE hammer simp only, an unrelated have chained beside an obtain sorry [plain] => outcome=some | method=by simp
 CASE hammer simp only, an unrelated have chained beside an obtain sorry [parallel] => outcome=some | method=by simp
 CASE hammer simp only, an unrelated have chained beside an obtain sorry [parallel, check in a worker] => outcome=some | method=by simp

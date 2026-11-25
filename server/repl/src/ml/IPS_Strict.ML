@@ -40,6 +40,7 @@ sig
   val new_fact_rows: theory -> (string -> bool) -> (string * row) list
   val rests_on_sorry: theory -> bool
   val text_tokens: theory -> string -> Token.T list
+  val goal_names: theory -> string -> string list
   val file_tokens: theory -> Path.T -> Token.T list
   val check_file: theory -> theory -> Path.T -> unit
 end;
@@ -94,12 +95,21 @@ local
       >> (fn ((shows, _), _) => (Binding.empty_atts, Element.Shows shows));
   val statement = Parse.opt_target |-- (long_statement || short_statement);
   fun named ((b, _): Attrib.binding) = not (Binding.is_empty b);
+  fun name_of ((b, _): Attrib.binding) = Binding.name_of b;
 in
   fun names_a_fact body =
     (case Exn.result (Scan.read Token.stopper statement) body of  (* re-raises interrupts *)
       Exn.Res (SOME (head, Element.Shows shows)) => named head orelse exists (named o #1) shows
     | Exn.Res (SOME (head, _)) => named head
     | _ => false);
+  (* the names a statement binds, as Isabelle's own grammar reads them (its head binding and a
+     `shows` conclusion's bindings; the empty binding left out): what a fill job's lemma verdict
+     calls the statement, also when its proof failed and no fact was stored (seventh round D4) *)
+  fun names_of body =
+    (case Exn.result (Scan.read Token.stopper statement) body of  (* re-raises interrupts *)
+      Exn.Res (SOME (head, Element.Shows shows)) => filter_out (fn n => n = "") (map name_of (head :: map #1 shows))
+    | Exn.Res (SOME (head, _)) => filter_out (fn n => n = "") [name_of head]
+    | _ => []);
 end;
 
 fun spans [] = []
@@ -253,6 +263,12 @@ fun rests_on_sorry thy =
 fun text_tokens thy text =
   Token.explode (Thy_Header.get_keywords thy) Position.start text
   |> filter Token.is_proper;
+
+(* the names one statement's source binds (its first command; Isabelle's own grammar) *)
+fun goal_names thy src =
+  (case spans (text_tokens thy src) of
+    (_, body) :: _ => names_of body
+  | [] => []);
 
 fun file_tokens thy path =
   Token.explode (Thy_Header.get_keywords thy) (Position.file (Path.implode path)) (File.read path)

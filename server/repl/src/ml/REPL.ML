@@ -54,7 +54,8 @@
                                                    the proof failed at its host, or
                                                    when the reading raised ("could not
                                                    be read: ...")
-     isabelle_pool_server_fact_records  []                  one line per fact the theory stores
+     isabelle_pool_server_fact_records  [statement source]* one line per fact the theory stores;
+                                                            then "statement\t<k>\t<names>" per arg
                                                    (Q3, design A): "fact\t<name>\t
                                                    <where>\t<oracles>\t<rests_on>" or
                                                    "failed\t<name>\t<where>\t<error>",
@@ -76,6 +77,7 @@ sig
   val checked_methods: int -> Toplevel.state -> string list -> (string * (string * string)) list
   val fill_check: int -> string -> Toplevel.state -> string list
   val fact_records: Toplevel.state -> string list
+  val goal_names: Toplevel.state -> string list -> string list
   val sorry_fact_override: Proof.state -> Sledgehammer_Fact.fact_override
   val mem_stats: unit -> string list
 end;
@@ -235,7 +237,12 @@ fun own_theorems whole i text st =
       Token.explode keywords Position.none s
       |> Outer_Syntax.parse_spans (Keyword.command_kind keywords)
       |> filter_out Command_Span.is_ignored;
-    val (prefers, body) = chop_prefix (fn s => span_name s = "prefer") (spans_of text);
+    (* Sledgehammer's apply-style line is `using <facts> prefer i apply <method>`
+       (sledgehammer_proof_methods.ML:230-245): its leading `using` and `prefer` run at the host,
+       so `prefer i` sees every subgoal there; the goal of its own is then subgoal 1 (ROW8-1) *)
+    val (lead, body) =
+      chop_prefix (fn s => member (op =) ["using", "prefer"] (span_name s)) (spans_of text);
+    val prefers = filter (fn s => span_name s = "prefer") lead;
     val _ = if null body then error "no proof text" else ();
     val body' =
       if not whole andalso span_name (List.last body) = "apply" then body @ spans_of "done"
@@ -268,7 +275,7 @@ fun own_theorems whole i text st =
     fun run span = Toplevel.command_exception (parse_span thy (Command_Span.content span));
     val st1 =
       Toplevel.command_exception (Toplevel.proof Proof.enter_backward Toplevel.empty) st
-      |> fold run prefers;
+      |> fold run lead;
     val _ =
       Interactive.setmp_parallel_proofs 0
         (fold run body' o Toplevel.command_exception (Toplevel.proof own_goal Toplevel.empty)) st1;
@@ -387,6 +394,16 @@ fun fact_records st =
       Facts.dest_static false (map Global_Theory.facts_of (Theory.parents_of thy)) facts
       |> map record;
   in records @ ["complete\t" ^ string_of_int (length records)] end;
+
+(* the names each statement source binds, read with Isabelle's own statement grammar
+   (IPS_Strict.goal_names): one line "statement\t<k>\t<names, comma-separated>" per source,
+   so a lemma whose proof failed is still called by its name (seventh round D4) *)
+fun goal_names st srcs =
+  let val thy = Proof_Context.theory_of (Toplevel.context_of st) in
+    map_index (fn (k, src) =>
+      "statement\t" ^ string_of_int k ^ "\t" ^
+        space_implode "," (the_default [] (try (IPS_Strict.goal_names thy) src))) srcs
+  end;
 
 (* the facts sledgehammer is told to leave out (`del:`; E4 part 2, no solver time on a proof the
    job could not use): the theory's own facts and the proof's local facts whose record holds
@@ -751,7 +768,8 @@ val _ =
 
 val _ =
   Query_Operation.register {name = "isabelle_pool_server_fact_records", pri = 0}
-    (fn {state = st, writeln_result, ...} => List.app writeln_result (Repl.fact_records st));
+    (fn {state = st, args, writeln_result, ...} =>
+      List.app writeln_result (Repl.fact_records st @ Repl.goal_names st args));
 
 val _ =
   Query_Operation.register {name = "isabelle_pool_server_fill_probe", pri = 0}

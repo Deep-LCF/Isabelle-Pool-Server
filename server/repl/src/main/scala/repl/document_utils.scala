@@ -1005,14 +1005,16 @@ object Document_Utils {
    *  theory's `end` (the state the theory closed with). JSON {ok: true, complete, facts,
    *  statements}: facts, one per stored fact, clean ones too: {fact (qualified name), name (short
    *  name), index (the report index of the command that bound its name: the chunk report's `i`,
-   *  command_iterator order; null when not this node's), line (that command's 1-based start
-   *  line), command (its keyword), kind (its keyword kind, e.g. "thy_goal_stmt"), oracles (every
-   *  oracle it rests on, short names, sorted), rests_on (the sorried theorems the walk names,
-   *  short names), error (null, or the error of a proof it rests on that failed: then `oracles`
-   *  and `rests_on` are empty, nothing could be read)}; complete: ML's last line counted every
-   *  fact it listed, so the list is whole; statements: every command of the node whose keyword
-   *  kind is a theory goal (Keyword.theory_goal_kinds), {index, line, command, kind}, so a
-   *  statement that stores no fact (an unnamed lemma) is seen too. {ok: false, error} when the
+   *  command_iterator order; null when not this node's), oracles (every oracle it rests on, short
+   *  names, sorted), rests_on (the sorried theorems the walk names, short names), error (null, or
+   *  the error of a proof it rests on that failed: then `oracles` and `rests_on` are empty,
+   *  nothing could be read)}; complete: ML's last line counted every fact it listed, so the list
+   *  is whole; statements: every command of the node of Isabelle's goal-statement kind
+   *  (Keyword.THY_GOAL_STMT: `lemma`, `theorem`, …; the kind the fill job's lemma verdicts read
+   *  from the report), {index, line, kind, names: the names its
+   *  source binds, read by Isabelle's own statement grammar (REPL.ML goal_names; [] for an
+   *  unnamed statement)}, so a statement that stores no fact (an unnamed lemma, a failed proof) is
+   *  seen and named too (seventh round D4). {ok: false, error} when the
    *  query did not answer within `budget_ms`, or failed. */
   def fact_records_json(
       session: Headless.Session,
@@ -1023,44 +1025,41 @@ object Document_Utils {
       case None =>
         JSON.Format(JSON.Object("ok" -> true, "complete" -> true, "facts" -> Nil, "statements" -> Nil))
       case Some(host) =>
+        val snapshot = current_node_snapshot(session, node_name)
+        val node = snapshot.node
+        val kinds = keyword_kinds(session, node_name, snapshot)
+        val indexed: List[(Command, Int)] =
+          node.command_iterator().toList.zipWithIndex.map { case ((c, _), i) => (c, i) }
+        val goals: List[(Command, Int)] =
+          indexed.filter { case (c, _) =>
+            !c.is_ignored && kinds.get(c.span.name).contains(Keyword.THY_GOAL_STMT)
+          }
+        // each statement's own source: REPL.ML reads the names it binds with Isabelle's grammar
         val (done, content, errors) = overlay_query(
-          session, node_name, host, "isabelle_pool_server_fact_records_query", Nil, budget_ms)
+          session, node_name, host, "isabelle_pool_server_fact_records_query",
+          goals.map(_._1.source), budget_ms)
         if (!done)
           JSON.Format(JSON.Object("ok" -> false,
             "error" -> s"the fact records timed out (budget ${budget_ms / 1000L}s)"))
         else if (errors.nonEmpty) JSON.Format(JSON.Object("ok" -> false, "error" -> errors.head))
         else {
-          val snapshot = current_node_snapshot(session, node_name)
-          val node = snapshot.node
-          val kinds = keyword_kinds(session, node_name, snapshot)
-          val indexed: List[(Command, Int)] =
-            node.command_iterator().toList.zipWithIndex.map { case ((c, _), i) => (c, i) }
           val by_id: Map[Long, (Command, Int)] = indexed.map { case (c, i) => c.id -> (c, i) }.toMap
-          def command_fields(at: Option[(Command, Int)]): JSON.Object.T =
-            JSON.Object(
-              "index" -> (at match { case Some((_, i)) => i case None => null }),
-              "line" -> (at.flatMap(a => node.command_start_line(a._1)) match {
-                case Some(line) => line
-                case None => null }),
-              "command" -> at.map(_._1.span.name).orNull,
-              "kind" -> at.flatMap(a => kinds.get(a._1.span.name)).orNull)
-          def bound_by(where: String): Option[(Command, Int)] =
+          def bound_by(where: String): Option[Int] =
             space_explode(';', where).collectFirst {
               case kv if kv.startsWith("id:") => kv.stripPrefix("id:").toLongOption
-            }.flatten.flatMap(by_id.get)
+            }.flatten.flatMap(by_id.get).map(_._2)
           def short(name: String): String = space_explode('.', name).drop(1).mkString(".")
           def names(field: String): List[String] = space_explode(',', field).filter(_.nonEmpty)
           val facts: List[JSON.T] = content.flatMap { line =>
             space_explode('\t', line) match {
               case List("fact", name, where, oracles, rests_on) =>
-                Some(JSON.Object("fact" -> name, "name" -> short(name)) ++
-                  command_fields(bound_by(where)) ++
-                  JSON.Object("oracles" -> names(oracles), "rests_on" -> names(rests_on),
-                    "error" -> null))
+                Some(JSON.Object("fact" -> name, "name" -> short(name),
+                  "index" -> bound_by(where).getOrElse(null), "oracles" -> names(oracles),
+                  "rests_on" -> names(rests_on), "error" -> null))
               case List("failed", name, where, error) =>
-                Some(JSON.Object("fact" -> name, "name" -> short(name)) ++
-                  command_fields(bound_by(where)) ++
-                  JSON.Object("oracles" -> Nil, "rests_on" -> Nil, "error" -> error))
+                Some(JSON.Object("fact" -> name, "name" -> short(name),
+                  "index" -> bound_by(where).getOrElse(null), "oracles" -> Nil, "rests_on" -> Nil,
+                  "error" -> error))
               case _ => None
             }
           }
@@ -1070,10 +1069,18 @@ object Document_Utils {
               case _ => false
             }
           }
+          val bound: Map[Int, List[String]] = content.flatMap { line =>
+            space_explode('\t', line) match {
+              case List("statement", k, ns) => k.toIntOption.map(_ -> names(ns))
+              case List("statement", k) => k.toIntOption.map(_ -> Nil)
+              case _ => None
+            }
+          }.toMap
           val statements: List[JSON.T] =
-            indexed.filter { case (c, _) =>
-              !c.is_ignored && kinds.get(c.span.name).exists(Keyword.theory_goal_kinds.contains)
-            }.map(a => command_fields(Some(a)))
+            goals.zipWithIndex.map { case ((c, i), k) =>
+              JSON.Object("index" -> i, "line" -> node.command_start_line(c).getOrElse(null),
+                "kind" -> kinds.get(c.span.name).orNull, "names" -> bound.getOrElse(k, Nil))
+            }
           JSON.Format(JSON.Object("ok" -> true, "complete" -> complete, "facts" -> facts,
             "statements" -> statements))
         }

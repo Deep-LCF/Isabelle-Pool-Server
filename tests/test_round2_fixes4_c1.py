@@ -55,7 +55,8 @@ def test_c1_the_words_are_the_contract() -> None:
         "memory_error", "cancel", "release", "close", "reap", "session_lost"}
     assert {w.value for w in fill_ends.CheckCause} == {
         "max_total_s", "memory_critical", "memory_error", "release", "close", "reap",
-        "session_lost", "job_error", "load_failed", "second_check"}
+        "session_lost", "job_error", "load_failed", "second_check",
+        "late_proof"}  # seventh round item 5 (LEMMA8-6): a proof that arrived after the final load
     # an end that stops the job keeps the check from running under the same word; a DELETE runs it
     for by in fill_ends.StoppedBy:
         cause = fill_ends.check_cause(by)

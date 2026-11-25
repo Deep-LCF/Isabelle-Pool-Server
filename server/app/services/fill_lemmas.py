@@ -4,30 +4,35 @@ read once, after the final load.
 
 - ``lemma_records``: the one backend call. In the load's own operation, Isabelle's record of every
   fact the text stored: its oracles (``Thm_Deps.all_oracles``), the sorried theorems the walk
-  names, a failed proof's error, and (when the call gives it) the report index of the command that
-  bound the fact's name.
+  names, a failed proof's error, and the report index of the command that bound the fact's name;
+  and the names each goal statement binds, read by Isabelle's own statement grammar (REPL.ML
+  ``goal_names``), so a statement that stored no fact is still called by its name.
 - ``verdicts``: one verdict per theory-level goal statement of the text. Which commands those are,
   and how far each one's text runs, is Isabelle's parse: the report's commands and their keyword
-  kinds (``thy_goal_stmt``: ``lemma``, ``theorem``, ``corollary``, ``proposition``,
-  ``schematic_goal`` and any such command a theory declares; a statement's text runs to the next
-  theory-level command, Isabelle's ``thy_…`` kinds). No keyword list is kept here.
+  kinds (``thy_goal_stmt``, Isabelle's goal-statement kind: ``lemma``, ``theorem``,
+  ``corollary``, ``proposition``, ``schematic_goal`` and any such command a theory declares; Scala
+  lists the same kind, ``Keyword.THY_GOAL_STMT``; a statement's text runs to the next theory-level
+  command, Isabelle's ``thy_…`` kinds). No keyword list is kept here. A fact is placed on a
+  statement only by the command that bound it.
 
   - ``proved``: no oracle in its record, and no ``sorry`` left in its text;
   - ``rests_on_sorry``: ``skip_proof`` in its record (``rests_on``: the sorried theorems the walk
     names), or a ``sorry`` (or its alias ``\\<proof>``) left in its text (``sorry_lines``), even when
     the record is clean: an
     Isabelle build rejects it (``Pure/Isar/method.ML:155-158``; owner decision 3);
-  - ``cannot_be_read``: a failed proof in it (Isabelle's error: its record cannot be read, as
-    ``thm_oracles`` says "Malformed proofs"), or no record to read (an unnamed statement stores no
-    fact; a record that could not be read); ``error`` says which.
+  - ``cannot_be_read``: no record to read, and ``cause`` says why (owner D4, seventh round):
+    ``failed_proof`` (a proof in it failed: its record cannot be read, as ``thm_oracles`` says
+    "Malformed proofs"; or a command of it failed, or ``oops`` gave it up, so Isabelle stored no
+    fact), ``unnamed`` (an unnamed statement stores no fact: name it to have it read) or
+    ``read_failed`` (IPS could not read Isabelle's record); ``error`` says it in words, with
+    Isabelle's own error where there is one.
   - another oracle than ``skip_proof`` (``eval``, ``normalization``): Isabelle accepts the proof,
     so the lemma is ``proved`` and ``oracles`` names it (owner D3, seventh round; LEMMA8-4).
 """
 
 from __future__ import annotations
 
-import re
-from typing import Any, Dict, List, NamedTuple, Optional
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from server.app.services import fill_patch, strict_steps
 from server.app.services.backend_waits import java_error_line, probe_budget_ms, reraise_poisoned
@@ -40,7 +45,10 @@ THEORY_KIND = "thy_"  # Isabelle's theory-level keyword kinds all begin so (Keyw
 SKIP_PROOF_COMMANDS = frozenset({"sorry", "\\<proof>"})
 SORRY_ORACLE = strict_steps.SORRY_ORACLE
 
+GIVEN_UP_KIND = "qed_global"  # Isabelle's keyword kind of `oops` (Pure.thy): the proof given up
 PROVED, RESTS, UNREADABLE = "proved", "rests_on_sorry", "cannot_be_read"
+# why a statement reads ``cannot_be_read`` (owner D4, seventh round)
+FAILED_PROOF, UNNAMED, READ_FAILED = "failed_proof", "unnamed", "read_failed"
 
 
 class Fact(NamedTuple):
@@ -55,11 +63,13 @@ class Fact(NamedTuple):
 
 class Records(NamedTuple):
     """The record of a loaded text: ``complete`` when every stored fact is listed (clean ones
-    too); ``error`` when it could not be read."""
+    too); ``error`` when it could not be read; ``names``: the names each goal statement binds, by
+    the report index of its command (None: not read)."""
 
     facts: List[Fact]
     complete: bool
     error: Optional[str]
+    names: Optional[Dict[int, List[str]]] = None
 
 
 def lemma_records(session: Any) -> Records:
@@ -81,7 +91,9 @@ def lemma_records(session: Any) -> Records:
                   [str(o) for o in f.get("oracles") or []], [str(n) for n in f.get("rests_on") or []],
                   None if f.get("error") is None else str(f["error"]))
              for f in raw.get("facts") or [] if isinstance(f, dict)]
-    return Records(facts, bool(raw.get("complete")), None)
+    names = {s["index"]: [str(n) for n in s.get("names") or []]
+             for s in raw.get("statements") or [] if isinstance(s, dict) and isinstance(s.get("index"), int)}
+    return Records(facts, bool(raw.get("complete")), None, names)
 
 
 class Statement(NamedTuple):
@@ -106,35 +118,24 @@ def statements(commands: List[Dict[str, Any]]) -> Optional[List[Statement]]:
     return out
 
 
-def _source(lines: List[str], commands: List[Dict[str, Any]], k: int) -> str:
-    """The text of the ``k``-th reported command: from its start to the next one's."""
-    (l1, c1) = fill_patch.command_start(commands[k])
-    (l2, c2) = fill_patch.command_start(commands[k + 1]) if k + 1 < len(commands) else (len(lines) + 1, 1)
-    if l1 == l2:
-        return lines[l1 - 1][max(c1 - 1, 0):max(c2 - 1, 0)] if 0 < l1 <= len(lines) else ""
-    part = [lines[l1 - 1][max(c1 - 1, 0):]] if 0 < l1 <= len(lines) else []
-    part += lines[l1:min(l2 - 1, len(lines))]
-    return "\n".join(part + ([lines[l2 - 1][:max(c2 - 1, 0)]] if 0 < l2 <= len(lines) else []))
-
-
-def _placed(facts: List[Fact], stmts: List[Statement], commands: List[Dict[str, Any]],
-            text: str) -> Dict[int, List[Fact]]:
-    """Each statement's facts: by the command that bound the name, when the record gives it; else
-    by the name, a whole word of the statement's own command (every statement that holds it: a
-    fact counted twice is never counted proved)."""
-    lines = text.split("\n")
-    out: Dict[int, List[Fact]] = {s.report_i: [] for s in stmts}
-    for f in facts:
-        if f.command is not None:
-            for s in stmts:
-                if f.command in {int(c.get("i", -1)) for c in s.commands}:
-                    out[s.report_i].append(f)
-            continue
-        word = re.compile(rf"(?<![\w'.]){re.escape(f.name)}(?![\w'.])")
-        for s in stmts:
-            if word.search(_source(lines, commands, s.at)):
-                out[s.report_i].append(f)
-    return out
+def _no_fact(s: Statement, names: Optional[List[str]], records: Records) -> Tuple[str, str]:
+    """Why Isabelle's record holds no fact of a statement, from Isabelle's own report: a command of
+    it failed (Isabelle's error), ``oops`` gave it up, or it binds no name; else IPS could not read
+    the record of it."""
+    failed = next((c for c in s.commands if c.get("status") == "failed"), None)
+    if failed is not None:
+        return FAILED_PROOF, fill_patch.command_error(failed)
+    if any(c.get("keyword_kind") == GIVEN_UP_KIND for c in s.commands):
+        return FAILED_PROOF, "its proof was given up (`oops`), so Isabelle stored no fact"
+    if not records.complete:
+        return READ_FAILED, "Isabelle's record of the text was incomplete, so IPS could not read this statement's"
+    if names == []:
+        return UNNAMED, ("Isabelle stores no fact for an unnamed statement, so there is no record to read "
+                         "(name it to have it read)")
+    if names is None:
+        return READ_FAILED, "IPS could not read which names this statement binds"
+    return READ_FAILED, (f"Isabelle's record lists no fact named {', '.join(names)} (a concealed name, as in "
+                         "an `experiment` block, is not listed)")
 
 
 def _verdict(s: Statement, facts: List[Fact], records: Records) -> Dict[str, Any]:
@@ -145,29 +146,27 @@ def _verdict(s: Statement, facts: List[Fact], records: Records) -> Dict[str, Any
     skip = any(o.rsplit(".", 1)[-1] == SORRY_ORACLE for o in oracles)
     other = sorted(o for o in oracles if o.rsplit(".", 1)[-1] != SORRY_ORACLE)
     failed = [f.error for f in facts if f.error]
-    names = [f.name for f in facts]
-    verdict, error = PROVED, None
+    names = records.names.get(s.report_i) if records.names is not None else None
+    verdict, cause, error = PROVED, None, None
     if failed:
-        verdict, error = UNREADABLE, str(failed[0])
+        verdict, cause, error = UNREADABLE, FAILED_PROOF, str(failed[0])
     elif skip or sorry_lines:
         verdict = RESTS
     elif records.error:
-        verdict, error = UNREADABLE, f"Isabelle's record could not be read ({records.error})"
-    elif not facts and records.complete:
-        verdict, error = UNREADABLE, "Isabelle stores no fact for this statement (an unnamed lemma): no record to read"
+        verdict, cause, error = UNREADABLE, READ_FAILED, f"Isabelle's record could not be read ({records.error})"
     elif not facts:
-        verdict, error = UNREADABLE, ("IPS could not read Isabelle's record of this lemma: the record lists only facts "
-                                      "that rest on an oracle or a failed proof")
-    return {"name": ", ".join(dict.fromkeys(names)) or None, "line": s.line, "verdict": verdict,
-            "rests_on": rests_on, "sorry_lines": sorry_lines, "oracles": other, "error": error}
+        verdict = UNREADABLE
+        cause, error = _no_fact(s, names, records)
+    return {"name": ", ".join(dict.fromkeys(names or [f.name for f in facts])) or None, "line": s.line,
+            "verdict": verdict, "cause": cause, "rests_on": rests_on, "sorry_lines": sorry_lines,
+            "oracles": other, "error": error}
 
 
-def verdicts(commands: List[Dict[str, Any]], records: Records, text: str = "") -> Optional[List[Dict[str, Any]]]:
-    """One verdict per goal statement of the loaded text (``commands``: its report; ``text``: the
-    text itself, which places a fact the record gives no binding place for); None when the report
-    gives no keyword kind."""
+def verdicts(commands: List[Dict[str, Any]], records: Records) -> Optional[List[Dict[str, Any]]]:
+    """One verdict per goal statement of the loaded text (``commands``: its report), each with the
+    facts the record says its commands bound; None when the report gives no keyword kind."""
     stmts = statements(commands)
     if stmts is None:
         return None
-    placed = _placed(records.facts, stmts, commands, text)
-    return [_verdict(s, placed[s.report_i], records) for s in stmts]
+    return [_verdict(s, [f for f in records.facts if f.command in {int(c.get("i", -1)) for c in s.commands}],
+                     records) for s in stmts]

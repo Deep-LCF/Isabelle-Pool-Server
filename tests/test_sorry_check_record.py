@@ -43,7 +43,7 @@ REPL_ML = ROOT / "server/repl/src/ml/REPL.ML"
 
 PLAIN, PARALLEL, WORKER = "plain", "parallel", "parallel, check in a worker"
 MODES = (PLAIN, PARALLEL, WORKER)
-_LINE = re.compile(r"^CASE (mode|row|wrap checked|wrap|lemma|checked|hammer|del) (.*) \[([^\]]*)\] => (.*)$")
+_LINE = re.compile(r"^CASE (mode|row|wrap checked|wrap|lemma|checked|hammer|del|statement) (.*) \[([^\]]*)\] => (.*)$")
 
 
 def record() -> Dict[Tuple[str, str], Dict[str, str]]:
@@ -202,6 +202,12 @@ CHECKED = {
         "unchecked=could not be read: Failed to apply initial proof method (line 8):\tusing h by simp",
     # SORRY5-1's shape: the later case's proof does not use the failed one, so it reads clean
     "a failed earlier case, the later case's clean proof": "clean=\tby simp",
+    # ROW8-1 (seventh round): Sledgehammer's `using <facts> prefer i apply <method>` line; its
+    # leading `using` and `prefer` run at the host, so each closes subgoal 2 and reads clean
+    "subgoal 2, using before prefer":
+        "clean=\tusing h prefer 2 apply blast | clean=\tusing h prefer 2 apply metis"
+        " | clean=\tprefer 2 apply (simp add: h)",
+    "subgoal 1, a using clause, no prefer": "clean=\tapply (rule TrueI) | clean=\tusing h apply simp",
 }
 
 #: the fill hammer's `del:` (sorry_fact_override): every fact whose record holds skip_proof
@@ -214,8 +220,11 @@ CHECKED_FAILED_AT = {"a fact whose proof failed": "Failed to apply initial proof
 
 HAMMER = {
     "simp only, two subgoals": "outcome=some | method=apply simp",
-    "simp only, two subgoals, a simp sorry lemma":
-        "outcome=some | rests_on_sorry=bad\tapply simp | rests_on_sorry=bad, m2_false\tusing m2_false apply simp",
+    "simp only, two subgoals, a simp sorry lemma": "outcome=some | rests_on_sorry=bad\tapply simp",
+    # Isabelle's tactic prover prints try0's own line, found on the state's first subgoal
+    # (sledgehammer_prover_tactic.ML:119-121): on subgoal 2 alone it fails, as Isabelle says
+    "blast only, subgoal 2, try0's line names no subgoal":
+        "outcome=some | unchecked=Failed to apply proof method:\tapply blast",
     "simp only, an unrelated have chained beside an obtain sorry": "outcome=some | method=by simp",
     "simp only, Rv63Over, host show ?case": "outcome=some | method=by simp",
     "simp only, Rv63Over, host using hk k_def": "outcome=some | method=by simp",
@@ -353,9 +362,11 @@ def test_every_lemma_record_agrees_with_thm_oracles() -> None:
 
 def test_the_fact_records_lines_ml_writes_are_the_lines_scala_reads() -> None:
     """REPL.ML's fact_records writes "fact\\t<name>\\t<where>\\t<oracles>\\t<rests_on>" or
-    "failed\\t<name>\\t<where>\\t<error>"; Document_Utils.fact_records_json reads exactly those
-    and gives each fact {fact, name, line, command, kind, oracles, rests_on, error} (CONTRACT §2),
-    and the statements the lemmas belong to by Isabelle's keyword kinds, no hand-kept list."""
+    "failed\\t<name>\\t<where>\\t<error>", then goal_names "statement\\t<k>\\t<names>" for each
+    statement source Scala sends; Document_Utils.fact_records_json reads exactly those and gives
+    each fact {fact, name, index, oracles, rests_on, error} (CONTRACT §2), and each statement, by
+    Isabelle's keyword kinds (no hand-kept list), {index, line, kind, names} (seventh round D4).
+    The fields no caller read (a fact's line, command, kind) are gone (RMV8-2)."""
     ml = REPL_ML.read_text(encoding="utf-8")
     fn = ml[ml.index("fun fact_records st ="):]
     fn = fn[:fn.index("\n\n")]
@@ -366,10 +377,15 @@ def test_the_fact_records_lines_ml_writes_are_the_lines_scala_reads() -> None:
     assert '"isabelle_pool_server_fact_records_query"' in json_
     assert 'case List("fact", name, where, oracles, rests_on) =>' in json_
     assert 'case List("failed", name, where, error) =>' in json_
-    for key in ("fact", "name", "line", "command", "kind", "oracles", "rests_on", "error",
+    for key in ("fact", "name", "line", "kind", "names", "oracles", "rests_on", "error",
                 "statements", "ok", "index", "complete"):
         assert f'"{key}" ->' in json_, key
-    assert "Keyword.theory_goal_kinds" in json_ and "skip_end = true" in json_
+    assert '"command" ->' not in json_
+    assert "goals.map(_._1.source)" in json_ and 'case List("statement", k, ns) =>' in json_
+    assert "Repl.fact_records st @ Repl.goal_names st args" in ml
+    names = ml[ml.index("fun goal_names st srcs ="):]
+    assert '"statement\\t" ^ string_of_int k ^ "\\t"' in names[:names.index("\n\n")]
+    assert "Keyword.THY_GOAL_STMT" in json_ and "skip_end = true" in json_
     # the FILL helper's request (2): every fact, clean ones too, placed by the report index of the
     # command that bound it (the chunk report's `i`: command_iterator order), and a flag that the
     # list is whole: ML ends it with "complete\t<number of facts>", Scala checks the count
@@ -429,10 +445,9 @@ def _records_session(reply: str):  # type: ignore[no-untyped-def]
 
 
 def test_the_session_reads_the_fact_records_with_its_budget() -> None:
-    reply = {"ok": True, "facts": [{"fact": "Scratch.hc", "name": "hc", "line": 10, "command": "lemma",
-                                    "kind": "thy_goal_stmt", "oracles": ["skip_proof"], "rests_on": ["ha"],
-                                    "error": None}],
-             "statements": [{"line": 10, "command": "lemma", "kind": "thy_goal_stmt"}]}
+    reply = {"ok": True, "facts": [{"fact": "Scratch.hc", "name": "hc", "index": 3,
+                                    "oracles": ["skip_proof"], "rests_on": ["ha"], "error": None}],
+             "statements": [{"index": 3, "line": 10, "kind": "thy_goal_stmt", "names": ["hc"]}]}
     s = _records_session(json.dumps(reply))
     assert s.fact_records(2.5) == reply and s.backend.raw.calls == [2500]
     assert _records_session("not json").fact_records(1.0) == {"ok": False, "error": "unparseable backend reply"}
@@ -549,3 +564,17 @@ def test_repl_ml_points_to_the_one_known_limits_list() -> None:
     ml = REPL_ML.read_text(encoding="utf-8")
     assert "Known limits: one list, client/fill_limits.py (FILL_CHECK_LIMITS)." in ml
     assert "(11)" not in ml and "Not seen (a proof that rests on sorry may read proved)" not in ml
+
+
+# --- seventh round D4: the names a statement binds, Isabelle's own grammar -------------------------
+
+#: IPS_Strict.goal_names on each source (sorry_check_lemmas.ML `statement_sources`): a head
+#: binding, a `shows` conclusion's bindings, none for an unnamed statement (`lemma "": …` too) or a
+#: source that is no statement
+STATEMENT_NAMES = "0:fa | 1: | 2: | 3:t | 4:a,b | 5:c | 6:s | 7:d | 8:p_1' | 9:"
+
+
+def test_the_names_a_statement_binds_are_isabelles_grammar_in_every_mode() -> None:
+    got = answers("statement")
+    assert set(got) == {"names of statement sources"}
+    assert got["names of statement sources"] == {m: STATEMENT_NAMES for m in MODES}

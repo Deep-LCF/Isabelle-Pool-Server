@@ -9,7 +9,7 @@ from pathlib import Path
 
 from server.app.services import fill_lemmas
 from server.app.services.fill_lemmas import Fact
-from tests.test_round2_fixes6_a2 import GOAL, by_name, cmd, facts
+from tests.test_round2_fixes6_a2 import GOAL, by_name, cmd
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -30,7 +30,7 @@ def test_an_unused_proof_symbol_leaves_its_lemma_resting_on_sorry() -> None:
     """`\\<proof>` is the same skip-proof command as `sorry` (Pure.thy); the report names it
     `\\<proof>` (live, 2026-11-24). An Isabelle build rejects it (method.ML:155-158), so the lemma is
     not proved although its record is clean."""
-    got = by_name(fill_lemmas.verdicts(PROOF_SYMBOL, facts(Fact("p", 0, [], [], None))))
+    got = by_name(fill_lemmas.verdicts(PROOF_SYMBOL, _recs(Fact("p", 0, [], [], None), names={0: ["p"]})))
     assert got["p"]["verdict"] == fill_lemmas.RESTS
     assert got["p"]["sorry_lines"] == [3]
 
@@ -116,7 +116,8 @@ def test_a_fill_row_resting_on_eval_is_proved_with_its_oracle_in_the_body() -> N
 
 def test_a_lemma_resting_on_eval_is_proved_and_names_the_oracle() -> None:
     got = by_name(fill_lemmas.verdicts(PROOF_SYMBOL[:1] + [cmd(1, "by", 1, "qed", 14)],
-                                       facts(Fact("p", 0, ["Code_Evaluation.holds_by_evaluation"], [], None))))
+                                       _recs(Fact("p", 0, ["Code_Evaluation.holds_by_evaluation"], [], None),
+                                             names={0: ["p"]})))
     assert got["p"]["verdict"] == fill_lemmas.PROVED
     assert got["p"]["oracles"] == ["Code_Evaluation.holds_by_evaluation"]
     assert got["p"]["error"] is None
@@ -157,3 +158,125 @@ def test_a_late_proof_nulls_the_lemmas_with_a_cause_the_lsp_words() -> None:
     said = " ".join(fill_advice._lemma_advice({"status": "done", "lemmas": None, "final_check": fc},  # pylint: disable=protected-access
                                               fc)[0])
     assert "no reason given" not in said and "line 2" in said
+
+
+# ---- item 3, LEMMA8-3 / LEMMA8-5 / MCPREC8-1 / RMV8-1 / RMV8-2: `cannot_be_read` says why (owner D4) --
+
+from server.app.services.fill_lemmas import Records  # noqa: E402
+
+
+def _recs(*rows: Fact, names: Any, complete: bool = True) -> Records:
+    """A record as ``lemma_records`` reads it: the facts, and each goal statement's names as
+    Isabelle's statement grammar reads them (by the report index of the statement's command)."""
+    return Records(list(rows), complete, None, names)
+
+
+def _advice(lemmas: Any) -> str:
+    pytest = __import__("pytest")
+    pytest.importorskip("mcp")
+    from mcp_servers.lsp import fill_advice  # pylint: disable=import-outside-toplevel
+    body = {"status": "done", "lemmas": lemmas, "final_check": {"status": "confirmed", "cause": None}}
+    return " ".join(fill_advice._lemma_advice(body, body["final_check"])[0])  # pylint: disable=protected-access
+
+
+# lemma fa: "A & B"           (1)
+#   apply (rule conjI)        (2)
+#   apply simp                (3)
+#   done                      (4)   fails: a goal is left; `done` never forks, so no fact is stored
+# lemma ok: "C" by simp       (5)
+DONE_FAILS = [cmd(0, "lemma", 1, GOAL), cmd(1, "apply", 2, "prf_script"), cmd(2, "apply", 3, "prf_script"),
+              cmd(3, "done", 4, "qed_script", 3, "failed", "Failed to finish proof\nAt command \"done\""),
+              cmd(4, "lemma", 5, GOAL), cmd(5, "by", 5, "qed", 18)]
+
+
+def test_a_named_lemma_whose_proof_failed_is_named_and_says_failed_proof() -> None:
+    """LEMMA8-3: `fa` stores no fact (its `done` failed). Isabelle's grammar names it, and its
+    report holds the failed command: `cannot_be_read`, cause `failed_proof`, Isabelle's error."""
+    got = by_name(fill_lemmas.verdicts(DONE_FAILS, _recs(Fact("ok", 4, [], [], None),
+                                                         names={0: ["fa"], 4: ["ok"]})))
+    fa = got["fa"]
+    assert (fa["line"], fa["verdict"], fa["cause"]) == (1, "cannot_be_read", "failed_proof")
+    assert fa["error"] == "Failed to finish proof"
+    assert (got["ok"]["verdict"], got["ok"]["cause"]) == ("proved", None)
+    said = _advice(list(got.values()))
+    assert "`fa` (line 1)" in said and "unnamed" not in said
+
+
+def test_a_lemma_given_up_by_oops_says_failed_proof() -> None:
+    """LEMMA8-3: `oops` (Isabelle's `qed_global` kind) forgets the proof: no fact, no error."""
+    oops = [cmd(0, "lemma", 1, GOAL), cmd(1, "apply", 2, "prf_script"), cmd(2, "oops", 3, "qed_global")]
+    (got,) = fill_lemmas.verdicts(oops, _recs(names={0: ["g"]})) or []
+    assert (got["name"], got["verdict"], got["cause"]) == ("g", "cannot_be_read", "failed_proof")
+    assert "oops" in got["error"]
+
+
+def test_an_unnamed_lemma_says_unnamed_and_the_lsp_says_name_it() -> None:
+    """LEMMA8-5 / MCPREC8-1: an unnamed lemma stores no fact; the LSP must not tell the agent a
+    proof failed (it would loop), but to name it."""
+    unnamed = [cmd(0, "lemma", 1, GOAL), cmd(1, "by", 1, "qed", 20)]
+    (got,) = fill_lemmas.verdicts(unnamed, _recs(names={0: []})) or []
+    assert (got["name"], got["verdict"], got["cause"]) == (None, "cannot_be_read", "unnamed")
+    said = _advice([got])
+    assert "name it" in said.lower() and "Fix that proof" not in said and "failed" not in said
+
+
+def test_a_record_that_could_not_be_read_says_read_failed() -> None:
+    unnamed = [cmd(0, "lemma", 1, GOAL), cmd(1, "by", 1, "qed", 20)]
+    (got,) = fill_lemmas.verdicts(unnamed, Records([], False, "the query timed out", None)) or []
+    assert (got["verdict"], got["cause"]) == ("cannot_be_read", "read_failed")
+    assert "the query timed out" in got["error"]
+    (cut,) = fill_lemmas.verdicts(unnamed, _recs(names={0: ["k"]}, complete=False)) or []
+    assert (cut["name"], cut["cause"]) == ("k", "read_failed") and "incomplete" in cut["error"]
+    said = _advice([got])
+    assert "could not read" in said and "Fix that proof" not in said
+
+
+def test_a_failed_proof_inside_a_stored_lemma_says_failed_proof() -> None:
+    recs = _recs(Fact("d", 0, [], [], "Failed to apply initial proof method"), names={0: ["d"]})
+    (got,) = fill_lemmas.verdicts([cmd(0, "lemma", 1, GOAL), cmd(1, "by", 1, "qed", 14)], recs) or []
+    assert (got["cause"], got["error"]) == ("failed_proof", "Failed to apply initial proof method")
+    said = _advice([got])
+    assert "Fix that proof" in said
+
+
+def test_a_statement_is_called_by_the_names_isabelles_grammar_reads() -> None:
+    """`lemma foo: shows a: … and b: …`: the names in Isabelle's order, not the facts' sorted."""
+    report = [cmd(0, "lemma", 1, GOAL), cmd(1, "by", 1, "qed", 40)]
+    recs = _recs(Fact("a", 0, [], [], None), Fact("b", 0, [], [], None), Fact("foo", 0, [], [], None),
+                 names={0: ["foo", "a", "b"]})
+    (got,) = fill_lemmas.verdicts(report, recs) or []
+    assert (got["name"], got["verdict"]) == ("foo, a, b", "proved")
+
+
+def test_a_fact_with_no_binding_place_is_never_placed_by_matching_the_text() -> None:
+    """RMV8-1: the stand-in that placed a fact on a statement by its name in the text is gone; a
+    fact is placed only by the report index of the command that bound it (Isabelle's record)."""
+    import inspect  # pylint: disable=import-outside-toplevel
+    assert not hasattr(fill_lemmas, "_placed") and not hasattr(fill_lemmas, "_source")
+    assert list(inspect.signature(fill_lemmas.verdicts).parameters) == ["commands", "records"]
+    report = [cmd(0, "lemma", 1, GOAL), cmd(1, "by", 1, "qed", 14)]
+    (got,) = fill_lemmas.verdicts(report, _recs(Fact("a", None, ["skip_proof"], [], None), names={0: ["a"]})) or []
+    assert got["verdict"] == "cannot_be_read" and got["rests_on"] == []
+
+
+def test_the_record_carries_each_statements_names() -> None:
+    class _S:
+        def fact_records(self, _budget: float) -> Any:
+            return {"ok": True, "complete": True,
+                    "facts": [{"fact": "Scratch.a", "name": "a", "index": 0, "oracles": [], "rests_on": [],
+                               "error": None}],
+                    "statements": [{"index": 0, "line": 1, "kind": GOAL, "names": ["a"]},
+                                   {"index": 2, "line": 2, "kind": GOAL, "names": []}]}
+    recs = fill_lemmas.lemma_records(_S())
+    assert recs == Records([Fact("a", 0, [], [], None)], True, None, {0: ["a"], 2: []})
+
+
+def test_one_goal_kind_isabelles_goal_statement_kind() -> None:
+    """RMV8-2: Scala lists the statements by Isabelle's goal-statement kind (Keyword.THY_GOAL_STMT),
+    the kind the Python verdicts read from the report; no field nobody reads."""
+    scala = (ROOT / "server/repl/src/main/scala/repl/document_utils.scala").read_text(encoding="utf-8")
+    json_ = scala[scala.index("def fact_records_json("):scala.index("def fill_check_budget_ms(")]
+    assert "Keyword.THY_GOAL_STMT" in json_ and "theory_goal_kinds" not in json_
+    assert fill_lemmas.GOAL_KIND == "thy_goal_stmt"
+    for gone in ('"command" ->',):
+        assert gone not in json_

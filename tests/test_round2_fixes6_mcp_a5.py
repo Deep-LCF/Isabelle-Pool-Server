@@ -55,8 +55,8 @@ def _row(line: int, outcome: str, **extra: Any) -> Dict[str, Any]:
 
 def _lemma(name: Optional[str], line: int, verdict: str, **extra: Any) -> Dict[str, Any]:
     """A lemma verdict as the contract §2 states it."""
-    lemma: Dict[str, Any] = {"name": name, "line": line, "verdict": verdict, "rests_on": [],
-                             "sorry_lines": [], "error": None}
+    lemma: Dict[str, Any] = {"name": name, "line": line, "verdict": verdict, "cause": None, "rests_on": [],
+                             "sorry_lines": [], "oracles": [], "error": None}
     lemma.update(extra)
     return lemma
 
@@ -178,12 +178,18 @@ def test_a5_a_lemma_resting_on_sorried_theorems_and_sorry_lines_is_named():
 
 
 def test_a5_a_lemma_whose_record_cannot_be_read_gives_isabelle_s_error():
+    """A failed proof (``cause: failed_proof``, owner D4, seventh round) is worded as one; a body
+    with no ``cause`` (an older server) gets the neutral line, never "a proof failed"."""
     error = "Failed to finish proof (line 6 of \"T.thy\")"
-    body = _body([_row(3, "proved")], lemmas=[_lemma("a", 2, "cannot_be_read", error=error)])
+    body = _body([_row(3, "proved")], lemmas=[_lemma("a", 2, "cannot_be_read", error=error,
+                                                     cause="failed_proof")])
     advice = _advice(body)
     print("A5 lemma unread:", advice)
     (line,) = [a for a in advice if a.startswith("Lemma(s) whose record cannot be read")]
     assert "`a` (line 2)" in line and error in line and "failed" in line
+    older = _advice(_body([_row(3, "proved")], lemmas=[_lemma("a", 2, "cannot_be_read", error=error)]))
+    (line,) = [a for a in older if a.startswith("Lemma(s) whose record cannot be read")]
+    assert "does not say why" in line and "a proof in each failed" not in line
 
 
 def test_a5_proved_lemmas_are_named_as_proved():

@@ -52,4 +52,25 @@ val _ = cases |> List.app (fn (c: case_) =>
     with_state "lemma" (#label c) mode (lines [#host c, #text c, #rest c])
       (checking mode (lemma_answer c))));
 
+(* the names each statement source binds (seventh round D4): Isabelle's own statement grammar
+   (IPS_Strict.goal_names), as the final check asks for them with its records; an unnamed
+   statement binds none, a source that is no statement none *)
+val statement_sources = [
+  "lemma fa: \"(1::nat) + 1 = 2\"",
+  "lemma \"(1::nat) + 1 = 2\"",
+  "lemma \"\": \"(1::nat) + 1 = 2\"",
+  "theorem t [simp]: \"(0::nat) + 0 = 0\"",
+  "lemma shows a: \"(1::nat) = 1\" and b: \"(2::nat) = 2\"",
+  "lemma c: assumes h: \"(x::nat) = 1\" shows \"x + 0 = 1\"",
+  "schematic_goal s: \"?x = (1::nat)\"",
+  "corollary (in order) d: \"x <= x\"",
+  "proposition p_1': \"True\"",
+  "by simp"];
+val _ = modes |> List.app (fn mode =>
+  with_state "statement" "names of statement sources" mode "lemma sn: \"True\" by simp"
+    (checking mode (fn st =>
+      Repl.goal_names st statement_sources
+      |> map (fn l => (case space_explode "\t" l of [_, k, ns] => k ^ ":" ^ ns | _ => "malformed"))
+      |> space_implode " | ")));
+
 val _ = Execution.reset ();

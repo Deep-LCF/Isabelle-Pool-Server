@@ -48,8 +48,12 @@ REPORT = [cmd(0, "lemma", 1, GOAL), cmd(1, "by", 1, "qed", 14),
           cmd(12, "lemma", 9, GOAL), cmd(13, "by", 9, "qed", 14, "failed", "Failed to apply initial proof method")]
 
 
+#: each goal statement's names as Isabelle's grammar reads them (Scala's `statements`), by report index
+NAMES = {0: ["a"], 2: ["b"], 10: [], 12: ["d"]}
+
+
 def facts(*rows: Fact, complete: bool = True) -> Records:
-    return Records(list(rows), complete, None)
+    return Records(list(rows), complete, None, NAMES)
 
 
 def by_name(lemmas: Optional[List[Dict[str, Any]]]) -> Dict[Any, Dict[str, Any]]:
@@ -63,12 +67,14 @@ def test_one_verdict_per_goal_statement_by_isabelles_keyword_kinds() -> None:
     lemmas = fill_lemmas.verdicts(REPORT, recs)
     assert [(lem["name"], lem["line"]) for lem in lemmas or []] == [("a", 1), ("b", 2), (None, 8), ("d", 9)]
     got = by_name(lemmas)
-    assert got["a"] == {"name": "a", "line": 1, "verdict": "proved", "rests_on": [], "sorry_lines": [],
-                        "oracles": [], "error": None}
+    assert got["a"] == {"name": "a", "line": 1, "verdict": "proved", "cause": None, "rests_on": [],
+                        "sorry_lines": [], "oracles": [], "error": None}
     # an unused `have … sorry`: Isabelle's record is clean, the text still holds sorry (decision 3)
     assert (got["b"]["verdict"], got["b"]["sorry_lines"]) == ("rests_on_sorry", [4])
     assert got["d"]["verdict"] == "cannot_be_read" and "Failed to apply initial proof method" in got["d"]["error"]
+    assert got["d"]["cause"] == "failed_proof"
     assert got[8]["verdict"] == "cannot_be_read" and "no fact" in got[8]["error"]  # unnamed: no record
+    assert got[8]["cause"] == "unnamed"  # owner D4 (seventh round)
 
 
 def test_a_lemma_whose_record_holds_skip_proof_rests_on_sorry_and_names_what_the_walk_names() -> None:
@@ -89,20 +95,6 @@ def test_a_record_that_could_not_be_read_proves_nothing_but_a_sorry_in_the_text_
     got = by_name(fill_lemmas.verdicts(REPORT, Records([], False, "the query timed out")))  # by line: no names
     assert got[1]["verdict"] == "cannot_be_read" and "the query timed out" in got[1]["error"]
     assert got[2]["verdict"] == "rests_on_sorry" and got[2]["sorry_lines"] == [4]
-
-
-def test_a_record_that_lists_only_facts_with_an_oracle_proves_no_lemma_it_does_not_list() -> None:
-    """The record IPS reads today (``strict_after``'s rows) lists only facts with an oracle or a
-    failed proof, with no binding place: a fact is placed on a statement by its name, and a lemma
-    with no row cannot be told from an unnamed one, so it is not proved."""
-    recs = facts(Fact("a", None, ["skip_proof"], [], None), complete=False)
-    texts = 'lemma a: "A" by simp\nlemma b: "B"\nproof -\n  have h: "H" sorry\n  show ?thesis by simp\nqed\n'
-    got = by_name(fill_lemmas.verdicts(REPORT[:9], recs, texts))
-    assert got["a"]["verdict"] == "rests_on_sorry"
-    assert got[2]["verdict"] == "rests_on_sorry"  # its sorry, from the text; its name is unknown here
-    recs2 = facts(complete=False)
-    got2 = by_name(fill_lemmas.verdicts(REPORT[:2], recs2, texts))
-    assert got2[1]["verdict"] == "cannot_be_read" and "only facts" in got2[1]["error"]
 
 
 def test_a_report_without_keyword_kinds_gives_no_lemmas() -> None:
@@ -131,14 +123,14 @@ def test_join_the_records_come_from_isabelles_fact_records_placed_by_index() -> 
     fact, clean ones too, each with the report index of the command that bound it) and keeps its
     ``complete`` flag; a failed read or a reply that says not ok proves nothing."""
     sess = _Recorded({"ok": True, "complete": True, "facts": [
-        {"fact": "Scratch.hc", "name": "hc", "index": 9, "line": 10, "command": "lemma",
-         "kind": "thy_goal_stmt", "oracles": ["skip_proof"], "rests_on": ["ha"], "error": None},
-        {"fact": "Scratch.ok", "name": "ok", "index": 11, "line": 12, "command": "lemma",
-         "kind": "thy_goal_stmt", "oracles": [], "rests_on": [], "error": None}],
-        "statements": [{"index": 9, "line": 10, "command": "lemma", "kind": "thy_goal_stmt"}]})
+        {"fact": "Scratch.hc", "name": "hc", "index": 9, "oracles": ["skip_proof"], "rests_on": ["ha"],
+         "error": None},
+        {"fact": "Scratch.ok", "name": "ok", "index": 11, "oracles": [], "rests_on": [], "error": None}],
+        "statements": [{"index": 9, "line": 10, "kind": "thy_goal_stmt", "names": ["hc"]},
+                       {"index": 11, "line": 12, "kind": "thy_goal_stmt", "names": ["ok"]}]})
     recs = fill_lemmas.lemma_records(sess)
     assert recs == Records([Fact("hc", 9, ["skip_proof"], ["ha"], None), Fact("ok", 11, [], [], None)],
-                           True, None)
+                           True, None, {9: ["hc"], 11: ["ok"]})
     assert sess.budgets and sess.budgets[0] > 0
     assert fill_lemmas.lemma_records(_Recorded({"ok": False, "error": "timeout"})) == Records([], False, "timeout")
     assert fill_lemmas.lemma_records(_Recorded(RuntimeError("the query timed out"))) == \

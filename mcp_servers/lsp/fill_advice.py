@@ -76,10 +76,25 @@ LEMMAS_RESTING = (
     "final load, and the `sorry` left in their text): {items}. Prove or fix the theorems each "
     "names (a false lemma makes anything provable) and the lines where a `sorry` is left, then "
     "call isabelle_fill_sorries again on the written file.")
+# `cannot_be_read`, worded by its `cause` (owner D4, seventh round; the server's words)
+FAILED_PROOF, UNNAMED, READ_FAILED = "failed_proof", "unnamed", "read_failed"
 LEMMAS_UNREAD = (
     "Lemma(s) whose record cannot be read, so not proved (a proof in each failed): {items}. Fix "
     "that proof (isabelle_diagnostic_messages(file_path) shows it once patched_text is in the "
     "file), then call isabelle_fill_sorries again.")
+LEMMAS_UNNAMED = (
+    "Unnamed statement(s), so not proved: Isabelle stores no fact for an unnamed statement and "
+    "keeps no record of it to read: {items}. Name each one (`lemma my_name: ...`) to have it "
+    "read, then call isabelle_fill_sorries again on the written file.")
+LEMMAS_NOT_READ = (
+    "Lemma(s) not proved because IPS could not read Isabelle's record of them (no verdict on "
+    "their proofs): {items}. Write patched_text to the file and load it with "
+    "isabelle_diagnostic_messages(file_path): its `used_sorry` says whether the text still rests "
+    "on sorry.")
+LEMMAS_UNREAD_NEUTRAL = (
+    "Lemma(s) whose record cannot be read, so not proved: {items}. This server does not say why "
+    "(no `cause`): read each one's error.")
+_UNREAD_BY_CAUSE = {FAILED_PROOF: LEMMAS_UNREAD, UNNAMED: LEMMAS_UNNAMED, READ_FAILED: LEMMAS_NOT_READ}
 LEMMAS_PROVED = ("Proved in patched_text (Isabelle's record: no sorry, no oracle; no `sorry` "
                  "left in their text): lemma(s) {items}.")
 # `lemmas: null` once the job is over: no final load ran, so no lemma was checked as a whole.
@@ -177,14 +192,17 @@ def _lemma_advice(body: Dict[str, Any], final: Dict[str, Any]) -> Tuple[List[str
     rows = [lm for lm in lemmas if isinstance(lm, dict)]
     resting = [f"{_label(lm)} {_resting(lm)}" for lm in rows
                if lm.get("verdict") == RESTS_ON_SORRY]
-    unread = [f"{_label(lm)}: {lm.get('error') or 'no error given'}" for lm in rows
-              if lm.get("verdict") == CANNOT_BE_READ]
+    unread: Dict[str, List[str]] = {}
+    for lm in rows:
+        if lm.get("verdict") == CANNOT_BE_READ:
+            text = _UNREAD_BY_CAUSE.get(str(lm.get("cause")), LEMMAS_UNREAD_NEUTRAL)
+            unread.setdefault(text, []).append(f"{_label(lm)}: {lm.get('error') or 'no error given'}")
     proved = [_label(lm) for lm in rows if lm.get("verdict") == PROVED]
     advice = []
     if resting:
         advice.append(LEMMAS_RESTING.format(items="; ".join(resting)))
-    if unread:
-        advice.append(LEMMAS_UNREAD.format(items="; ".join(unread)))
+    for text, items in unread.items():
+        advice.append(text.format(items="; ".join(items)))
     if proved:
         advice.append(LEMMAS_PROVED.format(items=", ".join(proved)))
     return advice, False

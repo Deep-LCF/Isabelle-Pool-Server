@@ -141,14 +141,8 @@ def rejections(plan: Plan, commands: List[Dict[str, Any]]) -> Tuple[Dict[int, st
         row = max(owners, key=lambda o: o[0])[1]
         seen.add(id(row))
         if c.get("status") != "ok" and id(row) not in out:
-            out[id(row)] = _error_of(c)
+            out[id(row)] = fill_patch.command_error(c)
     return out, [r for r, _s in plan.rows if id(r) not in seen]
-
-
-def _error_of(c: Dict[str, Any]) -> str:
-    said = [str(m["text"]) for m in c.get("messages") or [] if m.get("sev") == "error" and m.get("text")]
-    return said[0].splitlines()[0] if said else (
-        f"its command {c.get('kind')} at line {c.get('line')} is {c.get('status') or 'not reported'}")
 
 
 # ----------------------------------------------------------------- the load
@@ -393,7 +387,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                     r.confirmed = True
             if not rejected:
                 if loaded.records is not None and plan.text == job.patched_text()[0]:  # no late proof
-                    job.lemmas = fill_lemmas.verdicts(loaded.commands, loaded.records, plan.text)
+                    job.lemmas = fill_lemmas.verdicts(loaded.commands, loaded.records)
                 if unseen:
                     lines = ", ".join(str(r.target.line) for r in unseen)
                     _set(job, "not_confirmed", n, f"the load's report holds no command where the proofs at line "

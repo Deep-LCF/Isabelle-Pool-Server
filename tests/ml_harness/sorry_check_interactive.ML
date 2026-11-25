@@ -2,7 +2,9 @@
    query checks each method it found ("<kind>=<why>\t<method>": clean, rests_on_sorry with the
    names, unchecked with Isabelle's line), and Repl.sledgehammer_results with try0's simp as the
    only prover (sledgehammer_params; no solver runs), its structured lines only (the timings
-   vary). Every case in every mode. With each checked case, the wrap test: each suggestion run as
+   vary). The hammer cases select facts with MePo and learn nothing: the default filter's MaSh
+   part learns across runs (sledgehammer_commands.ML:63-64), so its suggestions drift between
+   records. Every case in every mode. With each checked case, the wrap test: each suggestion run as
    Isar commands at the host itself ("ok" when it ran and, for a last `apply`, closed a subgoal,
    as Sledgehammer means it to), which the check's verdict must follow (checked or not). *)
 
@@ -33,16 +35,21 @@ fun checked_case label host i methods =
     (with_state "checked" label mode host (checking mode (checked_answer i methods));
      with_state "wrap checked" label mode host (checking mode (direct_methods methods))));
 
-fun hammer_answer st =
-  Repl.sledgehammer_results 20 1 st
+fun hammer_answer_at i st =
+  Repl.sledgehammer_results 20 i st
   |> filter (fn l => exists (fn p => String.isPrefix p l)
       ["outcome=", "method=", "rests_on_sorry=", "unchecked=", "may_rest_on="])
   |> space_implode " | ";
 
-fun hammer_case label host =
+val hammer_answer = hammer_answer_at 1;
+
+fun hammer_case_with provers i label host =
   modes |> List.app (fn mode =>
-    with_state "hammer" label mode (lines ["sledgehammer_params [provers = \"simp\"]", host])
-      (checking mode hammer_answer));
+    with_state "hammer" label mode
+      (lines ["sledgehammer_params [provers = \"" ^ provers ^ "\", fact_filter = mepo, learn = false]",
+        host])
+      (checking mode (hammer_answer_at i)));
+val hammer_case = hammer_case_with "simp" 1;
 
 val two_sub = lines ["lemma ap: \"f 3 = 0 & True\"", "  apply (rule conjI)"];
 val _ = checked_case "two subgoals: apply, prefer 2 apply, a method that fails" two_sub 1
@@ -64,6 +71,22 @@ val _ = checked_case "a fact whose proof failed"
 val _ = checked_case "a failed earlier case, the later case's clean proof"
   (lines ["lemma lfs: \"(m::nat) + 0 = m\"", "proof (induct m)", "  case 0",
     "  show ?case by (rule conjI)", "next", "  case (Suc m)", "  show ?case"]) 1 ["by simp"];
+
+(* ROW8-1 (seventh round): Sledgehammer's line for subgoal i >= 2 with a `using` clause is
+   `using <facts> prefer i apply <method>` (sledgehammer_proof_methods.ML:230-245). Its leading
+   `using` and `prefer` run at the host, where `prefer 2` sees both subgoals; each closes subgoal 2
+   and rests on no sorry, as the wrap says *)
+val two_using = lines ["lemma r8u: assumes h: \"(x::nat) = y\" shows \"True & x = y\"",
+  "  apply (rule conjI)"];
+val _ = checked_case "subgoal 2, using before prefer" two_using 2
+  ["using h prefer 2 apply blast", "using h prefer 2 apply metis", "prefer 2 apply (simp add: h)"];
+val _ = checked_case "subgoal 1, a using clause, no prefer" two_using 1
+  ["apply (rule TrueI)", "using h apply simp"];
+(* Sledgehammer with blast as its prover on subgoal 2: with no preplay, the tactic prover prints
+   try0's own command (sledgehammer_prover_tactic.ML:68-98, 119-121), and try0 ran on the state's
+   first subgoal, so the line is `apply blast` with no `prefer 2`; on subgoal 2 alone it fails, and
+   the check says so (unchecked), as Isabelle would fail it there *)
+val _ = hammer_case_with "blast" 2 "blast only, subgoal 2, try0's line names no subgoal" two_using;
 
 (* the fill hammer's `del:` (sledgehammer_fill): the theory's own facts and the host's local facts
    whose record holds `skip_proof`, but `this` *)
