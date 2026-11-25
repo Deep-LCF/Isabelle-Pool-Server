@@ -62,7 +62,7 @@ class _Manager:
     def _jobs(self) -> Dict[str, _Job]:
         return self.jobs
 
-    async def cancel_job(self, sid: Any, session: Any = None, why: Any = None, **_kw: Any) -> bool:
+    async def cancel_job(self, sid: Any, session: Any = None, **_kw: Any) -> bool:
         self.cancelled.append(str(sid))
         job = self.jobs[str(sid)]
         job.cancelled, job.error, job.status = True, why or job.error, "error"

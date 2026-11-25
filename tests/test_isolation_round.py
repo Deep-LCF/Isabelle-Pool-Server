@@ -366,6 +366,12 @@ class _Monitor:
     last_state = "ok"
     last_snapshot = None
 
+    def read(self) -> None:  # the slots' fresh reading (the memory round): never critical here
+        return None
+
+    def state_for(self, _snap: Any) -> str:
+        return "ok"
+
 
 class _FMgr(fs.FillJobMixin):
     def __init__(self, n_slots: int = 2) -> None:
@@ -375,9 +381,6 @@ class _FMgr(fs.FillJobMixin):
 
     def memory_facts(self, snap: Any = None) -> Dict[str, Any]:
         return {"state": "ok", "retry_after_s": 5}
-
-    def refuse_heavy_if_critical(self, kind: str) -> None:
-        return None
 
     def discard_dead(self, sid: Any, reason: str = "prover_died") -> bool:
         return True

@@ -271,8 +271,8 @@ class FillJobMixin(AtpAttributionMixin):
         session_ops.mark_fill_job(session, job.task)  # a 409 on the session names it (IR-31)
         return job
 
-    async def cancel_job(self, session_id: Any, session: Any = None, why: Optional[str] = None,
-                         final: bool = False, stopped_by: Optional[StoppedBy] = None) -> bool:
+    async def cancel_job(self, session_id: Any, session: Any = None, final: bool = False,
+                         stopped_by: Optional[StoppedBy] = None) -> bool:
         """Cancel (and await) the session's job, if any (review B2: before the backend is
         stopped), then wait until its last step has left the session, so every caller (the
         cancel, release and both closes) may release or close it at once. A step runs in a
@@ -292,7 +292,6 @@ class FillJobMixin(AtpAttributionMixin):
         job.ending = True  # this call closes it (set before any await)
         fill_ends.mark_stopped(job, stopped_by or (StoppedBy.CANCEL if final else StoppedBy.RELEASE))
         job.cancelled, job.stopping = True, True  # terminal only once its steps left (A4)
-        job.error = why or job.error  # a stop by the server, not the caller, ends "error" (G19)
         if job.task is not None and not job.task.done():
             job.task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -310,8 +309,8 @@ class FillJobMixin(AtpAttributionMixin):
         if final and (by is StoppedBy.CANCEL or job.helper_lost):  # a DELETE: the final check (A2)
             await fill_final.run(self, job, sess)  # of patched_text, as the job's own end runs it
         else:  # the server's stop, a release, a close, the reap: no load now (fill_final's docstring)
-            fill_final.skip(job, why or (f"the job stopped ({job.error})" if job.error
-                                         else fill_ends.STOP_REASONS[by]),
+            fill_final.skip(job, (f"the job stopped ({job.error})" if job.error
+                                  else fill_ends.STOP_REASONS[by]),
                             fill_ends.check_cause(by) or CheckCause.SESSION_LOST)
         job.stopping = False  # every row's reason, then the status: one that never ran too (A6)
         close_rows(job)

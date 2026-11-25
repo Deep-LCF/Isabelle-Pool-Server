@@ -181,9 +181,6 @@ class _Manager:
     def get_session(self, session_id, lease_id=None, require_lease=True):
         return self.session
 
-    def refuse_heavy_if_critical(self, kind):
-        return None
-
     def discard_dead(self, sid, reason="prover_died"):
         return True
 
