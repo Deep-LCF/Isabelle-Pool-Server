@@ -53,8 +53,9 @@ class CheckCause(str, Enum):
     JOB_ERROR = "job_error"              # the job's own exception
     LOAD_FAILED = "load_failed"          # a load that timed out, was refused or failed
     SECOND_CHECK = "second_check"        # the second check still disagreed
-    LATE_PROOF = "late_proof"            # a proof landed after the final load: its lemma verdicts are
-    #                                      for the text it loaded, not for patched_text (LEMMA8-6)
+    LATE_PROOF = "late_proof"            # a proof landed after the final check fixed its text, which
+    #                                      had no other cause: no load covered it (LEMMA8-6; a late
+    #                                      proof never replaces another cause, owner 2026-11-25)
 
 
 #: The rows' reason when an end that stops the job names no text of its own (EVAL5-3: a

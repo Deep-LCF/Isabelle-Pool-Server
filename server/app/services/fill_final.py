@@ -266,37 +266,35 @@ def _methods(job: Any) -> Dict[int, List[Optional[str]]]:
 
 
 def after_end(job: Any, row: Any) -> None:
-    """A result that landed after the final load had fixed its text (a step that outlasted the
+    """A result that landed after the final check had fixed its text (a step that outlasted the
     cancel's wait, J1; fourth fix round A2, FILL5-2). A result that is no proof changed nothing.
-    A late proof changed ``patched_text``: no load covered it, so its ``confirmed`` stays null.
-    After a load that ran, the lemma verdicts are for the text that load read, not for
-    ``patched_text``, so there are none, and ``final_check`` says why (``cause: late_proof``, the
-    line; seventh round, LEMMA8-6). When no load ran, its own cause still says why (FILL9-2); when
-    none was needed, the late proof is the cause, and no load checked it."""
+    A late proof changed ``patched_text``: no load covered it, so its ``confirmed`` stays null, and
+    the one rule of ``_mark_late`` applies (owner, 2026-11-25: "a")."""
     if getattr(row, "outcome", None) != SH_PROVED or not getattr(row, "replacement", None):
         return
     fc = getattr(job, "final_check", None)
     if fc is None:
         return
-    if not fc.get("loads"):
-        if fc.get("cause") is None:  # nothing was needed when the job ended
-            _mark_late(job, [row.target.line], "arrived after the job ended: no load checked it")
-        return
-    _mark_late(job, [row.target.line], "arrived after the final load: the lemma verdicts were for "
-               "the text that load read")
+    _mark_late(job, [row.target.line], "after the final load" if fc.get("loads") else "after the job ended")
 
 
-def _mark_late(job: Any, lines: List[int], what: str) -> None:
-    """``final_check`` for a proof (or proofs) at ``lines`` that no load covered: no lemma
-    verdict, ``cause: late_proof``, and the document no longer holds ``patched_text``."""
+def _mark_late(job: Any, lines: List[int], when: str) -> None:
+    """One rule for a proof (or proofs) at ``lines`` that no load covered (owner, 2026-11-25:
+    "a"; CLOSE-1, CLOSE-2): the lemma verdicts are gone and the document no longer holds
+    ``patched_text``, always; the late proof is the ``cause`` only when the record has none, and
+    never replaces one (a cause says why the check did not run or confirm, which still holds)."""
     fc = job.final_check
     job.lemmas = None
     where = ", ".join(str(n) for n in lines)
-    fc.update(cause=fill_ends.word(CheckCause.LATE_PROOF), reason=f"the proof at line {where} {what}")
-    if fc.get("document_holds_patched_text"):
+    if fc.get("cause") is None:
+        what = ("the lemma verdicts were for the text that load read" if fc.get("loads")
+                else "no load checked it")
+        fc.update(cause=fill_ends.word(CheckCause.LATE_PROOF),
+                  reason=f"the proof at line {where} arrived {when}: {what}")
+    if fc.get("document_holds_patched_text") is not False:  # a note that says why it is false stays
         fc.update(document_holds_patched_text=False,
-                  note=f"the session's document does not hold patched_text (the proof at line "
-                       f"{where} {what.split(':')[0]})")
+                  note=f"the session's document does not hold patched_text (the proof at line {where} "
+                       f"arrived {when})")
 
 
 def _late_lines(job: Any, plan: Plan) -> List[int]:
@@ -415,8 +413,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                     return
                 _set(job, "confirmed" if n == 1 else "dropped", n, None)
                 if late:
-                    _mark_late(job, _late_lines(job, plan), "arrived while the final load ran: the lemma "
-                               "verdicts would be for the text that load read")
+                    _mark_late(job, _late_lines(job, plan), "while the final load ran")
                 return
             before = _methods(job)
             for r, _span in plan.rows:

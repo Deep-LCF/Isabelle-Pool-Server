@@ -280,6 +280,11 @@ def rejected(row: Dict[str, Any]) -> bool:
     return row.get("confirmed") is False
 
 
+def _lines(lines: List[Any]) -> str:
+    """A list of row lines as the advice prints them: ``[3, 3 (leaf 2)]``."""
+    return "[" + ", ".join(str(n) for n in lines) + "]"
+
+
 def _sorry_advice(rows: List[Dict[str, Any]], lemmas: Optional[List[Dict[str, Any]]] = None,
                   again: str = AGAIN) -> List[str]:
     """FILL2-10, by the row's own step check (Q1): a proof found whose own theorem rests on a
@@ -287,7 +292,11 @@ def _sorry_advice(rows: List[Dict[str, Any]], lemmas: Optional[List[Dict[str, An
     those theorems. Each row is checked against the submitted text, where every other target keeps
     its sorry (owner D2, seventh round), so a name in ``rests_on`` may be a lemma this job proved:
     its verdict after the final load is ``proved``. Those rows are told the next job can use it."""
-    blocked = [r for r in rows if r.get("outcome") == RESTS_ON_SORRY and not rejected(r)]
+    # a split leaf is a row of its own here (D2 is the split pass's case; CLOSE-5), named by its
+    # split row's line and its leaf number
+    flat = [r for r in rows] + [dict(lf, line=f"{r.get('line')} (leaf {lf.get('leaf')})")
+                                for r in rows for lf in r.get("leaves") or [] if isinstance(lf, dict)]
+    blocked = [r for r in flat if r.get("outcome") == RESTS_ON_SORRY and not rejected(r)]
     if not blocked:
         return []
 
@@ -301,14 +310,14 @@ def _sorry_advice(rows: List[Dict[str, Any]], lemmas: Optional[List[Dict[str, An
     done = sorted(names & filled)
     if done:
         lines = [r["line"] for r in blocked if set(map(str, r.get("rests_on") or [])) & filled]
-        out.append(f"A proof was found for line(s) {lines}, but it rests on {', '.join(done)}: "
+        out.append(f"A proof was found for line(s) {_lines(lines)}, but it rests on {', '.join(done)}: "
                    f"this job proved {', '.join(done)} in patched_text, but each row is checked "
                    "against the submitted text, where its sorry still stands, so the proof was not "
                    f"used. To use it, write patched_text to the file, then {again}")
     unknown = sorted(names - known)  # a local `have`, a locale's name, or no lemma verdicts (FILL9-3)
     if unknown:
         lines = [r["line"] for r in blocked if set(map(str, r.get("rests_on") or [])) & set(unknown)]
-        out.append(f"A proof was found for line(s) {lines}, but it rests on {', '.join(unknown)}, which "
+        out.append(f"A proof was found for line(s) {_lines(lines)}, but it rests on {', '.join(unknown)}, which "
                    "held sorry in the submitted text (each row is checked against it), so it was not "
                    "used. If this job proved them (their rows here, and patched_text), write "
                    f"patched_text to the file, then {again} Otherwise prove or fix them first (a false "
@@ -319,7 +328,7 @@ def _sorry_advice(rows: List[Dict[str, Any]], lemmas: Optional[List[Dict[str, An
     if lines:
         what = (f"{', '.join(still)}, which still contain(s) sorry" if still
                 else "a sorry that Isabelle's record cannot name (see each row's reason)")
-        out.append(f"A proof was found for line(s) {lines}, but it rests on "
+        out.append(f"A proof was found for line(s) {_lines(lines)}, but it rests on "
                    f"{what}, so it was not used (no lemma is proved from a sorry lemma). Prove those "
                    f"first, or fix them (a false lemma makes anything provable), then {again}")
     return out

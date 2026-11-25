@@ -152,3 +152,97 @@ def test_fill9_3_a_name_no_lemma_verdict_names_is_not_told_it_still_holds_sorry_
     assert "submitted text" in line and "patched_text" in line
     no_lemmas = fill_advice._sorry_advice(rows, None)  # pylint: disable=protected-access
     assert no_lemmas and "submitted text" in no_lemmas[0]
+
+
+# ---- owner, 2026-11-25 ("a"): one rule for a late proof (CLOSE-1, CLOSE-2) ------------------------
+# A late proof always clears the lemma verdicts and the document flag; it becomes the cause only
+# when the record had none, and never replaces one.
+
+
+def _late(fc: dict) -> Any:
+    job = SimpleNamespace(final_check=dict(fc), lemmas=[{"name": "a"}])
+    fill_final.after_end(job, SimpleNamespace(outcome="proved", replacement="by simp",
+                                              target=SimpleNamespace(line=7)))
+    return job
+
+
+def test_close1_a_late_proof_after_a_memory_stop_clears_the_document_flag() -> None:
+    fc = {"status": "not_run", "loads": 0, "reason": "stopped by a memory error", "cause": "memory_error",
+          "document_holds_patched_text": True, "note": "the session's document holds patched_text"}
+    job = _late(fc)
+    got = job.final_check
+    assert (got["cause"], got["reason"]) == ("memory_error", "stopped by a memory error")
+    assert got["document_holds_patched_text"] is False and "line 7" in got["note"]
+    assert job.lemmas is None
+
+
+@pytest.mark.parametrize("cause,status,loads", [
+    ("memory_error", "not_confirmed", 1), ("memory_critical", "not_confirmed", 1), ("max_total_s", "not_confirmed", 1),
+    ("session_lost", "not_confirmed", 1), ("second_check", "not_confirmed", 2), ("load_failed", "not_confirmed", 1),
+    ("job_error", "not_confirmed", 1), ("memory_critical", "not_run", 0), ("release", "not_run", 0)])
+def test_close2_a_late_proof_never_replaces_a_cause(cause: str, status: str, loads: int) -> None:
+    fc = {"status": status, "loads": loads, "reason": f"the final load ended ({cause})", "cause": cause,
+          "document_holds_patched_text": True, "note": "holds"}
+    got = _late(fc).final_check
+    assert (got["status"], got["loads"], got["cause"], got["reason"]) == (status, loads, cause, fc["reason"])
+    assert got["document_holds_patched_text"] is False
+
+
+def test_close2_after_a_memory_error_the_lsp_still_advises_no_new_job() -> None:
+    fill_advice = _lsp()
+    fc = {"status": "not_confirmed", "loads": 1, "cause": "memory_error",
+          "reason": "the load ran out of memory (Out of memory); the document was reset",
+          "document_holds_patched_text": False, "note": "the session's document does not hold patched_text"}
+    rows = [{"index": 3, "line": 2, "outcome": "rests_on_sorry", "rests_on": ["h"], "method": None, "reason": "r",
+             "tried": True, "cut_by": None, "confirmed": None, "leaves": None, "per_subgoal": []},
+            {"index": 5, "line": 7, "outcome": "proved", "rests_on": [], "method": "by simp", "reason": None,
+             "tried": True, "cut_by": None, "confirmed": None, "leaves": None, "per_subgoal": []}]
+    body = {"status": "cancelled", "n": 2, "done": 2, "filled": 1, "results": rows, "lemmas": None,
+            "patched_text": "x", "error": None, "stopped_by": "cancel", "stopping": False, "final_check": dict(fc)}
+    job = _late(fc)
+    after = fill_advice.shape(dict(body, final_check=job.final_check), continuing=False)["advice"]
+    assert not any("call isabelle_fill_sorries again" in a for a in after), after
+
+
+def test_a_late_proof_with_no_cause_is_the_cause() -> None:
+    ran = _late({"status": "confirmed", "loads": 1, "reason": None, "cause": None,
+                 "document_holds_patched_text": True, "note": "holds"}).final_check
+    assert ran["cause"] == "late_proof" and "after the final load" in ran["reason"]
+    none = _late({"status": "not_needed", "loads": 0, "reason": None, "cause": None,
+                  "document_holds_patched_text": True, "note": "holds"}).final_check
+    assert none["cause"] == "late_proof" and "no load checked it" in none["reason"]
+
+
+# ---- CLOSE-5: D2's advice for a split leaf -----------------------------------------------------------
+
+
+def test_close5_a_split_leaf_resting_on_a_target_this_job_proved_gets_the_d2_line() -> None:
+    _lsp()
+    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+
+    def row(line: int, outcome: str, **kw: Any) -> Any:
+        r = {"index": line + 10, "line": line, "outcome": outcome, "method": None, "reason": None, "rests_on": [],
+             "tried": True, "cut_by": None, "confirmed": True, "stage": "hammer", "goal": None, "shape": None,
+             "split": None, "nitpick": None, "leaves": None, "per_subgoal": []}
+        r.update(kw)
+        return r
+
+    leaves = [{"leaf": 1, "outcome": "proved", "method": "by simp", "rests_on": [], "tried": True, "cut_by": None,
+               "confirmed": True},
+              {"leaf": 2, "outcome": "rests_on_sorry", "method": None, "rests_on": ["a"],
+               "reason": "it rests on a, which still contains sorry", "tried": True, "cut_by": None,
+               "confirmed": None}]
+    rows = [row(1, "proved", method="by simp", stage="try0"),
+            row(3, "split", method="apply (intro conjI)\nsubgoal by simp\nsubgoal sorry\ndone", stage="split",
+                split={"k": 2, "proved": 1}, leaves=leaves, reason="split into 2 leaves, 1 proved")]
+    lemmas = [{"name": "a", "line": 1, "verdict": "proved", "cause": None, "rests_on": [], "sorry_lines": [],
+               "oracles": [], "error": None},
+              {"name": "c", "line": 3, "verdict": "rests_on_sorry", "cause": None, "rests_on": [],
+               "sorry_lines": [5], "oracles": [], "error": None}]
+    body = {"status": "done", "n": 2, "done": 2, "filled": 1, "results": rows, "lemmas": lemmas,
+            "patched_text": "t", "error": None, "stopped_by": None, "stopping": False,
+            "final_check": {"status": "confirmed", "loads": 1, "reason": None, "cause": None,
+                            "document_holds_patched_text": True, "note": None}}
+    advice = fill_tools.shape(body, continuing=False)["advice"]
+    (line,) = [a for a in advice if "this job proved a" in a]
+    assert "3 (leaf 2)" in line
