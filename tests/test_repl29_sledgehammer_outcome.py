@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from server.app.services.fill_sorries import _split_method
+from server.app.fill.fill_patch import _split_method
 from server.app.automation.sledgehammer_results import SH_NONE, SH_PROVED, SH_TIMEOUT, classify_sledgehammer, sledgehammer_fields
 
 D14 = (Path(__file__).resolve().parents[1] / "claude-work/2026-11-15-research-decision-evaluations"

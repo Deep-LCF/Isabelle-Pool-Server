@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from server.app.services.fill_stages import needs_isar_retry
+from server.app.fill.fill_stages import needs_isar_retry
 from server.app.automation.sledgehammer_results import SH_NONE, SH_PROVED, classify_sledgehammer
 
 REPL_ML = Path(__file__).resolve().parents[1] / "server/repl/src/ml/REPL.ML"

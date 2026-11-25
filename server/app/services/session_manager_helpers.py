@@ -28,7 +28,7 @@ from server.app.errors import (
     GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone, SessionNotFound, SessionStartError)
 from server.app.services.session import SessionStatus
 from server.app.services import kept_runs, memory_gc, memory_plan, oom_ranking, reap, session_ops
-from server.app.services.fill_ends import StoppedBy
+from server.app.fill.fill_ends import StoppedBy
 from server.app.services.session_memory import expiry_fields, memory_fields
 
 # Single global lock guarding gateway (re)creation across all manager operations.

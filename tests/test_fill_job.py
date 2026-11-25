@@ -11,7 +11,7 @@ import uuid
 import pytest
 
 from server.app.errors import MemoryPressure
-from server.app.services import fill_sorries as fs
+from server.app.fill import fill_sorries as fs
 from server.app.services.session_memory import SessionMemoryMixin
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 
@@ -151,7 +151,7 @@ def test_eta_and_remaining_steps():
         targets=[_target(4, 1, 1), _target(8, 2, 1)],
     )
     job.status = "running"
-    from server.app.services import fill_final  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_final  # pylint: disable=import-outside-toplevel
     check = round(2 * fill_final.wait_s(job), 1)  # the final load still to run (A4, FILL4-4)
     assert job.eta(10.0) == {
         "worst": 130.0 + check,

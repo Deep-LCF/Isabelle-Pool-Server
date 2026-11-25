@@ -9,8 +9,9 @@ import time
 from enum import Enum
 from typing import Any, Optional
 
-from server.app.services.fill_ends import CheckCause, StoppedBy
-from server.app.services.fill_splits import DEADLINE, OUTCOME_SKIPPED, STAGE_SPLIT, reclose
+from server.app.fill.fill_ends import CheckCause, StoppedBy
+from server.app.fill.fill_model import OUTCOME_SKIPPED
+from server.app.fill.fill_splits import DEADLINE, STAGE_SPLIT, reclose
 
 
 def past_deadline(job: Any) -> bool:

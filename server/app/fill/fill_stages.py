@@ -42,20 +42,21 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import BackendRunningTimeout, State, StrictRefused
-from server.app.services import fill_memory, memory_suspension, session_ops
+from server.app.services import memory_suspension, session_ops
+from server.app.fill import fill_memory
 from server.app.sorry_check import fill_checks
 from server.app.strict import strict_steps
 from server.app.services.backend_waits import (
     discard_if_poisoned, fill_check_wait_s, probe_wait_s, read_wait_s, report_call_wait_s, reraise_poisoned,
     reset_wait_s)
-from server.app.services.fill_splits import (  # noqa: F401  (re-exported: the split helpers' old home)
-    DEADLINE, OUTCOME_FALSE, OUTCOME_SKIPPED, OUTCOME_SPLIT, SPLIT_INTRO, SPLIT_SHAPES, STAGE_HAMMER,
-    STAGE_ISAR, STAGE_SPLIT, STAGE_TRY0, close_split, finish_split, group_leaves,
-    leaf_methods_by_split, mark_split, reclose, skeleton_spans, split_leaves, split_skeleton,
-    split_with_leaves, unsplit)
-from server.app.services.fill_cuts import (  # re-exported: their old home (fifth fix round)
-    close_rows as close_rows, cut_by as cut_by, cut_why as cut_why, past_deadline as past_deadline)
-from server.app.services.fill_ends import CheckCause
+from server.app.fill.fill_splits import (
+    OUTCOME_FALSE, OUTCOME_SPLIT, STAGE_HAMMER, STAGE_ISAR, STAGE_SPLIT, STAGE_TRY0, close_split,
+    finish_split, group_leaves, leaf_methods_by_split, mark_split, skeleton_spans, split_leaves,
+    unsplit)
+from server.app.fill.fill_cuts import cut_by, cut_why, past_deadline
+from server.app.fill.fill_model import OUTCOME_PARTIAL, OUTCOME_SKIPPED, StepResult
+from server.app.fill.fill_patch import build_patch, extract_targets, replacement_for
+from server.app.fill.fill_ends import CheckCause
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.core.budgets import fill_check_s, fill_probe_wait_s, http_wait_at_s
 from server.app.automation.sledgehammer_results import SH_PROVED
@@ -81,10 +82,6 @@ def needs_isar_retry(lines: List[str]) -> bool:
     if any(_TRY_THIS_RE.search(r) for r in rows):
         return False
     return any(_RECONSTRUCTION_FAILED_RE.search(r) for r in rows)
-
-
-def is_isar_proof(method: Optional[str]) -> bool:
-    return bool(method) and str(method).lstrip().startswith("proof")
 
 
 def nitpick_verdict(raw: Optional[str]) -> Tuple[str, str]:
@@ -124,7 +121,7 @@ async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dic
         try:
             reply, override = await asyncio.shield(fut)
         except asyncio.CancelledError:  # the job was cancelled: a try0 proof still counts (J1)
-            from server.app.services.fill_results import late_probe  # noqa: PLC0415  (cycle)
+            from server.app.fill.fill_results import late_probe  # noqa: PLC0415  (cycle)
             fut.add_done_callback(lambda f: late_probe(job, result, f))
             raise
     except PastDeadline:  # the lock wait used the rest: the hammer step says why it did not run
@@ -228,7 +225,6 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
                                  f"tried ({retry.reason})"), retry.cut_by
         result.per_subgoal.append(step)
         if step.outcome != SH_PROVED:
-            from server.app.services.fill_sorries import OUTCOME_PARTIAL, StepResult  # noqa: PLC0415
             for i in range(subgoal + 1, max(result.subgoals, 0) + 1):
                 result.per_subgoal.append(StepResult(i, OUTCOME_SKIPPED))
             result.outcome = step.outcome if subgoal == 1 else OUTCOME_PARTIAL
@@ -246,8 +242,6 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
         if subgoal >= max(result.subgoals, 1):
             break
         subgoal += 1
-    from server.app.services.fill_patch import build_patch, replacement_for  # noqa: PLC0415
-    from server.app.services.fill_sorries import OUTCOME_PARTIAL  # noqa: PLC0415
     rep = replacement_for(max(result.subgoals, 1), methods)
     if rep is not None:
         base = job.text if allow_split else (job.pass2_text or job.text)  # a leaf: pass 2's (J3)
@@ -393,7 +387,6 @@ async def release_siblings(manager: Any, siblings: List[Tuple[Any, str]], wait_s
 def new_leaf_targets(commands: List[Dict[str, Any]]) -> List[Any]:
     """The second pass's targets: the sorries whose host is a ``subgoal``
     command, i.e. the leaves the split skeletons introduced."""
-    from server.app.services.fill_patch import extract_targets  # noqa: PLC0415  (cycle)
     return [t for t in extract_targets(commands) if t.host_kind == "subgoal"]
 
 

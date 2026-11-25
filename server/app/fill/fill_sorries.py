@@ -26,49 +26,24 @@ from server.app.core import metrics
 from server.app.core.logging import get_logger
 from server.app.errors import ERROR_KIND_SESSION_POISONED, SessionBusyError
 from server.app.services.atp_attribution import AtpAttributionMixin
-from server.app.services import (backend_waits, fill_ends, fill_final, fill_memory,
-                                 fill_results, fill_splits, fill_stages, memory_suspension, session_ops)
+from server.app.services import (backend_waits, memory_suspension, session_ops)
+from server.app.fill import fill_ends, fill_final, fill_memory, fill_results, fill_splits, fill_stages
 from server.app.sorry_check import fill_checks
-from server.app.services.fill_ends import CheckCause, StoppedBy
+from server.app.fill.fill_ends import CheckCause, StoppedBy
 from server.app.core.budgets import http_wait_at_s
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.automation.sledgehammer_slots import SlotWaitExpired
-from server.app.automation.sledgehammer_results import SH_ERROR, SH_PROVED, classify_sledgehammer
-from server.app.services.unicode_normaliser import ascii_output
+from server.app.automation.sledgehammer_results import SH_ERROR
+from server.app.fill.fill_cuts import close_rows, past_deadline
+from server.app.fill.fill_model import OUTCOME_SKIPPED, StepResult, _classify_step
+from server.app.fill.fill_patch import SorryTarget, build_patch, extract_targets, replacement_for
 
 logger = get_logger(__name__)
 
 STEP_OVERHEAD_S = 30.0  # the Scala overlay budget beyond timeout_s: the true wall bound of a step (review S1)
 TYPICAL_STEP_S = 6.0  # measured: proved steps answer in 2–6 s (research §2)
 
-OUTCOME_SKIPPED = "skipped"
-OUTCOME_PENDING = "pending"  # a status snapshot only: not reached yet while the job runs
-OUTCOME_PARTIAL = "partial"
-
-
-# ------------------------------------------------------- targets and patch
-# (fill_patch.py since the second fix round, the targets since the third: this module sat at
-# its 600-line cap)
-from server.app.services.fill_patch import (  # noqa: E402,F401  (re-exported: their old home)
-    SorryTarget, _locate_sorry, _split_method, build_patch, extract_targets, replacement_for)
-
-
 # ------------------------------------------------------------------- job
-
-
-@dataclass
-class StepResult:
-    """One sledgehammer run on one subgoal."""
-
-    subgoal: int
-    outcome: str
-    method: Optional[str] = None
-    ms: int = 0
-    lines: List[str] = field(default_factory=list)
-    subgoals: int = -1  # the host goal's subgoal count as the backend reported it
-    reason: Optional[str] = None  # for a skipped step: why (e.g. max_total_s while parked)
-    checked: Optional[str] = None  # the whole replacement its check accepted (FILL2-10)
-    cut_by: Any = None  # a skipped step: the end that cut it (fill_ends word; C3)
 
 
 @dataclass
@@ -207,15 +182,6 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
         return fill_results.status_body(self, queue_wait_s, extra)
 
 
-def _classify_step(reply: Dict[str, Any]) -> StepResult:
-    """One ``sledgehammer_at_command`` reply → outcome/method (classifier of 1a)."""
-    lines = [str(l) for l in (reply.get("results") or [])]
-    error = str(reply.get("error")) if reply.get("error") else None
-    outcome, method = classify_sledgehammer(lines, error=error)
-    return StepResult(0, outcome, ascii_output(method), lines=lines or ([error] if error else []),
-                      reason=error if outcome == SH_ERROR else None)  # the row says why (G30)
-
-
 def _ended(job: FillJob) -> None:
     """The status is terminal: the time, the metric, and every caller waiting for the end (C2)."""
     job.finished_at = time.time()
@@ -234,7 +200,7 @@ def _cancelled(job: FillJob) -> bool:
     if outside:
         fill_ends.mark_stopped(job, StoppedBy.SESSION_LOST)
     else:
-        fill_stages.close_rows(job)
+        close_rows(job)
     return outside
 
 
@@ -347,7 +313,7 @@ class FillJobMixin(AtpAttributionMixin):
                                          else fill_ends.STOP_REASONS[by]),
                             fill_ends.check_cause(by) or CheckCause.SESSION_LOST)
         job.stopping = False  # every row's reason, then the status: one that never ran too (A6)
-        fill_stages.close_rows(job)
+        close_rows(job)
         _ended(job)
         return True
 
@@ -460,9 +426,9 @@ class FillJobMixin(AtpAttributionMixin):
         job.stopping = False
         if failed is not None:
             job.status = "error"
-            fill_stages.close_rows(job, f"not tried: the job failed ({failed})", CheckCause.JOB_ERROR)
+            close_rows(job, f"not tried: the job failed ({failed})", CheckCause.JOB_ERROR)
         else:
-            fill_stages.close_rows(job)
+            close_rows(job)
         _ended(job)
 
     async def _run_split_pass(self, job: FillJob, session: Any, slots: Any) -> None:
@@ -486,7 +452,7 @@ class FillJobMixin(AtpAttributionMixin):
                 job.parked_reason = None
 
         took: List[bool] = []
-        if fill_stages.past_deadline(job):  # no step starts after max_total_s (J12)
+        if past_deadline(job):  # no step starts after max_total_s (J12)
             return StepResult(subgoal, OUTCOME_SKIPPED, reason="max_total_s ran out before this step",
                               cut_by=CheckCause.MAX_TOTAL_S)
 
@@ -495,7 +461,7 @@ class FillJobMixin(AtpAttributionMixin):
                 await slots.acquire(parkable=True, on_wait=on_wait,
                                     deadline=job.created_at + job.max_total_s)
                 took.append(True)
-                if fill_stages.past_deadline(job):  # the lock wait used the rest (J12)
+                if past_deadline(job):  # the lock wait used the rest (J12)
                     took.clear()
                     await slots.release()
                     raise SlotWaitExpired(None)

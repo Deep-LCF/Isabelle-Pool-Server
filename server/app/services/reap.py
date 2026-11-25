@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from server.app.services import fill_final
+from server.app.fill import fill_rows
 
 
 def judged(session: Any, lease: Optional[str], bound: float, seen: float) -> bool:
@@ -38,7 +38,7 @@ def still_judged(manager: Any, sid: Any, lease: Optional[str], bound: float, see
 def ended_job(manager: Any, sid: Any, why: str) -> Dict[str, Any]:
     """The ``extra`` of an end that leaves no job to read (a discard, a gateway restart, the reaper;
     FILLEND6-5, FILLEND7-4): the session's fill job's last state as ``fill_job``, as
-    ``fill_final.ended_record`` gives it (G18, FILL4-1), or nothing without a job. Read before the end forgets the job;
+    ``fill_rows.ended_record`` gives it (G18, FILL4-1), or nothing without a job. Read before the end forgets the job;
     the caller binds the record to the session's lease (the reaper's close re-checks the judged
     lease under the pool's lock, ``judged``; END8-4)."""
     job = manager.fill_status(sid) if hasattr(manager, "fill_status") else None
@@ -46,4 +46,4 @@ def ended_job(manager: Any, sid: Any, why: str) -> Dict[str, Any]:
         return {}
     running = job.get("status") in ("queued", "running")  # a finished job's record says the
     # gone session's document holds no patched_text (FILLEND7-4)
-    return {"fill_job": fill_final.ended_record(job, f"the job stopped: {why}" if running else why)}
+    return {"fill_job": fill_rows.ended_record(job, f"the job stopped: {why}" if running else why)}

@@ -127,7 +127,7 @@ def test_a_lemma_resting_on_eval_is_proved_and_names_the_oracle() -> None:
 
 from types import SimpleNamespace  # noqa: E402
 
-from server.app.services import fill_final  # noqa: E402
+from server.app.fill import fill_final  # noqa: E402
 
 
 def _ended_job() -> SimpleNamespace:

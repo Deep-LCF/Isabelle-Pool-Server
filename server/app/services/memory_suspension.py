@@ -41,7 +41,8 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from server.app.core.config import Memory
 from server.app.core.logging import get_logger
 from server.app.errors import MEMORY_CHECK, MemoryPressure, Retry, State
-from server.app.services import clean_start, fill_ends, safety_net
+from server.app.services import clean_start, safety_net
+from server.app.fill import fill_ends
 from server.app.services.memory_hooks import kind_for
 from server.app.strict.strict_steps import _rolled_back, reset_document
 from server.app.errors import ERROR_KIND_MEMORY

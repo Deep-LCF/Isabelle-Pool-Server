@@ -15,7 +15,7 @@ from server.app.errors import GatewayUnavailable, SessionBusyError, SessionStart
 from server.app.services.backend_reaper import BackendReaperMixin
 from server.app.services import clean_start, memory_gc, memory_plan, oom_ranking
 from server.app.services.memory_monitor import MemoryMonitor
-from server.app.services.fill_sorries import FillJobMixin
+from server.app.fill.fill_sorries import FillJobMixin
 from server.app.services.memory_policy import MemoryPolicyMixin
 from server.app.services.session import SessionStatus, _Isabelle_Session
 from server.app.services.session_memory import MemoryAwareSession

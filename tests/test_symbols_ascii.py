@@ -10,8 +10,8 @@ from fastapi.testclient import TestClient
 
 from server.app.core.config import Server
 from server.app.main import app
-from server.app.services import fill_sorries as fs
-from server.app.services import fill_stages as st
+from server.app.fill import fill_sorries as fs
+from server.app.fill import fill_stages as st
 from server.app.services import unicode_normaliser as un
 
 TABLE = {"≤": "\\<le>", "‹": "\\<open>", "›": "\\<close>", "⟹": "\\<Longrightarrow>"}

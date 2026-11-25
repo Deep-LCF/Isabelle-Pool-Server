@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 from server.app.core.logging import get_logger
-from server.app.services import fill_stages
 
 logger = get_logger(__name__)
 
@@ -18,6 +17,10 @@ logger = get_logger(__name__)
 _SINGLE_METHOD_RE = re.compile(r"^(?:(using\s+.+?)\s+)?(by|apply)\s+(.+)$", re.S)
 _TOP_LEVEL_GROUPS_RE = re.compile(r"\)\s*\(")
 
+
+
+def is_isar_proof(method: Optional[str]) -> bool:
+    return bool(method) and str(method).lstrip().startswith("proof")
 
 def _split_method(text: str) -> Optional[Tuple[Optional[str], str, str]]:
     """``(using-clause | None, keyword, method)`` for a single-method proof text
@@ -58,7 +61,7 @@ def replacement_for(subgoals: int, methods: List[str]) -> Optional[str]:
     """
     if subgoals < 1 or len(methods) != subgoals:
         return None
-    if subgoals == 1 and fill_stages.is_isar_proof(methods[0]):
+    if subgoals == 1 and is_isar_proof(methods[0]):
         return methods[0].strip()  # sledgehammer's structured proof (isar stage), verbatim
     parts = [_split_method(m) for m in methods]
     if any(p is None for p in parts):

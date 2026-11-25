@@ -14,7 +14,7 @@ from test_fill_routes import _Session as _RouteSession
 from test_fill_routes import api  # noqa: F401  (fixture)
 
 from server.app.api.v1.schemas.fill_models import FillSorriesRequest
-from server.app.services import fill_stages
+from server.app.fill import fill_stages
 
 
 def test_chunk_mode_is_a_422() -> None:

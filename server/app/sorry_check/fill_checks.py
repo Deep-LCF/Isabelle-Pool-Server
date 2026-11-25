@@ -38,7 +38,7 @@ from server.app.automation.sledgehammer_results import SH_PROVED, SH_RESTS_ON_SO
 OUTCOME_RESTS_ON_SORRY = SH_RESTS_ON_SORRY  # the interactive answers' outcome too
 OUTCOME_ERROR = "error"
 UNNAMED_SORRY = "a sorry that Isabelle's record cannot name (for example `f.simps` after `termination sorry`)"
-S = TypeVar("S")  # fill_sorries.StepResult (that module imports this one)
+S = TypeVar("S")  # fill_model.StepResult (the fill job is a layer above the sorry check)
 
 
 # --------------------------------------------------------- in the operation's thread

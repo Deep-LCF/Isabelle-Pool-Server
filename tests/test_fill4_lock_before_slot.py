@@ -15,7 +15,8 @@ from typing import Any, AsyncIterator, List
 import pytest
 
 from server.app.api.v1 import deps
-from server.app.services import fill_sorries as fs
+from server.app.automation.sledgehammer_results import SH_PROVED
+from server.app.fill import fill_sorries as fs
 from server.app.services import session_ops
 
 
@@ -85,7 +86,7 @@ def test_a_step_waiting_for_its_sessions_lock_holds_no_slot(monkeypatch: pytest.
 
     held_none, step = asyncio.run(go())
     assert held_none
-    assert step.outcome == fs.SH_PROVED and slots.log == ["acquire", "release"]  # type: ignore[union-attr]
+    assert step.outcome == SH_PROVED and slots.log == ["acquire", "release"]  # type: ignore[union-attr]
 
 
 def test_a_busy_session_skips_only_that_step(monkeypatch: pytest.MonkeyPatch) -> None:

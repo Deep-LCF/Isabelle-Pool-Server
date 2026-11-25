@@ -16,7 +16,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from server.app.sorry_check import fill_checks
-from server.app.services.fill_ends import StoppedBy
+from server.app.fill.fill_ends import StoppedBy
 from tests import test_isolation_round as tir
 
 TERMINAL = ("done", "cancelled", "error")

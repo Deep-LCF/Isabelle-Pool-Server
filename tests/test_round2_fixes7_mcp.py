@@ -97,7 +97,7 @@ def test_the_mcps_words_are_the_servers_words() -> None:
     the server's words; this test holds each copy equal to the server's own."""
     from mcp_servers.lsp import fill_advice as fa  # pylint: disable=import-outside-toplevel
     from server.app.sorry_check import fill_checks, fill_lemmas  # pylint: disable=import-outside-toplevel
-    from server.app.services.fill_ends import CheckCause  # pylint: disable=import-outside-toplevel
+    from server.app.fill.fill_ends import CheckCause  # pylint: disable=import-outside-toplevel
     from server.app.automation.sledgehammer_results import SH_PROVED  # pylint: disable=import-outside-toplevel
     assert (fa.PROVED, fa.RESTS_ON_SORRY, fa.CANNOT_BE_READ) == (
         fill_lemmas.PROVED, fill_lemmas.RESTS, fill_lemmas.UNREADABLE)

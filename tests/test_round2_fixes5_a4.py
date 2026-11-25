@@ -10,9 +10,9 @@ import asyncio
 import time
 from typing import Any, Dict, List, Tuple
 
-from server.app.services import fill_final, fill_rows, fill_splits
-from server.app.services import fill_sorries as fs
-from server.app.services.fill_ends import StoppedBy
+from server.app.fill import fill_final, fill_rows, fill_splits
+from server.app.fill import fill_sorries as fs
+from server.app.fill.fill_ends import StoppedBy
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess
 from tests.test_fill_sorry_fix2 import _ans
@@ -71,7 +71,8 @@ def test_fill6_3_a_poisoned_jobs_own_discard_closes_the_job(monkeypatch: Any) ->
     very await. The job is closed as a discard closes it: status ``error``, ``ended`` set, its
     final check settled (nothing to check: ``not_needed``, RV6-2), ``stopped_by: session_lost``."""
     from server.app.errors import SessionPoisoned  # pylint: disable=import-outside-toplevel
-    from server.app.services import backend_waits, fill_stages  # pylint: disable=import-outside-toplevel
+    from server.app.services import backend_waits  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_stages  # pylint: disable=import-outside-toplevel
 
     async def boom(*_a: Any, **_k: Any) -> None:
         raise SessionPoisoned("py4j network error")

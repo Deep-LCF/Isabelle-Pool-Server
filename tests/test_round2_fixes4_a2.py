@@ -13,7 +13,7 @@ import asyncio
 import time
 from typing import Any, List
 
-from server.app.services import fill_final, fill_memory, fill_stages
+from server.app.fill import fill_final, fill_memory, fill_stages
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess
 from tests.test_fill_sorry_fix2 import _ans
@@ -70,7 +70,7 @@ def test_a2_the_final_load_loads_the_planned_text_and_places_the_planned_proofs(
     """``_load`` and ``rejections`` read the plan, never the job: a late result that changes
     ``patched_text`` after the plan was fixed (an earlier row gets a two-line proof) moves no
     span and changes no loaded text."""
-    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_sorries as fs  # pylint: disable=import-outside-toplevel
     text = 'lemma a: "A" sorry\nlemma b: "B" sorry\n'
     cmds = [C(0, "lemma", 1), C(1, "sorry", 1, 14), C(2, "lemma", 2), C(3, "sorry", 2, 14)]
     job = fs.FillJob(session_id="s", text=text, timeout_s=5, max_total_s=60.0, provers="",

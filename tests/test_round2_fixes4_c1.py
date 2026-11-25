@@ -2,7 +2,7 @@
 owner, 2026-11-23, Q4: "the server states a memory stop as a field; the LSP reads only fields, no
 phrases"; EVAL5-3: a release, a close and the reap give distinct causes and reasons).
 
-The contract the LSP MCP is built against (``server/app/services/fill_ends.py``):
+The contract the LSP MCP is built against (``server/app/fill/fill_ends.py``):
 - ``stopped_by`` on the job's status body and on the 404 ``fill_job`` record: null when the job
   ended by itself; else ``memory_error``, ``cancel``, ``release``, ``close``, ``reap`` or
   ``session_lost``;
@@ -22,7 +22,8 @@ from fastapi.testclient import TestClient
 from server.app.dependencies import get_session_manager
 from server.app.errors import State, StrictRefused
 from server.app.main import app
-from server.app.services import fill_ends, memory_suspension
+from server.app.services import memory_suspension
+from server.app.fill import fill_ends
 from tests import test_fill_routes as tfr
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job

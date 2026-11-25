@@ -15,12 +15,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from server.app.services import fill_ends, fill_final, fill_rows, fill_splits, fill_stages
+from server.app.fill import fill_cuts, fill_ends, fill_final, fill_rows, fill_splits, fill_stages
+from server.app.fill.fill_model import OUTCOME_PENDING, OUTCOME_SKIPPED, _classify_step
+from server.app.fill.fill_patch import build_patch, replacement_for
 from server.app.sorry_check import fill_checks
 from server.app.automation.sledgehammer_results import SH_PROVED
 
-OUTCOME_SKIPPED = "skipped"  # fill_sorries.OUTCOME_SKIPPED (that module imports this one)
-OUTCOME_PENDING = "pending"  # fill_sorries.OUTCOME_PENDING
 
 
 def row_body(row: Any, running: bool = False) -> Dict[str, Any]:
@@ -159,8 +159,6 @@ def _finished(fut: Any) -> Any:
 def late_step(job: Any, target: Any, subgoal: int, isar: bool, fut: Any) -> None:
     """Done-callback of a hammer step whose job was cancelled while it ran (J1): a proof of a
     one-subgoal target is the row's result; any other answer is said in the row's reason."""
-    from server.app.services.fill_patch import build_patch, replacement_for  # noqa: PLC0415
-    from server.app.services.fill_sorries import _classify_step  # noqa: PLC0415  (cycle)
     reply, row = _finished(fut), _row_of(job, target)
     if reply is None or row is None or row.outcome != OUTCOME_SKIPPED:
         return
@@ -181,7 +179,7 @@ def late_step(job: Any, target: Any, subgoal: int, isar: bool, fut: Any) -> None
             return
     row.reason = (f"cancelled while this sorry was tried; its last step (subgoal {subgoal}) "
                   f"answered {step.outcome}" + (f": {step.reason}" if step.reason else ""))
-    row.cut_by = fill_stages.cut_by(job)  # the stop left the row unsettled (C3)
+    row.cut_by = fill_cuts.cut_by(job)  # the stop left the row unsettled (C3)
     _reclose_split(job, row)
     fill_final.after_end(job, row)
 
@@ -190,7 +188,7 @@ def _reclose_split(job: Any, row: Any) -> None:
     """A leaf's late result changes its split row: closed again with it (re-audit FILL-1)."""
     split = fill_splits.split_of(job, row)
     if split is not None:
-        fill_splits.reclose(job, split, fill_stages.cut_why(job) or "the job ended", fill_stages.cut_by(job))
+        fill_splits.reclose(job, split, fill_cuts.cut_why(job) or "the job ended", fill_cuts.cut_by(job))
 
 
 def late_probe(job: Any, row: Any, fut: Any) -> None:

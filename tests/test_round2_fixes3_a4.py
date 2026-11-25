@@ -14,8 +14,9 @@ import threading
 import time
 from typing import Any, Dict, List
 
-from server.app.services import fill_final, memory_suspension
-from server.app.services import fill_sorries as fs
+from server.app.services import memory_suspension
+from server.app.fill import fill_final
+from server.app.fill import fill_sorries as fs
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess, _hammer
 from tests.test_fill_sorry_fix2 import THREE_PATCHED, _ans, _chain, _failed
@@ -258,7 +259,7 @@ def test_r8_management_off_the_final_check_loads_at_critical() -> None:
 def _lost(helper_lost: bool) -> Any:
     """parallel=2. The main session proves a (try0) and then c; one step returns the hook's
     prover_died override (G19): the helper's (``helper_lost``) or the main session's own."""
-    from server.app.services import fill_sorries  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_sorries  # pylint: disable=import-outside-toplevel
     sess = _CheckSess({(0, "by simp"): _ans(), (4, "using a by simp"): _ans()},
                       probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
                       hammer=_hammer({4: "using a by simp"}),

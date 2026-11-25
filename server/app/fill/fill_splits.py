@@ -9,7 +9,8 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
-from server.app.services.fill_ends import CheckCause
+from server.app.fill.fill_ends import CheckCause
+from server.app.fill.fill_model import OUTCOME_SKIPPED
 from server.app.automation.sledgehammer_results import SH_PROVED
 
 STAGE_TRY0 = "try0"
@@ -19,7 +20,6 @@ STAGE_SPLIT = "split"
 OUTCOME_FALSE = "false"           # nitpick found a genuine counterexample
 OUTCOME_SPLIT = "split"           # replaced by a split skeleton with some leaves proved
 
-OUTCOME_SKIPPED = "skipped"       # fill_sorries.OUTCOME_SKIPPED: not tried (that module imports this one)
 DEADLINE = "max_total_s ran out"  # why work was not tried: the job's budget (the LSP keys on the word)
 
 SPLIT_SHAPES = ("conj", "all", "imp", "iff", "ball")

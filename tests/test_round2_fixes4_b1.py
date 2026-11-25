@@ -25,7 +25,8 @@ from fastapi.testclient import TestClient
 
 from server.app.dependencies import get_session_manager
 from server.app.main import app
-from server.app.services import fill_stages, memory_hooks
+from server.app.services import memory_hooks
+from server.app.fill import fill_stages
 from tests import test_fill_routes as tfr
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _hammer

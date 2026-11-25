@@ -124,11 +124,7 @@ layers = [
     """server.app.services.session_manager : server.app.services.session_manager_helpers : \
        server.app.services.reap""",
     # fill
-    """server.app.services.fill_sorries : server.app.services.fill_stages : \
-       server.app.services.fill_results : server.app.services.fill_patch : \
-       server.app.services.fill_splits : server.app.services.fill_cuts : \
-       server.app.services.fill_ends : server.app.services.fill_rows : \
-       server.app.services.fill_memory : server.app.services.fill_final""",
+    "server.app.fill",
     # bigstep, heaps
     "server.app.bigstep : server.app.heaps",
     # memory
@@ -175,7 +171,7 @@ ignore_imports = [
     "server.app.services.session_ops -> server.app.services.memory_suspension",
     "server.app.services.session_ops -> server.app.services.oom_ranking",
     # the suspension stops every fill job (fill_ends): removed with the memory design (B)
-    "server.app.services.memory_suspension -> server.app.services.fill_ends",
+    "server.app.services.memory_suspension -> server.app.fill.fill_ends",
     # memory's discard of a dead session records the fill job's end (reap.ended_job): the
     # discard moves into the pool (sessions/)
     "server.app.services.memory_policy -> server.app.services.reap",

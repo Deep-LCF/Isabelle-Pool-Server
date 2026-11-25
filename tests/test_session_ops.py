@@ -180,10 +180,10 @@ def test_no_session_route_reaches_the_backend_without_the_lock():
 
 
 def test_the_fill_job_reaches_the_session_only_through_the_lock():
-    services = ROUTES.parents[2] / "services"
+    fill = ROUTES.parents[2] / "fill"
     bad = []
     for name in ("fill_sorries.py", "fill_stages.py"):
-        tree = ast.parse((services / name).read_text(encoding="utf-8"))
+        tree = ast.parse((fill / name).read_text(encoding="utf-8"))
         bad += [f"{name}:{line} {label}" for line, label in _calls_with_session(tree)
                 if label not in FILL_CLOSE_PATHS]
     assert not bad, "use session_ops.start_op / run_op: " + ", ".join(bad)

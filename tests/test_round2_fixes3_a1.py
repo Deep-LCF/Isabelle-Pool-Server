@@ -18,8 +18,9 @@ import threading
 import time
 from typing import Any, Dict, List
 
-from server.app.services import fill_final, fill_results, fill_stages, memory_suspension
-from server.app.services import fill_sorries as fs
+from server.app.services import memory_suspension
+from server.app.fill import fill_final, fill_results, fill_stages
+from server.app.fill import fill_sorries as fs
 from server.app.services.memory_policy import MemoryPolicyMixin
 from server.app.services.session_manager_helpers import SessionManagerHelpersMixin
 from tests import test_isolation_round as tir

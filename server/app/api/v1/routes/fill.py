@@ -14,9 +14,10 @@ from server.app.errors import (BackendRunningTimeout, Refused, Retry, SessionGon
 from server.app.services.backend_waits import POISONED_TEXT
 from server.app.errors import ERROR_KIND_SESSION_POISONED
 from server.app.services.memory_hooks import PROVER_DIED_TEXT, first_error_text, run_with_memory_hooks
-from server.app.services import fill_memory, fill_rows, memory_suspension
+from server.app.services import memory_suspension
+from server.app.fill import fill_memory, fill_rows
 from server.app.strict import strict_steps
-from server.app.services.fill_ends import StoppedBy
+from server.app.fill.fill_ends import StoppedBy
 from server.app.services.session_ops import (check_request, claim_adds, current_claim, op_lock, op_wait_s,
                                              run_op)
 

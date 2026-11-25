@@ -12,6 +12,7 @@ import pytest
 
 from server.app.core.config import Server
 from server.app.errors import Retry, SessionBusyError, State
+from server.app.fill import fill_splits
 
 from test_fill_job import _cmd, _JobMgr, _Session
 from test_memory_api import LEASE, SID, _session  # noqa: F401  (harness)
@@ -246,8 +247,8 @@ def test_f8_the_turnkey_run_lines_listen_inside_and_publish_on_this_host() -> No
 # ----- F3: a proved split leaf is written with its proof, whatever its form ----------------------
 
 def _split_row(k: int) -> Any:
-    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
-    from server.app.services import fill_stages as st  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_stages as st  # pylint: disable=import-outside-toplevel
 
     r = fs.TargetResult(target=fs.SorryTarget(4, 2, 2, 3, 3, 8, "lemma"))
     r.stage, r.split_k = st.STAGE_SPLIT, k
@@ -255,7 +256,7 @@ def _split_row(k: int) -> Any:
 
 
 def test_f3_isar_and_apply_leaves_are_written_with_their_proofs() -> None:
-    from server.app.services import fill_stages as st  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_stages as st  # pylint: disable=import-outside-toplevel
 
     isar = "proof -\n  show ?thesis by simp\nqed"
     chain = "apply simp\ndone"
@@ -264,13 +265,13 @@ def test_f3_isar_and_apply_leaves_are_written_with_their_proofs() -> None:
     assert r.outcome == "proved" and r.split_proved == 3, r
     assert "sorry" not in r.replacement, r.replacement
     rows = r.replacement.split("\n")
-    assert rows[0] == st.SPLIT_INTRO and rows[-1] == "done", rows
+    assert rows[0] == fill_splits.SPLIT_INTRO and rows[-1] == "done", rows
     assert "subgoal proof -" in rows and "subgoal by auto" in rows and "subgoal apply simp" in rows, rows
     assert "  qed" in rows and "  done" in rows, rows  # continuation lines stay inside their subgoal
 
 
 def test_f3_a_row_reported_proved_never_keeps_a_sorry() -> None:
-    from server.app.services import fill_stages as st  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_stages as st  # pylint: disable=import-outside-toplevel
 
     for methods in (["by simp", None], [None, "proof -\nqed"], ["using f by blast", "apply auto\ndone"]):
         r = _split_row(2)
@@ -289,8 +290,8 @@ def _cmd4(i: int, kind: str, line: int, col: int = 3) -> Dict[str, Any]:
 
 
 def test_f4_a_text_s_own_subgoal_sorry_never_takes_a_split_s_leaves() -> None:
-    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
-    from server.app.services import fill_stages as st  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_stages as st  # pylint: disable=import-outside-toplevel
 
     # the submitted text: L1 with two own `subgoal sorry` (pass-1 targets that stay open), then
     # L2's sorry, which pass 1 split into two leaves
@@ -303,7 +304,7 @@ def test_f4_a_text_s_own_subgoal_sorry_never_takes_a_split_s_leaves() -> None:
                      targets=[own1, own2, l2])
     split = job.results[2]
     split.stage, split.outcome, split.split_k = st.STAGE_SPLIT, st.OUTCOME_SPLIT, 2
-    split.replacement = st.split_skeleton(2)
+    split.replacement = fill_splits.split_skeleton(2)
     patched, bad = job.patched_text()
     assert not bad and patched.split("\n")[7:9] == ["  subgoal sorry", "  subgoal sorry"], patched
     # the reload's report: the own sorries at lines 3, 4; L2's skeleton leaves at lines 8, 9
@@ -324,15 +325,15 @@ def test_f4_a_text_s_own_subgoal_sorry_never_takes_a_split_s_leaves() -> None:
 
 
 def test_f4_two_splits_each_get_their_own_leaves() -> None:
-    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
-    from server.app.services import fill_stages as st  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_stages as st  # pylint: disable=import-outside-toplevel
 
     text = 'lemma a: "A \\<and> B"\n  sorry\nlemma b: "C \\<and> D \\<and> E"\n  sorry\n'
     ta = fs.SorryTarget(2, 1, 2, 3, 3, 8, "lemma")
     tb = fs.SorryTarget(5, 4, 4, 5, 3, 8, "lemma")
     job = fs.FillJob(session_id="s", text=text, timeout_s=30, max_total_s=600, provers="", targets=[ta, tb])
     for r, k in zip(job.results, (2, 3)):
-        r.stage, r.outcome, r.split_k, r.replacement = st.STAGE_SPLIT, st.OUTCOME_SPLIT, k, st.split_skeleton(k)
+        r.stage, r.outcome, r.split_k, r.replacement = st.STAGE_SPLIT, st.OUTCOME_SPLIT, k, fill_splits.split_skeleton(k)
     patched, bad = job.patched_text()
     spans = st.skeleton_spans(job, bad)
     assert spans == {2: (3, 4), 5: (8, 10)}, (spans, patched)  # the leaves' lines (re-audit G4)
@@ -382,7 +383,7 @@ class _ParMgr(_JobMgr):
 
 
 def _parallel_job(monkeypatch: Any, primary: Any, helper: Any) -> Any:
-    from server.app.services import fill_stages  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_stages  # pylint: disable=import-outside-toplevel
 
     async def one_helper(manager: Any, job: Any, session: Any, n: int) -> list:
         return [(helper, "lease-h")]
@@ -425,8 +426,8 @@ def test_f5_a_cancel_releases_the_helper_once_its_step_has_ended(monkeypatch) ->
 
 
 def test_f5_a_cancel_while_helpers_are_acquired_releases_them() -> None:
-    from server.app.services import fill_stages  # pylint: disable=import-outside-toplevel
-    from server.app.services.fill_sorries import FillJob  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_stages  # pylint: disable=import-outside-toplevel
+    from server.app.fill.fill_sorries import FillJob  # pylint: disable=import-outside-toplevel
 
     class _Slow(_ProbeSession):
         def load_document(self, *a: Any, **k: Any) -> Any:
@@ -694,8 +695,8 @@ def test_g5_f5_a_helper_whose_load_failed_is_released() -> None:
     """Mutation M5e: a helper whose load did not reproduce the command count was never released."""
     from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
 
-    from server.app.services import fill_stages  # pylint: disable=import-outside-toplevel
-    from server.app.services.fill_sorries import FillJob  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_stages  # pylint: disable=import-outside-toplevel
+    from server.app.fill.fill_sorries import FillJob  # pylint: disable=import-outside-toplevel
 
     class _Mismatch(_ProbeSession):
         def load_document(self, *a: Any, **k: Any) -> Any:

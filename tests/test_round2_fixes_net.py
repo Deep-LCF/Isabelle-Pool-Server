@@ -392,7 +392,7 @@ def test_f3_builds_are_marked_when_they_start(monkeypatch: pytest.MonkeyPatch, t
 
 
 def test_f3_solvers_are_ranked_by_the_sledgehammer_sampler(proc: Path) -> None:
-    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_sorries as fs  # pylint: disable=import-outside-toplevel
 
     mgr = fs.FillJobMixin.__new__(fs.FillJobMixin)
     mgr.gateway = type("G", (), {"process": type("P", (), {"pid": GW})()})()

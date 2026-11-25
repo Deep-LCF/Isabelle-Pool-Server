@@ -19,9 +19,9 @@ import asyncio
 import time
 from typing import Any, Dict, List
 
-from server.app.services import fill_rows, fill_splits
-from server.app.services import fill_sorries as fs
-from server.app.services.fill_ends import CheckCause, StoppedBy
+from server.app.fill import fill_rows, fill_splits
+from server.app.fill import fill_sorries as fs
+from server.app.fill.fill_ends import CheckCause, StoppedBy
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job
 from tests.test_fill_sorry_fix2 import _chain

@@ -35,13 +35,13 @@ from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import StrictRefused
-from server.app.services import (fill_ends, fill_memory, fill_patch, fill_splits,
-                                 memory_suspension, session_ops)
+from server.app.services import memory_suspension, session_ops
+from server.app.fill import fill_cuts, fill_ends, fill_memory, fill_patch, fill_splits, fill_stages
 from server.app.sorry_check import fill_checks, fill_lemmas
-from server.app.services.fill_ends import CheckCause
+from server.app.fill.fill_ends import CheckCause
 from server.app.services.backend_waits import discard_if_poisoned, probe_wait_s, report_call_wait_s
 from server.app.services.memory_hooks import run_with_memory_hooks
-from server.app.services.fill_rows import ended_record as ended_record, kept  # ended_record: its old home (reap)
+from server.app.fill.fill_rows import kept
 from server.app.automation.sledgehammer_results import SH_PROVED
 
 logger = get_logger(__name__)
@@ -155,7 +155,6 @@ def why_not(manager: Any, session: Any, job: Any = None) -> Optional[Tuple[str, 
     (only with memory management on: owner Q8, FILL4-8; the tier alone is no memory error), or the
     job's ``max_total_s`` ran out (FILL4-4). Read before each load, with the session's lock held
     (``NotNow``; FILL4-2)."""
-    from server.app.services import fill_stages  # noqa: PLC0415  (cycle)
     own = getattr(job, "own_memory_error", None) if job is not None else None
     if own:  # its prover died of memory: nothing loads on it (a DELETE's load; C2, FILLEND6-1)
         return f"the job's prover ran out of memory and died ({own})", CheckCause.MEMORY_ERROR
@@ -168,7 +167,7 @@ def why_not(manager: Any, session: Any, job: Any = None) -> Optional[Tuple[str, 
     if bool(getattr(manager, "memory_management_enabled", True)) and \
             str(getattr(monitor, "last_state", "ok")) == "critical":
         return "memory is critical", CheckCause.MEMORY_CRITICAL
-    if job is not None and fill_stages.past_deadline(job):
+    if job is not None and fill_cuts.past_deadline(job):
         return f"max_total_s ({job.max_total_s:g} s) ran out before its load", CheckCause.MAX_TOTAL_S
     return None
 
@@ -196,7 +195,6 @@ def _load(manager: Any, job: Any, session: Any, plan: Plan, watch: fill_memory.W
     (FILLEND6-4's rule). Raises ``Failed`` when the load gives no report to read. Reads nothing of
     the job that may change meanwhile (A2): the plan holds it. A prover that died after Poly/ML's
     out-of-store line ran out of memory (``watch``, B1, MCP5-4)."""
-    from server.app.services import fill_stages  # noqa: PLC0415  (cycle)
     result, override = fill_stages.reload_call(manager, job, session, plan.text, watch)()
     if override:
         raise Failed(fill_memory.text(watch, override), cause=CheckCause.SESSION_LOST,

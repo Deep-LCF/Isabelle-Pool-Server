@@ -15,15 +15,16 @@ import pytest
 
 from server.app.core.config import Server
 from server.app.errors import StrictRefused
-from server.app.services import fill_sorries as fs
-from server.app.services import fill_stages as st
+from server.app.fill import fill_sorries as fs
+from server.app.fill import fill_splits
+from server.app.fill import fill_stages as st
 from server.app.strict import strict_steps
 from tests.test_fill_stages import _job, _Manager, run
 
 
 def _split_job() -> Any:
     job = _job(text='lemma a: "A ∧ B"\n  sorry\n'); r = job.results[0]
-    r.stage, r.outcome, r.shape, r.split_k, r.replacement = "split", "split", "conj", 2, st.split_skeleton(2)
+    r.stage, r.outcome, r.shape, r.split_k, r.replacement = "split", "split", "conj", 2, fill_splits.split_skeleton(2)
     return job, r
 
 
