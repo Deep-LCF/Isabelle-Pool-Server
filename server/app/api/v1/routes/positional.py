@@ -14,7 +14,7 @@ from server.app.services.success_checker import (
 from server.app.errors import State
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
-from ..memory_hooks import track_atps
+from server.app.services.memory_hooks import track_atps
 from ..schemas.API_models import (
     CommandAtLineResponse,
     DefinitionResponse,
@@ -97,7 +97,7 @@ async def sledgehammer_at(
     session_manager: SessionManagerDep,
 ):
     """Position-explicit sledgehammer (overlay print op; no text edits). Shares
-    the server-wide sledgehammer semaphore with the tip-based endpoint."""
+    the server-wide sledgehammer slots with the tip-based endpoint."""
     start = time.time()
     async with sledgehammer_slot(session_manager, http_wait_at_s(request.timeout_s)) as take_slot, \
             track_atps(session_manager, session):

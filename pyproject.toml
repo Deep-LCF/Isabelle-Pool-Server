@@ -154,8 +154,7 @@ layers = [
        server.app.core.diagnostic_guard : server.app.core.input_guards""",
     # gateway
     """server.repl.src.python.repl_backend_gateway : server.repl.src.python.thy_init : \
-       server.repl.src.python.operation : server.repl.src.python.isabelle_client : \
-       server.repl.src.python.isabelle_repl : server.app.services.threaded_backend : \
+       server.repl.src.python.operation : server.app.services.threaded_backend : \
        server.app.services.backend_waits : server.app.services.backend_reaper""",
     # errors
     "server.app.errors",

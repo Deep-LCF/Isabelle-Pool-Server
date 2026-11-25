@@ -2,13 +2,9 @@ package repl
 
 import isabelle._
 
-import scala.jdk.CollectionConverters._
-
 /** Execution surface of [[ReplBackend]] consumed by the chunk-centric MCP via
  *  the HTTP server's /commands (`step`), /verify_chunk, /checkpoints
- *  (`save_state` / `restore_state`), and /rollback endpoints, plus the
- *  vectorised-environment ops (`vectorise` / `scalarise` / `vector_step`,
- *  from the original REPL prototype).
+ *  (`save_state` / `restore_state`), and /rollback endpoints.
  *
  *  Unlike Backend_File_Ops, `verify_chunk` is TRANSACTIONAL: a failed or
  *  timed-out chunk is rolled back via `discard_last_edit`, leaving no trace in
@@ -178,22 +174,6 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
    *  false if the id is unknown. Consumed via the checkpoints endpoints. */
   def restore_state(state_id: EnvStateID): Boolean = repl_session.restore_state(state_id)
 
-  /** Fork the current theory into `size` duplicate environments for vector
-   *  stepping (from the original REPL prototype). */
-  def vectorise(size: Int): Unit =
-    repl_session.vectorise(size)
-
-  /** Collapse the vectorised environments, keeping duplicate `index_to_keep`. */
-  def scalarise(index_to_keep: Int): Unit =
-    repl_session.scalarise(index_to_keep)
-
-  /** Apply one command per duplicate environment created by `vectorise`. */
-  def vector_step(isar_strings: java.util.List[String]): Repl_Result = build_result {
-    repl_session.send_vector_edit(isar_strings.asScala.toList)
-    if (!repl_session.output_current_node_results(Repl_Session.SETTLE_BUDGET_MS))
-      Repl_Output.add_error(
-        s"vector_step: node still processing after ${Repl_Session.SETTLE_BUDGET_MS} ms; output is partial")
-  }
 }
 
 object Backend_Chunk_Ops {

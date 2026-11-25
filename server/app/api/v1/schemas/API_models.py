@@ -287,19 +287,6 @@ class StateCheckpoint(BaseModel):
     timestamp: float
 
 
-class ProofAttemptResponse(BaseModel):
-    proof_id: str
-    status: str
-    message: str
-
-
-class ProofStatusResponse(BaseModel):
-    proof_id: str
-    status: str
-    progress: Optional[Dict[str, Any]] = None
-    result: Optional[Dict[str, Any]] = None
-
-
 class SessionAcquireResponse(BaseModel):
     session_id: str
     created_at: float

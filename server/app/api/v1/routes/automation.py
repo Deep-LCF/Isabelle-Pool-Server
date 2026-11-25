@@ -1,5 +1,5 @@
 """Proof automation on the current goal: tip sledgehammer (with the
-server-wide concurrency semaphore and its metrics)."""
+server-wide sledgehammer slots and their metrics)."""
 import time
 
 from fastapi import APIRouter
@@ -15,7 +15,7 @@ from server.app.services.success_checker import (
     resting_retry, sledgehammer_fields, sledgehammer_resting)
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
-from ..memory_hooks import override_error, run_with_memory_hooks, track_atps
+from server.app.services.memory_hooks import override_error, run_with_memory_hooks, track_atps
 from ..schemas.automation_models import SledgehammerRequest, SledgehammerResponse
 from ..serializers import to_ascii
 

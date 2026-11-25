@@ -83,8 +83,6 @@ class ReplBackend(Protocol):
     def enter_thy(self, input_thy_name: str) -> ReplResult: ...
     def reset(self) -> ReplResult: ...
     def exit(self) -> None: ...
-    def get_cache_status(self) -> str: ...
-    def get_cache_stats(self) -> py4j.java_collections.JavaMap[str, int]: ...
     def is_session_valid(self) -> bool: ...
     def recreate_session_if_needed(self) -> None: ...
 
@@ -126,9 +124,6 @@ class ReplBackend(Protocol):
     def seal_document_load(self) -> ReplResult: ...
     def save_state(self) -> EnvStateID: ...
     def restore_state(self, state_id: EnvStateID) -> bool: ...
-    def vector_step(self, isar_strings: py4j.java_collections.JavaList[str]) -> ReplResult: ...
-    def vectorise(self, size: int) -> None: ...
-    def scalarise(self, index_to_keep: int) -> None: ...
 
     # --- file ops (backend_file_ops.scala) ---
     def step_chunk_report(
@@ -166,18 +161,6 @@ class ReplBackendGatewayEntry(Protocol):
 
     def alive(self) -> bool: ...
     def fatal_error(self) -> str: ...
-    def get_repl_backend(self, show_states: bool) -> ReplBackend: ...
-    def get_repl_backend_with_cache(self, show_states: bool, enable_cache: bool) -> ReplBackend: ...
-    def get_repl_backend_with_full_cache_config(
-        self, show_states: bool, enable_cache: bool, max_cache_size: int, field: str
-    ) -> ReplBackend: ...
-    def get_repl_backend_with_memory_management(
-        self, show_states: bool, enable_cache: bool, max_cache_size: int, field: str
-    ) -> ReplBackend: ...
-    def get_repl_backend_with_initial_theories(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, show_states: bool, enable_cache: bool, max_cache_size: int,
-        initial_thys: py4j.java_collections.JavaList[str], field: str, session_dirs: py4j.java_collections.JavaList[str],
-    ) -> ReplBackend: ...
     def get_repl_backend_tagged(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, tag: str, show_states: bool, enable_cache: bool, max_cache_size: int,
         initial_thys: py4j.java_collections.JavaList[str], field: str, session_dirs: py4j.java_collections.JavaList[str],
@@ -186,10 +169,6 @@ class ReplBackendGatewayEntry(Protocol):
     def reap_fence(self) -> int: ...
     def reap_backends(self, live: py4j.java_collections.JavaList[str], fence: int) -> py4j.java_collections.JavaList[str]: ...
     def registered_backends(self) -> py4j.java_collections.JavaList[str]: ...
-    def get_repl_backend_with_shared_cache(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, show_states: bool, enable_cache: bool, max_cache_size: int,
-        initial_thys: py4j.java_collections.JavaList[str], field: str,
-    ) -> ReplBackend: ...
 
 
 def gateway_jvm_options(log_dir: Path) -> "list[str]":
@@ -333,8 +312,7 @@ class ReplBackendGatewayProcess:
             pool.shutdown(wait=False, cancel_futures=True)
 
     # ------------------------------------------------------------------
-    # Generic polling helper — all get_repl_backend_* variants delegate
-    # to this to avoid the 6× copy-paste that previously existed.
+    # Generic polling helper of the factory call.
     # ------------------------------------------------------------------
 
     def _poll_gateway(self, method_name: str, *args) -> ReplBackend:
@@ -363,96 +341,14 @@ class ReplBackendGatewayProcess:
         )
 
     # ------------------------------------------------------------------
-    # Public factory methods — signatures match the Scala gateway exactly.
+    # The factory — its signature matches the Scala gateway exactly
+    # (repl/src/main/scala/repl/repl_backend_gateway.scala).
     #
-    # Scala source of truth:
-    #   repl/src/main/scala/repl/repl_backend_gateway.scala
-    # ------------------------------------------------------------------
-
-    def get_repl_backend(self, show_states: bool) -> ReplBackend:
-        # Scala: get_repl_backend(show_states: Boolean)
-        return self._poll_gateway("get_repl_backend", show_states)
-
-    def get_repl_backend_with_cache(
-        self, show_states: bool, enable_cache: bool
-    ) -> ReplBackend:
-        # Scala: get_repl_backend_with_cache(show_states: Boolean, enable_cache: Boolean)
-        # NOTE: the old Python version incorrectly passed a `field` arg here.
-        return self._poll_gateway(
-            "get_repl_backend_with_cache", show_states, enable_cache
-        )
-
-    def get_repl_backend_with_full_cache_config(
-        self,
-        show_states: bool,
-        enable_cache: bool,
-        max_cache_size: int,
-        field: str = "HOL",
-    ) -> ReplBackend:
-        # Scala: get_repl_backend_with_full_cache_config(
-        #     show_states, enable_cache, max_cache_size, field: String = "HOL")
-        return self._poll_gateway(
-            "get_repl_backend_with_full_cache_config",
-            show_states, enable_cache, max_cache_size, field,
-        )
-
-    def get_repl_backend_with_memory_management(
-        self,
-        show_states: bool,
-        enable_cache: bool,
-        max_cache_size: int,
-        field: str = "HOL",
-    ) -> ReplBackend:
-        # Scala: get_repl_backend_with_memory_management(
-        #     show_states, enable_cache, max_cache_size, field: String = "HOL")
-        return self._poll_gateway(
-            "get_repl_backend_with_memory_management",
-            show_states, enable_cache, max_cache_size, field,
-        )
-
-    def get_repl_backend_with_initial_theories(
-        self,
-        show_states: bool,
-        enable_cache: bool,
-        max_cache_size: int,
-        initial_thys: "py4j.java_collections.JavaList[str]",
-        field: str = "HOL",
-        session_dirs: "py4j.java_collections.JavaList[str] | None" = None,
-    ) -> ReplBackend:
-        # Scala: get_repl_backend_with_initial_theories(
-        #     show_states, enable_cache, max_cache_size,
-        #     initial_thys: java.util.List[String], field: String = "HOL",
-        #     session_dirs: java.util.List[String] = List.of())
-        # session_dirs: session ROOT directories for starting on a user heap
-        # (heap pool, Stage 3) — like `isabelle build -d`.
-        return self._poll_gateway(
-            "get_repl_backend_with_initial_theories",
-            show_states, enable_cache, max_cache_size,
-            initial_thys, field,
-            session_dirs if session_dirs is not None else
-            self.gateway.jvm.java.util.List.of(),
-        )
-
-    def get_repl_backend_with_shared_cache(
-        self,
-        show_states: bool,
-        enable_cache: bool,
-        max_cache_size: int,
-        initial_thys: "py4j.java_collections.JavaList[str]",
-        field: str = "HOL",
-    ) -> ReplBackend:
-        # Scala: get_repl_backend_with_shared_cache(
-        #     show_states, enable_cache, max_cache_size,
-        #     initial_thys: java.util.List[String], field: String = "HOL")
-        return self._poll_gateway(
-            "get_repl_backend_with_shared_cache",
-            show_states, enable_cache, max_cache_size,
-            initial_thys, field,
-        )
-    
     # Tagged backends (repl_backend_gateway.scala, "Tagged backends and the
     # reaper"): the server tags each backend with its session id, so a backend it
     # gave up on, or no longer holds, can be stopped without a handle to it.
+    # ------------------------------------------------------------------
+
     def get_repl_backend_tagged(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
         tag: str,

@@ -94,7 +94,6 @@ class _Manager(fs.FillJobMixin):
         self.memory_management_enabled = True
         self.session = session
         self.slots = SledgehammerSlots(self, 2)
-        self.sledgehammer_sem = None
 
     def get_session(self, session_id, lease_id=None, require_lease=True):
         return self.session

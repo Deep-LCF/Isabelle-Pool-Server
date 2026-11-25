@@ -20,22 +20,6 @@ class _ContextFilter(logging.Filter):
         return True
 
 
-class _LevelRangeFilter(logging.Filter):
-    def __init__(self, min_level: int = logging.NOTSET, max_level: int = logging.CRITICAL):
-        super().__init__()
-        self.min_level = min_level
-        self.max_level = max_level
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        return self.min_level <= record.levelno <= self.max_level
-
-
-class _ExcludeBaseLoggerFilter(logging.Filter):
-    def filter(self, record: logging.LogRecord) -> bool:
-        return not record.name.startswith(BASE_LOGGER_NAME)
-
-
-
 def _parse_level(level_name: str) -> int:
     return getattr(logging, str(level_name).upper(), logging.INFO)
 

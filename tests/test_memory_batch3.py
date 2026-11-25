@@ -200,7 +200,6 @@ def test_sledgehammer_route_refused_at_critical():
     class _Manager:
         memory = type("M", (), {"last_state": "critical"})()
         memory_management_enabled = True
-        sledgehammer_sem = None
 
         def get_session(self, sid, lease_id=None, require_lease=True):
             return _Session()
@@ -413,7 +412,7 @@ class _FakeGateway:
         self.gateway = type("G", (), {"jvm": self._JVM()})()
         self.created = 0
 
-    def get_repl_backend_with_initial_theories(self, **kw):
+    def _new_backend(self, **kw):
         import time as _t
 
         _t.sleep(0.3)  # creation takes a while: concurrent creates overlap here
@@ -421,7 +420,7 @@ class _FakeGateway:
         return _FakeRaw()
 
     def get_repl_backend_tagged(self, tag, *args):  # the server's factory (backend_reaper.py)
-        return self.get_repl_backend_with_initial_theories()
+        return self._new_backend()
 
     def close_backend(self, tag):
         return False

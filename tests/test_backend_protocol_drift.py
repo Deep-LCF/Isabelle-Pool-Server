@@ -42,12 +42,7 @@ EXCLUDED = {"build_result"}
 # The Scala ``object ReplBackendGateway`` (REPL-12, review R5): its public methods against
 # the Python Protocol ``ReplBackendGatewayEntry``. Public members not meant for Python,
 # each with its reason:
-GATEWAY_EXCLUDED = {
-    # Scala-side helpers of get_repl_backend_with_shared_cache; they hand out a Scala
-    # Session_Manager, which is no wire type, and Python never calls them.
-    "get_shared_session_manager": "returns a Scala Session_Manager; Scala-side helper",
-    "clear_shared_session_manager": "Scala-side helper of the shared-cache factory",
-}
+GATEWAY_EXCLUDED: Dict[str, str] = {}
 
 _BASE = {
     "Int": "int",
@@ -557,7 +552,7 @@ def test_gateway_object_protocol_matches_scala() -> None:
     scala = _gateway_surface()
     src = PROTOCOL_FILE.read_text(encoding="utf-8")
     py = protocol_methods(src, "ReplBackendGatewayEntry")
-    assert len(scala) >= 12, sorted(scala)
+    assert len(scala) >= 7, sorted(scala)
     problems = compare(scala, py) + protocol_shape_problems(src, "ReplBackendGatewayEntry")
     assert not problems, "Gateway object drift:\n  " + "\n  ".join(problems)
 

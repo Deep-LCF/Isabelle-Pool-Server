@@ -164,14 +164,9 @@ ROW_OF_METHOD: Dict[str, str] = {
 # ROW_OF_METHOD they cover the Protocol, so a new method needs a row or an entry here, whatever
 # spelling a call would use (the source scan above can be bypassed).
 NOT_CALLED: Dict[str, str] = {
-    "vectorise": "vectorised stepping, from the REPL prototype: no route",
-    "scalarise": "vectorised stepping, from the REPL prototype: no route",
-    "vector_step": "vectorised stepping, from the REPL prototype: no route",
     "get_proof_state": "the route reads open_subgoals (Session.get_proof_state)",
     "is_session_valid": "session health is session_phase and the dead-prover check",
     "recreate_session_if_needed": "a dead session is discarded, never recreated (B2)",
-    "get_cache_stats": "the Scala session cache is off (REPL-6, D2/D4b)",
-    "get_cache_status": "the Scala session cache is off (REPL-6, D2/D4b)",
 }
 
 

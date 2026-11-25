@@ -90,8 +90,9 @@ class _Isabelle_Session:
         self._active_requests_lock = threading.Lock()
 
         # Exclusive-lease support: when a session is leased, only the
-        # holder (identified by lease_id) may use it.  find_session()
-        # skips leased sessions so no two workers can collide.
+        # holder (identified by lease_id) may use it. The pool's lookup
+        # (_find_and_lease_session_locked) skips leased sessions, so no two
+        # workers can collide.
         self._leased = False
         self._lease_id: Optional[str] = None
         self._lease_lock = threading.Lock()

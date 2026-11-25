@@ -34,8 +34,6 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
   private val evicted_sessions: Synchronized[mutable.Set[UUID.T]] =
     Synchronized(mutable.Set.empty)
 
-  def get_cache_stats(): Map[String, Int] = cache_stats.value.toMap
-
   def get_cache_status(): String = {
     val stats = cache_stats.value
     val cache_size = session_cache.value.values.map(_.size).sum

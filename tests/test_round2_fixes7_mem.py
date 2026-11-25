@@ -25,7 +25,7 @@ LIMIT_MB = 14336  # 85 %: 12185.6 MB; floor 512 MB
 
 
 class _NoWaitGateway(_FakeGateway):
-    def get_repl_backend_with_initial_theories(self, **kw: Any) -> Any:
+    def _new_backend(self, **kw: Any) -> Any:
         self.created += 1
         return _FakeRaw()
 

@@ -1,26 +1,14 @@
 package repl
 
-import scala.jdk.CollectionConverters._
-
 /** Session lifecycle surface of [[ReplBackend]]: theory entry, session reset /
- *  teardown / health, and session-cache introspection. Consumed by the HTTP
- *  server's enter_theory, document (PUT — reset + re-enter + one edit), and
- *  session-close paths; the cache/health methods back stats and the gateway
- *  crash-recovery flow. Shared infrastructure for BOTH MCP workflows. */
+ *  teardown / health. Consumed by the HTTP server's enter_theory, document
+ *  (PUT — reset + re-enter + one edit), and session-close paths; the health
+ *  methods back the gateway crash-recovery flow. Shared infrastructure for BOTH
+ *  MCP workflows. */
 trait Backend_Lifecycle { this: ReplBackend =>
 
   /** Name of the currently entered theory ("" if none). */
   def current_thy_name_string: String = repl_session.current_thy_name_string
-
-  /** Human-readable session-cache status line; also used internally by `reset`
-   *  to pick the cache vs. no-cache teardown path. */
-  def get_cache_status(): String = session_manager_instance.get_cache_status()
-
-  /** Session-cache counters (hits / misses / creates / evictions) as a Java map. */
-  def get_cache_stats(): java.util.Map[String, Int] = {
-    val stats = session_manager_instance.get_cache_stats()
-    stats.asJava
-  }
 
   /** Enter (creating if needed) a theory by name; consumed via the HTTP server's
    *  enter_theory endpoint by both MCP workflows. */

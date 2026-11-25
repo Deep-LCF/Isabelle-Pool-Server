@@ -257,16 +257,6 @@ def get_raw_error_output(result: ReplResult) -> str:
         return ""
 
 
-def get_raw_output(result: ReplResult) -> str:
-    """Return raw stdout-like output."""
-    try:
-        separated = result.separated_output()
-        value = separated.output()
-        return "" if value is None else value.strip()
-    except Exception:
-        return ""
-
-
 def _normalized_prefix(line: str) -> str:
     stripped = line.strip()
     while stripped.startswith("*"):
@@ -365,20 +355,6 @@ def is_syntax_successful(result: Optional[ReplResult]) -> bool:
     """Check if syntax execution is successful (no error, no failed own command). No result
     (the JVM returned null) is not a success: nothing vouches for the step (round 3, U13)."""
     return result is not None and not has_error_output(result)
-
-
-def is_proof_progress(before_subgoals: List[str], after_subgoals: List[str]) -> bool:
-    """Check if there is real proof progress."""
-    if len(after_subgoals) < len(before_subgoals):
-        return True
-
-    if len(after_subgoals) == len(before_subgoals):
-        return after_subgoals != before_subgoals
-
-    if len(after_subgoals) > len(before_subgoals):
-        return len(before_subgoals) > 0
-
-    return False
 
 
 def get_error_message(result: Optional[ReplResult]) -> str:

@@ -58,19 +58,6 @@ object ReplBackendGateway {
       exn.nn.printStackTrace(System.err)
     } }
 
-  def get_repl_backend(show_states: Boolean): ReplBackend = new ReplBackend(show_states)
-  def get_repl_backend_with_cache(show_states: Boolean, enable_cache: Boolean): ReplBackend = 
-    new ReplBackend(show_states, enable_cache)
-    
-  def get_repl_backend_with_full_cache_config(show_states: Boolean, enable_cache: Boolean, max_cache_size: Int, field: String = "HOL"): ReplBackend = 
-    new ReplBackend(show_states, enable_cache, max_cache_size, field = field)
-
-  def get_repl_backend_with_memory_management(show_states: Boolean, enable_cache: Boolean, max_cache_size: Int, field: String = "HOL"): ReplBackend =
-    new ReplBackend(show_states, enable_cache, max_cache_size, field = field)
-
-  def get_repl_backend_with_initial_theories(show_states: Boolean, enable_cache: Boolean, max_cache_size: Int, initial_thys: java.util.List[String], field: String = "HOL", session_dirs: java.util.List[String] = java.util.List.of[String]().nn): ReplBackend =
-    make_backend(None, show_states, enable_cache, max_cache_size, initial_thys, field, session_dirs)
-
   /* Tagged backends and the reaper.
 
      The Python server tags every backend with its session id. The tag is
@@ -85,25 +72,23 @@ object ReplBackendGateway {
   private var registry_seq = 0L
   private val registry = scala.collection.mutable.Map.empty[String, (Long, Session_Manager)]
 
-  private def make_backend(tag: Option[String], show_states: Boolean, enable_cache: Boolean,
+  def get_repl_backend_tagged(tag: String, show_states: Boolean, enable_cache: Boolean,
       max_cache_size: Int, initial_thys: java.util.List[String], field: String,
       session_dirs: java.util.List[String]): ReplBackend = {
     val manager = new Session_Manager(show_states, enable_cache, max_cache_size)
-    tag.foreach { t =>
-      val previous = registry_lock.synchronized {
-        registry_seq += 1
-        registry.put(t, (registry_seq, manager))
-      }
-      previous.foreach { case (_, m) => stop_manager_async(m) }
+    val previous = registry_lock.synchronized {
+      registry_seq += 1
+      registry.put(tag, (registry_seq, manager))
     }
+    previous.foreach { case (_, m) => stop_manager_async(m) }
     try {
       new ReplBackend(show_states, enable_cache, max_cache_size, initial_thys.asScala.toList,
         Some(manager), field, session_dirs.asScala.toList)
     } catch {
       case exn: Throwable =>
-        tag.foreach(t => registry_lock.synchronized {
-          if (registry.get(t).exists(_._2 eq manager)) registry.remove(t)
-        })
+        registry_lock.synchronized {
+          if (registry.get(tag).exists(_._2 eq manager)) registry.remove(tag)
+        }
         // In the background: the caller gets the creation error at once (not a
         // shutdown error, and not after waiting for a shutdown already running
         // from close_backend or the reaper).
@@ -111,9 +96,6 @@ object ReplBackendGateway {
         throw exn
     }
   }
-
-  def get_repl_backend_tagged(tag: String, show_states: Boolean, enable_cache: Boolean, max_cache_size: Int, initial_thys: java.util.List[String], field: String, session_dirs: java.util.List[String]): ReplBackend =
-    make_backend(Some(tag), show_states, enable_cache, max_cache_size, initial_thys, field, session_dirs)
 
   private def stop_manager_async(manager: Session_Manager): Unit =
     Isabelle_Thread.fork(name = "reap_backend") {
@@ -155,25 +137,6 @@ object ReplBackendGateway {
   /** Tags of the registered backends that are not shut down (diagnostics, tests). */
   def registered_backends(): java.util.List[String] =
     registry_lock.synchronized(registry.collect { case (t, (_, m)) if !m.is_closed => t }.toList).asJava
-
-  private var shared_session_manager: Option[Session_Manager] = None
-
-  def get_shared_session_manager(show_states: Boolean, enable_cache: Boolean, max_cache_size: Int): Session_Manager = {
-    if (shared_session_manager.isEmpty) {
-      shared_session_manager = Some(new Session_Manager(show_states, enable_cache, max_cache_size))
-    }
-    shared_session_manager.get
-  }
-
-  def get_repl_backend_with_shared_cache(show_states: Boolean, enable_cache: Boolean, max_cache_size: Int, initial_thys: java.util.List[String], field: String = "HOL"): ReplBackend = {
-    val session_manager = get_shared_session_manager(show_states, enable_cache, max_cache_size)
-    new ReplBackend(show_states, enable_cache, max_cache_size, initial_thys.asScala.toList, Some(session_manager), field)
-  }
-  
-  def clear_shared_session_manager(): Unit = {
-    shared_session_manager.foreach(_.shutdown())
-    shared_session_manager = None
-  }
 }
 
 object Gateway_App {

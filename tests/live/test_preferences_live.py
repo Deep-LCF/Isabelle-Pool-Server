@@ -40,7 +40,8 @@ def test_sessions_ignore_the_preferences_file(own_gateway: Callable[..., Any]) -
         jl = gw.gateway.jvm.java.util.ArrayList()
         jl.add("$ISABELLE_REPL_HOME/thys/IsabelleREPL")
         t0 = time.monotonic()
-        be = gw.get_repl_backend_with_initial_theories(False, False, 1, jl, "HOL")
+        be = gw.get_repl_backend_tagged("live-prefs", False, False, 1, jl, "HOL",
+                                        gw.gateway.jvm.java.util.ArrayList())
         started_s = time.monotonic() - t0
         be.enter_thy("Prefs_Probe")
         be.step("theory Prefs_Probe imports Main begin", 60000, False)

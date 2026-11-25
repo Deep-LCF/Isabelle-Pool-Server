@@ -213,7 +213,7 @@ actionable feedback (*this* line loops). Big-step stays because a fresh `isabell
 the only verdict immune to warm-session artifacts — the comparison arbiter runs on it, and
 the I/Q "attempt 10" incident (in-session check accepted a metis call that fails cold)
 proved that independence matters. **Abandoned:** the RL-era vector environment
-(`vector_step`/`vectorise`) still exists in the backend but is unused by the server/MCP path.
+(`vector_step`/`vectorise`), removed from the backend in the restructure's phase 0 (REPL-14).
 
 ### 1.9 Event-loop discipline: every blocking call off the loop
 
@@ -401,7 +401,7 @@ read-what-is-there query; `settled_node_snapshot(budget_ms)` waits for consolida
 deadline and reports whether it settled, and is used only where a command's *results* are
 printed. The budget is the request's own timeout, threaded from Python into `step` and
 `diagnostic` (the Python future timeout sits a grace period above it, so the backend's
-answer always arrives first). Waits with no request behind them (`rollback`, `vector_step`)
+answer always arrives first). Waits with no request behind them (`rollback`)
 use one env default. **On expiry, `step` discards the command it inserted** — the same rule
 `verify_chunk` has always applied — and returns `success=false` with an error naming the
 timeout.

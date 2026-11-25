@@ -108,26 +108,6 @@ async def kill_build_tree(proc: asyncio.subprocess.Process, mark: Optional[str] 
         )
 
 
-def _inline_normalise(text: str) -> str:
-    """Inline fallback Unicode → Isabelle \<name> normalisation."""
-    _FALLBACK = {
-        "\u2200": "\\<forall>", "\u2203": "\\<exists>",
-        "\u2227": "\\<and>", "\u2228": "\\<or>",
-        "\u00ac": "\\<not>", "\u21d2": "\\<Rightarrow>",
-        "\u2261": "\\<equiv>", "\u2260": "\\<noteq>",
-        "\u2208": "\\<in>", "\u2286": "\\<subseteq>",
-        "\u222a": "\\<union>", "\u2229": "\\<inter>",
-        "\u2264": "\\<le>", "\u2265": "\\<ge>",
-        "\u03bb": "\\<lambda>",
-    }
-    normalised = text
-    for u, esc in _FALLBACK.items():
-        normalised = normalised.replace(u, esc)
-    # Strip lone surrogates (U+D800–U+DFFF) which are invalid in well-formed UTF-8.
-    normalised = "".join(ch for ch in normalised if not (0xD800 <= ord(ch) <= 0xDFFF))
-    return normalised
-
-
 def normalize_theories(theories: Optional[List[str]]) -> List[str]:
     if not theories:
         return []
@@ -497,9 +477,6 @@ class BuildVerifier:
                     if normalised != theory_text:
                         logger.info("unicode_normaliser: symbols were normalised (input=%d output=%d chars)",
                                     len(theory_text), len(normalised))
-                # Inline fallback is disabled — testing symbol table only.
-                # else:
-                #     normalised = _inline_normalise(theory_text)
             except Exception:
                 logger.exception("unicode_normaliser failed — using raw theory text")
             thy_file = (temp_dir / f"{theory_name}.thy").resolve()

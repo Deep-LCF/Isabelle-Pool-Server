@@ -29,7 +29,7 @@ from ..outcomes import (
     RESET_TIMEOUT_TEXT, STEP_UNCHANGED, bigstep_outcome, chunk_failure_text, chunk_outcome,
     document_outcome, enter_note, session_note, step_outcome)
 from ..deps import AddingSession, LeasedSession, SessionManagerDep
-from ..memory_hooks import (
+from server.app.services.memory_hooks import (
     PROVER_DIED_TEXT,
     first_error_text,
     kind_for,

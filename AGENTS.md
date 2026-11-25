@@ -147,10 +147,10 @@ repo_root/
 │   │   │   ├── document_utils.scala         # overlay_query, wall-bounded settled_node_snapshot (Bug 15)
 │   │   │   ├── edit_utils.scala             # spliff diff → sequential PIDE edits (Edit_Utils.diff_edits, Bug 18)
 │   │   │   ├── thy_{info,parsing,status}.scala, json_reports.scala, repl_output.scala
-│   │   │   ├── server_utils.scala, session_manager.scala (reads ISABELLE_PARALLEL_PROOFS), vector_env.scala
+│   │   │   ├── server_utils.scala, session_manager.scala (reads ISABELLE_PARALLEL_PROOFS)
 │   │   ├── src/ml/REPL.ML          # ML Query_Operations (goals / in_proof / facts / state / sledgehammer / sledgehammer_fill / fill_probe) run as PIDE overlays
 │   │   ├── src/python/             # repl_backend_gateway.py (spawns the JVM, Py4J bridge, JVM logs), thy_init.py,
-│   │   │                           #   isabelle_client.py, isabelle_repl.py, operation.py
+│   │   │                           #   operation.py, process_tree.py
 │   │   ├── thys/                   # IsabelleREPL.thy + generated wrapper theories
 │   │   ├── Admin/                  # init (component registration, fast no-op when done), ensure_settings.sh
 │   │   │                           #   (ML heap cap + GC logs), container_entrypoint.sh (init -> settings -> exec server)

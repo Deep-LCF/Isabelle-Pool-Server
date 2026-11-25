@@ -372,7 +372,6 @@ class _FMgr(fs.FillJobMixin):
         self.memory = _Monitor()
         self.memory_management_enabled = True
         self.slots = SledgehammerSlots(self, n_slots)
-        self.sledgehammer_sem = None
 
     def memory_facts(self, snap: Any = None) -> Dict[str, Any]:
         return {"state": "ok", "retry_after_s": 5}

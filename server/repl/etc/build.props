@@ -17,7 +17,6 @@ sources = \
   src/main/scala/repl/backend_file_ops.scala \
   src/main/scala/repl/repl_backend_gateway.scala \
   src/main/scala/repl/repl_output.scala \
-  src/main/scala/repl/vector_env.scala \
   src/main/scala/repl/repl_session.scala \
   src/main/scala/repl/server_utils.scala \
   src/main/scala/repl/session_manager.scala \

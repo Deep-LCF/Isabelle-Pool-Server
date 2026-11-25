@@ -180,7 +180,6 @@ async def sledgehammer_slot(session_manager: SessionManager, wait_s: Optional[fl
     if refuse is not None:
         await asyncio.to_thread(refuse, "sledgehammer")
     slots = getattr(session_manager, "slots", None)
-    sem = getattr(session_manager, "sledgehammer_sem", None)
     taken: List[str] = []
     deadline = None if wait_s is None else time.time() + wait_s  # with the lock wait (IR-55)
 
@@ -195,9 +194,6 @@ async def sledgehammer_slot(session_manager: SessionManager, wait_s: Optional[fl
                     f"every sledgehammer slot stayed in use until this request's wait "
                     f"({wait_s:.0f} s) ran out; nothing was run, retry later") from None
             taken.append("slots")
-        elif sem is not None:
-            await sem.acquire()
-            taken.append("sem")
 
     metrics.sledgehammer_inflight.inc()
     try:
@@ -205,6 +201,4 @@ async def sledgehammer_slot(session_manager: SessionManager, wait_s: Optional[fl
     finally:
         if slots is not None and "slots" in taken:
             await slots.release()
-        if sem is not None and "sem" in taken:
-            sem.release()
         metrics.sledgehammer_inflight.dec()

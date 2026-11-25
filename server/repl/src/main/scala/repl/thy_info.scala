@@ -117,5 +117,4 @@ class Thy_Info(val name: String, status: Option[Thy_Status] = None) {
       edits_required
     }
 
-  def duplicate(duplicate_name: String): Thy_Info = new Thy_Info(duplicate_name, status)
 }

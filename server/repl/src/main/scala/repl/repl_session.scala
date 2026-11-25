@@ -7,15 +7,15 @@ import isabelle._
 /** Per-session document state and execution engine beneath [[ReplBackend]]:
  *  text edits into the PIDE document, output extraction, the rollback chain
  *  (`rollback_last_text_edit` / `discard_last_edit`), checkpoints
- *  (`save_state` / `restore_state`), wall-bounded chunk status reports, and
- *  vectorised environments. Shared infrastructure consumed by BOTH workflows
+ *  (`save_state` / `restore_state`) and wall-bounded chunk status reports.
+ *  Shared infrastructure consumed by BOTH workflows
  *  (chunk-centric and LSP-like file-sync) — all access is serialized through
  *  the session's single worker thread on the Python side. */
 type EnvStateID = Long
 
 object Repl_Session {
   /** Default wall budget for settle waits that carry no per-request timeout
-   *  (rollback, vector_step). Env `ISABELLE_REPL_SETTLE_TIMEOUT` (seconds), default 60. */
+   *  (rollback). Env `ISABELLE_REPL_SETTLE_TIMEOUT` (seconds), default 60. */
   val SETTLE_BUDGET_MS: Long =
     Repl_Settings.get("ISABELLE_REPL_SETTLE_TIMEOUT").flatMap(_.toLongOption).getOrElse(60L) * 1000L
 
@@ -62,9 +62,6 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
   private var initial_theories: List[String] = initial_thys
 
   private var current_state_id_counter: Long = 0
-
-  def vector_current_duplicates: Option[List[Thy_Info]] = vector_env.flatMap(_.current_duplicates)
-  private var vector_env: Option[Vector_Env] = None
 
 
   private def session: Headless.Session = session_data.session
@@ -514,13 +511,6 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
     if (edits.nonEmpty) update_session_with_edits(edits, node)
   }
 
-  def send_vector_edit(isar_strings: List[String]): Unit =
-    vector_current_duplicates.foreach { thy_infos =>
-      thy_infos.zip(isar_strings).foreach { case (thy_info, isar_string) =>
-        send_edit(isar_string, node = Some(Document_Utils.thy_node_name(thy_info.name)))
-      }
-    }
-
   def current_source: String =
     if (entered_some_thy) Document_Utils.node_source(session, current_thy_node_name).nn.strip()
     else ""
@@ -592,7 +582,6 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
     
     session_thys = Map.empty
     current_thy_info = None
-    vector_env = None
     
     session_data = new_session_data
     watch_store(new_session_data.session)  // the new prover's stderr too (F2)
@@ -604,15 +593,4 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
 
     session_manager.release_session_to_cache(session_data, initial_theories)
   }
-  def vectorise(size: Int): Unit = {
-    require(size > 0, "Vector size must be positive")
-    vector_env = Some(Vector_Env(size, current_thy_info))
-  }
-
-  def scalarise(env_to_keep: Int): Unit = {
-    vector_env
-      .getOrElse(error("can't scalarise when already in scalar mode"))
-      .scalarise(env_to_keep)
-  }
-
 }

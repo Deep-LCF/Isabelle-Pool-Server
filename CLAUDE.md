@@ -310,7 +310,7 @@ ISABELLE_SESSION_THREADS=4         # Isabelle `threads` per session (default 4).
                                    # -> 16 workers, 21 ML threads (the earlier "no-op" note was wrong).
 
 # Prover wait budgets (Scala side; every wait on the prover is wall-bounded — ISSUES.md Bug 15)
-ISABELLE_REPL_SETTLE_TIMEOUT=60    # Settle budget (s) for waits with no request timeout (rollback, vector_step)
+ISABELLE_REPL_SETTLE_TIMEOUT=60    # Settle budget (s) for waits with no request timeout (rollback)
 ISABELLE_REPL_SUBGOALS_TIMEOUT=20  # Overlay query budgets (s): subgoals/in_proof/state; also the
                                    # post-report probe budget Python passes to the report calls
                                    # (verify_chunk, step/sync report: probe_budget_ms; REPL-11)
