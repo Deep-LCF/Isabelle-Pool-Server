@@ -1,0 +1,62 @@
+"""The memory round's removal gate (design (B), 2026-11-25): no product file and no current doc names
+a mechanism, setting or field the round removed (the suspension, the GC pass and the JVM step,
+the size estimates and the plan's arithmetic, the slots' tier shrinking and second refusal, the
+overlay heap probe). History stays where it belongs: docs/ISSUES.md, docs/MOVED_PATHS.md and the
+round's records are not scanned; neither are the tests, which name the removed names to assert
+that they are gone."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Iterator, List, Tuple
+
+ROOT = Path(__file__).resolve().parents[1]
+
+REMOVED = [
+    # ② the GC lever
+    "memory_gc", "held_off", "jvm_step", "jvm_facts", "jvm_release", "jvm_memory", "Jvm_Memory",
+    "full_gc", "last_gc_at", "gc_freed_mb",
+    # ① the suspension
+    "memory_suspension", "suspend_all", "Suspension", "SUSPENSION_MARK", "SUSPENDED_TEXT",
+    "claim_adds", "AddingSession", "adding_in_request", "post_stopped", "suspension_facts",
+    "on_memory_error", "memory_critical", "MEMORY_CRITICAL", "NOT_CHECKED_CRITICAL",
+    # ③ the estimates and the plan's arithmetic
+    "SESSION_ESTIMATES_MB", "estimate_session_mb", "_parse_estimates", "reserved_bytes",
+    "session_budget_bytes", "admits_session", "headroom_bytes", "headroom_mb", "reserved_mb",
+    "relief_order", "close_planned", "JVM_HEAP_MB",
+    "ISABELLE_MEMORY_SESSION_ESTIMATES", "ISABELLE_MEMORY_SESSION_ESTIMATE_MB",
+    "ISABELLE_MEMORY_BUILD_ESTIMATE_MB",
+    # the slots
+    "STATE_CAPACITY", "capacity_now", "refuse_heavy_if_critical",
+    # ④ the overlay heap probe
+    "mem_stats", "maybe_probe_mem", "record_mem_stats", "probe_memory", "mem_probe_error",
+    "cached_ml_pid", "forget_ml_pid", "MEM_BUDGET_MS", "ISABELLE_MEMORY_PROBE_MIN_INTERVAL_S",
+    "isabelle_pool_server_mem",
+]
+PATTERN = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(n) for n in REMOVED) + r")(?![A-Za-z0-9_])")
+
+CODE_DIRS = ["server", "mcp_servers", "client", "examples", "deploy",
+             "evaluation/memory_scaling/memscale", "evaluation/training_metrics/trainmetrics",
+             "evaluation/MCP-comparison/common"]
+CODE_SUFFIXES = {".py", ".scala", ".ML", ".thy", ".sh", ".ipynb", ".yml", ".yaml", ".toml", ".md"}
+DOCS = ["docs/MEMORY.md", "CLAUDE.md", "AGENTS.md", "README.md", ".env.example",
+        "docker-compose.yml", "pyproject.toml", "evaluation/training_metrics/config.yaml"]
+
+
+def _files() -> Iterator[Path]:
+    for d in CODE_DIRS:
+        for p in sorted((ROOT / d).rglob("*")):
+            if p.is_file() and p.suffix in CODE_SUFFIXES and "__pycache__" not in p.parts:
+                yield p
+    for f in DOCS:
+        if (ROOT / f).exists():
+            yield ROOT / f
+
+
+def test_no_removed_memory_name_is_left() -> None:
+    found: List[Tuple[str, int, str]] = []
+    for path in _files():
+        for i, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            for m in PATTERN.finditer(line):
+                found.append((str(path.relative_to(ROOT)), i, m.group(1)))
+    assert not found, "\n".join(f"{p}:{i}: {n}" for p, i, n in found[:80])

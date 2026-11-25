@@ -171,16 +171,20 @@ the cgroup stays the truth for the total; on top of it:
   request cap) is stopped by a reset of that session's document, leased or not; the session
   stays, shows the run as `background_since` until then, and its next load says why it
   starts fresh (SRV-23).
-- *Budget admission:* a create or build is admitted only if used + reserved in-flight work + a
-  static per-field estimate stays under the threshold; the reservation is taken at the admission
-  decision (atomic on the event loop) — the live runs showed concurrent creates all passing a
-  gate that reserved later. Builds no longer bypass the gate; native hosts fall back to
-  `/proc/meminfo` (the gate used to read 0 there); `external_pressure` names memory held outside
-  the container (host short AND others over the container's promised headroom).
+- *Admission on the reading (the memory round, design (B), 2026-11-25; superseding the budget
+  admission with per-field estimates and reservations):* a create or build is admitted only on a
+  fresh reading under the threshold and the floor, nothing estimated; creates run one at a time,
+  so each reading includes the previous create's prover (the live runs had shown concurrent
+  creates all passing a gate read before their provers existed). Builds keep their slot count and
+  do not bypass the gate; native hosts fall back to `/proc/meminfo` (the gate used to read 0
+  there); `external_pressure` names memory held outside the container. The rules now in force:
+  `docs/MEMORY.md`.
 
 ### 1.7 Heavy-operation gating: server-wide sledgehammer semaphore
 
-**Chosen:** a global semaphore (`MAX_CONCURRENT_SLEDGEHAMMER`) queues sledgehammer requests.
+**Chosen:** a global semaphore (`MAX_CONCURRENT_SLEDGEHAMMER`) queues sledgehammer requests; since
+the memory round (2026-11-25) its count is fixed and no new solver starts while a fresh reading
+says critical (`docs/MEMORY.md` §6).
 **Alternatives:** unbounded (Bug 6: W=16 concurrent sledgehammers OOM-killed the gateway);
 per-session limits (useless — the burst comes from *many* sessions at once).
 
