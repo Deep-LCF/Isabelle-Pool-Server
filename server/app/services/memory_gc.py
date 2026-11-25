@@ -211,9 +211,10 @@ async def _as_gc(session: Any, fn: Callable[[], Any], what: str) -> Any:
 async def gc_session(session: Any) -> Optional[Dict[str, Any]]:
     """One session's GC as its operation; None when the session was busy or a release or close
     waits for it (skipped)."""
-    facts = await _as_gc(session, lambda: _gc_and_measure(session), "idle GC")
-    if facts is SKIPPED:
+    got = await _as_gc(session, lambda: _gc_and_measure(session), "idle GC")
+    if got is SKIPPED:
         return None
+    facts: Dict[str, Any] = got
     vars(session)["last_gc_at"] = time.time()
     vars(session)["gc_freed_mb"] = facts["freed_mb"]
     safety_net.record("gc", session_id=str(getattr(session, "session_id", "")), **facts)

@@ -200,7 +200,7 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
         target keeps its `sorry`, as in pass 1, so a leaf is checked where no other row's proof
         stands in (owner D2, seventh round; LEMMA8-1): no row depends on another row's proof."""
         reps = {r.target.index: r.replacement for r in self.results
-                if r.replacement and r.stage == fill_stages.STAGE_SPLIT}
+                if r.replacement and r.stage == fill_splits.STAGE_SPLIT}
         return build_patch(self.text, self.targets, reps)
 
     def to_dict(
