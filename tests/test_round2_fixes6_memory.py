@@ -370,7 +370,8 @@ def test_b2_the_relief_waits_for_the_close_and_reads_once_after_it(monkeypatch):
 
 def test_b4_a_probe_with_nothing_to_host_it_ends_the_settle_at_once():
     """A session with no theory begun answers the heap probe with nothing and no error: the GC's
-    end cannot be seen there, so the settle does not wait (it used to spin to its bound)."""
+    end cannot be seen there, so the settle does not wait (it used to spin to its bound). Since
+    the seventh round (MEM8-3) it says so (None) and marks the session: the pass ends there."""
     from server.app.services import memory_gc  # noqa: PLC0415
 
     class _S:
@@ -380,13 +381,16 @@ def test_b4_a_probe_with_nothing_to_host_it_ends_the_settle_at_once():
             return False
 
     t0 = time.time()
-    assert memory_gc._settle(_S()) is True  # pylint: disable=protected-access
-    assert time.time() - t0 < 0.5
+    blind = _S()
+    assert memory_gc._settle(blind) is None  # pylint: disable=protected-access
+    assert time.time() - t0 < 0.5 and vars(blind).get(memory_gc.UNSETTLED)
 
 
 def test_b4_a_gc_unsettled_at_its_bound_holds_the_next_pass(monkeypatch):
     """A GC whose prover still collects at the settle bound marks its session; the next pass
-    waits for it first and starts no other GC while it runs."""
+    waits for it first and starts no other GC while it waits. Since the seventh round (MEM8-3)
+    that wait is one bound: its end still not seen, the pass goes on, so one probe that cannot
+    answer (a kept run) never stops L1 for every session."""
     from server.app.services import memory_gc  # noqa: PLC0415
     from server.app.services.session_manager import SessionManager  # noqa: PLC0415
     from tests import test_isolation_round as tir  # noqa: PLC0415
@@ -407,4 +411,9 @@ def test_b4_a_gc_unsettled_at_its_bound_holds_the_next_pass(monkeypatch):
         s.last_activity = time.time() - 5
         monkeypatch.setattr(type(s.backend.raw), "full_gc", lambda _self: gcs.append(1), raising=False)
     assert memory_gc._settle(busy) is False and vars(busy).get("gc_unsettled")  # pylint: disable=protected-access
-    assert asyncio.run(memory_gc.sweep(sm, 5.0)) == 0 and gcs == []
+    vars(busy)["last_gc_at"] = time.time()  # its own GC was this one
+    t0 = time.time()
+    other.maybe_probe_mem = lambda *a, **k: True  # type: ignore[method-assign]
+    assert asyncio.run(memory_gc.sweep(sm, 5.0)) == 1 and gcs == [1]
+    assert time.time() - t0 >= 0.2  # it waited one bound for busy's GC first
+    assert not vars(busy).get("gc_unsettled")

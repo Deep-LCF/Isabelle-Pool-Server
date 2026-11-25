@@ -58,6 +58,7 @@ def _idle_pool(monkeypatch: Any, order: List[str], state: str, gc_s: float = 0.0
         s = tir._session(sm)  # pylint: disable=protected-access
         s.last_activity = time.time() - 5  # idle 5 s: due at warning and above only
         _gc_takes(monkeypatch, s, gc_s, order)
+        s.maybe_probe_mem = lambda *a, **k: True  # type: ignore[method-assign]  # a theory begun: its GC's end is seen
     sm.sample_sessions_rss = lambda: None  # type: ignore[method-assign]
     sm._relieve_memory_pressure = lambda *_a, **_k: order.append("relief")  # type: ignore
     sm.gateway = None

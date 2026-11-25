@@ -34,7 +34,7 @@ from server.app.services.internal_models import SessionStatus
 from server.app.services.memory_monitor import proc_matches, read_starttime
 from server.app.services.session import _Isabelle_Session
 from server.app.services.threaded_backend import T, ThreadedBackend
-from server.app.services import backend_waits, oom_ranking, sledgehammer_budget
+from server.app.services import backend_waits, memory_gc, oom_ranking, sledgehammer_budget
 from server.repl.src.python import process_tree
 
 logger = get_logger(__name__)
@@ -190,6 +190,9 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         self.ml_heap = heap
         self.heap_sampled_at = now  # the heap reading's own time (second fix round B6, MEM3-4)
         self.mem_probe_error = None
+        # a fresh heap sample: the probe's overlay ran after any GC sent before it (the prover's
+        # protocol loop runs one command at a time), so no GC of this prover is still running
+        vars(self).pop(memory_gc.UNSETTLED, None)  # MEM8-3
         return True
 
     def maybe_probe_mem(

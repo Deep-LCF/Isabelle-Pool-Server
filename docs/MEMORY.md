@@ -162,8 +162,16 @@ Every `ISABELLE_CLEANUP_INTERVAL` (60 s), or every `ISABELLE_MEMORY_WARNING_SWEE
    release or a close waits too, bounded. **One GC at a time** (the replacement round, M4): a GC
    ends when the prover's GC ends, seen by a fresh heap probe after it (a probe that hits its
    budget means the GC still runs), at most two probes' budget; then the session's RSS is read
-   again. A GC still running at that bound is waited for first by the next pass, which starts no
-   other GC before it ends. One pass at a time: a sweep whose earlier pass still runs starts none.
+   again. A GC whose end was not seen (that bound reached, or no probe can see it: a session with
+   no theory begun) ends the pass, so no second prover collects meanwhile. The next pass waits for
+   it first, once more at most that bound, as the GC's own operation (a release or a close waits
+   for it, and it never runs a new lease's owed reset); its end still not seen, or the mark older
+   than the bound, the pass goes on. Any fresh heap sample of the session clears the mark (the
+   probe ran after the GC in the prover's protocol loop). *Why:* a probe that cannot answer (a
+   kept run whose last command still runs) used to stop L1 for every session for up to an hour,
+   and its re-settle answered a release with 409 (seventh round, MEM8-3). *Cost:* the GC of a
+   session with no theory begun ends its pass. One pass at a time: a sweep whose earlier pass
+   still runs starts none.
    A pass starts no GC after half the sweep interval, and the sweep waits for it at most that long
    (owner Q3 (a)); the relief then skips the session of the GC in progress, which is in use.
    Shutdown stops the pass. *Why:* a GC operation used to end at its probe's budget while the

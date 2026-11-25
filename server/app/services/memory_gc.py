@@ -21,7 +21,14 @@ that arrives meanwhile waits for it on the session's lock. A release or a close 
 GC starts while one waits. The GC settles by the next memory probe: Isabelle2026 runs a protocol
 command in the prover's protocol loop, one command at a time (``isabelle_process.ML`` 144-165;
 ``protocol.ML`` 166-168: ``ML_Heap.full_gc`` = ``PolyML.fullGC``), so the probe's overlay is read
-after the GC has ended. The heap before and after (Poly/ML's ``size_heap`` from the memory probe;
+after the GC has ended.
+
+One prover GC at a time (M4; seventh round, MEM8-3): a GC whose end was not seen (its settle bound
+reached, or no probe can see it: no theory begun) marks its session ``gc_unsettled`` (the time)
+and ends the pass. The next pass waits for it first, once, as the GC's own operation (the same
+guard: a release or a close waits, no owed reset runs); when its end is still not seen, or the
+mark is older than the settle bound, the pass goes on: an unsettled GC never stops L1. Any fresh
+heap sample clears the mark (``session_memory.record_mem_stats``). The heap before and after (Poly/ML's ``size_heap`` from the memory probe;
 in Isabelle2026 a full GC shrinks it) gives ``freed_mb``; each session keeps ``last_gc_at`` and
 ``gc_freed_mb``, and the action goes to the safety net's facts (``safety_net.record("gc", …)``).
 Universal: only IPS's own sessions, PIDE and Poly/ML.
@@ -33,7 +40,7 @@ import asyncio
 import contextlib
 import functools
 import time
-from typing import Any, AsyncIterator, Dict, List, Optional
+from typing import Any, AsyncIterator, Callable, Dict, List, Optional
 
 from server.app.core.config import Repl, Timeouts
 from server.app.core.logging import get_logger
@@ -92,24 +99,31 @@ def candidates(sessions: List[Any], tier: str, now: Optional[float] = None) -> L
 SETTLE_POLL_S = 0.1  # between two probes that answered at once with an error
 
 
-def _settle(session: Any) -> bool:
+UNSETTLED = "gc_unsettled"  # the time a GC's end was last looked for and not seen
+
+
+def _settle(session: Any) -> Optional[bool]:
     """Wait for the prover's GC to end: probe the heap until a fresh sample answers (the probe's
     overlay runs after the GC in the prover's protocol loop; a probe that hits its budget answers
-    an error, ``mem_probe_error``), at most ``settle_bound_s``. A probe that answers without a
-    heap and without an error has nothing to host it (no theory begun): the GC's end cannot be
-    seen there, and the wait ends. Settled, the session's RSS is read again (M4)."""
+    an error, ``mem_probe_error``), at most ``settle_bound_s``. True: settled, and the session's
+    RSS is read again (M4). False: the bound was reached. None: a probe answered without a heap
+    and without an error, so nothing hosts it (no theory begun) and the GC's end cannot be seen.
+    Not seen (False or None), the session is marked ``gc_unsettled`` with the time."""
     probe = getattr(session, "maybe_probe_mem", None)
     if not callable(probe):
         return True
     deadline = time.time() + settle_bound_s()
     while True:
         session.mem_probe_error = None
-        if probe(min_interval=0.0) or getattr(session, "mem_probe_error", None) is None:
-            _own(session).pop("gc_unsettled", None)
+        if probe(min_interval=0.0):
+            _own(session).pop(UNSETTLED, None)
             _refresh_rss(session)
             return True
+        if getattr(session, "mem_probe_error", None) is None:
+            _own(session)[UNSETTLED] = time.time()
+            return None
         if time.time() >= deadline:
-            _own(session)["gc_unsettled"] = True  # its prover may still collect: no next GC yet
+            _own(session)[UNSETTLED] = time.time()  # its prover may still collect: no next GC now
             return False
         time.sleep(SETTLE_POLL_S)
 
@@ -133,7 +147,7 @@ def _gc_and_measure(session: Any) -> Dict[str, Any]:
         probe(min_interval=0.0)
     before = _heap_mb(session)
     session._call_backend(lambda: session.backend.raw.full_gc(), timeout=CALL_S)  # pylint: disable=protected-access
-    settled = _settle(session)
+    settled = _settle(session)  # None: its end cannot be seen (no theory begun)
     after = _heap_mb(session) if settled else None
     freed = round(before - after, 1) if before is not None and after is not None else None
     return {"heap_before_mb": before, "heap_after_mb": after, "freed_mb": freed,
@@ -161,14 +175,19 @@ async def held_off(session: Any) -> AsyncIterator[None]:
             own.pop("gc_held_off", None)
 
 
-async def gc_session(session: Any) -> Optional[Dict[str, Any]]:
-    """One session's GC as its operation; None when the session was busy or a release or close
-    waits for it (skipped)."""
+SKIPPED = object()  # the GC's operation did not run, or failed
+
+
+async def _as_gc(session: Any, fn: Callable[[], Any], what: str) -> Any:
+    """Run ``fn`` as the GC's own operation (``start_op`` with the GC's guard, under the session's
+    lock before the thread starts: no release or close waits, no new lease's reset is owed; then
+    ``gc_running``, which a release or a close waits for). ``SKIPPED`` when it did not run or
+    failed."""
     from server.app.services import session_ops  # noqa: PLC0415  (cycle)
     session_ops.no_request()  # the server's own operation, under no request's lease
     own = _own(session)
 
-    def mark() -> None:  # under the session's lock, before the thread starts
+    def mark() -> None:
         if own.get("gc_held_off"):
             raise SessionBusyError("a release or close of this session waits")
         if _owes_reset(session):  # acquired since the candidates were read (second fix round F3)
@@ -176,17 +195,24 @@ async def gc_session(session: Any) -> Optional[Dict[str, Any]]:
         own["gc_running"] = True
 
     try:
-        fut = await session_ops.start_op(session, lambda: _gc_and_measure(session), LOCK_WAIT_S,
-                                         check=mark)
+        fut = await session_ops.start_op(session, fn, LOCK_WAIT_S, check=mark)
     except Exception as exc:  # pylint: disable=broad-exception-caught
         own.pop("gc_running", None)
-        logger.info("idle GC skipped session_id=%s: %s", getattr(session, "session_id", "?"), exc)
-        return None
+        logger.info("%s skipped session_id=%s: %s", what, getattr(session, "session_id", "?"), exc)
+        return SKIPPED
     fut.add_done_callback(lambda _f: own.pop("gc_running", None))  # after the lock's release
     try:
-        facts = await asyncio.shield(fut)
+        return await asyncio.shield(fut)
     except Exception as exc:  # pylint: disable=broad-exception-caught
-        logger.info("idle GC failed session_id=%s: %s", getattr(session, "session_id", "?"), exc)
+        logger.info("%s failed session_id=%s: %s", what, getattr(session, "session_id", "?"), exc)
+        return SKIPPED
+
+
+async def gc_session(session: Any) -> Optional[Dict[str, Any]]:
+    """One session's GC as its operation; None when the session was busy or a release or close
+    waits for it (skipped)."""
+    facts = await _as_gc(session, lambda: _gc_and_measure(session), "idle GC")
+    if facts is SKIPPED:
         return None
     vars(session)["last_gc_at"] = time.time()
     vars(session)["gc_freed_mb"] = facts["freed_mb"]
@@ -206,24 +232,27 @@ def pass_budget_s(interval_s: float) -> float:
 
 
 async def _settled_before(sessions: List[Any]) -> bool:
-    """A GC of an earlier pass that had not ended by its bound is waited for first, as that
-    session's operation: no other GC starts while a prover may still collect (M4)."""
-    from server.app.services import session_ops  # noqa: PLC0415  (cycle)
-    for session in [s for s in sessions if _own(s).get("gc_unsettled")]:
-        session_ops.no_request()
-        try:
-            fut = await session_ops.start_op(session, functools.partial(_settle, session), LOCK_WAIT_S)
-            if not await asyncio.shield(fut):
-                return False
-        except Exception:  # pylint: disable=broad-exception-caught  # busy, closed: next sweep
-            return False
+    """A GC of an earlier pass whose end was not seen is waited for first, once, as the GC's own
+    operation: no other GC starts while a prover may still collect (M4). Its end still not seen
+    after that bound, or a mark older than the settle bound, the pass goes on (MEM8-3: an unsettled
+    GC never stops L1). False only when the wait could not start (the session busy, a release or
+    close waiting, a reset owed): this pass gives no GC, the next one looks again."""
+    for session in [s for s in sessions if _own(s).get(UNSETTLED)]:
+        own = _own(session)
+        if time.time() - float(own.get(UNSETTLED) or 0.0) >= settle_bound_s():
+            own.pop(UNSETTLED, None)  # it has had two bounds: go on
+            continue
+        if await _as_gc(session, functools.partial(_settle, session), "unsettled GC wait") is SKIPPED:
+            return False  # the next pass looks again; the mark expires after the settle bound
+        own.pop(UNSETTLED, None)  # settled, or not seen once more: go on
     return True
 
 
 async def sweep(manager: Any, budget_s: Optional[float] = None) -> int:
     """The sweep's L1 pass, before the relief's evictions (third fix round B2) and only with a live
     gateway; returns how many sessions had a GC. One GC at a time: each ends when its prover's GC
-    ends (``_settle``), and a GC left unsettled by an earlier pass is waited for first (M4). No GC
+    ends (``_settle``); one whose end was not seen ends the pass, and the next pass waits for it
+    first, once (M4, MEM8-3). No GC
     starts once ``budget_s`` is spent; the relief waits for the pass at most ``budget_s`` (owner
     Q3 (a)), skipping the session of a GC still running, which is in use."""
     from server.app.services.memory_suspension import sessions_of  # noqa: PLC0415
@@ -237,6 +266,8 @@ async def sweep(manager: Any, budget_s: Optional[float] = None) -> int:
             break
         if await gc_session(session) is not None:
             done += 1
+        if _own(session).get(UNSETTLED):
+            break  # its end was not seen: no second prover collects in this pass (MEM8-3)
     return done
 
 
