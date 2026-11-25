@@ -302,6 +302,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 if lease_id is not None:
                     session.acquire_lease(lease_id)
                 self._lru.move_to_end(session_id, last=True)
+                oom_ranking.rank_session(session)  # its class now that its lease is attached (L10)
         except Exception as e:
             await asyncio.to_thread(session.close)
             logger.exception("failed to register session session_id=%s", session_id)

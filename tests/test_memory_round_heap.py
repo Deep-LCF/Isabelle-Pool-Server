@@ -171,3 +171,21 @@ def test_a_create_reads_its_provers_rss_at_once(tmp_path, monkeypatch):
 
     s = asyncio.run(go())
     assert s.rss_mb == 700.0
+
+
+def test_a_create_ranks_its_prover_once_its_lease_is_attached(monkeypatch):
+    """The pid is known at the create, before the lease is attached: the last ranking of the
+    create sees the session leased (500), not unleased (800)."""
+    from server.app.memory import oom_ranking  # noqa: PLC0415
+    from tests.test_memory_round_admission import _manager  # noqa: PLC0415
+    seen: List[Any] = []
+    monkeypatch.setattr(oom_ranking, "rank_session",
+                        lambda s: seen.append(oom_ranking.session_class(s)) or True)
+    sm = _manager({"mb": 1000.0})
+    sm.gateway.get_repl_backend_tagged = lambda tag, *a: _Raw()  # type: ignore[method-assign]
+
+    async def go() -> Any:
+        return await sm._create_session(["Main"], "HOL", lease_id="L1")  # pylint: disable=protected-access
+
+    asyncio.run(go())
+    assert seen and seen[-1] == "session_leased_idle", seen
