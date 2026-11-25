@@ -18,7 +18,7 @@ from server.app.services import memory_suspension
 from server.app.fill import fill_memory, fill_rows
 from server.app.strict import strict_steps
 from server.app.fill.fill_ends import StoppedBy
-from server.app.smallstep.session_ops import (check_request, claim_adds, current_claim, op_lock, op_wait_s,
+from server.app.smallstep.session_ops import (check_request, current_claim, op_lock, op_wait_s,
                                              run_op)
 
 from ..answers import failure_response
@@ -52,7 +52,6 @@ async def fill_sorries(
     """Load/verify ``text``, locate its ``sorry`` commands, start the job. 202 with
     the initial state; 409 ``fill_in_flight`` while a job runs on this session."""
     sid = str(session.session_id)
-    claim_adds()  # it loads a text: refused on a suspended session (round 2 decision 1)
     check_request(session)  # a late POST of the previous holder marks nothing (ISO-2)
     old = session_manager.fill_job(session.session_id)
     if sid in _LOADING or (old is not None and old.status in ("queued", "running")):
@@ -86,7 +85,7 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
         rep = (session.last_chunk_report or {}).get("report")
         memory = memory_suspension.load_undone(session, session_manager, out, rep,  # reset
                                                since=watch.since)  # Poly/ML's own line too (F2)
-        if memory is not None:  # (owner, round 2 decision 1)
+        if memory is not None:
             return out, (rep, memory)
         verdict = None
         if out[1] is None:
@@ -102,7 +101,7 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
     (_result, override), (loaded, verdict) = await run_op(  # one operation per session (SRV-26)
         session, load_and_report, op_wait_s(request.load_timeout), resets=True)  # A3
     load_s = time.time() - t0  # the final check's typical load, for the job's ETA (FILL4-4)
-    if isinstance(verdict, str):  # out of memory: reset, no job, 503 (round 2 decision 1)
+    if isinstance(verdict, str):  # out of memory: reset, no job, 503
         raise await memory_suspension.failed(session_manager, what="a fill_sorries load",
                                              state=State.RESET, error_text=verdict, session=session)
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
@@ -141,10 +140,6 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
                 "load_error": load_error,
             },
         )
-    started = memory_suspension.suspended(session)  # admitted unmarked: a suspension began
-    if started is not None:  # while the text loaded: no job starts (round 2 fixes A5); a load
-        session_manager.forget_job(session.session_id)  # that would start none keeps its own
-        raise await memory_suspension.post_stopped(session_manager, started)  # answer (FILL3-3)
     try:
         job = session_manager.start_fill(
             session,

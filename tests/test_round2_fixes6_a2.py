@@ -270,7 +270,7 @@ def test_a_prover_that_dies_of_memory_while_the_record_is_read_is_a_memory_error
     rec = mgr.missing(sess.session_id, "L").extra()["fill_job"]
     assert lines and len(sess.loads) == 1
     assert rec["final_check"]["cause"] == "memory_error" and rec["lemmas"] is None
-    assert getattr(mgr, "memory_suspension", None) is not None
+    assert getattr(mgr, "memory_suspension", None) is None  # the load's own error (①)
 
 
 def test_none_proved_the_hammer_is_still_asked() -> None:

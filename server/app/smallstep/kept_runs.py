@@ -43,9 +43,8 @@ def overdue(session: Any, now: Optional[float] = None) -> bool:
     return bool((now if now is not None else time.time()) - since >= Timeouts.KEEP_MAX_S)
 
 
-def stop_kept_run(session: Any, why: Optional[str] = None) -> bool:
-    """Reset the session's document (the stop primitive); the next load starts fresh. ``why``
-    replaces the reset's reason (a memory error's suspension, round 2 decision 1).
+def stop_kept_run(session: Any) -> bool:
+    """Reset the session's document (the stop primitive); the next load starts fresh.
 
     The caller holds the session's operation lock (``session_ops.run_op``, SRV-26), so no
     request runs beside the reset and the session shows busy meanwhile. False when there
@@ -67,7 +66,7 @@ def stop_kept_run(session: Any, why: Optional[str] = None) -> bool:
     session._reset_bookkeeping()  # pylint: disable=protected-access
     clean_start.settled(session)  # a new lease's owed reset (A3)
     session.background_since = None
-    session.fresh_reason = why or (  # the reason only: each answer words its own end (CR-2)
+    session.fresh_reason = (  # the reason only: each answer words its own end (CR-2)
         f"the previous document's kept run outlived ISABELLE_KEEP_MAX_S "
         f"({Timeouts.KEEP_MAX_S:.0f} s), so the server reset the document")
     logger.warning("kept run stopped by a reset session_id=%s after %.0f s",

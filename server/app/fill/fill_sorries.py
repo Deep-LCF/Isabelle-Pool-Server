@@ -26,7 +26,6 @@ from server.app.core import metrics
 from server.app.core.logging import get_logger
 from server.app.errors import ERROR_KIND_SESSION_POISONED, SessionBusyError
 from server.app.services.atp_attribution import AtpAttributionMixin
-from server.app.services import (memory_suspension)
 from server.app.smallstep import session_ops
 from server.app.gateway import backend_waits
 from server.app.fill import fill_ends, fill_final, fill_memory, fill_results, fill_splits, fill_stages
@@ -480,7 +479,6 @@ class FillJobMixin(AtpAttributionMixin):
             fut: "asyncio.Future[Any]" = await session_ops.start_op(
                 session, watch.op(lambda: run_with_memory_hooks(call, session, watch)),
                 http_wait_at_s(job.timeout_s), take_slot)
-            watch.attach(fut)  # a dead prover's memory error: the server-wide part runs (B1)
         except (SlotWaitExpired, SessionBusyError) as exc:
             # nothing ran and no slot is held (review ed2d751 B1): only this step is skipped
             job.parked_reason, job.queue_position = None, -1
@@ -536,10 +534,6 @@ class FillJobMixin(AtpAttributionMixin):
         if (reply or {}).get("outdated"):  # not tried: no verdict, no goal count (IR-53)
             return StepResult(subgoal, OUTCOME_SKIPPED, ms=ms, reason=fill_stages.OUTDATED_REASON)
         step = fill_checks.judge_step(job, target, _classify_step(reply or {}), reply, isar)
-        said = memory_suspension.memory_line([step.reason, *step.lines], self)
-        if step.outcome == SH_ERROR and said is not None:  # suspends only at critical (A1)
-            await memory_suspension.on_memory_error(self, "a fill job's sledgehammer step ran out "
-                                                    f"of memory ({memory_suspension.matched(said)})")
         step.subgoal, step.ms = subgoal, ms
         step.subgoals = int((reply or {}).get("subgoals", -1))
         metrics.fill_steps_total.labels(step.outcome).inc()

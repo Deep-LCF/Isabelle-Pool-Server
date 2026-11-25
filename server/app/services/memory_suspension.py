@@ -1,62 +1,39 @@
-"""A memory error suspends every session's incremental work (owner, 2026-11-20, round 2 decision 1).
+"""A memory error: the failing call undone, and its 503 (owner, 2026-11-20, round 2 decision 1;
+its server-wide part removed by the memory round, sub-decision ①, owner 2026-11-25: "a").
 
-The owner: "the rollback is necessary, but another auto action after a certain timeout is a no
-go. When memory error occurs, all incremental actions should be immediately suspended." With the
-owner's answers to the follow-up questions:
+- What counts as a memory error: Poly/ML's own out-of-store line on the prover's stderr since the
+  call began (``store_line``), else ``success_checker.classify_error_kind`` (a message's own head,
+  never a printed goal; ``memory_error``). A call that timed out is no memory error.
+- The call is undone in its own operation: a step that stayed in the document is rolled back
+  (``step_undone``), a load's document is reset (``load_undone``: a load cannot be rolled back), a
+  dead prover's session is discarded (the routes).
+- The answer is 503 ``memory_pressure`` with ``retry: unknown`` (``failed``): what was undone, the
+  memory facts, which memory ran out (``memory_scope``, ``SCOPES``) and the failing prover's last
+  heap and RSS readings with their ages (``probe_facts``).
 
-- The server-wide part runs only when the memory tier is ``critical`` at the moment the error is
-  seen (``on_memory_error``; owner, round 2 fixes, decision 1 (a): "when I decide I did not bound
-  the range"). Below critical, a memory error is the failing call's own: its undo and its 503,
-  nothing else. What counts as a memory error: ``success_checker.classify_error_kind`` (a
-  message's own head, never a printed goal; round 2 fixes A1).
-- Any memory error is answered 503 ``memory_pressure`` with ``retry: unknown`` (``failed``): a
-  step, chunk, theory entry or document load whose prover ran out of memory (the text it ran is
-  rolled back; a load's document is reset, since a load cannot be rolled back), a fill job's
-  sledgehammer step, and a big-step build (it keeps nothing). The 503 says what was undone and
-  carries the memory facts and the ``suspension``.
-- At critical, the error suspends every session (``suspend_all``): each is marked suspended, every
-  fill job is stopped as a DELETE stops it (``_stop_job``, ``cancel_job``: ``status: "error"``,
-  the server stopped it, not its caller, as a lost session's job, G19; its ``error`` and its
-  untried rows say why; the status turns terminal only once its last step has left the session,
-  round 2 fixes A4, A6) and every run kept in the background by an incremental document load is
-  reset (its reset note says why). Steps already running finish.
-- A suspended session refuses a call that adds text (``session_ops.claim_adds``: a step,
-  ``verify_chunk``, ``PUT …/document``, ``enter_theory``, ``POST …/fill_sorries``, a
-  diagnostic) with 503 ``memory_pressure``, nothing ran, while memory is critical. There is no
-  timer (no automatic action after a time): the caller's next such call reads the memory tier
-  once it holds the session (``admit``); below critical, the call runs and the session's
-  suspension ends. Rollback, checkpoint restore, reads, release and close are never refused.
-
-The cause names only what ran out of memory, never another session's id or text: every
-suspended caller sees it.
+A memory error answers its own call only, at any tier: no other session's work is stopped, no
+other session is marked, and the same session's next call runs as any call does.
 """
 
 from __future__ import annotations
 
 import asyncio
 import time
-from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from server.app.core.config import Memory
 from server.app.core.logging import get_logger
 from server.app.errors import MEMORY_CHECK, MemoryPressure, Retry, State
 from server.app.services import safety_net
-from server.app.smallstep import clean_start
-from server.app.fill import fill_ends
 from server.app.services.memory_hooks import kind_for
 from server.app.strict.strict_steps import _rolled_back, reset_document
 from server.app.errors import ERROR_KIND_MEMORY
 
 logger = get_logger(__name__)
 
-#: What the caller is told about the suspension in every 503 it causes or meets.
-SUSPENDED_TEXT = ("a memory error suspends every session's work: every fill job was stopped, "
-                  "runs kept in the background were reset, and a call that adds text is refused "
-                  "while memory is critical")
-LOCAL_TEXT = ("the server's memory was not critical, so only this call was affected: no other "
-              "session's work was stopped")
-UNKNOWN_TEXT = ("whether a retry helps is unknown: the caller decides from the memory facts "
+#: What every memory 503 says of the rest of the server.
+LOCAL_TEXT = "Only this call was affected: no other session's work was stopped"
+UNKNOWN_TEXT = ("Whether a retry helps is unknown: the caller decides from the memory facts "
                 "(GET /api/v1/memory)")
 #: Which memory ran out (round 2 fixes B1, owner decision 3: "the caller should call memory check
 #: endpoint to confirm the retry is safe"), and what each scope means for a caller.
@@ -101,21 +78,6 @@ UNDONE = {
     State.UNCHANGED: "nothing was kept",
     State.DISCARDED: "the prover died and the session was discarded: open a new session",
 }
-
-
-@dataclass(frozen=True)
-class Suspension:
-    """One memory error's suspension: when, what ran out of memory, and how to read the memory
-    facts now (the manager's ``memory_facts``, which reads the tier)."""
-
-    since: float
-    cause: str
-    facts: Callable[[], Dict[str, Any]] = field(compare=False, repr=False)
-    # memory management still on (owner Q8: off turns the suspension and its refusals off)
-    enforced: Callable[[], bool] = field(compare=False, repr=False, default=lambda: True)
-
-    def body(self) -> Dict[str, Any]:
-        return {"since": round(self.since, 3), "cause": self.cause}
 
 
 def memory_error(text: Optional[str], manager: Any, *, timed_out: bool = False) -> bool:
@@ -238,111 +200,12 @@ def matched(text: Optional[str]) -> str:
     return "Interrupt while memory was critical"
 
 
-def sessions_of(manager: Any) -> List[Any]:
-    lock, lru = getattr(manager, "_lock", None), getattr(manager, "_lru", None)
-    if lru is None:
-        return []
-    if lock is None:
-        return list(lru.values())
-    with lock:
-        return list(lru.values())
-
-
 def _facts(manager: Any) -> Dict[str, Any]:
     try:
         return dict(manager.memory_facts(None))
     except Exception:  # pylint: disable=broad-exception-caught
         logger.exception("memory facts unavailable for a memory answer")
         return {}
-
-
-def _managed(manager: Any) -> bool:
-    """Memory management is on (``ISABELLE_ENABLE_MEMORY_MANAGEMENT``): only then does a memory
-    error suspend sessions (owner Q8, second fix round B5); the GC (L1) and the kernel ranking
-    (L10) do not depend on it."""
-    return bool(getattr(manager, "memory_management_enabled", True))
-
-
-def suspend_all(manager: Any, cause: str) -> Suspension:
-    """On the event loop: mark every session suspended, stop every fill job (its task is
-    cancelled now), reset every run kept in the background. Returns at once; each reset runs as
-    its own task and waits for its session's running step, which finishes."""
-    s = Suspension(time.time(), cause, lambda: _facts(manager), lambda: _managed(manager))
-    manager.memory_suspension = s
-    loop = asyncio.get_running_loop()
-    for session in sessions_of(manager):
-        vars(session)[clean_start.SUSPENSION_MARK] = s
-        if getattr(session, "background_since", None) is not None:
-            _spawn(loop, _reset_kept(manager, session, s))
-    jobs = getattr(manager, "_jobs", None)
-    for sid, job in list((jobs() if callable(jobs) else {}).items()):
-        if job.status in ("queued", "running") and not getattr(job, "stopping", False):
-            why = (f"stopped by a memory error ({cause}, at {_when(s)}): {SUSPENDED_TEXT}; the "
-                   "results so far are kept")
-            # at once, as at d727f23: the job's loop takes no next target from here (second fix
-            # round C1, FILL3-1); the stop task keeps only the wait and the final close
-            job.cancelled, job.error = True, why  # it ends "error", as a lost session's (G19)
-            fill_ends.mark_stopped(job, fill_ends.StoppedBy.MEMORY_ERROR)  # the field (C1)
-            _spawn(loop, _stop_job(manager, sid, why))
-    logger.error("memory error: every session suspended cause=%s", cause)
-    return s
-
-
-_TASKS: "set[asyncio.Task[Any]]" = set()  # the stops and resets in flight (kept referenced)
-
-
-def _spawn(loop: asyncio.AbstractEventLoop, coro: Any) -> None:
-    task = loop.create_task(coro)
-    _TASKS.add(task)
-    task.add_done_callback(_TASKS.discard)
-
-
-async def _stop_job(manager: Any, sid: str, why: str) -> None:
-    """A suspension's stop of one fill job, as a DELETE does (``cancel_job``): its status turns
-    terminal only once its last step has left the session, so a late result never changes the
-    rows or ``patched_text`` after it (round 2 fixes A4); a job whose task never ran ends
-    ``error`` with every row's reason (A6). A parked step stops at once."""
-    from server.app.smallstep import session_ops  # noqa: PLC0415  (cycle)
-    session_ops.no_request()  # the server's stop, not the triggering request's
-    try:
-        await manager.cancel_job(sid, why=why)
-    except Exception:  # pylint: disable=broad-exception-caught
-        logger.exception("stopping a fill job after a memory error failed session_id=%s", sid)
-
-
-def _when(s: Suspension) -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(s.since))
-
-
-async def _reset_kept(manager: Any, session: Any, s: Suspension) -> None:
-    from server.app.smallstep import kept_runs, session_ops  # noqa: PLC0415  (cycle)
-    from server.app.gateway.backend_waits import discard_if_poisoned  # noqa: PLC0415
-    session_ops.no_request()
-    why = f"a memory error ({s.cause}) at {_when(s)} suspended every session, so the server reset the document"
-    try:
-        await session_ops.run_op(session, lambda: kept_runs.stop_kept_run(session, why),
-                                 session_ops.op_wait_s())
-    except Exception as exc:  # pylint: disable=broad-exception-caught
-        if not await asyncio.to_thread(discard_if_poisoned, exc, session, manager, "kept-run reset"):
-            logger.exception("resetting a kept run after a memory error failed session_id=%s",
-                             getattr(session, "session_id", "?"))
-
-
-async def on_memory_error(manager: Any, cause: str) -> "tuple[Dict[str, Any], Optional[Suspension]]":
-    """A memory error was seen: read the tier once, now; only at ``critical`` does the
-    server-wide part run (``suspend_all``; owner, round 2 fixes decision 1 (a)). Below it the
-    error is the failing call's own (a prover at its own heap cap while the server has room).
-    Returns the memory facts read (with ``oom_rose``: the OOM-kill count rose) and the
-    suspension, if one started."""
-    rose = await asyncio.to_thread(_oom_rose, manager)
-    facts = {**await asyncio.to_thread(_facts, manager), "oom_rose": rose}
-    if not _managed(manager):  # owner Q8: memory management off, no suspension (B5)
-        return facts, None
-    if facts.get("state") != "critical":
-        logger.warning("memory error below the critical tier (%s): no suspension cause=%s",
-                       facts.get("state"), cause)
-        return facts, None
-    return facts, suspend_all(manager, cause)
 
 
 def probe_facts(session: Any) -> Dict[str, Any]:
@@ -367,66 +230,17 @@ async def failed(manager: Any, *, what: str, state: State, error_text: Optional[
                  scope_hint: Optional[str] = None, session: Any = None,
                  retry: Optional[Retry] = None) -> MemoryPressure:
     """The 503 for a call whose own work ran out of memory (its text already undone, as
-    ``state`` says); every session is suspended only when the tier is critical now. It says
-    which memory ran out (``memory_scope``, ``SCOPES``; B1)."""
-    facts, s = await on_memory_error(manager, f"{what} ran out of memory ({matched(error_text)})")
-    rose = bool(facts.pop("oom_rose", False))
+    ``state`` says), with the memory facts read now and which memory ran out
+    (``memory_scope``, ``SCOPES``). Only this call is affected."""
+    rose = await asyncio.to_thread(_oom_rose, manager)
+    facts = await asyncio.to_thread(_facts, manager)
     facts["memory_scope"] = scope_of(manager, facts, scope_hint, rose)
     held = vars(session).pop("_memory_probe", None) if hasattr(session, "__dict__") else None
     facts.update(held or probe_facts(session))
     line = (error_text or "").strip().splitlines()[0][:300] if (error_text or "").strip() else matched(error_text)
-    reach = f"{SUSPENDED_TEXT}" if s is not None else LOCAL_TEXT
-    extra = {"suspension": s.body()} if s is not None else {}
+    logger.warning("memory error: %s ran out of memory (%s); scope=%s tier=%s", what,
+                   matched(error_text), facts["memory_scope"], facts.get("state"))
     return MemoryPressure(
         f"{what} ran out of memory: {line}; {UNDONE[state]}; this is no verdict on the text. "
-        f"{reach}. {UNKNOWN_TEXT}",
-        facts={**facts, **extra}, state=state, retry=retry)
-
-
-async def post_stopped(manager: Any, s: Suspension) -> MemoryPressure:
-    """The 503 for a fill POST whose load ran when a suspension began: no job starts; the text
-    it loaded stays in the document (round 2 fixes A5, FILL2-2)."""
-    facts = {**await asyncio.to_thread(s.facts), "memory_scope": "container"}  # at critical only
-    return MemoryPressure(
-        f"a memory error suspended every session while this POST loaded its text ({s.cause}, at "
-        f"{_when(s)}): no fill job was started; the text stays loaded. {SUSPENDED_TEXT}. "
-        f"{UNKNOWN_TEXT}", facts={**facts, "suspension": s.body()}, state=State.KEPT)
-
-
-def suspension_facts(manager: Any) -> Dict[str, Any]:
-    """``GET /api/v1/memory``'s ``suspension`` (round 2 fixes B3, A9, MEM2-7): whether any
-    session is marked now, the latest suspension's time and cause, how many sessions are
-    marked; ``marked`` (their ids) is for the rows' ``suspended`` flag, not the summary."""
-    marks = [(x, m) for x in sessions_of(manager) if (m := suspended(x)) is not None]
-    last = max((m for _x, m in marks), key=lambda m: m.since, default=None)
-    return {"active": last is not None, "since": round(last.since, 3) if last else None,
-            "cause": last.cause if last else None, "sessions_marked": len(marks),
-            "marked": [str(getattr(x, "session_id", "")) for x, _m in marks]}
-
-
-def suspended(session: Any) -> Optional[Suspension]:
-    own = vars(session) if hasattr(session, "__dict__") else {}
-    s = own.get(clean_start.SUSPENSION_MARK)
-    return s if isinstance(s, Suspension) else None
-
-
-async def admit(session: Any) -> None:
-    """With the session's lock held, for a call that adds text: a suspended session reads the
-    memory tier now; critical, 503 (nothing ran); otherwise its suspension ends here and the
-    call runs. No timer ends a suspension: only the caller's call does."""
-    s = suspended(session)
-    if s is None:
-        return
-    if not s.enforced():  # memory management turned off: no refusal (owner Q8, B5)
-        vars(session).pop(clean_start.SUSPENSION_MARK, None)
-        return
-    facts = await asyncio.to_thread(s.facts)
-    facts["memory_scope"] = scope_of(None, facts)
-    if facts.get("state") == "critical":
-        raise MemoryPressure(
-            f"this session is suspended since {_when(s)}: {s.cause}. {SUSPENDED_TEXT}; memory "
-            f"is still critical, so nothing ran. {UNKNOWN_TEXT}",
-            facts={**facts, "suspension": s.body()}, state=State.UNCHANGED)
-    vars(session).pop(clean_start.SUSPENSION_MARK, None)
-    logger.info("memory suspension ended by the caller's call session_id=%s tier=%s",
-                getattr(session, "session_id", "?"), facts.get("state"))
+        f"{LOCAL_TEXT}. {UNKNOWN_TEXT}",
+        facts=facts, state=state, retry=retry)

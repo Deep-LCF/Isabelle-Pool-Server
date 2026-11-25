@@ -45,9 +45,8 @@ async def isabelle_memory_status(ctx: Optional[Context] = None) -> str:
     """Prover-server memory: state (ok / warning / critical), used vs limit,
     what you hold, what others hold (sessions, task groups, builds,
     external pressure), whether the server would admit a new session (per
-    field) or a build right now (`admission`; for a call on a session you hold the tier
-    and its `suspended` decide, and no fact says that the text fits), an active memory suspension,
-    and advice when memory is tight. Call it after a memory_pressure error or
+    field) or a build right now (`admission`; a call on a session you hold is never refused for
+    memory, and no fact says that the text fits), and advice when memory is tight. Call it after a memory_pressure error or
     a MEMORY REMINDER, before you call again; if the advice says the memory
     is held by others, stop and tell the user."""
     c = await pool.client()

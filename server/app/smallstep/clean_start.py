@@ -10,8 +10,6 @@ Now, when ``acquire`` gives a used session to a new lease:
 - under the manager's lock, the previous holder's records go at once (``clear_records``): the
   history, the last report, the checkpoints, the verified theories, the entered theory, the
   base text of an incremental load, the reason of a fresh start, and the fill job;
-- a memory suspension's mark goes, whether the session was used or not (owner, round 2
-  fixes 1-ii (a): ``new_lease``);
 - the document is reset (a new prover, as every whole-document load does) before the new
   holder's first operation, inside that operation's lock (``first``), unless that operation is a
   whole-document load (``resets``), whose own reset settles the debt (``settled``).
@@ -27,7 +25,6 @@ from typing import Any, Callable
 from server.app.gateway.threaded_backend import T
 
 _OWED = "clean_start_owed"  # instance-dict flag: a reset is owed before the next operation
-SUSPENSION_MARK = "memory_suspension"  # the instance-dict key memory_suspension marks with
 
 
 def used(session: Any) -> bool:
@@ -52,10 +49,8 @@ def clear_records(manager: Any, session: Any) -> None:
 
 
 def new_lease(manager: Any, session: Any) -> None:
-    """At acquire, under the manager's lock, for the session's new lease: a memory suspension's
-    mark goes (owner, round 2 fixes 1-ii (a)): the next holder starts unmarked, as a new
-    session does; a used session's records go too (``clear_records``)."""
-    vars(session).pop(SUSPENSION_MARK, None)
+    """At acquire, under the manager's lock, for the session's new lease: a used session's records
+    go (``clear_records``)."""
     if used(session):  # the previous holder's state never reaches this one (A3)
         clear_records(manager, session)
 

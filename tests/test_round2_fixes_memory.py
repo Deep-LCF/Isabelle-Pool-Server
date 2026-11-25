@@ -3,9 +3,9 @@ revised. The reviewer's scratch tests (``r2audit_MEM/snap/tests/test_mem2_scratc
 S9, S9c; ``r2audit_FILL``; ``r2audit_BIG``) assert the behaviour found on ``d727f23``; here each is
 copied with its assertion inverted.
 
-A1 (H1): the server-wide part of a suspension runs only when the memory tier is critical at that
-moment, and a pattern counts only at the head of an error message, never inside a printed goal;
-``Interrupt`` only as the whole message.
+A1 (H1): a pattern counts only at the head of an error message, never inside a printed goal;
+``Interrupt`` only as the whole message. (The server-wide part of a memory error, the suspension,
+was removed by the memory round, sub-decision ①; its tests went with it.)
 """
 from __future__ import annotations
 
@@ -41,7 +41,6 @@ def _two_clients(tier: str = "ok"):
 def _untouched(mgr: Any, other: Any) -> None:
     job = mgr.jobs[str(other.session_id)]
     assert job.cancelled is False and job.error is None, job.error
-    assert memory_suspension.suspended(other) is None
 
 
 # ---- A1: the matching rule -------------------------------------------------------------------
@@ -110,7 +109,7 @@ def test_a1_s1c_a_memory_error_below_critical_resets_no_other_kept_run():
 
     exc = asyncio.run(run())
     assert exc.status == 503 and "suspension" not in exc.extra()
-    assert "not critical" in str(exc) and "only this call" in str(exc)
+    assert "Only this call" in str(exc)
     assert other.backend.raw.calls == [] and other.background_since is not None
     _untouched(mgr, other)
 
@@ -156,19 +155,8 @@ def test_a1_a_real_memory_error_at_ok_affects_only_the_failing_call(api):
     body = r.json()
     assert r.status_code == 503 and body["error"] == "memory_pressure", body
     assert body["state"] == "rolled_back" and s.backend.raw.calls == ["rollback"]
-    assert "suspension" not in body and memory_suspension.suspended(s) is None
+    assert "suspension" not in body
     _untouched(mgr, other)
-
-
-def test_a1_a_real_memory_error_at_critical_suspends_every_session(api):
-    s, other, mgr = _two_clients("critical")
-    s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
-                                           execution_time=0.1)
-    r = _step(api(mgr))
-    body = r.json()
-    assert r.status_code == 503 and body["suspension"]["cause"].startswith("a step"), body
-    assert "memory error" in (mgr.jobs[str(other.session_id)].error or "")
-    assert memory_suspension.suspended(other) is not None
 
 
 # ---- A2 (MEM2-2): the timeout exclusion on every classifier call ----------------------------
@@ -224,38 +212,6 @@ def test_a2_the_header_step_carries_its_timeout_flag(monkeypatch):
         raise AssertionError("the header did not fail")
 
 
-# ---- A3 (1-ii (a), MEM2-3): a new lease clears the session's suspension mark ------------------
-
-
-def test_a3_s5_a_clean_start_for_a_new_lease_clears_the_suspension():
-    from server.app.smallstep import clean_start  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _suspended  # noqa: PLC0415
-    s = _undo_session()
-    mgr = _Manager(s)
-    _suspended(mgr, s)
-    new_lease = getattr(clean_start, "new_lease", None)
-    assert new_lease is not None, "clean_start has no new-lease step"
-    new_lease(mgr, s)
-    assert memory_suspension.suspended(s) is None
-
-
-def test_a3_a_marked_session_acquired_by_another_lease_runs_its_first_call_at_critical(api):
-    """Released and acquired by another lease (the manager's own acquire path): the new
-    holder's first adding call at critical runs the normal path, not the suspension's 503."""
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _suspended  # noqa: PLC0415
-    s = _undo_session()
-    mgr = _Manager(s)
-    mgr.tier = "critical"
-    _suspended(mgr, s)
-    s.release_lease(s.lease_id) if s.leased else None
-    real = SessionManager.__new__(SessionManager)
-    real._lru = mgr._lru  # type: ignore[attr-defined]
-    real.build_dependency_key = lambda *a, **k: s.dependency_key  # type: ignore[method-assign]
-    got = SessionManager._find_and_lease_session_locked(real, lease_id="lease-1")
-    assert got is s and memory_suspension.suspended(s) is None
-    r = _step(api(mgr))
-    assert r.status_code == 200 and r.json()["success"] is True, r.json()
 
 
 # ---- A7 (BIG2-2): a build killed by signal 9 is no verdict; the whole log is read -------------
@@ -474,20 +430,6 @@ def test_b3_with_no_room_the_endpoint_says_refuse_as_admission_would():
         assert fact["admit"] is False and sm.admits_session(snap, field) is False, field
         assert fact["headroom_mb"] <= 0
     assert body["admission"]["build"]["admit"] is False
-
-
-def test_b3_a_suspension_shows_with_its_marked_sessions():
-    sm = _memory_manager(2000)
-    s = _undo_session()
-    sm._lru[s.session_id] = s
-    from tests.test_round2_decisions_memory import _suspended  # noqa: PLC0415
-    _suspended(sm, s)
-    sm.list_sessions = lambda **k: [{"session_id": str(s.session_id)}]  # type: ignore[method-assign]
-    body = _memory_get(sm)
-    sus = body["suspension"]
-    assert sus["active"] is True and sus["sessions_marked"] == 1 and sus["cause"], sus
-    assert body["sessions"][0]["suspended"] is True
-    assert "marked" not in sus  # the ids live on the rows, not in the summary
 
 
 # ---- F2 (L9): Poly/ML's out-of-store line, read from the prover's stderr ---------------------

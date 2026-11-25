@@ -116,16 +116,6 @@ def test_c1_a_memory_stop_gets_no_call_again(head, stopped_by, cause, status, fi
     assert "unknown" in line and "isabelle_memory_status()" in line
 
 
-def test_c1_memory_critical_is_worded_apart(head):
-    """The tier was critical and no memory error happened: not "after a memory error"; the
-    memory facts are the check."""
-    body = _fields(head, None, "memory_critical", "done", "not_run")
-    line = _not_checked_line(body)
-    print("C1 critical:", line)
-    assert "after a memory error" not in line and "no memory error happened" in line
-    assert "critical" in line and "isabelle_memory_status()" in line
-
-
 def test_c1_max_total_s_is_worded_as_the_budget(head):
     body = _fields(head, None, "max_total_s", "done", "not_run")
     line = _not_checked_line(body)
@@ -221,82 +211,3 @@ def test_c1_untried_rows_of_an_older_server_get_the_neutral_wording(head):
 def test_c1_the_tool_result_carries_stopped_by(head):
     out = fill_tools.shape(_fields(head, "memory_error", "memory_error", "error", "not_run"), False)
     assert out["stopped_by"] == "memory_error" and out["final_check"]["cause"] == "memory_error"
-
-
-# ------------------------------------------- the reviewer's real HEAD flows (scratch, inverted)
-
-
-def _set_fields_of_real(body: Dict[str, Any], memory: bool,
-                        cause: Optional[str] = None) -> Dict[str, Any]:
-    """A real job's body with the fields the server states (or, where it does not yet, sets them
-    as the contract says): ``memory`` - a memory error stopped it; ``lemmas: null`` - its final
-    load gave no record."""
-    out = copy.deepcopy(body)
-    final = out.get("final_check") or {}
-    if memory:
-        if "stopped_by" in out or "cause" in final:  # the server's own words: a memory stop
-            assert "memory_error" in (out.get("stopped_by"), final.get("cause")), (out, final)
-        else:
-            out["stopped_by"], final["cause"] = "memory_error", "memory_error"
-    else:
-        if "stopped_by" in out:
-            assert out["stopped_by"] is None, out["stopped_by"]
-        if "cause" in final:
-            assert final["cause"] == cause, final["cause"]
-        out.setdefault("stopped_by", None)
-        final.setdefault("cause", cause)
-    out["final_check"] = final
-    out.setdefault("lemmas", None)
-    return out
-
-
-def test_c1_real_head_memory_stop_and_critical_tier_are_told_apart():
-    """(1) a suspension begins during the first final load: a memory stop, the memory wording;
-    (2) the tier turns critical as the last step ends, no memory error: worded apart (the
-    reviewer's case (2) read "after a memory error")."""
-    import threading  # pylint: disable=import-outside-toplevel
-    from server.app.services import memory_suspension  # pylint: disable=import-outside-toplevel
-    from tests.test_round2_fixes3_a4 import _slow_loads, _until  # pylint: disable=import-outside-toplevel
-
-    sess = _chain({(2, "using a by simp"): _ans(rests=["x"]), (5, "using b by simp"): _ans()})
-    starts: List[float] = []
-    _slow_loads(sess, starts)
-
-    async def go1() -> Any:
-        mgr = tir._FMgr()  # pylint: disable=protected-access
-        mgr._lock, mgr._lru = threading.Lock(), {sess.session_id: sess}  # pylint: disable=protected-access
-        job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
-        await _until(lambda: len(starts) >= 1)
-        mgr.memory.last_state = "critical"
-        memory_suspension.suspend_all(mgr, "a step of another session ran out of memory (Out of memory)")
-        await _until(lambda: job.status in TERMINAL)
-        return job
-
-    body1 = _set_fields_of_real(asyncio.run(go1()).to_dict(), memory=True)
-    sess2 = _chain({(2, "using a by simp"): _ans(), (5, "using b by simp"): _ans()})
-    plain, holder = sess2.hammer, {}
-
-    def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
-        out = plain(s, i, g, isar)
-        if i == 4:
-            holder["mgr"].memory.last_state = "critical"
-        return out
-
-    sess2.hammer = hammer
-
-    async def go2() -> Any:
-        mgr = tir._FMgr()  # pylint: disable=protected-access
-        holder["mgr"] = mgr
-        job = tir._start(mgr, sess2, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
-        await _until(lambda: job.status in TERMINAL)
-        return job
-
-    body2 = _set_fields_of_real(asyncio.run(go2()).to_dict(), memory=False, cause="memory_critical")
-    text1, text2 = _advice(body1), _advice(body2)
-    print("C1 real (1):", text1)
-    print("C1 real (2):", text2)
-    for text in (text1, text2):
-        assert "isabelle_memory_status()" in text
-    assert CALL_AGAIN not in text1.replace("whether and when to call", "")
-    assert "unknown after a memory error" in text1
-    assert "after a memory error" not in text2 and "no memory error" in text2

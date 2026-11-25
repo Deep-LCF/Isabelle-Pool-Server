@@ -117,18 +117,3 @@ def test_b4_b1e_the_build_reads_its_sessions_return_code(fake_build, tmp_path, m
     body = _bigstep(mgr, KILL_THEORY).json()
     assert asked and body.get("error") == "memory_pressure", (asked, body)
     assert "137" in body["detail"], body
-
-
-def test_b4_b5_with_management_on_a_memory_error_at_critical_suspends(api):  # noqa: F811
-    """MEM4-8: the B5 test asserted a fake's default only; this one runs the call."""
-    from server.app.services import memory_suspension  # noqa: PLC0415
-    from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
-    from tests.test_round2_fixes_memory import _two_clients  # noqa: PLC0415
-    s, other, mgr = _two_clients("critical")
-    mgr.memory_management_enabled = True
-    s.canned_step = SmallStepExecuteResult(success=False, error="Out of memory", subgoals=[],
-                                           execution_time=0.1)
-    body = _step(api(mgr)).json()
-    assert body.get("error") == "memory_pressure" and "suspension" in body, body
-    assert memory_suspension.suspended(other) is not None

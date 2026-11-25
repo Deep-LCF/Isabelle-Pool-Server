@@ -76,8 +76,8 @@ def test_fillend6_3_a_strict_split_reload_reads_its_memory_error_first(monkeypat
     body = job.to_dict()
     assert sess.since  # Poly/ML's line was read
     assert not walked  # no strict walk ran on the reset document
-    assert getattr(mgr, "memory_suspension", None) is not None  # at critical: the server-wide part
-    assert body["stopped_by"] == "memory_error"
+    assert getattr(mgr, "memory_suspension", None) is None  # at critical too: the job's own error
+    assert body["stopped_by"] is None
     assert "ran out of memory" in body["error"] and "strict check could not run" not in body["error"]
     assert sess.resets == 1  # the document reset once, by the memory error
 

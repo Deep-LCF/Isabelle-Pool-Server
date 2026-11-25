@@ -118,7 +118,6 @@ async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dic
         fut = await session_ops.start_op(  # one operation per session (SRV-26)
             session, watch.op(lambda: run_with_memory_hooks(call, session, watch)),
             probe_wait_s() + job.try0_s + job.nitpick_s, check=deadline_check(job))  # FILL-4
-        watch.attach(fut)  # a dead prover's memory error: the server-wide part runs (B1)
         try:
             reply, override = await asyncio.shield(fut)
         except asyncio.CancelledError:  # the job was cancelled: a try0 proof still counts (J1)
@@ -419,7 +418,6 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     try:
         fut = await session_ops.start_op(session, reload, report_call_wait_s(job.load_timeout),
                                          check=deadline_check(job))  # once the session is ours (FILL-4)
-        watch.attach(fut)
         _result, override = await asyncio.shield(fut)
     except PastDeadline:
         job.split_started = False  # nothing was loaded
@@ -437,7 +435,6 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
                "reset" if watch.line is not None and not override else fill_memory.text(watch, str(override)))
         _end_split_pass(job, why, CheckCause.MEMORY_ERROR if watch.line is not None and (watch.died or not override)
                         else CheckCause.SESSION_LOST)
-        await watch.settled()  # at critical: every session suspended, this job stopped (decision 1)
         return
     job.document_text = patched
     report = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}

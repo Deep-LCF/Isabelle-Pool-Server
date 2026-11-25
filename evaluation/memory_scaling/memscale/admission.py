@@ -7,12 +7,13 @@ would admit the call, and then tries **once**. The read is a poll of the facts, 
 the call: it runs every ``ADMIT_POLL_S`` seconds for at most ``ADMIT_MAX_S`` seconds, and a bound
 reached is recorded as such (the call is then not tried). Users: memscale's E3 recovery (a new
 session: ``admission.sessions[<field>].admit``) and T6's larger-budget advance (a step on the
-file's own session: ``step_admits``, the session's own ``suspended`` and the tier).
+file's own session: ``step_admits``; a step is never refused for memory, so it admits whenever
+the server gives the facts).
 
 The facts (``GET /api/v1/memory``, main builder, rounds 4 and 5): ``admission: {enforced,
-sessions: {<field>: {admit, headroom_mb}}, build: {admit, headroom_mb}}``, ``suspension: {active,
-since, cause, sessions_marked}`` (server-wide, a summary: never a gate), and ``suspended`` in each
-session row (``sessions``, ``leased``, ``evictable``).
+sessions: {<field>: {admit, reason}}, build: {admit}}`` and the session rows (``sessions``,
+``leased``, ``evictable``). Since the memory round (2026-11-25) a memory error answers its own
+call only: no session is ever suspended, so no row says ``suspended``.
 
 No word, no try (owner, 2026-11-23, Q6 (ii) (a)): an IPS server whose ``GET /api/v1/memory``
 has no ``admission`` is older than these facts, a wrong setup. ``require_facts`` refuses it
@@ -78,38 +79,17 @@ def session_admits(facts: Facts, field: str) -> Optional[bool]:
     return session_fact(facts, field)[0]
 
 
-def _session_row(facts: Facts, session_id: str) -> Optional[Dict[str, Any]]:
-    """The session's own row: ``sessions`` (every pool session), else the capped ``leased`` /
-    ``evictable`` rows (which carry ``suspended`` too since round 5, B6)."""
-    for key in ("sessions", "leased", "evictable"):
-        for row in facts.get(key) or []:
-            if isinstance(row, dict) and row.get("session_id") == session_id:
-                return row
-    return None
-
-
 def step_admits(facts: Facts, session_id: str) -> Optional[bool]:
-    """Would the server run a step on ``session_id`` now? The server's own rule for that
-    session's next call (``memory_suspension.admit``; re-audit EVAL3-1): a session whose own row
-    says ``suspended`` refuses a call that adds text while the tier (``state``) is ``critical``,
-    and below critical the call runs (and ends the mark); a session not marked has no memory
-    check on a step. So False only for ``suspended`` at ``critical``. The server-wide
-    ``suspension.active`` is never read: another session's mark says nothing about this one.
-    With memory management off (``admission.enforced`` false) there is no suspension. A session
-    missing from the rows is not in the pool: no suspension holds it (its step answers 404).
-    None: a server without these facts (no ``admission``, no ``sessions`` list, or rows without
-    ``suspended``)."""
+    """Would the server run a step on ``session_id`` now? The server's rule for a call on a
+    session the caller holds: no memory check (the memory round, sub-decision ①: a memory error
+    answers its own call only, so no session is ever suspended). True whenever the server gives
+    its memory facts (``admission`` and the ``sessions`` list); a session missing from the rows
+    is not in the pool (its step answers 404). None: a server without these facts."""
+    del session_id  # no per-session rule: kept for the callers' signature
     adm = facts.get("admission")
     if not isinstance(adm, dict) or not isinstance(facts.get("sessions"), list):
         return None
-    if adm.get("enforced") is False:
-        return True
-    row = _session_row(facts, session_id)
-    if row is None:
-        return True
-    if "suspended" not in row:
-        return None
-    return not (bool(row["suspended"]) and facts.get("state") == "critical")
+    return True
 
 
 class FactsRefused(Exception):
@@ -161,7 +141,7 @@ class Gate:
     read_errors: int
     poll_s: float
     max_s: float
-    last: Optional[Facts] = None  # the last facts read: tier, admission, suspension
+    last: Optional[Facts] = None  # the last facts read: tier and admission
     fact: Optional[str] = None  # which fact the last read was judged by (``which``)
 
     @property
@@ -175,7 +155,7 @@ class Gate:
 
 
 def _last(facts: Facts) -> Facts:
-    return {k: facts.get(k) for k in ("state", "admission", "suspension")}
+    return {k: facts.get(k) for k in ("state", "admission")}
 
 
 async def wait_until_admitted(

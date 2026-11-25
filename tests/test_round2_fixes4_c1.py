@@ -7,7 +7,7 @@ The contract the LSP MCP is built against (``server/app/fill/fill_ends.py``):
   ended by itself; else ``memory_error``, ``cancel``, ``release``, ``close``, ``reap`` or
   ``session_lost``;
 - ``final_check.cause``: null when the check confirmed or was not needed; else ``max_total_s``,
-  ``memory_critical`` (the tier alone, no memory error), ``memory_error``, ``release``,
+  ``memory_error``, ``release``,
   ``close``, ``reap``, ``session_lost``, ``job_error``, ``load_failed`` or ``second_check``.
 """
 from __future__ import annotations
@@ -22,7 +22,6 @@ from fastapi.testclient import TestClient
 from server.app.dependencies import get_session_manager
 from server.app.errors import State, StrictRefused
 from server.app.main import app
-from server.app.services import memory_suspension
 from server.app.fill import fill_ends
 from tests import test_fill_routes as tfr
 from tests import test_isolation_round as tir
@@ -55,7 +54,7 @@ def test_c1_the_words_are_the_contract() -> None:
     assert {w.value for w in fill_ends.StoppedBy} == {
         "memory_error", "cancel", "release", "close", "reap", "session_lost"}
     assert {w.value for w in fill_ends.CheckCause} == {
-        "max_total_s", "memory_critical", "memory_error", "release", "close", "reap",
+        "max_total_s", "memory_error", "release", "close", "reap",
         "session_lost", "job_error", "load_failed", "second_check",
         "late_proof"}  # seventh round item 5 (LEMMA8-6): a proof that arrived after the final load
     # an end that stops the job keeps the check from running under the same word; a DELETE runs it
@@ -127,30 +126,6 @@ def test_c1_max_total_s_before_the_load() -> None:
     assert _fields(body) == (None, "not_run", "max_total_s")
 
 
-def test_c1_memory_critical_alone_is_not_a_memory_error() -> None:
-    sess = _chain()
-    plain, holder = sess.hammer, {}
-
-    def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
-        out = plain(s, i, g, isar)
-        if i == 4:
-            holder["mgr"].memory.last_state = "critical"
-        return out
-
-    sess.hammer = hammer
-
-    async def go() -> Any:
-        mgr = tir._FMgr()  # pylint: disable=protected-access
-        holder["mgr"] = mgr
-        job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
-        await _until(lambda: job.status in TERMINAL)
-        return job
-
-    body = asyncio.run(go()).to_dict()
-    assert _fields(body) == (None, "not_run", "memory_critical")
-    assert body["error"] is None
-
-
 def test_c1_the_final_load_s_own_memory_error_below_critical() -> None:
     """A prover at its own cap (the tier ok): the job ended by itself; its check says memory_error."""
     sess = _OomSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
@@ -167,7 +142,7 @@ def test_c1_the_final_load_s_own_memory_error_below_critical() -> None:
     assert _fields(body) == (None, "not_confirmed", "memory_error")
 
 
-def test_c1_the_final_load_s_own_memory_error_at_critical_stops_the_job() -> None:
+def test_c1_the_final_load_s_own_memory_error_at_critical_is_the_jobs_own() -> None:
     sess = _OomSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
                     probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
                     hammer=_hammer({2: "using a by simp"}))
@@ -179,8 +154,8 @@ def test_c1_the_final_load_s_own_memory_error_at_critical_stops_the_job() -> Non
         return mgr, job
 
     mgr, job = asyncio.run(go())
-    assert getattr(mgr, "memory_suspension", None) is not None
-    assert _fields(job.to_dict()) == ("memory_error", "not_confirmed", "memory_error")
+    assert getattr(mgr, "memory_suspension", None) is None  # no server-wide part (①)
+    assert _fields(job.to_dict()) == (None, "not_confirmed", "memory_error")  # as below critical
 
 
 def test_c1_a_load_that_timed_out_or_was_refused_says_load_failed() -> None:
@@ -276,33 +251,6 @@ def test_c1_a_release_a_close_and_the_reap_say_which_with_distinct_reasons() -> 
         reasons.add(body["final_check"]["reason"])
         assert (body["results"][1]["outcome"], body["results"][1]["confirmed"]) == ("proved", None)
     assert len(reasons) == 3  # EVAL5-3: each end its own words
-
-
-def test_c1_a_memory_suspension_s_stop_says_memory_error() -> None:
-    sess = _chain()
-    slow = sess.hammer
-
-    def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
-        if i == 4:
-            time.sleep(0.3)
-        return slow(s, i, g, isar)
-
-    sess.hammer = hammer
-
-    async def go() -> Any:
-        mgr = tir._FMgr()  # pylint: disable=protected-access
-        mgr._lock, mgr._lru = threading.Lock(), {sess.session_id: sess}  # pylint: disable=protected-access
-        job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
-        await _until(lambda: any(c[1] == 4 for c in sess.calls))
-        mgr.memory.last_state = "critical"
-        memory_suspension.suspend_all(mgr, "a step of another session ran out of memory (Out of memory)")
-        mid = job.to_dict()
-        await _until(lambda: job.status in TERMINAL)
-        return mid, job.to_dict()
-
-    mid, body = asyncio.run(go())
-    assert mid["stopped_by"] == "memory_error" and mid["stopping"] is True
-    assert _fields(body) == ("memory_error", "not_run", "memory_error") and body["status"] == "error"
 
 
 def test_c1_a_discard_s_404_record_says_session_lost() -> None:

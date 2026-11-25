@@ -18,11 +18,10 @@ A time to call again is named only when the server names one (``retry: after_sec
 ``retry: unknown``: the server cannot tell whether a retry helps, so the advice gives the facts
 and leaves the choice to the caller; nothing here (or anywhere in the MCP) repeats a call.
 A step whose prover ran out of memory answers the memory 503 with ``state`` ``rolled_back``
-(a document load: ``reset``) and a ``suspension``: the advice says what the call left and that
-a memory error suspended the server's sessions. The first line follows ``state`` (re-audit
-MCP3-2): ``discarded`` (the prover died after Poly/ML's out-of-store line: the session is gone;
-the MCP drops it, so the next call starts a new one), ``kept`` (a fill POST's text stays
-loaded; no job started), ``unknown``, and ``unchanged`` (nothing ran).
+(a document load: ``reset``): the advice says what the call left; the error is that call's own
+(no other session's work stops). The first line follows ``state`` (re-audit MCP3-2):
+``discarded`` (the prover died after Poly/ML's out-of-store line: the session is gone; the MCP
+drops it, so the next call starts a new one), ``unknown``, and ``unchanged`` (nothing ran).
 
 Which memory ran out (owner decision 3, Part B, 2026-11-21): the server's memory answers (the
 503 ``memory_pressure`` of a step, chunk, load, ``enter_theory``, fill POST or big-step; 409
@@ -33,8 +32,8 @@ memory frees; ``unknown``), the failing prover's last probe (``heap_mb``, ``rss_
 ``probe_age_s``) and ``check`` (the server's memory endpoint). The MCP passes them through,
 words the advice by scope, and names its own memory tool as ``check`` (never a server path).
 ``GET /api/v1/memory`` adds ``admission`` (would the server admit a new session per field, or a
-build, now; with the headroom) and ``suspension``: the memory status tool shows them and names
-them in its advice as facts. Nothing names a time to wait (no timer: the caller checks first).
+build, now; with the headroom): the memory status tool shows it and names it in its advice as
+facts. Nothing names a time to wait (no timer: the caller checks first).
 """
 
 from __future__ import annotations
@@ -46,7 +45,6 @@ from typing import Any, Dict, List, Optional
 from .memory_facts import (  # noqa: F401  (SCOPE_TEXT, probe_line re-exported)
     SCOPE_FIELDS,
     SCOPE_TEXT,
-    _when,
     admission_lines,
     probe_line,
     scope_lines,
@@ -161,18 +159,6 @@ def contract_answer(info: Dict[str, Any], tools: "ToolNames") -> Dict[str, Any]:
     return out
 
 
-def suspension_line(suspension: Any) -> Optional[str]:
-    """What a memory error's suspension means for the caller (owner decision M3)."""
-    if not isinstance(suspension, dict):
-        return None
-    cause = f" Its cause: {suspension['cause']}." if suspension.get("cause") else ""
-    return (f"A memory error suspended every session of the prover server at "
-            f"{_when(suspension.get('since'))}.{cause} Their fill jobs were cancelled and runs "
-            f"kept in the background were reset. While the memory stays critical, a call that "
-            f"adds text is refused; the first such call after it drops below critical runs and "
-            f"ends that session's suspension.")
-
-
 CALL_STATE_LINES = {
     "rolled_back": ("Isabelle ran out of memory on this call: it was rolled back, so the "
                     "session is as before the call."),
@@ -181,8 +167,7 @@ CALL_STATE_LINES = {
     "discarded": ("Isabelle ran out of memory on this call and its prover died: the session is "
                   "gone, with everything it held, and the MCP dropped it, so your next call "
                   "starts on a new session ({reopen})."),
-    "kept": ("This call's text stays loaded in the session, and nothing more ran on it (a fill "
-             "call started no job)."),
+    "kept": "This call's text stays loaded in the session, and nothing more ran on it.",
     "unknown": ("What this call left in the session is unknown: read the session's state (its "
                 "source or proof state) before you repeat anything that changes the document."),
 }
@@ -195,9 +180,7 @@ def call_state_line(facts: Dict[str, Any], state: str, tools: "ToolNames") -> st
     if line:
         return line.format(reopen=tools.reopen)
     if state == "unchanged":
-        return ("Nothing ran: this session is suspended after a memory error."
-                if facts.get("suspension") else
-                "Nothing ran: the server admitted nothing under this memory pressure.")
+        return "Nothing ran: the server admitted nothing under this memory pressure."
     return STATE_TEXT.get(state) or f"The call left the session in state {state!r}."
 
 
@@ -405,7 +388,7 @@ def memory_answer(  # pylint: disable=too-many-arguments
     now: Optional[float] = None,
 ) -> Dict[str, Any]:
     """The agent-facing form of a memory 503: the server's contract fields (``state`` is what
-    the call left, ``memory_state`` the tier), its ``suspension``, the facts, the caller's own
+    the call left, ``memory_state`` the tier), the facts, the caller's own
     sessions and what others hold, and the advice; the streak of memory failures in a row. A
     body of an older server, whose ``state`` was the tier, says ``unchanged`` (it admitted
     nothing)."""
@@ -421,7 +404,6 @@ def memory_answer(  # pylint: disable=too-many-arguments
     seconds = info["retry_after_s"] if retry in (None, "after_seconds") else None
     memory = facts.get("memory") or {}
     lines = [call_state_line(facts, state, tools)]
-    lines += [ln for ln in (suspension_line(facts.get("suspension")),) if ln]
     lines += scope_lines(facts, tools)
     if facts.get("memory_scope") != "prover_cap":  # releasing sessions frees no prover's own cap
         lines += advise({**facts, "retry_after_s": seconds}, owned, tools=tools,
@@ -439,9 +421,8 @@ def memory_answer(  # pylint: disable=too-many-arguments
         "advice": lines,
         "failures_in_a_row": failures,
     }
-    for key in ("suspension", "note"):
-        if facts.get(key) is not None:
-            out[key] = facts[key]
+    if facts.get("note") is not None:
+        out["note"] = facts["note"]
     out.update({k: facts[k] for k in SCOPE_FIELDS if k in facts})  # a null probe passes too
     if "check" in facts:  # the server's memory endpoint: the agent calls the MCP's own tool
         out["check"] = tools.memory_status
@@ -460,8 +441,8 @@ def memory_status_answer(  # pylint: disable=too-many-arguments
 ) -> Dict[str, Any]:
     """The memory status tool's answer from ``GET /api/v1/memory`` (both MCP servers): the
     tier, the numbers, the caller's sessions and what others hold, the server's ``admission``
-    and ``suspension`` facts, and the advice: the release advice while memory is tight, and
-    the admission and suspension facts in words whenever the server gives them."""
+    facts, and the advice: the release advice while memory is tight, and the admission facts in
+    words whenever the server gives them."""
     state = facts.get("state")
     memory = facts.get("memory") or {}
     advice = (advise(facts, owned, tools=tools, idle_s=idle_s, now=now)
@@ -474,9 +455,8 @@ def memory_status_answer(  # pylint: disable=too-many-arguments
         "others": others_summary(facts, {e.session_id for e in owned}),
         "advice": advice + admission_lines(facts),
     }
-    for key in ("admission", "suspension"):
-        if facts.get(key) is not None:
-            out[key] = facts[key]
+    if facts.get("admission") is not None:
+        out["admission"] = facts["admission"]
     return out
 
 

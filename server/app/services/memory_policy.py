@@ -22,7 +22,6 @@ from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
 from server.app.services import memory_plan, reap, safety_net
-from server.app.smallstep import clean_start
 from server.app.smallstep.session_ops import mid_operation
 from server.app.services.memory_monitor import (
     SOURCE_FALLBACK,
@@ -57,9 +56,6 @@ def session_facts_row(session: Any, now: float) -> Dict[str, Any]:
             getattr(session, "sledgehammer_shared_with", 0) or 0
         ),
         "background_since": getattr(session, "background_since", None),  # SRV-23 (C4)
-        # a memory suspension's mark, on every row the facts carry (second fix round B6)
-        "suspended": (vars(session).get(clean_start.SUSPENSION_MARK) is not None
-                      if hasattr(session, "__dict__") else False),
     }
 
 
@@ -357,7 +353,7 @@ class MemoryPolicyMixin:
         oom = getattr(self.memory, "oom_kills", None)  # the OOM-kill baseline, where readable
         seen = oom() if callable(oom) else None
         if seen is not None:
-            self._oom_kills_seen = seen  # memory_suspension._oom_rose compares with it (B1)
+            self._oom_kills_seen = seen  # memory_suspension._oom_rose compares with it
         return facts
 
     def create_refused(self, where: str, snap: MemorySnapshot) -> MemoryPressure:

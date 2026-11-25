@@ -199,11 +199,10 @@ def test_b4_a_prover_that_died_after_the_line_answers_retry_unknown(api, tmp_pat
     assert "retry_after_s" not in body
 
 
-# ---- B5 (Q8): memory management off turns the suspension off -------------------------------------
+# ---- B5 (Q8): memory management off (no suspension at any setting since the memory round) ---------
 
 
 def test_b5_with_management_off_a_memory_error_at_critical_suspends_nothing(api):
-    from server.app.services import memory_suspension  # noqa: PLC0415
     from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
     s, other, mgr = _two_clients("critical")
@@ -214,39 +213,12 @@ def test_b5_with_management_off_a_memory_error_at_critical_suspends_nothing(api)
     body = r.json()
     assert r.status_code == 503 and "suspension" not in body, body  # the call's own answer stays
     _untouched(mgr, other)
-    assert memory_suspension.suspended(s) is None
-
-
-def test_b5_with_management_off_a_marked_session_is_not_refused(api):
-    from server.app.services import memory_suspension  # noqa: PLC0415
-    from server.app.smallstep import clean_start  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
-    s, other, mgr = _two_clients("critical")
-    mgr.memory_management_enabled = True
-    vars(s)[clean_start.SUSPENSION_MARK] = memory_suspension.Suspension(  # as suspend_all marks
-        time.time(), "a step ran out of memory (Out of memory)", lambda: mgr.memory_facts(),
-        lambda: mgr.memory_management_enabled)
-    mgr.memory_management_enabled = False  # turned off since
-    r = _step(api(mgr))
-    assert r.status_code == 200 and r.json()["success"] is True, r.json()
-    assert memory_suspension.suspended(s) is None
 
 
 # (The B5 test with management on runs the call: tests/test_round2_fixes3_memory.py B4, MEM4-8.)
 
 
 # ---- B6 (MEM3-4, MEM3-5; mutants A1d, A1f, A1g, A2d, B1b) ----------------------------------------
-
-
-def test_b6_every_row_of_the_memory_facts_carries_suspended():
-    from server.app.services import memory_suspension  # noqa: PLC0415
-    from server.app.smallstep import clean_start  # noqa: PLC0415
-    from server.app.services.memory_policy import session_facts_row  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _undo_session  # noqa: PLC0415
-    s = _undo_session()
-    assert session_facts_row(s, time.time())["suspended"] is False
-    vars(s)[clean_start.SUSPENSION_MARK] = memory_suspension.Suspension(time.time(), "x", dict)
-    assert session_facts_row(s, time.time())["suspended"] is True
 
 
 def test_b6_a_load_memory_error_keeps_the_probe_facts_read_before_its_reset(api):

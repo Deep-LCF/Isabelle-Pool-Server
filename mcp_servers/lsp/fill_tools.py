@@ -173,8 +173,7 @@ async def isabelle_fill_sorries(
     `oracles`. `lemmas` is null when no final load ran: the lemmas were not checked.
     `stopped_by` says why the server stopped the job (null: it ended by itself) and
     `final_check.cause` why the final load did not run or confirm (null when it did): after
-    `memory_error` whether a new job helps is unknown; `memory_critical` is the tier alone (no
-    memory error: read isabelle_memory_status()); `max_total_s` is the job's budget. Each row and
+    `memory_error` whether a new job helps is unknown; `max_total_s` is the job's budget. Each row and
     split leaf says whether the job `tried` it and which of those words cut some of its work
     (`cut_by`: the row untried, an untried leaf, a skipped isar retry; null when nothing did);
     the advice reads only these fields, never a row's `reason`."""

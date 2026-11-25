@@ -19,25 +19,17 @@ load raises on a dead prover answers the plain 404 (no memory word); a step or p
 lives reads only its own answer's text, not Poly/ML's line; a parallel job's helpers' loads
 (``fill_stages.acquire_siblings``) read no memory error.
 
-Once the operation's thread has ended, a memory error runs the server-wide part
-(``memory_suspension.on_memory_error``: at the critical tier only, with memory management on),
-from a done-callback of the operation's future, so it runs whether or not the job's task is still
-there to see it (a discard cancels that task). The job's own code awaits it (``settled``) where
-it goes on.
+A memory error is the operation's own (the memory round, sub-decision ①): it stops nothing else.
 """
 
 from __future__ import annotations
 
-import asyncio
 import time
-from typing import Any, Callable, Optional, Set
+from typing import Any, Callable, Optional
 
 from server.app.services import memory_suspension
 from server.app.fill.fill_ends import StoppedBy, mark_stopped
 from server.app.errors import ERROR_KIND_PROVER_DIED
-
-_TASKS: Set["asyncio.Task[Any]"] = set()  # the server-wide parts in flight (kept referenced)
-
 
 class Watch:
     """One fill operation's memory error. Handed to ``run_with_memory_hooks`` as its manager: every
@@ -49,7 +41,6 @@ class Watch:
         self.line: Optional[str] = None
         self.died = False
         self._read = False
-        self.task: Optional["asyncio.Task[Any]"] = None
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._manager, name)
@@ -101,25 +92,6 @@ class Watch:
         line = memory_suspension.store_line(self._session, self.since)
         if line is not None:
             self.noted(line, died=True)
-
-    # --- on the event loop ---------------------------------------------------------------------
-    def attach(self, fut: "asyncio.Future[Any]") -> None:
-        """Run the server-wide part once the operation's thread has ended (a done-callback)."""
-        fut.add_done_callback(self._done)
-
-    def _done(self, _fut: Any) -> None:
-        if self.line is None or self.task is not None:
-            return
-        cause = f"{self.what} ran out of memory ({memory_suspension.matched(self.line)})"
-        self.task = asyncio.get_running_loop().create_task(
-            memory_suspension.on_memory_error(self._manager, cause))
-        _TASKS.add(self.task)
-        self.task.add_done_callback(_TASKS.discard)
-
-    async def settled(self) -> None:
-        """Wait for the server-wide part, if a memory error started one."""
-        if self.task is not None:
-            await asyncio.shield(self.task)
 
 
 def text(watch: Optional[Watch], override: str, what: str = "the load") -> str:

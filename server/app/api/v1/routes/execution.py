@@ -28,7 +28,7 @@ from ..outcomes import (
     KEPT_NOTE, KEPT_RUNNING_NOTE, RESET_EMPTY_TEXT, RESET_OUTPUT,
     RESET_TIMEOUT_TEXT, STEP_UNCHANGED, bigstep_outcome, chunk_failure_text, chunk_outcome,
     document_outcome, enter_note, session_note, step_outcome)
-from ..deps import AddingSession, LeasedSession, SessionManagerDep
+from ..deps import EditingSession, LeasedSession, SessionManagerDep
 from server.app.services.memory_hooks import (
     PROVER_DIED_TEXT,
     first_error_text,
@@ -72,7 +72,7 @@ async def _died_of_memory(session: Any, manager: Any, override: Optional[str], b
 
 @router.post("/api/v1/sessions/{session_id}/commands", response_model=CommandResponse)
 async def execute_command(
-    request: CommandRequest, session: AddingSession, session_manager: SessionManagerDep
+    request: CommandRequest, session: EditingSession, session_manager: SessionManagerDep
 ):
     logger.info(
         "executing command timeout=%s preview=%s",
@@ -98,7 +98,7 @@ async def execute_command(
                                                            since=began)
 
     (result, override), verdict, memory = await run_op(session, step, op_wait_s(request.timeout))
-    if memory is not None:  # 503, every session suspended (owner, round 2 decision 1)
+    if memory is not None:  # 503: this call's own memory error
         raise await memory_suspension.failed(session_manager, what="a step", state=memory[0],
                                              error_text=memory[1], session=session)
     await _died_of_memory(session, session_manager, override, began, "a step")
@@ -134,7 +134,7 @@ async def execute_command(
 @router.post("/api/v1/sessions/{session_id}/verify_chunk", response_model=ChunkVerifyResponse)
 async def verify_chunk(
     request: ChunkVerifyRequest,
-    session: AddingSession,
+    session: EditingSession,
     session_manager: SessionManagerDep,
 ):
     logger.info(
@@ -231,7 +231,7 @@ async def verify_chunk(
 @router.put("/api/v1/sessions/{session_id}/document", response_model=DocumentLoadResponse)
 async def load_document(
     request: DocumentLoadRequest,
-    session: AddingSession,
+    session: EditingSession,
     session_manager: SessionManagerDep,
 ):
     """Replace the session's whole document with ``text`` (the file-sync primitive
@@ -323,7 +323,7 @@ async def get_last_report(session: LeasedSession):
 @router.post("/api/v1/sessions/{session_id}/enter_theory/{theory_name}")
 async def enter_theory(
     theory_name: str,
-    session: AddingSession,
+    session: EditingSession,
     session_manager: SessionManagerDep,
     request: Optional[EnterTheoryRequest] = None,
 ):
@@ -378,7 +378,7 @@ async def execute_big_step(request: BigStepTheoryRequest, session_manager: Sessi
     # big-step keeps nothing: a failure leaves no state (G31); its memory error comes from process
     # facts only, never the log's text (second fix round B1, MEM3-1)
     error_kind = result.error_kind
-    if error_kind == ERROR_KIND_MEMORY:  # no verdict: 503, every session suspended (decision 1)
+    if error_kind == ERROR_KIND_MEMORY:  # no verdict: 503, this build's own memory error
         raise await memory_suspension.failed(  # killed by signal 9: the server's memory (B1)
             session_manager, what="a big-step build", state=State.UNCHANGED, error_text=result.error,
             scope_hint="container" if result.error in KILLED_TEXTS else None)

@@ -313,8 +313,7 @@ class ExecutionMixin(ClientBase):
         rule resting on ``sorry``) is no oracle of the proof's theorem: the row is proved, as
         Isabelle accepts the step. When the job ends by itself, by a DELETE, or with only a
         helper session lost, ``patched_text`` is loaded once in the job's own session (no load
-        starts past ``max_total_s``, at the critical memory tier while memory management is on,
-        or once a memory error suspended the session): each row says ``confirmed`` (true: the
+        starts past ``max_total_s``, or once the job's prover died of memory): each row says ``confirmed`` (true: the
         load accepted its proof where it stands; false: Isabelle rejected it there, so it left
         ``patched_text``, with Isabelle's error in ``reason``, and the text was loaded again;
         null: no load covered it), and the body's ``final_check`` says whether the load ran,
@@ -367,8 +366,7 @@ class ExecutionMixin(ClientBase):
         them, never the ``error`` or ``reason`` texts): ``stopped_by`` (also in a 404's
         ``fill_job``), null when the job ended by itself, else ``memory_error``, ``cancel``,
         ``release``, ``close``, ``reap`` or ``session_lost``; ``final_check.cause``, null when the
-        load confirmed or was not needed, else ``max_total_s``, ``memory_critical`` (the tier
-        alone: no memory error), ``memory_error``, ``release``, ``close``, ``reap``,
+        load confirmed or was not needed, else ``max_total_s``, ``memory_error``, ``release``, ``close``, ``reap``,
         ``session_lost``, ``job_error``, ``load_failed``, ``second_check`` or ``late_proof`` (a proof
         that landed after the final load: the lemma verdicts were for the text that load read)."""
         return await self._get_json(

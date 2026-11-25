@@ -159,13 +159,8 @@ ignore_imports = [
     # a strict step settles a new lease's owed reset (clean_start.settled): a method on the
     # session object
     "server.app.strict.strict_steps -> server.app.smallstep.clean_start",
-    # the per-session lock reads the memory suspension and ranks the session for the OOM killer:
-    # the suspension goes with the memory design (B); the ranking becomes a callback the pool
-    # passes in
-    "server.app.smallstep.session_ops -> server.app.services.memory_suspension",
+    # the per-session lock ranks the session for the OOM killer: a callback the pool passes in
     "server.app.smallstep.session_ops -> server.app.services.oom_ranking",
-    # the suspension stops every fill job (fill_ends): removed with the memory design (B)
-    "server.app.services.memory_suspension -> server.app.fill.fill_ends",
     # memory's discard of a dead session records the fill job's end (reap.ended_job): the
     # discard moves into the pool (sessions/)
     "server.app.services.memory_policy -> server.app.services.reap",

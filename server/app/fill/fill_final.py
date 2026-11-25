@@ -15,17 +15,15 @@ The load that accepts every kept proof also reads, in its own operation, Isabell
 lemma of the text (``fill_lemmas``): the body's ``lemmas``, which describe the ``patched_text`` the
 caller gets (null when no load ran, or when the text it loaded is not ``patched_text``).
 
-No load runs (``final_check.status: not_run``; every row keeps ``confirmed: null``) for a job the
-server stopped after a memory error (a load is the heaviest step: the suspension holds every
-incremental action, owner decision 1), nor for one whose session is released, closed or reaped
-(the lease ends with the job). Before each load, with the session's lock held, ``why_not`` is read
-again (third fix round A4, FILL4-2): no load starts once the job's prover died of memory, once a
-memory error suspended the session, at the critical tier while memory management is on (FILL4-8:
-off, no tier is read), or past ``max_total_s`` (FILL4-4; the job's ETA counts the load,
-``eta_s``). A load that runs out of memory reads Poly/ML's own line from the load's start on and
-runs the server-wide part as a fill step does (``on_memory_error``, FILL4-3; a prover that died
-after that line, B1, ``fill_memory.Watch``). A load that times out, is refused in the strict mode
-or cannot run says why (``final_check.reason``, ``cause``: a word of ``fill_ends.CheckCause``).
+No load runs (``final_check.status: not_run``; every row keeps ``confirmed: null``) for a job
+whose prover died of memory, nor for one whose session is released, closed or reaped (the lease
+ends with the job). Before each load, with the session's lock held, ``why_not`` is read again
+(third fix round A4, FILL4-2): no load starts once the job's prover died of memory or past
+``max_total_s`` (FILL4-4; the job's ETA counts the load, ``eta_s``). A load that runs out of
+memory reads Poly/ML's own line from the load's start on (FILL4-3; a prover that died after that
+line, B1, ``fill_memory.Watch``); the error is the load's own. A load that times out, is refused in
+the strict mode or cannot run says why (``final_check.reason``, ``cause``: a word of
+``fill_ends.CheckCause``).
 """
 
 from __future__ import annotations
@@ -35,7 +33,6 @@ from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import StrictRefused
-from server.app.services import memory_suspension
 from server.app.smallstep import session_ops
 from server.app.fill import fill_cuts, fill_ends, fill_memory, fill_patch, fill_splits, fill_stages
 from server.app.sorry_check import fill_checks, fill_lemmas
@@ -152,22 +149,13 @@ def rejections(plan: Plan, commands: List[Dict[str, Any]]) -> Tuple[Dict[int, st
 
 def why_not(manager: Any, session: Any, job: Any = None) -> Optional[Tuple[str, CheckCause]]:
     """Why the final load must not run now, and its ``final_check.cause`` (C1), or None: the job's
-    prover died of memory, its session is gone, a memory error suspended it, memory is critical
-    (only with memory management on: owner Q8, FILL4-8; the tier alone is no memory error), or the
-    job's ``max_total_s`` ran out (FILL4-4). Read before each load, with the session's lock held
-    (``NotNow``; FILL4-2)."""
+    prover died of memory, its session is gone, or the job's ``max_total_s`` ran out (FILL4-4).
+    Read before each load, with the session's lock held (``NotNow``; FILL4-2)."""
     own = getattr(job, "own_memory_error", None) if job is not None else None
     if own:  # its prover died of memory: nothing loads on it (a DELETE's load; C2, FILLEND6-1)
         return f"the job's prover ran out of memory and died ({own})", CheckCause.MEMORY_ERROR
     if session is None:
         return "the job's session is gone", CheckCause.SESSION_LOST
-    mark = memory_suspension.suspended(session)
-    if mark is not None and mark.enforced():
-        return f"every session is suspended after a memory error ({mark.cause})", CheckCause.MEMORY_ERROR
-    monitor = getattr(manager, "memory", None)
-    if bool(getattr(manager, "memory_management_enabled", True)) and \
-            str(getattr(monitor, "last_state", "ok")) == "critical":
-        return "memory is critical", CheckCause.MEMORY_CRITICAL
     if job is not None and fill_cuts.past_deadline(job):
         return f"max_total_s ({job.max_total_s:g} s) ran out before its load", CheckCause.MAX_TOTAL_S
     return None
@@ -354,7 +342,7 @@ def skip(job: Any, why: str, cause: CheckCause) -> None:
 
 def _load_check(manager: Any, job: Any, session: Any) -> Any:
     """``run_op``'s ``check`` for a final load: ``why_not`` again, with the session's lock held
-    (FILL4-2: a suspension may begin during the first load)."""
+    (FILL4-2: the job's prover may die of memory during the first load)."""
     def check() -> None:
         why = why_not(manager, session, job)
         if why is not None:
@@ -385,7 +373,6 @@ async def run(manager: Any, job: Any, session: Any) -> None:
             try:
                 fut = await session_ops.start_op(session, call, wait_s(job),
                                                   check=_load_check(manager, job, session))
-                watch.attach(fut)  # its memory error: the server-wide part runs (FILL4-3, B1)
                 loaded = await asyncio.shield(fut)
             except NotNow as exc:  # nothing was loaded: the status says why (FILL4-2, -4, -8)
                 job.final_loaded = n == 2  # the document holds the text still, or the first load's
@@ -395,7 +382,6 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                 why = "; ".join(exc.findings) if isinstance(exc, StrictRefused) else str(exc)
                 job.document_text = None if isinstance(exc, StrictRefused) or "reset" in why else plan.text
                 _set(job, "not_confirmed", n, why, getattr(exc, "cause", CheckCause.LOAD_FAILED))
-                await watch.settled()  # as a fill step's (FILL4-3): suspends only at critical
                 return
             job.document_text = plan.text
             rejected, unseen = rejections(plan, loaded.commands)

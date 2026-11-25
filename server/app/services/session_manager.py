@@ -362,7 +362,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 continue  # history, or any call under a lease (audit F13)
             if not session.try_acquire_lease(lease_id):
                 continue
-            clean_start.new_lease(self, session)  # the previous holder's state, a suspension's mark
+            clean_start.new_lease(self, session)  # the previous holder's state goes
             oom_ranking.rank_session(session)  # leased: 500 (L10, F3)
             self._lru.move_to_end(sid, last=True)
             logger.info(

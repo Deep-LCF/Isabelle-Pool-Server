@@ -39,7 +39,7 @@ _RESULT_KEYS = (
     "final_check",  # the server's final load of patched_text (second fix round A2)
     "lemmas",  # each lemma's verdict after that load; null when none ran (replacement round A2)
 )
-# A job the server (a memory error's suspension) or a cancel is stopping: its status stays
+# A job a cancel, a release or a close is stopping: its status stays
 # `running`, with `stopping: true` and an ETA of 0, until its steps have left the session (owner
 # Q7, round 2 fixes 2 C2). It runs no new step; the next poll that sees it over has its results.
 STOPPING = ("The job is ending ({why}): the server waits for its last step to leave the file's "
@@ -50,10 +50,9 @@ STOPPING = ("The job is ending ({why}): the server waits for its last step to le
 
 # Why the server stopped the job (`stopped_by`) and why its final load of patched_text did not
 # run (`final_check.cause`): fields the server defines once (fourth fix round C1; owner Q4: "the
-# LSP reads only fields, no phrases"). Three of their words choose a wording here; any other word
+# LSP reads only fields, no phrases"). Two of their words choose a wording here; any other word
 # gets the plain one.
 MEMORY_ERROR = "memory_error"  # a memory error: whether a new job helps is unknown (no "call again")
-MEMORY_CRITICAL = "memory_critical"  # the tier was critical and no memory error happened
 BUDGET = "max_total_s"  # the job's max_total_s ran out before the load
 
 # A row the final load of patched_text rejected (``confirmed: false``): dropped from patched_text.
@@ -120,11 +119,6 @@ NOT_CHECKED_MEMORY = _NOT_CHECKED + (
     "memory facts (isabelle_memory_status()) whether and when to load it "
     "(isabelle_diagnostic_messages(file_path)); nothing repeats it for you.")
 # ... the tier alone (no memory error): a new load also waits for it to drop
-NOT_CHECKED_CRITICAL = _NOT_CHECKED + (
-    "Memory was critical when the load was due, so it did not run (no memory error happened). "
-    "Write patched_text to the file, and read the memory facts (isabelle_memory_status()) before "
-    "you load it (isabelle_diagnostic_messages(file_path)) or call isabelle_fill_sorries again; "
-    "nothing repeats it for you.")
 # ... the job's own budget
 NOT_CHECKED_BUDGET = _NOT_CHECKED + (
     "The job's max_total_s ran out before the load. Write patched_text to the file and load it "
@@ -161,8 +155,6 @@ def _not_checked_line(body: Dict[str, Any], final: Dict[str, Any]) -> str:
     why = final.get("reason") or cause or "no reason given"
     if memory_end(body):  # also a row's memory cut (C2: whatever stopped_by says)
         text = NOT_CHECKED_MEMORY
-    elif cause == MEMORY_CRITICAL:
-        text = NOT_CHECKED_CRITICAL
     elif cause == BUDGET:
         text = NOT_CHECKED_BUDGET
     else:

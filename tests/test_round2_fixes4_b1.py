@@ -7,12 +7,12 @@ copied here and inverted: each asserted what the job did wrong at ``fa37f7c``. T
 only: the LSP's words are the MCP helper's (it reads ``stopped_by`` and ``final_check.cause``).
 
 - The split pass's reload is read as the final load is: Poly/ML's line from the load's start
-  (``load_undone`` with ``since``), the document reset, the pass ends with the reason, and the
-  server-wide part runs at critical (``on_memory_error``).
+  (``load_undone`` with ``since``), the document reset, and the pass ends with the reason.
 - A prover that died after Poly/ML's out-of-store line ran out of memory, in a fill step, the
   probe, the split reload, the final load and the fill POST's load: the line is read before the
-  hooks discard the session, so the discard's 404 record names it, and at critical the
-  server-wide part runs.
+  hooks discard the session, so the discard's 404 record names it.
+
+At any tier the error is the job's own: nothing else stops (the memory round, sub-decision ①).
 """
 from __future__ import annotations
 
@@ -79,15 +79,16 @@ def _split_reload(mgr: Any) -> Any:
     return sess, asyncio.run(go())
 
 
-def test_fill5_3_the_split_reload_s_memory_error_at_critical_is_read_and_suspends() -> None:
+def test_fill5_3_the_split_reload_s_memory_error_at_critical_is_read_and_is_the_jobs_own() -> None:
     mgr = _CriticalMgr()
     sess, job = _split_reload(mgr)
     body = job.to_dict()
     assert sess.since and sess.since[0] >= sess.loads[0] - 1.0  # read since the reload began
     assert sess.resets >= 1  # the document was reset
-    assert getattr(mgr, "memory_suspension", None) is not None  # the server-wide part ran
+    assert getattr(mgr, "memory_suspension", None) is None  # no server-wide part
     assert [c for c in sess.calls if c[3]] == []  # no leaf hammered on that prover
-    assert body["status"] == "error" and body["stopped_by"] == "memory_error"
+    assert body["status"] == "error" and "split pass: the reload ran out of memory" in body["error"]
+    assert body["stopped_by"] is None  # the job ended by itself, as below critical
     assert body["results"][0]["outcome"] != "split" and body["results"][0]["method"] is None
 
 
@@ -155,7 +156,7 @@ def test_fill5_3b_a_final_load_whose_prover_dies_after_the_store_line_is_a_memor
     assert sess.since  # Poly/ML's line was read
     assert fc["status"] == "not_confirmed" and fc["cause"] == "memory_error"
     assert "ran out of memory" in fc["reason"] and STORE in fc["reason"]
-    assert getattr(mgr, "memory_suspension", None) is not None  # critical: the server-wide part
+    assert getattr(mgr, "memory_suspension", None) is None  # critical too: no server-wide part
 
 
 def test_mcp5_4_the_line_is_read_before_the_discard_and_the_job_names_it(monkeypatch: Any) -> None:
@@ -166,7 +167,7 @@ def test_mcp5_4_the_line_is_read_before_the_discard_and_the_job_names_it(monkeyp
     assert sess.store_lines_since(0.0)
     fc = body["final_check"]
     assert fc["cause"] == "memory_error" and "ran out of memory" in fc["reason"]
-    assert body["stopped_by"] == "memory_error" and getattr(mgr, "memory_suspension", None) is not None
+    assert body["stopped_by"] == "memory_error" and getattr(mgr, "memory_suspension", None) is None
     assert (body["results"][1]["outcome"], body["results"][1]["confirmed"]) == ("proved", None)
 
 
@@ -218,7 +219,6 @@ def _dies_in(monkeypatch: Any, where: str) -> Any:
         _register(mgr, sess)
         job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
         await _until(lambda: job.task.done())
-        await _until(lambda: getattr(mgr, "memory_suspension", None) is not None, 2.0)
         return mgr, job
 
     mgr, job = asyncio.run(go())
@@ -230,14 +230,14 @@ def test_b1_a_fill_step_whose_prover_dies_after_the_store_line_is_a_memory_error
     record = mgr.missing(sess.session_id, "L").extra()["fill_job"]
     assert record["stopped_by"] == "memory_error" and record["final_check"]["cause"] == "memory_error"
     assert "ran out of memory" in record["error"] and STORE in record["error"]
-    assert getattr(mgr, "memory_suspension", None) is not None  # at critical
+    assert getattr(mgr, "memory_suspension", None) is None  # at critical too: no server-wide part
 
 
 def test_b1_the_probe_whose_prover_dies_after_the_store_line_is_a_memory_error(monkeypatch: Any) -> None:
     sess, mgr, _job = _dies_in(monkeypatch, "probe")
     record = mgr.missing(sess.session_id, "L").extra()["fill_job"]
     assert record["stopped_by"] == "memory_error"
-    assert getattr(mgr, "memory_suspension", None) is not None
+    assert getattr(mgr, "memory_suspension", None) is None
 
 
 # --- the fill POST's load ---------------------------------------------------------------------------

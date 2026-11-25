@@ -6,10 +6,9 @@
   of a memory answer: the 503 ``memory_pressure`` of a step, chunk, load, ``enter_theory``,
   fill POST or big-step, 409 ``bigstep_busy`` for its memory check, 409 ``heap_busy``.
 - ``admission_lines``: ``GET /api/v1/memory``'s ``admission`` (would the server admit a new
-  session per field, or a build, now; with the headroom) and ``suspension``. ``admission`` is
-  about a new session or a build only; for a call on a session the caller holds, the tier and
-  that session's ``suspended`` decide, and no fact promises that the call's text fits in memory
-  (re-audit MCP3-4).
+  session per field, or a build, now; with the headroom). ``admission`` is about a new session or
+  a build only; a call on a session the caller holds is never refused for memory, and no fact
+  promises that the call's text fits in memory (re-audit MCP3-4).
 
 Facts only: no line names a time to wait (no timer; the caller reads the memory check first,
 owner decision 3), and none names a server path (decision D4: the agent calls the MCP's tools).
@@ -17,7 +16,6 @@ owner decision 3), and none names a server path (decision D4: the agent calls th
 
 from __future__ import annotations
 
-import time
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -31,16 +29,15 @@ SCOPE_TEXT = {
                    "again, also once memory frees. Change it or split it (smaller steps, one "
                    "subgoal at a time, fewer facts or smaller terms) before you call again."),
     "container": ("The prover server as a whole ran out of memory (memory_scope container): the "
-                  "call may work once memory frees. Read {memory_status} first: for a call on a "
-                  "session you hold, its tier (`state`) and that session's `suspended` "
-                  "(`your_sessions`) say whether the server admits the call now; its "
-                  "`admission` is about a new session or a build. None of them says that the "
-                  "call's text fits in memory."),
+                  "call may work once memory frees. Read {memory_status} first: its tier "
+                  "(`state`) says how short memory is now; its `admission` is about a new "
+                  "session or a build. None of them says that the call's text fits in "
+                  "memory."),
     "unknown": ("The server cannot tell which memory ran out, this call's prover's own limit or "
                 "the server's as a whole (memory_scope unknown). {memory_status} shows the tier "
-                "(`state`), your sessions' `suspended` and the `admission` of a new session or a "
-                "build; none of them says that the call's text fits in memory: if the same text "
-                "fails again while memory is not tight, change it or split it."),
+                "(`state`) and the `admission` of a new session or a build; none of them says "
+                "that the call's text fits in memory: if the same text fails again while memory "
+                "is not tight, change it or split it."),
 }
 
 
@@ -75,9 +72,9 @@ def scope_lines(body: Dict[str, Any], tools: "ToolNames") -> List[str]:
 
 
 def admission_lines(facts: Dict[str, Any]) -> List[str]:
-    """``GET /api/v1/memory``'s ``admission`` and ``suspension`` in words, as facts: whether the
-    server would admit a new session (per field) or a build now, with the headroom; and an
-    active memory suspension. No time to wait: the server checks again when the call comes."""
+    """``GET /api/v1/memory``'s ``admission`` in words, as facts: whether the server would admit
+    a new session (per field) or a build now, with the headroom. No time to wait: the server
+    checks again when the call comes."""
     lines: List[str] = []
     adm = facts.get("admission")
     if isinstance(adm, dict):
@@ -102,25 +99,8 @@ def admission_lines(facts: Dict[str, Any]) -> List[str]:
         if parts:
             lines.append("Right now the server " + "; it ".join(parts) + ". It checks again "
                          "when the call comes. These facts are about a new session or a build "
-                         "only: for a call on a session you hold (a step, a load, a fill job), "
-                         "the tier (`state`) and that session's `suspended` decide whether it is "
-                         "admitted, and no fact here says that its text fits in its prover's "
-                         "memory (a call whose own prover reached its limit, memory_scope "
-                         "prover_cap, fails again even with room).")
-    susp = facts.get("suspension")
-    if isinstance(susp, dict) and susp.get("active"):
-        cause = f" ({susp['cause']})" if susp.get("cause") else ""
-        marked = susp.get("sessions_marked")
-        count = f": {marked} session(s) are marked" if marked is not None else ""
-        lines.append(f"A memory suspension is active since {_when(susp.get('since'))}{cause}"
-                     f"{count}. While the memory stays critical, a call that adds text to a "
-                     f"marked session is refused; the first such call after it drops below "
-                     f"critical runs and ends that session's suspension.")
+                         "only: a call on a session you hold (a step, a load, a fill job) is "
+                         "never refused for memory, and no fact here says that its text fits in "
+                         "its prover's memory (a call whose own prover reached its limit, "
+                         "memory_scope prover_cap, fails again even with room).")
     return lines
-
-
-def _when(since: Any) -> str:
-    try:
-        return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(float(since)))
-    except (TypeError, ValueError, OverflowError):
-        return "an earlier time"

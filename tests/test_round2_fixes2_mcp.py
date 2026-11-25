@@ -313,12 +313,10 @@ DIED = {"error": "memory_pressure", "state": "discarded", "retry": "unknown",
         "memory_state": "ok", "memory_scope": "prover_cap", "heap_mb": 1900.0, "rss_mb": 2300.0,
         "probe_age_s": 4.0, "check": "/api/v1/memory",
         "memory": {"used_mb": 6000.0, "limit_mb": 14336.0}, "evictable": [], "leased": []}
-SUSPENSION = {"since": 1795000000.0, "cause": "a step ran out of memory (Out of memory)"}
 KEPT = {"error": "memory_pressure", "state": "kept", "retry": "unknown",
-        "detail": "a memory error suspended every session while this POST loaded its text: no "
-                  "fill job was started; the text stays loaded",
+        "detail": "the text stays loaded; nothing more ran",
         "memory_state": "critical", "memory_scope": "container", "check": "/api/v1/memory",
-        "suspension": SUSPENSION, "memory": {}, "evictable": [], "leased": []}
+        "memory": {}, "evictable": [], "leased": []}
 
 
 def _translate(status: int, body: dict, tools=None) -> dict:
@@ -351,18 +349,6 @@ def test_e2_stepwise_names_its_own_way_to_a_new_session():
     from mcp_servers.stepwise.config import TOOLS  # pylint: disable=import-outside-toplevel
     out = _translate(503, DIED, tools=TOOLS)
     assert "enter_theory(name, imports) again" in out["advice"][0]
-
-
-def test_e2_a_fill_post_stopped_by_a_suspension_says_its_text_stays_loaded():
-    """Reviewer's test_r3_memory_answers (b), inverted: state kept (the POST loaded its text, no
-    job started) used to read "Nothing ran: this session is suspended"."""
-    out = _translate(503, KEPT)
-    print("E2 kept:", out["advice"])
-    first = out["advice"][0]
-    assert not first.startswith("Nothing ran")
-    assert "stays loaded" in first and "no job" in first
-    assert out["state"] == "kept" and out["suspension"] == SUSPENSION
-    assert any("suspended every session" in line for line in out["advice"])
 
 
 @pytest.mark.parametrize("state, words", [
@@ -520,27 +506,26 @@ ADMISSION = {"state": "warning", "memory": {},
 def test_e3_the_scope_line_names_the_facts_for_a_call_on_ones_own_session(scope):
     """MCP3-4: the scope line said the memory tool "says whether the server would admit the
     call now", but its `admission` is about a new session or a build. Now it names the facts
-    that decide a call on one's own session (the tier `state`, the session's `suspended`) apart
-    from `admission`, and promises no success."""
+    that matter for a call on one's own session (the tier `state`) apart from `admission`, and
+    promises no success (no `suspended` since the memory round)."""
     out = _translate(503, {**DIED, "state": "rolled_back", "memory_scope": scope})
     line = next(ln for ln in out["advice"] if f"memory_scope {scope}" in ln)
     print("E3", scope, line)
     assert "would admit the call now" not in line
-    assert "`state`" in line and "`suspended`" in line and "`admission`" in line
+    assert "`state`" in line and "`suspended`" not in line and "`admission`" in line
     assert "a new session or a build" in line and "fits in memory" in line
 
 
 def test_e3_the_admission_facts_promise_no_success_for_a_step():
     """MCP3-4: the memory status's admission line is about a new session or a build only; for
-    a call on a session one holds the tier and `suspended` decide, and nothing says its text
-    fits."""
+    a call on a session one holds is never refused for memory, and nothing says its text fits."""
     from mcp_servers.common.memory_facts import admission_lines  # pylint: disable=import-outside-toplevel
     text = " ".join(admission_lines(ADMISSION))
     print("E3 admission:", text)
     assert "would admit a new session for HOL (headroom 3188 MB)" in text
     assert "would not admit a theory build (headroom -200 MB)" in text
     assert "about a new session or a build only" in text
-    assert "`suspended` decide" in text and "no fact here says that its text fits" in text
+    assert "never refused for memory" in text and "no fact here says that its text fits" in text
 
 
 def test_e3_no_unused_idle_release_constant_and_the_readme_tells_the_scratch_end():
