@@ -15,25 +15,7 @@ def test_k4_creates_in_flight_count_in_the_pool() -> None:
     sm = _manager(None, reading, pool_size=2)
     _add(sm, _Idle(100, reading, leased=True))
     sm.creates_in_flight = 1
-    got = memory_plan.plan(sm, "HOL", sm.memory.read())
-    assert (got.admit, got.reason) == (False, memory_plan.REFUSED_POOL)
-
-
-def test_k7_the_create_decides_on_its_reading_after_the_closes() -> None:
-    """The plan counts an idle session's last RSS reading (2000 MB); its close frees less (the
-    reading drops 100 MB): the decision on the reading after the closes refuses the create."""
-    reading: Dict[str, Any] = {"mb": 11000.0}
-    sm = _manager(None, reading)
-
-    class _Less(_Idle):
-        def close(self) -> None:
-            self.closed = True
-            self._reading["mb"] -= 100
-
-    a = _Less(2000, reading)
-    _add(sm, a)
-    got = _create(sm)
-    assert a.closed and type(got).__name__ == "MemoryPressure", got
+    assert memory_plan.refusal_reason(sm, sm.memory.read()) == memory_plan.REFUSED_POOL
 
 
 def test_k9_a_failed_close_stops_a_two_close_relief() -> None:

@@ -68,84 +68,12 @@ Sledgehammer runs and shown per session; admission does not use them.
 
 ### 2.1 A new session
 
-1. **Its size:** the field's estimate (`ISABELLE_MEMORY_SESSION_ESTIMATES`, default
-   `HOL=2048,HOL-Library=3072,HOL-Analysis=4096` MB; other fields
-   `ISABELLE_MEMORY_SESSION_ESTIMATE_MB`, 2048), plus what is already reserved: creates in flight
-   and running builds (`ISABELLE_MEMORY_BUILD_ESTIMATE_MB`, 4096 each).
-2. **The plan** (`services/memory_plan.py`; the replacement round, M3), on a fresh reading, before
-   any prover starts:
-   - **the pool:** the sessions, the creates in flight and this one must fit `ISABELLE_POOL_SIZE`
-     once the planned sessions are closed;
-   - **the host floor:** when the host itself is under the available floor (other users'
-     memory), idle sessions are closed only if their counted memory would lift it; otherwise the
-     create is refused at once, and no session of IPS is closed for memory others hold;
-   - **the budget rule** (1): idle sessions with no lease are counted as closed, the largest RSS
-     first (unsized ones after, oldest first), while the rule refuses.
-
-   A plan refused even with every idle session closed closes nothing, with one exception: an idle
-   session with no RSS reading (no theory begun yet, so no prover pid to read) is **unknown**, not
-   0 MB. When such sessions are among the closes, the facts say `unknown: true` and a create
-   closes the planned sessions one at a time, in the plan's order, with a reading and a decision
-   after each, and stops as soon as it is admitted, as the relief does (owner, 2026-11-25,
-   decision 3 (b): one close made room where all four were closed before). *Why:* pre-warmed sessions and
-   sessions released before their first theory have no reading, and counting them 0 refused
-   creates that closing them would admit (owner D1, seventh round, MEM8-2). *Cost:* such a create
-   may close idle sessions and still be refused. The host floor's rule counts only measured
-   memory.
-3. **The closes:** the planned sessions are closed one at a time. A close returns after its
-   prover's exit (§2.4), so there is no separate wait. A close that fails to stop its prover (the
-   JVM's stop failed or timed out) closes no second session, and the facts say so
-   (`relief_stopped`). A leased session is never closed for memory.
-4. **Decide** on one fresh reading, with the same plan, closing nothing more: no second round, no
-   retry (owner, round 2 decision 3).
-5. **Refused:** 503 `memory_pressure` (`state: unchanged`, `retry: unknown`, the memory facts and
-   `check: /api/v1/memory`), or 503 `pool_full` when the pool cannot take one more session.
-
-Two differences between the plan and what a create then sees are inherent: the plan counts a
-session's last RSS reading, while a close frees what the kernel measures; and other calls can run
-between a plan and the create's decision. The reserved work (creates in flight, running builds) is
-read in each of the create's two plans, so a create or a build that starts between them makes the
-decision ask for more than the first plan closed for (MEM8-7).
-
-*Why one plan function:* the facts' dry run and the create used to compute the same decision in two
-code paths, differently in 11 places, and they disagreed in three rounds (the replacement round,
-M3; owner, 2026-11-24: "ok plan function looks good"). *Why largest first, never a lease:* the
-largest idle prover frees the most per close; a leased session belongs to a client (owner).
-
-Reusing a pooled session (`acquire`) needs no memory check: its prover already runs.
-
-### 2.2 A build
-
-Big-step and heap builds are admitted by the same rule with `ISABELLE_MEMORY_BUILD_ESTIMATE_MB`
-added; a build never evicts. The check runs on two threads of its own, within the request's
-deadline (409 `bigstep_busy` / `heap_busy` when it cannot finish in time).
-
-### 2.3 The admission facts
-
-`GET /api/v1/memory` → `admission` reports the plan (§2.1) for each field of the estimate table,
-the default field and any field asked for (`?field=`): `admit`, `headroom_mb`, `closes` (how many
-idle sessions the create would close first), `reason` when refused (`pool_full`, `host_floor`,
-`memory`) and `unknown` (refused on the measured memory, but the create would close the planned
-idle sessions, some of unknown size, one at a time and stop when admitted, §2.1; `closes` is then
-the most it would close); and for a build, `admit` and
-`headroom_mb`. It decides nothing: a create runs the same
-plan on its own fresh reading. The evaluation harnesses wait for `admit: true` before they try
-once.
-
-### 2.4 No release ledger
-
-**Rule.** Admission decides on the fresh reading alone; no close is credited.
-
-**Why.** A close returns only after its prover has exited and the kernel has freed its memory:
-Isabelle's `Session.stop` waits for the prover's reset, which follows the JVM's wait on
-`bash_process`, which exits after `poly` (since 2026-11-15). Measured live: 4 of 4 client closes
-returned in 0.6–0.7 s with the prover gone and the reading already lower by its RSS. A ledger that
-credited recent closes (2026-11-21 to 2026-11-24) answered a lag that no longer existed; its five
-credit rules each inferred "freed" from the container's total reading, and each failed on a
-sequence a test showed (the replacement round, M1; owner, 2026-11-24: "remove it").
-
-**Cost.** A create that runs while another close is still in progress sees the old reading and may
-be refused (`retry: unknown`; the caller decides).
+(Rewritten by the memory round, design (B); this section is replaced in full by the round's
+documentation commit.) A create is admitted on a fresh reading alone: no size is estimated and
+none reserved; creates run one at a time; the pool size is by count, before any prover starts; a
+create the reading refuses runs the relief first (§3, step 7). A build is admitted on a fresh
+reading alone and keeps its slot count. `GET /api/v1/memory` → `admission` gives `admit` and
+`reason` per field and for a build.
 
 ## 3. The sweep
 

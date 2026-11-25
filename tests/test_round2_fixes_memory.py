@@ -410,16 +410,15 @@ def _memory_get(sm: Any) -> dict:
         app.dependency_overrides.pop(get_session_manager, None)
 
 
-def test_b3_with_room_the_endpoint_says_admit_with_its_headroom():
+def test_b3_with_room_the_endpoint_says_admit():
     sm = _memory_manager(2000)
     body = _memory_get(sm)
     adm = body["admission"]
     snap = sm.memory.read()
     for field, fact in adm["sessions"].items():
-        assert fact["admit"] is sm.admits_session(snap, field), field
-        assert fact["headroom_mb"] > 0, (field, fact)
+        assert fact == {"admit": True, "reason": None}, (field, fact)
     assert adm["build"]["admit"] is sm.admits_build(snap) is True
-    assert {"HOL", "HOL-Library", "HOL-Analysis"} <= set(adm["sessions"]), adm
+    assert "HOL" in adm["sessions"], adm
 
 
 def test_b3_with_no_room_the_endpoint_says_refuse_as_admission_would():
@@ -427,9 +426,8 @@ def test_b3_with_no_room_the_endpoint_says_refuse_as_admission_would():
     body = _memory_get(sm)
     snap = sm.memory.read()
     for field, fact in body["admission"]["sessions"].items():
-        assert fact["admit"] is False and sm.admits_session(snap, field) is False, field
-        assert fact["headroom_mb"] <= 0
-    assert body["admission"]["build"]["admit"] is False
+        assert fact == {"admit": False, "reason": "memory"}, field
+    assert sm.memory.can_admit(snap) is False and body["admission"]["build"]["admit"] is False
 
 
 # ---- F2 (L9): Poly/ML's out-of-store line, read from the prover's stderr ---------------------

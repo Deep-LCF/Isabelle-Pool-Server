@@ -6,7 +6,7 @@
   of a memory answer: the 503 ``memory_pressure`` of a step, chunk, load, ``enter_theory``,
   fill POST or big-step, 409 ``bigstep_busy`` for its memory check, 409 ``heap_busy``.
 - ``admission_lines``: ``GET /api/v1/memory``'s ``admission`` (would the server admit a new
-  session per field, or a build, now; with the headroom). ``admission`` is about a new session or
+  session per field, or a build, on its reading now, and why not). ``admission`` is about a new session or
   a build only; a call on a session the caller holds is never refused for memory, and no fact
   promises that the call's text fits in memory (re-audit MCP3-4).
 
@@ -71,36 +71,41 @@ def scope_lines(body: Dict[str, Any], tools: "ToolNames") -> List[str]:
         ln for ln in (probe_line(body),) if ln]
 
 
+#: Why the server would refuse a new session now (``admission.sessions.<field>.reason``).
+REASON_TEXT = {
+    "pool_full": "the pool is full",
+    "host_floor": "the host itself is short of memory that others hold",
+    "memory": ("memory is short now; a create would first close idle sessions with no lease, "
+               "one at a time"),
+}
+
+
 def admission_lines(facts: Dict[str, Any]) -> List[str]:
     """``GET /api/v1/memory``'s ``admission`` in words, as facts: whether the server would admit
-    a new session (per field) or a build now, with the headroom. No time to wait: the server
-    checks again when the call comes."""
+    a new session (per field) or a build on its reading now, and why not. No time to wait: the
+    server checks again when the call comes."""
     lines: List[str] = []
     adm = facts.get("admission")
     if isinstance(adm, dict):
         parts = []
         sessions = adm.get("sessions") if isinstance(adm.get("sessions"), dict) else {}
-        def kind(row: Dict[str, Any]) -> str:
-            return "admit" if row.get("admit") else "unknown" if row.get("unknown") else "refuse"
-
-        for want, words in (("admit", "would admit a new session for"),
-                            ("unknown", "might admit, after closing idle sessions whose memory "
-                                        "is not known yet, a new session for"),
-                            ("refuse", "would not admit a new session for")):
-            fields = [f"{name} (headroom {_num(row.get('headroom_mb'))} MB)"
-                      for name, row in sorted(sessions.items())
-                      if isinstance(row, dict) and kind(row) == want]
-            if fields:
-                parts.append(f"{words} {', '.join(fields)}")
+        admit = [name for name, row in sorted(sessions.items())
+                 if isinstance(row, dict) and row.get("admit")]
+        if admit:
+            parts.append(f"would admit a new session for {', '.join(admit)}")
+        for name, row in sorted(sessions.items()):
+            if isinstance(row, dict) and not row.get("admit"):
+                why = REASON_TEXT.get(str(row.get("reason")), "")
+                parts.append(f"would not admit a new session for {name}"
+                             + (f" ({why})" if why else ""))
         build = adm.get("build")
         if isinstance(build, dict):
-            parts.append(f"{'would' if build.get('admit') else 'would not'} admit a theory build "
-                         f"(headroom {_num(build.get('headroom_mb'))} MB)")
+            parts.append(f"{'would' if build.get('admit') else 'would not'} admit a theory build")
         if parts:
             lines.append("Right now the server " + "; it ".join(parts) + ". It checks again "
-                         "when the call comes. These facts are about a new session or a build "
-                         "only: a call on a session you hold (a step, a load, a fill job) is "
-                         "never refused for memory, and no fact here says that its text fits in "
-                         "its prover's memory (a call whose own prover reached its limit, "
-                         "memory_scope prover_cap, fails again even with room).")
+                         "when the call comes, on a fresh reading. These facts are about a new "
+                         "session or a build only: a call on a session you hold (a step, a load, "
+                         "a fill job) is never refused for memory, and no fact here says that its "
+                         "text fits in its prover's memory (a call whose own prover reached its "
+                         "limit, memory_scope prover_cap, fails again even with room).")
     return lines

@@ -498,8 +498,8 @@ def test_e2_is_lost_reads_the_404_words_and_the_discarded_state():
 
 # ---------------------------------------------------------------------- E3 (MCP3-4, MCP3-5)
 ADMISSION = {"state": "warning", "memory": {},
-             "admission": {"sessions": {"HOL": {"admit": True, "headroom_mb": 3188.0}},
-                           "build": {"admit": False, "headroom_mb": -200.0}}}
+             "admission": {"sessions": {"HOL": {"admit": True, "reason": None}},
+                           "build": {"admit": False, "reason": "memory"}}}
 
 
 @pytest.mark.parametrize("scope", ["container", "unknown"])
@@ -522,8 +522,8 @@ def test_e3_the_admission_facts_promise_no_success_for_a_step():
     from mcp_servers.common.memory_facts import admission_lines  # pylint: disable=import-outside-toplevel
     text = " ".join(admission_lines(ADMISSION))
     print("E3 admission:", text)
-    assert "would admit a new session for HOL (headroom 3188 MB)" in text
-    assert "would not admit a theory build (headroom -200 MB)" in text
+    assert "would admit a new session for HOL" in text and "headroom" not in text
+    assert "would not admit a theory build" in text
     assert "about a new session or a build only" in text
     assert "never refused for memory" in text and "no fact here says that its text fits" in text
 

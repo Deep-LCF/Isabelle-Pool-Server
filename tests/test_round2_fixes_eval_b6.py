@@ -31,8 +31,8 @@ from tests.test_trainmetrics_t6 import Fake, _cell, _events, _setup  # noqa: E40
 
 def _facts(admit: bool, *, field: str = "HOL", state: str = "ok") -> Dict[str, Any]:
     return {"state": state, "memory": {"used_mb": 1.0},
-            "admission": {"sessions": {field: {"admit": admit, "headroom_mb": 100.0 if admit else -5.0}},
-                          "build": {"admit": admit, "headroom_mb": 0.0}},
+            "admission": {"sessions": {field: {"admit": admit, "reason": None if admit else "memory"}},
+                          "build": {"admit": admit, "reason": None if admit else "memory"}},
             "suspension": {"active": False, "since": None, "cause": None, "sessions_marked": 0},
             "evictable": [], "leased": []}
 
@@ -117,7 +117,7 @@ def test_b6_memscale_the_field_is_the_workload_s(monkeypatch: Any, tmp_path: Pat
     """The admission row read is the workload's field (HOL here), not another field's."""
     _no_sleep(monkeypatch)
     other_field = _facts(True, field="HOL-Analysis")
-    other_field["admission"]["sessions"]["HOL"] = {"admit": False, "headroom_mb": -1.0}
+    other_field["admission"]["sessions"]["HOL"] = {"admit": False, "reason": "memory"}
     drv = _Watched([other_field, _facts(True)])
     body = _pressure(monkeypatch, tmp_path, drv)
     assert drv.log == [("read", 1), ("read", 2), ("start", 4)]

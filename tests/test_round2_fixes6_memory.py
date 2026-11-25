@@ -1,23 +1,12 @@
-"""The replacement round, Part B (memory research M1-M5; owner, 2026-11-24): tests written first,
-from the new design (B0). Each is ``xfail(strict=True)`` until the item that makes it pass, which
-removes the mark (``BUILDER_BRIEF_ROUND2_FIXES6.md`` §3).
-
-- (1) A create right after a completed close admits on the fresh reading, with no credit anywhere
-  (M1: a close returns after its prover's exit, so the reading already shows the free). The
-  reviewer's MEM7-1 scratch test, inverted: a reset session's close credits nothing.
-- (2) The memory facts and a real create agree, on many sequences (fakes: closes, GCs, a memory
-  rise elsewhere, the host floor; concurrent creates aside) (M3: one plan function).
-- (3) The host floor: idle sessions are closed only if their counted memory would lift it.
-- (4) A full pool is refused before any prover starts (M3).
-- (5) Never more than one GC running in provers: the reviewer's MEM7-2 scratch test, inverted (M4).
-- (6) The JVM step returns free heap, and the facts show the JVM's share (M5).
-- MEM7-3, inverted (M2): a close that fails to stop its prover means no second close in that sweep;
-  a close that returns is waited for, with no separate exit wait.
+"""The replacement round, Part B (memory research M1-M5; owner, 2026-11-24), as the memory round
+(design (B), 2026-11-25) keeps it: a create decides on the fresh reading alone, with no credit and
+no estimate; the host floor; a full pool refused before any prover starts; a close that fails to
+stop its prover stops the relief, and a close that returns is waited for. (The plan-agreement,
+GC and JVM-step tests went with the plan's counted closes, L1 and the JVM step.)
 """
 from __future__ import annotations
 
 import asyncio
-import random
 import time
 import uuid
 from typing import Any, Dict, List, Optional
@@ -122,9 +111,9 @@ def _said(sm: Any, field: str = "HOL") -> Dict[str, Any]:
 
 def test_b0_1_a_create_right_after_a_completed_close_decides_on_the_fresh_reading(monkeypatch):
     """The reviewer's MEM7-1 (a reset session's close credited the gone prover's RSS for 20 s),
-    inverted. Others hold 11000 MB; S's prover (2500 MB) was replaced at a reset by one of
-    1000 MB; the client closes S, and the reading shows 11000. A HOL create needs 11000 + 2048 =
-    13048 > 12185.6 (85 %): refused, and the facts say so, on the fresh reading alone."""
+    inverted. S's prover (2500 MB) was replaced at a reset by one of 1000 MB; the client closes S,
+    and the reading shows 12500 MB > 12185.6 (85 %): refused, and the facts say so, on the fresh
+    reading alone (no credit, no estimate)."""
     reading: Dict[str, Any] = {"mb": 12000.0}
     sm = _manager(monkeypatch, reading)
     s = _Idle(2500, reading, leased=True)  # rss_bytes kept from before the reset (MEM7-1)
@@ -133,68 +122,12 @@ def test_b0_1_a_create_right_after_a_completed_close_decides_on_the_fresh_readin
     reading["mb"] = 12000.0  # the old prover left at the reset; the new one holds 1000 MB
     with sm._lock:  # pylint: disable=protected-access
         sm.pop_ended_locked(s.session_id, "closed by its client")
-    reading["mb"] = 11000.0  # the close returned after the prover's exit
+    reading["mb"] = 12500.0  # the close returned after the prover's exit
     said = _said(sm)
     got = _create(sm)
     assert said["admit"] is False and not _admitted(got), (said, got)
     assert type(got).__name__ == "MemoryPressure"
     assert not hasattr(sm, "pending_release_bytes") and not hasattr(sm, "note_release")
-
-
-# --- (2) M3: the facts and a real create agree --------------------------------------------------
-
-
-def _sequence(seed: int) -> List[Any]:
-    rnd = random.Random(seed)
-    ops: List[Any] = []
-    for _ in range(rnd.randint(3, 7)):
-        ops.append(rnd.choice([("rise", rnd.choice([-800, -300, 300, 900])),
-                               ("gc", rnd.randint(0, 2), rnd.choice([100, 400])),
-                               ("close", rnd.randint(0, 2)),
-                               ("create", rnd.choice(["HOL", "HOL-Library"]))]))
-    ops.append(("create", "HOL"))
-    return ops
-
-
-def _run_sequence(monkeypatch: Any, seed: int) -> List[Any]:
-    """One sequence; returns the creates where the facts and the create disagreed."""
-    rnd = random.Random(1000 + seed)
-    host = rnd.choice([None, None, 3000.0, 700.0, 300.0])
-    reading: Dict[str, Any] = {"mb": float(rnd.choice([8000, 9500, 10500, 11500])), "host": host}
-    sm = _manager(monkeypatch, reading, pool_size=rnd.choice([3, 4, 24]))
-    pool = [_Idle(rnd.choice([600, 1200, 2500]), reading, leased=rnd.random() < 0.3)
-            for _ in range(3)]
-    _add(sm, *pool)
-    wrong: List[Any] = []
-    for op in _sequence(seed):
-        if op[0] == "rise":
-            reading["mb"] = max(1000.0, reading["mb"] + op[1])
-        elif op[0] == "gc":
-            s = pool[op[1]]
-            if not s.closed:
-                freed = min(op[2] * MB, s.rss_bytes)
-                s.rss_bytes -= freed
-                reading["mb"] -= freed / MB
-        elif op[0] == "close":
-            s = pool[op[1]]
-            if not s.closed:
-                with sm._lock:  # pylint: disable=protected-access
-                    if s.session_id in sm._lru:  # pylint: disable=protected-access
-                        sm.pop_ended_locked(s.session_id, "closed by its client")
-                s.close()
-        else:
-            said = _said(sm, op[1])
-            got = _create(sm, op[1])
-            if said["admit"] is not _admitted(got):
-                wrong.append((seed, op, said, type(got).__name__, dict(reading)))
-            if _admitted(got):
-                reading["mb"] += 1000.0  # the new session's prover
-    return wrong
-
-
-def test_b0_2_the_facts_and_a_real_create_agree_on_every_sequence(monkeypatch):
-    wrong = [w for seed in range(40) for w in _run_sequence(monkeypatch, seed)]
-    assert not wrong, wrong
 
 
 # --- (3) the host floor -------------------------------------------------------------------------
@@ -215,15 +148,16 @@ def test_b0_3_the_host_floor_closes_nothing_it_cannot_lift(monkeypatch):
 
 
 def test_b0_3b_the_host_floor_lifted_by_counted_memory_admits_after_the_closes(monkeypatch):
-    """200 MB available; one idle session counts 900 MB: closing it lifts the floor (1100 MB): the
-    facts admit, and the create closes it and is admitted."""
+    """200 MB available; one idle session counts 900 MB: closing it lifts the floor (1100 MB). The
+    facts read the reading alone (it refuses: ``memory``); the create runs the relief, closes it
+    and is admitted."""
     reading: Dict[str, Any] = {"mb": 5000.0, "host": 200.0}
     sm = _manager(monkeypatch, reading)
     a = _Idle(900, reading)
     _add(sm, a)
     said = _said(sm)
     got = _create(sm)
-    assert said["admit"] is True and _admitted(got) and a.closed, (said, got)
+    assert said == {"admit": False, "reason": "memory"} and _admitted(got) and a.closed, (said, got)
 
 
 # --- (4) a full pool, refused before any prover starts ------------------------------------------
@@ -237,29 +171,6 @@ def test_b0_4_a_full_pool_is_refused_before_any_prover_starts(monkeypatch):
     got = _create(sm)
     assert type(got).__name__ == "PoolExhausted" and said["admit"] is False
     assert sm.gateway.created == 0  # no prover was started and closed again
-
-
-# --- (5) M4: never more than one GC running in provers ------------------------------------------
-
-
-# --- (6) M5: the JVM step -----------------------------------------------------------------------
-
-
-class _Jvm:
-    """The gateway JVM's memory, as IPS's Scala reports it (MemoryMXBean): a release returns the
-    free heap (a GC, then the uncommit)."""
-
-    def __init__(self) -> None:
-        self.used, self.committed, self.releases = 300 * MB, 3000 * MB, 0
-
-    def jvm_memory(self) -> Dict[str, int]:
-        return {"heap_used_bytes": self.used, "heap_committed_bytes": self.committed,
-                "nonheap_committed_bytes": 200 * MB}
-
-    def jvm_release(self) -> Dict[str, int]:
-        self.releases += 1
-        self.committed = 600 * MB
-        return self.jvm_memory()
 
 
 # --- MEM7-3, inverted (M2): the relief waits for the close; a failed close stops it -------------
@@ -288,6 +199,3 @@ def test_b2_the_relief_waits_for_the_close_and_reads_once_after_it(monkeypatch):
     sm._relieve_memory_pressure("test")  # pylint: disable=protected-access
     assert s1.closed and not s2.closed  # 11000 MB after s1: admitted (85 % is 12185.6)
     assert importlib.util.find_spec("server.app.services.prover_exit") is None
-
-
-# --- B4, the settle's two other answers ---------------------------------------------------------

@@ -166,15 +166,6 @@ def test_heap_build_route_refused_under_pressure(pressured_client):
 # ---------------------------------------------------- startup capacity check
 
 
-def test_capacity_warning_when_pool_does_not_fit(caplog):
-    sm = _manager(admit=True, limit_mb=8000.0)
-    sm.pool_size = 6  # 6 x 2048 + 4096 = 16384 > 8000
-    with caplog.at_level(logging.WARNING):
-        warnings = sm.log_capacity_warnings()
-    assert any("exceeds the memory limit" in w for w in warnings)
-    assert any("capacity check" in r.message for r in caplog.records)
-
-
 def test_capacity_warning_when_ml_heap_cap_over_half_limit():
     sm = _manager(admit=True, limit_mb=float(Memory.ML_MAXHEAP_MB))  # cap == limit
     sm.pool_size = 1

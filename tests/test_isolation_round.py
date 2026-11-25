@@ -286,7 +286,7 @@ def test_a4_an_eviction_prunes_the_fill_registry(world: Any) -> None:
         _fill_and_wait(client, sid, a["lease_id"], A_TEXT)
     sess.release_lease()
     from server.app.memory import memory_plan  # noqa: PLC0415
-    memory_plan.close_planned(sm, (sess.session_id,), "evicted (test)")  # the plan's close (M3)
+    memory_plan.close_one(sm, sess.session_id, "evicted (test)", "memory")  # the relief's close
     assert sess.session_id not in sm._lru  # pylint: disable=protected-access
     assert sm.fill_job(sid) is None
 

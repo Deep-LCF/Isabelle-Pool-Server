@@ -381,28 +381,7 @@ def _manager(snaps, slots, tmp_path) -> SessionManager:
     return sm
 
 
-def test_b9_admission_counts_the_builds_admitted_with_it(fake_build, tmp_path, monkeypatch):
-    """4 slots, 4 GiB used of 16 GiB, 4 GiB per build: the rule admits two at once, so two of
-    four concurrent requests run and two are refused (all four ran before)."""
-    monkeypatch.setattr(Memory, "BUILD_ESTIMATE_MB", 4096)
-    snaps = [mm.MemorySnapshot(used_bytes=4096 * MB, limit_bytes=16384 * MB, source="cgroup_v2")]
-    sm = _manager(snaps, 4, tmp_path)
-    fake_build["delay"] = 0.3
-
-    async def run():
-        return await asyncio.gather(*(
-            sm.verify_big_step_build(theory_name="T", theory=_text("T", i), field="HOL",
-                                     timeout=60) for i in range(4)), return_exceptions=True)
-
-    results = asyncio.run(run())
-    assert fake_build["tracker"].peak <= 2
-    assert sum(1 for r in results if getattr(r, "success", False)) == 2, results
-    assert sum(1 for r in results if isinstance(r, MemoryPressure)) == 2, results
-    assert sm.build_verifier.inflight == 0
-
-
 def test_b9_a_queued_build_is_admitted_again_at_its_start(fake_build, tmp_path, monkeypatch):
-    monkeypatch.setattr(Memory, "BUILD_ESTIMATE_MB", 4096)
     ok = mm.MemorySnapshot(used_bytes=2048 * MB, limit_bytes=16384 * MB, source="cgroup_v2")
     critical = mm.MemorySnapshot(used_bytes=15000 * MB, limit_bytes=16384 * MB, source="cgroup_v2")
     snaps = [ok]

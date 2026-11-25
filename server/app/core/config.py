@@ -198,18 +198,6 @@ class Memory:
     FILL_MAX_TOTAL_S: Final = float(os.getenv("ISABELLE_FILL_MAX_TOTAL_S", "600"))
     FILL_PARK_POLL_S: Final = float(os.getenv("ISABELLE_FILL_PARK_POLL_S", "5"))
     FILL_SAMPLE_S: Final = float(os.getenv("ISABELLE_FILL_SAMPLE_S", "2"))
-    # Budget admission (batch 3): expected resident size of a NEW session by
-    # Isabelle session/field ("HOL=2048,HOL-Analysis=4096"; unknown fields use
-    # SESSION_ESTIMATE_MB), and of one `isabelle build` process. A create or
-    # build is admitted only if used + reserved (in-flight creates and builds)
-    # + estimate stays under the pressure threshold and the available floor.
-    SESSION_ESTIMATES: Final = os.getenv(
-        "ISABELLE_MEMORY_SESSION_ESTIMATES",
-        "HOL=2048,HOL-Library=3072,HOL-Analysis=4096",
-    )
-    BUILD_ESTIMATE_MB: Final = int(
-        os.getenv("ISABELLE_MEMORY_BUILD_ESTIMATE_MB", "4096")
-    )
     # Sweep interval while the tier is warning/critical (the normal interval is
     # ISABELLE_CLEANUP_INTERVAL).
     WARNING_SWEEP_INTERVAL_S: Final = float(
@@ -227,21 +215,15 @@ class Memory:
         ).split("|")
         if p
     )
-    # Capacity sanity check at startup (server/app/memory/memory_policy.py):
-    # expected resident size of one session, the hard per-process ML heap cap
-    # (the same ISABELLE_ML_MAXHEAP_MB the entrypoint writes into the Isabelle
-    # user settings — read here for the check only; Python never enforces it)
-    # and the gateway JVM's launcher-default heap (-Xmx4g, docs/ISSUES.md Bug 11).
-    SESSION_ESTIMATE_MB: Final = int(
-        os.getenv("ISABELLE_MEMORY_SESSION_ESTIMATE_MB", "2048")
-    )
+    # Capacity sanity check at startup (server/app/memory/memory_policy.py): the hard
+    # per-process ML heap cap (the same ISABELLE_ML_MAXHEAP_MB the entrypoint writes into the
+    # Isabelle user settings: read here for the check only; Poly/ML enforces it).
     ML_MAXHEAP_MB: Final = int(os.getenv("ISABELLE_ML_MAXHEAP_MB", "9216"))
-    JVM_HEAP_MB: Final = 4096
     SERVER_START_RETRIES: Final = int(os.getenv("ISABELLE_SERVER_START_RETRIES", "5"))
 
     # The gateway JVM's uncommit delay (ZGC's ZUncommitDelay), set in IPS's own gateway launch
-    # options: free heap pages go back to the OS this long after a GC frees them (the JDK's default
-    # is 300 s). The sweep's JVM step (L1, at warning and critical) runs that GC (M5).
+    # options: free heap pages go back to the OS this long after the JVM's own GC frees them (the
+    # JDK's default is 300 s). IPS never asks the JVM to collect.
     GATEWAY_UNCOMMIT_DELAY_S: Final = int(os.getenv("ISABELLE_GATEWAY_UNCOMMIT_DELAY_S", "30"))
 
 class Timeouts:

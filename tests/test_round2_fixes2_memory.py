@@ -150,27 +150,6 @@ def _create_manager(monkeypatch: Any, reading: dict) -> Any:
     return sm
 
 
-def test_b3_the_facts_admit_where_a_create_would_evict_an_idle_session(monkeypatch):
-    import asyncio  # noqa: PLC0415
-    reading = {"mb": 11468.0}  # 80 %: the budget rule (+2048 MB) refuses until an eviction
-    sm = _create_manager(monkeypatch, reading)
-    idle = _IdleSession(2500, lambda: reading.update(mb=reading["mb"] - 2500))
-    sm._lru[idle.session_id] = idle
-    said = sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]
-    assert idle.closed is False  # a dry run evicts nothing
-
-    async def create() -> Any:
-        try:
-            return await sm._create_session(["Main"], "HOL", lease_id="L1")
-        except Exception as exc:  # pylint: disable=broad-exception-caught
-            return exc
-
-    got = asyncio.run(create())
-    assert said["admit"] is True, said
-    assert type(got).__name__ == "MemoryAwareSession" and idle.closed
-    got.close()
-
-
 def test_b3_the_facts_follow_the_pool_size(monkeypatch):
     reading = {"mb": 2000.0}
     sm = _create_manager(monkeypatch, reading)

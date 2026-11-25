@@ -254,25 +254,11 @@ class SessionManagerHelpersMixin:
 
     # ----- memory-pressure relief -----------------------------------------
     def _relieve_memory_pressure(self, where: str) -> Any:
-        """The sweep's relief (L2) while the tier is critical (the plain rule refuses): the idle
-        sessions with no lease closed one at a time, in the plan's order (the largest RSS first,
-        unsized ones after), with a reading after each, while the tier stays critical, whatever a
-        plan would say (owner D1, seventh round, MEM8-1); none when the host floor's rule holds
-        (``memory_plan.relief_order``). A close that failed to stop its prover stops the relief
-        (M2). Returns the last reading. Synchronous: call it in a worker thread. Leased sessions
-        are never touched (D3)."""
-        snap = self.memory.read()
-        if self.memory.can_admit(snap):
-            return snap
-        why = "the server evicted it under memory pressure (it was idle and unleased)"
-        for sid in memory_plan.relief_order(self, snap):
-            logger.warning("relief under memory pressure pressure=%.1f%% used=%.0fMB where=%s",
-                           snap.pressure_pct, snap.used_mb, where)
-            if memory_plan.close_planned(self, (sid,), why) is not None:
-                break
-            snap = self.memory.read()
-            if self.memory.can_admit(snap):
-                break
+        """The sweep's relief at critical: the one procedure a create runs too
+        (``memory_plan.relieve``: idle sessions with no lease closed one at a time, the largest
+        first, a fresh reading after each, until the reading admits). Returns the last reading.
+        Synchronous: call it in a worker thread. Leased sessions are never touched."""
+        snap, _admitted = memory_plan.relieve(self, where, "sweep")
         return snap
 
     # ----- read-only info / reporting + idle cleanup loop -----------------

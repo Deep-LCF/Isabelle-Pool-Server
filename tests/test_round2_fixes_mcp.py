@@ -694,9 +694,9 @@ MEMORY_FACTS = {
     "memory": {"used_mb": 9100.0, "limit_mb": 14336.0, "available_mb": 5236.0,
                "pressure_pct": 63.5, "source": "cgroup"},
     "sessions": [], "evictable": [], "leased": [], "builds_in_flight": {"bigstep": 0, "heap": 0},
-    "admission": {"sessions": {"HOL": {"admit": True, "headroom_mb": 3188.0},
-                               "HOL-Analysis": {"admit": False, "headroom_mb": -860.0}},
-                  "build": {"admit": True, "headroom_mb": 1140.0}},
+    "admission": {"sessions": {"HOL": {"admit": True, "reason": None},
+                               "HOL-Analysis": {"admit": False, "reason": "memory"}},
+                  "build": {"admit": True, "reason": None}},
 }
 
 
@@ -704,9 +704,9 @@ def _memory_status_checks(out: dict) -> None:
     assert out["admission"] == MEMORY_FACTS["admission"]
     assert "suspension" not in out
     text = " ".join(out["advice"])
-    assert "would admit a new session for HOL (headroom 3188 MB)" in text
-    assert "would not admit a new session for HOL-Analysis (headroom -860 MB)" in text
-    assert "would admit a theory build (headroom 1140 MB)" in text
+    assert "would admit a new session for HOL" in text and "headroom" not in text
+    assert "would not admit a new session for HOL-Analysis (memory is short now" in text
+    assert "would admit a theory build" in text
     assert "suspen" not in text
     assert not WAIT_TIME.search(text), text
 

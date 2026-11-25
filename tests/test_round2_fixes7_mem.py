@@ -3,16 +3,16 @@
 - The sweep's relief (L2) at critical closes idle sessions with no lease one at a time, with a
   reading after each, while the tier is critical, whatever the plan says (L2a: the idle sessions'
   counted memory cannot end the pressure; L2b: the idle sessions have no RSS reading).
-- A create keeps "a refused plan closes nothing", but an idle session with no RSS reading is
-  unknown, not 0: a create may close it, then decides on one fresh reading (C1).
-- The host-floor rule stays as the owner stated it (counted memory only).
+- The host-floor rule stays as the owner stated it (measured memory only).
+
+(The create's counted plan and its unknown path, C1 and decision 3 (b), went with the size
+estimates: the memory round, sub-decision ③; a create now runs the same relief.)
 
 The reviewer's scratch tests (``SP/rv8_tests/test_mem8_scratch.py``), which asserted the
 behaviour before the replacement round and failed on ``ca3927d``, are kept as they stood.
 """
 from __future__ import annotations
 
-import asyncio
 import time
 import uuid
 from typing import Any, Dict, Optional
@@ -109,45 +109,7 @@ def test_l2b_critical_sweep_relief_closes_unsized_idle_sessions():
     assert sm.memory.state_for(sm.memory.read()) != "critical"
 
 
-def test_c1_create_admitted_after_closing_an_unsized_idle_session():
-    """11000 MB used; a HOL create needs 11000 + 2048 = 13048 > 12185.6. One idle unleased
-    session with no RSS reading frees 900 MB at its close: 10100 + 2048 = 12148 < 12185.6."""
-    reading: Dict[str, Any] = {"mb": 11000.0}
-    sm = _manager(reading)
-    a = _Idle(None, 900, reading)
-    _add(sm, a)
-
-    async def go() -> Any:
-        try:
-            return await sm._create_session(["Main"], "HOL", lease_id=f"L-{uuid.uuid4()}")
-        except Exception as exc:  # pylint: disable=broad-exception-caught
-            return exc
-
-    got = asyncio.run(go())
-    print("C1 create:", type(got).__name__, "closed:", a.closed, "reading", reading["mb"])
-    assert type(got).__name__ == "MemoryAwareSession" and a.closed
-
-
-# --- the rules that stay (owner D1): a create refused on counted memory closes nothing; the host floor
-
-
-def test_a_create_refused_on_counted_memory_closes_nothing():
-    """11000 MB used; the HOL create needs 2048 more. The one idle session has an RSS reading of
-    300 MB: counted closed, the rule still refuses, so the plan refuses at once and closes nothing
-    (only an unsized session is unknown)."""
-    reading: Dict[str, Any] = {"mb": 11000.0}
-    sm = _manager(reading)
-    a = _Idle(300, 300, reading)
-    _add(sm, a)
-
-    async def go() -> Any:
-        try:
-            return await sm._create_session(["Main"], "HOL", lease_id=f"L-{uuid.uuid4()}")
-        except Exception as exc:  # pylint: disable=broad-exception-caught
-            return exc
-
-    got = asyncio.run(go())
-    assert type(got).__name__ == "MemoryPressure" and not a.closed
+# --- the rule that stays: the host floor
 
 
 def test_the_relief_keeps_the_host_floor_rule():
@@ -169,28 +131,6 @@ def test_the_relief_keeps_the_host_floor_rule():
     assert not sm.memory.can_admit(sm.memory.read())
     sm._relieve_memory_pressure("scratch")
     assert not a.closed
-
-
-def test_the_facts_say_when_a_create_would_close_unsized_sessions():
-    """The dry run is the create's own plan: with an unsized idle session that a create would
-    close, `admit` is false and `unknown` true (what it frees is not known before its close)."""
-    reading: Dict[str, Any] = {"mb": 11000.0}
-    sm = _manager(reading)
-    _add(sm, _Idle(None, 900, reading))
-    row = sm.admission_facts(sm.memory.read())["sessions"]["HOL"]
-    assert (row["admit"], row["unknown"], row["closes"], row["reason"]) == (False, True, 1, "memory")
-
-
-def test_the_mcp_words_an_unknown_admission_as_unknown():
-    from mcp_servers.common import memory_facts  # pylint: disable=import-outside-toplevel
-    facts = {"admission": {"sessions": {
-        "HOL": {"admit": False, "unknown": True, "closes": 1, "headroom_mb": -40.0, "reason": "memory"},
-        "HOL-Library": {"admit": False, "unknown": False, "closes": 0, "headroom_mb": -900.0,
-                        "reason": "memory"}}}}
-    (line,) = memory_facts.admission_lines(facts)
-    assert "might admit, after closing idle sessions whose memory is not known yet, a new session for HOL (headroom -40 MB)" in line
-    assert "would not admit a new session for HOL-Library" in line
-    assert "would not admit a new session for HOL (" not in line
 
 
 # --- item 9, END8-3 (owner D5): every call under a lease counts as use for the reaper ------------
@@ -227,46 +167,3 @@ def test_a_call_with_a_wrong_lease_moves_nothing() -> None:
     else:
         raise AssertionError("a wrong lease was accepted")
     assert s.last_activity == old
-
-
-# --- owner decision 3 (2026-11-25: "b"): an unknown plan closes one at a time, a reading after each
-
-
-def test_d3_an_unknown_create_closes_one_session_at_a_time_and_stops_when_admitted():
-    """MEM's S2: 11000 MB used; four pre-warmed idle sessions with no RSS reading, each freeing
-    900 MB; one close (10100 + 2048 < 12185.6) admits. The create closes one, reads, and stops."""
-    reading: Dict[str, Any] = {"mb": 11000.0}
-    sm = _manager(reading)
-    idle = [_Idle(None, 900, reading) for _ in range(4)]
-    _add(sm, *idle)
-
-    async def go() -> Any:
-        try:
-            return await sm._create_session(["Main"], "HOL", lease_id=f"L-{uuid.uuid4()}")
-        except Exception as exc:  # pylint: disable=broad-exception-caught
-            return exc
-
-    got = asyncio.run(go())
-    assert type(got).__name__ == "MemoryAwareSession", got
-    assert sum(1 for s in idle if s.closed) == 1
-
-
-def test_d3_an_unknown_create_that_no_close_admits_is_refused_after_the_planned_closes():
-    """Each unsized session frees 100 MB: no number of closes admits; the create closes the
-    planned sessions one at a time, then answers 503 memory_pressure (no session beyond the plan)."""
-    reading: Dict[str, Any] = {"mb": 12000.0}
-    sm = _manager(reading)
-    idle = [_Idle(None, 100, reading) for _ in range(3)]
-    leased = _Idle(None, 900, reading)
-    leased.leased = True
-    _add(sm, *idle, leased)
-
-    async def go() -> Any:
-        try:
-            return await sm._create_session(["Main"], "HOL", lease_id=f"L-{uuid.uuid4()}")
-        except Exception as exc:  # pylint: disable=broad-exception-caught
-            return exc
-
-    got = asyncio.run(go())
-    assert type(got).__name__ == "MemoryPressure"
-    assert all(s.closed for s in idle) and not leased.closed

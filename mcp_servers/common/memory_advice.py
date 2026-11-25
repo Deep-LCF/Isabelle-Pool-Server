@@ -32,8 +32,8 @@ memory frees; ``unknown``), the failing prover's last probe (``heap_mb``, ``rss_
 ``probe_age_s``) and ``check`` (the server's memory endpoint). The MCP passes them through,
 words the advice by scope, and names its own memory tool as ``check`` (never a server path).
 ``GET /api/v1/memory`` adds ``admission`` (would the server admit a new session per field, or a
-build, now; with the headroom): the memory status tool shows it and names it in its advice as
-facts. Nothing names a time to wait (no timer: the caller checks first).
+build, on its reading now, and why not): the memory status tool shows it and names it in its
+advice as facts. Nothing names a time to wait (no timer: the caller checks first).
 """
 
 from __future__ import annotations
