@@ -252,7 +252,7 @@ def test_c2_m8_the_deletes_404_is_read_for_the_requests_lease_not_the_sessions()
     a new acquire in between): the 404's record goes to the request's own lease only (J11b)."""
     import contextvars  # pylint: disable=import-outside-toplevel
     from server.app.api.v1.routes import fill as rf  # pylint: disable=import-outside-toplevel
-    from server.app.services import session_ops  # pylint: disable=import-outside-toplevel
+    from server.app.smallstep import session_ops  # pylint: disable=import-outside-toplevel
     from tests.test_round2_fixes3_a1 import _GoneMgr  # pylint: disable=import-outside-toplevel
     mgr = _GoneMgr()
     sess = tir._FSess()  # pylint: disable=protected-access

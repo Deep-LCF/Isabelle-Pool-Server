@@ -151,7 +151,7 @@ def test_g4_the_re_settle_runs_a_new_leases_owed_reset(monkeypatch):
     """The re-settle runs as the server's operation without the GC's guard (``mark``): on a
     session acquired since (a new lease owes a reset of its document), ``start_op`` runs that
     reset first, as the server's own operation; the GC itself never does (NET3-1, F3)."""
-    from server.app.services import clean_start
+    from server.app.smallstep import clean_start
     from server.app.strict import strict_steps
     monkeypatch.setattr(memory_gc, "settle_bound_s", lambda: 0.2)
     resets: List[str] = []
@@ -203,7 +203,7 @@ def test_g3b_a_release_waits_for_a_re_settle_of_a_fresh_mark(monkeypatch):
 
 
 def test_g4b_the_re_settle_of_a_fresh_mark_runs_no_owed_reset(monkeypatch):
-    from server.app.services import clean_start
+    from server.app.smallstep import clean_start
     from server.app.strict import strict_steps
     monkeypatch.setattr(memory_gc, "settle_bound_s", lambda: 0.2)
     resets: List[str] = []

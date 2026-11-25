@@ -28,7 +28,8 @@ from typing import Any, Awaitable, Callable, Optional
 
 from server.app.core.config import Repl, Timeouts
 from server.app.errors import Refused, Retry, SessionBusyError, State
-from server.app.services import clean_start, memory_suspension
+from server.app.services import memory_suspension
+from server.app.smallstep import clean_start
 from server.app.services import oom_ranking
 from server.app.gateway.backend_waits import probe_wait_s, report_call_wait_s
 from server.app.gateway.threaded_backend import T

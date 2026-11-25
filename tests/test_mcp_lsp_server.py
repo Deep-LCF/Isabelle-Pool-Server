@@ -109,7 +109,7 @@ class FakeClient:
     async def parse_theory_header(self, text):
         # Emulates POST /api/v1/parse_theory_header with the server's own
         # parser (tests may import server code; the MCP itself may not).
-        from server.app.services.theory_parsing import parse_theory_header, suggested_field
+        from server.app.smallstep.theory_parsing import parse_theory_header, suggested_field
         name, imports = parse_theory_header(text)
         return {"theory_name": name, "imports": imports, "suggested_field": suggested_field(imports)}
 

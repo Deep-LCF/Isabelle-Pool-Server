@@ -14,7 +14,7 @@ import threading
 import time
 import uuid
 
-from server.app.services.session import SessionStatus
+from server.app.smallstep.session import SessionStatus
 from server.app.services.session_manager import SessionManager
 
 

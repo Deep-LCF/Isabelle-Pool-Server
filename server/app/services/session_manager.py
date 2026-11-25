@@ -13,11 +13,12 @@ from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
 from server.app.errors import GatewayUnavailable, SessionBusyError, SessionStartError
 from server.app.gateway.backend_reaper import BackendReaperMixin
-from server.app.services import clean_start, memory_gc, memory_plan, oom_ranking
+from server.app.services import memory_gc, memory_plan, oom_ranking
+from server.app.smallstep import clean_start
 from server.app.services.memory_monitor import MemoryMonitor
 from server.app.fill.fill_sorries import FillJobMixin
 from server.app.services.memory_policy import MemoryPolicyMixin
-from server.app.services.session import SessionStatus, _Isabelle_Session
+from server.app.smallstep.session import SessionStatus, _Isabelle_Session
 from server.app.services.session_memory import MemoryAwareSession
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.gateway.threaded_backend import ThreadedBackend

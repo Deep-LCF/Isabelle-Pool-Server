@@ -18,7 +18,7 @@ import pytest
 from server.app.errors import BackendTimeout, SessionError
 from server.app.main import handle_session_error as handle_backend_timeout  # one handler (caller contract)
 from server.app.core import budgets as sb
-from server.app.services.session import _Isabelle_Session as Session
+from server.app.smallstep.session import _Isabelle_Session as Session
 
 
 def test_grace_is_half_the_atp_budget_with_a_30s_floor():

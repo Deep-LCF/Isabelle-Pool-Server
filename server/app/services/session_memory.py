@@ -30,9 +30,9 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol
 
 from server.app.core.config import Memory, Repl, Timeouts
 from server.app.core.logging import get_logger
-from server.app.services.internal_models import SessionStatus
+from server.app.smallstep.internal_models import SessionStatus
 from server.app.services.memory_monitor import proc_matches, read_starttime
-from server.app.services.session import _Isabelle_Session
+from server.app.smallstep.session import _Isabelle_Session
 from server.app.gateway.threaded_backend import T, ThreadedBackend
 from server.app.services import memory_gc, oom_ranking
 from server.app.gateway import backend_waits

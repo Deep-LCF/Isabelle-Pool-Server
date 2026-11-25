@@ -21,7 +21,8 @@ import pytest
 
 from server.app.api.v1 import deps
 from server.app.errors import SessionBusyError
-from server.app.services import memory_policy, session_ops
+from server.app.services import memory_policy
+from server.app.smallstep import session_ops
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 
 from test_session_ops import _Counted, _op

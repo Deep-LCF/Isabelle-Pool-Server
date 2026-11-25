@@ -14,11 +14,11 @@ from server.app.errors import Refused, Retry, SessionError, SessionLeaseError, S
 from server.app.gateway.backend_waits import (
     budget_wait_s, call_backend, java_error_line, probe_budget_ms, probe_wait_s, read_wait_s,
     report_call_wait_s, reraise_poisoned)
-from server.app.services import kept_runs
+from server.app.smallstep import kept_runs
 from server.app.core import budgets
 from server.app.gateway.threaded_backend import T, ThreadedBackend
 from server.app.gateway.repl_backend_gateway import EnvStateID, ReplResult
-from server.app.services.success_checker import (
+from server.app.smallstep.success_checker import (
     get_error_message,
     result_messages,
     step_flags,
@@ -26,17 +26,17 @@ from server.app.services.success_checker import (
     is_syntax_successful,
 )
 
-from .internal_models import (
+from server.app.smallstep.internal_models import (
     CheckPointInfo, CheckpointUnknown,
     ProofState,
     SessionExecutionError,
     SessionStatus,
     SmallStepExecuteResult,
 )
-from .theory_chunks import preview_text
+from server.app.smallstep.theory_chunks import preview_text
 from server.app.strict import strict_steps
-from .import_coverage import as_header_failed, begun_with, header_failure
-from .theory_parsing import build_theory_header, parse_theory_header
+from server.app.smallstep.import_coverage import as_header_failed, begun_with, header_failure
+from server.app.smallstep.theory_parsing import build_theory_header, parse_theory_header
 
 logger = get_logger(__name__)
 

@@ -7,8 +7,8 @@ from fastapi.responses import JSONResponse
 from server.app.core.config import Logging, Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import Retry, State
-from server.app.services.internal_models import SessionExecutionError
-from server.app.services.session_ops import (
+from server.app.smallstep.internal_models import SessionExecutionError
+from server.app.smallstep.session_ops import (
     global_facts_wait_s, op_wait_s, read_wait_s, run_op)
 
 from ..answers import failure_response

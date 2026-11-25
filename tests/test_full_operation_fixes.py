@@ -497,7 +497,7 @@ def test_f13_a_leased_call_marks_the_session_used(api) -> None:  # noqa: F811
 def test_f13_acquire_with_reuse_dirty_false_skips_a_used_session() -> None:
     import uuid  # pylint: disable=import-outside-toplevel
 
-    from server.app.services.session import _Isabelle_Session  # pylint: disable=import-outside-toplevel
+    from server.app.smallstep.session import _Isabelle_Session  # pylint: disable=import-outside-toplevel
     from server.app.services.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
 
     sm = SessionManager()
@@ -527,7 +527,7 @@ def _entering(node: str) -> Any:
     import uuid  # pylint: disable=import-outside-toplevel
     from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
 
-    from server.app.services.session import _Isabelle_Session  # pylint: disable=import-outside-toplevel
+    from server.app.smallstep.session import _Isabelle_Session  # pylint: disable=import-outside-toplevel
 
     ok = SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: '["ok"]', total_output=lambda: "",
                          in_node=lambda: True, inserted=lambda: True, timed_out=lambda: False)

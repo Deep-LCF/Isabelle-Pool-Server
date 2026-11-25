@@ -41,7 +41,8 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from server.app.core.config import Memory
 from server.app.core.logging import get_logger
 from server.app.errors import MEMORY_CHECK, MemoryPressure, Retry, State
-from server.app.services import clean_start, safety_net
+from server.app.services import safety_net
+from server.app.smallstep import clean_start
 from server.app.fill import fill_ends
 from server.app.services.memory_hooks import kind_for
 from server.app.strict.strict_steps import _rolled_back, reset_document
@@ -301,7 +302,7 @@ async def _stop_job(manager: Any, sid: str, why: str) -> None:
     terminal only once its last step has left the session, so a late result never changes the
     rows or ``patched_text`` after it (round 2 fixes A4); a job whose task never ran ends
     ``error`` with every row's reason (A6). A parked step stops at once."""
-    from server.app.services import session_ops  # noqa: PLC0415  (cycle)
+    from server.app.smallstep import session_ops  # noqa: PLC0415  (cycle)
     session_ops.no_request()  # the server's stop, not the triggering request's
     try:
         await manager.cancel_job(sid, why=why)
@@ -314,7 +315,7 @@ def _when(s: Suspension) -> str:
 
 
 async def _reset_kept(manager: Any, session: Any, s: Suspension) -> None:
-    from server.app.services import kept_runs, session_ops  # noqa: PLC0415  (cycle)
+    from server.app.smallstep import kept_runs, session_ops  # noqa: PLC0415  (cycle)
     from server.app.gateway.backend_waits import discard_if_poisoned  # noqa: PLC0415
     session_ops.no_request()
     why = f"a memory error ({s.cause}) at {_when(s)} suspended every session, so the server reset the document"

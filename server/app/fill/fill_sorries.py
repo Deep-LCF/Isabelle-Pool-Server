@@ -26,7 +26,8 @@ from server.app.core import metrics
 from server.app.core.logging import get_logger
 from server.app.errors import ERROR_KIND_SESSION_POISONED, SessionBusyError
 from server.app.services.atp_attribution import AtpAttributionMixin
-from server.app.services import (memory_suspension, session_ops)
+from server.app.services import (memory_suspension)
+from server.app.smallstep import session_ops
 from server.app.gateway import backend_waits
 from server.app.fill import fill_ends, fill_final, fill_memory, fill_results, fill_splits, fill_stages
 from server.app.sorry_check import fill_checks

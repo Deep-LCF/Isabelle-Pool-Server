@@ -16,7 +16,8 @@ import threading
 import time
 from typing import Any, Dict
 
-from server.app.services import memory_suspension, session_ops
+from server.app.services import memory_suspension
+from server.app.smallstep import session_ops
 from tests import test_isolation_round as tir
 
 _cmd, _FSess, _FMgr, _start = tir._cmd, tir._FSess, tir._FMgr, tir._start  # pylint: disable=protected-access

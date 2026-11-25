@@ -6,8 +6,8 @@ from __future__ import annotations
 import concurrent.futures
 import uuid
 
-from server.app.services.internal_models import SessionExecutionError
-from server.app.services.session import _Isabelle_Session
+from server.app.smallstep.internal_models import SessionExecutionError
+from server.app.smallstep.session import _Isabelle_Session
 
 
 class _FakeRaw:

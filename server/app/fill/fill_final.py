@@ -35,7 +35,8 @@ from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import StrictRefused
-from server.app.services import memory_suspension, session_ops
+from server.app.services import memory_suspension
+from server.app.smallstep import session_ops
 from server.app.fill import fill_cuts, fill_ends, fill_memory, fill_patch, fill_splits, fill_stages
 from server.app.sorry_check import fill_checks, fill_lemmas
 from server.app.fill.fill_ends import CheckCause

@@ -18,7 +18,7 @@ from server.app.core.logging import get_logger
 from server.app.core.isabelle_env import child_env, isabelle_executable
 from server.app.core.config import Heap, RegularExp, Server, Timeouts
 from server.app.errors import BigStepBusy, BigStepTimeCut, TheoryNameRefused
-from server.app.services.internal_models import BigStepExecuteResult
+from server.app.smallstep.internal_models import BigStepExecuteResult
 from server.app.strict import strict_check
 from server.app.services import oom_ranking
 from server.app.services.build_memory import build_memory_fact, session_return_code
@@ -26,11 +26,11 @@ from server.app.errors import ERROR_KIND_MEMORY
 from server.app.core import process_tree
 
 try:
-    from server.app.services.unicode_normaliser import normalise_for_isabelle
+    from server.app.smallstep.unicode_normaliser import normalise_for_isabelle
 except ImportError:
     normalise_for_isabelle = None
 
-from server.app.services.theory_parsing import extract_theory_name, parse_theory_header
+from server.app.smallstep.theory_parsing import extract_theory_name, parse_theory_header
 
 logger = get_logger(__name__)
 

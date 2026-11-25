@@ -24,7 +24,7 @@ from server.app.api.v1.schemas.API_models import DocumentLoadRequest
 from server.app.api.v1.schemas.fill_models import FillSorriesRequest
 from server.app.errors import Refused, SessionLeaseError
 from server.app.main import app
-from server.app.services import session_ops
+from server.app.smallstep import session_ops
 from server.app.services.session_manager import SessionManager
 from tests import test_isolation_round as tir
 from tests.test_isolation_round import world  # noqa: F401  pylint: disable=unused-import

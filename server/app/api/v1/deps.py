@@ -27,9 +27,9 @@ from server.app.core.logging import get_logger, set_logging_context
 from server.app.dependencies import get_heap_pool, get_session_manager
 from server.app.errors import Refused, Retry, SessionLeaseError, SlotsBusyError, State
 from server.app.heaps.heap_pool import HeapPool
-from server.app.services.session import _Isabelle_Session
+from server.app.smallstep.session import _Isabelle_Session
 from server.app.services.session_manager import SessionManager
-from server.app.services.session_ops import (
+from server.app.smallstep.session_ops import (
     claim_adds, claim_edits, claim_request, fill_in_flight, fill_owns_document)
 from server.app.automation.sledgehammer_slots import SlotWaitExpired
 

@@ -21,7 +21,8 @@ from server.app.core.config import Memory
 from server.app.dependencies import get_session_manager
 from server.app.main import app
 from server.app.services import memory_monitor as mm
-from server.app.services import oom_ranking, safety_net, session_ops
+from server.app.services import oom_ranking, safety_net
+from server.app.smallstep import session_ops
 from server.app.services.session_manager import SessionManager
 from tests import test_isolation_round as tir
 

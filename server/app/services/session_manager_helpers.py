@@ -26,8 +26,9 @@ from server.app.core.logging import get_logger
 from server.app.core import metrics
 from server.app.errors import (
     GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone, SessionNotFound, SessionStartError)
-from server.app.services.session import SessionStatus
-from server.app.services import kept_runs, memory_gc, memory_plan, oom_ranking, reap, session_ops
+from server.app.smallstep.session import SessionStatus
+from server.app.services import memory_gc, memory_plan, oom_ranking, reap
+from server.app.smallstep import kept_runs, session_ops
 from server.app.fill.fill_ends import StoppedBy
 from server.app.services.session_memory import expiry_fields, memory_fields
 

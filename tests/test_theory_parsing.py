@@ -6,7 +6,7 @@ No Isabelle backend needed.
 from __future__ import annotations
 
 from server.app.bigstep.build_verify import BuildVerifier
-from server.app.services.theory_parsing import (
+from server.app.smallstep.theory_parsing import (
     parse_theory_header,
     strip_theory_comments,
     suggested_field,

@@ -22,7 +22,7 @@ try:
     from server.app.services import memory_suspension
 except ImportError:  # before decision 1: each test fails on its own assertion, not on collection
     memory_suspension = None  # type: ignore[assignment]
-from server.app.services.internal_models import SmallStepExecuteResult
+from server.app.smallstep.internal_models import SmallStepExecuteResult
 from tests.test_memory_api import FACTS, LEASE, SID, _Raw, _session, api  # noqa: F401  (fixture)
 
 OOM = "*** Out of memory"
@@ -274,7 +274,7 @@ def test_r1_a_big_step_build_that_ran_out_of_memory_answers_503_and_suspends(api
     import server.app.bigstep.build_verify as bv  # noqa: PLC0415
 
     async def oom_build(*a: Any, **k: Any) -> Any:
-        from server.app.services.internal_models import BigStepExecuteResult  # noqa: PLC0415
+        from server.app.smallstep.internal_models import BigStepExecuteResult  # noqa: PLC0415
         return BigStepExecuteResult(success=False, error="*** Out of memory", retry="change_input",
                                     execution_time=0.1, theory_verified=False,
                                     error_kind="memory")  # a process fact said so (B1, MEM3-1)

@@ -17,7 +17,7 @@ import pytest
 from server.app.api.v1 import deps
 from server.app.automation.sledgehammer_results import SH_PROVED
 from server.app.fill import fill_sorries as fs
-from server.app.services import session_ops
+from server.app.smallstep import session_ops
 
 
 class _Slots:

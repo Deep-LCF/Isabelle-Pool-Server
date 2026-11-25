@@ -549,7 +549,7 @@ MINE = ("server/repl/src/ml/REPL.ML", "server/repl/src/main/scala/repl/document_
         "server/repl/src/main/scala/repl/backend_file_ops.scala",
         "server/repl/src/main/scala/repl/backend_probes.scala",
         "server/app/api/v1/routes/automation.py", "server/app/api/v1/routes/positional.py",
-        "server/app/api/v1/schemas/automation_models.py", "server/app/services/success_checker.py")
+        "server/app/api/v1/schemas/automation_models.py", "server/app/smallstep/success_checker.py")
 
 
 def _left(text: str, names: Tuple[str, ...]) -> List[str]:
@@ -561,7 +561,7 @@ def test_the_old_detection_is_gone() -> None:
     for rel in MINE:
         assert not _left((ROOT / rel).read_text(encoding="utf-8"), REMOVED_WORDS), rel
     # the FILL helper's request (5): the fifth round's interactive names are gone with their users
-    from server.app.services import success_checker  # pylint: disable=import-outside-toplevel
+    from server.app.smallstep import success_checker  # pylint: disable=import-outside-toplevel
     for name in ("UNNAMED_ASSUMPTION", "may_reason", "sledgehammer_may_rest_on"):
         assert not hasattr(success_checker, name), name
     for rel in ("tests/fixtures/fill_check_walk.txt", "tests/ml_harness/fill_check_harness.ML",

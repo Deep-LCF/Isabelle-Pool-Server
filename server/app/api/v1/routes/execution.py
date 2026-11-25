@@ -16,13 +16,13 @@ from server.app.gateway.backend_waits import (
     discard_state_unknown,
 )
 from server.app.errors import ERROR_KIND_PROBE_FAILED, ERROR_KIND_SESSION_POISONED
-from server.app.services.import_coverage import as_header_failed, header_error_text, uncovered_imports
+from server.app.smallstep.import_coverage import as_header_failed, header_error_text, uncovered_imports
 from server.app.services import memory_suspension
 from server.app.strict import strict_steps
 from server.app.services.build_memory import KILLED_TEXTS
-from server.app.services.session_ops import op_wait_s, run_op
+from server.app.smallstep.session_ops import op_wait_s, run_op
 from server.app.errors import ERROR_KIND_MEMORY, ERROR_KIND_PROVER_DIED
-from server.app.services.theory_parsing import parse_theory_header, suggested_field
+from server.app.smallstep.theory_parsing import parse_theory_header, suggested_field
 
 from ..outcomes import (
     KEPT_NOTE, KEPT_RUNNING_NOTE, RESET_EMPTY_TEXT, RESET_OUTPUT,

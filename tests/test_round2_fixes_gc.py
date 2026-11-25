@@ -7,7 +7,8 @@ import asyncio
 import time
 from typing import Any, List
 
-from server.app.services import safety_net, session_ops
+from server.app.services import safety_net
+from server.app.smallstep import session_ops
 
 try:
     from server.app.services import memory_gc

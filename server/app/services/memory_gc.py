@@ -75,7 +75,7 @@ def _heap_mb(session: Any) -> Optional[float]:
 
 def _owes_reset(session: Any) -> bool:
     """A new lease's reset is owed: the GC's operation would run it first (``clean_start``)."""
-    from server.app.services import clean_start  # noqa: PLC0415  (cycle)
+    from server.app.smallstep import clean_start  # noqa: PLC0415  (cycle)
     return hasattr(session, "__dict__") and clean_start.owed(session)
 
 
@@ -168,7 +168,7 @@ def _own(session: Any) -> Dict[str, Any]:
 async def held_off(session: Any) -> AsyncIterator[None]:
     """A release or a close of ``session``: wait for the server's own GC on it, at most the GC's
     own bound, instead of answering 409 (NET3-2); no GC starts on it meanwhile."""
-    from server.app.services import session_ops  # noqa: PLC0415  (cycle)
+    from server.app.smallstep import session_ops  # noqa: PLC0415  (cycle)
     own = _own(session)
     own["gc_held_off"] = int(own.get("gc_held_off", 0)) + 1
     try:
@@ -189,7 +189,7 @@ async def _as_gc(session: Any, fn: Callable[[], Any], what: str) -> Any:
     lock before the thread starts: no release or close waits, no new lease's reset is owed; then
     ``gc_running``, which a release or a close waits for). ``SKIPPED`` when it did not run or
     failed."""
-    from server.app.services import session_ops  # noqa: PLC0415  (cycle)
+    from server.app.smallstep import session_ops  # noqa: PLC0415  (cycle)
     session_ops.no_request()  # the server's own operation, under no request's lease
     own = _own(session)
 

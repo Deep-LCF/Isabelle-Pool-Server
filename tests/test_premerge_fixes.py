@@ -128,7 +128,7 @@ def test_g2_the_arbiter_finds_the_target_and_the_cheats_outside_comments(
 def test_g2_the_arbiter_strips_comments_as_the_server_s_canonical_parse(monkeypatch) -> None:
     """The arbiter may import the client only (tests/test_dependency_rules.py), so it keeps its
     own copy of the comment rule; this pins it to the server's."""
-    from server.app.services.theory_parsing import strip_theory_comments  # pylint: disable=import-outside-toplevel
+    from server.app.smallstep.theory_parsing import strip_theory_comments  # pylint: disable=import-outside-toplevel
 
     arbiter = _arbiter(monkeypatch, {})
     for text in ["a (* b *) c", "a (* b (* nested *) still *) c\nd", "(* open", "x *) y", "\"(*\" z *)",

@@ -18,7 +18,7 @@ from server.app.services import memory_suspension
 from server.app.fill import fill_memory, fill_rows
 from server.app.strict import strict_steps
 from server.app.fill.fill_ends import StoppedBy
-from server.app.services.session_ops import (check_request, claim_adds, current_claim, op_lock, op_wait_s,
+from server.app.smallstep.session_ops import (check_request, claim_adds, current_claim, op_lock, op_wait_s,
                                              run_op)
 
 from ..answers import failure_response

@@ -1,4 +1,4 @@
-"""SRV-26: one operation per session at a time (``server/app/services/session_ops.py``).
+"""SRV-26: one operation per session at a time (``server/app/smallstep/session_ops.py``).
 
 No Isabelle: operations are plain functions that sleep and record when they ran. The route
 check uses the memory-API harness (a canned session behind the real app).
@@ -15,7 +15,7 @@ from typing import Any, List, Tuple
 import pytest
 
 from server.app.errors import SessionBusyError
-from server.app.services import session_ops
+from server.app.smallstep import session_ops
 
 from test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness + fixture)
 from test_memory_api import api  # noqa: F401  pylint: disable=unused-import

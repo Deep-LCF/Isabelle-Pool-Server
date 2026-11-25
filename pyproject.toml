@@ -139,12 +139,8 @@ layers = [
     # automation (below sorry_check: the sorry check reads its outcome words; it imports only
     # core and errors)
     "server.app.automation",
-    # smallstep (with the four session-layer files and success_checker until its split)
-    """server.app.services.session : server.app.services.import_coverage : \
-       server.app.services.theory_parsing : server.app.services.theory_chunks : \
-       server.app.services.unicode_normaliser : server.app.services.session_ops : \
-       server.app.services.clean_start : server.app.services.kept_runs : \
-       server.app.services.internal_models : server.app.services.success_checker""",
+    # smallstep (with the four session-layer files)
+    "server.app.smallstep",
     # strict
     "server.app.strict",
     # gateway
@@ -162,12 +158,12 @@ layers = [
 ignore_imports = [
     # a strict step settles a new lease's owed reset (clean_start.settled): a method on the
     # session object
-    "server.app.strict.strict_steps -> server.app.services.clean_start",
+    "server.app.strict.strict_steps -> server.app.smallstep.clean_start",
     # the per-session lock reads the memory suspension and ranks the session for the OOM killer:
     # the suspension goes with the memory design (B); the ranking becomes a callback the pool
     # passes in
-    "server.app.services.session_ops -> server.app.services.memory_suspension",
-    "server.app.services.session_ops -> server.app.services.oom_ranking",
+    "server.app.smallstep.session_ops -> server.app.services.memory_suspension",
+    "server.app.smallstep.session_ops -> server.app.services.oom_ranking",
     # the suspension stops every fill job (fill_ends): removed with the memory design (B)
     "server.app.services.memory_suspension -> server.app.fill.fill_ends",
     # memory's discard of a dead session records the fill job's end (reap.ended_job): the

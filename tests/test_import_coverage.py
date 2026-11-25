@@ -19,7 +19,7 @@ from server.app.api.v1.routes import execution  # noqa: E402
 from server.app.dependencies import get_session_manager  # noqa: E402
 from server.app.errors import HeaderFailed, SessionError, SessionNotFound  # noqa: E402
 from server.app.main import app  # noqa: E402
-from server.app.services.import_coverage import (  # noqa: E402
+from server.app.smallstep.import_coverage import (  # noqa: E402
     as_header_failed,
     uncovered_imports,
 )

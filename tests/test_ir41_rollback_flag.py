@@ -10,7 +10,7 @@ from typing import Any, List, Tuple
 import pytest
 
 from server.app.core.config import Server
-from server.app.services.session import _Isabelle_Session
+from server.app.smallstep.session import _Isabelle_Session
 from tests.test_readonly_mode_server_prep import _CLEAN, _FakeBackend, _FakeRaw
 
 

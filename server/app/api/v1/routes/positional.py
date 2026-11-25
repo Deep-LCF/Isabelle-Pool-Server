@@ -6,7 +6,7 @@ import time
 from fastapi import APIRouter, Query
 
 from server.app.core.logging import get_logger
-from server.app.services.session_ops import read_wait_s, run_op
+from server.app.smallstep.session_ops import read_wait_s, run_op
 from server.app.core.budgets import http_wait_at_s
 from server.app.automation.sledgehammer_results import SH_PROVED, classify_sledgehammer, resting_error, resting_retry, sledgehammer_fields, sledgehammer_resting
 from server.app.errors import State

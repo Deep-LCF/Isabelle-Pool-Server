@@ -20,7 +20,7 @@ from server.app.errors import StrictRefused
 from server.app.fill import fill_sorries as fs
 from server.app.fill import fill_splits
 from server.app.fill import fill_stages as st
-from server.app.services import session_ops
+from server.app.smallstep import session_ops
 from server.app.strict import strict_steps
 from tests.test_fill_stages import _job, _Manager, _Session, run
 

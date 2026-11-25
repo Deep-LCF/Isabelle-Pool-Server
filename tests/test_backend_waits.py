@@ -14,7 +14,7 @@ from server.app.core import budgets
 from server.app.core.config import Repl, Timeouts
 from server.app.errors import BackendTimeout
 from server.app.gateway import backend_waits as bw
-from server.app.services import import_coverage
+from server.app.smallstep import import_coverage
 from server.app.gateway.threaded_backend import ThreadedBackend
 
 

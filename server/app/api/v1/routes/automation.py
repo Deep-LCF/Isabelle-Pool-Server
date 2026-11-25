@@ -6,10 +6,10 @@ from fastapi import APIRouter
 
 from server.app.core import metrics
 from server.app.core.logging import get_logger
-from server.app.services.session_ops import run_op
+from server.app.smallstep.session_ops import run_op
 from server.app.core.budgets import http_wait_tip_s
 from server.app.errors import Retry, State
-from server.app.services.unicode_normaliser import ascii_output
+from server.app.smallstep.unicode_normaliser import ascii_output
 from server.app.automation.sledgehammer_results import SH_ERROR, SH_NOT_RUN, SH_PROVED, SH_TIMEOUT, classify_sledgehammer, resting_error, resting_retry, sledgehammer_fields, sledgehammer_resting
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot

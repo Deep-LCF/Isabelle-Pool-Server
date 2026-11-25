@@ -32,5 +32,5 @@ def test_an_explicit_timeout_is_a_floor() -> None:
 
 
 def test_no_getter_lets_a_smaller_timeout_undercut_its_budget() -> None:
-    src = (REPO / "server/app/services/session.py").read_text()
+    src = (REPO / "server/app/smallstep/session.py").read_text()
     assert "timeout or budget_wait_s" not in src

@@ -32,7 +32,7 @@ from server.app.services.session_memory import (
     probe_memory,
     prover_dead,
 )
-from server.app.services.success_checker import (
+from server.app.smallstep.success_checker import (
     classify_error_kind,
 )
 from server.app.errors import ERROR_KIND_PROVER_DIED

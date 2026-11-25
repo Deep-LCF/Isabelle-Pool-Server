@@ -21,7 +21,7 @@ from server.app.core import budgets
 from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import HeaderFailed, Refused, Retry, SessionError, State
-from server.app.services.success_checker import classify_error_kind, step_flags
+from server.app.smallstep.success_checker import classify_error_kind, step_flags
 from server.app.gateway.threaded_backend import ThreadedBackend
 
 logger = get_logger(__name__)

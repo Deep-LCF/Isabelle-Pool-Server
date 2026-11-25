@@ -19,7 +19,7 @@ from server.app.api.v1.schemas.API_models import ChunkVerifyRequest, CommandRequ
 from server.app.errors import (GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone,
                                SessionNotFound, SessionStartError, State)
 from server.app.gateway.backend_waits import java_error_line
-from server.app.services.import_coverage import HEADER_FAILED_PREFIX, as_header_failed
+from server.app.smallstep.import_coverage import HEADER_FAILED_PREFIX, as_header_failed
 from server.app.services.session_manager_helpers import SessionManagerHelpersMixin
 
 

@@ -12,7 +12,7 @@ import time
 import uuid
 from typing import Any, Dict, List
 
-from server.app.services import session_ops
+from server.app.smallstep import session_ops
 from tests import test_isolation_round as tir
 
 _cmd, _FSess, _FMgr, _start, CONJ, ATOM = tir._cmd, tir._FSess, tir._FMgr, tir._start, tir.CONJ, tir.ATOM  # pylint: disable=protected-access

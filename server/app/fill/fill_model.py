@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from server.app.automation.sledgehammer_results import SH_ERROR, classify_sledgehammer
-from server.app.services.unicode_normaliser import ascii_output
+from server.app.smallstep.unicode_normaliser import ascii_output
 
 OUTCOME_SKIPPED = "skipped"
 OUTCOME_PENDING = "pending"  # a status snapshot only: not reached yet while the job runs

@@ -18,7 +18,7 @@ import pytest
 
 from server.app.errors import SessionError, SessionNotFound
 from server.app.services import memory_monitor as mm
-from server.app.services.session import _Isabelle_Session
+from server.app.smallstep.session import _Isabelle_Session
 
 
 # ---------------------------------------------------------------- A6: memory gate

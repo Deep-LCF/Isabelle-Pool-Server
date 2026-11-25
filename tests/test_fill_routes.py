@@ -16,7 +16,7 @@ from server.app.dependencies import get_session_manager
 from server.app.main import app
 from server.app.errors import SessionBusyError
 from server.app.fill import fill_sorries as fs
-from server.app.services import session_ops
+from server.app.smallstep import session_ops
 from server.app.services.session_manager import SessionManager
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 

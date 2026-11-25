@@ -105,7 +105,7 @@ import asyncio  # noqa: E402
 import time  # noqa: E402
 from typing import Any, Callable, Dict, List, Optional  # noqa: E402
 
-from server.app.services import session_ops  # noqa: E402
+from server.app.smallstep import session_ops  # noqa: E402
 from server.app.fill import fill_stages  # noqa: E402
 from tests import test_isolation_round as tir  # noqa: E402
 

@@ -116,7 +116,7 @@ async def _frozen(_bin: str = "") -> Any:
 def test_b1_a_200_answer_that_is_no_verdict_is_recorded_as_no_verdict(world: Any, monkeypatch: Any,
                                                                        tmp_path: Path) -> None:
     from server.app.bigstep import build_verify  # pylint: disable=import-outside-toplevel
-    from server.app.services.internal_models import BigStepExecuteResult  # noqa: PLC0415
+    from server.app.smallstep.internal_models import BigStepExecuteResult  # noqa: PLC0415
 
     async def no_table(_bin: str) -> Any:
         raise RuntimeError("isabelle ips_global_theories did not answer in 120 s")
