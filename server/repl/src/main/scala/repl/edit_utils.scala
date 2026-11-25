@@ -183,7 +183,7 @@ object Edit_Utils {
         if (!all_imports_successful) return None
 
         val first_import = thy_header.imports.headOption.getOrElse(
-          error("Cannot have theory header with no imports.")
+          error("a theory header needs imports (e.g. `imports Main`)")
         )
         def emulate_thy_import(thy: String): Edit = {
           val emulated_import = (thy, first_import._2)

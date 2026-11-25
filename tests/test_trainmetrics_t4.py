@@ -1,8 +1,9 @@
 """Training metrics stage 4b: the T4 cell on a fake server — part A (files
 as written: census verdict against the cold build), part B (sampled blocks
 x variants in-session, kept mutants rolled back, one cold build per mutant),
-a refused build retried, the summary (review ab492af S1: a mutant both
-checkers accept is ineffective, not a miss)."""
+the summary (review ab492af S1: a mutant both checkers accept is
+ineffective, not a miss). A refused build is not retried since the owner's
+E3 (2026-11-20): test_round2_decisions_eval.py."""
 
 from __future__ import annotations
 
@@ -47,16 +48,16 @@ class _Resp:
 class Fake:
     """In-session: the original block proves; a sorry is kept with used_sorry;
     a wrong fact fails; any other mutant (truncated) is kept with an open
-    proof. Cold: only the files as written build; the first build is refused
-    once (503 memory_pressure)."""
+    proof. Cold: only the files as written build; with ``refuse_first`` the
+    first build is refused once (503 memory_pressure)."""
 
-    def __init__(self, originals, files_text):
+    def __init__(self, originals, files_text, refuse_first=False):
         self.originals = set(originals)
         self.files_text = set(files_text)
         self.docs = {}
         self.rollbacks = 0
         self.builds = []
-        self.refused = False
+        self.refused = not refuse_first
         self.n = 0
 
     async def acquire_session(self, **kw):
@@ -112,6 +113,8 @@ class Fake:
                 "success": ok,
                 "error": None if ok else "*** Failed",
                 "execution_time": 1.0,
+                # the caller contract's word on a failed build (T4 reads it, EVAL2-4)
+                "retry": None if ok else "change_input",
             },
         )
 
@@ -166,10 +169,8 @@ def test_a_t4_cell_on_a_fake_server(tmp_path, monkeypatch):
     mutants = [
         r for r in b if r["variant"] != "unchanged"
     ]  # unchanged rows reuse part A's build
-    retries = [r["cold"]["retries"] for r in a] + [
-        r["cold"]["retries"] for r in mutants
-    ]
-    assert sum(retries) == 1  # the refused first build, retried once
+    colds = [r["cold"] for r in a] + [r["cold"] for r in mutants]
+    assert all(c["retries"] == 0 and c["refusal"] is None for c in colds)
     assert len(b) == 4 * 4  # 4 blocks x 4 variants, all applicable here
     s = body["summary"]
     assert s["part_a"]["agree"] == 2 and s["part_a"]["disagreements"] == []
@@ -305,6 +306,7 @@ def test_a_refusal_before_building_is_not_a_cache_hit():
                     "success": False,
                     "error": "Declared theory name",
                     "execution_time": 0.0,
+                    "retry": "change_input",
                 },
             )
 

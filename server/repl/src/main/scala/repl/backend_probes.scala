@@ -38,14 +38,19 @@ import isabelle._
  *  removes the edit again (before a trailing `end` via
  *  `Repl_Session.with_probe_before_end`, whose bracket always removes it). */
 object Backend_Probes {
-  /** Wall budgets for the overlay queries. Env-tunable; the Python side reads
-   *  the same variables for its outer timeouts (server/app/core/config.py). */
+  /** Wall budgets for the overlay queries. Env-tunable, read once per JVM from
+   *  the gateway's environment. The post-report probes of the three report calls
+   *  (`verify_chunk`, `step_chunk_report`, `sync_document`) do NOT use these: Python
+   *  passes their budget per call (`probe_budget_ms`, from Repl.SUBGOALS_TIMEOUT_S),
+   *  and its wait is the request budget plus two probes plus the grace (REPL-11, D1 R2).
+   *  ISABELLE_REPL_MEM_TIMEOUT is also read by Python (Repl.MEM_TIMEOUT_S); the
+   *  LOCAL_FACTS / GLOBAL_FACTS budgets only here (docs/ISSUES.md REPL-11, ENV-1). */
   val SUBGOALS_BUDGET_MS: Long =
-    sys.env.get("ISABELLE_REPL_SUBGOALS_TIMEOUT").flatMap(_.toLongOption).getOrElse(20L) * 1000L
+    Repl_Settings.get("ISABELLE_REPL_SUBGOALS_TIMEOUT").flatMap(_.toLongOption).getOrElse(20L) * 1000L
   val LOCAL_FACTS_BUDGET_MS: Long =
-    sys.env.get("ISABELLE_REPL_LOCAL_FACTS_TIMEOUT").flatMap(_.toLongOption).getOrElse(20L) * 1000L
+    Repl_Settings.get("ISABELLE_REPL_LOCAL_FACTS_TIMEOUT").flatMap(_.toLongOption).getOrElse(20L) * 1000L
   val GLOBAL_FACTS_BUDGET_MS: Long =
-    sys.env.get("ISABELLE_REPL_GLOBAL_FACTS_TIMEOUT_MINUTES").flatMap(_.toLongOption).getOrElse(5L) * 60000L
+    Repl_Settings.get("ISABELLE_REPL_GLOBAL_FACTS_TIMEOUT_MINUTES").flatMap(_.toLongOption).getOrElse(5L) * 60000L
   /** Grace added to the Isabelle-level sledgehammer timeout (the ATP budget)
    *  before the overlay is abandoned. The ML `timeout` bounds each prover, not
    *  the run: preplay and minimisation follow and on a hard goal take about as
@@ -57,7 +62,7 @@ object Backend_Probes {
    *  after ordinary commands, so a distressed prover must cost at most this
    *  much extra, not the 20 s subgoal budget. */
   val MEM_BUDGET_MS: Long =
-    sys.env.get("ISABELLE_REPL_MEM_TIMEOUT").flatMap(_.toLongOption).getOrElse(5L) * 1000L
+    Repl_Settings.get("ISABELLE_REPL_MEM_TIMEOUT").flatMap(_.toLongOption).getOrElse(5L) * 1000L
 }
 
 trait Backend_Probes { this: ReplBackend =>
@@ -65,7 +70,8 @@ trait Backend_Probes { this: ReplBackend =>
 
   /** Run `print_fn` (a REPL.ML Query_Operation name + "_query") as an overlay
    *  on the current-state host and return its result lines in order.
-   *  `skip_end`: host on the command before a trailing theory `end`. Raises
+   *  `skip_end`: host on the command before the theory's own `end`, if the node has one
+   *  (read from the host's snapshot: one snapshot wait, round 3 review IR-33). Raises
    *  `error` on budget expiry or when the ML side reported an error (callers
    *  keep the channel-era exception contract); [] when the node has no command
    *  yet — nothing to observe. */
@@ -88,6 +94,12 @@ trait Backend_Probes { this: ReplBackend =>
    *  answers (and answers given while the overlay cannot run) still carry it. */
   @volatile private var cached_ml_pid: Option[String] = None
 
+  /** Forget the cached pid: a reset starts a new ML process, and until the new theory
+   *  has begun `mem_stats` would otherwise answer with the old, dead pid, so the server
+   *  took a healthy, just-reset session for a dead one (REPL-22). `private[repl]`: the
+   *  drift test skips it; still public bytecode, REPL-28's deferred surface half. */
+  private[repl] def forget_ml_pid(): Unit = cached_ml_pid = None
+
   /** Memory facts of this session's ML process (REPL.ML `Repl.mem_stats`):
    *  `pid` (from /proc/self; absent on non-Linux hosts) and the Poly/ML
    *  runtime statistics (`size_heap`, `size_heap_free_last_GC`, ...), as a
@@ -100,7 +112,7 @@ trait Backend_Probes { this: ReplBackend =>
       if (!repl_session.current_thy_begun) List()
       else
         try state_query("isabelle_pool_server_mem_query", Nil, MEM_BUDGET_MS,
-              skip_end = repl_session.current_thy_ended)
+              skip_end = true)
         catch { case ERROR(msg) => List("error=" + msg) }  // never a traceback per interval
     val facts = new java.util.LinkedHashMap[String, String]()
     for (line <- lines) {
@@ -113,9 +125,57 @@ trait Backend_Probes { this: ReplBackend =>
     facts
   }
 
+  /** U16 (SRV-33), before a step: REPL.ML `strict_before` on the document's last command
+   *  (the door findings of `text` when `strict`, refused before anything runs), as
+   *  tab-separated lines joined by newlines; the theory's own fact names stay in the prover
+   *  under `token` (round 3 review IR-37). "" when the theory has not begun: there is no
+   *  command to host the query, and the door after the step decides. Raises on budget expiry
+   *  or an ML error. */
+  def strict_before(text: String, strict: Boolean, token: String, budget_ms: Long): String =
+    if (!repl_session.current_thy_begun) ""
+    else state_query("isabelle_pool_server_strict_before_query",
+      List(if (strict) "1" else "0", text, token), budget_ms,
+      skip_end = true).mkString("\n")
+
+  /** U16, after a step: REPL.ML `strict_after` on the step's last command. The door reads
+   *  the text as PIDE parsed it (round 3 review IR-19): `door` "step" = the kept step's or
+   *  chunk's own commands (`own_commands_source`), "document" = the whole node, "" = none.
+   *  From that text: the door findings (`strict`), whether it states an unnamed goal or has
+   *  a `sorry`; then the facts the theory did not hold when `strict_before` stored its names
+   *  under `token` that rest on an oracle or on a failed proof, and in the permissive mode,
+   *  for an unnamed goal, whether the theory holds a fact resting on `sorry` (O13). */
+  def strict_after(strict: Boolean, door: String, token: String, budget_ms: Long): String =
+    if (!repl_session.current_thy_begun) ""
+    else {
+      val text = door match {
+        case "step" => repl_session.own_commands_source
+        case "document" => repl_session.node_text
+        case _ => ""
+      }
+      state_query("isabelle_pool_server_strict_after_query",
+        List(if (strict) "1" else "0", text, token), budget_ms,
+        skip_end = true).mkString("\n")
+    }
+
+  /** Q3 (design A; the fill job's final check): Isabelle's record of every fact the theory
+   *  stores itself, read on the last command before the theory's `end`, as JSON
+   *  {ok, facts: [{fact, name, line, command, kind, oracles, rests_on, error}], statements:
+   *  [{line, command, kind}]} or {ok: false, error}; see Document_Utils.fact_records_json.
+   *  The query waits for every proof of the theory to finish, as reading a theorem does. */
+  def fact_records(budget_ms: Long): String = repl_session.fact_records(budget_ms)
+
   /** Isabelle session phase (`Ready`, `Terminated(...)`, ...); see
    *  Repl_Session.phase_string. */
   def session_phase(): String = repl_session.phase_string
+
+  /** Poly/ML's out-of-store lines on this session's prover stderr since `since_ms` (epoch ms):
+   *  "<epoch ms>\t<line>" per line, oldest first; see Repl_Session.store_lines_since (round 2
+   *  fixes F2). Read in the JVM: works after the prover died. */
+  def store_lines_since(since_ms: Long): String = repl_session.store_lines_since(since_ms)
+
+  /** A full GC of this session's ML heap (PIDE protocol command `ML_Heap.full_gc`); returns
+   *  at once, the GC runs in the prover; see Repl_Session.full_gc (round 2 fixes F1). */
+  def full_gc(): Unit = repl_session.full_gc()
 
   /** Imports (newline-separated) a session acquired with `session_theories`
    *  (newline-separated) does not cover; newline-separated, empty when all are
@@ -128,22 +188,38 @@ trait Backend_Probes { this: ReplBackend =>
   /** Pretty-printed open subgoals of the current proof state ([] when not in a
    *  proof — including after a trailing theory `end`, which closes the theory
    *  with no proof open by definition). Consumed via GET .../subgoals by both MCPs. */
-  def open_subgoals(): java.util.List[String] = {
-    val subgoals =
-      if (!repl_session.current_thy_begun) List()
-      else if (repl_session.current_thy_ended) List()  // post-`end`: no proof can be open
-      else state_query("isabelle_pool_server_goals_query", Nil, SUBGOALS_BUDGET_MS, skip_end = false)
-    subgoals.asJava
-  }
+  def open_subgoals(): java.util.List[String] = open_subgoals_within(SUBGOALS_BUDGET_MS).asJava
+
+  private def open_subgoals_within(budget_ms: Long): List[String] =
+    if (!repl_session.current_thy_begun) List()
+    else if (repl_session.current_thy_ended) List()  // post-`end`: no proof can be open
+    else state_query("isabelle_pool_server_goals_query", Nil, budget_ms, skip_end = false)
 
   /** True while the toplevel is inside a proof block (the ML `Toplevel.is_proof`
    *  predicate: true for the whole block lifetime, including after a terminal
    *  `show` while `qed` is still pending). Definitionally false after a trailing
    *  theory `end` (a successful `end` means no proof is open). */
-  def in_proof(): Boolean =
+  def in_proof(): Boolean = in_proof_within(SUBGOALS_BUDGET_MS)
+
+  private def in_proof_within(budget_ms: Long): Boolean =
     if (!repl_session.current_thy_begun) false
     else if (repl_session.current_thy_ended) false  // post-`end`: no proof can be open
-    else state_query("isabelle_pool_server_in_proof_query", Nil, SUBGOALS_BUDGET_MS, skip_end = false) == List("1")
+    else state_query("isabelle_pool_server_in_proof_query", Nil, budget_ms, skip_end = false) == List("1")
+
+  /** The post-report probes of the three report calls, in one place (REPL-11, D1):
+   *  `in_proof`, then `open_subgoals` only when a proof is open, each with
+   *  `budget_ms`. Right((proof_open, pending_qed)), or Left(the probe's failure). Every
+   *  non-fatal exception is a failure (REPL-39: only `ERROR` was, so any other escaped
+   *  after the keep decision); the caller then discards the chunk as D1 requires. */
+  private[repl] def post_report_probes(budget_ms: Long): Either[String, (Boolean, Boolean)] =
+    try {
+      val proof_open = in_proof_within(budget_ms)
+      Right((proof_open, proof_open && open_subgoals_within(budget_ms).isEmpty))
+    }
+    catch {
+      case ERROR(msg) => Left(msg)
+      case scala.util.control.NonFatal(exn) => Left(exn.toString)
+    }
 
   /** Facts visible in the current proof context; consumed via
    *  GET .../facts/local by both MCPs. On a finished theory the query hosts on
@@ -153,7 +229,7 @@ trait Backend_Probes { this: ReplBackend =>
     val facts =
       if (!repl_session.current_thy_begun) List()
       else state_query("isabelle_pool_server_local_facts_query", Nil, LOCAL_FACTS_BUDGET_MS,
-             skip_end = repl_session.current_thy_ended)
+             skip_end = true)
     facts.asJava
   }
 
@@ -164,7 +240,7 @@ trait Backend_Probes { this: ReplBackend =>
     val facts =
       if (!repl_session.current_thy_begun) List()
       else state_query("isabelle_pool_server_global_facts_query", List(limit.toString), GLOBAL_FACTS_BUDGET_MS,
-             skip_end = repl_session.current_thy_ended)
+             skip_end = true)
     facts.asJava
   }
 
@@ -175,22 +251,24 @@ trait Backend_Probes { this: ReplBackend =>
    *  rather than waiting out the budget. Same query operation as the LSP-like
    *  `sledgehammer_at`, hosted on the document's last command. */
   def sledgehammer(timeout_s: Int): java.util.List[String] = {
+    // no open goal: say that nothing ran (caller-reporting G3), not an empty "no proof found"
+    def not_run(why: String) = List("outcome=not_run", s"reason=$why; sledgehammer did not run")
     val suggestions =
-      if (!repl_session.current_thy_begun) List()
-      else if (repl_session.current_thy_ended) List()  // post-`end`: no open goal
+      if (!repl_session.current_thy_begun) not_run("no theory is begun, so there is no goal")
+      else if (repl_session.current_thy_ended) not_run("the theory has ended (`end`), so there is no goal")
       else
         try
           state_query("isabelle_pool_server_sledgehammer_query", List(timeout_s.toString, "1"),
             timeout_s.toLong * 1000L + sledgehammer_grace_ms(timeout_s), skip_end = false)
         catch {
-          // not inside a proof: definitional "no suggestions", not a failure
-          case ERROR(msg) if msg.contains("Unknown proof context") => List()
+          case ERROR(msg) if msg.contains("Unknown proof context") =>
+            not_run("not inside a proof, so there is no goal")
           // budget expiry: an answer the caller can act on, not an exception
           // that surfaced as HTTP 500 "Internal server error" (2026-11-09)
-          case ERROR(msg) if msg.contains("Timeout waiting for") =>
-            List(s"sledgehammer timed out (budget ${timeout_s}s + " +
-              s"${sledgehammer_grace_ms(timeout_s) / 1000L}s grace): use a smaller timeout_s " +
-              "or sledgehammer a smaller goal")
+          case ERROR(msg) if msg.contains("Timeout waiting for") =>  // an answer, not a suggestion (G39)
+            List("outcome=timeout", s"reason=sledgehammer did not answer within its budget " +
+              s"(${timeout_s}s + ${sledgehammer_grace_ms(timeout_s) / 1000L}s grace), so it was " +
+              "stopped; nothing changed: use a smaller timeout_s or sledgehammer a smaller goal")
         }
     suggestions.asJava
   }
@@ -234,11 +312,15 @@ trait Backend_Probes { this: ReplBackend =>
    *  the document byte-identical. */
   def probe_transient(isar_string: String, wall_budget_ms: Long): Repl_Result = build_result {
     def note_timeout(settled: Boolean): Unit =
-      if (!settled)
+      if (!settled) {
+        Repl_Output.set_timed_out(true)  // Python's retry: larger_timeout (review CR-3)
         Repl_Output.add_error(
-          s"Diagnostic timed out after ${wall_budget_ms} ms (still running) — removed; output is partial")
+          s"Diagnostic timed out after ${wall_budget_ms} ms (still running): the query was " +
+            "removed, the document is unchanged, the output is partial; retry with a larger timeout")
+      }
     if (!repl_session.current_thy_begun)
-      Repl_Output.add_error("Cannot run probe without beginning theory.")
+      Repl_Output.add_error("the theory is not begun, so the query did not run: call " +
+        "enter_theory with imports, or send the theory header first")
     else if (repl_session.current_thy_ended) {
       repl_session.with_probe_before_end { insert =>
         insert(isar_string).foreach { offset =>
@@ -248,10 +330,18 @@ trait Backend_Probes { this: ReplBackend =>
     }
     else {
       repl_session.send_edit(isar_string)
-      note_timeout(repl_session.output_current_node_results(wall_budget_ms))  // read output first
-      repl_session.discard_last_edit()  // then drop the transient command (cancels it if still running)
+      // read the output first, then drop the transient command (cancels it if still
+      // running), in a finally so an exception cannot leave the probe in the node (REPL-31)
+      try note_timeout(repl_session.output_current_node_results(wall_budget_ms))
+      finally repl_session.discard_last_edit()
     }
   }
+
+  /** True when every command of the current node has settled within `budget_ms` (none
+   *  still running). The kept-run sweep asks it before resetting (SRV-29): a run kept by
+   *  a timed-out incremental load that has since finished by itself is not reset. Prints
+   *  nothing (no command is the call's own). */
+  def node_settled(budget_ms: Long): Boolean = repl_session.settle_current_node(budget_ms)
 
   /** Current theory source text; consumed via GET .../source by both MCPs. */
   def get_source(): Repl_Result = build_result {

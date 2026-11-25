@@ -11,6 +11,9 @@ class Config:
     # The Pool Server URL. `..._GYM_URL` is the pre-2026-11 name and still read.
     SERVER_URL: str = env_str(_P, "SERVER_URL", env_str(_P, "GYM_URL", "http://localhost:8000"))
     GYM_URL: str = SERVER_URL
+    # The server's Unix socket, when it listens on one (ISABELLE_SERVER_UDS, SRV-32); requests
+    # then go through it and SERVER_URL only names the host. Empty: TCP to SERVER_URL.
+    SERVER_UDS: str = env_str(_P, "SERVER_UDS", "")
     DEFAULT_FIELD: str = env_str(_P, "FIELD", "HOL")
     # File bindings and scratch sessions start on the session image the
     # server's header parse suggests for the file's dotted imports
@@ -47,6 +50,14 @@ class Config:
     # A held session counts as "idle" for memory advice and reminders after
     # this many seconds without a tool call.
     ADVICE_IDLE_S: int = env_int(_P, "ADVICE_IDLE_S", 120)
+
+    # Idle release (owner decision M8): a connection with no tool call for this many seconds
+    # has its file sessions released (as when its MCP session ends; the server ends a fill job
+    # with the lease); its next call says so and starts fresh. Default 0 = off (owner,
+    # 2026-11-21: off until the soft release with resume, D5, replaces it). Off, a held lease
+    # lives until the server's lease reaper (ISABELLE_MAX_LEASE_AGE after its last use, 7200 s
+    # by default), also for a streamable-HTTP client that stops without a DELETE.
+    IDLE_RELEASE_S: float = env_float(_P, "IDLE_RELEASE_S", 0.0)
 
     # When true, isabelle_close destroys the session (immediate teardown,
     # freeing memory) instead of the default warm release back to the pool.

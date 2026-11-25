@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 import statistics
-from typing import Optional
+from typing import Any, Dict, Optional
 
 
 def safe_mean(values: list[float]) -> Optional[float]:
@@ -62,19 +62,12 @@ def normalize_execution_time(value) -> Optional[float]:
     return None
 
 
-def is_warning_message(msg: Optional[str]) -> bool:
-    if not msg:
-        return False
-    stripped = msg.strip()
-    first = stripped.splitlines()[0].strip().lower()
-    if first.startswith("warning") or first.startswith("ml warning"):
-        return True
-    lowered = stripped.lower()
-    if "warning" in lowered and "error" not in lowered and "failed" not in lowered:
-        return True
-    if not "error" in lowered:
-        return True
-    return False
+def step_accepted(answer: Dict[str, Any]) -> bool:
+    """Whether a small-step answer accepted the step: ``success`` alone decides. A
+    ``success: false`` answer is a failed step whatever its error text says; the server never
+    fails a step for a warning (audit F6: "Failed to finish proof", "Undefined fact" and the
+    timeout text lack the word "error" and used to count as accepted warnings)."""
+    return answer.get("success") is True
 
 
 def preview(text: str, n: int = 100) -> str:

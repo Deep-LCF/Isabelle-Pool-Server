@@ -76,22 +76,22 @@ def _admin_endpoint():
 
 def test_admin_endpoint_refuses_without_token(monkeypatch):
     endpoint = _admin_endpoint()
-    from fastapi import HTTPException
+    from server.app.errors import Refused as HTTPException  # the typed refusal (caller contract)
 
     monkeypatch.setattr(Server, "ADMIN_TOKEN", "")
     with pytest.raises(HTTPException) as exc:
         asyncio.run(endpoint(x_admin_token="anything", session_manager=_bare_manager()))
-    assert exc.value.status_code == 403
+    assert exc.value.status == 403
 
 
 def test_admin_endpoint_refuses_wrong_token(monkeypatch):
     endpoint = _admin_endpoint()
-    from fastapi import HTTPException
+    from server.app.errors import Refused as HTTPException  # the typed refusal (caller contract)
 
     monkeypatch.setattr(Server, "ADMIN_TOKEN", "secret-token")
     with pytest.raises(HTTPException) as exc:
         asyncio.run(endpoint(x_admin_token="wrong", session_manager=_bare_manager()))
-    assert exc.value.status_code == 403
+    assert exc.value.status == 403
 
 
 def test_admin_endpoint_serves_with_token(monkeypatch):
@@ -120,7 +120,7 @@ def _recording_manager():
 
 def test_delete_unleased_requires_admin_token(monkeypatch):
     pytest.importorskip("fastapi")
-    from fastapi import HTTPException
+    from server.app.errors import Refused as HTTPException  # the typed refusal (caller contract)
     from server.app.api.v1.routes.sessions import close_session as endpoint
 
     monkeypatch.setattr(Server, "ADMIN_TOKEN", "secret-token")
@@ -132,7 +132,7 @@ def test_delete_unleased_requires_admin_token(monkeypatch):
                 session_manager=mgr,
             )
         )
-    assert exc.value.status_code == 400
+    assert exc.value.status == 400
     assert mgr.calls == []
 
 
@@ -182,12 +182,13 @@ def test_close_destroy_tears_down(tmp_path):
 
 
 def test_rebind_after_external_destroy(tmp_path):
-    """Acceptance #4: another client destroys the bound session; the next
-    MCP query must transparently rebind (404 -> fresh binding -> answer).
+    """Acceptance #4: another client destroys the bound session. Owner decision M3
+    (2026-11-20): the query that meets the 404 is not repeated on a fresh session within the
+    call (it used to rebind and answer); it fails with the 404, and the caller's next query
+    opens a fresh binding and answers.
 
     Note the path this exercises: `sync` short-circuits when the text is
-    unchanged, so recovery happens in `pool.call`'s rebind-on-404 wrapper,
-    not in the sync path."""
+    unchanged, so the 404 comes from `pool.call`, not from the sync path."""
     f = tmp_path / "T.thy"
     f.write_text("theory T imports Main begin\nlemma t: True by simp\nend\n")
 
@@ -218,9 +219,14 @@ def test_rebind_after_external_destroy(tmp_path):
         assert binding.session_id == "s1"
         # "another client" destroys our session
         await pool._client.close_session("s1", lease_id="L1")
-        result = await pool.call(binding, lambda c, sid: c.goals_at_line(sid, 1))
-        return result, binding
+        with pytest.raises(httpx.HTTPStatusError):
+            await pool.call(binding, lambda c, sid: c.goals_at_line(sid, 1))
+        assert binding.lost is True and len(pool._client.acquired) == 1  # nothing repeated
+        fresh = await pool.get_binding(str(f))  # the caller's next query
+        await pool.sync(fresh)
+        result = await pool.call(fresh, lambda c, sid: c.goals_at_line(sid, 1))
+        return result, fresh
 
     result, binding = asyncio.run(run())
     assert result == {"found": True, "goals_after": ["True"]}
-    assert binding.session_id == "s2"  # rebound to a fresh session
+    assert binding.session_id == "s2"  # the next query's fresh session

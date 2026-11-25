@@ -18,8 +18,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# MCP servers (mcp_servers/): <2 because mcp 2.0 removed mcp.server.fastmcp.
-mcp = ["mcp>=1.2,<2"]
+# MCP servers (mcp_servers/): <2 because mcp 2.0 removed mcp.server.fastmcp; >=1.14.1 because
+# older versions do not pass an `Optional[Context]` to a tool, so every LSP call would share one
+# connection key (re-audit MCP-2: `find_context_parameter`, which finds it, is in 1.14.1 and not
+# in 1.13.1; 1.14.0 was not checked).
+mcp = ["mcp>=1.14.1,<2"]
 # evaluation/: runs_analysis.ipynb (pandas, matplotlib) and the cross-MCP
 # comparison harness (openai, pyyaml).
 eval = ["pandas", "matplotlib", "openai", "pyyaml"]

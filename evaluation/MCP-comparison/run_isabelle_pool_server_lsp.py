@@ -21,15 +21,16 @@ import shutil
 import sys
 import time as time_mod
 from pathlib import Path
-from typing import Any
 
 # Allow importing from repo root
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from common.arbiter import check
+from common.arbiter import check, record_verdict, run_until_stopped
+from common.attempt_end import finish_attempt, start_final_file
 from common.config import Config, MCPServerConfig, load, load_raw
-from common.metrics import AttemptResult, Timer, TokenAggregator, append_result
+from common.metrics import AttemptResult, Timer, TokenAggregator
 from common.problems import load_problems, sanitize_for_isabelle
+from common.run_driver import add_run_args, drive
 from common.session_logger import SessionLogger
 
 # NOTE: common.mcp_client (needs the `mcp` package) and common.model (needs
@@ -108,10 +109,9 @@ _DONE_SORRY_RE = re.compile(r"\b(sorry|oops)\b")
 DONE_NUDGE_LIMIT = 2
 
 
-def _variant_prompt(variant: str | None, file_path: Path) -> str | None:
-    """The user prompt of a named variant (config `prompts.<variant>`, with
-    `{file_path}` substituted); None for the baseline, which keeps the built-in
-    prompt below byte for byte."""
+def _variant_text(variant: str | None) -> str | None:
+    """A named variant's text as the config holds it (`prompts.<variant>`); None for the
+    baseline."""
     if not variant:
         return None
     prompts = load_raw().get("prompts") or {}
@@ -119,7 +119,15 @@ def _variant_prompt(variant: str | None, file_path: Path) -> str | None:
         raise SystemExit(
             f"--prompt-variant {variant!r}: no `prompts.{variant}` in config.yaml"
         )
-    return str(prompts[variant]).replace("{file_path}", str(file_path))
+    return str(prompts[variant])
+
+
+def _variant_prompt(variant: str | None, file_path: Path) -> str | None:
+    """The user prompt of a named variant (config `prompts.<variant>`, with
+    `{file_path}` substituted); None for the baseline, which keeps the built-in
+    prompt below byte for byte."""
+    text = _variant_text(variant)
+    return None if text is None else text.replace("{file_path}", str(file_path))
 
 
 def _variant_mcp_config(cfg: Config, variant: str | None) -> MCPServerConfig:
@@ -224,30 +232,6 @@ async def warmup_lsp(session, cfg, logger, file_path: Path) -> None:
         logger.log_text("SETUP warmup_lsp", f"warm-up failed (ignored): {e}")
 
 
-ARBITER_RETRIES = 4
-ARBITER_RETRY_S = 15.0
-
-
-async def _check_with_headroom(
-    problem, final_thy_path: Path, gym_url: str, logger
-) -> dict[str, Any]:
-    """`check` with retries on a memory 503: right after the attempt's session
-    is destroyed the cgroup still counts it for a few seconds and the
-    bigstep build admission refuses (seen in the fill_sorries smoke)."""
-    verdict: dict[str, Any] = {"solved": False, "error": "arbiter not run", "build_log": ""}
-    for attempt in range(ARBITER_RETRIES):
-        verdict = await check(problem, final_thy_path, gym_url=gym_url)
-        err = str(verdict.get("error") or "")
-        if verdict["solved"] or "503" not in err or attempt == ARBITER_RETRIES - 1:
-            return verdict
-        logger.log_text(
-            "ARBITER_RETRY",
-            f"503 from the arbiter server ({err[:80]}); retrying in {ARBITER_RETRY_S}s",
-        )
-        await asyncio.sleep(ARBITER_RETRY_S)
-    return verdict
-
-
 async def run_attempt(
     problem,
     repeat: int,
@@ -278,21 +262,20 @@ async def run_attempt(
     tool_times: list[float] = []
     round_latencies: list[float] = []
 
-    runs_dir = (
-        cfg.paths.runs_dir / SYSTEM / variant
-        if variant
-        else cfg.paths.runs_dir / SYSTEM
-    )
+    # the run's folder (decision 9, common.rundir): runs/<system>[/<variant>]/<run_id>/
+    runs_dir = Path(results_path).parent
     workdir = runs_dir / "work" / f"{problem.name}_rep{repeat}"
     runs_dir.mkdir(parents=True, exist_ok=True)
+    final_thy_path = runs_dir / f"{problem.name}_rep{repeat}.thy"
+    start_final_file(final_thy_path)  # only this attempt writes it (re-audit EVAL2-2)
     if workdir.exists():
         shutil.rmtree(workdir)
     workdir.mkdir(parents=True)
     target_path = workdir / problem.path.name
     target_path.write_text(problem.full_text, encoding="utf-8")
-    final_thy_path = runs_dir / f"{problem.name}_rep{repeat}.thy"
     logger = SessionLogger(
-        SYSTEM, problem.name, repeat, cfg.paths.runs_dir, variant=variant
+        SYSTEM, problem.name, repeat, cfg.paths.runs_dir, variant=variant,
+        log_dir=runs_dir / "logs",
     )
 
     messages = [
@@ -486,31 +469,15 @@ async def run_attempt(
                 )  # leave nothing warm behind (review bb1ec6b S5)
             except Exception:
                 pass
-        # Arbiter (must be before logger.close() to keep the file descriptor open).
-        # The file session was just destroyed; its memory leaves the cgroup a few
-        # seconds later, and the arbiter's build is admitted against memory — a
-        # 503 memory_pressure here is retried while that settles (review ed2d751 S5).
-        if final_thy_path.exists():
-            verdict = await _check_with_headroom(
-                problem, final_thy_path, cfg.arbiter_gym_url, logger
-            )
-            logger.log_text("ARBITER_VERDICT", (
-                f"solved={verdict['solved']} "
-                f"error={verdict.get('error')} "
-                f"build_log={verdict.get('build_log', '')}"
-            ))
-            result.arbiter_solved = verdict["solved"]
-            if not result.arbiter_solved and result.error is None:
-                result.error = verdict.get("error")
-        else:
-            result.arbiter_solved = False
-            if result.error is None:
-                result.error = "no final theory file available for arbiter"
-
-        append_result(results_path, result)
-        logger.close()
-        print(f"{problem.name} rep{repeat}: rounds={result.rounds} wall={result.wall_s}s "
-              f"tok={result.total_tokens} arbiter={result.arbiter_solved}")
+        # Arbiter, row, log (common.attempt_end): setup failed when the timer never started.
+        # The file session was just destroyed; its memory leaves the cgroup a few seconds
+        # later, and the arbiter's build is admitted against memory. A 503 memory_pressure
+        # here is no verdict on the attempt: it is not sent again (owner, 2026-11-20, E3;
+        # review ed2d751 S5 used to retry it 4 x 15 s).
+        await finish_attempt(result, problem, final_thy_path, gym_url=cfg.arbiter_gym_url,
+                             logger=logger, results_path=results_path,
+                             agent_ran=timer.t0 is not None, check=check,
+                             record_verdict=record_verdict)
 
 
 async def main() -> None:
@@ -521,9 +488,10 @@ async def main() -> None:
     parser.add_argument(
         "--prompt-variant",
         default=None,
-        help="Name under `prompts:` in config.yaml; results/logs go to runs/<system>/<name>/ "
+        help="Name under `prompts:` in config.yaml; runs go to runs/<system>/<name>/<run_id>/ "
         "and rows carry variant=<name>. Omit for the byte-identical baseline prompt.",
     )
+    add_run_args(parser)  # --resume RUN_ID, --allow-changed (decision 9)
     args = parser.parse_args()
 
     cfg = load()
@@ -534,34 +502,16 @@ async def main() -> None:
 
     variant = args.prompt_variant or None
     _variant_prompt(variant, Path("x"))  # fail early on an unknown name
-    out_dir = (
-        cfg.paths.runs_dir / SYSTEM / variant
-        if variant
-        else cfg.paths.runs_dir / SYSTEM
-    )
-    results_path = out_dir / "results.jsonl"
-    results_path.parent.mkdir(parents=True, exist_ok=True)
-
-    for problem in problems:
-        for repeat in range(repeats):
-            try:
-                await run_attempt(problem, repeat, results_path, variant=variant)
-            except Exception as e:
-                import traceback
-                traceback.print_exc()
-                print(f"FAILED {problem.name} rep{repeat}: {e}")
-                res = AttemptResult(
-                    system=SYSTEM,
-                    problem=problem.name,
-                    repeat=repeat,
-                    model_id=cfg.model.model_id,
-                    model_provider=cfg.model.provider,
-                    model_temperature=cfg.model.temperature,
-                    variant=variant or "baseline",
-                    error=str(e),
-                )
-                append_result(results_path, res)
+    # one folder per run, with its manifest (decision 9): runs/<system>[/<variant>]/<run_id>/
+    await drive(system=SYSTEM, variant=variant, prompt=variant, cfg=cfg, problems=problems,
+                repeats=repeats,
+                attempt=lambda p, r, path: run_attempt(p, r, path, variant=variant),
+                resume=args.resume, allow_changed=args.allow_changed,
+                # the variant's text and the launch config it runs with, in the config hash
+                # (re-audit EVAL3-6); the env is hashed, never stored
+                prompt_text=_variant_text(variant),
+                mcp_launch=_variant_mcp_config(cfg, variant))
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    run_until_stopped(main())

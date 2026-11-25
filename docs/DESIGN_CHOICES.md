@@ -116,6 +116,12 @@ the refinement now used by the MCP layer: **clean-only reuse** (`reuse_dirty=Fal
 is only worth its risk when the session has no command history. **Abandoned:** cross-client
 sharing of *dirty* sessions, and the Scala-side session cache (`enable_cache`, default off) —
 PIDE-level sharing of one session between backends was never made safe enough to trust.
+**Enforced by the server (owner, 2026-11-20, A3 (a)):** the default acquire (`reuse_dirty=True`)
+still handed a used session to the next client with its document, history, last report,
+checkpoints and fill job (verify finding J-N1). Now a used session that goes to a new lease starts
+clean: those records are cleared at acquire, and the document is reset (a new prover) before
+the new holder's first call, unless that call is a whole-document load, which resets anyway
+(`services/clean_start.py`). `reuse_dirty` only chooses whether a used session may be reused.
 
 ### 1.6 Memory management: JVM-heap heuristics → cgroup admission control
 
@@ -126,8 +132,10 @@ session's memory lives in a separate `poly` OS process the JVM cannot see).
 killer actually uses) — or, on a native cgroup-v2 host, the server's **own cgroup directory**
 (`/proc/self/cgroup`), so a systemd `MemoryMax` on the unit or a `systemd-run --scope` applies
 to the gate (2026-10-20) — corrected by subtracting reclaimable `inactive_file` page cache;
-admission control before session creation; under pressure, evict idle LRU sessions (never
-busy/leased ones), settle between evictions, retry admission briefly before refusing with 503.
+admission control before session creation; under pressure, evict idle sessions (never
+busy/leased ones) before refusing with 503. *Superseded in part:* the rules now in force (one
+plan function, a close that waits for its prover's exit, no retry, the relief at critical) are
+stated, each with its reason, in `docs/MEMORY.md`, the one source; this section keeps the history.
 
 - *Per-session quotas (alternative):* poly offers no cooperative way to cap or account its
   heap from outside; enforcing per-process rlimits kills sessions mid-proof unpredictably.
@@ -135,8 +143,9 @@ busy/leased ones), settle between evictions, retry admission briefly before refu
   (biggest RSS) — one greedy request destroys every session (Bug 6's failure mode).
 
 **Why:** admission at create time plus bounded eviction is the only lever that matches where
-the memory actually is. The page-cache correction and settle/retry came from the
-close-then-create race: teardown → kernel accounting lags → false "no memory" rejections.
+the memory actually is. The page-cache correction came from the close-then-create race:
+teardown → kernel accounting lags → false "no memory" rejections (the close now waits for the
+prover's exit instead, `docs/MEMORY.md` §2.4).
 
 **Update 2026-10-17 (memory awareness, plan `claude-work/2026-10-17-plan-memory-mcp-awareness`):**
 the cgroup stays the truth for the total; on top of it:
@@ -155,7 +164,13 @@ the cgroup stays the truth for the total; on top of it:
   servers word the advice (§2.10).
 - *Leased sessions are never evicted (D3):* the server reclaims idle *unleased* sessions
   (largest first when sized) and reminds clients; the MCPs let their own go (scratch TTL,
-  `release_idle`).
+  `release_idle`). **Exception (B-22, 2026-11-14):** a gateway that runs out of memory is
+  replaced (`ISABELLE_GATEWAY_FATAL_ON_OOM`, default on, from fork PR #6), and every
+  session on it ends, leased ones included. **Second exception (B-23, 2026-11-15):** a run
+  kept by an incremental `PUT …/document` that outlives `ISABELLE_KEEP_MAX_S` (default the
+  request cap) is stopped by a reset of that session's document, leased or not; the session
+  stays, shows the run as `background_since` until then, and its next load says why it
+  starts fresh (SRV-23).
 - *Budget admission:* a create or build is admitted only if used + reserved in-flight work + a
   static per-field estimate stays under the threshold; the reservation is taken at the admission
   decision (atomic on the event loop) — the live runs showed concurrent creates all passing a
@@ -249,9 +264,11 @@ overridable per deployment (`ISABELLE_PARALLEL_PROOFS`, `ISABELLE_SESSION_THREAD
 heap (a Bug 6 contributor). The cap trades single-session latency for pool stability. For
 single-agent workloads (the MCP comparison), the right tuning inverts: one session, all
 cores (`threads=8`) — which is why it's config, not a constant.
-**Correction (audit REPL-8):** `ISABELLE_SESSION_THREADS` is currently a no-op — it is passed
-as a session option, but the poly thread farm is sized at process launch (`ML_OPTIONS`, see
-the ML heap cap in `container_entrypoint.sh`), so only `parallel_proofs` is effective today.
+**Correction (audit REPL-8), itself corrected 2026-11-15:** the audit called
+`ISABELLE_SESSION_THREADS` a no-op. It is not: Isabelle2026 routes the session's `threads`
+option to the ML scheduler (`isabelle_process.ML:190-199`, `future.ML:314-321`). Measured
+2026-11-15 in one HOL session each (M2, the live layer's own gateways): `threads=2` gives
+4 scheduler workers and 9 ML threads; `threads=8` gives 16 workers and 21 ML threads.
 
 ### 1.12 Container is the unit of deployment — and must be native-arch
 
@@ -407,6 +424,27 @@ machinery, and it turns the worst failure mode (a wedged worker until the lease 
 an ordinary error result. **Given up:** background completion of timed-out small steps.
 `sync_document` deliberately keeps its "leave the replace in place on timeout" semantics
 (there is no single insert to remove), but nothing blocks behind it any more.
+
+### 1.16 One operation per session at a time (2026-11-15, SRV-26)
+
+**Old:** a session ran each backend call on its own worker thread, so single JVM calls never
+overlapped, but nothing kept a second request out of a running operation of several calls.
+Two requests on one session interleaved call by call: a command sent while a reset-path
+`PUT …/document` ran failed with "Cannot make edits without entering theory" in 19 of 21
+trials, and a lemma sent beside a `by simp` reported no subgoal in 17 of 21 (live, before the
+fix). Read routes did not mark the session busy, so the reaper and `close` could act during
+them. **Chosen** (owner: L1–L4 (a)): an `asyncio.Lock` per session, taken by one helper
+(`services/session_ops.py`) at every session route, every fill-job step and the S16 sweep;
+held until the operation's thread ends (a done-callback releases it), so a cancelled request
+or an expired Python wait never frees the session under a running call; the session counts
+as `in_use` while it is held. A request waits at most its own wait budget (the D12 rule), then
+gets 409 `session_busy` with `Retry-After`: nothing ran, a retry is safe. After the fix: 0 of
+21 in both trials. **Alternatives:** a `threading.Lock` inside the session (covers every
+caller, but a waiting request parks a thread of the shared executor); refuse at once (the LSP
+MCP's parallel reads would get "busy"); lock only mutating operations (reads would still see
+half-done states and stay invisible to the reaper); hold the lock for a whole fill job (the
+client is shut out for minutes). **Given up:** a request's worst case is now its wait plus its
+run (CLI-2); the memory probe and the death check stay outside the lock.
 
 ---
 

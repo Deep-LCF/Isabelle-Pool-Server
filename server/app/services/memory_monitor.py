@@ -20,6 +20,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from server.app.core.config import Memory
 from server.app.core.logging import get_logger
+from server.repl.src.python import process_tree
 
 logger = get_logger(__name__)
 
@@ -27,6 +28,7 @@ logger = get_logger(__name__)
 _CG_V2_CURRENT = "/sys/fs/cgroup/memory.current"
 _CG_V2_MAX = "/sys/fs/cgroup/memory.max"
 _CG_V2_STAT = "/sys/fs/cgroup/memory.stat"
+_CG_V2_EVENTS = "/sys/fs/cgroup/memory.events"  # its `oom_kill` count (round 2 fixes B1)
 _CG_V1_USAGE = "/sys/fs/cgroup/memory/memory.usage_in_bytes"
 _CG_V1_LIMIT = "/sys/fs/cgroup/memory/memory.limit_in_bytes"
 _CG_V1_STAT = "/sys/fs/cgroup/memory/memory.stat"
@@ -194,6 +196,11 @@ def _host_mem_used_bytes() -> Optional[int]:
     return max(0, fields["MemTotal"] - fields["MemAvailable"])
 
 
+def proc_root() -> str:
+    """The process table root (``/proc``; a fake tree in tests)."""
+    return _PROC_ROOT
+
+
 def proc_alive(pid: int) -> bool:
     """True while the process table lists ``pid`` (the ML process of a session)."""
     return os.path.isdir(f"{_PROC_ROOT}/{pid}")
@@ -203,12 +210,10 @@ def read_starttime(pid: int) -> Optional[int]:
     """Process start time (clock ticks since boot, field 22 of /proc/<pid>/stat).
     Together with the pid it identifies ONE process: a pid reused after a
     prover death carries a different start time (review a96f76d S1)."""
+    fields = process_tree.stat_fields(pid, _PROC_ROOT)
     try:
-        with open(f"{_PROC_ROOT}/{pid}/stat", "r", encoding="utf-8") as fh:
-            _, _, rest = fh.read().rpartition(")")
-        fields = rest.split()
-        return int(fields[19]) if len(fields) > 19 else None  # state is fields[0]
-    except (OSError, ValueError, IndexError):
+        return int(fields[19]) if fields and len(fields) > 19 else None  # state is fields[0]
+    except ValueError:
         return None
 
 
@@ -304,25 +309,23 @@ ATP_EXCLUDED_COMMS = frozenset(
 )
 
 
-def gateway_children_rss(
+def gateway_descendants(
     root_pid: int, exclude_pids: Iterable[int] = ()
-) -> Tuple[int, int]:
-    """``(bytes, count)`` of the gateway's descendants that are not plumbing
-    (launcher/bash/JVM/bash_process) and not under a prover: the ATP and SMT
-    solvers sledgehammer runs (fill_sorries §1.6). ML's bash goes through
-    Scala, so they hang off the JVM — `bash_process` runs each script in a
-    NEW session (own pgrp/sid), so the walk follows parent links from
-    ``root_pid``, not the process group. Subtrees rooted at ``exclude_pids``
-    (the sessions' polys) are skipped whole."""
+) -> List[Tuple[int, str]]:
+    """``(pid, comm)`` of every descendant of ``root_pid`` (the gateway) outside the
+    subtrees rooted at ``exclude_pids`` (the sessions' polys), the root left out. ML's
+    bash goes through Scala, so the solvers hang off the JVM — `bash_process` runs each
+    script in a NEW session (own pgrp/sid), so the walk follows parent links from
+    ``root_pid``, not the process group. One /proc scan."""
     excluded = set(int(p) for p in exclude_pids)
     procs = pgrp_map()
     children: Dict[int, List[int]] = {}
     for pid, (ppid, _pgrp, _comm) in procs.items():
         children.setdefault(ppid, []).append(pid)
-    total, count = 0, 0
     root_pid = int(root_pid)
     if root_pid not in procs:
-        return 0, 0
+        return []
+    out: List[Tuple[int, str]] = []
     stack, seen = [root_pid], set()
     while stack:
         pid = stack.pop()
@@ -330,13 +333,33 @@ def gateway_children_rss(
             continue
         seen.add(pid)
         stack.extend(children.get(pid, []))
-        if pid == root_pid or procs[pid][2] in ATP_EXCLUDED_COMMS:
+        if pid != root_pid:
+            out.append((pid, procs[pid][2]))
+    return out
+
+
+def atp_rss(tree: Iterable[Tuple[int, str]]) -> Tuple[int, int]:
+    """``(bytes, count)`` of the processes of ``gateway_descendants`` that are not plumbing
+    (launcher/bash/JVM/bash_process, ``ATP_EXCLUDED_COMMS``): the ATP and SMT solvers."""
+    total, count = 0, 0
+    for pid, comm in tree:
+        if comm in ATP_EXCLUDED_COMMS:
             continue
         rss = read_rss(pid)
         if rss:
             total += rss
             count += 1
     return total, count
+
+
+def gateway_children_rss(
+    root_pid: int, exclude_pids: Iterable[int] = ()
+) -> Tuple[int, int]:
+    """``(bytes, count)`` of the gateway's descendants that are not plumbing
+    (launcher/bash/JVM/bash_process) and not under a prover: the ATP and SMT
+    solvers sledgehammer runs (fill_sorries §1.6). Subtrees rooted at
+    ``exclude_pids`` (the sessions' polys) are skipped whole."""
+    return atp_rss(gateway_descendants(root_pid, exclude_pids))
 
 
 def rss_tree(root_pids: Iterable[int]) -> Dict[int, Optional[int]]:
@@ -442,6 +465,32 @@ class MemoryMonitor:  # pylint: disable=too-many-instance-attributes
             limit = self.fallback_limit_bytes
         return limit
 
+    def headroom_bytes(self, snapshot: MemorySnapshot, extra_bytes: int = 0) -> Optional[int]:
+        """How far ``can_admit(snapshot, extra_bytes)`` is from refusing, in bytes (negative: it
+        refuses), by the same threshold and floor; None with no known limit (round 2 fixes B3)."""
+        if snapshot.limit_bytes <= 0:
+            return None
+        projected = snapshot.used_bytes + max(0, extra_bytes)
+        room = min(snapshot.limit_bytes * self.pressure_threshold / 100.0 - projected,
+                   snapshot.limit_bytes - projected - self.min_available_bytes)
+        if snapshot.host_available_bytes is not None:
+            room = min(room, snapshot.host_available_bytes - self.min_available_bytes)
+        return int(room)
+
+    def oom_kills(self) -> Optional[int]:
+        """The cgroup's count of processes the kernel's OOM killer stopped (``memory.events``,
+        ``oom_kill``), or None where it cannot be read (cgroup v1, another OS): an optional
+        signal with a fallback (round 2 fixes B1; the owner's universality rule)."""
+        try:
+            with open(_in_own_cgroup(_CG_V2_EVENTS, self.cgroup_dir), encoding="utf-8") as f:
+                for line in f:
+                    key, _, value = line.partition(" ")
+                    if key == "oom_kill":
+                        return int(value)
+        except (OSError, ValueError):
+            return None
+        return None
+
     def read(self) -> MemorySnapshot:
         used = self._read_used()  # sets last_source
         limit = self._read_limit()
@@ -474,8 +523,9 @@ class MemoryMonitor:  # pylint: disable=too-many-instance-attributes
         return snap
 
     def state_for(self, snapshot: MemorySnapshot) -> str:
-        """Tier of a snapshot: critical (admission refuses), warning (above
-        the warning threshold), else ok."""
+        """Tier of a snapshot: critical (the rule refuses with nothing added), warning (at or
+        above the warning threshold), else ok. A create can be refused at ok or warning too: its
+        rule adds the new session's size (RV6-3)."""
         if not self.can_admit(snapshot):
             return STATE_CRITICAL
         if snapshot.pressure_pct >= self.warning_threshold:

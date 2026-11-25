@@ -93,8 +93,8 @@ Ubuntu server; if the two differ, this README is right.
   a comment-only block joins a neighbour; each block is the file's exact text (T4 splices mutants into the file).
   A cut is made outside every `proof` … `qed` (D16: `by` ends a goal, not a `proof`; `instance proof` and
   `proof qed auto` on one line count), and before a `private` / `qualified` command too.
-- **ML commands (D14)**: every cell server runs with `ISABELLE_ALLOW_ML_COMMANDS=true` (`ips.env`); the default
-  guard refuses a chunk with `attribute_setup`, `setup`, `method_setup`, a translation or `ML_file` (422), and the
+- **ML commands (D14)**: every cell server runs with `ISABELLE_ALLOW_ML_COMMANDS=true` (`ips.env`); the strict
+  mode's guard (the server default until round 3's U15; permissive since) refuses a chunk with `attribute_setup`, `setup`, `method_setup`, a translation or `ML_file` (422), and the
   blocks after it fail. An IPS theory is `Draft.<name>` with no folder, so a relative load path is looked up in the
   server's working directory; `00a_prepare_corpus.sh` writes it from `$ISABELLE_HOME` (`~~/…`, MANIFEST
   `anchored_load_paths`), and the path of a `\<^file>` / `@{file}` antiquotation too (D15).
@@ -106,6 +106,46 @@ Ubuntu server; if the two differ, this README is right.
 - **Verified = proved** (`success ∧ ¬proof_open ∧ ¬used_sorry ∧ ¬timed_out`); every rate and p95 has a timeout
   column beside it.
 - **Outcome classes**: `memory`, `prover_died`, `session_gone` are their own classes; a dead session stops its file.
+- **No automatic retry (owner, 2026-11-20, E3)**: a call the server refuses or fails is sent once and recorded with
+  the server's `status`, `error`, `detail`, `state` and `retry` (`replay.refusal_of`), and the cell goes on without
+  it. A refused acquire or create skips its file (`acquire_refusal`, T3 `create_refusal`, T4 `refusal`, T6's
+  `acquire` event `refusal`); a refused cold build is no cold verdict (T4 `cold.refusal`); a refused close leaves the
+  session in `unclosed` / `open_sessions` with its lease and `refusal`, to be closed by hand; a T6 advance that does
+  not prove is tried once more only after the server's word (below), else stops its file (`advance_failed`). The
+  record fields `acquire_retries`, `acquire_wait_s`, `create_retries`, `create_wait_s` and T4 `cold.retries` stay,
+  always 0 now (T6 `advances.retried` counts the gated larger-budget tries again, since 2026-11-21); cells run
+  before 2026-11-20 retried a refused acquire, create or build after `Retry-After` (up to 12 times), a refused
+  close for 60 s, and a T6 advance once at 600 s. Kept: polls of a running call's state, waits for a server to come
+  up, T5's budget ladder (a seed that times out is run at the next budget: the measurement itself), and a census
+  rerun that you start, which runs the files whose acquire failed.
+- **T6's larger-budget try, gated by the server's facts (owner, 2026-11-21, decision 3, M6)**: a corpus block the
+  census proved that does not prove is tried once more at the maximum budget (600 s; its `advance` event `retried`),
+  but only after `GET /api/v1/memory` says the server would run a step on the file's session (the server's rule for
+  that session's next call, read from the session's own row: refused only while the row says `suspended` and the tier
+  is critical; below critical a suspended session's step runs and ends its mark; the server-wide `suspension.active`
+  is not read, re-audit EVAL3-1, 2026-11-23: `memscale.admission.step_admits`; a read every `ADMIT_POLL_S` = 5 s for at
+  most `ADMIT_MAX_S` = 600 s). T6 cells run between 2026-11-21 and this change waited on the server-wide flag (and on
+  any critical tier), so after a critical memory error their gated tries waited out the bound. The wait is an
+  `admit_wait` event (outside the loop time) with its `decision` (`admitted`; `bound_reached`: not tried, the file
+  stops with `advance_failed`; `no_admission_facts`: an IPS server with no word, not tried; `ungated`: a client with
+  no memory endpoint, tried once), `polls` and `read_errors`; `summary.advances.admit_waits` counts them. A T6 cell
+  reads `GET /api/v1/memory` once before its window and is refused (`outcome: refused`, nothing runs) when the
+  server has no `admission` facts: such a server is older than the gate (owner, 2026-11-23, Q6 (ii) (a)); the
+  manifest's `admission_preflight` records the check. Cells before this change tried once at once on such a server. The read
+  is a poll of the facts, not a retry of the step. **T6 cells differ from those run before `f74d582` (2026-11-20)**,
+  which retried a failed advance at once at 600 s, and from those run between `f74d582` and this change, which
+  stopped the file at the first failed advance. The 60 s close retry stays removed.
+- **T4's cold verdict reads `retry`** (re-audit EVAL2-4, 2026-11-21), as the MCP-comparison arbiter does
+  (`run_t4.cold_verdict`): accepted for a 2xx success; rejected when `retry` is `change_input` (a strict server's
+  422 on the text included); a build that ran out of its budget (`retry: larger_timeout`) is no rejection: it is
+  counted in its own column (`cold.timed_out`, `cold_timed_out` in part A and per variant; owner, 2026-11-23,
+  Q6 (iii); re-audit EVAL3-3); no cold verdict (`cold.accepted` null, the answer in `cold.refusal`) for every other
+  answer: a 200 `check_unavailable` (`retry: safe`), a failure with no `retry`, a 422 on T4's own request
+  (`timeout`, `field`, `theory_name`), `theory_name_refused`, a 409 or 503. Cells run before 2026-11-21 counted
+  every 200 that was not a success as a cold rejection (a 200 `check_unavailable` showed as a false
+  `in_session_only` safety finding) and every non-200 as no verdict; cells run from 2026-11-21 to this change
+  counted a cold `larger_timeout` as a rejection: their records have no `cold.timed_out` (and no `retry`), so
+  `analyze` keeps that reading for them; compare such cells only after checking their `cold.error` texts.
 - **Integrity**: T3, T6a and T6b check the node source at points where no restore's pending work can be absorbed (a
   source read waits for a stable snapshot); T5 hashes the source before a seed and after the attempt.
 - **Resolution**: `verify_chunk` re-reads the node every 0.1 s (`session.output_delay`); every latency steps by it;

@@ -52,7 +52,7 @@ def test_restore_known_checkpoint_succeeds():
 def test_restore_unknown_id_is_rejected_before_the_backend():
     s = _session()
     r = s.restore_checkpoint(42)
-    assert isinstance(r, SessionExecutionError) and "not found" in r.error
+    assert isinstance(r, SessionExecutionError) and "is unknown" in r.error and "nothing was restored" in r.error
     assert s.backend.raw.restored == []
 
 

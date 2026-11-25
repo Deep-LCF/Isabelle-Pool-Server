@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ._base import HEAP_GROUPS_URL, HEAPS_URL, ClientBase
+from ._base import HEAP_GROUPS_URL, HEAPS_URL, ClientBase, raise_for_answer
 
 
 class HeapsMixin(ClientBase):
@@ -15,7 +15,7 @@ class HeapsMixin(ClientBase):
         if session_name is not None:
             payload["session_name"] = session_name
         response = await self._request("POST", f"{HEAPS_URL}/build", json_body=payload)
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def list_heaps(self, task_group: str | None = None) -> dict[str, Any]:
@@ -37,7 +37,7 @@ class HeapsMixin(ClientBase):
         response = await self._request(
             "POST", "/api/v1/parse_theory_header", json_body={"text": text}
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def get_heap(self, task_group: str, project: str) -> dict[str, Any]:
@@ -47,7 +47,7 @@ class HeapsMixin(ClientBase):
 
     async def delete_heap(self, task_group: str, project: str) -> dict[str, Any]:
         response = await self._request("DELETE", f"{HEAPS_URL}/{task_group}/{project}")
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def list_heap_groups(self) -> dict[str, Any]:
@@ -55,5 +55,5 @@ class HeapsMixin(ClientBase):
 
     async def delete_heap_group(self, task_group: str) -> dict[str, Any]:
         response = await self._request("DELETE", f"{HEAP_GROUPS_URL}/{task_group}")
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()

@@ -2,8 +2,9 @@
 classifier for small-step / bigstep results; formerly server_gym/, moved into
 the server package 2026-09-27 so the server has no dependency outside itself).
 """
+import json
 import re
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from server.app.core.config import Memory
 from server.repl.src.python.repl_backend_gateway import ReplResult
@@ -14,10 +15,99 @@ SH_PROVED = "proved"
 SH_NONE = "none"
 SH_TIMEOUT = "timeout"
 SH_ERROR = "error"
+SH_NOT_RUN = "not_run"  # no open goal: sledgehammer did not run (caller-reporting G3)
+SH_RESTS_ON_SORRY = "rests_on_sorry"  # every proof found rests on a sorry (FILL2-10, ii = (a))
 
 # "Try this: by (metis foo) (12 ms)" / "(0.4 ms)" / "(1.2 s)": the trailing timing
 # is not part of the method text that gets pasted into a proof.
 _TRY_THIS_RE = re.compile(r"Try this:\s*(.+?)\s*(?:\(\s*[\d.]+\s*(?:ms|s)\s*\))?\s*$")
+
+
+_SH_FIELDS = ("outcome=", "method=", "preplay=", "reason=")
+#: REPL.ML's checked suggestions (design A, CONTRACT §4): "rests_on_sorry=<names>\t<method>" (its
+#: own theorem holds `skip_proof`; the names the walk gives, comma-separated, possibly none) or
+#: "unchecked=<Isabelle's line>\t<method>" (it did not close its subgoal, or its reading raised)
+_SH_RESTING = ("rests_on_sorry=", "unchecked=")
+
+
+def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str, str]]:
+    """Split a sledgehammer answer into the printed lines (what clients see) and the
+    structured ``key=value`` lines REPL.ML appends (REPL-29): outcome, method, preplay. The
+    checked suggestions' lines are neither (``sledgehammer_resting``), and the printed
+    ``Try this:`` line of a proof that rests on sorry, or could not be checked, is not shown
+    either: it stays only in ``rests_on_sorry`` (owner Q3, second fix round A5; SORRY3-6).
+    Nor is a status line of a prover that is that proof's method (R-1, fourth fix round A6):
+    Isabelle2026 runs try0's methods as provers (sledgehammer.ML:409-418), and "simp found a
+    proof..." or "simp: Duplicate proof" (:563-565, :587-592) names the method; an ATP's line
+    names only the prover and stays."""
+    resting = [r["method"] for r in sledgehammer_resting(lines) if r["method"]]
+    methods = {name for name in map(_method_name, resting) if name}
+    shown: List[str] = []
+    fields: Dict[str, str] = {}
+    for line in lines or []:
+        text = str(line).strip()
+        if (text.startswith(_SH_RESTING) or any(_tries(text, m) for m in resting)
+                or _status_of(text, methods)):
+            continue
+        key = next((k for k in _SH_FIELDS if text.startswith(k)), None)
+        if key is None:
+            shown.append(line)
+        else:
+            fields.setdefault(key[:-1], text[len(key):].strip())
+    return shown, fields
+
+
+#: the first method a one-line suggestion applies: after its ``by`` or ``apply`` (``using f
+#: prefer 2 apply simp`` → ``simp``, ``by (metis f)`` → ``metis``)
+_METHOD_RE = re.compile(r"(?:^|\s)(?:by|apply)\s+\(?\s*([^\s()]+)")
+
+
+def _method_name(suggestion: str) -> Optional[str]:
+    found = _METHOD_RE.search(suggestion)
+    return found.group(1) if found else None
+
+
+def _status_of(line: str, provers: Set[str]) -> bool:
+    """Sledgehammer's status line of one of ``provers`` ("<p> found a proof...", "<p>: Duplicate
+    proof"); never a ``Try this:`` line, which is judged by its own suggestion."""
+    return "Try this:" not in line and any(line.startswith((f"{p} found ", f"{p}: ")) for p in provers)
+
+
+def _tries(line: str, method: str) -> bool:
+    """A printed ``Try this:`` line of exactly ``method`` (a timing or preplay suffix in
+    parentheses may follow)."""
+    if "Try this:" not in line:
+        return False
+    after = line.split("Try this:", 1)[1].strip()
+    return after == method or after.startswith(method + " (")
+
+
+def sledgehammer_resting(lines: Optional[List[str]]) -> List[Dict[str, Any]]:
+    """The proofs sledgehammer found that are not offered (design A, CONTRACT §4): each
+    ``{method, lemmas, reason}``. A proof whose own closed theorem holds ``skip_proof`` (a sorry)
+    has ``reason`` null and ``lemmas`` the sorried theorems the walk names (possibly none: a sorry
+    the walk cannot name); a proof that could not be checked (it did not close its subgoal, or its
+    reading raised: a fact it uses whose own proof failed) has ``lemmas`` [] and a ``reason``."""
+    out: List[Dict[str, Any]] = []
+    for line in lines or []:
+        text = str(line).strip()
+        if not text.startswith(_SH_RESTING):
+            continue
+        key, _, rest = text.partition("=")
+        what, _, method = rest.partition("\t")
+        if key == "rests_on_sorry":
+            out.append({"method": method.strip(),
+                        "lemmas": [n.strip() for n in what.split(",") if n.strip()],
+                        "reason": None})
+        else:
+            out.append({"method": method.strip(), "lemmas": [],
+                        "reason": f"it could not be checked for sorry ({what.strip()})"})
+    return out
+
+
+def rests(row: Dict[str, Any]) -> bool:
+    """A found proof that rests on sorry, as opposed to one that could not be checked."""
+    return row.get("reason") is None
 
 
 def classify_sledgehammer(
@@ -31,8 +121,33 @@ def classify_sledgehammer(
     empty answer that carried an error. An empty list is ``none``.
     Note: a false goal prints BOTH "No proof found" and "Timed out" — that is
     ``none`` (sledgehammer's own verdict), not ``timeout``.
+    The interactive query checks each proof it found (FILL2-10, owner ii = (a)): ``proved``
+    names the first that rests on no sorry; when none does, ``rests_on_sorry`` (some rest on
+    a lemma still containing sorry) or ``error`` (none could be checked), and no method.
     """
-    rows = [str(l).strip() for l in (lines or []) if str(l).strip()]
+    shown, fields = sledgehammer_fields(lines)
+    resting = sledgehammer_resting(lines)
+    rows = [str(l).strip() for l in shown if str(l).strip()]
+    outcome = fields.get("outcome")
+    if resting and not fields.get("method"):  # every proof found is no success (FILL2-10)
+        return (SH_RESTS_ON_SORRY if any(rests(r) for r in resting) else SH_ERROR), None
+    if outcome is not None:  # Sledgehammer's own verdict (REPL-29); the text is a fallback
+        if outcome == "some":
+            method = fields.get("method")
+            if not method:
+                found = next((m for m in map(_TRY_THIS_RE.search, rows) if m), None)
+                method = found.group(1).strip() if found else None
+            # Sledgehammer says `some` whatever its preplay found (sledgehammer.ML:277): a
+            # one-liner that failed to reconstruct has no method to paste, so it is no proof
+            # here, and the fill job's Isar retry gets its turn (REPL-37)
+            return (SH_PROVED, method) if method else (SH_NONE, None)
+        if outcome == "timeout":
+            return SH_TIMEOUT, None
+        if outcome == SH_NOT_RUN:
+            return SH_NOT_RUN, None
+        if outcome == "resources_out":
+            return SH_ERROR, None
+        return SH_NONE, None  # "none", "unknown"
     if error and not rows:
         # a backend-level error (plan review d1fc90e S2): the overlay budget
         # expiring is a timeout, anything else an error
@@ -51,27 +166,83 @@ def classify_sledgehammer(
     return SH_NONE, None
 
 
+def resting_error(resting: List[Dict[str, Any]]) -> str:
+    """Why no proof found is a success (design A): the sorried theorems the proofs found rest on,
+    and apart from them the proofs whose check could not run (third fix round A2, SORRY4-2)."""
+    resting_rows = [r for r in resting if rests(r)]
+    lemmas = sorted({n for r in resting_rows for n in r["lemmas"]})
+    unchecked = [r for r in resting if not rests(r)]
+    says = []
+    if resting_rows:
+        what = (f"rests on {', '.join(lemmas)}, which still contains sorry" if lemmas
+                else "rests on a sorry that the walk of its theorem cannot name")
+        says.append(f"{'every' if not unchecked else 'a'} proof found {what} (see rests_on_sorry): "
+                    "prove that first, or use the proof as a step (it reports used_sorry)")
+    if unchecked:
+        says.append(f"{len(unchecked)} proof(s) found could not be checked for sorry, so none is "
+                    "offered: " + "; ".join(str(r["reason"]) for r in unchecked))
+    return "; ".join(says)
+
+
+def resting_retry(resting: List[Dict[str, Any]]) -> str:
+    """The ``retry`` of an answer whose proofs are all in ``rests_on_sorry``: ``change_input``
+    when each rests on sorry (the same call meets the same lemmas); ``unknown`` when a check
+    could not run (the server cannot tell whether a retry helps; never ``safe``: the same call
+    may meet the same refusal; A2)."""
+    return "unknown" if any(not rests(r) for r in resting) else "change_input"
+
+
 ERROR_KIND_MEMORY = "memory"
 ERROR_KIND_PROVER_DIED = "prover_died"
+
+
+#: A message's marker in a console or build log, and an optional position prefix before its text
+#: (``Foo.thy:3:5:`` or ``(line 3 of "Foo.thy")``).
+_MARKER = re.compile(r"^(?:\*\*\*|###) ?")
+_POSITION = re.compile(r'^(?:[\w./~-]+:\d+(?::\d+)?:\s*|\(line \d+ of "[^"]*"\):?\s*)')
+
+
+def message_head(line: str) -> Optional[str]:
+    """The text of ``line`` as the start of a message, or None when the line continues a message:
+    after an optional log marker (``*** ``), a line that begins with white space is a printed
+    goal, term or other continuation, never a message's head. An optional position prefix is
+    dropped."""
+    rest = _MARKER.sub("", line, count=1)
+    if not rest or rest[0].isspace():
+        return None
+    return _POSITION.sub("", rest, count=1)
+
+
+def is_memory_head(head: str, memory_state: str = "unknown") -> bool:
+    """A message head that the ML runtime prints when it runs out of memory: it begins with one
+    of ``Memory.ERROR_PATTERNS`` exactly as Poly/ML or Isabelle prints it (case-sensitive), or
+    it is ``Interrupt`` as the whole message while the server is at ``critical``."""
+    if any(head.startswith(p) for p in Memory.ERROR_PATTERNS):
+        return True
+    return memory_state == "critical" and head.strip() == "Interrupt"
 
 
 def classify_error_kind(
     error_text: Optional[str], *, memory_state: str = "unknown", timed_out: bool = False
 ) -> Optional[str]:
-    """Label an error as ``"memory"`` when the ML runtime ran out of memory.
+    """Label an error message as ``"memory"`` when the ML runtime ran out of memory.
 
-    Matches the configured substrings (Memory.ERROR_PATTERNS, case-insensitive);
-    a bare ``Interrupt`` counts only while the server is at ``critical`` AND the
-    result is not already a timeout — a JVM wall-budget expiry (Bug 15) also
-    ends in an interrupted, rolled-back command and keeps its own
-    classification. Returns None for anything else (plain proof errors).
+    The matching rule (round 2 fixes A1, re-audit H1): only the message's own head counts, its
+    first line after an optional log marker and position prefix (``message_head``), and only
+    when it begins with one of the configured patterns as Poly/ML or Isabelle prints them
+    (``Memory.ERROR_PATTERNS``, case-sensitive), or is ``Interrupt`` as the whole message while
+    the server is at ``critical``. A pattern inside a printed goal or term (Isabelle prints the
+    goal after a failed proof, indented, on the following lines), or a word such as
+    ``interrupt_handler``, never counts: a client's text cannot make its failure a memory error
+    this way. A result that already timed out keeps its own classification (a JVM wall-budget
+    expiry, Bug 15, also ends in an interrupted, rolled-back command). Returns None for
+    anything else (plain proof errors).
     """
     if not error_text or timed_out:
         return None
-    lower = error_text.lower()
-    if any(p.lower() in lower for p in Memory.ERROR_PATTERNS):
-        return ERROR_KIND_MEMORY
-    if "interrupt" in lower and memory_state == "critical":
+    first = next((ln for ln in error_text.splitlines() if ln.strip()), "")
+    head = message_head(first)
+    if head is not None and is_memory_head(head, memory_state):
         return ERROR_KIND_MEMORY
     return None
 
@@ -159,18 +330,41 @@ def split_error_and_warning_output(result: ReplResult) -> Tuple[str, str]:
     return "\n".join(error_lines).strip(), "\n".join(warning_lines).strip()
 
 
-def has_error_output(result: ReplResult) -> bool:
-    """Check whether ReplResult has real error output (warnings do not count)."""
+def result_messages(result: Optional[ReplResult]) -> List[Dict[str, str]]:
+    """The call's errors and warnings with their severity (REPL-25, D9):
+    ``[{"sev": "error" | "warning", "text": ...}]``; [] for no result."""
+    if result is None:
+        return []
     try:
-        error_output, _warning_output = split_error_and_warning_output(result)
-        return len(error_output) > 0
-    except Exception:
-        return True
+        msgs = json.loads(str(result.messages_json()))
+    except Exception:  # pylint: disable=broad-exception-caught
+        raw = get_raw_error_output(result)  # a result without severities: errors only
+        return [{"sev": "error", "text": raw}] if raw else []
+    return [m for m in msgs if isinstance(m, dict)]
 
 
-def is_syntax_successful(result: ReplResult) -> bool:
-    """Check if syntax execution is successful."""
-    return not has_error_output(result)
+def result_statuses(result: Optional[ReplResult]) -> List[str]:
+    """The PIDE status of each of the call's own commands ([] when unknown)."""
+    if result is None:
+        return []
+    try:
+        return [str(s) for s in json.loads(str(result.statuses_json()))]
+    except Exception:  # pylint: disable=broad-exception-caught
+        return []
+
+
+def has_error_output(result: Optional[ReplResult]) -> bool:
+    """A step fails on an error-severity message among its own commands, or an own
+    command whose PIDE status is ``failed`` (D9 with I-4 (d)); warnings never fail it.
+    The text heuristics (``split_error_and_warning_output``) are off this path."""
+    return (any(m.get("sev") == "error" for m in result_messages(result))
+            or "failed" in result_statuses(result))
+
+
+def is_syntax_successful(result: Optional[ReplResult]) -> bool:
+    """Check if syntax execution is successful (no error, no failed own command). No result
+    (the JVM returned null) is not a success: nothing vouches for the step (round 3, U13)."""
+    return result is not None and not has_error_output(result)
 
 
 def is_proof_progress(before_subgoals: List[str], after_subgoals: List[str]) -> bool:
@@ -187,22 +381,21 @@ def is_proof_progress(before_subgoals: List[str], after_subgoals: List[str]) -> 
     return False
 
 
-def get_error_message(result: ReplResult) -> str:
-    """Get error message from ReplResult, excluding warning-only diagnostics."""
-    try:
-        error_output, _warning_output = split_error_and_warning_output(result)
-        return error_output
-    except Exception:
-        return "Unknown error occurred"
+def get_error_message(result: Optional[ReplResult]) -> str:
+    """The step's error messages (severity error), or a note when an own command failed
+    with no error message (D9 with I-4 (d))."""
+    errors = [m.get("text", "") for m in result_messages(result) if m.get("sev") == "error"]
+    if errors:
+        return "\n".join(errors).strip()
+    if "failed" in result_statuses(result):
+        return "a command of this step failed (PIDE status failed) without an error message"
+    return ""
 
 
-def get_warning_message(result: ReplResult) -> str:
-    """Get warning message from ReplResult."""
-    try:
-        _error_output, warning_output = split_error_and_warning_output(result)
-        return warning_output
-    except Exception:
-        return ""
+def get_warning_message(result: Optional[ReplResult]) -> str:
+    """The step's warning messages (severity warning)."""
+    return "\n".join(m.get("text", "") for m in result_messages(result)
+                     if m.get("sev") == "warning").strip()
 
 
 def get_output_message(result: ReplResult) -> str:
@@ -213,3 +406,9 @@ def get_output_message(result: ReplResult) -> str:
         return "" if value is None else value.strip()
     except Exception:
         return ""
+
+
+def step_flags(result: object) -> Dict[str, bool]:
+    """What a step left, as the backend says (``Repl_Result``): its text is in the node, it
+    was inserted at all, its budget expired. False for a result without them (test fakes)."""
+    return {k: bool(getattr(result, k, lambda: False)()) for k in ("in_node", "inserted", "timed_out")}

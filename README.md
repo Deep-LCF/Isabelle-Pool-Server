@@ -70,8 +70,33 @@ on demand, which takes minutes.
 
 ## Usage
 
-The server listens on `0.0.0.0:8000` with **no authentication**: firewall the port or
-tunnel over SSH. `/healthz` is liveness, `/readyz` readiness (200 once the gateway JVM is
+The server listens on `127.0.0.1:8000` with **no authentication** (Docker publishes it on
+the host's `127.0.0.1`); reach it from elsewhere by SSH tunnel, or serve it on a Unix socket
+whose directory admits only its users' group (`ISABELLE_SERVER_UDS`,
+[INSTALL_MANUAL B9](docs/INSTALL_MANUAL.md)). A browser on any machine that can reach the
+port counts as inside the trusted network: a web page it opens can reach the server by DNS
+rebinding, which a CORS allowlist does not stop (no Host check, owner O16). It runs in one of
+two modes, reported as
+`ml_mode` in `GET /` and in step, big-step and `verify_chunk` results:
+
+- **permissive** (the default): theories may run ML, as in Isabelle itself. A theory can then
+  forge its own verdict, and any client can run code as the server's account, so keep the
+  API to its users;
+- **strict** (`ISABELLE_ALLOW_ML_COMMANDS=false`), best effort: ML, ML
+  tactics and antiquotations, file IO, `code_printing` and `axiomatization` are refused with
+  422; big-step also refuses `sorry` and other cheats, unnamed goals and any oracle; small-step
+  refuses the cheat words and unnamed goals, keeps `sorry` as a flagged placeholder and fails a
+  step whose new fact rests on another oracle. It has known holes through which a theory can
+  still run ML in its session ([ISSUES](docs/ISSUES.md) SRV-36, SRV-37), so it is not a guard
+  against an adversarial agent; the step-by-step strict mode gets no further hardening. The
+  evaluation scripts stop on a permissive server unless given `--allow-permissive`.
+
+In both modes every step, chunk and document result carries `used_sorry` (a `sorry` in it, or
+a fact it added that rests on one, also through an earlier lemma), `oracles` and
+`failed_proofs` (facts resting on a proof that failed): a result is genuinely proved when it
+succeeds with no open proof and `used_sorry` false. A step whose text continues a comment or
+string the earlier text left open fails in both modes, since Isabelle reads it as part of that.
+ `/healthz` is liveness, `/readyz` readiness (200 once the gateway JVM is
 up), `/` the version and pool summary, `/docs` the interactive API, `/metrics` Prometheus,
 `/admin` the console, `GET /api/v1/symbols` Isabelle's own symbol table (for clients that compare theory text; no copies), `GET /api/v1/memory` the memory tier and every session's attributed
 memory.
@@ -133,6 +158,12 @@ found a proof the one-liner could not reconstruct; and a split of a failed conju
 universal, implication or equivalence into `intro` leaves attacked in a second pass.
 `parallel` sibling sessions share the work under the memory-tier slots. Each row says
 which stage settled it and carries the goal text; the status carries the stage counts.
+A proof found is checked against Isabelle's own records: a row is proved only when Isabelle
+accepts the proof at its place and the proof's own theorem rests on no `sorry`; when the job
+ends, one load of `patched_text` confirms the rows and gives each lemma Isabelle's verdict
+(`proved`, `rests_on_sorry` with any `sorry` lines left, or `cannot_be_read` with its cause:
+a failed proof, an unnamed statement, or a record that could not be read). Another oracle than
+`sorry`'s (`eval`, `normalization`) is accepted, as Isabelle accepts it, and named in `oracles`.
 
 ### The Python client
 

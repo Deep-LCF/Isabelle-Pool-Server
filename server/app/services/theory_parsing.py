@@ -133,3 +133,13 @@ def suggested_field(imports: List[str]) -> Optional[str]:
         if s in sessions:
             return s
     return sessions[0] if sessions else None
+
+
+def build_theory_header(name: str, imports: List[str]) -> str:
+    """Build a valid Isar `theory <name> imports ... begin` header. Session-qualified
+    imports (HOL-Number_Theory.Number_Theory) contain '-'/'.' and MUST be quoted, else
+    Isabelle splits them; the quoting lives here so every client gets it right."""
+    def q(i: str) -> str:
+        return i if re.fullmatch(r"[A-Za-z][\w']*", i) else f'"{i}"'
+    names = [n for n in (imports or []) if n] or ["Main"]
+    return f"theory {name} imports {' '.join(q(n) for n in names)} begin"

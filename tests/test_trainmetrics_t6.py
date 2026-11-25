@@ -1,8 +1,9 @@
 """Training metrics stage 6a: the T6a cell — the D9 candidates, problems,
 the group on a fake server (checkpoint, candidates in a seeded order, a kept
-one restored, integrity reads), advances retried once at the maximum budget,
-a dead prover and a failed restore stopping the file, and the summary (both
-rates, shares, per candidate, matched files)."""
+one restored, integrity reads), a dead prover and a failed restore stopping
+the file, and the summary (both rates, shares, per candidate, matched files).
+A failed advance is not retried since the owner's E3 (2026-11-20): it stops
+the file, test_round2_decisions_eval.py."""
 
 from __future__ import annotations
 
@@ -100,7 +101,10 @@ class Fake:
         return {}
 
     async def memory_status(self):
-        return {"state": "ok", "memory": {"used_mb": 1.0}, "builds_in_flight": {}}
+        # round 4+ facts: a T6 cell refuses a server without `admission` (Q6 (ii) (a))
+        return {"state": "ok", "memory": {"used_mb": 1.0}, "builds_in_flight": {},
+                "admission": {"enforced": True, "sessions": {}, "build": {"admit": True}},
+                "sessions": []}
 
 
 def _setup(tmp_path, names=("Ta", "Tb")):
@@ -270,26 +274,6 @@ def test_a_leftover_after_the_group_fails_the_check(tmp_path):
     ]
     assert s["stopped"] == [("Ta", 0, "integrity_failed")]
     assert s["rollouts"] == 0 and s["integrity"]["rollouts_in_failed_groups"] == 8
-
-
-def test_an_advance_is_retried_once_at_the_maximum_budget(tmp_path):
-    files, census, originals = _setup(tmp_path, names=("Ta",))
-    cf = files[0]
-    srv = Fake(
-        originals, flaky={cf.blocks[0]: 2}
-    )  # the corpus candidate and the advance fail once each
-    body = _cell(tmp_path, srv, files, census, workers=1)
-    adv = [e for e in _events(tmp_path) if e["kind"] == "advance"]
-    assert [e.get("retried", False) for e in adv[:2]] == [False, True]
-    assert adv[1]["proved"] and adv[1]["budget_s"] == 600.0
-    assert (
-        body["summary"]["advances"]["retried"] == 1 and not body["summary"]["stopped"]
-    )
-    srv = Fake(
-        originals, flaky={cf.blocks[0]: 3}
-    )  # the retry fails too: the file stops
-    body = _cell(tmp_path, srv, files, census, workers=1, name="c2")
-    assert body["summary"]["stopped"] == [("Ta", 0, "advance_failed")]
 
 
 def test_a_dead_prover_or_a_failed_restore_stops_the_file(tmp_path):

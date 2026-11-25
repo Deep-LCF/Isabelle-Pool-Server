@@ -160,8 +160,9 @@ def snippet_t12(
         "context at acquisition), so a cold acquisition precedes every file: the rate "
         "including acquire + enter sits well below the verify-only rate, by the acquire "
         "share shown — that is the cost of per-file contexts, not of verification. Files "
-        "whose acquisition was refused (after retries) are left out of the census-relative "
-        "numbers and counted as skipped.",
+        "whose acquisition was refused are left out of the census-relative numbers and "
+        "counted as skipped (a refused acquisition is not retried since 2026-11-20; before, "
+        "it was retried after Retry-After, and `acquire_retries` counts those retries).",
         "",
         "| W | census work rate | speedup | efficiency | chunks/min (verify only) | commands/min | "
         "chunks/min (incl. acquire + enter) | acquire share | skipped files | slowdown vs census | "

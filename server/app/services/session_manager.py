@@ -4,14 +4,16 @@ import asyncio
 import threading
 import uuid
 from collections import OrderedDict
-from typing import List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
-from server.repl.src.python.repl_backend_gateway import ReplBackendGatewayProcess
+from server.repl.src.python.repl_backend_gateway import ReplBackend, ReplBackendGatewayProcess
 from server.repl.src.python.thy_init import ThyInit
 from server.app.core.config import Memory, Server, Timeouts
 from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
-from server.app.errors import GatewayUnavailable, PoolExhausted, SessionBusyError, SessionNotFound, SessionStartError
+from server.app.errors import GatewayUnavailable, PoolExhausted, SessionBusyError, SessionStartError
+from server.app.services.backend_reaper import BackendReaperMixin
+from server.app.services import clean_start, memory_gc, memory_plan, oom_ranking
 from server.app.services.memory_monitor import MemoryMonitor
 from server.app.services.fill_sorries import FillJobMixin
 from server.app.services.memory_policy import MemoryPolicyMixin
@@ -30,7 +32,7 @@ from server.app.services.session_manager_helpers import (
 logger = get_logger(__name__)
 
 
-class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin):
+class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin, BackendReaperMixin):
 
     def __init__(
         self,
@@ -50,6 +52,8 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
 
         self._lru: "OrderedDict[uuid.UUID, _Isabelle_Session]" = OrderedDict()
         self._lock = threading.Lock()
+        # tags of the backend creations in flight (backend_reaper.py), under _lock
+        self._creating_tags: Set[str] = set()
         self._cleanup_task: Optional[asyncio.Task] = None
 
         # Container-aware memory management (replaces the old Scala JVM-heap
@@ -69,7 +73,6 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         # Big-step builds: bounded by their own knob (default 1) and gated by
         # memory in verify_big_step_build — not derived from the session pool.
         self.build_verifier = BuildVerifier(
-            isabelle_bin="isabelle",
             max_concurrent_builds=Server.MAX_CONCURRENT_BIGSTEP_BUILDS,
             build_jobs_per_request=1,
             temp_parent=Path("/tmp"),
@@ -122,6 +125,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
             except Exception:
                 logger.exception("error awaiting cancelled cleanup task")
             self._cleanup_task = None
+        await memory_gc.stop_pass(self)  # no GC starts on a session being closed (MEM6-2)
 
         with self._lock:
             sessions = list(self._lru.values())
@@ -199,71 +203,35 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 logger.exception("failed to prepare initial theory file")
                 raise RuntimeError(f"{where}: failed to generate initial theory file: {e}") from e
 
-            # Memory admission control: before allocating a new backend (the real
-            # memory consumer), make sure the container has room. Reclaim idle
-            # sessions first; only refuse if pressure persists with nothing idle
-            # left to evict. Busy/leased sessions are never touched.
-            if self.memory_management_enabled:
-                # Budget (batch 3): reserved in-flight work + this field's estimate,
-                # applied to relief AND the decision (review aa860ea B1).
-                extra = self.session_budget_bytes(normalized_field)
-                snap = await asyncio.to_thread(
-                    self._relieve_memory_pressure, where, extra
-                )
-                # Teardown -> cgroup accounting lags (poly exit, kernel reclaim):
-                # retry briefly before refusing, so a close immediately followed
-                # by a create does not 503 on a stale snapshot.
-                retries = Memory.ADMISSION_RETRIES
-                while (
-                    not self.admits_session(snap, normalized_field, extra)
-                    and retries > 0
-                ):
-                    retries -= 1
-                    await asyncio.sleep(Memory.ADMISSION_RETRY_DELAY_S)
-                    snap = await asyncio.to_thread(
-                        self._relieve_memory_pressure, where, extra
-                    )
-                # The decision: recompute the budget AFTER the awaits above (a
-                # concurrent create may have reserved meanwhile) and reserve
-                # with no await in between, so the next create sees this one.
-                extra = self.session_budget_bytes(normalized_field)
-                if not self.admits_session(snap, normalized_field, extra):
-                    raise self.create_refused(
-                        where, snap
-                    )  # MemoryPressure: 503 + facts
+            # Admission, before any prover starts (the replacement round, M3): the plan on a
+            # fresh reading (the pool, the host floor, the budget), its closes, one read, the
+            # same function's decision; then reserve with no await in between.
+            await memory_plan.admit_create(self, where, normalized_field)
             session_id = uuid.uuid4()
-
+            tag = str(session_id)  # the backend's tag in the JVM (backend_reaper.py)
+            self.begin_backend_create(tag)
             # Reserved here, the line before the try whose finally releases it
             # (structural: nothing can leak the reservation — review 0710afc S1).
             self.creates_in_flight += 1
             try:
                 logger.info("creating raw backend for session_id=%s", session_id)
 
-                def _create_backend():
+                def _create_backend() -> ReplBackend:
                     # ALL Py4J traffic (including building the ArrayList) stays
                     # in this worker thread: a synchronous gateway call on the
                     # event loop froze the whole server when the JVM was busy.
-                    with _gateway_lock:
-                        java_list = self.gateway.gateway.jvm.java.util.ArrayList()
-                        for thy in loaded_theories:
-                            java_list.add(thy)
-                        java_dirs = self.gateway.gateway.jvm.java.util.ArrayList()
-                        for d in (session_dirs or []):
-                            java_dirs.add(d)
-                        return self.gateway.get_repl_backend_with_initial_theories(
-                            show_states=Server.SHOW_STATES,
-                            enable_cache=Server.ENABLE_CACHE,
-                            max_cache_size=Server.MAX_CACHE_SIZE,
-                            initial_thys=java_list,
-                            field=normalized_field,
-                            session_dirs=java_dirs,
-                        )
+                    return self.create_tracked_backend(
+                        tag, loaded_theories, session_dirs, normalized_field
+                    )
 
                 try:
                     raw_backend = await asyncio.wait_for(
                         asyncio.to_thread(_create_backend),
                         timeout=Timeouts.SESSION_CREATE,
                     )
+                except BaseException:  # timeout, error, cancelled request: the JVM may
+                    self.abandon_backend_soon(tag)  # still be starting this prover
+                    raise
                 finally:
                     # the backend exists (or creation failed): release the reservation
                     self.creates_in_flight -= 1
@@ -287,6 +255,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
             try:
                 backend = ThreadedBackend(raw_backend, name=f"isabelle-{session_id.hex[:8]}")
             except Exception as e:
+                self.abandon_backend_soon(tag)
                 logger.exception("failed to create threaded backend for session_id=%s", session_id)
                 raise RuntimeError(f"{where}: failed to create threaded backend for session {session_id}: {e}") from e
 
@@ -302,7 +271,10 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                     task_group=task_group,
                 )
             except Exception as e:
-                backend.close()
+                try:
+                    await asyncio.to_thread(backend.close)
+                finally:  # also when the request is cancelled during the close
+                    self.end_backend_create(tag)
                 logger.exception("failed to create session object for session_id=%s", session_id)
                 raise RuntimeError(f"{where}: failed to create session object for session {session_id}: {e}") from e
 
@@ -311,6 +283,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 pool_full = False
                 with self._lock:
                     self._lru[session_id] = session
+                    self._creating_tags.discard(tag)  # owned by the registry from now on
                     if lease_id is not None:
                         session.acquire_lease(lease_id)
                     self._lru.move_to_end(session_id, last=True)
@@ -333,30 +306,30 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                             self._lru.pop(session_id, None)
                             pool_full = True
                             break
-                        evict_targets.append(
-                            (candidate_id, self._lru.pop(candidate_id))
-                        )
+                        evict_targets.append((candidate_id, self.pop_ended_locked(candidate_id, (
+                            "the server evicted it to make room: the pool was full and it was idle"))))
                 if pool_full:
                     metrics.pool_exhausted.labels("all_busy").inc()
-                    session.close()
+                    await asyncio.to_thread(session.close)
                     raise PoolExhausted(
                         f"Session pool is full ({self.pool_size} sessions) "
-                        f"and all sessions are actively processing requests or leased. "
-                        f"Try again later or increase ISABELLE_POOL_SIZE."
+                        f"and all sessions are actively processing requests or leased; nothing "
+                        f"was created. Whether a retry helps is unknown: the caller decides (or "
+                        f"raises ISABELLE_POOL_SIZE)."
                     )
                 # Close evicted sessions OUTSIDE the lock.
                 for oldest_id, oldest in evict_targets:
                     try:
                         with logging_context(session_id=oldest_id, field=oldest.field):
                             logger.info("evicting idle LRU session because pool is full")
-                            oldest.close()
+                            await asyncio.to_thread(oldest.close)
                             metrics.sessions_evicted.labels("lru").inc()
                     except Exception:
                         logger.exception("failed to close evicted session session_id=%s", oldest_id)
             except PoolExhausted:
                 raise  # propagate without wrapping
             except Exception as e:
-                session.close()
+                await asyncio.to_thread(session.close)
                 logger.exception("failed to register session session_id=%s", session_id)
                 raise RuntimeError(f"{where}: failed to add session {session_id} to session manager: {e}") from e
 
@@ -387,7 +360,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
             dependencies=dependencies,
             field=normalized_field,
             timeout=timeout,
-            admit=lambda: self.build_admit("bigstep"),
+            admit=lambda within=None: self.build_admit("bigstep", within),  # bounded (E1)
         )
 
     async def create_session(
@@ -397,11 +370,8 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
     ) -> _Isabelle_Session:
         try:
             return await self._create_session(theories, field)
-        except PoolExhausted:
-            raise  # preserve 503 mapping (pool full / memory pressure)
-        except Exception as e:
-            logger.exception("create_session failed")
-            raise SessionStartError(f"{self._where('create_session')}: Failed to create session: {e}") from e
+        except Exception as e:  # pool full, memory and gateway keep their 503 (G24)
+            raise self.start_failed(self._where("create_session"), e) from e
 
     async def create_leased_session(
         self,
@@ -419,11 +389,8 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 dependency_extra=dependency_extra,
             )
             return session, lease_id
-        except PoolExhausted:
-            raise  # preserve 503 mapping (pool full / memory pressure)
-        except Exception as e:
-            logger.exception("create_leased_session failed")
-            raise SessionStartError(f"{self._where('create_leased_session')}: Failed to create leased session: {e}") from e
+        except Exception as e:  # pool full, memory and gateway keep their 503 (G24)
+            raise self.start_failed(self._where("create_leased_session"), e) from e
 
     def _find_and_lease_session_locked(
         self,
@@ -437,16 +404,18 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         """Find a matching session and atomically attach the lease while holding the manager lock."""
         target_key = self.build_dependency_key(theories, field, extra=dependency_extra)
         for sid, session in reversed(self._lru.items()):
-            if session.status != SessionStatus.ACTIVE:
-                continue
+            if session.status != SessionStatus.ACTIVE or getattr(session, "poisoned", False):
+                continue  # a poisoned session is never handed out again (IR-29); the sweep discards it
             if session.leased:
                 continue
             if session.dependency_key != target_key:
                 continue
-            if not reuse_dirty and len(session.command_history) > 0:
-                continue
+            if not reuse_dirty and (session.command_history or getattr(session, "__dict__", {}).get("used")):
+                continue  # history, or any call under a lease (audit F13)
             if not session.try_acquire_lease(lease_id):
                 continue
+            clean_start.new_lease(self, session)  # the previous holder's state, a suspension's mark
+            oom_ranking.rank_session(session)  # leased: 500 (L10, F3)
             self._lru.move_to_end(sid, last=True)
             logger.info(
                 "found existing session and leased it atomically session_id=%s dependency_key=%s lease_id=%s",
@@ -510,11 +479,12 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
             )
             return existing, True, lease_id
 
-        new_session = await self._create_session(
-            initial_thys=theories, field=field, lease_id=lease_id,
-            session_dirs=session_dirs, task_group=task_group,
-            dependency_extra=dependency_extra,
-        )
+        try:  # a creation that fails says so, not "Internal server error" (G23)
+            new_session = await self._create_session(
+                initial_thys=theories, field=field, lease_id=lease_id, session_dirs=session_dirs,
+                task_group=task_group, dependency_extra=dependency_extra)
+        except Exception as e:
+            raise self.start_failed(self._where("acquire_session"), e) from e
         logger.info(
             "session leased (new) session_id=%s lease_id=%s",
             new_session.session_id, lease_id,
@@ -531,15 +501,17 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         with self._lock:
             session = self._lru.get(sid)
             if session is None:
-                raise SessionNotFound(f"Session {sid} not found")
+                raise self.missing(sid, lease_id)
             if session.status == SessionStatus.CLOSED:
-                raise SessionNotFound(f"Session {sid} is closed")
+                raise self.missing(sid, lease_id)
             session.require_lease(lease_id)
             if session.in_use:
                 raise SessionBusyError(f"Session {sid} is busy and cannot be released")
             self.cancel_job_nowait(sid)  # after lease + busy checks (reviews B1, S1)
+            self.forget_job(sid)  # the job was this lease's: the next holder never reads it (J11)
             session.release_lease()
             self._lru.move_to_end(sid, last=True)
+            oom_ranking.rank_session(session)  # no lease: 800 (L10, F3)
         with logging_context(session_id=sid, field=session.field):
             logger.info("releasing session lease back to pool")
         return True
@@ -554,11 +526,11 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         sid = self._normalize_session_id(session_id)
         with self._lock:
             if sid not in self._lru:
-                raise SessionNotFound(f"Session {sid} not found")
+                raise self.missing(sid, lease_id)
 
             session = self._lru[sid]
             if session.status == SessionStatus.CLOSED:
-                raise SessionNotFound(f"Session {sid} is closed")
+                raise self.missing(sid, lease_id)
             if require_lease:
                 session.require_lease(lease_id)
 
@@ -571,21 +543,27 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         *,
         lease_id: Optional[str] = None,
         require_lease: bool = True,
+        reason: str = "it was closed by its client",
+        fill_job: Optional[Dict[str, Any]] = None,
+        still: Optional[Callable[[Any], bool]] = None,
     ) -> bool:
         sid = self._normalize_session_id(session_id)
         with self._lock:
             session = self._lru.get(sid)
             if session is None:
-                raise SessionNotFound(f"Session {sid} not found")
+                raise self.missing(sid, lease_id)
             if session.status == SessionStatus.CLOSED:
-                raise SessionNotFound(f"Session {sid} is closed")
+                raise self.missing(sid, lease_id)
+            if still is not None and not still(session):  # the reaper's judgment no longer holds (C1)
+                return False
             if require_lease:
                 session.require_lease(lease_id)
             if session.in_use:
                 raise SessionBusyError(f"Session {sid} is busy and cannot be closed")
-            self.cancel_job_nowait(sid)  # after lease + busy checks (reviews B1, S1)
-            self._lru.pop(sid, None)
-            self.forget_job(sid)  # S4: registry pruned with the session
+            # after lease + busy checks (reviews B1, S1): the end stops and forgets its fill job
+            self.pop_ended_locked(  # its next caller is told why (G22, J-N2); a reaped job's
+                sid, reason, getattr(session, "lease_id", None),  # last state to its lease only
+                **({"fill_job": fill_job} if fill_job is not None else {}))
             if session.in_use:
                 self._lru[sid] = session
                 self._lru.move_to_end(sid)

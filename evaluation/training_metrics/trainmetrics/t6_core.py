@@ -8,7 +8,8 @@ Every call is an *event* ``{worker, stem, kind, t_start, wall_s, ...}`` in one
 list for the cell — kinds ``acquire``, ``enter``, ``advance`` (``phase``
 ``prefix`` before the file's first problem), ``checkpoint``, ``rollout``,
 ``restore``, ``integrity``, ``rollback`` (an advance kept unproved, undone
-before its retry) and ``close`` (the session's, review f0d85df S2) — so the
+before its larger-budget try), ``admit_wait`` (the wait for the server's word
+before that try) and ``close`` (the session's, review f0d85df S2) — so the
 rates and time shares are computed from the timestamps
 (:mod:`trainmetrics.metrics_t6`).
 
@@ -17,9 +18,19 @@ rates and time shares are computed from the timestamps
   ``memory``, ``prover_died``, ``session_gone`` and ``error`` are their own
   classes outside the rollout counts. A dead session (prover died, or 404)
   stops the file, as does a restore that fails.
-- **Advance (S5):** a corpus block the census proved that does not prove is
-  retried once at the maximum budget (600 s); if it still does not prove the
-  file stops with ``advance_failed``.
+- **Advance (S5; B6):** a corpus block the census proved that does not prove
+  is tried once more at the maximum budget (600 s, its event marked
+  ``retried``), gated by the server's facts, not by a timer (owner,
+  2026-11-21, decision 3 M6): ``GET /api/v1/memory`` is read until the server
+  says it would run a step on the file's session (``memscale.admission.
+  step_admits``: the server's rule for that session's next call, read from
+  its own row: refused only while it is ``suspended`` and the tier is
+  critical; the server-wide suspension flag is not read, re-audit EVAL3-1;
+  a poll every ``ADMIT_POLL_S`` for at most ``ADMIT_MAX_S``), as an
+  ``admit_wait`` event. If the bound is reached, or the try does not prove,
+  the file stops with ``advance_failed``. Cells run between f74d582
+  (2026-11-20, E3) and this change stopped the file at the first failed
+  advance; cells before f74d582 retried at once.
 - **Integrity (S1, stage 6a):** the node source hash before the checkpoint
   and again at the group's end, after its last candidate (and restore): they
   must be equal, so any text a restore or a discard left behind shows; if not,
@@ -40,19 +51,27 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
+from memscale.admission import (  # pylint: disable=wrong-import-order
+    ADMIT_MAX_S,
+    ADMIT_POLL_S,
+    step_admits,
+    wait_until_admitted,
+)
+
 from . import mutate
 from .corpus import CorpusFile
 from .replay import (
     BUDGET_MAX_S,
     BlockRecord,
     SessionRef,
-    _acquire_retrying,
+    acquire_once,
     open_session,
+    refusal_of,
     verify_block,
     verify_in_file,
 )
 from .seeds import split_statement
-from .t5_core import DEAD, _source_hash, classify
+from .t5_core import DEAD, _source_hash, classify, restore_answer
 
 COUNTED = ("proved", "kept_unproved", "failed", "timed_out")
 KEPT = ("proved", "kept_unproved")
@@ -85,9 +104,10 @@ class FileRecord:  # pylint: disable=too-many-instance-attributes
     problems: List[int] = field(default_factory=list)
     groups_done: int = 0
     session_id: str = ""
-    acquire_retries: int = 0
+    acquire_retries: int = 0  # always 0 since E3 (no retry); kept for the schema
     acquire_wait_s: float = 0.0
     acquire_error: Optional[str] = None
+    acquire_refusal: Optional[Dict[str, Any]] = None  # the server's answer (refusal_of)
     enter_error: Optional[str] = None
     stopped: Optional[str] = None  # why the file stopped early
     t_start: float = 0.0
@@ -172,13 +192,15 @@ async def advance(ctx: FileCtx, i: int, phase: str) -> Optional[str]:
         return blk.error_kind
     if blk.proved or not row.get("proved"):
         return None
+    if not await _admitted(ctx, i, phase):  # the server's word, not a timer (B6)
+        return "advance_failed"
     if classify(blk) == "kept":  # in the document but not proved: undo first
         await ctx.call(
             "rollback",
             ctx.client.rollback(ctx.sess.session_id, lease_id=ctx.sess.lease_id),
             index=i,
         )
-    retry = await verify_block(
+    again = await verify_block(  # once, at the maximum budget
         ctx.client,
         ctx.sess,
         ctx.cf.blocks[i],
@@ -188,10 +210,26 @@ async def advance(ctx: FileCtx, i: int, phase: str) -> Optional[str]:
         census_commands=row.get("n_commands"),
         budget_s=BUDGET_MAX_S,
     )
-    ctx.verify_event("advance", retry, phase=phase, census_proved=True, retried=True)
-    if retry.error_kind in DEAD:
-        return retry.error_kind
-    return None if retry.proved else "advance_failed"
+    ctx.verify_event("advance", again, phase=phase, census_proved=True, retried=True)
+    if again.error_kind in DEAD:
+        return again.error_kind
+    return None if again.proved else "advance_failed"
+
+
+async def _admitted(ctx: FileCtx, i: int, phase: str) -> bool:
+    """Read the server's memory facts until it says it would run a step on the
+    file's session, then say whether to try (``admit_wait`` event)."""
+    read = getattr(ctx.client, "memory_status", None)
+    t_start, t0 = time.time(), time.monotonic()
+    gate = await wait_until_admitted(
+        read,
+        lambda facts: step_admits(facts, ctx.sess.session_id),
+        poll_s=ADMIT_POLL_S,
+        max_s=ADMIT_MAX_S,
+    )
+    ctx.add("admit_wait", t_start, time.monotonic() - t0, index=i, phase=phase,
+            **gate.as_dict())
+    return gate.try_call
 
 
 def candidates_t6a(block: str) -> List[Tuple[str, Optional[str]]]:
@@ -263,11 +301,8 @@ def group_t6a(budget_s: float) -> Group:
                 continue
             res = await ctx.call(
                 "restore",
-                ctx.client.restore_checkpoint(
-                    ctx.sess.session_id,
-                    int(cp["checkpoint_id"]),
-                    lease_id=ctx.sess.lease_id,
-                ),
+                restore_answer(ctx.client, ctx.sess.session_id, int(cp["checkpoint_id"]),
+                               ctx.sess.lease_id),
                 index=i,
             )
             if not res.get("success"):
@@ -330,16 +365,17 @@ class CellCtx:  # pylint: disable=too-many-instance-attributes
 async def _acquire(
     cell: CellCtx, cf: CorpusFile, rec: FileRecord
 ) -> Optional[Dict[str, Any]]:
-    """The file's session (refusals retried, as T1), as an ``acquire`` event;
-    None when it could not be had."""
+    """The file's session, asked for once (a refusal is not retried, owner
+    2026-11-20, E3), as an ``acquire`` event; None when it could not be had."""
     t_start, t0 = time.time(), time.monotonic()
     acq: Optional[Dict[str, Any]] = None
     try:  # a stop (CancelledError) propagates; the acquire closes what it got
-        acq, rec.acquire_retries, rec.acquire_wait_s = await _acquire_retrying(
+        acq = await acquire_once(
             cell.client, cf, cell.heap, f"trainmetrics-t6-w{rec.worker}"
         )
     except Exception as exc:  # pylint: disable=broad-exception-caught
         rec.acquire_error = f"{type(exc).__name__}: {exc}"[:300]
+        rec.acquire_refusal = refusal_of(exc)
     cell.events.append(
         {
             "worker": rec.worker,
@@ -350,6 +386,7 @@ async def _acquire(
             "retries": rec.acquire_retries,
             "wait_s": rec.acquire_wait_s,
             "error": rec.acquire_error,
+            "refusal": rec.acquire_refusal,
         }
     )
     return acq

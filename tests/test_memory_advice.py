@@ -173,8 +173,12 @@ def test_translate_memory_pressure_payload():
         ]
     )
     out = translate_http_error(_err(503, facts), reg, "conn", tools=TOOLS)
-    assert out["error"] == "memory_pressure" and out["state"] == "critical"
+    # the tier is memory_state; state is what the call left (M3: an older server's body,
+    # whose state was the tier, admitted nothing)
+    assert out["error"] == "memory_pressure" and out["memory_state"] == "critical"
+    assert out["state"] == "unchanged"
     assert out["memory"] == {
+        "used_mb": 12600.0,
         "pressure_pct": 88.0,
         "available_mb": 1200.0,
         "limit_mb": 14336.0,

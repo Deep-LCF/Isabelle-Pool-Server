@@ -11,6 +11,7 @@ No Isabelle backend needed — subprocess/Py4J/gateway are fakes.
 """
 from __future__ import annotations
 
+import io
 import threading
 
 import pytest
@@ -38,7 +39,9 @@ class _FakePopen:
     def __init__(self, *args, **kwargs):
         self.kwargs = kwargs
         self.stdout = _FakeStream(["37963\n", "jvm says hello\n"])
+        self.stdin = io.StringIO()  # the token and settings message (REPL-34)
         self.returncode = None
+        self.pid = 999_999_999  # no such process: the gateway group is not protected
 
     def poll(self):
         return self.returncode
@@ -100,6 +103,7 @@ def _bare_manager(gateway):
     mgr.gateway = gateway
     mgr._lock = threading.Lock()
     mgr._lru = {}
+    mgr._creating_tags = set()
     mgr.thy_init = object()
     return mgr
 
@@ -121,8 +125,10 @@ def test_backend_creation_wall_timeout(monkeypatch):
     mgr.gateway = object()
     mgr._lock = threading.Lock()
     mgr._lru = {}
+    mgr._creating_tags = set()
     mgr.thy_init = object()
     mgr.memory_management_enabled = False
+    mgr.pool_size = 24  # the pool is checked before a prover starts (the replacement round, M3)
 
     # Shrink the budget so the test doesn't actually wait 600 s.
     monkeypatch.setattr(Timeouts, "SESSION_CREATE", 0.2)

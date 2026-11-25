@@ -7,8 +7,44 @@ from typing import Any
 
 import httpx
 
-from ._base import BASE_URL, ClientBase, extract_theory_name
+from ._base import BASE_URL, ClientBase, extract_theory_name, raise_for_answer
 
+# How long the client waits beyond the request budget of verify_chunk. It must cover the
+# server's worst case past the budget, or the client gives up first on a call the server
+# finishes (CLI-2; REPL-11): two post-report probes (2 x 20 s at the default
+# ISABELLE_REPL_SUBGOALS_TIMEOUT), the server's grace (10 s), the request hooks (the death
+# check's session_phase up to 5 s, the memory probe up to 15 s), plus a margin. The client
+# imports nothing from the server; tests/test_client_verify_chunk_grace.py checks the sum.
+VERIFY_CHUNK_GRACE_S = 90.0
+# The server's wait for one call past its budget: the lock wait and the run each allow
+# report_call_wait_s(t) = t + 2 x (probe budget + 2 snapshot waits) + grace (90 s at the
+# defaults), plus the hooks. A client that gave up sooner saw a bare ReadTimeout instead of
+# the server's 409 or 504 answer (caller-reporting G46). The client imports nothing from the
+# server; tests/test_client_verify_chunk_grace.py ties these to the server's values.
+SERVER_CALL_MARGIN_S = VERIFY_CHUNK_GRACE_S
+HOOKS_MARGIN_S = 30.0
+SLEDGEHAMMER_GRACE_MIN_S, SLEDGEHAMMER_MARGIN_S = 30.0, 25.0  # sledgehammer_budget
+
+
+def server_wait_s(budget: float) -> float:
+    """How long a client waits for a call with request budget ``budget`` (s)."""
+    return 2 * (budget + SERVER_CALL_MARGIN_S) + HOOKS_MARGIN_S
+
+
+def sledgehammer_wait_s(timeout_s: float) -> float:
+    """The slot and lock wait, then the run, each the ATP budget plus its grace and margin."""
+    one = timeout_s + max(SLEDGEHAMMER_GRACE_MIN_S, timeout_s / 2.0) + SLEDGEHAMMER_MARGIN_S
+    return 2 * one + HOOKS_MARGIN_S
+
+
+
+#: How long past a big-step request's own ``timeout`` the client waits for its answer (round 2
+#: fixes C1, re-audit BIG2-4). The server answers a build that timed out only after it has
+#: killed the build's process group and reaped it (``build_verify.kill_build_tree``: SIGTERM,
+#: then SIGKILL, then a reap bounded by 30 s), and the answer (200 ``larger_timeout``, 503
+#: ``bigstep_time_cut``) must reach the caller instead of a client timeout. At least that kill
+#: bound, with room for the request's own setup.
+BIGSTEP_ANSWER_GRACE_S = 60.0
 
 class ExecutionMixin(ClientBase):
     async def execute_command(
@@ -27,9 +63,9 @@ class ExecutionMixin(ClientBase):
             headers=self._lease_headers(lease_id),
             # HTTP timeout must exceed the server-side command budget, else the
             # client aborts exactly when the server would report the timeout.
-            timeout=budget + 30.0,
+            timeout=server_wait_s(budget),
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def diagnostic(
@@ -58,9 +94,9 @@ class ExecutionMixin(ClientBase):
             json_body={"command": command, "timeout": budget},
             headers=self._lease_headers(lease_id),
             # grace beyond the server-side budget (same rationale as verify_chunk)
-            timeout=budget + 30.0,
+            timeout=server_wait_s(budget),
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def verify_chunk(
@@ -84,10 +120,10 @@ class ExecutionMixin(ClientBase):
             f"{BASE_URL}/{session_id}/verify_chunk",
             json_body={"chunk": chunk, "timeout": budget},
             headers=self._lease_headers(lease_id),
-            # client waits a bit beyond the server's wall budget (server bounds the work)
-            timeout=(budget + 60.0) if budget is not None else None,
+            # the server's worst case past the budget, plus a margin (VERIFY_CHUNK_GRACE_S)
+            timeout=server_wait_s(budget) if budget is not None else None,
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def get_last_report(
@@ -131,9 +167,9 @@ class ExecutionMixin(ClientBase):
             json_body={"text": text, "thy_name": thy_name, "imports": imports,
                        "timeout": budget, "report": report},
             headers=self._lease_headers(lease_id),
-            timeout=(budget + 60.0) if budget is not None else None,
+            timeout=server_wait_s(budget) if budget is not None else None,
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     @staticmethod
@@ -188,13 +224,32 @@ class ExecutionMixin(ClientBase):
         """Run Isabelle's sledgehammer on the current proof goal.
 
         Returns a dict with keys: success (bool), suggestions (list of strings),
-        raw_output (str), execution_time (float).
+        raw_output (str), execution_time (float), outcome, method, rests_on_sorry.
+
+        ``success`` and ``outcome == "proved"`` only for a suggestion whose own closed theorem
+        holds no ``sorry`` (design A: Isabelle's oracles of the theorem the suggestion closes at
+        its subgoal, read as ``thm_oracles`` reads them; a sorry is the oracle ``skip_proof``);
+        ``method`` is the first such one. An ``apply`` or ``prefer i apply`` suggestion (a goal
+        with two or more subgoals) is checked on its subgoal as a ``by`` is. What the goal
+        already rested on before the suggestion is not counted. A suggestion whose theorem holds
+        ``skip_proof``, or that could not be checked, is listed only in ``rests_on_sorry``
+        (``[{method, lemmas, reason}]``: the sorried theorems the walk of its theorem names,
+        possibly none, or why the check could not run): ``suggestions`` and ``raw_output`` never
+        show it. When every suggestion is such one, ``outcome`` is ``"rests_on_sorry"`` (or
+        ``"error"`` when none could be checked), ``error`` says why, and ``retry`` is
+        ``change_input`` (each rests on sorry) or ``unknown`` (a check could not run).
+
+        An assumption the suggestion uses (an ``obtain``/``consider`` fact, a case premise, a
+        ``subgoal`` premise) is no theorem: its sorry is in the lemma around it, not in the
+        suggestion's theorem, so the suggestion is offered, as Isabelle accepts it, and the step
+        that uses it reports ``used_sorry``. The check's known limits are listed once, in
+        ``client/fill_limits.py``.
 
         The session must already be in an active proof state.
         """
         # Grace covers both the prover run AND time queued on the server-wide
         # sledgehammer semaphore (requests wait there before the ML call starts).
-        http_timeout = timeout_s + 120.0
+        http_timeout = sledgehammer_wait_s(timeout_s)  # G46
         response = await self._request(
             "POST",
             f"{BASE_URL}/{session_id}/sledgehammer",
@@ -202,7 +257,7 @@ class ExecutionMixin(ClientBase):
             headers=self._lease_headers(lease_id),
             timeout=http_timeout,
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def sledgehammer_at(
@@ -210,15 +265,18 @@ class ExecutionMixin(ClientBase):
         lease_id: str | None = None,
     ) -> dict[str, Any]:
         """Position-explicit sledgehammer (overlay; no text edits):
-        ``{found, results}`` or ``{found: False, error}``."""
+        ``{found, results, outcome, method, rests_on_sorry}`` or ``{found: False, error}``.
+        ``found`` only for a suggestion whose own closed theorem holds no ``sorry``; the others
+        are only in ``rests_on_sorry`` (``results`` never shows them), with ``state`` and
+        ``retry`` when none is offered, as for :meth:`sledgehammer`."""
         response = await self._request(
             "POST", f"{BASE_URL}/{session_id}/sledgehammer_at",
             json_body={"line": int(line), "subgoal": int(subgoal), "timeout_s": int(timeout_s)},
             headers=self._lease_headers(lease_id),
             # same grace as the tip endpoint: prover time + semaphore queueing
-            timeout=timeout_s + 120.0,
+            timeout=sledgehammer_wait_s(timeout_s),
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def fill_sorries(  # pylint: disable=too-many-arguments
@@ -241,7 +299,39 @@ class ExecutionMixin(ClientBase):
         """Start the server-side sledgehammer job on every ``sorry`` of ``text``
         (``POST …/fill_sorries``, 202). Returns the initial job state: ``status``,
         ``n``, ``eta_s``, ``queue_position``; poll with :meth:`fill_status`.
-        409 ``fill_in_flight`` while a job runs on the session."""
+        409 ``fill_in_flight`` while a job runs on the session.
+
+        Each proof found is checked before its row says ``proved`` (FILL2-10; design A, owner
+        2026-11-24): Isabelle accepts it at its place, and its own closed theorem rests on no
+        oracle. One that rests on ``sorry`` (a sorry lemma, by name or through the simpset, a
+        ``have … sorry`` fact, ``instance … sorry``, or another target of this job, which still
+        has ``sorry`` in the job's document) is ``rests_on_sorry``, and ``rests_on`` names the
+        sorried theorems; one whose check could not run is ``error`` with the reason;
+        ``patched_text`` never holds either. One that rests on another oracle (``eval``,
+        ``normalization``) is proved, as Isabelle accepts it, and ``oracles`` names it (owner D3). A row never waits on
+        another row. An assumption a proof uses (an ``obtain … sorry`` fact, a case premise of a
+        rule resting on ``sorry``) is no oracle of the proof's theorem: the row is proved, as
+        Isabelle accepts the step. When the job ends by itself, by a DELETE, or with only a
+        helper session lost, ``patched_text`` is loaded once in the job's own session (no load
+        starts past ``max_total_s``, at the critical memory tier while memory management is on,
+        or once a memory error suspended the session): each row says ``confirmed`` (true: the
+        load accepted its proof where it stands; false: Isabelle rejected it there, so it left
+        ``patched_text``, with Isabelle's error in ``reason``, and the text was loaded again;
+        null: no load covered it), and the body's ``final_check`` says whether the load ran,
+        why not, and whether the session's document now holds ``patched_text``. The load that
+        accepts every kept proof also reads Isabelle's record of each lemma of ``patched_text``:
+        ``lemmas: [{name, line, verdict, cause, rests_on, sorry_lines, oracles, error}]``, one per
+        theory-level goal statement, ``name`` as Isabelle's statement grammar reads it;
+        ``verdict`` is ``proved`` (no ``skip_proof`` in its record, no ``sorry`` left in its text;
+        another oracle such as ``eval`` named in ``oracles``), ``rests_on_sorry`` (``skip_proof``
+        in its record, ``rests_on`` naming the sorried theorems the walk names, or a ``sorry`` or
+        ``\<proof>`` left in its text, ``sorry_lines``, which an Isabelle build rejects even when
+        the record is clean; this is where an ``obtain … sorry`` fact or a case premise of a
+        sorried rule shows), or ``cannot_be_read`` with its ``cause``: ``failed_proof`` (a failed
+        proof or command, Isabelle's ``error``; ``oops``), ``unnamed`` (name it to have it read)
+        or ``read_failed`` (the record could not be read). ``lemmas`` is null when no load
+        ran (``final_check.cause`` says why), also in a 404's ``fill_job``. Known limits:
+        ``client.fill_limits.FILL_CHECK_LIMITS``."""
         body: dict[str, Any] = {
             "text": text,
             "mode": mode,
@@ -260,16 +350,27 @@ class ExecutionMixin(ClientBase):
             f"{BASE_URL}/{session_id}/fill_sorries",
             json_body=body,
             headers=self._lease_headers(lease_id),
-            timeout=load_timeout + 60.0,
+            timeout=server_wait_s(load_timeout),
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def fill_status(
         self, session_id: str, *, lease_id: str | None = None
     ) -> dict[str, Any]:
-        """The job state (``GET …/fill_sorries``): status, per-sorry results,
-        ``patched_text``, ``eta_s``, ``queue_position``, parked flags."""
+        """The job state (``GET …/fill_sorries``): status, per-sorry results (with
+        ``rests_on`` and ``confirmed``, see :meth:`fill_sorries`), ``patched_text``,
+        ``final_check``, ``lemmas`` (see :meth:`fill_sorries`), ``eta_s``,
+        ``queue_position``, parked flags, and ``stopping``: true while a cancel or a stop by the
+        server waits for the job's last step (ETA 0; no step starts; the status turns terminal
+        once that step left, a parallel job's helpers' too). Two fields say why, as words (read
+        them, never the ``error`` or ``reason`` texts): ``stopped_by`` (also in a 404's
+        ``fill_job``), null when the job ended by itself, else ``memory_error``, ``cancel``,
+        ``release``, ``close``, ``reap`` or ``session_lost``; ``final_check.cause``, null when the
+        load confirmed or was not needed, else ``max_total_s``, ``memory_critical`` (the tier
+        alone: no memory error), ``memory_error``, ``release``, ``close``, ``reap``,
+        ``session_lost``, ``job_error``, ``load_failed``, ``second_check`` or ``late_proof`` (a proof
+        that landed after the final load: the lemma verdicts were for the text that load read)."""
         return await self._get_json(
             f"{BASE_URL}/{session_id}/fill_sorries", lease_id=lease_id
         )
@@ -277,13 +378,17 @@ class ExecutionMixin(ClientBase):
     async def fill_cancel(
         self, session_id: str, *, lease_id: str | None = None
     ) -> dict[str, Any]:
-        """Cancel the session's job (``DELETE …/fill_sorries``)."""
+        """Cancel the session's job (``DELETE …/fill_sorries``). Returns the job's last state once
+        its last step has left the session. A session the server discarded meanwhile (its
+        prover died) raises ``ServerError`` 404 ``session_gone``, whose ``body["fill_job"]`` is
+        the job's record (``stopped_by: cancel``; ``final_check.cause: memory_error`` when the
+        prover ran out of memory), as a status read of that session gives."""
         response = await self._request(
             "DELETE",
             f"{BASE_URL}/{session_id}/fill_sorries",
             headers=self._lease_headers(lease_id),
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def verify_bigstep_text(
@@ -303,11 +408,11 @@ class ExecutionMixin(ClientBase):
         }
         if dependencies:
             payload["dependencies"] = dependencies
-        return await self._request(
+        return await self._request(  # the server answers a timed-out build after its kill (C1)
             "POST",
             f"{BASE_URL}/bigstep",
             json_body=payload,
-            timeout=timeout,
+            timeout=timeout + BIGSTEP_ANSWER_GRACE_S,
         )
 
     async def verify_bigstep_file(

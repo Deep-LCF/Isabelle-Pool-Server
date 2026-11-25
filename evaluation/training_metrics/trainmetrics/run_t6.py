@@ -29,6 +29,11 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from memscale.admission import (  # pylint: disable=wrong-import-order
+    FactsRefused,
+    require_facts,
+)
+
 from .census import load_census, load_config
 from .contention import executor_threads, tier_poll, tier_summary
 from .corpus import CorpusFile, assignment, corpus_sha, load_corpus, load_paths
@@ -108,6 +113,13 @@ async def run_cell(  # pylint: disable=too-many-arguments,too-many-positional-ar
             "outcome": "running",
         }
     )
+    try:  # the gate's facts, once, before the window (owner, 2026-11-23, Q6 (ii) (a))
+        body["admission_preflight"] = await require_facts(
+            getattr(client, "memory_status", None)
+        )
+    except FactsRefused as refused:  # an IPS server older than the facts: a wrong setup
+        body["outcome"], body["error"] = "refused", str(refused)
+        return body
     out_dir.mkdir(parents=True, exist_ok=True)
     registry, changed = open_registry(body, checkpoint)
     events: List[Dict[str, Any]] = []

@@ -45,7 +45,10 @@ def build_times(cell: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "builds": len(colds),
         "cached": sum(1 for c in colds if c.get("cached")),
-        "unanswered": sum(1 for c in colds if c and c.get("accepted") is None),
+        "timed_out": sum(1 for c in colds if c.get("timed_out") is True),  # apart (Q6 (iii))
+        "unanswered": sum(
+            1 for c in colds if c.get("accepted") is None and c.get("timed_out") is not True
+        ),
         "wall_p50_s": None if not ran else round(float(p50(ran) or 0), 2),
         "wall_p95_s": None if not ran else round(float(p95(ran) or 0), 2),
     }
@@ -93,7 +96,9 @@ def snippet_t4(cell: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
         "(a W = 1 replay at the maximum budget, 600 s per block, a session per file), the cold one a "
         f"whole-file `isabelle build` on the heap. {a['agree']} of {a['judged']} agree "
         f"({a['both_proved']} proved both ways); {a['in_session_only']} proved in-session but rejected "
-        f"cold, {a['cold_only']} the reverse; {a['cold_unanswered']} cold builds did not answer.",
+        f"cold, {a['cold_only']} the reverse; {a['cold_unanswered']} cold builds did not answer; "
+        f"{a.get('cold_timed_out', 0)} ran out of their budget (`retry: larger_timeout`: counted "
+        "apart, not as a rejection).",
     ]
     for d in a["disagreements"]:
         first = d.get("first_unproved") or {}
@@ -112,9 +117,9 @@ def snippet_t4(cell: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
         "means the mutator missed (ineffective, out of the rates). The wrong fact is mostly a fact "
         "name; occasionally another name (a locale in `interpret`), still an undefined name to both.",
         "",
-        "| variant | blocks | n/a | apart | baseline failed | both accept | in-session only | cold only "
-        "| both reject | in-session reject rate | cold reject rate |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "| variant | blocks | n/a | apart | cold timed out | baseline failed | both accept "
+        "| in-session only | cold only | both reject | in-session reject rate | cold reject rate |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     rows: List[Dict[str, Any]] = []
     for v, r in b.items():
@@ -129,7 +134,8 @@ def snippet_t4(cell: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
             }
         )
         lines.append(
-            f"| {v} | {r['blocks']} | {r['not_applicable']} | {r['apart']} | {r.get('baseline_failed', '-')} | "
+            f"| {v} | {r['blocks']} | {r['not_applicable']} | {r['apart']} | "
+            f"{r.get('cold_timed_out', 0)} | {r.get('baseline_failed', '-')} | "
             f"{r['both_accept']} | {r['in_session_only']} | {r['cold_only']} | {r['both_reject']} | "
             f"{_f(r.get('in_session_reject_rate'))} | {_f(r.get('cold_reject_rate'))} |"
         )
@@ -140,7 +146,7 @@ def snippet_t4(cell: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
         "The unchanged row repeats part A per sampled block: its disagreements are part A's causes.",
         "",
         f"Cold builds: {bt['builds']} ({bt['cached']} served from the server's cache, not timed; "
-        f"{bt['unanswered']} unanswered), wall p50 {_f(bt['wall_p50_s'], 1)} s, p95 "
+        f"{bt['unanswered']} unanswered; {bt['timed_out']} out of their budget), wall p50 {_f(bt['wall_p50_s'], 1)} s, p95 "
         f"{_f(bt['wall_p95_s'], 1)} s, at most {m.get('builds_bigstep_max_seen')} seen in flight "
         f"(build_concurrency {t4.get('build_concurrency')}).",
     ]

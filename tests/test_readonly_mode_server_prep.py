@@ -16,6 +16,7 @@ import concurrent.futures
 import uuid
 
 import pytest
+from types import SimpleNamespace
 from pydantic import ValidationError
 
 from server.app.api.v1.serializers import parse_command_range as _parse_command_range
@@ -38,6 +39,17 @@ from server.app.errors import SessionError
 from server.app.services.session import _Isabelle_Session
 
 
+_CLEAN = SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: '["ok"]',
+                         total_output=lambda: "")
+
+
+class _EmptySource:
+    """The node right after a load's reset: no text."""
+
+    def total_output(self):
+        return ""
+
+
 class _FakeRaw:
     """Minimal stand-in for the Py4J ReplBackend proxy."""
 
@@ -51,15 +63,22 @@ class _FakeRaw:
         self.reset_calls += 1
         return None
 
+    def get_source(self):  # read before enter_theory inserts its header (audit F14)
+        return _EmptySource()
+
     def enter_thy(self, name):
         self.entered.append(name)
         return None
 
-    def step(self, text, budget_ms=None):
-        self.steps.append(text)
-        return None  # success checkers degrade None -> no error output
+    def seal_document_load(self):  # a load's text is the base a rollback stops at (G5)
+        self.sealed = getattr(self, "sealed", 0) + 1
+        return None
 
-    def verify_chunk(self, chunk, budget_ms):
+    def step(self, text, budget_ms=None, rollback_failed=False):
+        self.steps.append(text)
+        return _CLEAN  # a step with no message and every command ok (None is no success)
+
+    def verify_chunk(self, chunk, budget_ms, probe_budget_ms):
         return (
             '{"timed_out": false, "success": true, "proof_open": false, '
             '"pending_qed": false, "used_sorry": false, "elapsed_ms": 1, '
@@ -68,7 +87,7 @@ class _FakeRaw:
             '"messages": []}]}'
         )
 
-    def step_chunk_report(self, text, budget_ms, probe_state):
+    def step_chunk_report(self, text, budget_ms, probe_state, probe_budget_ms):
         self.probe_states.append(probe_state)
         return (
             '{"timed_out": false, "success": false, "proof_open": false, '

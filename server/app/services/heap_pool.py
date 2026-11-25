@@ -24,7 +24,7 @@ Input hardening (2026-09-22): ``task_group`` / ``session_name`` / image
 must resolve under ``Heap.ALLOWED_ROOTS`` (constructor ``allowed_roots``
 overrides, for tests), manifest and image paths are containment-checked before
 any write/delete, and project sources are scanned for code-executing Isar
-commands unless ``ISABELLE_ALLOW_ML_COMMANDS`` is set (``isabelle build``
+commands in the strict mode (``ISABELLE_ALLOW_ML_COMMANDS=false``; ``isabelle build``
 executes them as the container user). See ``server.app.core.input_guards``.
 """
 from __future__ import annotations
@@ -32,16 +32,15 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import os
 import re
 import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from server.app.core.config import Heap, Server
-from server.app.core import metrics
+from server.app.core import isabelle_env, metrics
 from server.app.core.input_guards import (
     assert_within,
     find_code_execution,
@@ -49,12 +48,16 @@ from server.app.core.input_guards import (
     validate_safe_name,
 )
 from server.app.core.logging import get_logger
+from server.app.services import oom_ranking
+from server.app.services.heap_errors import (  # re-exported: callers import them from here
+    HeapBuildFailed, HeapBuildInProgress, HeapCrossGroup, HeapNotFound, HeapNotReady, HeapPoolError,
+    HeapRejected)
 
 logger = get_logger(__name__)
 
 def default_isabelle() -> str:
     """`isabelle` launcher, resolved like the gateway: $ISABELLE_HOME (native) else /opt/isabelle."""
-    return str(Path(os.environ.get("ISABELLE_HOME", "/opt/isabelle")) / "bin" / "isabelle")
+    return isabelle_env.isabelle_executable()
 
 _STATUS_BUILDING = "building"
 _STATUS_READY = "ready"
@@ -63,41 +66,6 @@ _STATUS_FAILED = "failed"
 
 _SESSION_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 _ROOT_SESSION_RE = re.compile(r"(?m)^\s*session\s+\"?([A-Za-z][A-Za-z0-9_]*)\"?")
-
-
-class HeapPoolError(Exception):
-    """Base error for heap-pool operations."""
-    status_code = 500
-
-
-class HeapNotFound(HeapPoolError):
-    status_code = 404
-
-
-class HeapCrossGroup(HeapPoolError):
-    """The named heap exists, but in another task group (isolation rule)."""
-    status_code = 403
-
-
-class HeapBuildInProgress(HeapPoolError):
-    status_code = 409
-
-
-class HeapNotReady(HeapPoolError):
-    """Entry exists but is building/failed/stale — not usable for sessions."""
-    status_code = 422
-
-
-class HeapBuildFailed(HeapPoolError):
-    status_code = 500
-
-
-class HeapRejected(HeapPoolError):
-    """Input refused by policy: unsafe name, project outside the allowed
-    roots, path escaping its container, or code-executing Isar in the
-    project sources (ISABELLE_ALLOW_ML_COMMANDS=false)."""
-
-    status_code = 422
 
 
 def _project_hash(project: str) -> str:
@@ -311,8 +279,10 @@ class HeapPool:
         project: str,
         session_name: Optional[str] = None,
         built_by: Optional[str] = None,
+        admit: Optional[Callable[[], Awaitable[None]]] = None,
     ) -> Dict[str, Any]:
-        """Build (or rebuild) the heap for (task_group, project).
+        """Build (or rebuild) the heap for (task_group, project). ``admit`` (the memory gate)
+        runs once the build slot is held, before anything is written (isolation B9, P5).
 
         Raises HeapBuildInProgress (409) if a build for this key is running,
         HeapBuildFailed on a failed isabelle build (entry recorded as failed).
@@ -322,10 +292,13 @@ class HeapPool:
         lock = self._locks.setdefault(key, asyncio.Lock())
         if lock.locked():
             raise HeapBuildInProgress(
-                f"build already in progress for {task_group}:{project}"
+                f"build already in progress for {task_group}:{project}; nothing was started: "
+                f"poll GET /api/v1/heaps/{task_group}/{project} for its status"
             )
         async with lock:
             async with self._build_semaphore:
+                if admit is not None:  # `building` is set before _build_locked's first await
+                    await admit()
                 return await self._build_locked(task_group, project, session_name, built_by)
 
     async def _build_locked(
@@ -376,20 +349,22 @@ class HeapPool:
 
         logger.info("heap build started group=%s project=%s session=%s", task_group, project, name)
         started = time.time()
+        from server.app.services.build_verify import build_env, kill_build_tree  # local import: no cycle
+        env, mark = build_env()  # isabelle_env.child_env with the build's marker (audit F9)
         try:
             proc = await asyncio.create_subprocess_exec(
-                self.isabelle, "build", "-b", "-d", root_dir, name,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                self.isabelle, Heap.BUILD_TOOL, "-b", "-d", root_dir, name,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env,
                 start_new_session=True,   # its own process group: killed whole on timeout
             )
+            oom_ranking.mark_build(proc)  # 900, inherited by its JVM and Poly/ML (L10, F3)
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=Heap.BUILD_TIMEOUT_S)
             log = (stdout + stderr).decode("utf-8", errors="replace")
             ok = proc.returncode == 0
         except asyncio.TimeoutError:          # only wait_for raises it, so `proc` is bound
             ok = False
             log = f"isabelle build timed out after {Heap.BUILD_TIMEOUT_S}s"
-            from server.app.services.build_verify import kill_build_tree  # local import: no cycle
-            await kill_build_tree(proc)       # until 2026-11-14 the build was left running for ever
+            await kill_build_tree(proc, mark)  # until 2026-11-14 the build was left running for ever
         except Exception as e:
             ok = False
             log = f"failed to run isabelle build: {e}"
@@ -405,9 +380,10 @@ class HeapPool:
             entry["status"], task_group, project, name, elapsed,
         )
         if not ok:
-            raise HeapBuildFailed(
-                f"isabelle build failed for {task_group}:{project} "
-                f"(session {name}): {entry['build_log_tail'][-1000:]}"
+            raise HeapBuildFailed(  # the entry is now `failed`: an older ready heap is gone (G20)
+                f"isabelle build failed for {task_group}:{project} (session {name}); this "
+                "project's heap is no longer offered to new sessions (a ready one from an earlier "
+                f"build included): fix the sources and build again. {entry['build_log_tail'][-1000:]}"
             )
         return entry
 
@@ -463,7 +439,8 @@ class HeapPool:
             )
         status = entry.get("status")
         if status == _STATUS_BUILDING:
-            raise HeapNotReady(f"heap {entry['session_name']} is still building")
+            raise HeapNotReady(f"heap {entry['session_name']} is still building; nothing was "
+                               "started: retry when it is ready", building=True)
         if status == _STATUS_FAILED:
             raise HeapNotReady(
                 f"heap {entry['session_name']} failed to build: "
@@ -543,7 +520,7 @@ class HeapPool:
             try:
                 out = subprocess.run(
                     [self.isabelle, "getenv", "-b", "ISABELLE_HOME_USER"],
-                    capture_output=True, text=True, timeout=30,
+                    capture_output=True, text=True, timeout=30, env=isabelle_env.child_env(),
                 )
                 value = out.stdout.strip()
                 self._home_user = Path(value) if value else False
@@ -558,7 +535,7 @@ class HeapPool:
             try:
                 out = subprocess.run(
                     [self.isabelle, "getenv", "-b", "ISABELLE_HOME"],
-                    capture_output=True, text=True, timeout=30,
+                    capture_output=True, text=True, timeout=30, env=isabelle_env.child_env(),
                 )
                 value = out.stdout.strip()
                 self._home = Path(value) if value else False

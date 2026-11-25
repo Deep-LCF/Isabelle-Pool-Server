@@ -165,7 +165,9 @@ class ReplayRecord:  # pylint: disable=too-many-instance-attributes
         0.0  # a session per file (D6): its acquisition time (waits included)
     )
     acquire_error: Optional[str] = None
-    acquire_retries: int = 0  # refusals retried after Retry-After (review 34414a6 S1)
+    acquire_refusal: Optional[Dict[str, Any]] = None  # the server's answer (refusal_of)
+    # no acquire is retried (owner, 2026-11-20, E3): both stay 0, kept for the record schema
+    acquire_retries: int = 0
     acquire_wait_s: float = 0.0
     reused: Optional[bool] = None  # the pool handed back an existing session (S2)
     unclosed: List[Dict[str, Any]] = field(default_factory=list)
@@ -179,6 +181,35 @@ def http_status(exc: BaseException) -> Optional[int]:
     """The HTTP status of a client error, if it has one."""
     status = getattr(getattr(exc, "response", None), "status_code", None)
     return int(status) if isinstance(status, int) else None
+
+
+def answer_fields(resp: Any) -> Dict[str, Any]:
+    """A failure answer's ``status``, ``error``, ``detail``, ``state`` and ``retry`` (the
+    caller contract), as the harness records a refused or failed call. The harness never
+    repeats such a call on its own (owner, 2026-11-20, E3): whether to retry is the caller's
+    choice."""
+    try:
+        body = resp.json()
+    except Exception:  # pylint: disable=broad-exception-caught
+        body = None
+    body = body if isinstance(body, dict) else {}
+    detail = body.get("detail")
+    return {
+        "status": resp.status_code,
+        "error": body.get("error"),
+        "detail": detail[:300] if isinstance(detail, str) else detail,
+        "state": body.get("state"),
+        "retry": body.get("retry"),
+    }
+
+
+def refusal_of(exc: BaseException) -> Optional[Dict[str, Any]]:
+    """:func:`answer_fields` of the answer behind a client error; None when the call got no
+    answer (a connection error, a timeout)."""
+    resp = getattr(exc, "response", None)
+    if not isinstance(getattr(resp, "status_code", None), int):
+        return None
+    return answer_fields(resp)
 
 
 def first_error(commands: List[Dict[str, Any]]) -> Optional[str]:
@@ -375,39 +406,31 @@ CLOSE_DEADLINE_S = 60.0  # within the matrix runner's SIGTERM grace (90 s)
 
 
 async def close_all(
-    client: Any, sessions: Sequence[SessionRef], deadline_s: float = CLOSE_DEADLINE_S
+    client: Any, sessions: Sequence[SessionRef]
 ) -> List[Dict[str, Any]]:
-    """Close every session, retrying while the server refuses (a session is
-    still busy with a cancelled request: SessionBusyError) until
-    ``deadline_s``; returns the sessions that stayed open, with their lease, so
-    they can be closed by hand (live check of fix 0df4258/830f9ac: a SIGTERM'd
-    cell left two leases on the container). Shared by the T1 cells and the
+    """Close every session, once each; returns the sessions that stayed open,
+    with their lease and the server's answer (``refusal``), so they can be
+    closed by hand (live check of fix 0df4258/830f9ac: a SIGTERM'd cell left
+    two leases on the container). A refused close (a session still busy with a
+    cancelled request: 409 session_busy) is not sent again (owner, 2026-11-20,
+    E3; it used to be retried for 60 s). Shared by the T1 cells and the
     census's session rotation (review 1d9d674 S2)."""
-    pending = list(sessions)
-    deadline = time.monotonic() + deadline_s
-    last: Dict[str, str] = {}
-    while pending:
-        still: List[SessionRef] = []
-        for s in pending:
-            try:  # closed, not released: the SessionRef invariant
-                await client.close_session(s.session_id, lease_id=s.lease_id)
-            except Exception as exc:  # pylint: disable=broad-exception-caught
-                if http_status(exc) == 404:  # already gone: nothing left to close
-                    continue
-                last[s.session_id] = f"{type(exc).__name__}: {exc}"[:200]
-                still.append(s)
-        pending = still
-        if not pending or time.monotonic() >= deadline:
-            break
-        await asyncio.sleep(1.0)
-    return [
-        {
-            "session_id": s.session_id,
-            "lease_id": s.lease_id,
-            "error": last.get(s.session_id),
-        }
-        for s in pending
-    ]
+    left: List[Dict[str, Any]] = []
+    for s in sessions:
+        try:  # closed, not released: the SessionRef invariant
+            await client.close_session(s.session_id, lease_id=s.lease_id)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            if http_status(exc) == 404:  # already gone: nothing left to close
+                continue
+            left.append(
+                {
+                    "session_id": s.session_id,
+                    "lease_id": s.lease_id,
+                    "error": f"{type(exc).__name__}: {exc}"[:200],
+                    "refusal": refusal_of(exc),
+                }
+            )
+    return left
 
 
 @contextlib.asynccontextmanager
@@ -437,75 +460,40 @@ async def open_session(
 
 
 ACQUIRE_TIMEOUT_S = 900.0
-ACQUIRE_RETRIES = 12  # 503 memory_pressure / pool_full: retried after Retry-After
-ACQUIRE_WAIT_MAX_S = 300.0  # and the summed wait is capped (review 9a4d610 S1)
-RETRYABLE = ("memory_pressure", "pool_full")
 
 
-def _retry_after(exc: BaseException) -> Optional[float]:
-    """Seconds to wait when ``exc`` is a retryable refusal (HTTP 503 with error
-    memory_pressure or pool_full), else None."""
-    resp = getattr(exc, "response", None)
-    if resp is None or getattr(resp, "status_code", None) != 503:
-        return None
-    try:
-        err = (resp.json() or {}).get("error")
-    except Exception:  # pylint: disable=broad-exception-caught
-        err = None
-    if err not in RETRYABLE:
-        return None
-    try:
-        return max(1.0, float(resp.headers.get("Retry-After", 5)))
-    except (TypeError, ValueError):
-        return 5.0
-
-
-async def _acquire_retrying(
+async def acquire_once(
     client: Any, cf: CorpusFile, heap: str, label: str, *, create: bool = False
-) -> Tuple[Dict[str, Any], int, float]:
+) -> Dict[str, Any]:
     """Acquire a session with the file's imports (``create``: ``POST
     /sessions``, always a new process, never one from the pool — T3's fresh
-    alternative); a retryable refusal waits
-    Retry-After and tries again, up to ACQUIRE_RETRIES and ACQUIRE_WAIT_MAX_S
-    summed wait (Retry-After is the server's choice), so a busy server costs
-    time (in acquire_s) instead of silently dropping the file. Each attempt is a
-    task a stop does not abort: on cancellation an in-flight acquire finishes
-    and its session is closed. Returns (response, retries, seconds waited)."""
-    retries, waited = 0, 0.0
-    while True:
-        task = asyncio.ensure_future(
-            client.create_session(theories=list(cf.imports), field=heap, label=label)
-            if create
-            else client.acquire_session(
-                theories=list(cf.imports),
-                field=heap,
-                reuse_dirty=False,  # SessionRef invariant: a fresh session per file
-                label=label,
-            )
+    alternative), once. A refusal (503 memory_pressure / pool_full) or a
+    failure raises: the caller records it with :func:`refusal_of` and goes on
+    without the file (owner, 2026-11-20, E3: a refused acquire used to wait
+    Retry-After and try again, up to 12 times). The call is a task a stop does
+    not abort: on cancellation an in-flight acquire finishes and its session is
+    closed."""
+    task = asyncio.ensure_future(
+        client.create_session(theories=list(cf.imports), field=heap, label=label)
+        if create
+        else client.acquire_session(
+            theories=list(cf.imports),
+            field=heap,
+            reuse_dirty=False,  # SessionRef invariant: a fresh session per file
+            label=label,
         )
-        try:
-            acq = await asyncio.wait_for(
-                asyncio.shield(task), timeout=ACQUIRE_TIMEOUT_S
-            )
-            return dict(acq), retries, round(waited, 3)
-        except asyncio.CancelledError:
+    )
+    try:
+        return dict(
+            await asyncio.wait_for(asyncio.shield(task), timeout=ACQUIRE_TIMEOUT_S)
+        )
+    except asyncio.CancelledError:
+        await _close_task_result(client, task)
+        raise
+    except Exception:  # pylint: disable=broad-exception-caught
+        if not task.done():
             await _close_task_result(client, task)
-            raise
-        except Exception as exc:  # pylint: disable=broad-exception-caught
-            if not task.done():
-                await _close_task_result(client, task)
-            wait = _retry_after(exc)
-            if (
-                wait is None
-                or retries >= ACQUIRE_RETRIES
-                or waited + wait > ACQUIRE_WAIT_MAX_S
-            ):
-                setattr(exc, "trainmetrics_retries", retries)
-                setattr(exc, "trainmetrics_waited", round(waited, 3))
-                raise
-            retries += 1
-            waited += wait
-            await asyncio.sleep(wait)
+        raise
 
 
 async def _close_task_result(client: Any, task: "asyncio.Future[Any]") -> None:
@@ -546,12 +534,13 @@ async def replay_file_fresh(  # pylint: disable=too-many-arguments,too-many-loca
     session while it exists, ``on_change(registry)`` is called on every change
     so the caller can put the leases on disk. A stop (cancellation) during the
     acquire lets it finish and closes what it returned; during the replay the
-    close retries while the session is busy; then the stop propagates."""
+    session is closed once (a refused close is in ``unclosed``); then the stop
+    propagates. A refused acquire is the record's ``acquire_refusal``."""
     reg = registry if registry is not None else {}
     t0 = time.monotonic()
     started = time.time()
     try:  # a stop (CancelledError, not an Exception) propagates from here
-        acq, retries, waited = await _acquire_retrying(client, cf, heap, label)
+        acq = await acquire_once(client, cf, heap, label)
     except Exception as exc:  # pylint: disable=broad-exception-caught
         return ReplayRecord(
             stem=cf.stem,
@@ -561,8 +550,7 @@ async def replay_file_fresh(  # pylint: disable=too-many-arguments,too-many-loca
             nodes_on_session=0,
             acquire_s=round(time.monotonic() - t0, 4),
             acquire_error=f"{type(exc).__name__}: {exc}"[:300],
-            acquire_retries=int(getattr(exc, "trainmetrics_retries", 0)),
-            acquire_wait_s=float(getattr(exc, "trainmetrics_waited", 0.0)),
+            acquire_refusal=refusal_of(exc),
             t_start=started,
             t_end=time.time(),
         )
@@ -590,7 +578,6 @@ async def replay_file_fresh(  # pylint: disable=too-many-arguments,too-many-loca
         if on_change is not None:
             on_change(reg)
     rr.acquire_s = acquire_s
-    rr.acquire_retries, rr.acquire_wait_s = retries, waited
     rr.reused = None if acq.get("reused") is None else bool(acq.get("reused"))
     rr.unclosed = unclosed
     rr.t_start = started

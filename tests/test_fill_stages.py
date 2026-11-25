@@ -21,7 +21,7 @@ def _target(index=3, host=2, line=2, host_kind="have"):
 
 def _job(**kw):
     text = kw.pop("text", 'lemma a: "P"\n  sorry\n')
-    j = fs.FillJob(session_id="s", text=text, mode="document", timeout_s=30, max_total_s=600.0,
+    j = fs.FillJob(session_id="s", text=text, timeout_s=30, max_total_s=600.0,
                    provers="", targets=[_target()], **kw)
     return j
 
@@ -47,6 +47,10 @@ class _Session:
     def fill_probe_at_command(self, host_index, subgoal, try0_s, nitpick_s):
         self.probes.append((host_index, subgoal, try0_s, nitpick_s))
         return self.probe
+
+    def fill_check_at_command(self, host_index, text, check_s):  # FILL2-10: no sorry under the proof
+        self.checks = getattr(self, "checks", []) + [(host_index, text)]
+        return {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}
 
 
 def run(coro):
@@ -107,7 +111,8 @@ def test_genuine_counterexample_marks_the_target_false_and_skips_the_hammer():
 def test_hammer_runs_after_try0_fails_and_isar_retry_is_asked_once():
     job = _job(); r = job.results[0]
     failed = fs.StepResult(1, "none", lines=["e: One-line proof reconstruction failed"], subgoals=1)
-    isar_ok = fs.StepResult(1, "proved", method="proof -\n  show ?thesis by simp\nqed", subgoals=1)
+    isar_ok = fs.StepResult(1, "proved", method="proof -\n  show ?thesis by simp\nqed", subgoals=1,
+                            checked="proof -\n  show ?thesis by simp\nqed")  # its check accepted it
     m = _Manager([failed, isar_ok])
     s = _Session({"ok": True, "subgoals": 1, "goal": "g", "shape": "atom", "split": 1, "try0": "", "nitpick": "none"})
     run(st.run_target(m, job, r, s, None))
@@ -156,9 +161,10 @@ def test_finish_split_keeps_proved_leaves_and_reverts_an_empty_split():
 def test_leaf_results_are_grouped_under_their_split_in_document_order():
     a = SimpleNamespace(target=_target(index=3), split_k=2)
     b = SimpleNamespace(target=_target(index=9), split_k=1)
-    leaves = [SimpleNamespace(outcome="proved", replacement="by simp"), SimpleNamespace(outcome="none", replacement=None),
-              SimpleNamespace(outcome="proved", replacement="by auto")]
-    g = st.leaf_methods_by_split([a, b], leaves)
+    leaves = [SimpleNamespace(target=SimpleNamespace(line=3), outcome="proved", replacement="by simp"),
+              SimpleNamespace(target=SimpleNamespace(line=4), outcome="none", replacement=None),
+              SimpleNamespace(target=SimpleNamespace(line=8), outcome="proved", replacement="by auto")]
+    g = st.leaf_methods_by_split([a, b], leaves, {3: (2, 5), 9: (7, 9)})  # by line (audit F4)
     assert g == {3: ["by simp", None], 9: ["by auto"]}
 
 
@@ -188,7 +194,7 @@ def test_run_split_pass_reloads_and_closes_out(monkeypatch):
         def fill_probe_at_command(self, *a):
             return {"ok": True, "subgoals": 1, "goal": "g", "shape": "atom", "split": 1, "try0": "", "nitpick": ""}
 
-    m = _Manager([fs.StepResult(1, "proved", method="by simp", subgoals=1),
+    m = _Manager([fs.StepResult(1, "proved", method="by simp", subgoals=1, checked="by simp"),
                   fs.StepResult(1, "none", lines=["No proof found"], subgoals=1)])
     monkeypatch.setattr(st, "run_with_memory_hooks", lambda call, sess, mgr: (call(), None))
     run(st.run_split_pass(m, job, S(), None, fs.TargetResult))

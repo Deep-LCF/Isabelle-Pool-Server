@@ -10,16 +10,22 @@ from __future__ import annotations
 import json
 from typing import Any, Awaitable, Callable, Dict, List, Optional, TypeVar
 
+import httpx
 from mcp.server.fastmcp import Context, FastMCP
 
 from client.async_client import PoolAsyncClient
 
-from ..common import advise, make_guard, others_summary
+from ..common import is_discarded, is_lost, make_guard
+from ..common.connections import release_on_end, run_stdio
+from ..common.memory_advice import memory_status_answer, translate_http_error
+from ..common.proof_search import sledgehammer_answer
 from .config import TOOLS, Config
 from .pool import SessionPool
 
 mcp = FastMCP("isabelle-pool-server", host=Config.HOST, port=Config.PORT)
 pool = SessionPool()
+# When a connection's MCP session ends, its theory session is closed (re-audit MCP-1).
+release_on_end(mcp._mcp_server, pool.end_connection)  # pylint: disable=protected-access
 
 # Memory protocol (plan §2.C, owner decisions D3/D4): the server reports FACTS
 # (503 bodies with an `error` key, the X-Memory-State header, /api/v1/memory);
@@ -42,6 +48,8 @@ _guard = make_guard(
     get_client=pool.client,
     owner_of=_owner_of,
     idle_s=Config.ADVICE_IDLE_S,
+    connections=pool.connections,  # the idle release (M8): calls in flight, the notice
+    on_lost=pool.lose_current,  # a session the server lost or discarded is dropped (MCP3-2)
 )
 
 
@@ -54,10 +62,46 @@ def tool(**kw: Any) -> Callable[[_F], _F]:
     return deco
 
 
+def _seen(ctx: Optional[Context], cur: Any, body: Any) -> Any:
+    """An answer that says ``state: discarded`` (a 200 whose prover was found dead, as a kernel
+    OOM kill leaves it; re-audit MCP4-1): the session ``cur`` the call used is gone, so the pool
+    forgets it, and drops the connection's theory when it is still that session (a theory
+    entered meanwhile stays, re-audit MCP5-1); the next call asks for enter_theory instead of
+    answering ``session_gone``."""
+    if is_discarded(body):
+        pool.lose_current(pool.conn_key(ctx), cur.session_id)
+    return body
+
+
+DISCARDED_LINE = ("  NOTE: the session was discarded (its prover died): the MCP dropped this theory; "
+                  "call enter_theory(name, imports) to start again.")
+
+
+def _failure_lines(report: Dict[str, Any]) -> List[str]:
+    """Why a chunk failed, the state it left and the retry, and the facts on failed proofs or
+    oracles (caller-reporting M15: the terse form dropped error_kind and the rows; the detailed
+    form had no error line at all)."""
+    lines = []
+    if report.get("error"):
+        lines.append(f"  ERROR: {report['error']}")
+    meta = [f"{k}={report[k]}" for k in ("error_kind", "state", "retry") if report.get(k)]
+    if meta:
+        lines.append("  " + " ".join(meta))
+    if report.get("note"):
+        lines.append(f"  NOTE: {report['note']}")
+    if report.get("state") == "discarded":
+        lines.append(DISCARDED_LINE)
+    for row in report.get("failed_proofs") or []:
+        lines.append(f"  FAILED PROOF: fact `{row.get('fact')}` rests on a proof that failed ({row.get('error')})")
+    for row in report.get("oracles") or []:
+        lines.append(f"  ORACLE: fact `{row.get('fact')}` rests on {', '.join(row.get('oracles') or [])}")
+    return lines
+
+
 def _render_chunk(report: Dict[str, Any], detail: bool) -> str:
     """Terse-by-default: summary + only failed/running rows. detail=True → full table."""
-    if detail:
-        return PoolAsyncClient.format_chunk_report(report)
+    if detail:  # the table, then the same failure lines the terse form shows (M15)
+        return "\n".join([PoolAsyncClient.format_chunk_report(report), *_failure_lines(report)])
     cmds = report.get("commands", []) or []
     proof_open = report.get("proof_open")
     pending_qed = report.get("pending_qed")
@@ -69,9 +113,7 @@ def _render_chunk(report: Dict[str, Any], detail: bool) -> str:
         f"time={float(report.get('execution_time', 0) or 0):.2f}s commands={len(cmds)}"
     )
     bad = [c for c in cmds if c.get("status") in ("failed", "running")]
-    lines = [head]
-    if report.get("error"):
-        lines.append(f"  ERROR: {report['error']}")
+    lines = [head, *_failure_lines(report)]
     for c in bad:
         msgs = "; ".join((m.get("text", "") or "")[:200] for m in (c.get("messages") or []))
         lines.append(f"  line {c.get('line')} {c.get('kind')} {c.get('status')} {msgs}".rstrip())
@@ -89,7 +131,8 @@ def _render_chunk(report: Dict[str, Any], detail: bool) -> str:
         lines.append("  NOTE: proof is still OPEN (theorem NOT proved). Close it (qed / "
                      "terminal method) or rollback before a new theorem/lemma.")
     if used_sorry:
-        lines.append("  NOTE: chunk uses sorry/oops — the theorem is NOT actually proved.")
+        lines.append("  NOTE: the chunk uses sorry/oops, or a fact it relies on rests on sorry or on a "
+                     "failed proof — the theorem is NOT actually proved.")
     lines.append("  [call with detail=True for the full per-command table]")
     return "\n".join(lines)
 
@@ -110,7 +153,11 @@ async def enter_theory(
     MEMORY: a result with error=memory_pressure (or a memory_reminder field) means the
     prover server is short of memory — follow its advice: close_theory() frees this
     connection's session, memory_status() shows who holds the memory; if the advice
-    says to, stop and tell the user.
+    says to, stop and tell the user. Its `state` says what the call left (rolled_back:
+    Isabelle ran out of memory on it and it was undone; discarded: its prover died, the
+    session is gone, call enter_theory again), `retry: unknown` that the server
+    cannot tell whether a retry helps: whether and when to call again is yours to decide
+    (the MCP never repeats a call for you).
     """
     imps = imports or ["Main"]
     cur = await pool.open_theory(ctx, name, imps, field)
@@ -147,11 +194,16 @@ async def verify_chunk(text: str, ctx: Context, timeout: float = Config.CHUNK_TI
     MEMORY: a result with error=memory_pressure (or a memory_reminder field) means the
     prover server is short of memory — follow its advice: close_theory() frees this
     connection's session, memory_status() shows who holds the memory; if the advice
-    says to, stop and tell the user.
+    says to, stop and tell the user. Its `state` says what the call left (rolled_back:
+    Isabelle ran out of memory on it and it was undone; discarded: its prover died, the
+    session is gone, call enter_theory again), `retry: unknown` that the server
+    cannot tell whether a retry helps: whether and when to call again is yours to decide
+    (the MCP never repeats a call for you).
     """
     c = await pool.client()
     cur = pool.require_current(ctx)
-    report = await c.verify_chunk(cur.session_id, text, timeout=timeout, lease_id=cur.lease_id)
+    report = _seen(ctx, cur, await c.verify_chunk(cur.session_id, text, timeout=timeout,
+                                             lease_id=cur.lease_id))
     return _render_chunk(report, detail)
 
 
@@ -162,7 +214,8 @@ async def proof_state(ctx: Context) -> str:
     (or before sledgehammer)."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(await c.get_proof_state(cur.session_id, lease_id=cur.lease_id), default=str)
+    return json.dumps(_seen(ctx, cur, await c.get_proof_state(cur.session_id, lease_id=cur.lease_id)),
+                      default=str)
 
 
 @tool()
@@ -170,7 +223,8 @@ async def source(ctx: Context) -> str:
     """Current theory source as the prover sees it."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(await c.get_source(cur.session_id, lease_id=cur.lease_id), default=str)
+    return json.dumps(_seen(ctx, cur, await c.get_source(cur.session_id, lease_id=cur.lease_id)),
+                      default=str)
 
 
 @tool()
@@ -192,7 +246,8 @@ async def diagnostic(command: str, ctx: Context) -> str:
     """
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(await c.diagnostic(cur.session_id, command, lease_id=cur.lease_id), default=str)
+    return json.dumps(_seen(ctx, cur, await c.diagnostic(cur.session_id, command, lease_id=cur.lease_id)),
+                      default=str)
 
 
 @tool()
@@ -201,12 +256,21 @@ async def sledgehammer(ctx: Context, timeout_s: int = 30) -> str:
     suggestions.
 
     Requires an OPEN goal (call after verify_chunk reports proof_open=True).
-    Paste the returned suggestion verbatim into your next verify_chunk — do not
+    Paste a suggestion from `suggestions` verbatim into your next verify_chunk — do not
     paraphrase it. timeout_s (default 30) bounds the search; on timeout retry
-    once on a smaller sub-goal rather than inventing your own solver call."""
+    once on a smaller sub-goal rather than inventing your own solver call.
+    Each proof found is checked by Isabelle's record of its own closed theorem: one that rests
+    on a theorem still containing `sorry`, or that could not be checked (it uses a fact whose
+    own proof failed, or its replay did not close its subgoal), is no proof and is never offered:
+    it is never in `suggestions` or
+    `raw_output`, only in `rests_on_sorry` ({method, lemmas, reason}), where `lemmas` names the
+    sorried theorems and `reason` why it could not be checked; `success` is false unless
+    another proof rests on none. Never paste a `rests_on_sorry` method: prove or fix what it
+    names first."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(await c.sledgehammer(cur.session_id, timeout_s=timeout_s, lease_id=cur.lease_id), default=str)
+    return json.dumps(sledgehammer_answer(_seen(ctx, cur, await c.sledgehammer(
+        cur.session_id, timeout_s=timeout_s, lease_id=cur.lease_id))), default=str)
 
 
 @tool()
@@ -214,7 +278,8 @@ async def checkpoint(ctx: Context) -> str:
     """Save a checkpoint of the current proof state; returns {checkpoint_id, timestamp}."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(await c.save_checkpoint(cur.session_id, lease_id=cur.lease_id), default=str)
+    return json.dumps(_seen(ctx, cur, await c.save_checkpoint(cur.session_id, lease_id=cur.lease_id)),
+                      default=str)
 
 
 @tool()
@@ -222,7 +287,8 @@ async def restore(checkpoint_id: int, ctx: Context) -> str:
     """Restore a previously saved checkpoint."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(await c.restore_checkpoint(cur.session_id, checkpoint_id, lease_id=cur.lease_id), default=str)
+    return json.dumps(_seen(ctx, cur, await c.restore_checkpoint(cur.session_id, checkpoint_id,
+                                                         lease_id=cur.lease_id)), default=str)
 
 
 @tool()
@@ -236,9 +302,13 @@ async def rollback(ctx: Context) -> str:
     c = await pool.client()
     cur = pool.require_current(ctx)
     try:
-        return json.dumps(await c.rollback(cur.session_id, lease_id=cur.lease_id), default=str)
-    except Exception as e:
-        return json.dumps({"success": False, "error": str(e)})
+        return json.dumps(_seen(ctx, cur, await c.rollback(cur.session_id, lease_id=cur.lease_id)),
+                          default=str)
+    except httpx.HTTPStatusError as e:  # the server's why/state/retry, not "Client error 409 for url" (M13)
+        if is_lost(e):  # that session is gone: dropped, as the guard drops it (MCP3-2, MCP5-1)
+            pool.lose_current(pool.conn_key(ctx), cur.session_id)
+        return json.dumps({"success": False, **translate_http_error(
+            e, pool.registry, pool.conn_key(ctx), tools=TOOLS, idle_s=Config.ADVICE_IDLE_S)})
 
 
 @tool()
@@ -246,8 +316,7 @@ async def close_theory(ctx: Context) -> str:
     """Close this connection's current session (the server-side backend is
     destroyed, not pooled for reuse). Call when done with a theorem — and when
     a MEMORY REMINDER or memory_pressure advice asks you to free memory."""
-    closed = await pool.close_for(ctx)
-    return "closed" if closed else "no active session"
+    return await pool.close_for_reported(ctx)  # a busy session says so (M16)
 
 
 @tool()
@@ -297,33 +366,19 @@ async def list_my_sessions(ctx: Context) -> str:
 async def memory_status(ctx: Context) -> str:
     """Prover-server memory: state (ok / warning / critical), used vs limit,
     what this connection holds, what others hold (sessions, task groups,
-    builds, external pressure), and advice when memory is tight. Call it
-    after a memory_pressure error or a MEMORY REMINDER; if the advice says
-    the memory is held by others, stop and tell the user."""
+    builds, external pressure), whether the server would admit a new session
+    (per field) or a build right now (`admission`; for a call on your own session the
+    tier and its `suspended` decide, and no fact says that the text fits), an active memory
+    suspension, and advice when memory is tight. Call it after a
+    memory_pressure error or a MEMORY REMINDER, before you call again; if the
+    advice says the memory is held by others, stop and tell the user."""
     c = await pool.client()
     owner = pool.conn_key(ctx)
     facts = await c.memory_status()
     pool.registry.merge(facts.get("sessions") or [])
     owned = pool.registry.owned(owner)
-    state = facts.get("state")
-    memory = facts.get("memory") or {}
-    return json.dumps(
-        {
-            "state": state,
-            "memory": {
-                k: memory.get(k)
-                for k in ("used_mb", "limit_mb", "available_mb", "pressure_pct")
-            },
-            "your_sessions": [e.to_agent() for e in owned],
-            "others": others_summary(facts, {e.session_id for e in owned}),
-            "advice": (
-                advise(facts, owned, tools=TOOLS, idle_s=Config.ADVICE_IDLE_S)
-                if state in ("warning", "critical")
-                else []
-            ),
-        },
-        default=str,
-    )
+    return json.dumps(memory_status_answer(facts, owned, tools=TOOLS,
+                                           idle_s=Config.ADVICE_IDLE_S), default=str)
 
 
 # ----------------------------------------------------------------------- resources
@@ -355,7 +410,9 @@ def prove_theorem(theorem: str, imports: str = "Main") -> str:
         f"- verify_chunk(text) — submit proof commands and check status\n"
         f"- proof_state() — inspect current open subgoals\n"
         f"- source() — view current theory source text\n"
-        f"- sledgehammer() — run automated proof search on open goal\n"
+        f"- sledgehammer() — run automated proof search on open goal; paste only a method from\n"
+        f"  its `suggestions`, never one from `rests_on_sorry` (it rests on a lemma that still\n"
+        f"  contains sorry: no proof)\n"
         f"- diagnostic(command) — run read-only queries (thm, term, find_theorems, ...)\n"
         f"- checkpoint() — save current proof state\n"
         f"- restore(checkpoint_id) — restore a saved checkpoint\n"
@@ -366,7 +423,7 @@ def prove_theorem(theorem: str, imports: str = "Main") -> str:
         f"\n"
         f"MEMORY: if a result reports error=memory_pressure or carries a memory_reminder, follow its\n"
         f"advice (close_theory() frees your session; if it says the memory is held by others, stop\n"
-        f"and tell the user).\n"
+        f"and tell the user). Nothing repeats a call for you: with retry=unknown you decide.\n"
         f"PROVED WHEN: verify_chunk reports success=True, proof_open=False, used_sorry=False.\n"
         f"Reply DONE when the theorem is proved.\n"
     )
@@ -376,8 +433,8 @@ def main() -> None:
     transport = Config.TRANSPORT
     if transport == "streamable-http":
         mcp.run(transport="streamable-http")
-    else:
-        mcp.run(transport="stdio")
+    else:  # stdio; a SIGTERM closes the theory session first (re-audit MCP2-4)
+        run_stdio(mcp, pool.connections)
 
 
 if __name__ == "__main__":

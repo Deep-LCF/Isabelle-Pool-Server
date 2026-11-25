@@ -68,8 +68,10 @@ Turnkey image built: $TAG  (source commit $REV, in the image label
 org.opencontainers.image.revision). Recipient runbook:
 
   docker load < <file>.tar.gz                      # if shipped as a tarball
-  docker run -d --name isabelle-pool-server -p 8000:8000 --memory 14g \\
-    -e ISABELLE_ADMIN_TOKEN=\$(openssl rand -hex 16) $TAG
+  docker run -d --name isabelle-pool-server -p 127.0.0.1:8000:8000 --memory 14g \\
+    -e ISABELLE_SERVER_HOST=0.0.0.0 -e ISABELLE_ADMIN_TOKEN=\$(openssl rand -hex 16) $TAG
+  # the server binds 127.0.0.1 unless told otherwise (SRV-32): inside the container it must
+  # listen on 0.0.0.0, and -p 127.0.0.1:... keeps it on this host only (DEPLOY-1)
   curl http://localhost:8000/healthz               # 1-2 min for the gateway JVM
   curl http://localhost:8000/api/v1/heaps/available
 

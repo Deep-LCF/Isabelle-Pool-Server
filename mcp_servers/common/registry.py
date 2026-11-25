@@ -20,6 +20,9 @@ KIND_THEORY = "theory"  # stepwise: the connection's current theory
 KIND_BATCH = "batch"  # stepwise verify_batch item (transient)
 KIND_BINDING = "binding"  # lsp: an open file
 KIND_SCRATCH = "scratch"  # lsp: a warm scratch session
+# Held for every connection of the process: any connection may use a warm scratch session
+# (each use is a full reset load) and close it while idle, so each one counts it as its own.
+SHARED_KINDS = (KIND_SCRATCH,)
 
 
 @dataclass
@@ -46,6 +49,8 @@ class Entry:  # pylint: disable=too-many-instance-attributes
         None  # solvers of a running sledgehammer/fill step
     )
     state: str = "active"  # active | gone (no longer listed by the server)
+    # the server marked it after a memory error (GET /api/v1/memory rows, decision 3 Part B)
+    suspended: Optional[bool] = None
 
     @property
     def ref(self) -> str:
@@ -64,7 +69,7 @@ class Entry:  # pylint: disable=too-many-instance-attributes
     def to_agent(self, now: Optional[float] = None) -> Dict[str, Any]:
         """Agent-facing view: never the session id, the lease, or server
         diagnostics (review f1fb31a S4)."""
-        return {
+        view = {
             "ref": self.ref,
             "kind": self.kind,
             "for": self.label or (self.owner if isinstance(self.owner, str) else None),
@@ -77,6 +82,9 @@ class Entry:  # pylint: disable=too-many-instance-attributes
             "sledgehammer_mb": self.sledgehammer_mb,
             "state": self.state,
         }
+        if self.suspended is not None:  # only once the server said (an older one does not)
+            view["suspended"] = self.suspended
+        return view
 
 
 class SessionRegistry:
@@ -123,6 +131,15 @@ class SessionRegistry:
         """Forget a session (closed, released, evicted or dropped)."""
         return self._entries.pop(str(session_id), None)
 
+    def drop_owner(self, owner: Any) -> List[Entry]:
+        """Forget every entry of ``owner`` and its memory-failure streak: its MCP session ended
+        (common.connections), so nothing here may keep it. Shared entries stay."""
+        gone = [e for e in self._entries.values() if e.owner == owner]
+        for e in gone:
+            del self._entries[e.session_id]
+        self._memory_failures.pop(owner, None)
+        return gone
+
     def get(self, session_id: str) -> Optional[Entry]:
         """The entry for a session id, if held."""
         return self._entries.get(str(session_id))
@@ -133,11 +150,11 @@ class SessionRegistry:
         return list(self._entries.values())
 
     def owned(self, owner: Any = None) -> List[Entry]:
-        """Entries of ``owner``; every entry when ``owner`` is None (a
-        single-agent server such as the LSP one)."""
+        """Entries of ``owner`` (both servers: the caller's MCP connection) and the entries
+        every connection shares (``SHARED_KINDS``); every entry when ``owner`` is None."""
         if owner is None:
             return self.all()
-        return [e for e in self._entries.values() if e.owner == owner]
+        return [e for e in self._entries.values() if e.owner == owner or e.kind in SHARED_KINDS]
 
     def ids(self, owner: Any = None) -> set[str]:
         """Session ids of ``owner`` (all when None)."""
@@ -176,6 +193,7 @@ class SessionRegistry:
                 "rss_mb",
                 "heap_mb",
                 "sledgehammer_mb",
+                "suspended",
             ):
                 if key in row:
                     setattr(entry, key, row[key])

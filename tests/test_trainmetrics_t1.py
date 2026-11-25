@@ -15,7 +15,7 @@ sys.path.insert(
     0, str(Path(__file__).resolve().parents[1] / "evaluation" / "training_metrics")
 )
 
-from trainmetrics import corpus, replay, run_matrix, run_t1, samples  # noqa: E402
+from trainmetrics import corpus, run_matrix, run_t1, samples  # noqa: E402
 
 THY = """theory {name}
   imports Main
@@ -277,31 +277,8 @@ def test_a_timed_out_cell_takes_its_server_down(tmp_path, monkeypatch):
     assert not run_matrix.group_alive(server_pid)
 
 
-def test_close_all_retries_a_busy_session_and_reports_what_stays_open():
-    """A cancelled request keeps its session busy for a while: the close is
-    retried; a session that never frees up is reported with its lease."""
-
-    class Busy(FakeClient):
-        def __init__(self):
-            super().__init__()
-            self.tries = {}
-
-        async def close_session(self, sid, lease_id=None):
-            self.tries[sid] = self.tries.get(sid, 0) + 1
-            if sid == "never" or (sid == "slow" and self.tries[sid] < 3):
-                raise RuntimeError("409 SessionBusyError")
-            return await super().close_session(sid, lease_id)
-
-    cl = Busy()
-    sessions = [
-        replay.SessionRef("slow", "l1"),
-        replay.SessionRef("never", "l2"),
-        replay.SessionRef("ok", "l3"),
-    ]
-    left = asyncio.run(replay.close_all(cl, sessions, deadline_s=2.5))
-    assert sorted(cl.closed) == ["ok", "slow"] and cl.tries["slow"] == 3
-    assert [x["session_id"] for x in left] == ["never"] and left[0]["lease_id"] == "l2"
-    assert "SessionBusyError" in left[0]["error"]
+# A refused close is not retried since the owner's E3 (2026-11-20): the close of a busy session
+# is reported with its lease and the server's answer, test_round2_decisions_eval.py.
 
 
 def test_run_cell_checkpoints_the_open_leases(tmp_path):
@@ -351,67 +328,6 @@ def test_a_cell_stopped_during_acquisition_closes_what_the_server_created(tmp_pa
     assert sorted(cl.closed) == ["s1", "s2"] and cl.entered_at == []
 
 
-class _Resp:
-    def __init__(self, error, retry_after="2"):
-        self.status_code = 503
-        self._error = error
-        self.headers = {"Retry-After": retry_after}
-
-    def json(self):
-        return {"error": self._error}
-
-
-class Refused(Exception):
-    def __init__(self, error):
-        super().__init__(f"503 {error}")
-        self.response = _Resp(error)
-
-
-def test_a_refused_acquire_is_retried_after_retry_after(tmp_path, monkeypatch):
-    """Review 34414a6 S1: memory_pressure / pool_full wait Retry-After and try
-    again (the wait is in acquire_s); other refusals fail at once; retries end."""
-    waits = []
-
-    async def no_sleep(s):  # never calls asyncio.sleep (the module is shared)
-        waits.append(s)
-
-    monkeypatch.setattr(replay.asyncio, "sleep", no_sleep)
-
-    class Busy(FakeClient):
-        def __init__(self, errors):
-            super().__init__()
-            self.errors = list(errors)
-
-        async def acquire_session(self, **kw):
-            if self.errors:
-                raise Refused(self.errors.pop(0))
-            out = await super().acquire_session(**kw)
-            return {**out, "reused": False}
-
-    files = _corpus(tmp_path)
-    rr = asyncio.run(
-        replay.replay_file_fresh(
-            Busy(["memory_pressure", "pool_full"]), files[0], heap="HOL"
-        )
-    )
-    assert rr.acquire_error is None and rr.acquire_retries == 2
-    assert rr.acquire_wait_s == 4.0 and waits[:2] == [2.0, 2.0] and rr.reused is False
-    rr = asyncio.run(
-        replay.replay_file_fresh(Busy(["gateway_unavailable"]), files[0], heap="HOL")
-    )
-    assert "gateway_unavailable" in rr.acquire_error and rr.acquire_retries == 0
-    rr = asyncio.run(
-        replay.replay_file_fresh(
-            Busy(["memory_pressure"] * (replay.ACQUIRE_RETRIES + 1)),
-            files[0],
-            heap="HOL",
-        )
-    )
-    assert rr.acquire_error and rr.acquire_retries == replay.ACQUIRE_RETRIES
-    # review 9a4d610 S1: the summed wait is capped too (Retry-After is 2 s here)
-    monkeypatch.setattr(replay, "ACQUIRE_WAIT_MAX_S", 5.0)
-    rr = asyncio.run(
-        replay.replay_file_fresh(Busy(["pool_full"] * 5), files[0], heap="HOL")
-    )
-    assert "pool_full" in rr.acquire_error and rr.acquire_retries == 2
-    assert rr.acquire_wait_s == 4.0  # a third wait would pass 5 s
+# A refused acquire (503 memory_pressure / pool_full) is not retried since the owner's E3
+# (2026-11-20; review 34414a6 S1 used to wait Retry-After and try again, up to 12 times): it is
+# recorded with the server's answer, test_round2_decisions_eval.py.

@@ -86,7 +86,7 @@ tunnel (`ssh -N -L 8848:localhost:8848 user@server`).
 | `verify_chunk(text, timeout, detail)` | **The one execution tool.** One command or a whole proof; per-command status (`ok/failed/running/unprocessed`), the stuck line on timeout, automatic rollback of failures |
 | `proof_state()` / `source()` | Open subgoals / the theory source as the prover sees it |
 | `diagnostic(command)` | Read-only `thm`, `term`, `find_theorems`, `print_*`; never touches the proof |
-| `sledgehammer(timeout_s)` | Proof search on the open goal; ready-to-paste methods |
+| `sledgehammer(timeout_s)` | Proof search on the open goal; ready-to-paste methods in `suggestions`; `rests_on_sorry` (`{method, lemmas, reason}`) lists proofs whose own theorem, in Isabelle's record, rests on a theorem still containing `sorry` (`lemmas`) or that could not be checked (`reason` says why: a fact the proof uses failed, or its replay did not close its subgoal): never paste one |
 | `checkpoint()` / `restore(id)` / `rollback()` | State management |
 | `verify_batch(items, max_parallel)` | Many independent chunks concurrently across the pool |
 | `close_theory()` | Dispose this connection's session |
@@ -115,9 +115,16 @@ time, expiry, attributed memory; `list_my_sessions` / `isabelle_list_sessions`).
 A call refused for memory comes back as `{"error": "memory_pressure",
 "your_sessions": [...], "others": {...}, "advice": [...]}`: release what you
 hold but do not use (`close_theory()`, `isabelle_release_idle()`,
-`isabelle_close(file, destroy=true)`), retry after `retry_after_s`, and when
-other clients, builds or external pressure hold the memory, stop and tell the
-user. At `warning` / `critical` every result carries a `memory_reminder`;
+`isabelle_close(file, destroy=true)`), and when other clients, builds or
+external pressure hold the memory, stop and tell the user. The memory answers
+say `retry: unknown` with no time (owner decision M3): whether and when to call
+again is the caller's choice, and neither MCP server ever repeats a call by
+itself. A call whose prover ran out of memory says what it left (`state:
+rolled_back`, a document load `reset`, a prover that died after Poly/ML's out-of-store line
+`discarded`: the session is gone and the MCP drops it, so the next call starts a new one; a fill
+POST stopped by a suspension `kept`: its text stays loaded, no job started) and, when the server
+suspended its sessions (at the critical tier only), its `suspension`; `memory_state` is the tier. Each memory answer (the 503 `memory_pressure`; 409 `bigstep_busy` for its memory check; 409 `heap_busy`) also says which memory ran out, `memory_scope`: `prover_cap` (this call's own prover reached its ML heap cap while the server had room: the same text fails again, so change it or split it; the advice then names no release), `container` (the server as a whole ran out: the call may work once memory frees; read `memory_status()` / `isabelle_memory_status()` first), or `unknown`. It carries the prover's last probe (`heap_mb`, `rss_mb`, `probe_age_s`, each may be null) and `check`, which names `memory_status()` / `isabelle_memory_status()`. That tool shows the server's `admission` (would it admit a new session for each field, or a build, right now, with the headroom in MB) and an active `suspension`, as facts. `admission` is about a new session or a build only: for a call on a session you hold, the tier (`state`) and that session's `suspended` (`your_sessions`) decide whether it is admitted, and no fact says that the call's text fits in memory. Nothing names a time to wait.
+At `warning` / `critical` every result carries a `memory_reminder`;
 `memory_status` / `isabelle_memory_status` show who holds what. Rationale:
 [docs/DESIGN_CHOICES.md](../docs/DESIGN_CHOICES.md) §1.6 and §2.10.
 
@@ -128,6 +135,7 @@ user. At `warning` / `critical` every result carries a `memory_reminder`;
 | `ISABELLE_MCP_SERVER_URL` | `http://localhost:8000` | The Pool Server (`ISABELLE_MCP_GYM_URL` still read) |
 | `ISABELLE_MCP_FIELD` | `HOL` | Default Isabelle session for new theories |
 | `ISABELLE_MCP_CHUNK_TIMEOUT` | `180` | Default wall budget (s) per `verify_chunk` |
+| `ISABELLE_MCP_IDLE_RELEASE_S` | `0` (off) | When set: a connection with no tool call for this long has its sessions released (as when its MCP session ends); its next call says so in `mcp_note` and starts fresh; `0` disables (lsp: `ISABELLE_MCP_LSP_IDLE_RELEASE_S`). Off by default (owner, 2026-11-21) |
 | `ISABELLE_MCP_HTTP_TIMEOUT` | `600` | httpx timeout (must exceed the chunk timeout) |
 | `ISABELLE_MCP_MAX_PARALLEL` | `4` | Cap for `verify_batch` fan-out |
 | `ISABELLE_MCP_TRANSPORT` | `stdio` | `stdio` or `streamable-http` |

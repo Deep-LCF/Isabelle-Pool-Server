@@ -13,11 +13,15 @@ the route turns a non-empty answer into a 409.
 
 from __future__ import annotations
 
-from typing import Any, List, Sequence
+import concurrent.futures
 
+from typing import Any, List, Optional, Protocol, Sequence
+
+from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
-from server.app.errors import HeaderFailed, SessionError
-from server.app.services.success_checker import classify_error_kind
+from server.app.errors import HeaderFailed, Refused, Retry, SessionError, State
+from server.app.services.success_checker import classify_error_kind, step_flags
+from server.app.services.threaded_backend import ThreadedBackend
 
 logger = get_logger(__name__)
 
@@ -26,7 +30,16 @@ HEADER_FAILED_PREFIX = "theory header failed"
 UNJUDGED_PREFIX = "?unjudged"  # the backend could not complete the ancestry
 
 
-def uncovered_imports(session: Any, imports: Sequence[str]) -> List[str]:
+class _BackendHolder(Protocol):  # pylint: disable=too-few-public-methods
+    """What ``uncovered_imports`` needs of a session: its typed backend, so the
+    backend call below is checked against the ``ReplBackend`` Protocol."""
+
+    @property
+    def backend(self) -> ThreadedBackend:
+        """The session's worker-thread backend."""
+
+
+def uncovered_imports(session: _BackendHolder, imports: Sequence[str]) -> List[str]:
     """The requested imports outside the session's context (empty when all are
     covered, or when the backend cannot judge them: unqualified project names,
     an ancestry it cannot complete). The backend walks the session's wrapper
@@ -39,7 +52,15 @@ def uncovered_imports(session: Any, imports: Sequence[str]) -> List[str]:
     fut = session.backend.submit(
         lambda: raw.uncovered_imports("\n".join(theories), "\n".join(wanted))
     )
-    out = fut.result(timeout=COVERAGE_TIMEOUT_S)
+    try:  # its own budget + the grace (D12); on expiry fail open, as an unjudged import
+        out = fut.result(timeout=COVERAGE_TIMEOUT_S + Timeouts.BACKEND_GRACE_S)
+    except concurrent.futures.TimeoutError:
+        started = not fut.cancel()  # a job that never started will not run
+        logger.warning(
+            "import coverage not judged in time (enter_theory proceeds) session=%s "
+            "imports=%s job=%s", getattr(session, "session_id", None), wanted,
+            "running" if started else "cancelled before it started")
+        return []
     lines = [line for line in str(out or "").split("\n") if line.strip()]
     for line in lines:
         if line.startswith(
@@ -56,7 +77,21 @@ def uncovered_imports(session: Any, imports: Sequence[str]) -> List[str]:
     return [line for line in lines if not line.startswith(UNJUDGED_PREFIX)]
 
 
-def as_header_failed(exc: SessionError) -> SessionError:
+def header_failure(error: Optional[str], hdr: Any) -> SessionError:
+    """The error of a header step that failed, carrying the step's own ``timed_out``, which the
+    memory classifier reads (round 2 fixes A2)."""
+    err = SessionError(error=f"{HEADER_FAILED_PREFIX}: {error}", execution_time=0.0)
+    err.timed_out = step_flags(hdr)["timed_out"]
+    return err
+
+
+def header_error_text(msg: str) -> str:
+    """Isabelle's own message of a failed header: the text after the server's prefix
+    (``HEADER_FAILED_PREFIX``), so that a memory message keeps its head (round 2 fixes A1)."""
+    return msg[len(HEADER_FAILED_PREFIX):].lstrip(": ") if msg.startswith(HEADER_FAILED_PREFIX) else msg
+
+
+def as_header_failed(exc: SessionError, reset: bool = False) -> SessionError:
     """A header Isabelle rejected (an import it cannot load, a malformed name)
     becomes HeaderFailed (422); a timeout or a memory failure while loading, and
     every typed subclass (SessionNotFound, ...), keep their own handling."""
@@ -65,6 +100,30 @@ def as_header_failed(exc: SessionError) -> SessionError:
     plain = type(exc) is SessionError  # pylint: disable=unidiomatic-typecheck
     if not plain or not msg.startswith(HEADER_FAILED_PREFIX):
         return exc
-    if "timed out" in msg.lower() or classify_error_kind(msg) is not None:
+    if "timed out" in msg.lower() or classify_error_kind(header_error_text(msg)) is not None:
         return exc
-    return HeaderFailed(error=msg, execution_time=exc.execution_time)
+    if reset:  # a document load reset the document before its header failed (G13)
+        return HeaderFailed(error=f"{msg}; the load reset the document first, so it is empty now: "
+                                  "send the load again with corrected imports",
+                            execution_time=exc.execution_time, state=State.RESET)
+    return HeaderFailed(  # the backend inserts nothing for a rejected header (G9, G10)
+        error=f"{msg}; the theory is entered but not begun: call enter_theory again with "
+              "corrected imports", execution_time=exc.execution_time, state=State.UNCHANGED)
+
+
+def begun_with(session: Any, thy_name: str, header: str, timeout: Optional[float]) -> bool:
+    """Before ``enter_theory`` inserts its header (audit F14): False when the theory's node is
+    empty (insert it); True when the node holds exactly this header, as after a retry whose
+    first try ran (nothing to do); otherwise a 409 and nothing inserted. Isabelle refuses a
+    second ``theory`` command, the permissive mode kept the refused one, and the answer's
+    advice to call again failed the same way for ever."""
+    res = session.get_source(timeout)
+    text = (res.total_output() if hasattr(res, "total_output") else str(res or "")).strip()
+    if not text:
+        return False
+    if text == header.strip():
+        return True
+    raise Refused(409, "theory_already_begun", f"theory {thy_name} already holds text, so no theory "
+                  "header can begin it again; nothing was inserted: load a document (PUT …/document) "
+                  "to replace it, call enter_theory without imports to continue it, or open a new "
+                  "session", State.UNCHANGED, Retry.CHANGE_INPUT)

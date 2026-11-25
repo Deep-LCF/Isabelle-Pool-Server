@@ -7,7 +7,32 @@ client wrappers added in Phase 0); it does **not** modify or patch Isabelle.
 ## What it offers
 
 - **Auto-managed, per-connection sessions** — the agent never handles `session_id`/leases;
-  each MCP connection gets its own isolated Isabelle session.
+  each MCP connection gets its own isolated Isabelle session. When the connection's MCP
+  session ends (the client's DELETE under streamable HTTP, a closed stdio transport, a
+  SIGTERM under stdio), that session is closed; a reconnect is a new MCP session and starts
+  with `enter_theory`. So is each session a `verify_batch` item or an `enter_theory` call
+  held whose own close was not seen: the session stays in the connection's record from its
+  acquire until its close is seen, so a call that the end cut (mcp cancels the calls in flight
+  when the stdio transport closes) leaves nothing leased (re-audit MCP4-2). One still busy (an operation still runs on it) is offered its close
+  again until the server accepts, for at most 60 s while the MCP process lives; under stdio
+  that is seconds (mcp's own client sends SIGTERM 2 s after it closes stdin and SIGKILL 2 s
+  later; on SIGTERM the MCP waits at most 1.5 s more), so a session whose operation outlasts
+  that stays leased until the server's lease reaper (`ISABELLE_MAX_LEASE_AGE`, 7200 s after
+  its last use), and the MCP's log names it. With `ISABELLE_MCP_IDLE_RELEASE_S` set to a
+  number of seconds (default `0`, off: owner, 2026-11-21, until a soft release with resume
+  replaces it), a connection that makes no tool call for that long has its theory session
+  closed the same way, by a timer of the MCP process; its next call says so (`mcp_note`, or in
+  the error: "call enter_theory first") and starts fresh. Off, a client that goes away without
+  ending its MCP session holds its session until the server's lease reaper
+  (`ISABELLE_MAX_LEASE_AGE`, 7200 s after the last use). No record of the
+  MCP keeps a connection's MCP session object alive (a handle refers to it weakly): should the
+  object be collected without that end, its session is closed the same way, or, when no
+  release can run, the MCP forgets it and logs it as residue for the server's reaper. An
+  answer whose `state` is `discarded` (the prover died: a 200 with `error_kind: prover_died`,
+  or an error) drops the theory at once, so the next call asks for `enter_theory` instead of
+  answering `session_gone` (re-audit MCP4-1). Such an answer drops only the session it was
+  about: a late answer of a call on an earlier theory never drops a theory entered after it
+  (re-audit MCP5-1).
 - **Parallelism, both levels**:
   - intra-proof — `verify_chunk` checks a whole chunk with `parallel_proofs=2` and returns
     per-command status (`ok/failed/running/unprocessed`) under a **single** wall budget,
@@ -34,9 +59,15 @@ expiry and attributed memory. This server keeps a **registry** of what it holds 
 and lease stay private; the agent sees a display-only `ref`), turns a memory 503 into
 `{"error": "memory_pressure", "your_sessions": [...], "others": {...}, "advice": [...]}`, and
 attaches a `memory_reminder` to results while the server is at warning/critical. Advice, in
-order: release what you hold but do not use (`close_theory()`), retry after `retry_after_s`,
-and — when the memory is held by other clients, builds, or external pressure — stop and tell
-the user. Knob: `ISABELLE_MCP_ADVICE_IDLE_S` (default 120 s) — idle threshold for "not using".
+order: release what you hold but do not use (`close_theory()`), and — when the memory is held
+by other clients, builds, or external pressure — stop and tell the user. The memory answers say
+`retry: unknown` (owner decision M3): the server cannot tell whether a retry helps and names no
+time, nor does the MCP; nothing repeats a call for you. A chunk whose prover ran out of memory
+answers `memory_pressure` with `state: rolled_back` and, when the server suspended its
+sessions (at the critical tier only), its `suspension`: every session of the server is
+suspended; while the memory is critical a call that adds text is
+refused (`state: unchanged`), and the first such call after it drops below critical runs.
+`state` is what the call left, `memory_state` the tier; the first advice line follows it: `discarded` (the prover died after Poly/ML's out-of-store line: the session is gone, the MCP drops the theory, and the next call must be `enter_theory`; a 404 `session_gone` drops it too), `unknown`, and `unchanged` (nothing ran). Each memory answer (the 503 `memory_pressure`; 409 `bigstep_busy` for its memory check; 409 `heap_busy`) also says which memory ran out, `memory_scope`: `prover_cap` (this call's own prover reached its ML heap cap while the server had room: the same text fails again, so change it or split it; the advice then names no release), `container` (the server as a whole ran out: the call may work once memory frees; read `memory_status()` first), or `unknown`. It carries the prover's last probe (`heap_mb`, `rss_mb`, `probe_age_s`, each may be null) and `check`, which names `memory_status()`. That tool shows the server's `admission` (would it admit a new session for each field, or a build, right now, with the headroom in MB) and an active `suspension`, as facts. `admission` is about a new session or a build only: for a call on a session you hold, the tier (`state`) and that session's `suspended` (`your_sessions`) decide whether it is admitted, and no fact says that the call's text fits in memory. Nothing names a time to wait. Knob: `ISABELLE_MCP_ADVICE_IDLE_S` (default 120 s) — idle threshold for "not using".
 ### Prompts
 `prove_theorem`.
 
@@ -71,7 +102,8 @@ ISABELLE_MCP_TRANSPORT=streamable-http ISABELLE_MCP_PORT=8848 python -m mcp_serv
 ## Config (env)
 `ISABELLE_MCP_SERVER_URL` (default `http://localhost:8000`), `ISABELLE_MCP_FIELD` (`HOL`),
 `ISABELLE_MCP_MAX_PARALLEL` (`4`), `ISABELLE_MCP_CHUNK_TIMEOUT` (`180`),
-`ISABELLE_MCP_HTTP_TIMEOUT` (`600`), `ISABELLE_MCP_TRANSPORT` (`stdio`|`streamable-http`),
+`ISABELLE_MCP_HTTP_TIMEOUT` (`600`), `ISABELLE_MCP_IDLE_RELEASE_S` (`0`: the idle release is
+off; a number of seconds turns it on), `ISABELLE_MCP_TRANSPORT` (`stdio`|`streamable-http`),
 `ISABELLE_MCP_HOST`, `ISABELLE_MCP_PORT` (`8848`).
 
 ## Run an agent proof (Claude in the loop)

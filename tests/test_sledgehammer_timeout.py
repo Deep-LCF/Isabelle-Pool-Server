@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from server.app.errors import BackendTimeout, SessionError
-from server.app.main import handle_backend_timeout
+from server.app.main import handle_session_error as handle_backend_timeout  # one handler (caller contract)
 from server.app.services import sledgehammer_budget as sb
 from server.app.services.session import _Isabelle_Session as Session
 
@@ -56,7 +56,7 @@ def test_sledgehammer_waits_outlast_the_scala_budget():
 
 def test_call_backend_timeout_is_a_session_error_and_a_timeout_error():
     fut = concurrent.futures.Future()                                 # never resolved
-    fake = SimpleNamespace(backend=SimpleNamespace(submit=lambda fn: fut))
+    fake = SimpleNamespace(backend=SimpleNamespace(submit=lambda fn: fut), session_id="s")
     with pytest.raises(BackendTimeout) as ei:
         Session._call_backend(fake, lambda: None, timeout=0.01)
     assert isinstance(ei.value, SessionError) and isinstance(ei.value, TimeoutError)

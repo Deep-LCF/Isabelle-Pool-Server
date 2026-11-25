@@ -29,7 +29,7 @@ from .corpus import CorpusFile
 from .mutate import DOC
 from .replay import BlockRecord, verify_block
 from .seeds import split_statement
-from .t5_core import DEAD
+from .t5_core import DEAD, restore_answer
 from .t6_core import KEPT, FileCtx, Group, outcome
 
 ALTERNATIVES = ("apply auto", "apply simp", "apply -", "by auto", "by simp")
@@ -121,9 +121,7 @@ class _Path:
         c = self.ctx
         res = await c.call(
             "restore",
-            c.client.restore_checkpoint(
-                c.sess.session_id, cp, lease_id=c.sess.lease_id
-            ),
+            restore_answer(c.client, c.sess.session_id, cp, c.sess.lease_id),
             index=self.i,
             **kw,
         )

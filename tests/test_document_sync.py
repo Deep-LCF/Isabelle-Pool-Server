@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import uuid
+from types import SimpleNamespace
 
 from server.app.services.session import _Isabelle_Session
 
@@ -53,6 +54,17 @@ _SYNC_FALLBACK_REPORT = (
 )
 
 
+_CLEAN = SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: '["ok"]',
+                         total_output=lambda: "")
+
+
+class _EmptySource:
+    """The node right after a load's reset: no text."""
+
+    def total_output(self):
+        return ""
+
+
 class _FakeRaw:
     """Minimal stand-in for the Py4J ReplBackend proxy."""
 
@@ -63,25 +75,37 @@ class _FakeRaw:
         self.step_probe_states = []
         self.sync_calls = []
         self.sync_reply = _SYNC_OK_REPORT
+        self.settled = False  # node_settled: a kept run still runs (SRV-29)
+
+    def node_settled(self, budget_ms):
+        return self.settled
 
     def reset(self):
         self.reset_calls += 1
         return None
 
+    def get_source(self):  # read before enter_theory inserts its header (audit F14)
+        return _EmptySource()
+
     def enter_thy(self, name):
         self.entered.append(name)
         return None
 
-    def step(self, text, budget_ms=None):
-        self.steps.append(text)
-        return None  # success checkers degrade None -> no error output
+    def seal_document_load(self):  # a load's text is the base a rollback stops at (G5)
+        self.sealed = getattr(self, "sealed", 0) + 1
+        return None
 
-    def step_chunk_report(self, text, budget_ms, probe_state):
+    def step(self, text, budget_ms=None, rollback_failed=False):
+        self.steps.append(text)
+        return _CLEAN  # a step with no message and every command ok (None is no success)
+
+    def step_chunk_report(self, text, budget_ms, probe_state, probe_budget_ms):
         self.step_probe_states.append(probe_state)
         return _OK_REPORT
 
-    def sync_document(self, text, budget_ms, probe_state):
+    def sync_document(self, text, budget_ms, probe_state, probe_budget_ms):
         self.sync_calls.append((text, budget_ms, probe_state))
+        self.sync_probe_budgets = getattr(self, "sync_probe_budgets", []) + [probe_budget_ms]
         return self.sync_reply
 
 

@@ -17,7 +17,11 @@ class Thy_Info(val name: String, status: Option[Thy_Status] = None) {
 
   private def previous_status: Option[Thy_Status] = current_status.parent
   def last_insertion_line: Int = previous_status.map(_.insertion_line).getOrElse(1)
+  /** Node offset where the last insertion started (REPL-35: own commands by token). */
+  def last_insertion_offset: Int = previous_status.map(_.insertion_point).getOrElse(0)
   def last_text_edit: Option[Text.Edit] = current_status.last_text_edit
+  /** The current text is a document load's, with no step after it (caller-reporting G5). */
+  def load_base: Boolean = current_status.load_base && current_status.last_text_edit.isEmpty
 
   private def has_accumulated_full_thy_header: Boolean =
     current_status.accumulated_thy_header_tokens.exists(_.is_begin)
@@ -38,16 +42,19 @@ class Thy_Info(val name: String, status: Option[Thy_Status] = None) {
         )
       new_status = new_status.add_thy_header_tokens(tokens_to_add)
       if (!new_status.input_thy_name_verified) {
-        val header_name_does_not_match_entered_name =
+        val mismatched_header_name: Option[String] =
           new_status.input_thy_name match {
             case Some(input_thy_name) =>
               new_status = new_status.copy(input_thy_name_verified = true)
-              name != input_thy_name
-            case None => false
+              if (name != input_thy_name) Some(input_thy_name) else None
+            case None => None
           }
-        if (header_name_does_not_match_entered_name) {
+        if (mismatched_header_name.isDefined) {
+          // both names, so the caller sees what to change (REPL-26)
           Repl_Output.add_error(
-            "Name of theory in header must match name of current theory."
+            "Name of theory in header (" + mismatched_header_name.get +
+              ") must match name of current theory (" + name + "), so nothing was inserted: " +
+              "change the header's name, or enter theory " + mismatched_header_name.get
           )
           return false
         }
@@ -80,8 +87,17 @@ class Thy_Info(val name: String, status: Option[Thy_Status] = None) {
       input_thy_name_verified = current_status.input_thy_name_verified,
       header_processed = current_status.header_processed,
       insertion_point = text.length,
-      insertion_line = text.count(_ == '\n') + 1
+      insertion_line = text.count(_ == '\n') + 1,
+      load_base = true
     )
+    saved_states.clear()
+  }
+
+  /** After a document load on the reset path: the loaded text becomes the base, as after an
+   *  incremental replace, so a rollback never removes the whole load (caller-reporting G5,
+   *  owner: refuse it). The checkpoints saved before it are dropped with the chain. */
+  def seal_as_load(): Unit = {
+    current_status = current_status.copy(parent = None, last_text_edit = None, load_base = true)
     saved_states.clear()
   }
 

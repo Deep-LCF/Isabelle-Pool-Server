@@ -1,7 +1,65 @@
+"""Errors that reach callers, and the one shape every failure answer takes.
+
+The owner's rule (2026-11-17): every call that fails or does nothing tells the caller why, the
+state it left (``State``) and whether a retry can help (``Retry``). Every class here states all
+four (``status``, ``error_word``, ``state``, ``retry``) in its own body, so no class inherits a
+guess; a raise site may override ``state`` and ``retry`` when it knows better
+(tests/test_caller_contract.py)."""
+
 from __future__ import annotations
+
+from enum import Enum
+from typing import Any, Dict, Optional
+
+
+class State(str, Enum):
+    """What the call left behind."""
+    UNCHANGED = "unchanged"      # nothing ran or changed
+    ROLLED_BACK = "rolled_back"  # the text ran and was removed: the document is as before
+    KEPT = "kept"                # the text stays in the document (failed, or still running)
+    RESET = "reset"              # the whole document was reset
+    DISCARDED = "discarded"      # the session was ended
+    UNKNOWN = "unknown"          # a wait ended while the backend still ran
+
+
+class Retry(str, Enum):
+    """Whether a retry can help, and how."""
+    SAFE = "safe"                      # repeat the same call as it is
+    AFTER_SECONDS = "after_seconds"    # repeat it after ``retry_after_s`` (Retry-After)
+    LARGER_TIMEOUT = "larger_timeout"  # repeat it with a larger timeout
+    CHANGE_INPUT = "change_input"      # the same input fails again: change it
+    NEW_SESSION = "new_session"        # this session is gone: open a new one
+    CHECK_STATE = "check_state"        # read the session's state before repeating anything
+    NEVER = "never"                    # no retry can help
+    UNKNOWN = "unknown"                # the server cannot tell whether a retry helps (memory):
+    #                                    the caller decides from the facts, no wait is advised
+
+
+CONTRACT_FIELDS = ("error", "detail", "state", "retry", "retry_after_s")
+MEMORY_CHECK = "/api/v1/memory"  # where a memory answer's caller reads the memory (round 2 fixes B2)
+
+
+def failure_body(error: str, detail: Any, state: State, retry: Retry,
+                 retry_after_s: Optional[int] = None,
+                 extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """The body of every failure answer: ``error`` (a word to branch on), ``detail`` (why, for
+    people), ``state``, ``retry`` and, for ``after_seconds``, ``retry_after_s``. ``extra``
+    adds fields; it can never replace one of these (an error class renames a clashing fact)."""
+    body: Dict[str, Any] = {k: v for k, v in (extra or {}).items() if k not in CONTRACT_FIELDS}
+    body.update(error=error, detail=detail, state=State(state).value, retry=Retry(retry).value)
+    if retry_after_s is not None:
+        body["retry_after_s"] = retry_after_s
+    return body
 
 
 class SessionError(Exception):
+    """A session-layer failure the server could not classify further: 500, state unknown."""
+    status = 500
+    error_word = "session_error"
+    state = State.UNKNOWN
+    retry = Retry.CHECK_STATE
+    retry_after_s: Optional[int] = None
+    timed_out = False  # the failing step's own budget expired (a header step's; round 2 fixes A2)
 
     def __init__(
         self,
@@ -9,15 +67,74 @@ class SessionError(Exception):
         *,
         error: str | None = None,
         execution_time: float | None = None,
+        state: State | None = None,
+        retry: Retry | None = None,
     ) -> None:
         detail = error or message or self.__class__.__name__
         super().__init__(detail)
         self.error = detail
         self.execution_time = execution_time
+        if state is not None:
+            self.state = state
+        if retry is not None:
+            self.retry = retry
+
+    def extra(self) -> Dict[str, Any]:
+        """Fields the failure body carries beside the four."""
+        return {}
+
+
+class Refused(SessionError):
+    """A route's own refusal, every part given at the raise site."""
+    status = 400
+    error_word = "refused"
+    state = State.UNCHANGED
+    retry = Retry.NEVER
+
+    def __init__(self, status: int, error_word: str, detail: str, state: State, retry: Retry,
+                 retry_after_s: Optional[int] = None, **extra: Any) -> None:
+        super().__init__(error=detail, state=state, retry=retry)
+        self.status, self.error_word, self.retry_after_s = status, error_word, retry_after_s
+        self._extra = extra
+
+    def extra(self) -> Dict[str, Any]:
+        return dict(self._extra)
 
 
 class SessionNotFound(SessionError):
-    pass
+    status = 404
+    error_word = "session_not_found"
+    state = State.UNCHANGED
+    retry = Retry.NEVER
+
+
+class SessionGone(SessionNotFound):
+    """A session the server ended (closed, reaped, evicted, its prover died, its gateway
+    restarted): the 404 says when and why (caller-reporting G22), and carries the last state of
+    a fill job it ran (``fill_job``, G18)."""
+    status = 404
+    error_word = "session_gone"
+    state = State.DISCARDED
+    retry = Retry.NEW_SESSION
+
+    def __init__(self, message: str, extra: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(message)
+        self._extra = dict(extra or {})
+
+    def extra(self) -> Dict[str, Any]:
+        return dict(self._extra)
+
+
+class SessionPoisoned(SessionNotFound):
+    """A Py4J network error on a worker call: the JVM's state for this session is
+    unknown, so the session is refused and discarded (REPL-23, decision D11)."""
+    status = 404
+    error_word = "session_poisoned"
+    state = State.DISCARDED
+    retry = Retry.NEW_SESSION
+
+    def extra(self) -> Dict[str, Any]:
+        return {"error_kind": "session_poisoned"}
 
 
 class BackendTimeout(SessionError, TimeoutError):
@@ -27,6 +144,39 @@ class BackendTimeout(SessionError, TimeoutError):
     client learns *what* ran out of time instead of the generic 500 that the
     uncaught builtin produced (plain-arm P2 run, 2026-11-09: three tip
     sledgehammers at timeout_s=120/180 answered `Internal server error`)."""
+    status = 504
+    error_word = "backend_timeout"
+    state = State.UNCHANGED  # the job had not started: it was never run
+    retry = Retry.SAFE
+
+
+class BackendRunningTimeout(BackendTimeout):
+    """A backend call's wait expired while it ran (O8): it may still finish in the backend,
+    unchecked. The strict mode discards the session (round 3 review IR-48); a 504 otherwise."""
+    status = 504
+    error_word = "backend_timeout_running"
+    state = State.UNKNOWN
+    retry = Retry.CHECK_STATE
+
+
+class BackendError(SessionError):
+    """The backend raised an error the server has no other word for: 502 with Isabelle's own
+    line (never the Java stack; caller-reporting G25). What it changed is unknown."""
+    status = 502
+    error_word = "backend_error"
+    state = State.UNKNOWN
+    retry = Retry.CHECK_STATE
+
+
+class SnapshotOutdated(SessionError):
+    """The backend refused to read an outdated snapshot (the document was still being updated;
+    REPL-38): nothing was read and nothing changed, so a retry is safe. 409 ``snapshot_outdated``
+    (round 3 review IR-52; it was a 500)."""
+    status = 409
+    error_word = "snapshot_outdated"
+    state = State.UNCHANGED
+    retry = Retry.AFTER_SECONDS
+    retry_after_s: Optional[int] = 1
 
 
 class ImportsNotCovered(SessionError):
@@ -34,6 +184,10 @@ class ImportsNotCovered(SessionError):
     IPS fixes a session's theory context when it is acquired, and the imports
     of a theory header only gate loading, so the theory would be checked
     without them (docs/ISSUES.md; training-metrics review afd3de9). 409."""
+    status = 409
+    error_word = "imports_not_covered"
+    state = State.UNCHANGED
+    retry = Retry.NEW_SESSION
 
     def __init__(self, uncovered: list[str], session_theories: list[str]) -> None:
         super().__init__(
@@ -45,25 +199,79 @@ class ImportsNotCovered(SessionError):
         self.uncovered = list(uncovered)
         self.session_theories = list(session_theories)
 
+    def extra(self) -> Dict[str, Any]:
+        return {"uncovered": self.uncovered, "session_theories": self.session_theories}
+
 
 class HeaderFailed(SessionError):
     """enter_theory's generated header was rejected by Isabelle: an import that
     cannot be loaded, an illegal or malformed name. The client's input, not a
     server failure: 422 (review 83baa0a S1; it used to answer 500)."""
+    status = 422
+    error_word = "header_failed"
+    state = State.KEPT  # the raise site says which
+    retry = Retry.CHANGE_INPUT
+
+    def extra(self) -> Dict[str, Any]:
+        return {"message": str(self)}
+
+
+class TheoryNameRefused(SessionError):
+    """A big-step ``theory_name`` that Isabelle resolves to a global theory (``Main``,
+    ``Complex_Main``, ``Pure``, ...): the build would check the library's theory, not the
+    submitted file (round 3 review IR-20, SRV-27). The client's input: 422."""
+    status = 422
+    error_word = "theory_name_refused"
+    state = State.UNCHANGED
+    retry = Retry.CHANGE_INPUT
+
+
+class StrictRefused(SessionError):
+    """The strict mode's door check refused a text (U16, SRV-33): a cheat word or an unnamed
+    goal, found by Isabelle's lexer with the theory's keywords; or the walk refused it. Nothing
+    ran, what ran was rolled back, or the document was reset: the raise site says which
+    (``state``). 422."""
+    status = 422
+    error_word = "strict_refused"
+    state = State.UNCHANGED
+    retry = Retry.CHANGE_INPUT
+    STATE_TEXT = {State.UNCHANGED: "nothing ran; the document is unchanged",
+                  State.ROLLED_BACK: "the text was rolled back; the document is as before it",
+                  State.RESET: "the document was reset; it is empty now"}
+
+    def __init__(self, findings: list[str], state: State = State.UNCHANGED) -> None:
+        self.findings = list(findings)
+        super().__init__("IPS strict check: not accepted in strict mode ("
+                         + self.STATE_TEXT[state] + "; the same text is refused again):\n"
+                         + "\n".join("  " + f for f in self.findings), state=state)
+
+    def extra(self) -> Dict[str, Any]:
+        return {"findings": self.findings}
 
 
 class SessionStartError(SessionError):
-    pass
+    """A new session could not start; nothing was created."""
+    status = 500
+    error_word = "session_start_failed"
+    state = State.UNCHANGED
+    retry = Retry.SAFE
 
 
 class GatewayUnavailable(SessionError):
-    pass
+    status = 503
+    error_word = "gateway_unavailable"
+    state = State.UNCHANGED
+    retry = Retry.AFTER_SECONDS
+    retry_after_s: Optional[int] = 10
 
 
 class PoolExhausted(SessionError):
     """Raised when the session pool is full and all sessions are actively
     processing requests, so no eviction candidate is available."""
-    pass
+    status = 503
+    error_word = "pool_full"
+    state = State.UNCHANGED
+    retry = Retry.UNKNOWN  # no wait advised: the caller decides (owner, round 2 decision 3)
 
 
 class MemoryPressure(PoolExhausted):
@@ -71,25 +279,99 @@ class MemoryPressure(PoolExhausted):
     big-step or heap build). Carries the structured facts the 503 body shows:
     numbers, state, and the sessions involved — never lease ids. The wording of
     any advice is the client's (MCP's) job (owner decision D4)."""
+    status = 503
+    error_word = "memory_pressure"
+    state = State.UNCHANGED
+    retry = Retry.UNKNOWN  # no wait advised: the caller decides (owner, round 2 decision 3)
 
     def __init__(
         self,
         message: str | None = None,
         *,
         facts: dict[str, object] | None = None,
-        retry_after_s: int = 5,
         **kwargs: object,
     ) -> None:
         super().__init__(message, **kwargs)  # type: ignore[arg-type]
         self.facts: dict[str, object] = dict(facts or {})
-        self.retry_after_s = retry_after_s
+
+    def extra(self) -> Dict[str, Any]:
+        """The memory facts; their tier is ``memory_state`` here, since ``state`` is the
+        call's (nothing was admitted)."""
+        facts = {k: v for k, v in self.facts.items() if k not in ("state", "retry_after_s")}
+        if "state" in self.facts:
+            facts["memory_state"] = self.facts["state"]
+        facts.setdefault("memory_scope", "container")  # an admission refusal: no room (B1)
+        facts.setdefault("check", MEMORY_CHECK)  # B2
+        return facts
 
 
 class SessionLeaseError(SessionError):
     """Raised when a caller uses an invalid or missing lease token."""
-    pass
+    status = 403
+    error_word = "lease_invalid"
+    state = State.UNCHANGED
+    retry = Retry.NEVER
 
 
 class SessionBusyError(SessionError):
-    """Raised when a session cannot be released/closed because work is in flight."""
-    pass
+    """Another operation holds the session, or a release / close met work in flight: nothing
+    was done (SRV-26)."""
+    status = 409
+    error_word = "session_busy"
+    state = State.UNCHANGED
+    retry = Retry.AFTER_SECONDS
+    retry_after_s: Optional[int] = 5
+
+
+class SlotsBusyError(SessionBusyError):
+    """Every sledgehammer slot stayed in use for the request's wait: a shortage of the
+    server-wide slots, not of this session (round 3 review IR-55). Nothing ran."""
+    status = 409
+    error_word = "sledgehammer_slots_busy"
+    state = State.UNCHANGED
+    retry = Retry.AFTER_SECONDS
+    retry_after_s: Optional[int] = 5
+
+
+class BigStepBusy(SessionBusyError):
+    """A big-step request's timeout ran out while it waited for a build slot, or for the same
+    text's build sent before it (isolation B9, P4: the waits had no bound). Nothing was built."""
+    status = 409
+    error_word = "bigstep_busy"
+    state = State.UNCHANGED
+    retry = Retry.AFTER_SECONDS
+    retry_after_s: Optional[int] = 5
+
+    def __init__(self, message: str, *, memory: bool = False) -> None:
+        """``memory``: the memory admission check did not finish in time, a memory answer:
+        ``retry: unknown`` with its scope and where to look, no wait (round 2 fixes B5, 3-i);
+        the slot and lock reasons keep ``after_seconds``."""
+        super().__init__(message, retry=Retry.UNKNOWN if memory else None)
+        self.memory = memory
+        if memory:
+            self.retry_after_s = None
+
+    def extra(self) -> Dict[str, Any]:
+        return {"memory_scope": "unknown", "check": MEMORY_CHECK} if self.memory else {}
+
+
+class BigStepTimeCut(SessionError):
+    """A big-step build timed out after the request's waits (a build slot, the same text's
+    build, the memory admission, Isabelle's global-theory table) had used more of its timeout
+    than the setup allowance (``build_verify.setup_allowance``: max(1 s, 5 % of the timeout),
+    round 2 decision 2 (b)): the build did not have its full time, so its timeout is the
+    server's fault, not a verdict on the text (owner Q2 = (c), isolation round 2 B3). The build was killed; nothing was verified or kept. Not
+    ``internal_error``: the state is known."""
+    status = 503
+    error_word = "bigstep_time_cut"
+    state = State.UNCHANGED
+    retry = Retry.UNKNOWN  # no wait advised: the caller decides (owner, round 2 decision 3)
+
+    def __init__(self, message: str, *, build_s: float | None = None,
+                 waited_s: float | None = None, timeout_s: float | None = None) -> None:
+        super().__init__(message)
+        self.facts = {"build_s": build_s, "waited_s": waited_s, "timeout_s": timeout_s}
+
+    def extra(self) -> Dict[str, Any]:
+        """How long the build ran, how long the waits took, and the request's timeout (s)."""
+        return {k: round(v, 3) for k, v in self.facts.items() if v is not None}

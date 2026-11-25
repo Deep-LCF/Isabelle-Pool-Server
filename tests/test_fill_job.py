@@ -22,6 +22,7 @@ def _cmd(i, kind, line, node_line=None, col=1, end_col=6):
         "kind": kind,
         "line": line,
         "node_line": node_line or line + 1,
+        "status": "ok",
         "range": {
             "start": {"line": node_line or line + 1, "col": col},
             "end": {"line": node_line or line + 1, "col": end_col},
@@ -144,19 +145,20 @@ def test_eta_and_remaining_steps():
     job = fs.FillJob(
         session_id="s",
         text="",
-        mode="chunk",
         timeout_s=30,
         max_total_s=600,
         provers="",
         targets=[_target(4, 1, 1), _target(8, 2, 1)],
     )
     job.status = "running"
+    from server.app.services import fill_final  # pylint: disable=import-outside-toplevel
+    check = round(2 * fill_final.wait_s(job), 1)  # the final load still to run (A4, FILL4-4)
     assert job.eta(10.0) == {
-        "worst": 130.0,
+        "worst": 130.0 + check,
         "typical": 22.0,
-    }  # 2 steps × (30 + 30) + 10 / 2 × 6 + 10
+    }  # 2 steps × (30 + 30) + 10 / 2 × 6 + 10, each plus the final load
     job.results[0].subgoals = 2
-    assert job.eta(0.0)["worst"] == 180.0
+    assert job.eta(0.0)["worst"] == 180.0 + check
     job.parked_reason = "critical"
     assert job.eta(0.0) is None
     job.status = "done"
@@ -247,6 +249,9 @@ class _Session(SessionMemoryMixin):
             time.sleep(self.delay)
         return self.replies[(index, subgoal)]
 
+    def fill_check_at_command(self, index, text, check_s):  # FILL2-10: no sorry under the proof
+        return {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}
+
     def update_activity(self):
         self.activity += 1
 
@@ -277,7 +282,6 @@ def _run_job(session, commands, text, **kw):
         job = mgr.start_fill(
             session,
             text=text,
-            mode="chunk",
             commands=commands,
             timeout_s=kw.get("timeout_s", 20),
             max_total_s=kw.get("max_total_s", 600),
@@ -375,7 +379,6 @@ def test_job_cancel_between_steps_and_max_total():
         job = mgr.start_fill(
             s,
             text="lemma a: A sorry\nlemma b: B sorry\n",
-            mode="chunk",
             commands=cmds,
             timeout_s=20,
             max_total_s=600,
@@ -386,7 +389,6 @@ def test_job_cancel_between_steps_and_max_total():
             mgr.start_fill(
                 s,
                 text="x",
-                mode="chunk",
                 commands=cmds,
                 timeout_s=1,
                 max_total_s=1,
@@ -405,7 +407,6 @@ def test_job_cancel_between_steps_and_max_total():
         j3 = mgr.start_fill(
             s,
             text="lemma a: A sorry\nlemma b: B sorry\n",
-            mode="chunk",
             commands=cmds,
             timeout_s=20,
             max_total_s=0.0,
@@ -437,7 +438,8 @@ def test_job_prover_death_marks_error():
     s.check_prover_dead = lambda: True  # the hook sees a corpse after the call
     _, job = _run_job(s, cmds, "lemma a: A sorry\n")
     d = job.to_dict()
-    assert d["results"][0]["outcome"] == "error" and job.error == "prover_died"
+    assert d["results"][0]["outcome"] == "error" and "prover_died" in job.error  # a sentence (G19)
+    assert d["status"] == "error" and "discarded" in job.error
 
 
 def test_slot_wait_expires_at_the_deadline(monkeypatch):
@@ -487,7 +489,6 @@ def test_parked_job_ends_when_max_total_s_runs_out(monkeypatch):
         job = mgr.start_fill(
             s,
             text="lemma a: A sorry\nlemma b: B sorry\n",
-            mode="chunk",
             commands=cmds,
             timeout_s=20,
             max_total_s=0.3,

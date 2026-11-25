@@ -12,8 +12,9 @@ from typing import Optional
 
 import httpx
 from client.async_client import PoolAsyncClient
+from evaluation.scripts import server_mode
 from evaluation.scripts.eval_stats import (
-    is_warning_message,
+    step_accepted,
     normalize_execution_time,
     preview,
     safe_mean,
@@ -41,8 +42,6 @@ class StepResult:
     open_subgoals: int
     subgoals: list[str] = field(default_factory=list)
     error: Optional[str] = None
-    warning: Optional[str] = None
-    warning_ignored: bool = False
     response_status_code: Optional[int] = None
     exception_class: Optional[str] = None
     step_index: int = -1
@@ -63,7 +62,6 @@ class TheoryResult:
     expected_steps: int
     completed_all_commands: bool
     reached_end_command: bool
-    warnings_ignored: int
     last_recorded_step_kind: Optional[str]
     last_recorded_preview: Optional[str]
     worker_id: int = -1
@@ -80,6 +78,7 @@ async def run_theory(
     timeout: float,
     print_steps: bool,
     worker_id: int,
+    uds: str | None = None,
 ) -> TheoryResult:
     """Run a single theory file using its own client and an acquired session."""
     text = thy_file.read_text(encoding="utf-8")
@@ -93,7 +92,6 @@ async def run_theory(
     step_results: list[StepResult] = []
     completed_all_commands = False
     reached_end_command = False
-    warnings_ignored = 0
     startup = 0.0
     startup_error = None
     api_execution_total = 0.0
@@ -101,7 +99,7 @@ async def run_theory(
     session_id: Optional[str] = None
     reused_session = False
 
-    async with PoolAsyncClient(base_url=server_url, timeout=timeout) as client:
+    async with PoolAsyncClient(base_url=server_url, timeout=timeout, uds=uds) as client:
         try:
             t0 = time.perf_counter()
             session_payload = await client.acquire_session(
@@ -127,8 +125,6 @@ async def run_theory(
 
                 t1 = time.perf_counter()
                 status_code = 200
-                warning = None
-                warning_ignored = False
 
                 try:
                     data = await client.execute_command(session_id, command, timeout=timeout, lease_id=lease_id)
@@ -139,16 +135,9 @@ async def run_theory(
                         api_execution_total += execution_time
                         saw_api_execution = True
 
-                    accepted = bool(data.get("success", False))
+                    accepted = step_accepted(data)  # success alone decides, never wording (audit F6)
                     raw_error = data.get("error")
                     subgoals = list(data.get("subgoals", []) or [])
-
-                    if not accepted and is_warning_message(raw_error):
-                        accepted = True
-                        warning = raw_error
-                        warning_ignored = True
-                        raw_error = None
-                        warnings_ignored += 1
 
                     err = raw_error
                     exc_cls = None
@@ -181,8 +170,6 @@ async def run_theory(
                         open_subgoals=len(subgoals),
                         subgoals=subgoals,
                         error=err,
-                        warning=warning,
-                        warning_ignored=warning_ignored,
                         response_status_code=status_code,
                         exception_class=exc_cls,
                         step_index=idx,
@@ -194,13 +181,9 @@ async def run_theory(
                         f"[worker={worker_id}] [{theory_name}] step={idx} kind={kind} "
                         f"accepted={accepted} preview={preview(command)}"
                     )
-                    if warning_ignored:
-                        msg += " [warning ignored]"
                     print(msg)
                     if err:
                         print(f"  command_error={err.splitlines()[0]}")
-                    if warning:
-                        print(f"  warning={warning.splitlines()[0]}")
                     if subgoals:
                         print(f"  open_subgoals={len(subgoals)}")
 
@@ -223,8 +206,6 @@ async def run_theory(
                         open_subgoals=0,
                         subgoals=[],
                         error=str(exc),
-                        warning=None,
-                        warning_ignored=False,
                         response_status_code=None,
                         exception_class=exc.__class__.__name__,
                         step_index=-1,
@@ -261,7 +242,6 @@ async def run_theory(
         expected_steps=len(command_stream),
         completed_all_commands=completed_all_commands,
         reached_end_command=reached_end_command,
-        warnings_ignored=warnings_ignored,
         last_recorded_step_kind=(last.step_kind if last else None),
         last_recorded_preview=(last.preview if last else None),
         worker_id=worker_id,
@@ -280,6 +260,7 @@ async def worker(
     print_steps: bool,
     results: list[TheoryResult],
     results_lock: asyncio.Lock,
+    uds: str | None = None,
 ) -> None:
     """Worker coroutine that pulls theory files from the queue and processes them."""
     while True:
@@ -298,6 +279,7 @@ async def worker(
             timeout=timeout,
             print_steps=print_steps,
             worker_id=worker_id,
+            uds=uds,
         )
 
         async with results_lock:
@@ -319,19 +301,23 @@ async def amain() -> None:
     )
     ap.add_argument("--corpus", required=True, type=Path)
     ap.add_argument("--server", default="http://localhost:8000")
+    ap.add_argument("--uds", default=None,
+                    help="the server's Unix socket (ISABELLE_SERVER_UDS); --server then only names the host")
+    server_mode.add_argument(ap)
     ap.add_argument("--timeout", type=int, default=1200)
     ap.add_argument("--field", default="HOL")
     ap.add_argument("--num-workers", type=int, default=DEFAULT_NUM_WORKERS,
                      help=f"Number of parallel workers (default: {DEFAULT_NUM_WORKERS})")
     ap.add_argument("--output", type=Path, default=Path("smallstep_server_client_stepwise.json"))
     ap.add_argument("--print-steps", action="store_true",
-                     help="Print each command, acceptance, and any ignored warning")
+                     help="Print each command and its acceptance")
     args = ap.parse_args()
 
     files = sorted(args.corpus.glob("*.thy"))
     if not files:
         raise FileNotFoundError(f"No .thy files found in {args.corpus}")
 
+    ml_mode = await server_mode.check_server(args.server, args.uds, args.allow_permissive)
     num_workers = min(args.num_workers, len(files))
     print(
         f"Running {len(files)} theory files with {num_workers} parallel workers "
@@ -356,6 +342,7 @@ async def amain() -> None:
                 worker_id=i,
                 queue=queue,
                 server_url=args.server,
+                uds=args.uds,
                 field=args.field,
                 timeout=float(args.timeout),
                 print_steps=args.print_steps,
@@ -386,6 +373,8 @@ async def amain() -> None:
         "tool": "isabelle_pool_server-async-client-smallstep",
         "benchmark_kind": f"server_smallstep_verification_benchmark_stepwise_client_{num_workers}_workers_acquire",
         "server": args.server,
+        "uds": args.uds,
+        "ml_mode": ml_mode,
         "field": args.field,
         "timeout_sec": args.timeout,
         "num_workers": num_workers,
@@ -437,7 +426,6 @@ async def amain() -> None:
 
     args.output.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
     compact = {k: v for k, v in summary.items() if k != "results"}
-    compact["theories_with_ignored_warnings"] = {r.theory_name: r.warnings_ignored for r in results if r.warnings_ignored > 0}
     print(json.dumps(compact, indent=2))
 
 

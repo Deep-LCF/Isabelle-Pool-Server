@@ -2,9 +2,10 @@
 
 One counter for every sledgehammer run on the server — the interactive
 ``/sledgehammer`` and ``/sledgehammer_at`` calls and the steps of ``fill_sorries``
-jobs — with a capacity that follows the memory tier the sweep caches:
+jobs — with a capacity that follows the tier of the last memory reading (any fresh reading sets
+it: a create, a build admission, each sweep, ``GET /``, ``/metrics``, the memory facts):
 ``ok`` → ``MAX_CONCURRENT_SLEDGEHAMMER``, ``warning`` → 1, ``critical`` or
-``external_pressure`` → 0. A running step is never interrupted when the tier
+``external_pressure`` → 0; with memory management off the tier is ignored (a queue, never a park). A running step is never interrupted when the tier
 drops; waiters are woken on every release and every ``PARK_POLL_S`` so a
 parked job resumes when capacity returns. ``acquire(parkable=False)`` (the
 synchronous endpoints) raises ``MemoryPressure`` instead of waiting at capacity
@@ -66,7 +67,12 @@ class SledgehammerSlots:
         return self.max_slots if cap is None else min(cap, self.max_slots)
 
     def parked_reason(self) -> Optional[str]:
-        """Why capacity is 0 right now, or None."""
+        """Why capacity is 0 right now, or None. With memory management off ``capacity_now``
+        ignores the tier, so a wait for a slot is a queue, never a park (fourth fix round B2,
+        MEM5-3: the sweep reads the tier whatever the setting, and a queued step read "parked
+        (critical)")."""
+        if not getattr(self._manager, "memory_management_enabled", True):
+            return None
         monitor = getattr(self._manager, "memory", None)
         snap = getattr(monitor, "last_snapshot", None)
         if snap is not None and getattr(snap, "external_pressure", None):
@@ -150,16 +156,17 @@ class SledgehammerSlots:
     def _refusal(self) -> MemoryPressure:
         facts: Dict[str, Any] = {}
         try:
-            facts = self._manager.memory_facts(
-                getattr(self._manager.memory, "last_snapshot", None)
-            )
+            facts = self._manager.memory_facts()  # a fresh reading (M3, D9)
         except Exception:  # pylint: disable=broad-exception-caught
-            facts = {"state": "critical", "retry_after_s": 5}
+            facts = {"state": "critical"}
+        why = ("other processes on this host hold the memory (external_pressure), not this "
+               "server's sessions" if self.parked_reason() == "external_pressure"
+               else "memory is critical")  # the cause the caller can act on (G32)
         return MemoryPressure(
-            "cannot start sledgehammer: memory is critical; release idle sessions "
-            "or use fill_sorries, which waits for capacity",
+            f"cannot start sledgehammer: {why}; nothing ran. Whether a retry helps is unknown: "
+            "the caller decides from these facts (releasing idle sessions frees memory; "
+            "fill_sorries waits for capacity)",
             facts=facts,
-            retry_after_s=int(facts.get("retry_after_s", 5) or 5),
         )
 
     def snapshot(self) -> Dict[str, Any]:

@@ -19,12 +19,14 @@ from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from common.arbiter import check
+from common.arbiter import check, record_verdict, run_until_stopped
+from common.attempt_end import finish_attempt, start_final_file
 from common.config import Config, load
 from common.mcp_client import call_tool, list_tools, mcp_session_startup_retry
-from common.metrics import AttemptResult, Timer, TokenAggregator, append_result
+from common.metrics import AttemptResult, Timer, TokenAggregator
 from common.model import ModelClient, no_tool_call_action
 from common.problems import Problem, derive_session, load_problems, sanitize_for_isabelle
+from common.run_driver import add_run_args, drive
 from common.session_logger import SessionLogger
 
 
@@ -224,7 +226,8 @@ async def run_attempt(problem: Problem, repeat: int, results_path: Path, prompt_
         )},
     ]
 
-    logger = SessionLogger("isabelle_mcp", problem.name, repeat, cfg.paths.runs_dir)
+    logger = SessionLogger("isabelle_mcp", problem.name, repeat, cfg.paths.runs_dir,
+                           log_dir=Path(results_path).parent / "logs")
     if system_prompt:
         logger.log_text("SYSTEM_PROMPT", system_prompt)
     logger.log_message(messages[0])
@@ -242,7 +245,8 @@ async def run_attempt(problem: Problem, repeat: int, results_path: Path, prompt_
     tokens = TokenAggregator()
     tool_times: list[float] = []
     round_latencies: list[float] = []
-    final_thy_path = cfg.paths.runs_dir / "isabelle_mcp" / f"{problem.name}_rep{repeat}.thy"
+    final_thy_path = Path(results_path).parent / f"{problem.name}_rep{repeat}.thy"  # the run's folder
+    start_final_file(final_thy_path)  # only this attempt writes it (re-audit EVAL2-2)
 
     try:
         async with mcp_session_startup_retry(
@@ -463,34 +467,20 @@ async def run_attempt(problem: Problem, repeat: int, results_path: Path, prompt_
         result.prover_s = round(sum(tool_times), 2) if tool_times else None
         result.first_tool_s = round(tool_times[0], 2) if tool_times else None
         result.round_latencies = round_latencies
-        # Try to preserve the theory file from the work directory
+        # Keep the agent's work file as the final file, only when the agent ran: before its
+        # first round the work file holds only the problem (re-audit EVAL2-2).
         try:
-            if host_thy_path.exists():
+            if timer.t0 is not None and host_thy_path.exists():
                 shutil.copy(host_thy_path, final_thy_path)
                 result.final_thy_path = str(final_thy_path)
         except Exception:
             pass
     finally:
-        # Arbiter (must be before logger.close())
-        if final_thy_path.exists():
-            verdict = await check(problem, final_thy_path, gym_url=cfg.arbiter_gym_url)
-            logger.log_text("ARBITER_VERDICT", (
-                f"solved={verdict['solved']} "
-                f"error={verdict.get('error')} "
-                f"build_log={verdict.get('build_log', '')}"
-            ))
-            result.arbiter_solved = verdict["solved"]
-            if not result.arbiter_solved and result.error is None:
-                result.error = verdict.get("error")
-        else:
-            result.arbiter_solved = False
-            if result.error is None:
-                result.error = "no final theory file available for arbiter"
-
-        append_result(results_path, result)
-        logger.close()
-        print(f"{problem.name} rep{repeat}: rounds={result.rounds} wall={result.wall_s}s "
-              f"tok={result.total_tokens} arbiter={result.arbiter_solved}")
+        # Arbiter, row, log (common.attempt_end): setup failed when the timer never started
+        await finish_attempt(result, problem, final_thy_path, gym_url=cfg.arbiter_gym_url,
+                             logger=logger, results_path=results_path,
+                             agent_ran=timer.t0 is not None, check=check,
+                             record_verdict=record_verdict)
 
 
 async def main() -> None:
@@ -502,6 +492,7 @@ async def main() -> None:
                         help="general = minimal harness prompt; guided = also forward "
                              "the server's vendor instructions from the MCP initialize "
                              "handshake")
+    add_run_args(parser)  # --resume RUN_ID, --allow-changed (decision 9)
     args = parser.parse_args()
 
     cfg = load()
@@ -510,28 +501,14 @@ async def main() -> None:
     if args.select:
         problems = [p for p in problems if args.select in p.name]
 
-    results_path = cfg.paths.runs_dir / "isabelle_mcp" / "results.jsonl"
-    results_path.parent.mkdir(parents=True, exist_ok=True)
-
-    for problem in problems:
-        for repeat in range(repeats):
-            try:
-                await run_attempt(problem, repeat, results_path, prompt_name=args.prompt)
-            except Exception as e:
-                import traceback
-                traceback.print_exc()
-                print(f"FAILED {problem.name} rep{repeat}: {e}")
-                res = AttemptResult(
-                    system="isabelle_mcp",
-                    problem=problem.name,
-                    repeat=repeat,
-                    model_id=cfg.model.model_id,
-                    model_provider=cfg.model.provider,
-                    model_temperature=cfg.model.temperature,
-                    error=str(e),
-                )
-                append_result(results_path, res)
+    # one folder per run, with its manifest (decision 9): runs/isabelle_mcp/<run_id>/; the
+    # agent's work folder stays under runs/isabelle_mcp/work
+    await drive(system="isabelle_mcp", variant=None, prompt=args.prompt, cfg=cfg,
+                problems=problems, repeats=repeats,
+                attempt=lambda p, r, path: run_attempt(p, r, path, prompt_name=args.prompt),
+                resume=args.resume, allow_changed=args.allow_changed,
+                mcp_launch=cfg.mcp_servers["isabelle_mcp"])  # in the config hash (EVAL3-6)
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    run_until_stopped(main())

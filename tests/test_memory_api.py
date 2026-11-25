@@ -97,6 +97,12 @@ class _Backend:
 class _Raw:
     phase = "Ready"
 
+    def rollback(self):  # the undo after a memory error (round 2 decision 1)
+        return None
+
+    def reset(self):
+        return None
+
     def mem_stats(self):
         return {}
 
@@ -241,10 +247,12 @@ def test_command_out_of_memory_is_labelled(api):
         success=False, error="*** Out of memory", subgoals=[], execution_time=0.1
     )
     client = api(_Manager(s))
-    body = client.post(
+    r = client.post(
         f"/api/v1/sessions/{SID}/commands", json={"command": "by auto"}, headers=LEASE
-    ).json()
-    assert body["success"] is False and body["error_kind"] == "memory"
+    )
+    body = r.json()  # no verdict: 503 memory_pressure (owner, round 2 decision 1)
+    assert r.status_code == 503 and body["error"] == "memory_pressure", body
+    assert body["retry"] == "unknown" and "Out of memory" in body["detail"]
 
 
 def test_command_ordinary_error_has_no_kind(api):
@@ -405,8 +413,8 @@ def test_chunk_error_message_is_classified(api):
             headers=LEASE,
         )
         .json()
-    )
-    assert body["success"] is False and body["error_kind"] == "memory"
+    )  # no verdict: 503 memory_pressure, the chunk rolled back (owner, round 2 decision 1)
+    assert body["error"] == "memory_pressure" and body["state"] == "rolled_back", body
 
 
 def test_chunk_timeout_is_never_relabelled(api):
@@ -473,8 +481,8 @@ def test_document_load_carries_error_kind(api):
             headers=LEASE,
         )
         .json()
-    )
-    assert body["error_kind"] == "memory"
+    )  # no verdict: 503 memory_pressure, the document reset (owner, round 2 decision 1)
+    assert body["error"] == "memory_pressure" and body["state"] == "reset", body
 
 
 # ------------------------------------------------------------- heap ordering

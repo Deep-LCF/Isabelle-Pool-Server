@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Final
+from typing import Final, Optional
 
 # Leading-keyword allowlist ---------------------------------------------------
 # print_*/find_* are, by Isabelle convention, read-only inspectors. This prefix
@@ -55,9 +55,13 @@ _ALLOWED_EXPLICIT: Final = frozenset(
 # token. Word boundaries use Isar identifier chars (letters, digits,
 # underscore, prime) so "ML" inside "print_ML_antiquotations" does NOT match
 # (it is preceded by '_').
+# The 2026-11-15 census (tracker SRV-24) added two proof METHODS whose argument is ML
+# text, `tactic` and `raw_tactic` (Isabelle2026 Pure/Isar/method.ML:817,819), and
+# `code_printing`, whose target-language text is spliced into generated code that
+# `value`, `eval`, `quickcheck` or `code_reflect` then compile and run.
 _DANGEROUS_RE: Final = re.compile(
     r"(?<![A-Za-z0-9_'])(?:"
-    r"axiomatization|"
+    r"axiomatization|tactic|raw_tactic|code_printing|"
     r"ML|ML_val|ML_command|ML_prf|ML_file(?:_debug|_no_debug)?|ML_export|"
     r"SML_file(?:_debug|_no_debug)?|SML_export|SML_import|"
     r"setup|local_setup|declaration|syntax_declaration|"
@@ -68,6 +72,59 @@ _DANGEROUS_RE: Final = re.compile(
     r"export_generated_files|scala_build_generated_files"
     r")(?![A-Za-z0-9_'])"
 )
+
+# ML-evaluating document antiquotations (census, SRV-24; widened in round 3, IR-2 and IR-15).
+# `@{ML …}`, `@{ML_type …}`, `@{define_ML …}` and the others join the user's tokens into an ML
+# program and evaluate it, so closing the wrapper's parenthesis runs arbitrary ML. Isabelle2026
+# registers 21 of them: `ML`, `ML_infix`, `ML_type`, `ML_structure`, `ML_functor`, each also
+# as `_def` and `_ref` (Pure/Thy/document_antiquotations.ML:394-398 through
+# `Latex.index_variants`, Pure/General/latex.ML:230-231), and six `define_ML*` (:400-405).
+# They are matched by pattern, so a variant a later Isabelle adds is refused too; `ML_text`
+# (:399) only prints its argument and stays allowed. `@{lemma prop by method}` runs its method
+# (:256-264, `Proof.global_terminal_proof`), which the command skeleton cannot see inside
+# document text, so `lemma` is refused in the `@{…}` form (its control form `\<^lemma>‹…›`
+# takes one cartouche and cannot carry `by`).
+# They live inside document text (`text ‹…›`, formal comments), which the command skeleton
+# blanks, so they are found on the RAW text. Isabelle accepts the name as an identifier, a
+# quoted string with decimal escapes, after a comment, and `@{` itself written as `\064{` in
+# the string form of `text "…"` (all seen live), so: decimal escapes are decoded first, any
+# antiquotation whose name is not a plain identifier is refused, and the ML names are refused
+# in both the `@{…}` and `\<^…>` forms. A qualifier is cut before matching (`Pure.ML`).
+_ML_ANTIQ_RE: Final = re.compile(r"(?:define_)?ML(?:_[A-Za-z]+)*")
+_ML_ANTIQ_ALLOWED: Final = frozenset({"ML_text"})
+_METHOD_ANTIQ_NAMES: Final = frozenset({"lemma"})  # @{…} form only, see above
+_ML_CONTROL_RE: Final = re.compile(r"\\<\^((?:[A-Za-z][A-Za-z0-9_']*\.)*[A-Za-z][A-Za-z0-9_]*)>")
+_ANTIQ_OPEN_RE: Final = re.compile(r"@\{\s*")
+_ANTIQ_NAME_RE: Final = re.compile(r"[A-Za-z][A-Za-z0-9_'.]*")
+_DECIMAL_ESCAPE_RE: Final = re.compile(r"\\(\d{3})")
+
+
+def is_ml_antiquotation(name: str) -> bool:
+    """An antiquotation name (qualifier cut) that evaluates ML: the `ML*` / `define_ML*`
+    family by pattern, except `ML_text`."""
+    base = name.rsplit(".", 1)[-1]
+    return bool(_ML_ANTIQ_RE.fullmatch(base)) and base not in _ML_ANTIQ_ALLOWED
+
+
+def find_ml_antiquotation(text: str) -> Optional[str]:
+    """Return the first ML-evaluating, method-running (`@{lemma}`) or unreadable document
+    antiquotation in ``text``, as it would be shown to the client, else None. Scans the raw
+    text after decoding Isabelle's ``\\ddd`` decimal escapes, as the outer lexer does for
+    strings."""
+    decoded = _DECIMAL_ESCAPE_RE.sub(lambda m: chr(int(m.group(1))), text)
+    for control in _ML_CONTROL_RE.finditer(decoded):
+        if is_ml_antiquotation(control.group(1)):
+            return control.group(0)
+    for opener in _ANTIQ_OPEN_RE.finditer(decoded):
+        rest = decoded[opener.end():]
+        name = _ANTIQ_NAME_RE.match(rest)
+        if name is None:
+            return "@{" + rest[:12]  # quoted, escaped, cartouche or comment-led name
+        base = name.group(0).rsplit(".", 1)[-1]
+        if is_ml_antiquotation(base) or base in _METHOD_ANTIQ_NAMES:
+            return "@{" + name.group(0)
+    return None
+
 
 # First run of command-name characters (the outer-syntax keyword).
 _HEAD_RE: Final = re.compile(r"^\s*([A-Za-z][A-Za-z0-9_]*)")
@@ -106,5 +163,11 @@ def validate_diagnostic_command(command: str) -> str:
         raise ValueError(
             f"command contains a disallowed keyword '{danger.group(0)}' "
             "(code-execution / IO commands are not permitted)"
+        )
+    antiq = find_ml_antiquotation(cmd)  # e.g. in a formal comment after an allowed head
+    if antiq:
+        raise ValueError(
+            f"command contains a disallowed antiquotation '{antiq}' "
+            "(ML-evaluating antiquotations are not permitted)"
         )
     return cmd

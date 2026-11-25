@@ -41,7 +41,7 @@ def test_wedged_gateway_triggers_recovery(monkeypatch):
     mgr = _bare_manager(wedged)
     started = []
     monkeypatch.setattr(
-        helpers, "ReplBackendGatewayProcess", lambda: started.append(1) or _FakeGateway(True)
+        helpers, "ReplBackendGatewayProcess", lambda **kw: started.append(1) or _FakeGateway(True)
     )
     mgr._ensure_gateway()
     assert started == [1], "a wedged gateway must be replaced"
@@ -56,7 +56,7 @@ def test_alive_gateway_not_recovered(monkeypatch):
     monkeypatch.setattr(
         helpers,
         "ReplBackendGatewayProcess",
-        lambda: pytest.fail("gateway must not be rebuilt"),
+        lambda **kw: pytest.fail("gateway must not be rebuilt"),
     )
     mgr._ensure_gateway()
     assert mgr.gateway is healthy

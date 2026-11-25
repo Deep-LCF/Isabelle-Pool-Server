@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ._base import BASE_URL, ClientBase
+from ._base import BASE_URL, ClientBase, raise_for_answer
 
 
 class SessionsMixin(ClientBase):
@@ -30,7 +30,7 @@ class SessionsMixin(ClientBase):
         if project is not None:
             payload["project"] = project
         response = await self._request("POST", BASE_URL, json_body=payload)
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def acquire_session(
@@ -57,7 +57,7 @@ class SessionsMixin(ClientBase):
         if label is not None:
             payload["label"] = label
         response = await self._request("POST", f"{BASE_URL}/acquire", json_body=payload)
-        response.raise_for_status()
+        raise_for_answer(response)
         return response.json()
 
     async def close_session(
@@ -67,7 +67,7 @@ class SessionsMixin(ClientBase):
             "DELETE", f"{BASE_URL}/{session_id}",
             headers=self._lease_headers(lease_id),
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         if response.content:
             return response.json()
         return {}
@@ -79,7 +79,7 @@ class SessionsMixin(ClientBase):
             "POST", f"{BASE_URL}/{session_id}/release",
             headers=self._lease_headers(lease_id),
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         if response.content:
             return response.json()
         return {}
@@ -96,7 +96,7 @@ class SessionsMixin(ClientBase):
             json_body={"imports": imports} if imports is not None else None,
             headers=self._lease_headers(lease_id),
         )
-        response.raise_for_status()
+        raise_for_answer(response)
         if response.content:
             return response.json()
         return {}

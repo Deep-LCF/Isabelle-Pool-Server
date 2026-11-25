@@ -5,7 +5,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-from server.app.core.config import Memory
+from server.app.core.config import Memory, Timeouts
 from server.app.core.input_guards import reject_code_execution
 
 
@@ -16,15 +16,15 @@ class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
     text: str = Field(
         description="The proof text; every `sorry` command becomes a target."
     )
-    mode: Literal["document", "chunk"] = Field(
+    mode: Literal["document"] = Field(
         default="document",
-        description="document: load the text as the whole document (file-sync clients); "
-        "chunk: append it as a chunk (verify_chunk semantics).",
+        description="document: load the text as the whole document. Chunk mode was removed "
+        "(D5, FILL-1): it started a job on a chunk verify_chunk had discarded.",
     )
     timeout_s: int = Field(
         default=Memory.FILL_TIMEOUT_S,
         ge=1,
-        le=300,
+        le=Timeouts.SLEDGEHAMMER_MAX_S,
         description="Isabelle sledgehammer budget per subgoal (1–300 s).",
     )
     max_total_s: float = Field(
@@ -34,7 +34,8 @@ class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
         description="Wall bound of the whole job, including time parked.",
     )
     load_timeout: float = Field(
-        default=120.0, ge=1.0, description="Budget for loading/verifying the text."
+        default=120.0, ge=1.0, le=Timeouts.REQUEST_CAP_S,
+        description="Budget for loading/verifying the text (capped like every request budget, D11)."
     )
     provers: Optional[str] = Field(
         default=None,
@@ -43,9 +44,9 @@ class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
     )
     # staged fill (2026-11-10): cheap closers first, a verdict per failed sorry,
     # a structured retry, mechanical splitting, and parallel sessions
-    try0_s: int = Field(default=5, ge=0, le=60,
+    try0_s: int = Field(default=5, ge=0, le=Timeouts.FILL_TRY0_MAX_S,
                         description="try0 (simp/auto/blast/linarith/...) budget per method before sledgehammer; 0 = off.")
-    nitpick_s: int = Field(default=10, ge=0, le=120,
+    nitpick_s: int = Field(default=10, ge=0, le=Timeouts.FILL_NITPICK_MAX_S,
                            description="nitpick budget on a sorry try0 could not close; a genuine counterexample marks it `false`; 0 = off.")
     isar: bool = Field(default=True,
                        description="Retry once with isar_proofs=true when a prover found a proof the one-liner could not reconstruct.")

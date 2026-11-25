@@ -1,13 +1,19 @@
 from __future__ import annotations
 
+import asyncio
+import math
 import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from prometheus_fastapi_instrumentator import Instrumentator
 
@@ -15,19 +21,9 @@ from server.app.api.v1.router import router as api_router
 from server.app.core import metrics
 from server.app.core.config import API, Logging, Server
 from server.app.core.logging import get_logger, reset_logging_context, set_logging_context, setup_logging
-from server.app.errors import (
-    BackendTimeout,
-    GatewayUnavailable,
-    HeaderFailed,
-    ImportsNotCovered,
-    MemoryPressure,
-    PoolExhausted,
-    SessionBusyError,
-    SessionError,
-    SessionLeaseError,
-    SessionNotFound,
-    SessionStartError,
-)
+from server.app.api.v1.answers import exception_answer, failure_response
+from server.app.errors import Retry, SessionError, SessionPoisoned, State
+from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
 from server.app.services.session_manager import SessionManager
 from server.app.services.heap_pool import HeapPool, HeapPoolError
 
@@ -82,12 +78,11 @@ async def admin_console():
     """Heap-pool admin console (static page; same no-auth model as the API —
     keep behind the firewall/SSH tunnel like everything else).
 
-    When ISABELLE_ADMIN_TOKEN is configured it is injected into the page so
-    the console's force-close can call the token-gated admin listing; without
-    a token the close buttons disable themselves client-side."""
-    html = (_STATIC_DIR / "admin.html").read_text(encoding="utf-8")
-    html = html.replace("__ADMIN_TOKEN__", Server.ADMIN_TOKEN)
-    return HTMLResponse(html)
+    The page never carries ISABELLE_ADMIN_TOKEN (round 3 review IR-26, owner O17 (a)): it is
+    served to any caller, and the token opens the listing of every lease id. The console
+    asks for the token and keeps it in the tab's sessionStorage; without it the close
+    buttons stay disabled."""
+    return HTMLResponse((_STATIC_DIR / "admin.html").read_text(encoding="utf-8"))
 
 
 @app.middleware("http")
@@ -139,137 +134,83 @@ def _memory_state(request: Request) -> str:
         return "unknown"
 
 
-@app.exception_handler(SessionNotFound)
-async def handle_session_not_found(request: Request, exc: SessionNotFound):
-    logger.warning("session not found on %s: %s", request.url.path, exc)
-    return JSONResponse(status_code=404, content={"detail": str(exc) or "Session not found"})
-
-
-@app.exception_handler(GatewayUnavailable)
-async def handle_gateway_unavailable(request: Request, exc: GatewayUnavailable):
-    logger.error("gateway unavailable on %s: %s", request.url.path, exc)
-    return JSONResponse(
-        status_code=503,
-        content={
-            "detail": str(exc) or "REPL gateway unavailable",
-            "error": "gateway_unavailable",
-        },
-        headers={"Retry-After": "10"},
-    )
-
-
-@app.exception_handler(SessionStartError)
-async def handle_session_start_error(request: Request, exc: SessionStartError):
-    logger.error("session startup failed on %s: %s", request.url.path, exc)
-    return JSONResponse(status_code=500, content={"detail": str(exc) or "Session start failed"})
-
-
-@app.exception_handler(SessionLeaseError)
-async def handle_session_lease_error(request: Request, exc: SessionLeaseError):
-    logger.warning("session lease error on %s: %s", request.url.path, exc)
-    return JSONResponse(status_code=403, content={"detail": str(exc) or "Invalid lease token"})
-
-
-@app.exception_handler(ImportsNotCovered)
-async def handle_imports_not_covered(request: Request, exc: ImportsNotCovered):
-    """409: the session's context (fixed at acquisition) lacks these imports;
-    acquire a session with them (docs/ISSUES.md, imports_not_covered)."""
-    logger.warning("imports not covered on %s: %s", request.url.path, exc.uncovered)
-    return JSONResponse(
-        status_code=409,
-        content={
-            "detail": str(exc),
-            "error": "imports_not_covered",
-            "uncovered": exc.uncovered,
-            "session_theories": exc.session_theories,
-        },
-    )
-
-
-@app.exception_handler(HeaderFailed)
-async def handle_header_failed(request: Request, exc: HeaderFailed):
-    """422: Isabelle rejected the theory header (e.g. an import it cannot load)."""
-    logger.warning("theory header failed on %s: %s", request.url.path, exc)
-    return JSONResponse(
-        status_code=422,
-        content={"detail": str(exc), "error": "header_failed", "message": str(exc)},
-    )
-
-
-@app.exception_handler(SessionBusyError)
-async def handle_session_busy_error(request: Request, exc: SessionBusyError):
-    logger.warning("session busy on %s: %s", request.url.path, exc)
-    return JSONResponse(status_code=409, content={"detail": str(exc) or "Session is busy"})
-
-
-@app.exception_handler(MemoryPressure)
-async def handle_memory_pressure(request: Request, exc: MemoryPressure) -> JSONResponse:
-    """503 with the structured facts (plan §3.1): `error` = memory_pressure,
-    the snapshot, and the evictable / leased session rows (no lease ids).
-    Registered beside the PoolExhausted handler; FastAPI picks the most
-    specific class in the exception's MRO."""
-    logger.warning("memory pressure on %s: %s", request.url.path, exc)
-    body: dict[str, object] = {"detail": str(exc) or "memory pressure", "error": "memory_pressure"}
-    body.update(exc.facts)
-    return JSONResponse(
-        status_code=503, content=body, headers={"Retry-After": str(exc.retry_after_s)}
-    )
-
-
-@app.exception_handler(PoolExhausted)
-async def handle_pool_exhausted(request: Request, exc: PoolExhausted):
-    """Every 503 body carries `error` (plan §3.1a): a plain PoolExhausted is
-    the pool-full case (all sessions busy or leased)."""
-    logger.warning("pool exhausted on %s: %s", request.url.path, exc)
-    return JSONResponse(
-        status_code=503,
-        content={"detail": str(exc) or "Session pool exhausted", "error": "pool_full"},
-        headers={"Retry-After": "5"},
-    )
-
-
-@app.exception_handler(BackendTimeout)
-async def handle_backend_timeout(request: Request, exc: BackendTimeout):
-    """A backend call outlived its wall budget: 504 with the budget in the
-    message, so the client can act (shorter timeout_s, smaller goal) instead
-    of retrying a generic 500 with a longer one, as the plain-arm P2 run did
-    on 2026-11-09."""
-    logger.error("backend timeout on %s: %s", request.url.path, exc)
-    return JSONResponse(status_code=504, content={"detail": str(exc) or "Backend timeout"})
+@app.exception_handler(SessionPoisoned)
+async def handle_session_poisoned(request: Request, exc: SessionPoisoned) -> JSONResponse:
+    """A Py4J network error (REPL-23): the session's state is unknown. It is discarded
+    here, whichever route met the error (SRV-28; the memory-hook routes already did), so
+    the next call gets 404; the body says why: ``error_kind`` ``session_poisoned``."""
+    sm = getattr(request.app.state, "session_manager", None)
+    try:
+        sid = uuid.UUID(str(request.path_params.get("session_id")))
+    except ValueError:
+        sid = None
+    if sid is not None and sm is not None:
+        try:
+            await asyncio.to_thread(sm.discard_dead, sid, ERROR_KIND_SESSION_POISONED)
+        except Exception:  # pylint: disable=broad-exception-caught
+            logger.exception("discard of poisoned session %s failed", sid)
+    logger.warning("session poisoned on %s: %s", request.url.path, exc)
+    return exception_answer(exc, POISONED_TEXT)
 
 
 @app.exception_handler(SessionError)
-async def handle_session_error(request: Request, exc: SessionError):
-    """Base handler for session-layer failures (backend errors/timeouts).
-
-    Subclasses keep their specific handlers above (FastAPI resolves by MRO);
-    this catches plain SessionError so the constructed message (e.g.
-    'TimeoutError: Backend call timed out after 30.0s') reaches the client
-    instead of collapsing into a generic 'Internal server error'.
-    """
-    logger.error("session error on %s: %s", request.url.path, exc)
-    return JSONResponse(status_code=500, content={"detail": str(exc) or "Session error"})
+async def handle_session_error(request: Request, exc: SessionError) -> JSONResponse:
+    """Every session-layer error: its class (or its raise site) states the status, the word,
+    the state left and the retry (server/app/errors.py; owner, 2026-11-17)."""
+    log = logger.error if exc.status >= 500 else logger.warning
+    log("%s on %s: %s", exc.error_word, request.url.path, exc)
+    return exception_answer(exc, exc.error_word)
 
 
 @app.exception_handler(HeapPoolError)
-async def handle_heap_pool_error(request: Request, exc: HeapPoolError):
+async def handle_heap_pool_error(request: Request, exc: HeapPoolError) -> JSONResponse:
     logger.warning("heap pool error on %s: %s", request.url.path, exc)
-    return JSONResponse(
-        status_code=getattr(exc, "status_code", 500),
-        content={"detail": str(exc) or "Heap pool error"},
-    )
+    return exception_answer(exc, "heap pool error")
+
+
+def _json_safe(value: Any) -> Any:
+    """A float JSON cannot carry (NaN, ±inf) as its text. The 422 echoes the refused input, so
+    a refused ``"timeout": NaN`` made the encoder fail and the answer a 500 (isolation B9)."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(v) for v in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_request_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """422 for a request the schema refuses: nothing ran (``detail`` keeps FastAPI's list)."""
+    logger.warning("invalid request on %s: %s", request.url.path, exc.errors())
+    return failure_response(422, "invalid_request", _json_safe(jsonable_encoder(exc.errors())),
+                            State.UNCHANGED, Retry.CHANGE_INPUT)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def handle_http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    """Starlette's own answers (an unknown path, a wrong method): nothing ran."""
+    word = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, f"http_{exc.status_code}")
+    return failure_response(exc.status_code, word, exc.detail, State.UNCHANGED, Retry.NEVER,
+                            headers=dict(exc.headers or {}))
 
 
 @app.exception_handler(Exception)
-async def handle_uncaught_exception(request: Request, exc: Exception):
+async def handle_uncaught_exception(request: Request, exc: Exception) -> JSONResponse:
     logger.exception("uncaught exception on %s", request.url.path)
-    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+    return failure_response(
+        500, "internal_error", "internal server error (logged on the server); what the call "
+        "changed is unknown", State.UNKNOWN, Retry.CHECK_STATE)
 
 
+# CORS admits only the origins listed in ISABELLE_CORS_ORIGINS, none by default (SRV-32,
+# IR-17, owner O11): any origin used to be echoed with credentials, so a page the user opened
+# could call the API (in permissive mode, run ML) and read /admin's token.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=list(Server.CORS_ORIGINS),
+    allow_credentials=bool(Server.CORS_ORIGINS),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -282,9 +223,20 @@ app.include_router(api_router)
 Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
 
 
-if __name__ == "__main__":
-    import uvicorn
+def run() -> None:
+    """Serve on ISABELLE_SERVER_UDS when it is set (no TCP port), else on HOST:PORT."""
+    import uvicorn  # pylint: disable=import-outside-toplevel
 
+    if Server.UDS:
+        from server.app.core import uds  # pylint: disable=import-outside-toplevel
+
+        logger.info("starting Isabelle Pool Server on the Unix socket %s", Server.UDS)
+        try:
+            uds.serve(app, Server.UDS, Server.UDS_GROUP, Logging.LOG_LEVEL.lower())
+        except uds.UdsError as exc:
+            logger.error("not starting: %s", exc)
+            raise SystemExit(f"Isabelle Pool Server not started: {exc}") from None
+        return
     logger.info("starting Isabelle Pool Server on %s:%s", Server.HOST, Server.PORT)
     uvicorn.run(
         app,
@@ -294,3 +246,7 @@ if __name__ == "__main__":
         log_config=None,
         access_log=False,
     )
+
+
+if __name__ == "__main__":
+    run()

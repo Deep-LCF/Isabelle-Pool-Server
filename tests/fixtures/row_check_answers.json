@@ -1,0 +1,362 @@
+{
+ "a chained sorry fact the proof does not need (ROW8-5)": {
+  "checked": true,
+  "skip_proof": true,
+  "oracles": [
+   "skip_proof"
+  ],
+  "rests_on": [
+   "h"
+  ],
+  "error": null
+ },
+ "a closed case premise used through metis (SORRY7-2)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "a failed case beside a sorry rule (SORRY6-1)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "a found Isar proof whose have is unrelated (RV6-1)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "a found Isar proof whose have uses the obtained fact (SORRY7-1)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "a found proof that does not close its goal": {
+  "checked": false,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": "Failed to finish proof:"
+ },
+ "a found proof using a lemma proved by eval (ROW8-2)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [
+   "holds_by_evaluation"
+  ],
+  "rests_on": [],
+  "error": null
+ },
+ "a have derived from the obtained fact (ISA-P2)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "a have host with if and for (ROW8-6)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "a have host, the proof uses a sorry lemma": {
+  "checked": true,
+  "skip_proof": true,
+  "oracles": [
+   "skip_proof"
+  ],
+  "rests_on": [
+   "m2_false"
+  ],
+  "error": null
+ },
+ "a have sorry fact not used (ISA-1c)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "a have sorry fact used (ISA-1)": {
+  "checked": true,
+  "skip_proof": true,
+  "oracles": [
+   "skip_proof"
+  ],
+  "rests_on": [
+   "h"
+  ],
+  "error": null
+ },
+ "a lemma that keeps a sorry, used (SORRY3-1a)": {
+  "checked": true,
+  "skip_proof": true,
+  "oracles": [
+   "skip_proof"
+  ],
+  "rests_on": [
+   "ha"
+  ],
+  "error": null
+ },
+ "a schematic host goal, clean": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "a schematic host goal, the proof uses a sorry lemma": {
+  "checked": true,
+  "skip_proof": true,
+  "oracles": [
+   "skip_proof"
+  ],
+  "rests_on": [
+   "m2_false"
+  ],
+  "error": null
+ },
+ "a simp rule resting on sorry": {
+  "checked": true,
+  "skip_proof": true,
+  "oracles": [
+   "skip_proof"
+  ],
+  "rests_on": [
+   "bad"
+  ],
+  "error": null
+ },
+ "a sorry in another case (ISA-8)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "a sorry induction rule, the step uses its hypothesis (decision 4, ISA-5)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "a sorry lemma used by name": {
+  "checked": true,
+  "skip_proof": true,
+  "oracles": [
+   "skip_proof"
+  ],
+  "rests_on": [
+   "m2_false"
+  ],
+  "error": null
+ },
+ "an Isar proof resting on a sorry lemma": {
+  "checked": true,
+  "skip_proof": true,
+  "oracles": [
+   "skip_proof"
+  ],
+  "rests_on": [
+   "m2_false"
+  ],
+  "error": null
+ },
+ "an obtain statement as the host (ROW8-7)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "an unnamed lemma": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "an unrelated have beside an obtain sorry (RV6-1, ISA-P1)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "apply style, subgoal premises after a sorry rule (ISA-7)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "apply-style host after a subgoal sorry sibling (SORRY3-1a)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "apply-style host, two subgoals, a chain resting on a simp sorry rule": {
+  "checked": true,
+  "skip_proof": true,
+  "oracles": [
+   "skip_proof"
+  ],
+  "rests_on": [
+   "bad"
+  ],
+  "error": null
+ },
+ "apply-style host: a clean proof after a sorry lemma's step (SORRY3-1b)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "apply-style host: the host's sorry lemma used again (SORRY3-1b)": {
+  "checked": true,
+  "skip_proof": true,
+  "oracles": [
+   "skip_proof"
+  ],
+  "rests_on": [
+   "b"
+  ],
+  "error": null
+ },
+ "clean: a have host": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "clean: an Isar proof": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "clean: an apply chain on two subgoals": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "clean: by simp": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "clean: using a clean lemma": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "consider sorry, a case fact not used (ISA-4c)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "consider sorry, a case fact used (decision 4, ISA-4)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "control: that lemma with both subgoals proved (SORRY3-1a)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "f.simps after termination sorry": {
+  "checked": true,
+  "skip_proof": true,
+  "oracles": [
+   "skip_proof"
+  ],
+  "rests_on": [],
+  "error": null
+ },
+ "instance sorry, by (rule add.commute) (SORRY3-4)": {
+  "checked": true,
+  "skip_proof": true,
+  "oracles": [
+   "skip_proof"
+  ],
+  "rests_on": [
+   "arity_ab_semigroup_add_foo"
+  ],
+  "error": null
+ },
+ "instance sorry, by simp (SORRY3-4)": {
+  "checked": true,
+  "skip_proof": true,
+  "oracles": [
+   "skip_proof"
+  ],
+  "rests_on": [
+   "arity_ab_semigroup_add_foo"
+  ],
+  "error": null
+ },
+ "obtain sorry, the proof does not use the fact (ISA-3c)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "obtain sorry, the proof uses the fact (SORRY3-2, ISA-3)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "termination sorry, f.induct's hypothesis (ISA-6)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ },
+ "the found proof uses a fact whose proof failed": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": "could not be read: Failed to apply initial proof method (line 8):"
+ },
+ "the obtain chain (SORRY6-4)": {
+  "checked": true,
+  "skip_proof": false,
+  "oracles": [],
+  "rests_on": [],
+  "error": null
+ }
+}

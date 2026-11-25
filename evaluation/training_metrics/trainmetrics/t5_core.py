@@ -20,8 +20,9 @@ from .corpus import CorpusFile, sha256_text
 from .replay import (
     BlockRecord,
     SessionRef,
-    _acquire_retrying,
+    acquire_once,
     close_all,
+    refusal_of,
     verify_block,
     verify_in_file,
 )
@@ -82,6 +83,7 @@ class T5FileRecord:  # pylint: disable=too-many-instance-attributes
     theory_name: str = ""
     acquire_s: float = 0.0
     acquire_error: Optional[str] = None
+    acquire_refusal: Optional[Dict[str, Any]] = None  # the server's answer, not retried (E3)
     enter_s: float = 0.0
     enter_error: Optional[str] = None
     prefix_blocks: int = 0
@@ -106,6 +108,20 @@ DEAD = ("prover_died", "session_gone")  # the session is gone: the file stops
 # after each attempt, no call on the session for this long (outside every timed
 # span), so the 1 Hz sampler has a row of the prover as the attempt left it
 SETTLE_S = 1.5
+
+
+async def restore_answer(client: Any, session_id: str, checkpoint_id: int,
+                         lease_id: Optional[str]) -> Dict[str, Any]:
+    """A restore's answer as a dict either way. Since the caller-reporting review (CR-3) a
+    checkpoint the session does not hold is a 404 ``checkpoint_unknown``, which the client
+    raises; the loops count it as a failed restore, as they did the old 200 ``success: false``.
+    Every other error still raises."""
+    try:
+        return dict(await client.restore_checkpoint(session_id, checkpoint_id, lease_id=lease_id))
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        if getattr(exc, "error", None) != "checkpoint_unknown":
+            raise
+        return {"success": False, "error": "checkpoint_unknown", "message": getattr(exc, "detail", None)}
 
 
 def classify(rec: BlockRecord) -> str:
@@ -264,11 +280,10 @@ async def run_file(  # pylint: disable=too-many-arguments,too-many-locals
     rec = T5FileRecord(stem=cf.stem, worker=worker, t_start=time.time())
     t0 = time.monotonic()
     try:  # a stop (CancelledError) propagates; the acquire closes what it got
-        acq, _retries, _waited = await _acquire_retrying(
-            client, cf, heap, "trainmetrics-t5"
-        )
+        acq = await acquire_once(client, cf, heap, "trainmetrics-t5")
     except Exception as exc:  # pylint: disable=broad-exception-caught
         rec.acquire_error = f"{type(exc).__name__}: {exc}"[:300]
+        rec.acquire_refusal = refusal_of(exc)
         rec.t_end = time.time()
         return rec
     rec.acquire_s = round(time.monotonic() - t0, 4)

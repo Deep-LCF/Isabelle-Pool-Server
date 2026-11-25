@@ -102,7 +102,8 @@ HEADER = "theory header failed: Failed to import theory: Nope\nCannot load theor
 def test_a_rejected_header_is_header_failed_and_nothing_else_is():
     """Review 83baa0a S1: the client's bad import is a 422, not a 500."""
     out = as_header_failed(SessionError(error=HEADER, execution_time=0.0))
-    assert isinstance(out, HeaderFailed) and str(out) == HEADER
+    assert isinstance(out, HeaderFailed) and str(out).startswith(HEADER)
+    assert "not begun" in str(out) and out.state.value == "unchanged"  # nothing was inserted (G10)
     for keep in (
         SessionError(error="theory header failed: timed out (still running at line 1)"),
         SessionError(error="theory header failed: Out of memory"),

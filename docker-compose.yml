@@ -23,7 +23,14 @@ services:
     # zombies accumulate over a campaign — review ed2d751 S2).
     init: true
     volumes:
-      - .:/app
+      # the checkout is read-only (SRV-32, IR-17, owner O12): a client that can run ML must
+      # not write the host's checkout (a git hook runs on the developer's next commit).
+      # What the container writes gets its own writable bind of the same host path:
+      - .:/app:ro
+      - ./logs:/app/logs                          # server and gateway logs
+      - ./server/repl/lib:/app/server/repl/lib    # repl.jar (isabelle scala_build at gateway start)
+      - ./server/repl/thys:/app/server/repl/thys  # wrapper theories, one per import set
+      - ./evaluation/training_metrics/results:/app/evaluation/training_metrics/results  # its --local-smoke runs here
       - isabelle_user_data:/root/.isabelle
     env_file:
       - .env
@@ -31,11 +38,13 @@ services:
     environment:
       - ISABELLE_HOME=/opt/isabelle
       - PYTHONPATH=/app
+      - PYTHONDONTWRITEBYTECODE=1   # no __pycache__ in the read-only checkout
+      - ISABELLE_SERVER_HOST=0.0.0.0  # inside the container; published on 127.0.0.1 below
     working_dir: /app
     stdin_open: true
     tty: true
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     # Real cgroup ceiling so the memory admission gate bites at a known limit
     # and cAdvisor can report OOM events. Raise for bigger concurrent sweeps.
     # NOTE: must stay BELOW the Docker VM's own memory (this machine: ~15.6 GiB)
@@ -58,7 +67,7 @@ services:
       - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     restart: unless-stopped
 
   grafana:
@@ -72,7 +81,7 @@ services:
       - ./deploy/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - grafana_data:/var/lib/grafana
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       - prometheus
     restart: unless-stopped
@@ -88,7 +97,7 @@ services:
       - /var/lib/docker/:/var/lib/docker:ro
       - /dev/disk/:/dev/disk:ro
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     restart: unless-stopped
 
 volumes:

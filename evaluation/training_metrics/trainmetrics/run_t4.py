@@ -15,7 +15,9 @@ proved by a cold build?
 Cold builds run ``build_concurrency`` at a time; the server's cap
 (``ISABELLE_MAX_CONCURRENT_BIGSTEP_BUILDS``) is not reported, so the cell polls
 the builds in flight and records the most it saw (plan review S4). A refused
-build (503 memory_pressure / pool_full) waits Retry-After and is retried.
+build (503 memory_pressure / pool_full) is recorded with the server's answer
+(``refusal``: no cold verdict) and not sent again (owner, 2026-11-20, E3; it
+used to wait Retry-After and be retried).
 
     python -m trainmetrics.run_t4 [--local-smoke] [--ips-external]
 """
@@ -38,12 +40,18 @@ from .corpus import CorpusFile, corpus_sha, load_corpus, load_paths
 from .harness import cell_arg_parser, cli_extra, open_registry, run_cli_cell
 from .metrics_t4 import summarize_t4
 from .metrics_t5 import load_samples
-from .replay import RETRYABLE, SessionRef, _acquire_retrying, close_all, verify_in_file
+from .replay import (
+    SessionRef,
+    acquire_once,
+    answer_fields,
+    close_all,
+    refusal_of,
+    verify_in_file,
+)
 from .run_t1 import usable_stems
 from .spans import strip_comments
 from .t5_core import DEAD, classify
 
-BUILD_RETRIES = 12
 # the header: "theory NAME" at the start of a line, then "imports" (review
 # 51f1be2 S1: a markup command before it may contain the word "theory")
 THEORY_RE = re.compile(r'^\s*theory\s+"?([^\s"]+)"?\s+imports\b', re.M)
@@ -71,6 +79,7 @@ class VariantRecord:  # pylint: disable=too-many-instance-attributes
     in_session: Optional[Dict[str, Any]] = None
     cold: Optional[Dict[str, Any]] = None
     stopped: Optional[str] = None  # the file's session died before this variant
+    refusal: Optional[Dict[str, Any]] = None  # the server's answer to a refused acquire
 
 
 def _session_view(rec: Any, rolled_back: bool) -> Dict[str, Any]:
@@ -132,12 +141,13 @@ async def in_session_file(  # pylint: disable=too-many-arguments,too-many-locals
     checked at the sampled blocks; a session per file (D6)."""
     out: List[VariantRecord] = []
     rows = census_file.get("blocks") or []
-    try:
-        acq, _r, _w = await _acquire_retrying(client, cf, heap, "trainmetrics-t4")
+    try:  # asked for once: a refusal is recorded, not retried (E3)
+        acq = await acquire_once(client, cf, heap, "trainmetrics-t4")
     except Exception as exc:  # pylint: disable=broad-exception-caught
         why = f"acquire: {type(exc).__name__}: {exc}"[:200]
+        refusal = refusal_of(exc)
         return [
-            VariantRecord(cf.stem, i, v, True, stopped=why)
+            VariantRecord(cf.stem, i, v, True, stopped=why, refusal=refusal)
             for i in sorted(picks)
             for v in mutate.VARIANTS
         ]
@@ -189,6 +199,47 @@ async def in_session_file(  # pylint: disable=too-many-arguments,too-many-locals
     return out
 
 
+#: The answers that are a cold verdict on the text, by the caller contract's ``retry``, read as
+#: the MCP-comparison arbiter reads them (re-audit EVAL2-4): the text must change. Every other
+#: ``retry`` (``safe``: a 200 ``check_unavailable``; ``after_seconds``, ``unknown``,
+#: ``check_state``, ``never``) and an answer with none is no cold verdict.
+VERDICT_RETRIES = ("change_input",)
+#: A cold build that ran out of its budget (``retry: larger_timeout``) is counted in its own
+#: column, not as a rejection (owner, 2026-11-23, Q6 (iii); re-audit EVAL3-3): T4 asks whether
+#: a proof the session accepted is a proof, and a build cut by its timeout says neither.
+TIMED_OUT_RETRIES = ("larger_timeout",)
+TEXT_LOC = ("body", "theory")  # the one request input that is the text (EVAL2-1)
+
+
+def cold_timed_out(status: int, body: Dict[str, Any]) -> bool:
+    """The cold build ran out of its budget: no verdict, counted apart (``TIMED_OUT_RETRIES``)."""
+    return not (200 <= status < 300 and body.get("success")) and (
+        body.get("retry") in TIMED_OUT_RETRIES
+    )
+
+
+def cold_verdict(status: int, body: Dict[str, Any]) -> Optional[bool]:
+    """True (a 2xx success), False (a verdict that rejects the text: ``retry`` in
+    ``VERDICT_RETRIES``, a strict server's 422 on ``body.theory`` included), or None: no cold
+    verdict, such as a 200 ``check_unavailable`` (before, any 200 that was not a success
+    counted as a cold rejection: a false ``in_session_only``), a build that timed out
+    (``cold_timed_out``, its own column), a refusal, a 422 on T4's own input (``timeout``,
+    ``field``, ``theory_name``) or ``theory_name_refused``."""
+    if 200 <= status < 300 and body.get("success"):
+        return True
+    if body.get("retry") not in VERDICT_RETRIES:
+        return None
+    detail = body.get("detail")
+    if status == 422 and body.get("error") == "invalid_request" and isinstance(detail, list):
+        locs = [tuple(str(x) for x in e.get("loc", ())) if isinstance(e, dict) else ()
+                for e in detail]
+        if any(loc[:2] != TEXT_LOC for loc in locs):
+            return None  # T4's own request was refused, not the text
+    if status == 422 and body.get("error") == "theory_name_refused":
+        return None
+    return False
+
+
 async def cold_build(  # pylint: disable=too-many-arguments
     client: Any,
     stem: str,
@@ -198,57 +249,56 @@ async def cold_build(  # pylint: disable=too-many-arguments
     timeout_s: float,
     sem: asyncio.Semaphore,
 ) -> Dict[str, Any]:
-    """The cold verdict of ``text`` (theory ``stem``); a refusal waits
-    Retry-After and is retried."""
-    retries = 0
+    """The cold verdict of ``text`` (theory ``stem``), one build, read by its
+    ``retry`` (``cold_verdict``). An answer that is no verdict (``accepted``
+    None: a refused or failed build, a 200 ``check_unavailable``) carries the
+    server's answer in ``refusal``; it is not sent again (owner, 2026-11-20,
+    E3). ``retries`` stays 0, kept for the record schema."""
     async with sem:
         t0 = time.monotonic()
-        while True:
-            try:
-                r = await client.verify_bigstep_text(
-                    stem, text, field=heap, timeout=timeout_s
-                )
-            except Exception as exc:  # pylint: disable=broad-exception-caught
-                return {
-                    "accepted": None,
-                    "error": f"{type(exc).__name__}: {exc}"[:300],
-                    "wall_s": round(time.monotonic() - t0, 3),
-                    "retries": retries,
-                }
-            try:
-                body = r.json() if r.content else {}
-            except ValueError:
-                body = {}
-            if (
-                r.status_code == 503
-                and body.get("error") in RETRYABLE
-                and retries < BUILD_RETRIES
-            ):
-                retries += 1
-                await asyncio.sleep(max(1.0, float(r.headers.get("Retry-After", 5))))
-                continue
-            ok = r.status_code == 200
-            wall = round(time.monotonic() - t0, 3)
+        try:
+            r = await client.verify_bigstep_text(
+                stem, text, field=heap, timeout=timeout_s
+            )
+        except Exception as exc:  # pylint: disable=broad-exception-caught
             return {
-                "accepted": bool(body.get("success")) if ok else None,
-                "http": r.status_code,
-                "error": (
-                    None
-                    if body.get("success")
-                    else str(body.get("error") or body.get("detail") or "")[-300:]
-                ),
-                "server_s": body.get("execution_time"),
-                # the server keeps successful builds in a per-process cache and
-                # answers a hit with execution_time 0.0 (review a0ddeaa S1)
-                "cached": bool(
-                    ok
-                    and body.get("success")
-                    and body.get("execution_time") == 0.0
-                    and wall < 0.5
-                ),
-                "wall_s": wall,
-                "retries": retries,
+                "accepted": None,
+                "timed_out": False,  # no answer at all: unanswered, not a cut build
+                "error": f"{type(exc).__name__}: {exc}"[:300],
+                "refusal": refusal_of(exc),
+                "wall_s": round(time.monotonic() - t0, 3),
+                "retries": 0,
             }
+        try:
+            body = r.json() if r.content else {}
+        except ValueError:
+            body = {}
+        body = body if isinstance(body, dict) else {}
+        ok = r.status_code == 200
+        wall = round(time.monotonic() - t0, 3)
+        accepted = cold_verdict(r.status_code, body)
+        return {
+            "accepted": accepted,
+            "timed_out": cold_timed_out(r.status_code, body),  # apart (Q6 (iii))
+            "http": r.status_code,
+            "error": (
+                None
+                if body.get("success")
+                else str(body.get("error") or body.get("detail") or "")[-300:]
+            ),
+            "refusal": None if accepted is not None else answer_fields(r),
+            "server_s": body.get("execution_time"),
+            # the server keeps successful builds in a per-process cache and
+            # answers a hit with execution_time 0.0 (review a0ddeaa S1)
+            "cached": bool(
+                ok
+                and body.get("success")
+                and body.get("execution_time") == 0.0
+                and wall < 0.5
+            ),
+            "wall_s": wall,
+            "retries": 0,
+        }
 
 
 def part_a_row(cf: CorpusFile, census_file: Dict[str, Any]) -> Dict[str, Any]:

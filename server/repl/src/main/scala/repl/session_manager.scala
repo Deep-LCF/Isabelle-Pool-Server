@@ -203,9 +203,9 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
   //   threads is CAPPED (default 4, not 0=auto) so M concurrent sessions do not each
   //     grab all cores and oversubscribe / spike peak heap into an OOM (cf. Bug 6).
   private val parallel_proofs_opt: String =
-    sys.env.getOrElse("ISABELLE_PARALLEL_PROOFS", "2")
+    Repl_Settings.get("ISABELLE_PARALLEL_PROOFS").getOrElse("2")
   private val session_threads_opt: String =
-    sys.env.getOrElse("ISABELLE_SESSION_THREADS", "4")
+    Repl_Settings.get("ISABELLE_SESSION_THREADS").getOrElse("4")
 
   private def create_new_session_internal(initial_thys: List[String], field: String = "HOL", dirs: List[String] = Nil): Session_Data = {
     val session_delay_options_to_minimise =
@@ -217,11 +217,33 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
         ("threads", session_threads_opt) ::
         session_delay_options_to_minimise.map(option_name => (option_name, min_delay))
     val session_options = session_option_pairs.map { case (name, value) => s"${name}=${value}" }
+    if (closed) error("Session manager is shut down: no new session")
     val session_id = Server_Utils.start_session(server_info, server, session_options, field, dirs)
-    running_sessions.change(_ += session_id)
+    // A shutdown that ran while the prover started has not seen this session: stop
+    // it here, or its prover (bash_process -> bash -> poly) outlives every handle.
+    val accepted = lifecycle_lock.synchronized {
+      if (!closed) running_sessions.change(_ += session_id)
+      !closed
+    }
+    if (!accepted) {
+      stop_session_quietly(session_id)
+      error(s"Session manager was shut down while session $session_id started; session stopped")
+    }
     val session = server.the_session(session_id)
-    if (initial_thys.nonEmpty) {
-      session.use_theories(initial_thys)
+    // A failed initial load (theory error, interrupt, shutdown) must not leave the
+    // started prover behind: the caller never receives a handle to it.
+    try {
+      if (initial_thys.nonEmpty) {
+        // REPL-18 (c): a load that returns ok = false (a theory error that does not
+        // throw) fails the creation too, through the same catch, instead of handing out
+        // a session whose import silently lacks the theory.
+        val loaded = session.use_theories(initial_thys)
+        if (!loaded.ok) error(Session_Manager.failed_load_message(loaded))
+      }
+    } catch {
+      case exn: Throwable =>
+        remove_session_sync(session_id)
+        throw exn
     }
     cache_stats.change(stats => { stats.update("creates", stats("creates") + 1); stats })
     increment_session_ref(session_id)
@@ -238,13 +260,37 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
     }
   }
 
-  private def remove_session_sync(session_id: UUID.T): Unit = {
-    Server_Utils.stop_session(server_info, server, session_id)
-    running_sessions.change(_ -= session_id)
+  /** Stop one session and forget it. A session whose stop FAILED stays in
+   *  `running_sessions` (and registered with the Isabelle server), so that
+   *  [[shutdown]] retries it and reports it if it still fails. */
+  private def remove_session_sync(session_id: UUID.T): Boolean = {
+    val ok = stop_session_quietly(session_id)
+    if (ok) running_sessions.change(_ -= session_id)
+    ok
   }
 
+  /** Stop one session: Session.stop terminates its prover through Isabelle's
+   *  Bash.Process.terminate, which signals the whole process group (INT, TERM,
+   *  KILL). Errors are logged and answered with false, never thrown. */
+  private def stop_session_quietly(session_id: UUID.T): Boolean =
+    try { Server_Utils.stop_session(server_info, server, session_id); true }
+    catch {
+      case e: Server_Utils.Teardown_Incomplete =>
+        // unregistered already, so a retry cannot reach it: remember it for the report
+        Output.error_message(s"Error stopping session ${session_id}: ${Exn.message(e)}")
+        teardown_incomplete.change(_ += session_id)
+        true
+      case e: Throwable =>
+        Output.error_message(s"Error stopping session ${session_id}: ${Exn.message(e)}")
+        false
+    }
+
+  /** Sessions whose stop failed and whose forced teardown was incomplete. */
+  private val teardown_incomplete: Synchronized[mutable.Set[UUID.T]] =
+    Synchronized(mutable.Set.empty)
+
   def remove_session_async(session_id: UUID.T): Unit = {
-    val removal_future = Future.fork[Unit](remove_session_sync(session_id))
+    val removal_future = Future.fork[Unit] { remove_session_sync(session_id) }
     pending_removals.change(_ += removal_future)
     removal_future.map(_ => pending_removals.change(_ -= removal_future))
   }
@@ -252,7 +298,36 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
   def remove_session_async(session_data: Session_Data): Unit =
     remove_session_async(session_data.id)
 
+  /** Set once by [[shutdown]]: a closed manager starts no session and stops any
+   *  session whose start was in flight when it closed. */
+  private val lifecycle_lock = new Object
+  @volatile private var closed = false
+  def is_closed: Boolean = closed
+
+  /** Stop every session of this manager and its Isabelle server. Idempotent and
+   *  safe to call from any thread, also while another thread is inside a call on
+   *  this manager (a session start, a reset, a long use_theories): the Python
+   *  side calls it outside the session's worker thread when that thread is
+   *  blocked, and the gateway's reaper calls it for abandoned backends. */
   def shutdown(): Unit = {
+    val first = lifecycle_lock.synchronized { val was = closed; closed = true; !was }
+    // Every call returns only when the stop is over: a later call (the reaper,
+    // a second close) waits for the first one, so a return always means that
+    // the provers are stopped (or the failure below is thrown).
+    if (first) {
+      try shutdown_now()
+      finally shutdown_done.countDown()
+    }
+    else if (!shutdown_done.await(Session_Manager.SHUTDOWN_WAIT_S, java.util.concurrent.TimeUnit.SECONDS)) {
+      error(s"Session manager still stopping after ${Session_Manager.SHUTDOWN_WAIT_S} s")
+    }
+    shutdown_failure.foreach(msg => error(msg))
+  }
+
+  private val shutdown_done = new java.util.concurrent.CountDownLatch(1)
+  @volatile private var shutdown_failure: Option[String] = None
+
+  private def shutdown_now(): Unit = {
     def apply_foreach[A](mutable_set: Synchronized[mutable.Set[A]])(f: A => Unit): Unit =
       mutable_set.guarded_access(set => Some((set.toList, set))).foreach(f)
 
@@ -265,15 +340,51 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
           Output.error_message(s"Error during session removal: ${Exn.message(e)}")
       }
     }
-    session_cache.change { cache =>
-      cache.values.foreach(_.foreach(session_data => remove_session_async(session_data.id)))
-      cache.clear()
-      cache
-    }
+    // Every cached session is also in running_sessions, so it was stopped above
+    // (or is retried below): only forget the cache, start no second removal.
+    session_cache.change { cache => cache.clear(); cache }
     
     lru_order.change(lru => { lru.clear(); lru })
 
-    Server_Utils.stop_server(server_info)
+    // Retry the sessions whose stop failed (they are still registered).
+    apply_foreach(running_sessions)(id => remove_session_sync(id))
+    val failed = running_sessions.value.toList ++ teardown_incomplete.value.toList
+
+    // Server shutdown also stops every session still registered with the server.
+    try Server_Utils.stop_server(server_info)
+    catch {
+      case e: Throwable =>
+        Output.error_message(s"Error stopping server ${server_info.name}: ${Exn.message(e)}")
+    }
+    if (failed.nonEmpty) {
+      // Reported to the caller (ThreadedBackend.close logs it; the server then
+      // ends a known prover pid itself).
+      shutdown_failure = Some(s"Failed to stop session(s) ${failed.mkString(", ")}; " +
+        "their provers may still run")
+    }
+  }
+}
+
+object Session_Manager {
+  /** How long a second [[Session_Manager.shutdown]] waits for the first one (s). */
+  val SHUTDOWN_WAIT_S: Long =
+    Repl_Settings.get("ISABELLE_REPL_SHUTDOWN_WAIT").flatMap(_.toLongOption).getOrElse(120L)
+
+  /** The message of a creation whose initial theories did not load (REPL-18 (c)): the
+   *  first node whose status is not ok, and its first error, as Isabelle's own server
+   *  command reports them (Pure/Tools/server_commands.scala, `use_theories`). */
+  def failed_load_message(result: Headless.Use_Theories_Result): String = {
+    val failed = (result.nodes ++ result.nodes_committed).filterNot(_._2.ok)
+    failed.headOption match {
+      case None => "initial theories did not load (use_theories: ok = false)"
+      case Some((name, _)) =>
+        val first_error =
+          result.snapshot(name).messages.collectFirst {
+            case (tree, _) if Protocol.is_error(tree) => XML.content(tree)
+          }
+        "initial theory " + name.theory + " did not load" +
+          first_error.map(msg => ": " + msg).getOrElse("")
+    }
   }
 }
 
