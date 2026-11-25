@@ -6,9 +6,8 @@ API layer (fill_sorries plan review S2); ``api/v1/memory_hooks.py`` re-exports i
 ``run_with_memory_hooks`` wraps a backend call IN THE SAME WORKER THREAD
 (never on the event loop — plan-review f1fb31a B2): the call, then the
 dead-prover check (``/proc`` + start time when the pid is known, else
-Isabelle's ``Session.phase`` — B1), then the memory probe when it is due (at
-most once per ISABELLE_MEMORY_PROBE_MIN_INTERVAL_S, skipped on a corpse,
-where it would burn its whole budget). A dead prover can answer a step with
+Isabelle's ``Session.phase`` — B1), then a read of the prover's pid (while unknown) and heap
+figures from the JVM (``refresh_memory``; skipped on a corpse). A dead prover can answer a step with
 stale output, so its result is overridden to a failure with
 ``error_kind="prover_died"`` and the session is discarded (next call 404).
 Error texts are labelled with ``classify_error_kind`` so a client can tell
@@ -29,7 +28,7 @@ from server.app.gateway.backend_waits import (
 from server.app.errors import ERROR_KIND_SESSION_POISONED
 from server.app.memory.session_memory import (
     check_prover_dead,
-    probe_memory,
+    refresh_memory,
     prover_dead,
 )
 from server.app.smallstep.success_checker import (
@@ -67,7 +66,7 @@ def run_with_memory_hooks(
     - ``fn`` raised on a dead prover (e.g. sledgehammer timing out on a corpse):
       discard and answer 404 like the next call would (S2);
     - after a normal return: death check (pid or Isabelle session phase), then
-      the memory probe when due, skipped on a corpse.
+      the memory read, skipped on a corpse.
     """
     if prover_dead(session):
         _discard(session, session_manager)
@@ -86,7 +85,7 @@ def run_with_memory_hooks(
         if check_prover_dead(session):
             _discard(session, session_manager)
             return result, ERROR_KIND_PROVER_DIED
-        probe_memory(session)
+        refresh_memory(session)
     except Exception:  # pylint: disable=broad-exception-caught
         logger.exception("memory hook failed (ignored)")
     return result, None

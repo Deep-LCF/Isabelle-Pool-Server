@@ -43,8 +43,8 @@ object Backend_Probes {
    *  (`verify_chunk`, `step_chunk_report`, `sync_document`) do NOT use these: Python
    *  passes their budget per call (`probe_budget_ms`, from Repl.SUBGOALS_TIMEOUT_S),
    *  and its wait is the request budget plus two probes plus the grace (REPL-11, D1 R2).
-   *  ISABELLE_REPL_MEM_TIMEOUT is also read by Python (Repl.MEM_TIMEOUT_S); the
-   *  LOCAL_FACTS / GLOBAL_FACTS budgets only here (docs/ISSUES.md REPL-11, ENV-1). */
+   *  The LOCAL_FACTS / GLOBAL_FACTS budgets are read only here (docs/ISSUES.md REPL-11,
+   *  ENV-1). */
   val SUBGOALS_BUDGET_MS: Long =
     Repl_Settings.get("ISABELLE_REPL_SUBGOALS_TIMEOUT").flatMap(_.toLongOption).getOrElse(20L) * 1000L
   val LOCAL_FACTS_BUDGET_MS: Long =
@@ -58,11 +58,6 @@ object Backend_Probes {
    *  runs past the old fixed 150 s). Half the budget, 30 s at least; the
    *  Python waits (Session.sledgehammer{,_at}) add their margin on top. */
   def sledgehammer_grace_ms(timeout_s: Int): Long = math.max(30000L, timeout_s.toLong * 500L)
-  /** Budget for the memory probe (`mem_stats`): it runs in the request path
-   *  after ordinary commands, so a distressed prover must cost at most this
-   *  much extra, not the 20 s subgoal budget. */
-  val MEM_BUDGET_MS: Long =
-    Repl_Settings.get("ISABELLE_REPL_MEM_TIMEOUT").flatMap(_.toLongOption).getOrElse(5L) * 1000L
 }
 
 trait Backend_Probes { this: ReplBackend =>
@@ -89,41 +84,6 @@ trait Backend_Probes { this: ReplBackend =>
         else if (errors.nonEmpty) error(s"$print_fn failed: ${errors.head}")
         else content
     }
-
-  /** The ML process pid seen by the memory probe, kept once known so later
-   *  answers (and answers given while the overlay cannot run) still carry it. */
-  @volatile private var cached_ml_pid: Option[String] = None
-
-  /** Forget the cached pid: a reset starts a new ML process, and until the new theory
-   *  has begun `mem_stats` would otherwise answer with the old, dead pid, so the server
-   *  took a healthy, just-reset session for a dead one (REPL-22). `private[repl]`: the
-   *  drift test skips it; still public bytecode, REPL-28's deferred surface half. */
-  private[repl] def forget_ml_pid(): Unit = cached_ml_pid = None
-
-  /** Memory facts of this session's ML process (REPL.ML `Repl.mem_stats`):
-   *  `pid` (from /proc/self; absent on non-Linux hosts) and the Poly/ML
-   *  runtime statistics (`size_heap`, `size_heap_free_last_GC`, ...), as a
-   *  key -> value map. Empty before the first theory command — the overlay
-   *  needs a host command — except for a previously seen pid. Hosted before a
-   *  trailing `end` like the fact queries. Raises on budget expiry
-   *  (`MEM_BUDGET_MS`), which the Python side counts as a failed sample. */
-  def mem_stats(): java.util.Map[String, String] = {
-    val lines =
-      if (!repl_session.current_thy_begun) List()
-      else
-        try state_query("isabelle_pool_server_mem_query", Nil, MEM_BUDGET_MS,
-              skip_end = true)
-        catch { case ERROR(msg) => List("error=" + msg) }  // never a traceback per interval
-    val facts = new java.util.LinkedHashMap[String, String]()
-    for (line <- lines) {
-      val i = line.indexOf('=')
-      if (i > 0) facts.put(line.substring(0, i), line.substring(i + 1))
-    }
-    val seen_pid: String | Null = facts.get("pid")
-    if (seen_pid != null) cached_ml_pid = Some(seen_pid)
-    else cached_ml_pid.foreach(pid => facts.put("pid", pid))
-    facts
-  }
 
   /** U16 (SRV-33), before a step: REPL.ML `strict_before` on the document's last command
    *  (the door findings of `text` when `strict`, refused before anything runs), as

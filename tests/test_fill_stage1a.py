@@ -69,8 +69,11 @@ class _Raw:
         self.calls.append((index, subgoal, timeout_s, max_proofs, provers))
         return self.reply
 
-    def mem_stats(self):
-        return {}
+    def ml_heap(self):
+        return ""
+
+    def ml_pid(self):
+        return ""
 
     def exit(self):
         return None

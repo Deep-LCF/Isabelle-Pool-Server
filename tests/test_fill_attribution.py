@@ -70,7 +70,7 @@ def test_pgrp_map_and_gateway_children(tmp_path, monkeypatch):
 class _Backend:
     def __init__(self):
         self.raw = type(
-            "R", (), {"mem_stats": lambda self: {}, "exit": lambda self: None}
+            "R", (), {"ml_heap": lambda self: "", "ml_pid": lambda self: "", "exit": lambda self: None}
         )()
 
     def submit(self, fn):

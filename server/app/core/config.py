@@ -145,9 +145,9 @@ class Repl:
     SETTLE_TIMEOUT_S: Final = float(os.getenv("ISABELLE_REPL_SETTLE_TIMEOUT", "60"))
     LOCAL_FACTS_TIMEOUT_S: Final    = int(os.getenv("ISABELLE_REPL_LOCAL_FACTS_TIMEOUT", "20"))
     GLOBAL_FACTS_TIMEOUT_MIN: Final = int(os.getenv("ISABELLE_REPL_GLOBAL_FACTS_TIMEOUT_MINUTES", "5"))
-    # Memory probe (REPL.ML isabelle_pool_server_mem) budget; the Scala side
-    # reads the same variable (Backend_Probes.MEM_BUDGET_MS). Small on purpose:
-    # the probe runs in the request path after ordinary commands.
+    # The bound on a prover's memory reads: the JVM's wait for the pid at the prover's start
+    # (Scala Heap_Watch.PID_BUDGET_MS) and Python's off-worker reads of the pid and the heap
+    # (memory/session_memory.py). Small on purpose: they run in the request path.
     MEM_TIMEOUT_S: Final = int(os.getenv("ISABELLE_REPL_MEM_TIMEOUT", "5"))
 
     GATEWAY_POLL_INTERVAL: Final    = float(os.getenv("ISABELLE_REPL_GATEWAY_POLL_INTERVAL", "0.1"))
@@ -184,10 +184,6 @@ class Memory:
     # leased sessions are never evicted (owner decision D3).
     WARNING_THRESHOLD: Final = float(
         os.getenv("ISABELLE_MEMORY_WARNING_THRESHOLD", "70.0")
-    )
-    # The per-session memory probe runs at most once per session per interval.
-    PROBE_MIN_INTERVAL_S: Final = float(
-        os.getenv("ISABELLE_MEMORY_PROBE_MIN_INTERVAL_S", "15")
     )
     # Cap on the evictable / leased session lists in 503 bodies and /memory.
     FACTS_LIST_CAP: Final = int(os.getenv("ISABELLE_MEMORY_FACTS_LIST_CAP", "50"))

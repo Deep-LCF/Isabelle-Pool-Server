@@ -35,8 +35,11 @@ class _Raw:
         self.calls.append((index, text, check_s))
         return self.reply
 
-    def mem_stats(self):
-        return {}
+    def ml_heap(self):
+        return ""
+
+    def ml_pid(self):
+        return ""
 
     def exit(self):
         return None

@@ -170,7 +170,7 @@ def test_b4_a_prover_that_died_after_the_line_answers_retry_unknown(api, tmp_pat
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s, other, mgr = _two_clients("ok")
-    s.record_mem_stats({"pid": "999", "size_heap": "1"})
+    s.record_pid("999"); s.record_heap("size_heap=1")
     s.store_lines_since = lambda since: ["Failed to recover - exiting"]  # type: ignore[method-assign]
     body = _step(api(mgr)).json()
     assert body["error"] == "memory_pressure" and body["state"] == "discarded", body
@@ -202,7 +202,7 @@ def test_b5_with_management_off_a_memory_error_at_critical_suspends_nothing(api)
 
 def test_b6_a_load_memory_error_keeps_the_probe_facts_read_before_its_reset(api):
     s, other, mgr = _two_clients("ok")
-    s.record_mem_stats({"size_heap": str(1536 * MB)}, now=time.time() - 5)
+    s.record_heap(f"size_heap={1536 * MB}", now=time.time() - 5)
     s.set_rss(2048 * MB, now=time.time() - 5)
     from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
     s.canned_step = SmallStepExecuteResult(success=False, error="Out of memory", subgoals=[],
@@ -216,13 +216,13 @@ def test_b6_a_load_memory_error_keeps_the_probe_facts_read_before_its_reset(api)
     assert 4.0 <= body["probe_age_s"] <= 30.0, body
 
 
-def test_b6_a_failed_probe_keeps_the_old_readings_age():
+def test_b6_a_read_with_no_post_keeps_the_old_readings_age():
     from server.app.memory import memory_error  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _undo_session  # noqa: PLC0415
     s = _undo_session()
-    s.record_mem_stats({"size_heap": str(1536 * MB)}, now=time.time() - 600)
+    s.record_heap(f"size_heap={1536 * MB}", now=time.time() - 600)
     s.set_rss(2048 * MB, now=time.time() - 900)
-    s.record_mem_stats({"error": "probe timed out"})  # a probe after the step that read nothing
+    s.record_heap("")  # a read after the step that found no post: the old figures stay
     facts = memory_error.probe_facts(s)
     assert facts["heap_mb"] == 1536.0 and facts["probe_age_s"] >= 599, facts
     assert facts["rss_mb"] == 2048.0 and facts["rss_age_s"] >= 899, facts

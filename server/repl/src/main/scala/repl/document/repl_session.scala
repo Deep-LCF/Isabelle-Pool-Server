@@ -66,6 +66,9 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
 
   private def session: Headless.Session = session_data.session
 
+  /** This wrapper's PIDE session (its prover's statistics stream and pid: Heap_Watch). */
+  def pide_session: Session = session
+
   /* Poly/ML's out-of-store lines (round 2 fixes F2; EVAL_D8b L9). At its heap cap Poly/ML prints
    * "Run out of store - interrupting threads" (and, if it cannot recover, "Failed to recover")
    * on the prover's stderr, which the PIDE session posts to `syslog_messages`. A client's text

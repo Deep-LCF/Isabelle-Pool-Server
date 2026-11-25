@@ -24,6 +24,7 @@ from server.app.errors import MemoryPressure
 from server.app.services import reap
 from server.app.memory import memory_plan, safety_net
 from server.app.smallstep.session_ops import mid_operation
+from server.app.memory.session_memory import refresh_memory
 from server.app.memory.memory_monitor import (
     SOURCE_FALLBACK,
     MemoryMonitor,
@@ -151,9 +152,19 @@ class MemoryPolicyMixin:
         return True
 
     def sample_sessions_rss(self, now: Optional[float] = None) -> Dict[str, int]:
-        """Sweep-side attribution: one /proc scan for every session with a known
+        """Sweep-side attribution: every session's pid (while unknown) and heap figures read
+        from the JVM (``refresh_memory``), then one /proc scan for every session with a known
         pid; a pid that vanished means the prover died -> discard_dead."""
         now = time.time() if now is None else now
+        with self._lock:
+            every = list(self._lru.values())
+        for session in every:
+            if mid_operation(session):  # a reset may be replacing its prover: its request reads
+                continue                # the new prover's pid and heap after the operation
+            try:
+                refresh_memory(session, now)
+            except Exception:  # pylint: disable=broad-exception-caught  # never fails the sweep
+                logger.exception("memory read failed session_id=%s", getattr(session, "session_id", "?"))
         with self._lock:
             pairs = [
                 (sid, s) for sid, s in self._lru.items() if getattr(s, "ml_pid", None)

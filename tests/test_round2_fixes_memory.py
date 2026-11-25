@@ -457,7 +457,7 @@ def test_f2_a_prover_that_died_after_the_line_answers_as_a_memory_error(api, tmp
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s, other, mgr = _two_clients("ok")
-    s.record_mem_stats({"pid": "999", "size_heap": "1"})  # pid known, process gone
+    s.record_pid("999"); s.record_heap("size_heap=1")  # pid known, process gone
     _with_store_line(s, "Failed to recover - exiting")
     r = _step(api(mgr))
     body = r.json()
@@ -472,7 +472,7 @@ def test_f2_a_dead_prover_without_the_line_keeps_its_answer(api, tmp_path, monke
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s, other, mgr = _two_clients("ok")
-    s.record_mem_stats({"pid": "999", "size_heap": "1"})
+    s.record_pid("999"); s.record_heap("size_heap=1")
     s.store_lines_since = lambda since: []  # type: ignore[method-assign]
     body = _step(api(mgr)).json()
     assert body.get("error_kind") == "prover_died", body

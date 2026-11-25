@@ -1,22 +1,20 @@
-"""Per-session memory attribution (plan §2.B, owner decision D2).
+"""Per-session memory attribution (plan §2.B, owner decision D2; the memory round, sub-decision ④).
 
-The numbers come from the session's own ML process: ``Backend_Probes.mem_stats``
-(an overlay query registered in REPL.ML) returns the process id and the
-Poly/ML runtime statistics; the server then reads the resident size of that
-pid (plus its sledgehammer children) from ``/proc``. The cgroup stays the truth
-for the container total — this is attribution, not admission.
+The numbers come from the session's own prover, as Isabelle reports them (Scala ``Heap_Watch``):
+its heap and GC figures from Isabelle's statistics stream (``Session.runtime_statistics``, a post
+every 0.5 s from the session's start, read while commands run; ``ReplBackend.ml_heap``), and its
+pid, asked once at the prover's start (``ReplBackend.ml_pid``). The server reads the resident size
+of that pid (plus its sledgehammer children) from ``/proc``. The cgroup stays the truth for the
+container total: this is attribution, not admission. Both reads are field reads in the JVM, made
+off the session's worker and bounded (``read_phase``), so they work while an operation runs and
+after the prover died.
 
 ``SessionMemoryMixin`` is one part of the session class the manager instantiates
 (``services/session_class.MemoryAwareSession``). Helpers at module level are no-ops
 for sessions without the mixin (test stubs).
 
-Field semantics (plan-review 501a1ba S1/S2):
-- a probe answer is a *fresh heap sample* only when it carries ``size_heap``;
-  ``{}`` (no host command yet) and ``{pid}``-only answers (the cached pid) are
-  "no new sample", never failures;
-- ``heap_mb`` is ``size_heap``, the dynamic heap the runtime has reserved; the
-  mmapped heap image lives outside it, so RSS stays the attribution figure and
-  no "live data" is derived from the heap keys.
+``heap_mb`` is ``size_heap``, the dynamic heap the runtime has reserved; the mmapped heap image
+lives outside it, so RSS stays the attribution figure.
 """
 
 from __future__ import annotations
@@ -24,9 +22,9 @@ from __future__ import annotations
 import concurrent.futures
 import threading
 import time
-from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol
+from typing import Any, Callable, Dict, List, Optional, Protocol
 
-from server.app.core.config import Memory, Repl, Timeouts
+from server.app.core.config import Repl
 from server.app.core.logging import get_logger
 from server.app.smallstep.internal_models import SessionStatus
 from server.app.memory.memory_monitor import proc_matches, read_starttime
@@ -123,7 +121,7 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
     rss_bytes: Optional[int]
     rss_sampled_at: float
     mem_sampled_at: float
-    mem_probe_error: Optional[str]
+    heap_sampled_at: float
     sledgehammer_rss_bytes: int
     sledgehammer_peak_bytes: int
     sledgehammer_shared_with: int
@@ -136,9 +134,8 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         self.ml_phase = None
         self.rss_bytes = None
         self.rss_sampled_at = 0.0
-        self.heap_sampled_at = 0.0  # the last probe that read a heap (a failed one keeps it)
+        self.heap_sampled_at = 0.0  # when the monitor posted the heap figures held now
         self.mem_sampled_at = 0.0
-        self.mem_probe_error = None
         self.sledgehammer_rss_bytes = 0
         self.sledgehammer_peak_bytes = 0
         self.sledgehammer_shared_with = 0
@@ -146,7 +143,7 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
 
     @property
     def heap_bytes(self) -> Optional[int]:
-        """Poly/ML ``size_heap`` of the last fresh sample (reserved dynamic heap)."""
+        """Poly/ML ``size_heap`` of the latest post (reserved dynamic heap)."""
         return self.ml_heap.get(HEAP_KEY)
 
     @property
@@ -156,70 +153,47 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
 
     @property
     def heap_mb(self) -> Optional[float]:
-        """``size_heap`` of the last fresh sample, in MB."""
+        """``size_heap`` of the latest post, in MB."""
         return _mb(self.heap_bytes)
 
-    def record_mem_stats(
-        self, facts: Mapping[str, str], now: Optional[float] = None
-    ) -> bool:
-        """Store a probe answer. Returns True for a fresh heap sample."""
-        now = time.time() if now is None else now
-        pid = str(facts.get("pid", "") or "")
+    def record_pid(self, text: str) -> None:
+        """Store the prover's pid as ``ReplBackend.ml_pid`` gives it ("" when unknown)."""
+        pid = str(text or "").strip()
         if pid.isdigit() and int(pid) != self.ml_pid:
             self.ml_pid = int(pid)
             self.ml_starttime = read_starttime(self.ml_pid)
-            oom_ranking.rank_session(self)  # its prover is first seen (L10, F3)
-        self.mem_sampled_at = now
-        if "error" in facts:
-            self.mem_probe_error = str(facts["error"])[:200]
-            return False
-        if HEAP_KEY not in facts:
-            return False
+            oom_ranking.rank_session(self)  # its prover is first seen (L10)
+
+    def record_heap(self, text: str, now: Optional[float] = None) -> bool:
+        """Store a ``ReplBackend.ml_heap`` answer (``age_ms=…`` and ``key=value`` lines); True
+        when it carried a heap (``size_heap``). The figures' own time is ``now - age_ms``."""
+        now = time.time() if now is None else now
         heap: Dict[str, int] = {}
-        for key, value in facts.items():
-            if key == "pid":
+        for line in str(text or "").splitlines():
+            key, sep, value = line.partition("=")
+            if not sep:
                 continue
             try:
-                heap[str(key)] = int(float(value))  # "now" is a float string
+                heap[key.strip()] = int(float(value))
             except (TypeError, ValueError):
                 continue
+        age_ms = heap.pop("age_ms", 0)
+        if HEAP_KEY not in heap:
+            return False
         self.ml_heap = heap
-        self.heap_sampled_at = now  # the heap reading's own time (second fix round B6, MEM3-4)
-        self.mem_probe_error = None
+        self.heap_sampled_at = self.mem_sampled_at = now - max(0, age_ms) / 1000.0
         return True
 
-    def maybe_probe_mem(
-        self, now: Optional[float] = None, min_interval: Optional[float] = None
-    ) -> bool:
-        """Run the ML probe unless one ran within ``min_interval`` seconds.
-
-        Request-path only (after a call that already paid an overlay); a probe
-        submitted from the sweep would queue behind in-flight work on the
-        session's single worker thread. A failed probe counts as a sample
-        (``mem_sampled_at`` set) and is logged at WARNING without a traceback,
-        so a distressed prover costs at most one short probe per interval.
-        """
-        now = time.time() if now is None else now
-        interval = Memory.PROBE_MIN_INTERVAL_S if min_interval is None else min_interval
+    def read_memory(self, now: Optional[float] = None) -> bool:
+        """Read the prover's pid (while unknown: it is asked once at the prover's start) and its
+        latest heap figures, in the JVM, off the session's worker and bounded (``read_phase``),
+        so a running operation does not delay it. True when a heap was read."""
         if self.status == SessionStatus.CLOSED:
             return False
-        if now - self.mem_sampled_at < interval:
-            return False
-        try:
-            raw = self._call_backend(
-                lambda: dict(self.backend.raw.mem_stats()),
-                timeout=Repl.MEM_TIMEOUT_S + Timeouts.BACKEND_GRACE_S,
-            )
-        except Exception as exc:  # pylint: disable=broad-exception-caught
-            self.mem_sampled_at = now
-            self.mem_probe_error = f"{type(exc).__name__}: {exc}"[:200]
-            logger.warning(
-                "memory probe failed session_id=%s: %s",
-                self.session_id,
-                self.mem_probe_error,
-            )
-            return False
-        return self.record_mem_stats({str(k): str(v) for k, v in raw.items()}, now)
+        if self.ml_pid is None:
+            self.record_pid(read_phase(lambda: self.backend.raw.ml_pid(), Repl.MEM_TIMEOUT_S) or "")
+        got = read_phase(lambda: self.backend.raw.ml_heap(), Repl.MEM_TIMEOUT_S)
+        return bool(got) and self.record_heap(got, now)
 
     def set_rss(self, rss_bytes: Optional[int], now: Optional[float] = None) -> None:
         """Record the sweep's RSS reading (bytes) for this session."""
@@ -228,12 +202,13 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
 
     def forget_prover(self) -> None:
         """After a backend document reset the session has a NEW ML process:
-        drop the pid so the next death check asks the session phase and the
-        next probe records the new pid — a stale pid read as "prover died"
-        and the reset session was discarded (memory-scaling smoke 2026-10-20)."""
+        drop the pid and the heap, so the next death check asks the session phase and the
+        next read records the new prover's pid (asked at its start) — a stale pid read as
+        "prover died" and the reset session was discarded (memory-scaling smoke 2026-10-20)."""
         self.ml_pid = None
         self.ml_starttime = None
-        self.mem_sampled_at = 0.0  # probe at the next call
+        self.ml_heap = {}
+        self.heap_sampled_at = self.mem_sampled_at = 0.0
 
     def note_sledgehammer_rss(
         self, rss_bytes: int, shared_with: int = 0, now: Optional[float] = None
@@ -290,7 +265,6 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
             "rss_mb": self.rss_mb,
             "heap_mb": self.heap_mb,
             "mem_sampled_at": self.mem_sampled_at or None,
-            "mem_probe_error": self.mem_probe_error,
             "sledgehammer_mb": (
                 _mb(self.sledgehammer_rss_bytes) if self.sledgehammer_rss_bytes else 0.0
             ),
@@ -299,10 +273,11 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         }
 
 
-def probe_memory(session: Any, now: Optional[float] = None) -> bool:
-    """Request-path hook: probe if due. No-op for sessions without the mixin."""
+def refresh_memory(session: Any, now: Optional[float] = None) -> bool:
+    """Read the session's pid (while unknown) and heap (``read_memory``). No-op for sessions
+    without the mixin."""
     if isinstance(session, SessionMemoryMixin):
-        return session.maybe_probe_mem(now)
+        return session.read_memory(now)
     return False
 
 
@@ -347,7 +322,6 @@ def memory_fields(session: Any) -> Dict[str, Any]:
         "rss_mb": None,
         "heap_mb": None,
         "mem_sampled_at": None,
-        "mem_probe_error": None,
         "sledgehammer_mb": None,
         "sledgehammer_peak_mb": None,
         "sledgehammer_shared_with": None,

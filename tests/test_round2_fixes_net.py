@@ -328,7 +328,7 @@ def _manager_with_prover() -> Tuple[SessionManager, Any]:
     sm = SessionManager()
     sm.memory_management_enabled = False
     sess = tir._session(sm)  # pylint: disable=protected-access
-    sess.record_mem_stats({"pid": str(PROVER_A)})  # the prover first seen: unleased
+    sess.record_pid(str(PROVER_A))  # the prover first seen: unleased
     return sm, sess
 
 

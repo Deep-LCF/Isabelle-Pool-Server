@@ -127,7 +127,7 @@ def _dead_prover(s: Any, tmp_path: Any, monkeypatch: Any) -> None:
     from server.app.memory import memory_monitor as mm  # noqa: PLC0415
     (tmp_path / "proc-empty").mkdir()
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
-    s.record_mem_stats({"pid": "999", "size_heap": "1"})  # pid known, process gone
+    s.record_pid("999"); s.record_heap("size_heap=1")  # pid known, process gone
 
 
 def test_f6_m2a_a_line_from_before_the_call_does_not_count(api):  # noqa: F811

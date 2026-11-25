@@ -14,8 +14,11 @@ class _Raw:
     def session_phase(self):
         return "Ready"
 
-    def mem_stats(self):
-        return {"pid": "4242", "size_heap": "1000"}
+    def ml_heap(self):
+        return "age_ms=0\nsize_heap=1000"
+
+    def ml_pid(self):
+        return "4242"
 
     def exit(self):
         return None

@@ -26,6 +26,7 @@ from server.app.core.logging import get_logger
 from server.app.errors import MEMORY_CHECK, MemoryPressure, Retry, State
 from server.app.memory import safety_net
 from server.app.memory.memory_hooks import kind_for
+from server.app.memory.session_memory import refresh_memory
 from server.app.strict.strict_steps import _rolled_back, reset_document
 from server.app.errors import ERROR_KIND_MEMORY
 
@@ -209,10 +210,9 @@ def _facts(manager: Any) -> Dict[str, Any]:
 
 
 def probe_facts(session: Any) -> Dict[str, Any]:
-    """What the failing prover used (``heap_mb`` with ``probe_age_s``, the age of the last probe
-    that read a heap; ``rss_mb`` with ``rss_age_s``, the sweep's reading; None where never read),
-    and where to read the memory now (``check``; round 2 fixes B2; second fix round B6: a failed
-    probe no longer makes an old reading look fresh, MEM3-4)."""
+    """What the failing prover used (``heap_mb`` with ``probe_age_s``, the age of the latest heap
+    figures from Isabelle's statistics stream; ``rss_mb`` with ``rss_age_s``, the last ``/proc``
+    reading; None where never read), and where to read the memory now (``check``)."""
     now = time.time()
 
     def age(attr: str) -> Optional[float]:
@@ -236,6 +236,8 @@ async def failed(manager: Any, *, what: str, state: State, error_text: Optional[
     facts = await asyncio.to_thread(_facts, manager)
     facts["memory_scope"] = scope_of(manager, facts, scope_hint, rose)
     held = vars(session).pop("_memory_probe", None) if hasattr(session, "__dict__") else None
+    if held is None and session is not None:  # the prover's latest heap figures (Heap_Watch)
+        await asyncio.to_thread(refresh_memory, session)
     facts.update(held or probe_facts(session))
     line = (error_text or "").strip().splitlines()[0][:300] if (error_text or "").strip() else matched(error_text)
     logger.warning("memory error: %s ran out of memory (%s); scope=%s tier=%s", what,

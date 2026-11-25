@@ -73,7 +73,7 @@ def _session(sm: SessionManager) -> MemoryAwareSession:
     s.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
         "found": True, "subgoals": 1, "results": ["Try this: by (simp add: A_private_fact) (1 ms)"]}
     s.check_prover_dead = lambda *a, **k: False  # type: ignore[method-assign]
-    s.maybe_probe_mem = lambda *a, **k: False  # type: ignore[method-assign]
+    s.read_memory = lambda *a, **k: False  # type: ignore[method-assign]
     s.fill_check_at_command = lambda *a, **k: {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}  # type: ignore[method-assign]  # FILL2-10
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[s.session_id] = s  # pylint: disable=protected-access

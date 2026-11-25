@@ -20,7 +20,7 @@ from server.app.gateway.threaded_backend import ThreadedBackend
 
 def test_the_registry_names_every_call_and_marks_the_header_site() -> None:
     for name in ("verify_chunk", "step", "reset", "open_subgoals_after_step", "uncovered_imports",
-                 "session_phase", "exit", "get_proof_state", "mem_stats", "sledgehammer",
+                 "session_phase", "exit", "get_proof_state", "memory_read", "sledgehammer",
                  "local_facts", "global_facts", "header_imports"):
         assert name in bw.WAITS, name
     assert "NO JVM BUDGET" in bw.WAITS["header_imports"]

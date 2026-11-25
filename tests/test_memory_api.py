@@ -65,7 +65,6 @@ LISTING = [
         "rss_mb": 850.0,
         "heap_mb": 497.0,
         "mem_sampled_at": 9.0,
-        "mem_probe_error": None,
         "lease_id": "MUST-NOT-APPEAR",
         "ml_pid": 4242,
         "dependency_key": "k",
@@ -103,8 +102,11 @@ class _Raw:
     def reset(self):
         return None
 
-    def mem_stats(self):
-        return {}
+    def ml_heap(self):
+        return ""
+
+    def ml_pid(self):
+        return ""
 
     def session_phase(self):
         return self.phase
@@ -279,7 +281,7 @@ def test_dead_prover_overrides_stale_success_and_discards(api, tmp_path, monkeyp
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s = _session()
-    s.record_mem_stats({"pid": "999", "size_heap": "1"})  # pid known, process absent
+    s.record_pid("999"); s.record_heap("size_heap=1")  # pid known, process absent
     mgr = _Manager(s)
     body = (
         api(mgr)
@@ -332,7 +334,7 @@ def test_known_dead_pid_skips_the_backend_call(api, tmp_path, monkeypatch):
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s = _session()
-    s.record_mem_stats({"pid": "999", "size_heap": "1"})
+    s.record_pid("999"); s.record_heap("size_heap=1")
     calls = []
     s.execute_command = lambda *a, **kw: calls.append(1) or s.canned_step  # type: ignore[method-assign]
     s.verify_chunk = lambda *a, **kw: calls.append(1) or s.canned_chunk  # type: ignore[method-assign]
@@ -453,7 +455,7 @@ def test_chunk_dead_prover(api, tmp_path, monkeypatch):
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s = _session()
-    s.record_mem_stats({"pid": "999", "size_heap": "1"})
+    s.record_pid("999"); s.record_heap("size_heap=1")
     mgr = _Manager(s)
     body = (
         api(mgr)

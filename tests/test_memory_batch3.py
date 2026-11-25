@@ -308,8 +308,11 @@ class _FakeRaw:
     def exit(self):
         return None
 
-    def mem_stats(self):
-        return {}
+    def ml_heap(self):
+        return ""
+
+    def ml_pid(self):
+        return ""
 
 
 class _FakeGateway:

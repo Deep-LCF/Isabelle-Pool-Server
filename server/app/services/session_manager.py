@@ -20,6 +20,7 @@ from server.app.fill.fill_sorries import FillJobMixin
 from server.app.memory.memory_policy import MemoryPolicyMixin
 from server.app.smallstep.session import SessionStatus, _Isabelle_Session
 from server.app.services.session_class import MemoryAwareSession
+from server.app.memory.session_memory import refresh_memory
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.gateway.threaded_backend import ThreadedBackend
 
@@ -287,6 +288,8 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 self.end_backend_create(tag)
             logger.exception("failed to create session object for session_id=%s", session_id)
             raise RuntimeError(f"{where}: failed to create session object for session {session_id}: {e}") from e
+        # its prover's pid (asked at its start) and heap from the start: never fails a create
+        await asyncio.to_thread(refresh_memory, session)
 
         try:
             # The admission reserved this session's place in the pool before its prover

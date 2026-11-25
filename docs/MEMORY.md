@@ -59,9 +59,9 @@ A create can be refused at `ok` or `warning` too: the rule adds the new session'
 *Why a threshold and a floor:* the threshold keeps room for what a running prover still grows; the
 floor keeps the host itself from swapping or killing.
 
-**Per session:** the sweep reads each prover's RSS (its `poly` process and children) from `/proc`;
-a probe after a request reads the Poly/ML heap (`size_heap`) at most every
-`ISABELLE_MEMORY_PROBE_MIN_INTERVAL_S` (15 s). Solver processes (ATPs) are sampled while a
+**Per session:** the sweep reads each prover's RSS (its `poly` process and children) from `/proc`
+by the pid asked once at the prover's start; the Poly/ML heap (`size_heap`) comes from Isabelle's
+statistics stream (`Session.runtime_statistics`, the memory round, sub-decision ④). Solver processes (ATPs) are sampled while a
 Sledgehammer runs and shown per session; admission does not use them.
 
 ## 2. Admission
