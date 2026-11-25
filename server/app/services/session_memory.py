@@ -34,7 +34,7 @@ from server.app.smallstep.internal_models import SessionStatus
 from server.app.services.memory_monitor import proc_matches, read_starttime
 from server.app.smallstep.session import _Isabelle_Session
 from server.app.gateway.threaded_backend import T, ThreadedBackend
-from server.app.services import memory_gc, oom_ranking
+from server.app.services import oom_ranking
 from server.app.gateway import backend_waits
 from server.app.core import budgets
 from server.app.core import process_tree
@@ -192,9 +192,6 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         self.ml_heap = heap
         self.heap_sampled_at = now  # the heap reading's own time (second fix round B6, MEM3-4)
         self.mem_probe_error = None
-        # a fresh heap sample: the probe's overlay ran after any GC sent before it (the prover's
-        # protocol loop runs one command at a time), so no GC of this prover is still running
-        vars(self).pop(memory_gc.UNSETTLED, None)  # MEM8-3
         return True
 
     def maybe_probe_mem(
@@ -300,8 +297,6 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
             "heap_mb": self.heap_mb,
             "mem_sampled_at": self.mem_sampled_at or None,
             "mem_probe_error": self.mem_probe_error,
-            "last_gc_at": vars(self).get("last_gc_at"),  # the idle GC (round 2 fixes F1)
-            "gc_freed_mb": vars(self).get("gc_freed_mb"),
             "sledgehammer_mb": (
                 _mb(self.sledgehammer_rss_bytes) if self.sledgehammer_rss_bytes else 0.0
             ),

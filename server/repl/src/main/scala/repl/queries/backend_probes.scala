@@ -173,10 +173,6 @@ trait Backend_Probes { this: ReplBackend =>
    *  fixes F2). Read in the JVM: works after the prover died. */
   def store_lines_since(since_ms: Long): String = repl_session.store_lines_since(since_ms)
 
-  /** A full GC of this session's ML heap (PIDE protocol command `ML_Heap.full_gc`); returns
-   *  at once, the GC runs in the prover; see Repl_Session.full_gc (round 2 fixes F1). */
-  def full_gc(): Unit = repl_session.full_gc()
-
   /** Imports (newline-separated) a session acquired with `session_theories`
    *  (newline-separated) does not cover; newline-separated, empty when all are
    *  covered or cannot be judged. See Repl_Session.uncovered_imports. */

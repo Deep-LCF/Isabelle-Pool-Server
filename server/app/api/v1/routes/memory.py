@@ -36,8 +36,6 @@ _SESSION_FIELDS = (
     "sledgehammer_peak_mb",
     "sledgehammer_shared_with",
     "background_since",  # a kept document run (SRV-23)
-    "last_gc_at",  # the safety net's idle GC (round 2 fixes F1)
-    "gc_freed_mb",
 )
 
 

@@ -27,7 +27,7 @@ from server.app.core import metrics
 from server.app.errors import (
     GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone, SessionNotFound, SessionStartError)
 from server.app.smallstep.session import SessionStatus
-from server.app.services import memory_gc, memory_plan, oom_ranking, reap
+from server.app.services import memory_plan, oom_ranking, reap
 from server.app.smallstep import kept_runs, session_ops
 from server.app.fill.fill_ends import StoppedBy
 from server.app.services.session_memory import expiry_fields, memory_fields
@@ -35,13 +35,6 @@ from server.app.services.session_memory import expiry_fields, memory_fields
 # Single global lock guarding gateway (re)creation across all manager operations.
 _gateway_lock = threading.Lock()
 logger = get_logger(__name__)
-
-
-async def _gc_pass(manager: Any, budget: float) -> None:
-    try:
-        await memory_gc.sweep(manager, budget)
-    except Exception:  # pylint: disable=broad-exception-caught  # the sweep must never die
-        logger.exception("idle GC pass failed")
 
 
 def _lease_hash(lease_id: str) -> str:
@@ -358,23 +351,6 @@ class SessionManagerHelpersMixin:
                     continue  # state unknown: discarded, not retried every sweep (SRV-28)
                 logger.exception("stopping a kept run failed session_id=%s", session.session_id)
 
-    async def _await_gc_pass(self) -> None:
-        """Run the GC pass as a task and wait for it at most its budget (half the sweep interval;
-        owner Q3 (a)). One pass at a time, one GC at a time (the replacement round, M4): a pass
-        of an earlier sweep still running gets no second one, and the relief then runs on, skipping
-        the session of the GC in progress, which is in use. Never raises."""
-        budget = 0.0
-        try:
-            budget = memory_gc.pass_budget_s(self.sweep_interval())
-            task = getattr(self, "_gc_pass", None)
-            if task is None or task.done():
-                task = self._gc_pass = asyncio.create_task(_gc_pass(self, budget))
-            await asyncio.wait_for(asyncio.shield(task), timeout=max(0.0, budget))
-        except asyncio.TimeoutError:
-            logger.info("the relief does not wait longer for the idle GC pass (budget %.1f s)", budget)
-        except Exception:  # pylint: disable=broad-exception-caught  # the sweep must never die
-            logger.exception("idle GC pass failed")
-
     async def cleanup_once(self) -> List[uuid.UUID]:
         """One idle/abandoned-lease sweep + memory relief + gateway recovery.
 
@@ -449,9 +425,8 @@ class SessionManagerHelpersMixin:
         # The kernel's ranking follows the ladder (L10, F3): every session by its state, the
         # gateway's other provers and solvers. Best effort; never raises.
         await asyncio.to_thread(oom_ranking.rank_pool, self)
-        # The tier, read here whatever the setting (third fix round B3, NET4-2 = MEM4-9): L1 and the
-        # sweep's interval follow it with memory management off too (owner Q8: L1 and L10 stay);
-        # only the relief depends on management, and it reads again (MEM7-4). Never raises.
+        # The tier, read here whatever the setting: the sweep's interval follows it; only the
+        # relief depends on memory management, and it reads again. Never raises.
         read = getattr(getattr(self, "memory", None), "read", None)
         if callable(read):
             try:
@@ -459,16 +434,9 @@ class SessionManagerHelpersMixin:
             except Exception:  # the sweep must never die
                 logger.exception("memory read in the sweep failed")
         alive = self.gateway is None or await asyncio.to_thread(self.gateway_alive)
-        if alive:
-            # L1 (F1): a full GC in sessions with no operation, once per idle period; at warning
-            # and above in every such session, the largest heap first. Before the relief's
-            # evictions (L2), as the owner's ladder says (third fix round B2, NET4-4). No GC
-            # pass in a sweep that found the gateway dead: its provers went with it.
-            await self._await_gc_pass()
-            await memory_gc.jvm_step(self)  # the gateway JVM's share: read; released under pressure (M5)
 
-        # L2: reclaim idle sessions if the container is under memory pressure, on a reading
-        # taken after the GCs, independent of the idle-timeout sweep above.
+        # The relief: reclaim idle sessions if the container is under memory pressure,
+        # independent of the idle-timeout sweep above.
         if self.memory_management_enabled and not self.memory.can_admit():
             await asyncio.to_thread(
                 self._relieve_memory_pressure, self._where("cleanup_once"))

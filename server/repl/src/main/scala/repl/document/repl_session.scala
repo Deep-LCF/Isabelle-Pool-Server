@@ -90,12 +90,6 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
     store_lines.value.filter(_._1 >= since_ms).reverse
       .map { case (t, line) => t.toString + "\t" + line }.mkString("\n")
 
-  /** A full garbage collection of this session's ML heap, by the PIDE protocol command jEdit's
-   *  memory monitor sends (`ML_Heap.full_gc`, src/Pure/PIDE/protocol.ML): it edits no document.
-   *  The command is asynchronous; the caller measures the heap after it (round 2 fixes F1,
-   *  EVAL_D8b L1). */
-  def full_gc(): Unit = session.protocol_command("ML_Heap.full_gc")
-
   /** Isabelle session phase as text (`Ready`, `Terminated(...)`, ...): the
    *  prover-level sign, if any, that the ML process is gone. */
   def phase_string: String = session.phase.toString

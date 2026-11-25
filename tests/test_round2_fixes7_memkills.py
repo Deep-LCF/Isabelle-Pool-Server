@@ -6,7 +6,7 @@ import asyncio
 import time
 from typing import Any, Dict, List
 
-from server.app.services import memory_gc, memory_plan, safety_net
+from server.app.services import memory_plan, safety_net
 from tests.test_round2_fixes6_memory import MB, _Idle, _add, _create, _manager
 
 
@@ -49,48 +49,11 @@ def test_k9_a_failed_close_stops_a_two_close_relief() -> None:
     assert s1.closed and not s2.closed
 
 
-def test_k13_a_settled_gc_reads_the_sessions_rss_again(monkeypatch: Any) -> None:
-    from server.app.services import memory_monitor  # pylint: disable=import-outside-toplevel
-    monkeypatch.setattr(memory_monitor, "rss_tree", lambda pids: {p: 321 * MB for p in pids})
-
-    class _S:
-        mem_probe_error = None
-        ml_pid = 4242
-        rss_bytes = 999 * MB
-
-        def maybe_probe_mem(self, **_k: Any) -> bool:
-            return True
-
-        def set_rss(self, rss: int) -> None:
-            self.rss_bytes = rss
-
-    s = _S()
-    assert memory_gc._settle(s) is True and s.rss_bytes == 321 * MB  # pylint: disable=protected-access
-
-
 def test_k18_the_gateway_starts_with_the_uncommit_delay(tmp_path: Any) -> None:
     from server.app.core.config import Memory  # pylint: disable=import-outside-toplevel
     from server.app.gateway.repl_backend_gateway import gateway_jvm_options  # pylint: disable=import-outside-toplevel
     opts = gateway_jvm_options(tmp_path)
     assert f"-J-XX:ZUncommitDelay={max(1, int(Memory.GATEWAY_UNCOMMIT_DELAY_S))}" in opts
-
-
-def test_k19_the_sweep_runs_the_jvm_step(monkeypatch: Any) -> None:
-    from server.app.services.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
-    from tests.test_round2_fixes3_memory import _Tier  # pylint: disable=import-outside-toplevel
-    seen: List[Any] = []
-
-    async def step(manager: Any) -> None:
-        seen.append(manager)
-
-    monkeypatch.setattr(memory_gc, "jvm_step", step)
-    sm = SessionManager()
-    sm.memory_management_enabled = True
-    sm.memory = _Tier("ok", [], "ok")
-    sm.sample_sessions_rss = lambda: None  # type: ignore[method-assign]
-    sm.gateway = None
-    asyncio.run(sm.cleanup_once())
-    assert seen == [sm]
 
 
 def test_k20_a_stopped_relief_is_in_the_memory_facts() -> None:
@@ -101,23 +64,3 @@ def test_k20_a_stopped_relief_is_in_the_memory_facts() -> None:
     stopped = sm.memory_facts(sm.memory.read())["relief_stopped"]
     assert stopped and stopped["kind"] == "relief_stopped" and "Failed to stop" in stopped["reason"]
     assert safety_net.latest("relief_stopped") == stopped
-
-
-def test_k21_a_call_into_the_jvm_is_bounded(monkeypatch: Any) -> None:
-    monkeypatch.setattr(memory_gc, "JVM_CALL_S", 0.2)
-
-    class _Gw:
-        def jvm_memory(self) -> Dict[str, Any]:
-            time.sleep(2.0)
-            return {}
-
-    class _M:
-        gateway = _Gw()
-
-    async def go() -> Any:
-        t0 = time.time()
-        got = await memory_gc._jvm_call(_M(), "jvm_memory")  # pylint: disable=protected-access
-        return got, time.time() - t0
-
-    got, took = asyncio.run(go())
-    assert got is None and took < 1.0

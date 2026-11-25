@@ -44,27 +44,6 @@ def _actions(body: Dict[str, Any], kind: str, sid: str) -> List[Dict[str, Any]]:
             if a["kind"] == kind and a.get("session_id") == sid]
 
 
-def test_f7_the_idle_gc_drops_a_grown_sessions_heap(api: Api) -> None:
-    with api.session(label="live-idle-gc") as s:
-        s.enter("IdleGc")
-        out = s.command(GROW, timeout=120)
-        assert out["success"], out
-        grown = time.time()
-        deadline, body, gcs = time.monotonic() + GC_WAIT_S, {}, []
-        while time.monotonic() < deadline:  # reads only: the session stays idle
-            body = _memory(api)
-            gcs = [a for a in _actions(body, "gc", s.sid) if a["at"] >= grown]
-            if gcs:
-                break
-            time.sleep(5)
-        assert gcs, f"no idle GC of the session within {GC_WAIT_S:.0f} s: {body.get('safety_net')}"
-        gc = gcs[0]
-        assert gc["heap_before_mb"] is not None and gc["heap_after_mb"] is not None, gc
-        assert gc["heap_after_mb"] < gc["heap_before_mb"] and gc["freed_mb"] > 0, gc
-        row = next(r for r in body["sessions"] if r["session_id"] == s.sid)
-        assert row["last_gc_at"] >= grown and row["gc_freed_mb"] == gc["freed_mb"], row
-
-
 def test_f7_a_line_on_the_provers_stderr_reaches_the_listener(api: Api) -> None:
     if _memory(api).get("state") == "critical":
         pytest.skip("at the critical tier the line would suspend every session")

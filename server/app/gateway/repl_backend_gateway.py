@@ -98,8 +98,6 @@ class ReplBackend(Protocol):
     # Poly/ML's out-of-store lines on the prover's stderr since an epoch-ms time,
     # "<ms>\t<line>" per line (round 2 fixes F2); a list read in the JVM.
     def store_lines_since(self, since_ms: int) -> str: ...
-    # A full GC of the ML heap by the PIDE protocol command ML_Heap.full_gc (F1).
-    def full_gc(self) -> None: ...
     def uncovered_imports(self, session_theories: str, requested: str) -> str: ...
 
     def get_proof_state(self) -> ReplResult: ...
@@ -173,7 +171,9 @@ class ReplBackendGatewayEntry(Protocol):
 def gateway_jvm_options(log_dir: Path) -> "list[str]":
     """IPS's own launch options of the gateway JVM (``isabelle scala`` passes each ``-J`` option
     to the JVM): its GC log (``ISABELLE_TOOL_JAVA_OPTIONS``, where ``ensure_settings.sh`` puts the
-    other JVMs' GC logs, does not reach it) and the uncommit delay the JVM step relies on (M5)."""
+    other JVMs' GC logs, does not reach it) and ZGC's uncommit delay
+    (``ISABELLE_GATEWAY_UNCOMMIT_DELAY_S``), so the heap the JVM frees itself goes back to the OS
+    soon. IPS never asks the JVM to collect (``docs/MEMORY.md``, "No GC lever")."""
     return [f"-J-XX:ZUncommitDelay={max(1, int(Memory.GATEWAY_UNCOMMIT_DELAY_S))}",
             f"-J-Xlog:gc*:file={log_dir.resolve()}/gateway-jvm-gc.log:time,uptime,level,tags:"
             "filecount=3,filesize=10M"]
@@ -370,14 +370,6 @@ class ReplBackendGatewayProcess:
 
     def reap_fence(self) -> int:
         return int(self.entry.reap_fence())
-
-    def jvm_memory(self) -> "dict[str, int]":
-        """The gateway JVM's measured memory (Scala ``Jvm_Memory.facts``; M5)."""
-        return {str(k): int(v) for k, v in self.gateway.jvm.repl.Jvm_Memory.facts().items()}
-
-    def jvm_release(self) -> "dict[str, int]":
-        """A full GC in the gateway JVM, then its memory (Scala ``Jvm_Memory.release``; M5)."""
-        return {str(k): int(v) for k, v in self.gateway.jvm.repl.Jvm_Memory.release().items()}
 
     def reap_backends(self, live: "list[str]", fence: int) -> "list[str]":
         """Stop every tagged backend registered at or before ``fence`` whose tag

@@ -13,7 +13,7 @@ from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
 from server.app.errors import GatewayUnavailable, SessionBusyError, SessionStartError
 from server.app.gateway.backend_reaper import BackendReaperMixin
-from server.app.services import memory_gc, memory_plan, oom_ranking
+from server.app.services import memory_plan, oom_ranking
 from server.app.smallstep import clean_start
 from server.app.services.memory_monitor import MemoryMonitor
 from server.app.fill.fill_sorries import FillJobMixin
@@ -124,7 +124,6 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
             except Exception:
                 logger.exception("error awaiting cancelled cleanup task")
             self._cleanup_task = None
-        await memory_gc.stop_pass(self)  # no GC starts on a session being closed (MEM6-2)
 
         with self._lock:
             sessions = list(self._lru.values())

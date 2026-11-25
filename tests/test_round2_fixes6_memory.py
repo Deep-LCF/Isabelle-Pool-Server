@@ -242,64 +242,6 @@ def test_b0_4_a_full_pool_is_refused_before_any_prover_starts(monkeypatch):
 # --- (5) M4: never more than one GC running in provers ------------------------------------------
 
 
-def test_b0_5_never_more_than_one_gc_runs_in_provers(monkeypatch):
-    """The reviewer's MEM7-2, inverted: a prover GC takes 1.0 s while a probe's budget is 0.1 s;
-    four due sessions, one sweep with a 2 s pass budget. The GC operation ends only when the
-    prover's GC ends (a fresh post-GC heap probe), so the GCs never overlap."""
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
-    from tests import test_isolation_round as tir  # noqa: PLC0415
-    from tests.test_round2_fixes3_memory import _Tier  # noqa: PLC0415
-    spans: List[List[float]] = []
-    t0 = [time.time()]
-    sm = SessionManager()
-    sm.memory_management_enabled = True
-    sm.memory = _Tier("critical", [], "critical")
-
-    def wire(sess: Any) -> None:
-        state = {"until": 0.0}
-
-        def full_gc(_self: Any) -> None:
-            now = time.time() - t0[0]
-            state["until"] = now + 1.0
-            spans.append([now, now + 1.0])
-
-        def probe(*_a: Any, **_k: Any) -> bool:  # a fresh heap sample only after the GC
-            left = state["until"] - (time.time() - t0[0])
-            if left > 0:  # the overlay waits behind the GC and hits its budget, as the real one
-                time.sleep(min(left, 0.1))
-                sess.mem_probe_error = "budget"
-                return False
-            sess.ml_heap = {"size_heap": 500 * MB}
-            return True
-
-        monkeypatch.setattr(type(sess.backend.raw), "full_gc", full_gc, raising=False)
-        sess.maybe_probe_mem = probe  # type: ignore[method-assign]
-
-    for _ in range(4):
-        s = tir._session(sm)  # pylint: disable=protected-access
-        s.last_activity = time.time() - 5
-        wire(s)
-    sm.sample_sessions_rss = lambda: None  # type: ignore[method-assign]
-    sm._relieve_memory_pressure = lambda *_a, **_k: None  # type: ignore[method-assign]  # pylint: disable=protected-access
-    sm.gateway = None
-    sm.sweep_interval = lambda: 4.0  # type: ignore[method-assign]  # a 2 s pass budget
-
-    async def go() -> None:
-        t0[0] = time.time()
-        await sm.cleanup_once()
-        task = getattr(sm, "_gc_pass", None)
-        if task is not None:
-            await asyncio.gather(task, return_exceptions=True)
-
-    asyncio.run(go())
-    edges = sorted([(a, 1) for a, _b in spans] + [(b, -1) for _a, b in spans])
-    now = peak = 0
-    for _t, step in edges:
-        now += step
-        peak = max(peak, now)
-    assert spans and peak == 1, spans
-
-
 # --- (6) M5: the JVM step -----------------------------------------------------------------------
 
 
@@ -318,23 +260,6 @@ class _Jvm:
         self.releases += 1
         self.committed = 600 * MB
         return self.jvm_memory()
-
-
-def test_b0_6_the_jvm_step_runs_under_pressure_and_the_facts_show_the_jvms_share(monkeypatch):
-    from server.app.services import memory_gc  # noqa: PLC0415
-    reading: Dict[str, Any] = {"mb": 10500.0}  # 73 %: warning
-    sm = _manager(monkeypatch, reading)
-    jvm = _Jvm()
-    sm.gateway.jvm_memory, sm.gateway.jvm_release = jvm.jvm_memory, jvm.jvm_release
-    sm.memory.read()
-    sm.memory.last_state = "warning"
-    asyncio.run(memory_gc.jvm_step(sm))
-    facts = sm.memory_facts(sm.memory.read())
-    assert jvm.releases == 1
-    assert facts["jvm"]["heap_committed_mb"] == 600 and facts["jvm"]["heap_used_mb"] == 300
-    sm.memory.last_state = "ok"
-    asyncio.run(memory_gc.jvm_step(sm))
-    assert jvm.releases == 1  # only under pressure (warning or critical)
 
 
 # --- MEM7-3, inverted (M2): the relief waits for the close; a failed close stops it -------------
@@ -366,54 +291,3 @@ def test_b2_the_relief_waits_for_the_close_and_reads_once_after_it(monkeypatch):
 
 
 # --- B4, the settle's two other answers ---------------------------------------------------------
-
-
-def test_b4_a_probe_with_nothing_to_host_it_ends_the_settle_at_once():
-    """A session with no theory begun answers the heap probe with nothing and no error: the GC's
-    end cannot be seen there, so the settle does not wait (it used to spin to its bound). Since
-    the seventh round (MEM8-3) it says so (None) and marks the session: the pass ends there."""
-    from server.app.services import memory_gc  # noqa: PLC0415
-
-    class _S:
-        mem_probe_error = None
-
-        def maybe_probe_mem(self, **_k: Any) -> bool:
-            return False
-
-    t0 = time.time()
-    blind = _S()
-    assert memory_gc._settle(blind) is None  # pylint: disable=protected-access
-    assert time.time() - t0 < 0.5 and vars(blind).get(memory_gc.UNSETTLED)
-
-
-def test_b4_a_gc_unsettled_at_its_bound_holds_the_next_pass(monkeypatch):
-    """A GC whose prover still collects at the settle bound marks its session; the next pass
-    waits for it first and starts no other GC while it waits. Since the seventh round (MEM8-3)
-    that wait is one bound: its end still not seen, the pass goes on, so one probe that cannot
-    answer (a kept run) never stops L1 for every session."""
-    from server.app.services import memory_gc  # noqa: PLC0415
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
-    from tests import test_isolation_round as tir  # noqa: PLC0415
-    from tests.test_round2_fixes3_memory import _Tier  # noqa: PLC0415
-    monkeypatch.setattr(memory_gc, "settle_bound_s", lambda: 0.2)
-    sm = SessionManager()
-    sm.memory_management_enabled = True
-    sm.memory = _Tier("critical", [], "critical")
-    busy, other = tir._session(sm), tir._session(sm)  # pylint: disable=protected-access
-    gcs: List[Any] = []
-
-    def still_collecting(*_a: Any, **_k: Any) -> bool:
-        busy.mem_probe_error = "budget"
-        return False
-
-    busy.maybe_probe_mem = still_collecting  # type: ignore[method-assign]
-    for s in (busy, other):
-        s.last_activity = time.time() - 5
-        monkeypatch.setattr(type(s.backend.raw), "full_gc", lambda _self: gcs.append(1), raising=False)
-    assert memory_gc._settle(busy) is False and vars(busy).get("gc_unsettled")  # pylint: disable=protected-access
-    vars(busy)["last_gc_at"] = time.time()  # its own GC was this one
-    t0 = time.time()
-    other.maybe_probe_mem = lambda *a, **k: True  # type: ignore[method-assign]
-    assert asyncio.run(memory_gc.sweep(sm, 5.0)) == 1 and gcs == [1]
-    assert time.time() - t0 >= 0.2  # it waited one bound for busy's GC first
-    assert not vars(busy).get("gc_unsettled")
