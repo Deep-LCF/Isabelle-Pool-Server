@@ -105,8 +105,14 @@ def test_a5_a_row_resting_on_a_sorried_theorem_names_it():
     advice = _advice(body)
     print("A5 rests_on:", advice)
     (line,) = [a for a in advice if a.startswith("A proof was found for line(s) [3]")]
-    assert "bad, worse" in line and "Prove those first" in line
+    # no lemma verdict names bad or worse, so the MCP cannot tell whether this job proved them: it
+    # says what the row shows and both ways on (the seventh round's closing pass, FILL9-3)
+    assert "bad, worse" in line and "submitted text" in line and "prove or fix them first" in line
     assert not [a for a in advice if "by hand" in a]
+    known = _advice(_body([_row(3, "rests_on_sorry", rests_on=["bad"], reason="it rests on bad")],
+                          lemmas=[_lemma("bad", 1, "rests_on_sorry", sorry_lines=[1])]))
+    (line,) = [a for a in known if a.startswith("A proof was found for line(s) [3]")]
+    assert "bad" in line and "Prove those first" in line  # a verdict says bad still rests on sorry
 
 
 def test_a5_a_row_resting_on_a_sorry_its_walk_cannot_name_says_so():

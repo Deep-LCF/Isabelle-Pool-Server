@@ -164,7 +164,7 @@ async def isabelle_fill_sorries(
     accepted reads `confirmed: true`; one it rejected reads `confirmed: false` (Isabelle's error
     in its reason) and was dropped from `patched_text`; `confirmed: null` when no final load ran.
     That load also gives each lemma of `patched_text` Isabelle's verdict (`lemmas`): `proved` (no
-    sorry and no oracle in its record, no `sorry` left in its text), `rests_on_sorry` (`rests_on`
+    sorry in its record, no `sorry` left in its text), `rests_on_sorry` (`rests_on`
     names the sorried theorems its record shows, `sorry_lines` the lines of a `sorry` left in its
     text, which an Isabelle build rejects), or `cannot_be_read` with its `cause`: `failed_proof`
     (a proof or a command of it failed, or `oops` gave it up; `error` is Isabelle's), `unnamed`

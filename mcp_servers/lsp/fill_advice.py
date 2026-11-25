@@ -97,8 +97,8 @@ LEMMAS_UNREAD_NEUTRAL = (
     "Lemma(s) whose record cannot be read, so not proved: {items}. This server does not say why "
     "(no `cause`): read each one's error.")
 _UNREAD_BY_CAUSE = {FAILED_PROOF: LEMMAS_UNREAD, UNNAMED: LEMMAS_UNNAMED, READ_FAILED: LEMMAS_NOT_READ}
-LEMMAS_PROVED = ("Proved in patched_text (Isabelle's record: no sorry, no oracle; no `sorry` "
-                 "left in their text): lemma(s) {items}.")
+LEMMAS_PROVED = ("Proved in patched_text (Isabelle's record: no sorry; no `sorry` left in their "
+                 "text; another oracle Isabelle accepts is named): lemma(s) {items}.")
 # The end of a line that sends the agent to a new fill job, and its words after a memory end, when
 # whether a new job helps is unknown (MCP4-5, MCPREC8-5)
 AGAIN = "call isabelle_fill_sorries again on the written file."
@@ -214,7 +214,9 @@ def _lemma_advice(body: Dict[str, Any], final: Dict[str, Any]) -> Tuple[List[str
             text = _UNREAD_BY_CAUSE.get(str(lm.get("cause")), LEMMAS_UNREAD_NEUTRAL)
             unread.setdefault(text, []).append(f"{_label(lm)}: {lm.get('error') or 'no error given'}")
     again = _again(body)
-    proved = [_label(lm) for lm in rows if lm.get("verdict") == PROVED]
+    proved = [_label(lm) + (f" (rests on the oracle {', '.join(map(str, lm['oracles']))})"
+                            if lm.get("oracles") else "")
+              for lm in rows if lm.get("verdict") == PROVED]  # D3: another oracle named (ENDMCP9-1)
     other = [f"{_label(lm)} (verdict {lm.get('verdict')})" for lm in rows
              if lm.get("verdict") not in (PROVED, RESTS_ON_SORRY, CANNOT_BE_READ)]
     advice = []
@@ -288,8 +290,12 @@ def _sorry_advice(rows: List[Dict[str, Any]], lemmas: Optional[List[Dict[str, An
     blocked = [r for r in rows if r.get("outcome") == RESTS_ON_SORRY and not rejected(r)]
     if not blocked:
         return []
-    filled = {str(lem["name"]) for lem in lemmas or []
-              if lem.get("verdict") == PROVED and lem.get("name")}
+
+    def names_of(lem: Dict[str, Any]) -> List[str]:  # a statement's names, joined by ", " (D4)
+        return [n for n in str(lem.get("name") or "").split(", ") if n]
+
+    filled = {n for lem in lemmas or [] if lem.get("verdict") == PROVED for n in names_of(lem)}
+    known = {n for lem in lemmas or [] for n in names_of(lem)}
     names = {str(n) for r in blocked for n in r.get("rests_on") or []}
     out: List[str] = []
     done = sorted(names & filled)
@@ -299,9 +305,17 @@ def _sorry_advice(rows: List[Dict[str, Any]], lemmas: Optional[List[Dict[str, An
                    f"this job proved {', '.join(done)} in patched_text, but each row is checked "
                    "against the submitted text, where its sorry still stands, so the proof was not "
                    f"used. To use it, write patched_text to the file, then {again}")
-    still = sorted(names - filled)
-    lines = [r["line"] for r in blocked
-             if not r.get("rests_on") or set(map(str, r.get("rests_on") or [])) - filled]
+    unknown = sorted(names - known)  # a local `have`, a locale's name, or no lemma verdicts (FILL9-3)
+    if unknown:
+        lines = [r["line"] for r in blocked if set(map(str, r.get("rests_on") or [])) & set(unknown)]
+        out.append(f"A proof was found for line(s) {lines}, but it rests on {', '.join(unknown)}, which "
+                   "held sorry in the submitted text (each row is checked against it), so it was not "
+                   "used. If this job proved them (their rows here, and patched_text), write "
+                   f"patched_text to the file, then {again} Otherwise prove or fix them first (a false "
+                   "lemma makes anything provable).")
+    still = sorted(names & known - filled)
+    lines = [r["line"] for r in blocked if not r.get("rests_on")
+             or set(map(str, r.get("rests_on") or [])) & (known - filled)]
     if lines:
         what = (f"{', '.join(still)}, which still contain(s) sorry" if still
                 else "a sorry that Isabelle's record cannot name (see each row's reason)")
