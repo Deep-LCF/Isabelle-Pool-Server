@@ -112,7 +112,7 @@ def test_mcp6_4_the_readme_s_fill_row_is_current():
     C3; replacement round A5)."""
     row = _readme_row("isabelle_fill_sorries")
     for field in ("cause", "`stopped_by`", "`tried`", "`cut_by`", "`confirmed: false`",
-                  "`lemmas: [{name, line, verdict, rests_on, sorry_lines, error}]`",
+                  "`lemmas: [{name, line, verdict, cause, rests_on, sorry_lines, oracles, error}]`",
                   "`cannot_be_read`", "`memory_critical`"):
         assert field in row, field
     assert "not_needed, loads, reason" not in row  # the list before C1 (no `cause`)

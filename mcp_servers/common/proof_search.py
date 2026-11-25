@@ -3,7 +3,8 @@ replacement round A5, design (A)).
 
 The server checks each proof sledgehammer found by Isabelle's record of the proof's own closed
 theorem (CONTRACT §4). A proof whose theorem rests on a theorem still containing ``sorry``, or
-whose record could not be read (it uses a fact whose own proof failed), is no proof: the server
+that could not be checked (it uses a fact whose own proof failed, or its replay did not close its
+subgoal), is no proof: the server
 lists it only in ``rests_on_sorry`` (``{method, lemmas, reason}``), never in ``suggestions``,
 ``raw_output`` or ``results`` (the printed "Try this" list the prompts quote). The MCP offers
 none of them as a proof: it drops their lines from those lists too (a server before round 2's A5
@@ -22,9 +23,10 @@ _TRY_THIS = re.compile(r"Try this:\s*(.+?)\s*(?:\(\s*[\d.]+\s*(?:ms|s)\s*\))?\s*
 RESTING_ADVICE = (
     "rests_on_sorry lists proofs that sledgehammer found but that are NOT proofs: in Isabelle's "
     "record each one's own theorem rests on a theorem that still contains sorry (its `lemmas`), "
-    "or that record could not be read (its `reason`: the proof uses a fact whose own proof "
-    "failed). Never paste one: a false lemma makes anything provable. Prove or fix those lemmas, "
-    "or that failed proof, first, then call sledgehammer again.")
+    "or it could not be checked (its `reason` says why: a fact it uses whose own proof failed, "
+    "or a replay that did not close its subgoal). Never paste one: a false lemma makes anything "
+    "provable. Prove or fix those lemmas, or that failed proof, first, then call sledgehammer "
+    "again; a replay that did not finish proves nothing either way.")
 PRINTED_LISTS = ("suggestions", "results")
 
 

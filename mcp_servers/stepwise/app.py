@@ -260,10 +260,11 @@ async def sledgehammer(ctx: Context, timeout_s: int = 30) -> str:
     paraphrase it. timeout_s (default 30) bounds the search; on timeout retry
     once on a smaller sub-goal rather than inventing your own solver call.
     Each proof found is checked by Isabelle's record of its own closed theorem: one that rests
-    on a theorem still containing `sorry`, or whose record could not be read (it uses a fact
-    whose own proof failed), is no proof and is never offered: it is never in `suggestions` or
+    on a theorem still containing `sorry`, or that could not be checked (it uses a fact whose
+    own proof failed, or its replay did not close its subgoal), is no proof and is never offered:
+    it is never in `suggestions` or
     `raw_output`, only in `rests_on_sorry` ({method, lemmas, reason}), where `lemmas` names the
-    sorried theorems and `reason` why the record could not be read; `success` is false unless
+    sorried theorems and `reason` why it could not be checked; `success` is false unless
     another proof rests on none. Never paste a `rests_on_sorry` method: prove or fix what it
     names first."""
     c = await pool.client()

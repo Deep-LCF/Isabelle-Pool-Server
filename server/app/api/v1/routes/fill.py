@@ -210,7 +210,9 @@ def _with_record(gone: SessionNotFound, body: Optional[Dict[str, Any]]) -> Sessi
     ``patched_text`` (``fill_rows.ended_record``)."""
     if body is None or not isinstance(gone, SessionGone) or "fill_job" in gone.extra():
         return gone
-    record = fill_rows.ended_record(body, "its session ended after the job did")
+    running = body.get("status") in ("queued", "running")  # END8-4: not "after the job did"
+    record = fill_rows.ended_record(body, "its session ended while the job was being stopped" if running
+                                    else "its session ended after the job did")
     return SessionGone(str(gone), {**gone.extra(), "fill_job": record})
 
 

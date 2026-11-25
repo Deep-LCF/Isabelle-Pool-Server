@@ -111,7 +111,7 @@ def test_skip_proof_is_rests_on_sorry_and_names_the_sorried_theorems() -> None:
 def test_skip_proof_with_no_name_says_the_walk_cannot_name_it() -> None:
     v = fill_checks.step_verdict(sorried())
     assert v.outcome == "rests_on_sorry" and v.rests_on == []
-    assert "a sorry its walk cannot name" in v.why
+    assert "a sorry that Isabelle's record cannot name" in v.why and "which still contains" not in v.why  # ROW8-4
 
 
 def test_another_oracle_is_a_proof_that_names_it() -> None:

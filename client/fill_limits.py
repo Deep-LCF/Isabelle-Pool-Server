@@ -25,7 +25,8 @@ FILL_CHECK_LIMITS: Tuple[str, ...] = (
     "A `sorry` that no stored result uses (an unused `have … sorry`) has no record: the lemma "
     "reads `rests_on_sorry` from its text (`sorry_lines`).",
     "An unnamed lemma stores no fact, so Isabelle keeps no record of it to read: it reads "
-    "`cannot_be_read` (name it to have it read).",
+    "`cannot_be_read` with `cause: unnamed` (name it to have it read), or `rests_on_sorry` when a "
+    "`sorry` is left in its text; the strict mode refuses an unnamed goal at the door.",
 )
 
 

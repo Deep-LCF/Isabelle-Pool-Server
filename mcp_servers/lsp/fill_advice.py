@@ -75,32 +75,41 @@ LEMMAS_RESTING = (
     "Lemma(s) still resting on sorry in patched_text, so not proved (Isabelle's record after the "
     "final load, and the `sorry` left in their text): {items}. Prove or fix the theorems each "
     "names (a false lemma makes anything provable) and the lines where a `sorry` is left, then "
-    "call isabelle_fill_sorries again on the written file.")
+    "{again}")
 # `cannot_be_read`, worded by its `cause` (owner D4, seventh round; the server's words)
 FAILED_PROOF, UNNAMED, READ_FAILED = "failed_proof", "unnamed", "read_failed"
 LEMMAS_UNREAD = (
     "Lemma(s) whose record cannot be read, so not proved (a proof in each failed): {items}. Fix "
     "that proof (isabelle_diagnostic_messages(file_path) shows it once patched_text is in the "
-    "file), then call isabelle_fill_sorries again.")
+    "file), then {again}")
 LEMMAS_UNNAMED = (
     "Unnamed statement(s), so not proved: Isabelle stores no fact for an unnamed statement and "
     "keeps no record of it to read: {items}. Name each one (`lemma my_name: ...`) to have it "
-    "read, then call isabelle_fill_sorries again on the written file.")
+    "read, then {again}")
 LEMMAS_NOT_READ = (
     "Lemma(s) not proved because IPS could not read Isabelle's record of them (no verdict on "
     "their proofs): {items}. Write patched_text to the file and load it with "
     "isabelle_diagnostic_messages(file_path): its `used_sorry` says whether the text still rests "
     "on sorry.")
+LEMMAS_OTHER = ("Lemma(s) with a verdict this MCP does not know: {items}. Read the server's "
+                "`lemmas` for what it means.")
 LEMMAS_UNREAD_NEUTRAL = (
     "Lemma(s) whose record cannot be read, so not proved: {items}. This server does not say why "
     "(no `cause`): read each one's error.")
 _UNREAD_BY_CAUSE = {FAILED_PROOF: LEMMAS_UNREAD, UNNAMED: LEMMAS_UNNAMED, READ_FAILED: LEMMAS_NOT_READ}
 LEMMAS_PROVED = ("Proved in patched_text (Isabelle's record: no sorry, no oracle; no `sorry` "
                  "left in their text): lemma(s) {items}.")
-# `lemmas: null` once the job is over: no final load ran, so no lemma was checked as a whole.
-_NOT_CHECKED = ("The lemmas of patched_text were not checked (`lemmas` is null): the server's "
-                "final load of it did not run ({why}); each row's proof was checked only at its "
-                "own place. ")
+# The end of a line that sends the agent to a new fill job, and its words after a memory end, when
+# whether a new job helps is unknown (MCP4-5, MCPREC8-5)
+AGAIN = "call isabelle_fill_sorries again on the written file."
+AGAIN_AFTER_MEMORY = ("decide from the memory facts (isabelle_memory_status()) whether a new "
+                      "isabelle_fill_sorries job would help: after a memory error that is unknown.")
+# `lemmas: null` once the job is over: no lemma was checked as a whole; {what} by the final
+# check's status (MCPREC8-4): a load that did not run, or one that ran and gave no verdict
+_NOT_CHECKED = ("The lemmas of patched_text were not checked (`lemmas` is null): {what} ({why}); "
+                "each row's proof was checked only at its own place. ")
+NOT_RUN, NO_VERDICT = ("the server's final load of it did not run",
+                       "the server's final load gave no lemma verdict")
 NOT_CHECKED = _NOT_CHECKED + (
     "Write patched_text to the file and load it with isabelle_diagnostic_messages(file_path): "
     "its `used_sorry` says whether the text still rests on sorry.")
@@ -158,7 +167,14 @@ def _not_checked_line(body: Dict[str, Any], final: Dict[str, Any]) -> str:
         text = NOT_CHECKED_BUDGET
     else:
         text = NOT_CHECKED
-    return text.format(why=why)
+    ran = final.get("status") in ("confirmed", "dropped", "not_confirmed")
+    return text.format(why=why, what=NO_VERDICT if ran else NOT_RUN)
+
+
+def _again(body: Dict[str, Any]) -> str:
+    """How a line ends that sends the agent to a new fill job: never "call again" after a memory
+    end (MCPREC8-5)."""
+    return AGAIN_AFTER_MEMORY if memory_end(body) else AGAIN
 
 
 def _label(lemma: Dict[str, Any]) -> str:
@@ -197,14 +213,19 @@ def _lemma_advice(body: Dict[str, Any], final: Dict[str, Any]) -> Tuple[List[str
         if lm.get("verdict") == CANNOT_BE_READ:
             text = _UNREAD_BY_CAUSE.get(str(lm.get("cause")), LEMMAS_UNREAD_NEUTRAL)
             unread.setdefault(text, []).append(f"{_label(lm)}: {lm.get('error') or 'no error given'}")
+    again = _again(body)
     proved = [_label(lm) for lm in rows if lm.get("verdict") == PROVED]
+    other = [f"{_label(lm)} (verdict {lm.get('verdict')})" for lm in rows
+             if lm.get("verdict") not in (PROVED, RESTS_ON_SORRY, CANNOT_BE_READ)]
     advice = []
     if resting:
-        advice.append(LEMMAS_RESTING.format(items="; ".join(resting)))
+        advice.append(LEMMAS_RESTING.format(items="; ".join(resting), again=again))
     for text, items in unread.items():
-        advice.append(text.format(items="; ".join(items)))
+        advice.append(text.format(items="; ".join(items), again=again))
     if proved:
         advice.append(LEMMAS_PROVED.format(items=", ".join(proved)))
+    if other:  # a server newer than this MCP (MCPREC8-7)
+        advice.append(LEMMAS_OTHER.format(items="; ".join(other)))
     return advice, False
 
 
@@ -257,7 +278,8 @@ def rejected(row: Dict[str, Any]) -> bool:
     return row.get("confirmed") is False
 
 
-def _sorry_advice(rows: List[Dict[str, Any]], lemmas: Optional[List[Dict[str, Any]]] = None) -> List[str]:
+def _sorry_advice(rows: List[Dict[str, Any]], lemmas: Optional[List[Dict[str, Any]]] = None,
+                  again: str = AGAIN) -> List[str]:
     """FILL2-10, by the row's own step check (Q1): a proof found whose own theorem rests on a
     sorried theorem is not used (owner: a lemma is never proved from one); ``rests_on`` names
     those theorems. Each row is checked against the submitted text, where every other target keeps
@@ -276,18 +298,16 @@ def _sorry_advice(rows: List[Dict[str, Any]], lemmas: Optional[List[Dict[str, An
         out.append(f"A proof was found for line(s) {lines}, but it rests on {', '.join(done)}: "
                    f"this job proved {', '.join(done)} in patched_text, but each row is checked "
                    "against the submitted text, where its sorry still stands, so the proof was not "
-                   "used. Write patched_text to the file and call isabelle_fill_sorries again to use "
-                   "it.")
+                   f"used. To use it, write patched_text to the file, then {again}")
     still = sorted(names - filled)
     lines = [r["line"] for r in blocked
              if not r.get("rests_on") or set(map(str, r.get("rests_on") or [])) - filled]
     if lines:
         what = (f"{', '.join(still)}, which still contain(s) sorry" if still
-                else "a sorry its walk cannot name (see each row's reason)")
+                else "a sorry that Isabelle's record cannot name (see each row's reason)")
         out.append(f"A proof was found for line(s) {lines}, but it rests on "
                    f"{what}, so it was not used (no lemma is proved from a sorry lemma). Prove those "
-                   "first, or fix them (a false lemma makes anything provable), then call "
-                   "isabelle_fill_sorries again.")
+                   f"first, or fix them (a false lemma makes anything provable), then {again}")
     return out
 
 
@@ -374,7 +394,7 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
     neutral = [] if stated else rest  # an older server: whether a row was tried is not stated
     false_rows = [r for r in rows if r.get("outcome") == "false"]
     advice: List[str] = []
-    advice += _sorry_advice(rows, body.get("lemmas"))
+    advice += _sorry_advice(rows, body.get("lemmas"), _again(body))
     if dropped:
         advice.append(REJECTED_LINE.format(lines=dropped))
     lemma_lines, worded_memory = _lemma_advice(body, final) if not continuing else ([], False)

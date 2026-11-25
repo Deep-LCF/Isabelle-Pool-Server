@@ -40,7 +40,7 @@ from server.app.services import (fill_checks, fill_ends, fill_lemmas, fill_memor
 from server.app.services.fill_ends import CheckCause
 from server.app.services.backend_waits import discard_if_poisoned, probe_wait_s, report_call_wait_s
 from server.app.services.memory_hooks import run_with_memory_hooks
-from server.app.services.fill_rows import ended_record as ended_record, kept as kept  # their old home
+from server.app.services.fill_rows import ended_record as ended_record, kept  # ended_record: its old home (reap)
 from server.app.services.success_checker import SH_PROVED
 
 logger = get_logger(__name__)

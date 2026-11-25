@@ -86,7 +86,7 @@ tunnel (`ssh -N -L 8848:localhost:8848 user@server`).
 | `verify_chunk(text, timeout, detail)` | **The one execution tool.** One command or a whole proof; per-command status (`ok/failed/running/unprocessed`), the stuck line on timeout, automatic rollback of failures |
 | `proof_state()` / `source()` | Open subgoals / the theory source as the prover sees it |
 | `diagnostic(command)` | Read-only `thm`, `term`, `find_theorems`, `print_*`; never touches the proof |
-| `sledgehammer(timeout_s)` | Proof search on the open goal; ready-to-paste methods in `suggestions`; `rests_on_sorry` (`{method, lemmas, reason}`) lists proofs whose own theorem, in Isabelle's record, rests on a theorem still containing `sorry` (`lemmas`) or whose record could not be read (`reason`: a fact the proof uses failed): never paste one |
+| `sledgehammer(timeout_s)` | Proof search on the open goal; ready-to-paste methods in `suggestions`; `rests_on_sorry` (`{method, lemmas, reason}`) lists proofs whose own theorem, in Isabelle's record, rests on a theorem still containing `sorry` (`lemmas`) or that could not be checked (`reason` says why: a fact the proof uses failed, or its replay did not close its subgoal): never paste one |
 | `checkpoint()` / `restore(id)` / `rollback()` | State management |
 | `verify_batch(items, max_parallel)` | Many independent chunks concurrently across the pool |
 | `close_theory()` | Dispose this connection's session |

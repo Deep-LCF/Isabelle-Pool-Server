@@ -166,8 +166,11 @@ async def isabelle_fill_sorries(
     That load also gives each lemma of `patched_text` Isabelle's verdict (`lemmas`): `proved` (no
     sorry and no oracle in its record, no `sorry` left in its text), `rests_on_sorry` (`rests_on`
     names the sorried theorems its record shows, `sorry_lines` the lines of a `sorry` left in its
-    text, which an Isabelle build rejects), or `cannot_be_read` (a proof in it failed; `error` is
-    Isabelle's). `lemmas` is null when no final load ran: the lemmas were not checked.
+    text, which an Isabelle build rejects), or `cannot_be_read` with its `cause`: `failed_proof`
+    (a proof or a command of it failed, or `oops` gave it up; `error` is Isabelle's), `unnamed`
+    (name it to have it read) or `read_failed` (IPS could not read the record). A row or lemma
+    resting on another oracle than sorry's (`eval`, `normalization`) is proved and names it in
+    `oracles`. `lemmas` is null when no final load ran: the lemmas were not checked.
     `stopped_by` says why the server stopped the job (null: it ended by itself) and
     `final_check.cause` why the final load did not run or confirm (null when it did): after
     `memory_error` whether a new job helps is unknown; `memory_critical` is the tier alone (no

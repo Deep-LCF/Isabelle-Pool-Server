@@ -12,7 +12,7 @@ from server.app.core.logging import get_logger, logging_context
 
 from server.app.dependencies import get_session_manager
 from server.app.errors import Refused, Retry, SessionBusyError, State
-from server.app.services import memory_gc
+from server.app.services import fill_rows, memory_gc
 from server.app.services.fill_ends import StoppedBy
 from server.app.services.backend_waits import discard_state_unknown
 from ..deps import (
@@ -191,6 +191,16 @@ async def _cancel_fill_job(session_manager: Any, session_id: str, session: Any =
     return {"fill_job": status(session_id) if status is not None else None, "note": FILL_CANCELLED_NOTE}
 
 
+def closed_answer(told: Dict[str, Any]) -> Dict[str, Any]:
+    """A close's own answer: the cancelled job's last state, whose document flag now says the
+    closed session's document holds no ``patched_text`` (``fill_rows.ended_record``, as the 404
+    records say; END8-4)."""
+    job = told.get("fill_job")
+    if not isinstance(job, dict):
+        return told
+    return {**told, "fill_job": fill_rows.ended_record(job, "the session was closed")}
+
+
 def _quiet_get(session_manager: Any, session_id: str) -> Any:
     """The session for an admin close's GC wait; None when unknown (the close then answers)."""
     try:
@@ -309,7 +319,7 @@ async def close_session(
             "session force-closed via DELETE session_id=%s lease_prefix=%s",
             session_id, (lease_id or "admin")[:6],
         )
-        return {"success": True, **told}  # a cancelled fill job's last state (review CR-4)
+        return {"success": True, **closed_answer(told)}  # a cancelled fill job's last state (review CR-4)
 
 
 @router.get("/api/v1/sessions/{session_id}/history")

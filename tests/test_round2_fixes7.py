@@ -280,3 +280,90 @@ def test_one_goal_kind_isabelles_goal_statement_kind() -> None:
     assert fill_lemmas.GOAL_KIND == "thy_goal_stmt"
     for gone in ('"command" ->',):
         assert gone not in json_
+
+
+# ---- item 10, ROW8-4: the two row reasons read once ----------------------------------------------
+
+
+def test_a_row_that_could_not_be_read_says_could_not_be_read_once() -> None:
+    v = fill_checks.step_verdict({"checked": False, "skip_proof": False, "oracles": [], "rests_on": [],
+                                  "error": "could not be read: Failed to finish proof"})
+    assert v.why == "could not be read: Failed to finish proof"
+    other = fill_checks.step_verdict({"checked": False, "error": "the check timed out"})
+    assert other.why == "could not be checked for sorry (the check timed out)"
+
+
+def test_one_sorry_oracle_name() -> None:
+    from server.app.services import strict_steps  # pylint: disable=import-outside-toplevel
+    assert fill_checks.SORRY_ORACLE is strict_steps.SORRY_ORACLE
+
+
+# ---- item 10, END8-4: a close's own answer says the closed session's document holds no patched_text --
+
+
+def test_a_closes_answer_says_its_document_holds_no_patched_text() -> None:
+    from server.app.api.v1.routes import sessions  # pylint: disable=import-outside-toplevel
+    told = {"fill_job": {"status": "done", "final_check": {"status": "confirmed", "document_holds_patched_text": True,
+                                                           "note": "the session's document holds patched_text"}},
+            "note": sessions.FILL_CANCELLED_NOTE}
+    out = sessions.closed_answer(told)
+    fc = out["fill_job"]["final_check"]
+    assert fc["document_holds_patched_text"] is False and "closed" in fc["note"]
+    assert sessions.closed_answer({}) == {}
+
+
+# ---- item 10, LEMMA8-9: the test gaps (mutants L9, F1, F9, C2 lived) -----------------------------
+
+from tests.test_round2_fixes6_a2 import FINAL, TWO, TWO_CMDS  # noqa: E402
+from tests.test_round2_fixes6_a3 import hammer  # noqa: E402
+
+
+def test_l9_a_reply_that_is_not_complete_is_read_as_not_complete() -> None:
+    class _S:
+        def fact_records(self, _budget: float) -> Any:
+            return {"ok": True, "complete": False, "facts": [], "statements": []}
+    assert fill_lemmas.lemma_records(_S()).complete is False
+
+
+def test_f1_a_proof_that_lands_during_the_final_load_keeps_the_lemmas_null() -> None:
+    """The final load read the text before a late result changed patched_text: its record is not
+    the record of patched_text, so no lemma verdict is given from it."""
+    box: dict = {}
+
+    class _Late(Sess):  # type: ignore[misc,valid-type]
+        def load_document(self, text: str, *a: Any, **k: Any) -> Any:
+            out = super().load_document(text, *a, **k)
+            box["job"].results[1].replacement = "by auto"  # a late result lands meanwhile
+            return out
+
+        def fact_records(self, budget_s: float) -> Any:
+            return {"ok": True, "complete": True, "facts": [
+                {"fact": "T.a", "name": "a", "index": 0, "oracles": [], "rests_on": [], "error": None}],
+                "statements": [{"index": 0, "names": ["a"]}, {"index": 2, "names": ["b"]}]}
+
+    sess = _Late({(0, "by simp"): clean()}, [FINAL], hammer=hammer({0: "by simp"}))
+
+    async def go() -> Any:
+        job = tir._start(tir._FMgr(), sess, TWO, TWO_CMDS)  # pylint: disable=protected-access
+        box["job"] = job
+        while job.status not in ("done", "cancelled", "error"):
+            await __import__("asyncio").sleep(0.02)
+        return job
+
+    job = __import__("asyncio").run(go())
+    assert sess.loads and job.to_dict()["lemmas"] is None
+
+
+def test_f9_a_kept_proof_the_report_does_not_cover_is_kept_not_confirmed() -> None:
+    final = {"success": True, "commands": [rcmd(0, "lemma", 1), rcmd(2, "lemma", 2), rcmd(3, "sorry", 2, 14)]}
+    sess = Sess({(0, "by simp"): clean()}, [final], hammer=hammer({0: "by simp"}))
+    body = run_job(sess, TWO, TWO_CMDS).to_dict()
+    fc = body["final_check"]
+    assert fc["status"] == "not_confirmed" and "holds no command" in fc["reason"], fc
+    (a, _b) = body["results"]
+    assert a["outcome"] == "proved" and a["confirmed"] is None and "by simp" in body["patched_text"]
+
+
+def test_c2_an_answer_that_says_not_checked_is_no_verdict() -> None:
+    v = fill_checks.step_verdict({"checked": False, "skip_proof": False, "oracles": [], "rests_on": []})
+    assert not v.proved and v.outcome == "error"

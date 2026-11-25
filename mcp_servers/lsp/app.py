@@ -283,10 +283,11 @@ async def isabelle_sledgehammer(
     test it first with isabelle_multi_attempt). {found, results} or {found:false, error:'no
     open goal at line N'}. The server bounds concurrent sledgehammers globally.
     Each proof found is checked by Isabelle's record of its own closed theorem: one that rests
-    on a theorem still containing `sorry`, or whose record could not be read (it uses a fact
-    whose own proof failed), is no proof and is never offered: it is never in `suggestions`,
+    on a theorem still containing `sorry`, or that could not be checked (it uses a fact whose
+    own proof failed, or its replay did not close its subgoal), is no proof and is never offered:
+    it is never in `suggestions`,
     `results` or `raw_output`, only in `rests_on_sorry` ({method, lemmas, reason}), where
-    `lemmas` names the sorried theorems and `reason` why the record could not be read; `found` /
+    `lemmas` names the sorried theorems and `reason` why it could not be checked; `found` /
     `success` is false unless another proof rests on none. Never paste a `rests_on_sorry`
     method: prove or fix what it names first.
     """

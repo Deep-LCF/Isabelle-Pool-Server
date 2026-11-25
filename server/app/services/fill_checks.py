@@ -32,11 +32,12 @@ from typing import Any, Callable, Dict, List, NamedTuple, Optional, TypeVar
 
 from server.app.services.backend_waits import java_error_line, reraise_poisoned
 from server.app.services.sledgehammer_budget import fill_check_s
+from server.app.services.strict_steps import SORRY_ORACLE  # Isabelle's oracle of `sorry`
 from server.app.services.success_checker import SH_PROVED, SH_RESTS_ON_SORRY
 
 OUTCOME_RESTS_ON_SORRY = SH_RESTS_ON_SORRY  # the interactive answers' outcome too
 OUTCOME_ERROR = "error"
-SORRY_ORACLE = "skip_proof"  # Isabelle's oracle of `sorry` (Pure/skip_proof.ML)
+UNNAMED_SORRY = "a sorry that Isabelle's record cannot name (for example `f.simps` after `termination sorry`)"
 S = TypeVar("S")  # fill_sorries.StepResult (that module imports this one)
 
 
@@ -106,7 +107,9 @@ def step_verdict(check: Any) -> StepVerdict:
     if not isinstance(check, dict):
         return StepVerdict(False, OUTCOME_ERROR, [], "could not be checked for sorry (no check ran)")
     if check.get("error"):
-        return StepVerdict(False, OUTCOME_ERROR, [], f"could not be checked for sorry ({check['error']})")
+        err = str(check["error"])  # REPL.ML's "could not be read: …" says it already (ROW8-4)
+        return StepVerdict(False, OUTCOME_ERROR, [], err if err.startswith("could not be read")
+                           else f"could not be checked for sorry ({err})")
     skip, oracles = check.get("skip_proof"), check.get("oracles")
     if check.get("checked") is not True or not isinstance(skip, bool) or not isinstance(oracles, list):
         return StepVerdict(False, OUTCOME_ERROR, [],
@@ -115,9 +118,8 @@ def step_verdict(check: Any) -> StepVerdict:
     other = sorted({str(o) for o in oracles if str(o).rsplit(".", 1)[-1] != SORRY_ORACLE})
     also = f"; it also rests on the oracle {', '.join(other)}" if other else ""
     if skip:
-        what = ", ".join(names) if names else "a sorry its walk cannot name"
-        return StepVerdict(False, OUTCOME_RESTS_ON_SORRY, names,
-                           f"rests on {what}, which still contains sorry{also}")
+        what = f"{', '.join(names)}, which still contains sorry" if names else UNNAMED_SORRY
+        return StepVerdict(False, OUTCOME_RESTS_ON_SORRY, names, f"rests on {what}{also}")
     # another oracle (`eval`, `normalization`; the permissive mode): Isabelle accepts the proof and
     # records the oracle, so the row is proved and names it (owner D3, seventh round; ROW8-2)
     return StepVerdict(True, SH_PROVED, [], "", other)
