@@ -126,7 +126,13 @@ and exits (by reading Poly/ML's sources; §6 reads that line).
 the measured cost, so they refused early; the owner: "I dont think it is necessary to estimate the
 usage". Serialising creates lets the reading itself see the last create's prover, which is what
 the estimates and the reservations stood in for. *Cost:* two creates never start provers at the
-same time; a create waits for the one before it.
+same time; a create waits for the one before it. The reading cannot see what the create it admits
+is about to add, so the threshold must leave room for one session's start: measured on
+Isabelle2026 with a HOL session, about 650 MB for its prover and up to about 360 MB of growth in
+the gateway JVM while it starts (the pressure test, 2026-11-25). At the default 85 % that room is
+there from a limit of about 7 GB; on a smaller container lower `ISABELLE_MEMORY_PRESSURE_THRESHOLD`
+(at 85 % of 5 GB a create admitted just under the threshold took the container to its limit and the
+kernel killed a prover).
 
 ## 5. Relief
 
@@ -271,6 +277,9 @@ are gone.
 
 - **The gateway JVM's heap size.** The gateway runs on the `isabelle scala` launcher's default
   heap (4 GB); the ZhichengHui fork saw it run out at 34–64 sessions and raised it to 32 GB (its
-  PR #15). A setting for the owner to decide.
+  PR #15). A setting for the owner to decide. The other side, measured in the pressure test
+  (2026-11-25): in a 4.5–5 GB container the JVM's resident memory grew from about 1.2 GB to 2.7 GB
+  during a few session starts, under its 4 GB maximum, and the kernel killed it at the container's
+  limit; the admission reading saw none of that growth before it happened.
 - **The fork's soft cancel** of a session's running work at 75 % of its prover's cap (its PR #22),
   read from the same statistics stream.
