@@ -19,16 +19,16 @@ from typing import Any, Callable, Dict, Optional
 
 import py4j.protocol
 
+from server.app.core import budgets
 from server.app.core.config import Repl, Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import (
-    BackendError, BackendRunningTimeout, BackendTimeout, SessionGone, SessionPoisoned, SnapshotOutdated)
+    ERROR_KIND_SESSION_POISONED, BackendError, BackendRunningTimeout, BackendTimeout, SessionGone,
+    SessionPoisoned, SnapshotOutdated)
 from server.app.services.threaded_backend import T, ThreadedBackend
 
 logger = get_logger(__name__)
 
-ERROR_KIND_PROBE_FAILED = "probe_failed"
-ERROR_KIND_SESSION_POISONED = "session_poisoned"
 POISONED_TEXT = (
     "the backend connection failed during a call, so this session's state is unknown; "
     "the session has been discarded, open a new one"
@@ -69,9 +69,8 @@ SNAPSHOT_WAITS_PER_READ = 2
 
 def fill_check_wait_s(check_s: float) -> float:
     """The wait for one fill check (FILL2-10): its JVM budget (the replay's timeout and the
-    margin, ``sledgehammer_budget.fill_check_budget_s``), the snapshot waits, the grace."""
-    from server.app.services.sledgehammer_budget import fill_check_budget_s  # pylint: disable=import-outside-toplevel
-    return (fill_check_budget_s(check_s) + SNAPSHOT_WAITS_PER_READ * SNAPSHOT_WAIT_S
+    margin, ``budgets.fill_check_budget_s``), the snapshot waits, the grace."""
+    return (budgets.fill_check_budget_s(check_s) + SNAPSHOT_WAITS_PER_READ * SNAPSHOT_WAIT_S
             + Timeouts.BACKEND_GRACE_S)
 
 
@@ -91,7 +90,7 @@ WAITS: Dict[str, str] = {
     "probe_transient": "request (diagnostic)",
     "reset": "Timeouts.SESSION_CREATE (a session start)",
     "open_subgoals_after_step": "Repl.SUBGOALS_TIMEOUT_S",
-    "uncovered_imports": "import_coverage.COVERAGE_TIMEOUT_S",
+    "uncovered_imports": "budgets.COVERAGE_TIMEOUT_S",
     "session_phase": "none: a field read off the worker, bounded by its own future",
     "exit": "Repl.BACKEND_EXIT_TIMEOUT (>= ISABELLE_REPL_SHUTDOWN_WAIT)",
     "get_proof_state": "Timeouts.PROOF_STATE",
@@ -99,8 +98,8 @@ WAITS: Dict[str, str] = {
     "restore_state": "Timeouts.CHECKPOINT_RESTORE (a checkpoint)",
     "command_default": "Timeouts.COMMAND_DEFAULT (a request with no timeout; clamped to the cap)",
     "mem_stats": "Repl.MEM_TIMEOUT_S + grace (no fix)",
-    "sledgehammer": "sledgehammer_budget.py (timeout_s <= 300, under the request cap)",
-    "fill": "sledgehammer_budget.py, session_memory.py (under the request cap)",
+    "sledgehammer": "budgets.py (timeout_s <= 300, under the request cap)",
+    "fill": "budgets.py, session_memory.py (under the request cap)",
     "subgoals": "Repl.SUBGOALS_TIMEOUT_S (GET probe; the JVM budget bounds it)",
     "local_facts": "Repl.LOCAL_FACTS_TIMEOUT_S (GET probe; the JVM budget bounds it)",
     "global_facts": "Repl.GLOBAL_FACTS_TIMEOUT_MIN (GET probe; the JVM budget bounds it)",
@@ -108,10 +107,10 @@ WAITS: Dict[str, str] = {
     "rollback": "Repl.SETTLE_TIMEOUT_S (the rollback's settle wait)",
     "strict_walk": "Repl.SUBGOALS_TIMEOUT_S (U16: strict_before / strict_after, one probe each)",
     # round 3 review IR-32: the calls that had no row
-    "node_settled": "kept_runs.SETTLED_CHECK_MS (the kept-run sweep's settled check)",
+    "node_settled": "budgets.SETTLED_CHECK_MS (the kept-run sweep's settled check)",
     "sledgehammer_at_command": "Timeouts.SLEDGEHAMMER_MAX_S + grace (a fill step, Isar retry too)",
-    "fill_probe_at_command": "sledgehammer_budget.fill_probe_wait_s at the request maxima",
-    "fill_check_at_command": "sledgehammer_budget.fill_check_wait_s at the step maximum (FILL2-10)",
+    "fill_probe_at_command": "budgets.fill_probe_wait_s at the request maxima",
+    "fill_check_at_command": "budgets.fill_check_wait_s at the step maximum (FILL2-10)",
     "enter_thy": "none: bookkeeping and a perspective edit, no wait in the JVM",
     # round 2 fixes F2, F1
     "store_lines_since": "none: a list read in the JVM, off the worker, bounded as the phase read",
@@ -174,18 +173,13 @@ def jvm_budgets_s() -> Dict[str, Optional[float]]:
     """The configured budgets (s) behind the rows above, read when called (an override
     counts). None = no JVM budget: the header-import site, the reset (C10) and the phase
     read, covered by the margin; the reset's Python allowance is SESSION_CREATE."""
-    from server.app.services.import_coverage import COVERAGE_TIMEOUT_S  # pylint: disable=import-outside-toplevel
-    from server.app.services.kept_runs import SETTLED_CHECK_MS  # pylint: disable=import-outside-toplevel
-    from server.app.services.sledgehammer_budget import (  # pylint: disable=import-outside-toplevel
-        fill_check_budget_s, fill_probe_wait_s, grace_s)
-
     return {
         "report_call": Timeouts.REQUEST_CAP_S + 2 * probe_budget_s(),
         "command_default": Timeouts.COMMAND_DEFAULT + 2 * probe_budget_s(),
         "reset": None,
         "reset_allowance": Timeouts.SESSION_CREATE,
         "subgoals": probe_budget_s(),
-        "uncovered_imports": COVERAGE_TIMEOUT_S,
+        "uncovered_imports": budgets.COVERAGE_TIMEOUT_S,
         "session_phase": None,
         "proof_state": Timeouts.PROOF_STATE,
         "checkpoint_save": Timeouts.CHECKPOINT_SAVE,
@@ -193,10 +187,10 @@ def jvm_budgets_s() -> Dict[str, Optional[float]]:
         "local_facts": float(Repl.LOCAL_FACTS_TIMEOUT_S),
         "global_facts": float(Repl.GLOBAL_FACTS_TIMEOUT_MIN) * 60.0,
         "mem_stats": float(Repl.MEM_TIMEOUT_S),
-        "sledgehammer": Timeouts.SLEDGEHAMMER_MAX_S + grace_s(Timeouts.SLEDGEHAMMER_MAX_S),
-        "fill_probe": fill_probe_wait_s(Timeouts.FILL_TRY0_MAX_S, Timeouts.FILL_NITPICK_MAX_S),
-        "fill_check": fill_check_budget_s(Timeouts.SLEDGEHAMMER_MAX_S),
-        "node_settled": SETTLED_CHECK_MS / 1000.0,
+        "sledgehammer": Timeouts.SLEDGEHAMMER_MAX_S + budgets.grace_s(Timeouts.SLEDGEHAMMER_MAX_S),
+        "fill_probe": budgets.fill_probe_wait_s(Timeouts.FILL_TRY0_MAX_S, Timeouts.FILL_NITPICK_MAX_S),
+        "fill_check": budgets.fill_check_budget_s(Timeouts.SLEDGEHAMMER_MAX_S),
+        "node_settled": budgets.SETTLED_CHECK_MS / 1000.0,
         "enter_thy": None,
         "exit": Repl.BACKEND_EXIT_TIMEOUT,
         "header_imports": None,

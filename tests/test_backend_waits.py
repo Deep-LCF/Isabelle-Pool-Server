@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from server.app.core import budgets
 from server.app.core.config import Repl, Timeouts
 from server.app.errors import BackendTimeout
 from server.app.services import backend_waits as bw
@@ -66,7 +67,7 @@ def test_a_job_that_was_running_says_the_state_is_unknown() -> None:
 
 def test_the_import_check_fails_open_on_a_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     be, gate = _blocked_backend()
-    monkeypatch.setattr(import_coverage, "COVERAGE_TIMEOUT_S", 0.01)
+    monkeypatch.setattr(budgets, "COVERAGE_TIMEOUT_S", 0.01)
     monkeypatch.setattr(import_coverage.Timeouts, "BACKEND_GRACE_S", 0.01, raising=False)
     be._backend.uncovered_imports = lambda a, b: "HOL.Real"  # pylint: disable=protected-access
     session = SimpleNamespace(backend=be, theories=["Main"], session_id="s")

@@ -164,7 +164,7 @@ trait Backend_File_Ops { this: ReplBackend =>
    *  server-side `fill_sorries` job: host = the command before a `sorry`), with
    *  `max_proofs` and an optional space-separated `provers` list. JSON:
    *  {found, subgoals, results} or {found:false, subgoals, error}. Slot-bounded
-   *  server-side (services/sledgehammer_slots.py) like the other sledgehammer
+   *  server-side (automation/sledgehammer_slots.py) like the other sledgehammer
    *  entry points. Every fact resting on sorry is left out (`del:`, FILL2-10). */
   def sledgehammer_at_command(index: Int, subgoal: Int, timeout_s: Int, max_proofs: Int, provers: String): String = {
     Repl_Output.reset()
@@ -196,7 +196,7 @@ trait Backend_File_Ops { this: ReplBackend =>
    *  via the `isabelle_pool_server_sledgehammer` overlay print op (REPL.ML) — no text
    *  edits. JSON: {found, results: [str]} or {found:false, error} (no open goal /
    *  timeout). Consumed via POST /api/v1/sessions/{id}/sledgehammer_at
-   *  (slot-bounded server-side, services/sledgehammer_slots.py). */
+   *  (slot-bounded server-side, automation/sledgehammer_slots.py). */
   def sledgehammer_at(line: Int, subgoal: Int, timeout_s: Int): String = {
     Repl_Output.reset()
     repl_session.sledgehammer_at(line, subgoal, timeout_s)

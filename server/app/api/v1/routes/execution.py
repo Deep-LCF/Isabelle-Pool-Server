@@ -12,17 +12,16 @@ from server.app.errors import (BackendRunningTimeout, ImportsNotCovered, Refused
 from server.app.core.validate import validate_import_name
 from server.app.core.logging import get_logger, logging_context
 from server.app.services.backend_waits import (
-    ERROR_KIND_PROBE_FAILED,
-    ERROR_KIND_SESSION_POISONED,
     POISONED_TEXT,
     discard_state_unknown,
 )
+from server.app.errors import ERROR_KIND_PROBE_FAILED, ERROR_KIND_SESSION_POISONED
 from server.app.services.import_coverage import as_header_failed, header_error_text, uncovered_imports
 from server.app.services import memory_suspension
 from server.app.strict import strict_steps
 from server.app.services.build_memory import KILLED_TEXTS
 from server.app.services.session_ops import op_wait_s, run_op
-from server.app.services.success_checker import ERROR_KIND_MEMORY, ERROR_KIND_PROVER_DIED
+from server.app.errors import ERROR_KIND_MEMORY, ERROR_KIND_PROVER_DIED
 from server.app.services.theory_parsing import parse_theory_header, suggested_field
 
 from ..outcomes import (

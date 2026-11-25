@@ -17,6 +17,7 @@ import concurrent.futures
 
 from typing import Any, List, Optional, Protocol, Sequence
 
+from server.app.core import budgets
 from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import HeaderFailed, Refused, Retry, SessionError, State
@@ -25,7 +26,6 @@ from server.app.services.threaded_backend import ThreadedBackend
 
 logger = get_logger(__name__)
 
-COVERAGE_TIMEOUT_S = 30.0
 HEADER_FAILED_PREFIX = "theory header failed"
 UNJUDGED_PREFIX = "?unjudged"  # the backend could not complete the ancestry
 
@@ -53,7 +53,7 @@ def uncovered_imports(session: _BackendHolder, imports: Sequence[str]) -> List[s
         lambda: raw.uncovered_imports("\n".join(theories), "\n".join(wanted))
     )
     try:  # its own budget + the grace (D12); on expiry fail open, as an unjudged import
-        out = fut.result(timeout=COVERAGE_TIMEOUT_S + Timeouts.BACKEND_GRACE_S)
+        out = fut.result(timeout=budgets.COVERAGE_TIMEOUT_S + Timeouts.BACKEND_GRACE_S)
     except concurrent.futures.TimeoutError:
         started = not fut.cancel()  # a job that never started will not run
         logger.warning(

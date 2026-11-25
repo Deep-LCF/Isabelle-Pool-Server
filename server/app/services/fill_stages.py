@@ -57,8 +57,8 @@ from server.app.services.fill_cuts import (  # re-exported: their old home (fift
     close_rows as close_rows, cut_by as cut_by, cut_why as cut_why, past_deadline as past_deadline)
 from server.app.services.fill_ends import CheckCause
 from server.app.services.memory_hooks import run_with_memory_hooks
-from server.app.services.sledgehammer_budget import fill_check_s, fill_probe_wait_s, http_wait_at_s
-from server.app.services.success_checker import SH_PROVED
+from server.app.core.budgets import fill_check_s, fill_probe_wait_s, http_wait_at_s
+from server.app.automation.sledgehammer_results import SH_PROVED
 from server.app.services.unicode_normaliser import ascii_output
 
 logger = get_logger(__name__)

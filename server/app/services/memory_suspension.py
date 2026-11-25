@@ -44,7 +44,7 @@ from server.app.errors import MEMORY_CHECK, MemoryPressure, Retry, State
 from server.app.services import clean_start, fill_ends, safety_net
 from server.app.services.memory_hooks import kind_for
 from server.app.strict.strict_steps import _rolled_back, reset_document
-from server.app.services.success_checker import ERROR_KIND_MEMORY
+from server.app.errors import ERROR_KIND_MEMORY
 
 logger = get_logger(__name__)
 

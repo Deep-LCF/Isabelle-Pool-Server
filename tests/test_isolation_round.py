@@ -301,7 +301,7 @@ from typing import Callable, List, Optional  # noqa: E402
 
 from server.app.services import fill_sorries as fs  # noqa: E402
 from server.app.services import session_ops  # noqa: E402
-from server.app.services.sledgehammer_slots import SledgehammerSlots  # noqa: E402
+from server.app.automation.sledgehammer_slots import SledgehammerSlots  # noqa: E402
 
 
 def _cmd(i: int, kind: str, line: int, col: int = 1) -> Dict[str, Any]:

@@ -21,7 +21,7 @@ from typing import Any, Dict
 from server.app.services import fill_cuts, fill_final, fill_results, fill_rows, fill_splits
 from server.app.services import fill_sorries as fs
 from server.app.services.fill_ends import CheckCause, StoppedBy
-from server.app.services.sledgehammer_slots import SlotWaitExpired
+from server.app.automation.sledgehammer_slots import SlotWaitExpired
 from tests import test_isolation_round as tir
 from tests import test_round2_fixes6_a3 as a3
 from tests.test_isolation_round import FakeClock

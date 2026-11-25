@@ -16,7 +16,8 @@ import pytest
 
 from server.app.errors import SessionPoisoned
 from server.app.main import app
-from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, discard_if_poisoned
+from server.app.services.backend_waits import discard_if_poisoned
+from server.app.errors import ERROR_KIND_SESSION_POISONED
 
 from test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness + fixture)
 from test_memory_api import api  # noqa: F401  pylint: disable=unused-import

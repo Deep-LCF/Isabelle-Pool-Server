@@ -24,20 +24,16 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from server.app.core import metrics
 from server.app.core.logging import get_logger
-from server.app.errors import SessionBusyError
+from server.app.errors import ERROR_KIND_SESSION_POISONED, SessionBusyError
 from server.app.services.atp_attribution import AtpAttributionMixin
 from server.app.services import (backend_waits, fill_ends, fill_final, fill_memory,
                                  fill_results, fill_splits, fill_stages, memory_suspension, session_ops)
 from server.app.sorry_check import fill_checks
 from server.app.services.fill_ends import CheckCause, StoppedBy
-from server.app.services.sledgehammer_budget import http_wait_at_s
+from server.app.core.budgets import http_wait_at_s
 from server.app.services.memory_hooks import run_with_memory_hooks
-from server.app.services.sledgehammer_slots import SlotWaitExpired
-from server.app.services.success_checker import (
-    SH_ERROR,
-    SH_PROVED,
-    classify_sledgehammer,
-)
+from server.app.automation.sledgehammer_slots import SlotWaitExpired
+from server.app.automation.sledgehammer_results import SH_ERROR, SH_PROVED, classify_sledgehammer
 from server.app.services.unicode_normaliser import ascii_output
 
 logger = get_logger(__name__)
@@ -567,7 +563,7 @@ class FillJobMixin(AtpAttributionMixin):
                 if watch.died and watch.line else "")
             fill_ends.mark_stopped(job, StoppedBy.MEMORY_ERROR if watch.died else StoppedBy.SESSION_LOST)
             what = ("session poisoned (state unknown; discarded)"
-                    if override == backend_waits.ERROR_KIND_SESSION_POISONED else "prover died")
+                    if override == ERROR_KIND_SESSION_POISONED else "prover died")
             return StepResult(subgoal, SH_ERROR, lines=[f"{what} ({override})"], ms=ms)
         if (reply or {}).get("outdated"):  # not tried: no verdict, no goal count (IR-53)
             return StepResult(subgoal, OUTCOME_SKIPPED, ms=ms, reason=fill_stages.OUTDATED_REASON)

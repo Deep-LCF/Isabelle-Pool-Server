@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from server.app.dependencies import get_session_manager
 from server.app.main import app
-from server.app.services import success_checker as sc
+from server.app.automation import sledgehammer_results as sc
 from server.app.services.session_memory import MemoryAwareSession, SessionFillMixin
 
 SID = "11111111-1111-1111-1111-111111111111"

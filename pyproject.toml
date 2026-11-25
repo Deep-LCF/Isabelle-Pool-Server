@@ -138,10 +138,11 @@ layers = [
        server.app.services.oom_ranking : server.app.services.safety_net : \
        server.app.services.build_memory : server.app.services.atp_attribution : \
        server.app.services.session_memory""",
-    # automation
-    "server.app.services.sledgehammer_slots",
     # sorry_check
     "server.app.sorry_check",
+    # automation (below sorry_check: the sorry check reads its outcome words; it imports only
+    # core and errors)
+    "server.app.automation",
     # smallstep (with the four session-layer files and success_checker until its split)
     """server.app.services.session : server.app.services.import_coverage : \
        server.app.services.theory_parsing : server.app.services.theory_chunks : \
@@ -159,15 +160,12 @@ layers = [
     # core
     """server.app.core.config : server.app.core.logging : server.app.core.metrics : \
        server.app.core.uds : server.app.core.isabelle_env : server.app.core.validate : \
-       server.app.services.sledgehammer_budget : server.repl.src.python.process_tree""",
+       server.app.core.budgets : server.repl.src.python.process_tree""",
 ]
 # Today's imports against the order, each with the change that removes it
 # (claude-work/2026-11-25-plan-ips-restructure/STRUCTURE.md §6.3). An entry leaves this list only
 # when the code changes; an entry that matches no import fails the gate.
 ignore_imports = [
-    # the JVM-budget table reads two feature constants (lazily): they move to core/budgets.py
-    "server.app.services.backend_waits -> server.app.services.import_coverage",
-    "server.app.services.backend_waits -> server.app.services.kept_runs",
     # a strict step settles a new lease's owed reset (clean_start.settled): a method on the
     # session object
     "server.app.strict.strict_steps -> server.app.services.clean_start",

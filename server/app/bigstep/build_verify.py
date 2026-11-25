@@ -22,7 +22,7 @@ from server.app.services.internal_models import BigStepExecuteResult
 from server.app.strict import strict_check
 from server.app.services import oom_ranking
 from server.app.services.build_memory import build_memory_fact, session_return_code
-from server.app.services.success_checker import ERROR_KIND_MEMORY
+from server.app.errors import ERROR_KIND_MEMORY
 from server.repl.src.python import process_tree
 
 try:

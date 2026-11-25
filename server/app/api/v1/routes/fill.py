@@ -11,7 +11,8 @@ from fastapi.responses import JSONResponse
 from server.app.core.logging import get_logger
 from server.app.errors import (BackendRunningTimeout, Refused, Retry, SessionGone, SessionNotFound,
                                SessionPoisoned, State)
-from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
+from server.app.services.backend_waits import POISONED_TEXT
+from server.app.errors import ERROR_KIND_SESSION_POISONED
 from server.app.services.memory_hooks import PROVER_DIED_TEXT, first_error_text, run_with_memory_hooks
 from server.app.services import fill_memory, fill_rows, memory_suspension
 from server.app.strict import strict_steps

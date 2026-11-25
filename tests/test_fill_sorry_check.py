@@ -17,7 +17,8 @@ import re
 import uuid
 from pathlib import Path
 
-from server.app.services import backend_waits, sledgehammer_budget
+from server.app.services import backend_waits
+from server.app.core import budgets
 from server.app.services.session_memory import MemoryAwareSession
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,10 +82,10 @@ def test_fill_check_budgets_agree_with_scala():
     """Python waits past the JVM's own budget (REPL-11): Scala adds the same 30 s margin."""
     scala = DOC_UTILS.read_text(encoding="utf-8")
     m = re.search(r"def fill_check_budget_ms\(check_s: Int\): Long = \(check_s\.toLong \+ (\d+)L\)", scala)
-    assert m and float(m.group(1)) == sledgehammer_budget.FILL_CHECK_MARGIN_S
-    assert backend_waits.fill_check_wait_s(30) > sledgehammer_budget.fill_check_budget_s(30)
-    assert sledgehammer_budget.fill_check_s(1) == sledgehammer_budget.FILL_CHECK_MIN_S
-    assert sledgehammer_budget.fill_check_s(1000, cap_s=300) == 300
+    assert m and float(m.group(1)) == budgets.FILL_CHECK_MARGIN_S
+    assert backend_waits.fill_check_wait_s(30) > budgets.fill_check_budget_s(30)
+    assert budgets.fill_check_s(1) == budgets.FILL_CHECK_MIN_S
+    assert budgets.fill_check_s(1000, cap_s=300) == 300
 
 
 def test_the_query_is_registered_where_scala_calls_it():
@@ -266,7 +267,7 @@ def test_the_fill_hammer_has_del_and_the_interactive_one_does_not():
 
 # ---- part 4: the interactive answers follow the same rule (owner, ii = (a)) -----------------------
 
-from server.app.services import success_checker as sc  # noqa: E402
+from server.app.automation import sledgehammer_results as sc  # noqa: E402
 
 M2_LINES = [  # what REPL.ML's checked sledgehammer query prints for the M2 goal
     "simp: Try this: using m2_false by simp (0.3 ms)", "metis: Try this: by (metis m2_false) (2 ms)",
@@ -377,7 +378,7 @@ def test_a_cancel_waits_for_the_check_in_the_step_s_operation(monkeypatch):
     bound); the first load's term is set aside here, since its reset allowance is larger."""
     from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
     from server.app.services.backend_waits import fill_check_wait_s  # pylint: disable=import-outside-toplevel
-    from server.app.services.sledgehammer_budget import fill_check_s, http_wait_at_s  # pylint: disable=import-outside-toplevel
+    from server.app.core.budgets import fill_check_s, http_wait_at_s  # pylint: disable=import-outside-toplevel
     for name in ("reset_wait_s", "report_call_wait_s", "read_wait_s"):
         monkeypatch.setattr(fill_stages, name, lambda *a, **k: 0.0)
     job = SimpleNamespace(timeout_s=30, try0_s=5, nitpick_s=10, load_timeout=1.0)

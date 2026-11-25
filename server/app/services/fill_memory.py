@@ -34,7 +34,7 @@ from typing import Any, Callable, Optional, Set
 
 from server.app.services import memory_suspension
 from server.app.services.fill_ends import StoppedBy, mark_stopped
-from server.app.services.success_checker import ERROR_KIND_PROVER_DIED
+from server.app.errors import ERROR_KIND_PROVER_DIED
 
 _TASKS: Set["asyncio.Task[Any]"] = set()  # the server-wide parts in flight (kept referenced)
 

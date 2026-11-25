@@ -35,6 +35,12 @@ class Retry(str, Enum):
     #                                    the caller decides from the facts, no wait is advised
 
 
+#: The ``error_kind`` words a step, chunk or document result carries (null for a plain failure).
+ERROR_KIND_MEMORY = "memory"  # the ML runtime ran out of memory
+ERROR_KIND_PROVER_DIED = "prover_died"
+ERROR_KIND_PROBE_FAILED = "probe_failed"  # a post-report probe failed
+ERROR_KIND_SESSION_POISONED = "session_poisoned"  # the state is unknown: the session was discarded
+
 CONTRACT_FIELDS = ("error", "detail", "state", "retry", "retry_after_s")
 MEMORY_CHECK = "/api/v1/memory"  # where a memory answer's caller reads the memory (round 2 fixes B2)
 

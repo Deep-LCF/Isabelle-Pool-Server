@@ -93,7 +93,7 @@ def test_ir55_the_slot_wait_shares_the_requests_deadline() -> None:
 
     from server.app.api.v1 import deps
     from server.app.errors import SlotsBusyError
-    from server.app.services.sledgehammer_slots import SledgehammerSlots
+    from server.app.automation.sledgehammer_slots import SledgehammerSlots
 
     slots = SledgehammerSlots(SimpleNamespace(memory_management_enabled=False), max_slots=1)
     slots.running = 1  # every slot taken elsewhere

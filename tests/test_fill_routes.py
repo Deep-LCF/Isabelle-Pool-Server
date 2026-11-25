@@ -18,7 +18,7 @@ from server.app.errors import SessionBusyError
 from server.app.services import fill_sorries as fs
 from server.app.services import session_ops
 from server.app.services.session_manager import SessionManager
-from server.app.services.sledgehammer_slots import SledgehammerSlots
+from server.app.automation.sledgehammer_slots import SledgehammerSlots
 
 SID = "11111111-1111-1111-1111-111111111111"
 LEASE = {"X-Lease-Id": "lease-1"}

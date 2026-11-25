@@ -17,7 +17,7 @@ import pytest
 
 from server.app.errors import BackendTimeout, SessionError
 from server.app.main import handle_session_error as handle_backend_timeout  # one handler (caller contract)
-from server.app.services import sledgehammer_budget as sb
+from server.app.core import budgets as sb
 from server.app.services.session import _Isabelle_Session as Session
 
 

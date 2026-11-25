@@ -13,6 +13,12 @@ arrives first.
 """
 from __future__ import annotations
 
+#: The import-coverage check's JVM budget (import_coverage.uncovered_imports).
+COVERAGE_TIMEOUT_S = 30.0
+#: How long the sweep lets a kept run finish before it counts as still running (SRV-29;
+#: kept_runs).
+SETTLED_CHECK_MS = 2000
+
 GRACE_MIN_S = 30.0
 PY_MARGIN_TIP_S = 15.0    # Session.sledgehammer waits this much past the Scala budget
 PY_MARGIN_AT_S = 25.0     # Session.sledgehammer_at (one more hop: line -> command)

@@ -51,13 +51,13 @@ from server.app.core.logging import get_logger
 from server.app.errors import BackendRunningTimeout, BackendTimeout, SessionPoisoned, State, StrictRefused
 from server.app.services import clean_start
 from server.app.services.backend_waits import (
-    ERROR_KIND_PROBE_FAILED,
     POISONED_TEXT,
     probe_budget_ms,
     probe_wait_s,
     reraise_poisoned,
     reset_wait_s,
 )
+from server.app.errors import ERROR_KIND_PROBE_FAILED
 
 logger = get_logger(__name__)
 

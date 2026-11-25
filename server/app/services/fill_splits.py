@@ -10,7 +10,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
 from server.app.services.fill_ends import CheckCause
-from server.app.services.success_checker import SH_PROVED
+from server.app.automation.sledgehammer_results import SH_PROVED
 
 STAGE_TRY0 = "try0"
 STAGE_HAMMER = "sledgehammer"

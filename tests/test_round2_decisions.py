@@ -60,7 +60,8 @@ def test_r3_no_memory_answer_text_prescribes_a_wait():
     """The words a memory refusal carries leave the choice to the caller."""
     import inspect  # noqa: PLC0415
 
-    from server.app.services import memory_policy, sledgehammer_slots  # noqa: PLC0415
+    from server.app.services import memory_policy  # noqa: PLC0415
+    from server.app.automation import sledgehammer_slots  # noqa: PLC0415
     from server.app.bigstep import build_verify  # noqa: PLC0415
     for mod in (memory_policy, sledgehammer_slots, build_verify):
         src = inspect.getsource(mod).lower()

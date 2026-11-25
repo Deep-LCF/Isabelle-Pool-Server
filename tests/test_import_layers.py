@@ -2,7 +2,7 @@
 
 The package boundaries (the client and the MCP servers import no server code, the server no
 client or MCP code) and the server's layers, highest first: main, api, sessions, fill, bigstep and
-heaps, memory, automation, sorry_check, smallstep, strict, gateway, errors, core. A module imports
+heaps, memory, sorry_check, automation, smallstep, strict, gateway, errors, core. A module imports
 only from its own layer and the layers below it; the imports listed under ``ignore_imports``
 are today's exceptions, each with the change that removes it, and one that matches no import
 fails the gate.

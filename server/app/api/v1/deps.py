@@ -31,7 +31,7 @@ from server.app.services.session import _Isabelle_Session
 from server.app.services.session_manager import SessionManager
 from server.app.services.session_ops import (
     claim_adds, claim_edits, claim_request, fill_in_flight, fill_owns_document)
-from server.app.services.sledgehammer_slots import SlotWaitExpired
+from server.app.automation.sledgehammer_slots import SlotWaitExpired
 
 logger = get_logger(__name__)
 

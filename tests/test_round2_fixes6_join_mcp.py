@@ -12,7 +12,7 @@ pytest.importorskip("mcp")
 
 from mcp_servers.common import proof_search  # noqa: E402
 from mcp_servers.lsp import fill_advice, fill_tools  # noqa: E402
-from server.app.services import success_checker  # noqa: E402
+from server.app.automation import sledgehammer_results  # noqa: E402
 from tests.test_round2_fixes6_a2 import FINAL, TWO, TWO_CMDS, Sess, clean, hammer, run_job  # noqa: E402
 
 
@@ -36,7 +36,7 @@ def test_join_the_lsp_words_the_lemma_verdicts_of_a_body_the_server_built() -> N
 def test_join_an_interactive_proof_resting_on_sorry_is_not_offered_by_the_mcp() -> None:
     lines = ["Try this: by (simp add: bad) (1 ms)", "Try this: by auto (2 ms)",
              "rests_on_sorry=bad\tby (simp add: bad)"]
-    resting = success_checker.sledgehammer_resting(lines)
+    resting = sledgehammer_results.sledgehammer_resting(lines)
     assert resting == [{"method": "by (simp add: bad)", "lemmas": ["bad"], "reason": None}]
     out = proof_search.sledgehammer_answer({"success": True, "suggestions": ["by (simp add: bad)", "by auto"],
                                             "rests_on_sorry": resting})

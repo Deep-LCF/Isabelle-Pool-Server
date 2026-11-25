@@ -14,7 +14,8 @@ from server.app.errors import Refused, Retry, SessionError, SessionLeaseError, S
 from server.app.services.backend_waits import (
     budget_wait_s, call_backend, java_error_line, probe_budget_ms, probe_wait_s, read_wait_s,
     report_call_wait_s, reraise_poisoned)
-from server.app.services import kept_runs, sledgehammer_budget
+from server.app.services import kept_runs
+from server.app.core import budgets
 from server.app.services.threaded_backend import T, ThreadedBackend
 from server.repl.src.python.repl_backend_gateway import EnvStateID, ReplResult
 from server.app.services.success_checker import (
@@ -270,7 +271,7 @@ class _Isabelle_Session:
                 "running sledgehammer_at line=%s subgoal=%s timeout_s=%s",
                 line, subgoal, timeout_s,
             )
-            effective_http_timeout = http_timeout or sledgehammer_budget.http_wait_at_s(timeout_s)
+            effective_http_timeout = http_timeout or budgets.http_wait_at_s(timeout_s)
             result = self._call_backend(
                 lambda: self.backend.raw.sledgehammer_at(line, subgoal, timeout_s),
                 timeout=effective_http_timeout,
@@ -315,7 +316,7 @@ class _Isabelle_Session:
         self._acquire_request()
         try:
             logger.info("running sledgehammer timeout_s=%s", timeout_s)
-            effective_http_timeout = http_timeout or sledgehammer_budget.http_wait_tip_s(timeout_s)
+            effective_http_timeout = http_timeout or budgets.http_wait_tip_s(timeout_s)
             raw: "py4j.java_collections.JavaList[str]" = self._call_backend(
                 lambda: self.backend.raw.sledgehammer(timeout_s),
                 timeout=effective_http_timeout,

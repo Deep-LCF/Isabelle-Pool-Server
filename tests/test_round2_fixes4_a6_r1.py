@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import List
 
-from server.app.services import success_checker as sc
+from server.app.automation import sledgehammer_results as sc
 from tests.test_round2_fixes3_a2 import _both_routes
 
 RESTING_SIMP = ["simp found a proof...", "simp: Try this: apply simp (0.4 ms)", "Done",

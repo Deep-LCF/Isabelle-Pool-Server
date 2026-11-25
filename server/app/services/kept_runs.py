@@ -15,12 +15,10 @@ import time
 from typing import Any, Dict, Optional
 
 from server.app.core.config import Timeouts
+from server.app.core import budgets
 from server.app.core.logging import get_logger
 from server.app.services import clean_start
 from server.app.services.backend_waits import reset_wait_s
-
-#: How long the sweep lets a kept run finish before it counts as still running (SRV-29).
-SETTLED_CHECK_MS = 2000
 
 logger = get_logger(__name__)
 
@@ -59,8 +57,8 @@ def stop_kept_run(session: Any, why: Optional[str] = None) -> bool:
     if since is None:
         return False
     settled = session._call_backend(  # pylint: disable=protected-access
-        lambda: bool(session.backend.raw.node_settled(SETTLED_CHECK_MS)),
-        timeout=SETTLED_CHECK_MS / 1000 + Timeouts.BACKEND_GRACE_S)
+        lambda: bool(session.backend.raw.node_settled(budgets.SETTLED_CHECK_MS)),
+        timeout=budgets.SETTLED_CHECK_MS / 1000 + Timeouts.BACKEND_GRACE_S)
     if settled:
         session.background_since = None
         logger.info("kept run finished by itself session_id=%s; nothing reset", session.session_id)
