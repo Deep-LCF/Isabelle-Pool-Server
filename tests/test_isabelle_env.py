@@ -115,7 +115,7 @@ def test_no_scala_source_reads_the_environment() -> None:
     """IPS's settings come from `Repl_Settings`; `Isabelle_System.getenv` reads Isabelle's
     own settings and stays allowed."""
     bad = []
-    for path in sorted(SCALA.glob("*.scala")):
+    for path in sorted(SCALA.rglob("*.scala")):
         for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if re.search(r"\bsys\.env\b|(?<![A-Za-z_])System\.getenv", line):
                 bad.append(f"{path.name}:{n}: {line.strip()}")
@@ -126,7 +126,7 @@ def test_every_setting_scala_reads_is_declared() -> None:
     settings = (SCALA / "repl_settings.scala").read_text(encoding="utf-8")
     declared = set(re.findall(r'"(ISABELLE_[A-Z_]+)"', settings.split("@volatile")[0]))
     used = set()
-    for path in SCALA.glob("*.scala"):
+    for path in SCALA.rglob("*.scala"):
         used |= set(re.findall(r'Repl_Settings\.get\("([A-Z_]+)"\)', path.read_text(encoding="utf-8")))
     assert used and used <= declared, sorted(used - declared)
     assert len(declared) == 11, sorted(declared)

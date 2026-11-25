@@ -172,7 +172,7 @@ FILL_CLOSE_PATHS = {"backend_waits.discard_if_poisoned", "discard_if_poisoned"}
 
 def test_no_session_route_reaches_the_backend_without_the_lock():
     bad = []
-    for path in sorted(ROUTES.glob("*.py")):
+    for path in sorted(ROUTES.rglob("*.py")):
         for line, label in _calls_with_session(ast.parse(path.read_text(encoding="utf-8"))):
             if (path.name, label) not in ALLOWED:
                 bad.append(f"{path.name}:{line} {label}")

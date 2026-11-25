@@ -34,6 +34,13 @@ dev = [
     "isort",
     "black",
     "mypy",
+    # The layering gate (tests/test_import_layers.py; [tool.importlinter] below), pinned.
+    # 2.16 is the last release from the original repository (2.17 moved it; PyPI flags the
+    # change of provenance) and grimp 3.19 the version it was tested with.
+    "import-linter==2.16",
+    "grimp==3.19",
+    # The import rewriting of a module move (a libcst codemod, never a regex script).
+    "libcst==1.9.0",
 ]
 
 [tool.setuptools]
@@ -77,3 +84,107 @@ source = ["server", "client"]
 # longer import, and evaluation/ scripts are not tests.
 testpaths = ["tests"]
 addopts = ""
+
+# The import gates (tests/test_import_layers.py runs them; Import Linter, pinned above).
+# The package boundaries of tests/test_dependency_rules.py, and the server's layers: a module
+# imports only from its own layer and the layers below it. `:` joins the modules of one
+# component (they may import each other). Until a component is a package of its own, its layer
+# names its modules. Every product module is in a layer (the test checks it).
+[tool.importlinter]
+root_packages = ["server", "server.repl.src.python", "client", "mcp_servers"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "client imports no server or MCP code"
+type = "forbidden"
+source_modules = ["client"]
+forbidden_modules = ["server", "server.repl.src.python", "mcp_servers", "mcp"]
+
+[[tool.importlinter.contracts]]
+name = "the MCP servers import no server code"
+type = "forbidden"
+source_modules = ["mcp_servers"]
+forbidden_modules = ["server", "server.repl.src.python"]
+
+[[tool.importlinter.contracts]]
+name = "the server imports no client or MCP code"
+type = "forbidden"
+source_modules = ["server", "server.repl.src.python"]
+forbidden_modules = ["client", "mcp_servers", "mcp"]
+
+[[tool.importlinter.contracts]]
+name = "server layers"
+type = "layers"
+layers = [
+    # main
+    "server.app.main",
+    # api (the HTTP layer; dependencies.py is its FastAPI dependency wiring)
+    "server.app.api : server.app.dependencies",
+    # sessions
+    """server.app.services.session_manager : server.app.services.session_manager_helpers : \
+       server.app.services.reap""",
+    # fill
+    """server.app.services.fill_sorries : server.app.services.fill_stages : \
+       server.app.services.fill_results : server.app.services.fill_patch : \
+       server.app.services.fill_splits : server.app.services.fill_cuts : \
+       server.app.services.fill_ends : server.app.services.fill_rows : \
+       server.app.services.fill_memory : server.app.services.fill_final""",
+    # bigstep, heaps
+    """server.app.services.build_verify : server.app.services.heap_pool : \
+       server.app.services.heap_errors""",
+    # memory
+    """server.app.services.memory_monitor : server.app.services.memory_plan : \
+       server.app.services.memory_policy : server.app.services.memory_suspension : \
+       server.app.services.memory_gc : server.app.services.memory_hooks : \
+       server.app.services.oom_ranking : server.app.services.safety_net : \
+       server.app.services.build_memory : server.app.services.atp_attribution : \
+       server.app.services.session_memory""",
+    # automation
+    "server.app.services.sledgehammer_slots",
+    # sorry_check
+    "server.app.services.fill_checks : server.app.services.fill_lemmas",
+    # smallstep (with the four session-layer files and success_checker until its split)
+    """server.app.services.session : server.app.services.import_coverage : \
+       server.app.services.theory_parsing : server.app.services.theory_chunks : \
+       server.app.services.unicode_normaliser : server.app.services.session_ops : \
+       server.app.services.clean_start : server.app.services.kept_runs : \
+       server.app.services.internal_models : server.app.services.success_checker""",
+    # strict
+    """server.app.services.strict_steps : server.app.services.strict_check : \
+       server.app.core.diagnostic_guard : server.app.core.input_guards""",
+    # gateway
+    """server.repl.src.python.repl_backend_gateway : server.repl.src.python.thy_init : \
+       server.repl.src.python.operation : server.repl.src.python.isabelle_client : \
+       server.repl.src.python.isabelle_repl : server.app.services.threaded_backend : \
+       server.app.services.backend_waits : server.app.services.backend_reaper""",
+    # errors
+    "server.app.errors",
+    # core
+    """server.app.core.config : server.app.core.logging : server.app.core.metrics : \
+       server.app.core.uds : server.app.core.isabelle_env : \
+       server.app.services.sledgehammer_budget : server.repl.src.python.process_tree""",
+]
+# Today's imports against the order, each with the change that removes it
+# (claude-work/2026-11-25-plan-ips-restructure/STRUCTURE.md §6.3). An entry leaves this list only
+# when the code changes; an entry that matches no import fails the gate.
+ignore_imports = [
+    # the JVM-budget table reads two feature constants (lazily): they move to core/budgets.py
+    "server.app.services.backend_waits -> server.app.services.import_coverage",
+    "server.app.services.backend_waits -> server.app.services.kept_runs",
+    # the sorry check's lemma reading uses the fill patch's command_error: the helper moves to
+    # sorry_check/
+    "server.app.services.fill_lemmas -> server.app.services.fill_patch",
+    # a strict step settles a new lease's owed reset (clean_start.settled): a method on the
+    # session object
+    "server.app.services.strict_steps -> server.app.services.clean_start",
+    # the per-session lock reads the memory suspension and ranks the session for the OOM killer:
+    # the suspension goes with the memory design (B); the ranking becomes a callback the pool
+    # passes in
+    "server.app.services.session_ops -> server.app.services.memory_suspension",
+    "server.app.services.session_ops -> server.app.services.oom_ranking",
+    # the suspension stops every fill job (fill_ends): removed with the memory design (B)
+    "server.app.services.memory_suspension -> server.app.services.fill_ends",
+    # memory's discard of a dead session records the fill job's end (reap.ended_job): the
+    # discard moves into the pool (sessions/)
+    "server.app.services.memory_policy -> server.app.services.reap",
+]
