@@ -246,7 +246,7 @@ class Memory:
 
 class Timeouts:
     # The largest request `timeout` any request model accepts (422 above it; REPL-23, D11).
-    # The derived Py4J read timeout is built from it (server/app/services/backend_waits.py).
+    # The derived Py4J read timeout is built from it (server/app/gateway/backend_waits.py).
     REQUEST_CAP_S: Final        = float(os.getenv("ISABELLE_REQUEST_TIMEOUT_CAP", "3600.0"))
     # The largest sledgehammer budget a request accepts (interactive and fill, 1-300 s), and
     # the fill probe's largest try0 / nitpick budgets: the request models and the backend wait

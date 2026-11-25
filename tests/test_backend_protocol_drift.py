@@ -26,7 +26,7 @@ from typing import Dict, List, NamedTuple, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 SCALA_DIR = ROOT / "server" / "repl" / "src" / "main" / "scala" / "repl"
-PROTOCOL_FILE = ROOT / "server" / "repl" / "src" / "python" / "repl_backend_gateway.py"
+PROTOCOL_FILE = ROOT / "server" / "app" / "gateway" / "repl_backend_gateway.py"
 
 # (file, kind, name): the class and the traits that make up its public surface
 SCALA_SOURCES = [

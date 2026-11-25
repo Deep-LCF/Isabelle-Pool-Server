@@ -16,7 +16,8 @@ from typing import Any, List
 import pytest
 
 from server.app.main import app
-from server.app.services import backend_waits, session_memory
+from server.app.services import session_memory
+from server.app.gateway import backend_waits
 
 from test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness + fixture)
 from test_memory_api import api  # noqa: F401  pylint: disable=unused-import

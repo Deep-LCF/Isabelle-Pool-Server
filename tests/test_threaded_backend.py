@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from server.app.services.threaded_backend import ThreadedBackend
+from server.app.gateway.threaded_backend import ThreadedBackend
 
 
 class StubBackend:

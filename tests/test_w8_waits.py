@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from server.app.dependencies import get_heap_pool, get_session_manager
 from server.app.main import app
-from server.app.services import backend_waits
+from server.app.gateway import backend_waits
 from server.app.services.session_memory import MemoryAwareSession
 from tests.test_memory_api import LEASE, SID, _Backend, _HeapPool, _Manager
 

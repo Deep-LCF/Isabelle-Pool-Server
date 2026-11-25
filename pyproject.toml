@@ -91,25 +91,25 @@ addopts = ""
 # component (they may import each other). Until a component is a package of its own, its layer
 # names its modules. Every product module is in a layer (the test checks it).
 [tool.importlinter]
-root_packages = ["server", "server.repl.src.python", "client", "mcp_servers"]
+root_packages = ["server", "client", "mcp_servers"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "client imports no server or MCP code"
 type = "forbidden"
 source_modules = ["client"]
-forbidden_modules = ["server", "server.repl.src.python", "mcp_servers", "mcp"]
+forbidden_modules = ["server", "mcp_servers", "mcp"]
 
 [[tool.importlinter.contracts]]
 name = "the MCP servers import no server code"
 type = "forbidden"
 source_modules = ["mcp_servers"]
-forbidden_modules = ["server", "server.repl.src.python"]
+forbidden_modules = ["server"]
 
 [[tool.importlinter.contracts]]
 name = "the server imports no client or MCP code"
 type = "forbidden"
-source_modules = ["server", "server.repl.src.python"]
+source_modules = ["server"]
 forbidden_modules = ["client", "mcp_servers", "mcp"]
 
 [[tool.importlinter.contracts]]
@@ -148,15 +148,13 @@ layers = [
     # strict
     "server.app.strict",
     # gateway
-    """server.repl.src.python.repl_backend_gateway : server.repl.src.python.thy_init : \
-       server.repl.src.python.operation : server.app.services.threaded_backend : \
-       server.app.services.backend_waits : server.app.services.backend_reaper""",
+    "server.app.gateway",
     # errors
     "server.app.errors",
     # core
     """server.app.core.config : server.app.core.logging : server.app.core.metrics : \
        server.app.core.uds : server.app.core.isabelle_env : server.app.core.validate : \
-       server.app.core.budgets : server.repl.src.python.process_tree""",
+       server.app.core.budgets : server.app.core.process_tree""",
 ]
 # Today's imports against the order, each with the change that removes it
 # (claude-work/2026-11-25-plan-ips-restructure/STRUCTURE.md §6.3). An entry leaves this list only

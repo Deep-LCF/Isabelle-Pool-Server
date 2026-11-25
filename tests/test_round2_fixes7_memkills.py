@@ -70,7 +70,7 @@ def test_k13_a_settled_gc_reads_the_sessions_rss_again(monkeypatch: Any) -> None
 
 def test_k18_the_gateway_starts_with_the_uncommit_delay(tmp_path: Any) -> None:
     from server.app.core.config import Memory  # pylint: disable=import-outside-toplevel
-    from server.repl.src.python.repl_backend_gateway import gateway_jvm_options  # pylint: disable=import-outside-toplevel
+    from server.app.gateway.repl_backend_gateway import gateway_jvm_options  # pylint: disable=import-outside-toplevel
     opts = gateway_jvm_options(tmp_path)
     assert f"-J-XX:ZUncommitDelay={max(1, int(Memory.GATEWAY_UNCOMMIT_DELAY_S))}" in opts
 

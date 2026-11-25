@@ -20,8 +20,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 PYPROJECT = ROOT / "pyproject.toml"
 #: The product Python the layers contract covers (directory, its module prefix).
-PRODUCT = [(ROOT / "server" / "app", "server.app"),
-           (ROOT / "server" / "repl" / "src" / "python", "server.repl.src.python")]
+PRODUCT = [(ROOT / "server" / "app", "server.app")]
 
 
 def _layer_modules() -> List[str]:

@@ -18,7 +18,7 @@ from server.app.core.config import Timeouts
 from server.app.core import budgets
 from server.app.core.logging import get_logger
 from server.app.services import clean_start
-from server.app.services.backend_waits import reset_wait_s
+from server.app.gateway.backend_waits import reset_wait_s
 
 logger = get_logger(__name__)
 

@@ -21,7 +21,7 @@ import pytest
 from server.app.errors import SessionPoisoned
 from server.app.services import session_manager_helpers
 from server.app.fill import fill_sorries
-from server.app.services.backend_waits import POISONED_TEXT
+from server.app.gateway.backend_waits import POISONED_TEXT
 from server.app.errors import ERROR_KIND_SESSION_POISONED
 from server.app.services.session_manager import SessionManager
 from server.app.services.session_memory import MemoryAwareSession

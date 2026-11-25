@@ -41,7 +41,7 @@ def test_only_the_token_opens_the_gateway(own_gateway: Callable[..., Any]) -> No
 
 def _start_bare(stdin_text: str) -> "subprocess.CompletedProcess[str]":
     from server.app.core.isabelle_env import child_env  # pylint: disable=import-outside-toplevel
-    from server.repl.src.python.repl_backend_gateway import (  # pylint: disable=import-outside-toplevel
+    from server.app.gateway.repl_backend_gateway import (  # pylint: disable=import-outside-toplevel
         isabelle_executable, repl_gateway_path)
 
     return subprocess.run([str(isabelle_executable), "scala", str(repl_gateway_path)],

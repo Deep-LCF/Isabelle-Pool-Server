@@ -165,7 +165,7 @@ class Jcmd:
 
 class Probe:
     def __init__(self, theory_dir: Path):
-        from server.repl.src.python import repl_backend_gateway as gw_mod
+        from server.app.gateway import repl_backend_gateway as gw_mod
 
         self.gw_mod = gw_mod
         self.gw = gw_mod.ReplBackendGatewayProcess()

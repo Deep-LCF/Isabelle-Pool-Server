@@ -5,7 +5,7 @@ import isabelle._
 /** Py4J entrypoint facade: one `ReplBackend` instance per HTTP-server session, all
  *  sharing ONE gateway JVM (see repl_backend_gateway.scala). Python addresses this
  *  exact class via Py4J and the `ReplBackend` Protocol in
- *  repl/src/python/repl_backend_gateway.py — the public method set and signatures
+ *  server/app/gateway/repl_backend_gateway.py — the public method set and signatures
  *  ARE the wire contract and must stay in sync with that Protocol
  *  (enforced by tests/test_backend_protocol_drift.py).
  *

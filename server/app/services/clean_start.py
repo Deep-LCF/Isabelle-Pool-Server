@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from server.app.services.threaded_backend import T
+from server.app.gateway.threaded_backend import T
 
 _OWED = "clean_start_owed"  # instance-dict flag: a reset is owed before the next operation
 SUSPENSION_MARK = "memory_suspension"  # the instance-dict key memory_suspension marks with

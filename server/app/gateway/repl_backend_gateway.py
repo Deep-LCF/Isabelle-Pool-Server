@@ -19,14 +19,13 @@ from py4j.java_gateway import GatewayParameters, JavaGateway
 from server.app.core import isabelle_env
 from server.app.core.config import Logging, Memory, Repl
 from server.app.core.logging import get_logger
-from server.repl.src.python import process_tree
+from server.app.core import process_tree
 
 logger = get_logger(__name__)
 
-# Locate the Scala gateway source RELATIVE TO THIS FILE (server/repl/src/python/
-# → server/repl), never via a hard-coded /app/repl: the REPL component moved
-# under server/ on 2026-09-27 and must keep working wherever the repo is mounted.
-REPL_ROOT = Path(__file__).resolve().parent.parent.parent
+# Locate the Scala gateway source RELATIVE TO THIS FILE (server/app/gateway/ → server/repl),
+# never via a hard-coded /app/repl: it must keep working wherever the repo is mounted.
+REPL_ROOT = Path(__file__).resolve().parents[2] / "repl"
 repl_gateway_path = REPL_ROOT / "src" / "main" / "scala" / "repl" / "repl_backend_gateway.scala"
 isabelle_executable = Path(os.environ.get("ISABELLE_HOME", "/opt/isabelle")) / "bin" / "isabelle"
 

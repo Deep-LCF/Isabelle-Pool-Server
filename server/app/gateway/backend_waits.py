@@ -25,7 +25,7 @@ from server.app.core.logging import get_logger
 from server.app.errors import (
     ERROR_KIND_SESSION_POISONED, BackendError, BackendRunningTimeout, BackendTimeout, SessionGone,
     SessionPoisoned, SnapshotOutdated)
-from server.app.services.threaded_backend import T, ThreadedBackend
+from server.app.gateway.threaded_backend import T, ThreadedBackend
 
 logger = get_logger(__name__)
 

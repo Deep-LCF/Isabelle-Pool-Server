@@ -33,10 +33,11 @@ from server.app.core.logging import get_logger
 from server.app.services.internal_models import SessionStatus
 from server.app.services.memory_monitor import proc_matches, read_starttime
 from server.app.services.session import _Isabelle_Session
-from server.app.services.threaded_backend import T, ThreadedBackend
-from server.app.services import backend_waits, memory_gc, oom_ranking
+from server.app.gateway.threaded_backend import T, ThreadedBackend
+from server.app.services import memory_gc, oom_ranking
+from server.app.gateway import backend_waits
 from server.app.core import budgets
-from server.repl.src.python import process_tree
+from server.app.core import process_tree
 
 logger = get_logger(__name__)
 

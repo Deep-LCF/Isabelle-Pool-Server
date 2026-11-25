@@ -22,7 +22,7 @@ import sys
 
 import pytest
 
-from server.repl.src.python import repl_backend_gateway as gw_mod
+from server.app.gateway import repl_backend_gateway as gw_mod
 
 LIVE = os.environ.get("ISABELLE_LIVE_TESTS") == "1" and sys.platform.startswith("linux")
 live = pytest.mark.skipif(

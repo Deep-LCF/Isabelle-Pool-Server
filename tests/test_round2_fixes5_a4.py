@@ -71,7 +71,7 @@ def test_fill6_3_a_poisoned_jobs_own_discard_closes_the_job(monkeypatch: Any) ->
     very await. The job is closed as a discard closes it: status ``error``, ``ended`` set, its
     final check settled (nothing to check: ``not_needed``, RV6-2), ``stopped_by: session_lost``."""
     from server.app.errors import SessionPoisoned  # pylint: disable=import-outside-toplevel
-    from server.app.services import backend_waits  # pylint: disable=import-outside-toplevel
+    from server.app.gateway import backend_waits  # pylint: disable=import-outside-toplevel
     from server.app.fill import fill_stages  # pylint: disable=import-outside-toplevel
 
     async def boom(*_a: Any, **_k: Any) -> None:

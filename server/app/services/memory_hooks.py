@@ -22,7 +22,7 @@ from typing import Any, Callable, Optional, Tuple, TypeVar
 
 from server.app.core.logging import get_logger
 from server.app.errors import SessionGone, SessionPoisoned
-from server.app.services.backend_waits import (
+from server.app.gateway.backend_waits import (
     POISONED_TEXT,
     discard_state_unknown,
 )

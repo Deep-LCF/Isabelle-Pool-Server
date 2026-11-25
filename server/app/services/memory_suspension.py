@@ -315,7 +315,7 @@ def _when(s: Suspension) -> str:
 
 async def _reset_kept(manager: Any, session: Any, s: Suspension) -> None:
     from server.app.services import kept_runs, session_ops  # noqa: PLC0415  (cycle)
-    from server.app.services.backend_waits import discard_if_poisoned  # noqa: PLC0415
+    from server.app.gateway.backend_waits import discard_if_poisoned  # noqa: PLC0415
     session_ops.no_request()
     why = f"a memory error ({s.cause}) at {_when(s)} suspended every session, so the server reset the document"
     try:

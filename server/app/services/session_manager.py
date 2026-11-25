@@ -6,13 +6,13 @@ import uuid
 from collections import OrderedDict
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
-from server.repl.src.python.repl_backend_gateway import ReplBackend, ReplBackendGatewayProcess
-from server.repl.src.python.thy_init import ThyInit
+from server.app.gateway.repl_backend_gateway import ReplBackend, ReplBackendGatewayProcess
+from server.app.gateway.thy_init import ThyInit
 from server.app.core.config import Memory, Server, Timeouts
 from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
 from server.app.errors import GatewayUnavailable, SessionBusyError, SessionStartError
-from server.app.services.backend_reaper import BackendReaperMixin
+from server.app.gateway.backend_reaper import BackendReaperMixin
 from server.app.services import clean_start, memory_gc, memory_plan, oom_ranking
 from server.app.services.memory_monitor import MemoryMonitor
 from server.app.fill.fill_sorries import FillJobMixin
@@ -20,7 +20,7 @@ from server.app.services.memory_policy import MemoryPolicyMixin
 from server.app.services.session import SessionStatus, _Isabelle_Session
 from server.app.services.session_memory import MemoryAwareSession
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
-from server.app.services.threaded_backend import ThreadedBackend
+from server.app.gateway.threaded_backend import ThreadedBackend
 
 from pathlib import Path
 from server.app.bigstep.build_verify import BuildVerifier

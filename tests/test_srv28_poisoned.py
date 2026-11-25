@@ -16,7 +16,7 @@ import pytest
 
 from server.app.errors import SessionPoisoned
 from server.app.main import app
-from server.app.services.backend_waits import discard_if_poisoned
+from server.app.gateway.backend_waits import discard_if_poisoned
 from server.app.errors import ERROR_KIND_SESSION_POISONED
 
 from test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness + fixture)

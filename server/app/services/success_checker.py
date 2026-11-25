@@ -9,7 +9,7 @@ from typing import Dict, List, Optional, Tuple
 
 from server.app.core.config import Memory
 from server.app.errors import ERROR_KIND_MEMORY
-from server.repl.src.python.repl_backend_gateway import ReplResult
+from server.app.gateway.repl_backend_gateway import ReplResult
 
 
 #: A message's marker in a console or build log, and an optional position prefix before its text

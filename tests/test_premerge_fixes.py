@@ -179,7 +179,7 @@ def test_g3_a_probe_past_the_cancel_wait_is_said_and_its_helper_released_later(m
 
     from server.app.api.v1.routes.fill import fill_cancel  # pylint: disable=import-outside-toplevel
     from server.app.fill import fill_stages  # pylint: disable=import-outside-toplevel
-    from server.app.services.backend_waits import report_call_wait_s, reset_wait_s  # pylint: disable=import-outside-toplevel
+    from server.app.gateway.backend_waits import report_call_wait_s, reset_wait_s  # pylint: disable=import-outside-toplevel
     from server.app.services.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
     from server.app.core.budgets import fill_probe_wait_s  # pylint: disable=import-outside-toplevel
     from test_fill_job import _cmd  # pylint: disable=import-outside-toplevel

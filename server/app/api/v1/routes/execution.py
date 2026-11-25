@@ -11,7 +11,7 @@ from server.app.errors import (BackendRunningTimeout, ImportsNotCovered, Refused
                                SessionNotFound, SessionPoisoned, State)
 from server.app.core.validate import validate_import_name
 from server.app.core.logging import get_logger, logging_context
-from server.app.services.backend_waits import (
+from server.app.gateway.backend_waits import (
     POISONED_TEXT,
     discard_state_unknown,
 )

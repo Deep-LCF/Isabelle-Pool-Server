@@ -18,9 +18,9 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
-from server.app.services.backend_waits import (
+from server.app.gateway.backend_waits import (
     discard_if_poisoned, discard_state_unknown, effective_read_timeout_s, java_error_line)
-from server.repl.src.python.repl_backend_gateway import ReplBackendGatewayProcess
+from server.app.gateway.repl_backend_gateway import ReplBackendGatewayProcess
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.core import metrics

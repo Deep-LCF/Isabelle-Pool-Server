@@ -15,7 +15,7 @@ from server.app.errors import Refused, Retry, SessionBusyError, State
 from server.app.services import memory_gc
 from server.app.fill import fill_rows
 from server.app.fill.fill_ends import StoppedBy
-from server.app.services.backend_waits import discard_state_unknown
+from server.app.gateway.backend_waits import discard_state_unknown
 from ..deps import (
     HeapPoolDep,
     LeasedSession,

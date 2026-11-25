@@ -46,7 +46,7 @@ from server.app.services import memory_suspension, session_ops
 from server.app.fill import fill_memory
 from server.app.sorry_check import fill_checks
 from server.app.strict import strict_steps
-from server.app.services.backend_waits import (
+from server.app.gateway.backend_waits import (
     discard_if_poisoned, fill_check_wait_s, probe_wait_s, read_wait_s, report_call_wait_s, reraise_poisoned,
     reset_wait_s)
 from server.app.fill.fill_splits import (

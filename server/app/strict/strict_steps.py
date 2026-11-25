@@ -50,7 +50,7 @@ from server.app.core.config import Server
 from server.app.core.logging import get_logger
 from server.app.errors import BackendRunningTimeout, BackendTimeout, SessionPoisoned, State, StrictRefused
 from server.app.services import clean_start
-from server.app.services.backend_waits import (
+from server.app.gateway.backend_waits import (
     POISONED_TEXT,
     probe_budget_ms,
     probe_wait_s,

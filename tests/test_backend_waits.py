@@ -13,9 +13,9 @@ import pytest
 from server.app.core import budgets
 from server.app.core.config import Repl, Timeouts
 from server.app.errors import BackendTimeout
-from server.app.services import backend_waits as bw
+from server.app.gateway import backend_waits as bw
 from server.app.services import import_coverage
-from server.app.services.threaded_backend import ThreadedBackend
+from server.app.gateway.threaded_backend import ThreadedBackend
 
 
 def test_the_registry_names_every_call_and_marks_the_header_site() -> None:

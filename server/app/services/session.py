@@ -11,13 +11,13 @@ import py4j
 from server.app.core.config import Logging, Timeouts, RegularExp, Server
 from server.app.core.logging import get_logger, logging_context
 from server.app.errors import Refused, Retry, SessionError, SessionLeaseError, SessionNotFound, State
-from server.app.services.backend_waits import (
+from server.app.gateway.backend_waits import (
     budget_wait_s, call_backend, java_error_line, probe_budget_ms, probe_wait_s, read_wait_s,
     report_call_wait_s, reraise_poisoned)
 from server.app.services import kept_runs
 from server.app.core import budgets
-from server.app.services.threaded_backend import T, ThreadedBackend
-from server.repl.src.python.repl_backend_gateway import EnvStateID, ReplResult
+from server.app.gateway.threaded_backend import T, ThreadedBackend
+from server.app.gateway.repl_backend_gateway import EnvStateID, ReplResult
 from server.app.services.success_checker import (
     get_error_message,
     result_messages,

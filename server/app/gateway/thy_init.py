@@ -2,9 +2,22 @@ import os
 import sys
 from typing import List, Optional
 from pathlib import Path
-from .operation import Success, Failure
 
-DIR_ROOT = Path(__file__).parent.parent.parent.resolve()
+
+class Success:
+    msg: str
+    data: str | dict | None = None
+    def __init__(self, msg: str, data: str | dict | None = None) -> None:
+        self.msg = msg
+        self.data = data
+
+class Failure:
+    err: str
+    def __init__(self, err: str) -> None:
+        self.err = err
+
+
+DIR_ROOT = (Path(__file__).resolve().parents[2] / "repl").resolve()  # the Isabelle component, server/repl
 thys_pool_dir = DIR_ROOT / "thys"
 default_filepath = thys_pool_dir / "init.thy"
 

@@ -18,7 +18,7 @@ from typing import Annotated, AsyncIterator, Awaitable, Callable, List, Optional
 from fastapi import Depends, Header, concurrency
 
 from server.app.errors import SessionPoisoned
-from server.app.services.backend_waits import POISONED_TEXT
+from server.app.gateway.backend_waits import POISONED_TEXT
 
 from server.app.core import metrics
 from server.app.core.config import Server

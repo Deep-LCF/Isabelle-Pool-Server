@@ -39,7 +39,7 @@ from server.app.services import memory_suspension, session_ops
 from server.app.fill import fill_cuts, fill_ends, fill_memory, fill_patch, fill_splits, fill_stages
 from server.app.sorry_check import fill_checks, fill_lemmas
 from server.app.fill.fill_ends import CheckCause
-from server.app.services.backend_waits import discard_if_poisoned, probe_wait_s, report_call_wait_s
+from server.app.gateway.backend_waits import discard_if_poisoned, probe_wait_s, report_call_wait_s
 from server.app.services.memory_hooks import run_with_memory_hooks
 from server.app.fill.fill_rows import kept
 from server.app.automation.sledgehammer_results import SH_PROVED

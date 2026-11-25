@@ -493,7 +493,7 @@ def test_keep_is_gone() -> None:
     for rel in ("server/repl/src/main/scala/repl/document_utils.scala",
                 "server/repl/src/main/scala/repl/repl_session.scala",
                 "server/repl/src/main/scala/repl/backend_file_ops.scala",
-                "server/repl/src/python/repl_backend_gateway.py"):
+                "server/app/gateway/repl_backend_gateway.py"):
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert not re.search(r"\bkeep: |, keep\)|`keep`", text), rel
     import inspect  # pylint: disable=import-outside-toplevel

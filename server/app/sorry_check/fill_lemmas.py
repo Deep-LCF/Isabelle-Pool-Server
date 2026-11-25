@@ -35,7 +35,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from server.app.strict import strict_steps
-from server.app.services.backend_waits import java_error_line, probe_budget_ms, reraise_poisoned
+from server.app.gateway.backend_waits import java_error_line, probe_budget_ms, reraise_poisoned
 
 GOAL_KIND = "thy_goal_stmt"  # Isabelle's keyword kind of a theory-level goal statement
 THEORY_KIND = "thy_"  # Isabelle's theory-level keyword kinds all begin so (Keyword.theory)

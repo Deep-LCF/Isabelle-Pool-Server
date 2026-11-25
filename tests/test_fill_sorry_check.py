@@ -17,7 +17,7 @@ import re
 import uuid
 from pathlib import Path
 
-from server.app.services import backend_waits
+from server.app.gateway import backend_waits
 from server.app.core import budgets
 from server.app.services.session_memory import MemoryAwareSession
 
@@ -378,7 +378,7 @@ def test_a_cancel_waits_for_the_check_in_the_step_s_operation(monkeypatch):
     """The step's operation holds the session for the hammer and then the check (audit F11's
     bound); the first load's term is set aside here, since its reset allowance is larger."""
     from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
-    from server.app.services.backend_waits import fill_check_wait_s  # pylint: disable=import-outside-toplevel
+    from server.app.gateway.backend_waits import fill_check_wait_s  # pylint: disable=import-outside-toplevel
     from server.app.core.budgets import fill_check_s, http_wait_at_s  # pylint: disable=import-outside-toplevel
     for name in ("reset_wait_s", "report_call_wait_s", "read_wait_s"):
         monkeypatch.setattr(fill_stages, name, lambda *a, **k: 0.0)

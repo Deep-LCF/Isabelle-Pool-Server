@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from server.app.services import backend_waits as bw
+from server.app.gateway import backend_waits as bw
 
 REPO = Path(__file__).resolve().parents[1]
 
