@@ -13,8 +13,8 @@ import pytest
 
 from server.app.core.config import Heap, Server
 from server.app.errors import TheoryNameRefused
-from server.app.services import build_verify
-from server.app.services.build_verify import BuildVerifier
+from server.app.bigstep import build_verify
+from server.app.bigstep.build_verify import BuildVerifier
 
 REPO = Path(__file__).resolve().parents[1]
 TEXT = 'theory {n} imports Main begin\nlemma bad: "False" by simp\nend\n'

@@ -27,10 +27,10 @@ from server.app.core.config import Heap, Memory, Server, Timeouts
 from server.app.dependencies import get_session_manager
 from server.app.errors import BigStepBusy, MemoryPressure, Retry, State
 from server.app.main import app
-from server.app.services import build_verify
+from server.app.bigstep import build_verify
 from server.app.services import memory_monitor as mm
-from server.app.services.build_verify import BuildVerifier
-from server.app.services.heap_pool import HeapPool
+from server.app.bigstep.build_verify import BuildVerifier
+from server.app.heaps.heap_pool import HeapPool
 from server.app.services.session_manager import SessionManager
 
 

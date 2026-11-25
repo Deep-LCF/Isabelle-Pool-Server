@@ -595,7 +595,7 @@ def test_f14_a_theory_that_holds_other_text_is_refused_before_anything_is_insert
 @pytest.mark.skipif(not __import__("sys").platform.startswith("linux"),
                     reason="needs /proc and setsid: runs in the container (no Isabelle)")
 def test_f9_a_killed_build_takes_its_detached_process_with_it() -> None:
-    from server.app.services import build_verify  # pylint: disable=import-outside-toplevel
+    from server.app.bigstep import build_verify  # pylint: disable=import-outside-toplevel
     from server.repl.src.python import process_tree  # pylint: disable=import-outside-toplevel
 
     async def go() -> Any:

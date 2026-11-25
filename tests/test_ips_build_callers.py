@@ -11,8 +11,8 @@ from typing import Any, List
 import pytest
 
 from server.app.core.config import Heap
-from server.app.services.build_verify import BuildVerifier
-from server.app.services.heap_pool import HeapPool
+from server.app.bigstep.build_verify import BuildVerifier
+from server.app.heaps.heap_pool import HeapPool
 
 
 class _Proc:

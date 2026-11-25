@@ -26,7 +26,7 @@ from server.app.core.input_guards import validate_safe_name
 from server.app.core.logging import get_logger, set_logging_context
 from server.app.dependencies import get_heap_pool, get_session_manager
 from server.app.errors import Refused, Retry, SessionLeaseError, SlotsBusyError, State
-from server.app.services.heap_pool import HeapPool
+from server.app.heaps.heap_pool import HeapPool
 from server.app.services.session import _Isabelle_Session
 from server.app.services.session_manager import SessionManager
 from server.app.services.session_ops import (

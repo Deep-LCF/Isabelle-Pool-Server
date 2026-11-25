@@ -12,7 +12,7 @@ import pytest
 
 from server.app.core.config import Server
 from server.app.services import strict_check
-from server.app.services.build_verify import BuildVerifier
+from server.app.bigstep.build_verify import BuildVerifier
 
 TEXT = 'theory T imports Main begin\nlemma t: "True" by simp\nend\n'
 

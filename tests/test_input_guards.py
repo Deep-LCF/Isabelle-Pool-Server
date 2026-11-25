@@ -36,7 +36,8 @@ from server.app.core.input_guards import (
     validate_project_path,
     validate_safe_name,
 )
-from server.app.services.heap_pool import HeapPool, HeapRejected
+from server.app.heaps.heap_errors import HeapRejected
+from server.app.heaps.heap_pool import HeapPool
 
 
 # =========================================================== SEC-2: ML guard

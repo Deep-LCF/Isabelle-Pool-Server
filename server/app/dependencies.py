@@ -2,7 +2,7 @@ from fastapi import Request
 
 from server.app.core.logging import get_logger
 from server.app.services.session_manager import SessionManager
-from server.app.services.heap_pool import HeapPool
+from server.app.heaps.heap_pool import HeapPool
 
 logger = get_logger(__name__)
 

@@ -15,7 +15,7 @@ import time
 
 import pytest
 
-from server.app.services.build_verify import kill_build_tree
+from server.app.bigstep.build_verify import kill_build_tree
 
 # A wrapper (sh) that forks a long-lived child sharing stdout, then waits on it --
 # exactly the shape of `isabelle` -> java -> poly as far as the pipes are concerned.

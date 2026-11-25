@@ -23,7 +23,7 @@ from server.app.services.sledgehammer_slots import SledgehammerSlots
 from server.app.services.threaded_backend import ThreadedBackend
 
 from pathlib import Path
-from server.app.services.build_verify import BuildVerifier
+from server.app.bigstep.build_verify import BuildVerifier
 from server.app.services.session_manager_helpers import (
     SessionManagerHelpersMixin,
     _gateway_lock,

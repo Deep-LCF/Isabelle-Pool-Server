@@ -13,8 +13,8 @@ from typing import Any, Dict, List
 import pytest
 
 from server.app.core import isabelle_env
-from server.app.services.build_verify import BuildVerifier
-from server.app.services.heap_pool import HeapPool
+from server.app.bigstep.build_verify import BuildVerifier
+from server.app.heaps.heap_pool import HeapPool
 
 SCALA = Path(__file__).resolve().parents[1] / "server/repl/src/main/scala/repl"
 
@@ -72,7 +72,7 @@ def spawned(monkeypatch: pytest.MonkeyPatch) -> List[Dict[str, Any]]:
 
 
 def _assert_clean(call: Dict[str, Any]) -> None:
-    from server.app.services.build_verify import BUILD_MARK_KEY  # pylint: disable=import-outside-toplevel
+    from server.app.bigstep.build_verify import BUILD_MARK_KEY  # pylint: disable=import-outside-toplevel
 
     env = call.get("env")
     assert env is not None, f"{call['args'][:3]} inherits the whole environment"
@@ -84,7 +84,7 @@ def _assert_clean(call: Dict[str, Any]) -> None:
 
 def test_bigstep_builds_get_the_os_basics_only(spawned: List[Dict[str, Any]], secrets_in_env: None,
                                                tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from server.app.services import build_verify  # pylint: disable=import-outside-toplevel
+    from server.app.bigstep import build_verify  # pylint: disable=import-outside-toplevel
 
     monkeypatch.setattr(build_verify, "_GLOBAL_THEORIES", None)  # the global-theories tool runs too
     v = BuildVerifier(isabelle_bin="isabelle", temp_parent=tmp_path)

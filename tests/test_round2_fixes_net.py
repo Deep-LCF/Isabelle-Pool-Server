@@ -363,8 +363,8 @@ def test_f3_the_sweep_ranks_the_pool(proc: Path) -> None:
 
 
 def test_f3_builds_are_marked_when_they_start(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    from server.app.services.build_verify import BuildVerifier  # pylint: disable=import-outside-toplevel
-    from server.app.services.heap_pool import HeapPool  # pylint: disable=import-outside-toplevel
+    from server.app.bigstep.build_verify import BuildVerifier  # pylint: disable=import-outside-toplevel
+    from server.app.heaps.heap_pool import HeapPool  # pylint: disable=import-outside-toplevel
 
     marked: List[int] = []
     monkeypatch.setattr(oom_ranking, "mark_build", lambda p: marked.append(p.pid))

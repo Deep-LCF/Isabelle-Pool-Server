@@ -100,7 +100,8 @@ def test_b1_the_sessions_own_return_code_in_isabelles_build_db_is_read(tmp_path,
 def test_b1_no_log_text_reader_is_left_on_the_big_step_path():
     import inspect  # noqa: PLC0415
 
-    from server.app.services import build_memory, build_verify  # noqa: PLC0415
+    from server.app.services import build_memory  # noqa: PLC0415
+    from server.app.bigstep import build_verify  # noqa: PLC0415
     for mod in (build_memory, build_verify):
         src = inspect.getsource(mod)
         assert "log_memory_line" not in src and "KILL SIGNAL" not in src, mod.__name__

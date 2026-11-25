@@ -303,7 +303,7 @@ def test_bigstep_cache_hit_is_served_under_pressure():
 
 
 def test_real_verifier_cache_hit_skips_admit_and_miss_calls_it():
-    from server.app.services.build_verify import BuildVerifier
+    from server.app.bigstep.build_verify import BuildVerifier
 
     bv = BuildVerifier(max_concurrent_builds=2)
     assert bv.max_concurrent_builds == 2

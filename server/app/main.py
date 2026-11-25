@@ -25,7 +25,8 @@ from server.app.api.v1.answers import exception_answer, failure_response
 from server.app.errors import Retry, SessionError, SessionPoisoned, State
 from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, POISONED_TEXT
 from server.app.services.session_manager import SessionManager
-from server.app.services.heap_pool import HeapPool, HeapPoolError
+from server.app.heaps.heap_errors import HeapPoolError
+from server.app.heaps.heap_pool import HeapPool
 
 setup_logging()
 logger = get_logger(__name__)

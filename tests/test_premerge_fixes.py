@@ -343,7 +343,7 @@ def test_g6_a_reset_load_s_output_does_not_say_the_document_is_unchanged(api, mo
 def test_g6_big_step_s_mode_names_the_server_s_mode(monkeypatch, tmp_path, allow_ml: bool, mode: str) -> None:
     """Big-step's `mode` read `build_strict` in both modes (re-audit §3 G6)."""
     from server.app.core.config import Server  # pylint: disable=import-outside-toplevel
-    from server.app.services import build_verify  # pylint: disable=import-outside-toplevel
+    from server.app.bigstep import build_verify  # pylint: disable=import-outside-toplevel
 
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", allow_ml)
     monkeypatch.setattr(build_verify, "_GLOBAL_THEORIES", frozenset({"Main"}))

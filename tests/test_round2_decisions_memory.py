@@ -271,7 +271,7 @@ def test_r1_a_big_step_build_that_ran_out_of_memory_answers_503_and_suspends(api
             _Manager.__init__(self, s)
             _BigStepManager.__init__(self, tmp_path)
 
-    import server.app.services.build_verify as bv  # noqa: PLC0415
+    import server.app.bigstep.build_verify as bv  # noqa: PLC0415
 
     async def oom_build(*a: Any, **k: Any) -> Any:
         from server.app.services.internal_models import BigStepExecuteResult  # noqa: PLC0415

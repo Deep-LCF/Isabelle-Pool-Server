@@ -201,7 +201,7 @@ def test_b4_b1d_an_exit_by_signal_minus_9_is_no_verdict(fake_build, tmp_path):  
 
 def test_b4_b1e_the_build_reads_its_sessions_return_code(fake_build, tmp_path, monkeypatch):  # noqa: F811
     """The session's return code 137 in Isabelle's build database, through the big-step path."""
-    from server.app.services import build_verify  # noqa: PLC0415
+    from server.app.bigstep import build_verify  # noqa: PLC0415
     from tests.test_round2_fixes2_memory import KILL_THEORY, _bigstep  # noqa: PLC0415
     from tests.test_round2_fixes_memory import _big_mgr  # noqa: PLC0415
     asked: List[Any] = []

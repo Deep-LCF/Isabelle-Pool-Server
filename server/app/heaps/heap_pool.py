@@ -49,7 +49,7 @@ from server.app.core.input_guards import (
 )
 from server.app.core.logging import get_logger
 from server.app.services import oom_ranking
-from server.app.services.heap_errors import (  # re-exported: callers import them from here
+from server.app.heaps.heap_errors import (
     HeapBuildFailed, HeapBuildInProgress, HeapCrossGroup, HeapNotFound, HeapNotReady, HeapPoolError,
     HeapRejected)
 
@@ -349,7 +349,7 @@ class HeapPool:
 
         logger.info("heap build started group=%s project=%s session=%s", task_group, project, name)
         started = time.time()
-        from server.app.services.build_verify import build_env, kill_build_tree  # local import: no cycle
+        from server.app.bigstep.build_verify import build_env, kill_build_tree  # local import: no cycle
         env, mark = build_env()  # isabelle_env.child_env with the build's marker (audit F9)
         try:
             proc = await asyncio.create_subprocess_exec(
