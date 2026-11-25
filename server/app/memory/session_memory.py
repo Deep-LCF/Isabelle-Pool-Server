@@ -27,7 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Protocol
 from server.app.core.config import Repl
 from server.app.core.logging import get_logger
 from server.app.smallstep.internal_models import SessionStatus
-from server.app.memory.memory_monitor import proc_matches, read_starttime
+from server.app.memory.memory_monitor import proc_matches, read_starttime, rss_tree
 from server.app.gateway.threaded_backend import T, ThreadedBackend
 from server.app.memory import oom_ranking
 
@@ -194,6 +194,16 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
             self.record_pid(read_phase(lambda: self.backend.raw.ml_pid(), Repl.MEM_TIMEOUT_S) or "")
         got = read_phase(lambda: self.backend.raw.ml_heap(), Repl.MEM_TIMEOUT_S)
         return bool(got) and self.record_heap(got, now)
+
+    def read_rss(self, now: Optional[float] = None) -> Optional[int]:
+        """Read the prover tree's RSS from ``/proc`` now, by the pid (the sweep does this for
+        every session; a create does it once, so a session's size is known from its start)."""
+        if self.ml_pid is None:
+            return None
+        rss = rss_tree({self.ml_pid}).get(self.ml_pid)
+        if rss:
+            self.set_rss(rss, now)
+        return rss
 
     def set_rss(self, rss_bytes: Optional[int], now: Optional[float] = None) -> None:
         """Record the sweep's RSS reading (bytes) for this session."""

@@ -153,3 +153,21 @@ def test_the_relief_sizes_a_session_by_rss_else_its_heap():
     assert s.rss_bytes is None and memory_plan.size_bytes(s) == 524288000
     s.set_rss(700 * MB)
     assert memory_plan.size_bytes(s) == 700 * MB
+
+
+def test_a_create_reads_its_provers_rss_at_once(tmp_path, monkeypatch):
+    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
+    from tests.test_memory_round_admission import _manager  # noqa: PLC0415
+    root = tmp_path / "proc" / "4242"
+    root.mkdir(parents=True)
+    (root / "stat").write_text("4242 (poly) S 1 1 1 0 -1 0 0\n")
+    (root / "status").write_text("Name:\tpoly\nVmRSS:\t716800 kB\n")
+    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc"))
+    sm = _manager({"mb": 1000.0})
+    sm.gateway.get_repl_backend_tagged = lambda tag, *a: _Raw()  # type: ignore[method-assign]
+
+    async def go() -> Any:
+        return await sm._create_session(["Main"], "HOL", lease_id="L1")  # pylint: disable=protected-access
+
+    s = asyncio.run(go())
+    assert s.rss_mb == 700.0
