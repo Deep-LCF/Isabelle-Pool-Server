@@ -24,7 +24,7 @@ ONE, ONE_CMDS = 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1
 PROVED = {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
 NONE = {"found": True, "subgoals": 1, "results": ["No proof found"]}
 TERMINAL = ("done", "cancelled", "error")
-WHY = "stopped by a memory error (Out of memory, at now): every session is suspended"
+WHY = "stopped by a memory error (Out of memory, at now)"
 
 
 async def _until(pred: Any, limit: float = 5.0) -> None:

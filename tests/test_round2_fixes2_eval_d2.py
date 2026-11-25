@@ -32,16 +32,15 @@ OTHER_HEAP = "HOL-Computational_Algebra"
 
 def b3_facts(admit: Dict[str, bool], build: Optional[bool] = None, *,
              state: str = "warning") -> Dict[str, Any]:
-    """``GET /api/v1/memory`` with B3's ``admission``: one row per field in ``admit``."""
+    """``GET /api/v1/memory``'s ``admission`` (the memory round's rows): one row per field in
+    ``admit``."""
     adm: Dict[str, Any] = {"enforced": True,
-                           "sessions": {f: {"admit": a, "headroom_mb": 100.0 if a else -1362.4}
+                           "sessions": {f: {"admit": a, "reason": None if a else "memory"}
                                         for f, a in admit.items()}}
     if build is not None:
-        adm["build"] = {"admit": build, "headroom_mb": 0.0}
+        adm["build"] = {"admit": build, "reason": None if build else "memory"}
     return {"state": state, "memory": {"used_mb": 11500.0, "limit_mb": 14336.0},
-            "admission": adm, "suspension": {"active": False, "since": None, "cause": None,
-                                             "sessions_marked": 0},
-            "sessions": [], "leased": [], "evictable": []}
+            "admission": adm, "sessions": [], "leased": [], "evictable": []}
 
 
 class _B3IPS(FakeIPS):

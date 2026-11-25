@@ -389,9 +389,8 @@ def _is_passed_through(out: dict, state: str) -> bool:
 
 
 def test_m3_stepwise_tools_that_add_text_pass_the_memory_503_through():
-    """verify_chunk (a step that ran out of memory), diagnostic and enter_theory (a suspended
-    session), and a verify_batch item: each answer carries the server's state, retry,
-    suspension and facts."""
+    """verify_chunk (a step that ran out of memory), diagnostic and enter_theory (a refused
+    call), and a verify_batch item: each answer carries the server's state, retry and facts."""
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
     fake, saved = _M3Step(), sw.pool._client  # pylint: disable=protected-access
     sw.pool._client = fake  # pylint: disable=protected-access
@@ -467,8 +466,8 @@ def _m3lsp():
 
 
 def test_m3_lsp_tools_that_add_text_pass_the_memory_503_through(tmp_path, m3lsp):
-    """A file load that ran out of memory (reset), a suspended session's query and fill job
-    start, a scratch load of multi_attempt and a heap build's admission: each answer carries
+    """A file load that ran out of memory (reset), a refused query and fill job start, a
+    scratch load of multi_attempt and a heap build's admission: each answer carries
     the server's state, retry and facts, with no time of the MCP's own."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel

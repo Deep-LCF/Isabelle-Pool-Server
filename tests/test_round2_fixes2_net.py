@@ -99,7 +99,7 @@ def test_f5_the_turnkey_image_keeps_the_code_defaults_lease_age():
         assert code and got and all(v == code.group(1) for v in got), (place, got)
 
 
-# ---- F6: F2's seven surviving mutants (NET3-8) and F6's last_gc_at (NET3-13) ----------------
+# ---- F6: F2's seven surviving mutants (NET3-8) ---------------------------------------------
 
 from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: E402
 from tests.test_memory_api import LEASE, SID  # noqa: E402
