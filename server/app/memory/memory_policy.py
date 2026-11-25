@@ -111,25 +111,6 @@ class MemoryPolicyMixin:
         """The admission rule for one more `isabelle build` process: the fresh reading alone."""
         return self.memory.can_admit(snapshot)
 
-    def refuse_heavy_if_critical(self, kind: str) -> None:
-        """Refuse heavy work (sledgehammer) while the tier is critical
-        (plan-review answer 4: critical only, never warning). Light calls
-        proceed. Raises MemoryPressure -> 503 with the facts."""
-        if not self.memory_management_enabled:
-            return
-        snap = self.memory.read()
-        if self.memory.state_for(snap) != "critical":
-            return
-        metrics.pool_exhausted.labels("memory_heavy").inc()
-        facts = self.memory_facts(snap)
-        raise MemoryPressure(
-            f"cannot start {kind}: memory is critical "
-            f"({snap.pressure_pct:.0f}%, {snap.available_mb:.0f}MB available); nothing ran. "
-            f"Whether a retry helps is unknown: the facts here (GET /api/v1/memory) are for "
-            f"the caller to decide; releasing idle sessions frees memory.",
-            facts=facts,
-        )
-
     # ----- size-aware eviction (batch 3) -------------------------------------
     def discard_dead(self, session_id: Any, reason: str = "prover_died",
                      idle_only: bool = False) -> bool:

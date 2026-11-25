@@ -84,8 +84,16 @@ class _Session:
 
 
 class _Monitor:
+    """Every reading says ``last_state`` (the slots read it fresh)."""
+
     last_state = "ok"
     last_snapshot = None
+
+    def read(self):
+        return self.last_snapshot
+
+    def state_for(self, snap):
+        return self.last_state
 
 
 class _Manager(fs.FillJobMixin):
@@ -100,9 +108,6 @@ class _Manager(fs.FillJobMixin):
 
     def memory_facts(self, snap=None):
         return {"state": "ok", "retry_after_s": 5}
-
-    def refuse_heavy_if_critical(self, kind):
-        return None
 
     def discard_dead(self, sid, reason="prover_died"):
         return True
@@ -392,7 +397,7 @@ def test_release_and_reaper_cancel_the_job():
     asyncio.run(go3())
 
 
-def test_interactive_slot_uses_tier_aware_slots(api):
+def test_interactive_slot_is_refused_at_critical_in_the_slots(api):
     s = _Session()
     client, mgr = api(s)
     mgr.memory.last_state = "critical"

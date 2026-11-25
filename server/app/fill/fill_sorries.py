@@ -342,7 +342,7 @@ class FillJobMixin(AtpAttributionMixin):
         slots = getattr(self, "slots", None)
         if slots is None:
             return 0.0
-        cap = max(1, slots.capacity_now())
+        cap = max(1, slots.max_slots)
         ahead = job.queue_position if job.queue_position > 0 else 0
         return float(round(ahead * (job.timeout_s + STEP_OVERHEAD_S) / cap, 1))
 

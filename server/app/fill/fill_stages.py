@@ -301,7 +301,7 @@ async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int
     want = max(0, int(job.parallel) - 1)
     slots = getattr(manager, "slots", None)
     if slots is not None:
-        want = min(want, max(0, slots.capacity_now() - 1))
+        want = min(want, max(0, slots.max_slots - 1))
     out: List[Tuple[Any, str]] = []
     try:
         for _ in range(want):

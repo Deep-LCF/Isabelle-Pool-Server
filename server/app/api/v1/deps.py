@@ -162,19 +162,14 @@ async def sledgehammer_slot(session_manager: SessionManager, wait_s: Optional[fl
     ``wait_s`` bounds the wait for a slot, which now holds the session's lock (round 3 review
     IR-31): when every slot stays busy that long, 409 and nothing ran. The deadline is set on
     entry, so the lock wait and the slot wait share one budget (IR-55)."""
-    # Batch 3: at the critical tier heavy work is refused (503 with the facts);
-    # light calls still proceed. Never at warning (plan-review answer 4).
-    refuse = getattr(session_manager, "refuse_heavy_if_critical", None)
-    if refuse is not None:
-        await asyncio.to_thread(refuse, "sledgehammer")
     slots = getattr(session_manager, "slots", None)
     taken: List[str] = []
     deadline = None if wait_s is None else time.time() + wait_s  # with the lock wait (IR-55)
 
     async def take() -> None:
         if slots is not None:
-            # fill_sorries §1.4: the tier-aware counter shared with fill steps;
-            # parkable=False keeps the synchronous call refused at capacity 0.
+            # the one counter shared with fill steps; parkable=False refuses the
+            # synchronous call when a fresh reading says critical (nothing ran).
             try:
                 await slots.acquire(parkable=False, deadline=deadline)
             except SlotWaitExpired:

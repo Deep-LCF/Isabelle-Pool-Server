@@ -68,8 +68,9 @@ def test_a_dead_prover_under_a_parked_step_is_discarded() -> None:
         sess = _Sess()
         mgr = _manager(sess)
         critical = SimpleNamespace(memory_management_enabled=True,
-                                   memory=SimpleNamespace(last_state="critical", last_snapshot=None))
-        slots = SledgehammerSlots(critical, max_slots=2)  # capacity 0: the step parks
+                                   memory=SimpleNamespace(read=lambda: None,
+                                                          state_for=lambda _s: "critical"))
+        slots = SledgehammerSlots(critical, max_slots=2)  # critical: the step parks
 
         async def take_slot() -> None:
             await slots.acquire(parkable=True, deadline=time.time() + 1.0)

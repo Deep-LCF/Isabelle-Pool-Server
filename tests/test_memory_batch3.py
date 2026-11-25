@@ -137,20 +137,7 @@ def test_sweep_interval_tiers():
     assert sm2.sweep_interval() == 5.0  # never slower than the configured interval
 
 
-# -------------------------------------------- heavy work refused at critical
-
-
-def test_refuse_heavy_only_at_critical():
-    sm = _manager(_snap(13500, 14336))  # critical
-    with pytest.raises(MemoryPressure) as exc:
-        sm.refuse_heavy_if_critical("sledgehammer")
-    assert exc.value.facts["state"] == "critical"
-    _manager(_snap(11000, 14336)).refuse_heavy_if_critical(
-        "sledgehammer"
-    )  # warning: allowed
-    _manager(_snap(13500, 14336), enabled=False).refuse_heavy_if_critical(
-        "sledgehammer"
-    )
+# -------------------------------------------- heavy work refused at critical (in the slots)
 
 
 def test_sledgehammer_route_refused_at_critical():
@@ -162,17 +149,21 @@ def test_sledgehammer_route_refused_at_critical():
         def sledgehammer(self, timeout_s):
             raise AssertionError("must not run at critical")
 
+    from server.app.automation.sledgehammer_slots import SledgehammerSlots  # noqa: PLC0415
+
     class _Manager:
-        memory = type("M", (), {"last_state": "critical"})()
+        memory = type("M", (), {"read": lambda self: None,
+                                "state_for": lambda self, snap: "critical"})()
         memory_management_enabled = True
+
+        def __init__(self):
+            self.slots = SledgehammerSlots(self, 2)
 
         def get_session(self, sid, lease_id=None, require_lease=True):
             return _Session()
 
-        def refuse_heavy_if_critical(self, kind):
-            raise MemoryPressure(
-                "critical", facts={"state": "critical", "retry_after_s": 5}
-            )
+        def memory_facts(self, snap=None):
+            return {"state": "critical"}
 
     app.dependency_overrides[get_session_manager] = lambda: _Manager()
     try:

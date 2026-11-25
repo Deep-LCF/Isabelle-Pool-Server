@@ -41,6 +41,9 @@ class _Tier:
     def status_dict(self) -> dict:
         return {}
 
+    def state_for(self, _snap: Any) -> str:
+        return self.state
+
 
 def _idle_pool(monkeypatch: Any, order: List[str], state: str, gc_s: float = 0.0,
                managed: bool = True, cached: str = "ok") -> Any:

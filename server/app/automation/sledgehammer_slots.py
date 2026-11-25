@@ -1,16 +1,14 @@
-"""Tier-aware sledgehammer slots (fill_sorries plan §1.4, review B3).
+"""Sledgehammer slots: one bound for every solver run on the server (``docs/MEMORY.md``, "Solvers").
 
-One counter for every sledgehammer run on the server — the interactive
-``/sledgehammer`` and ``/sledgehammer_at`` calls and the steps of ``fill_sorries``
-jobs — with a capacity that follows the tier of the last memory reading (any fresh reading sets
-it: a create, a build admission, each sweep, ``GET /``, ``/metrics``, the memory facts):
-``ok`` → ``MAX_CONCURRENT_SLEDGEHAMMER``, ``warning`` → 1, ``critical`` or
-``external_pressure`` → 0; with memory management off the tier is ignored (a queue, never a park). A running step is never interrupted when the tier
-drops; waiters are woken on every release and every ``PARK_POLL_S`` so a
-parked job resumes when capacity returns. ``acquire(parkable=False)`` (the
-synchronous endpoints) raises ``MemoryPressure`` instead of waiting at capacity
-0 — the plan keeps the interactive call refused at critical (§5 Q4).
-Waiters are served in FIFO order; ``queue_position`` is a waiter's rank.
+One counter for every sledgehammer run on the server: the interactive ``/sledgehammer`` and
+``/sledgehammer_at`` calls and the steps of ``fill_sorries`` jobs. Its capacity is the fixed
+``ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER``; it does not move with the memory tier. The one memory
+rule for solvers is here: no new solver starts while a fresh reading says critical (with memory
+management on). ``acquire(parkable=False)`` (the synchronous endpoints) raises ``MemoryPressure``
+then (nothing ran); ``acquire(parkable=True)`` (a fill step) waits and reads again every
+``PARK_POLL_S`` (it is *parked*). A running step is never interrupted. Waiters are served in FIFO
+order; ``queue_position`` is a waiter's rank. With memory management off a wait for a slot is a
+queue, never a park.
 """
 
 from __future__ import annotations
@@ -26,12 +24,12 @@ from server.app.errors import MemoryPressure
 
 logger = get_logger(__name__)
 
-STATE_CAPACITY = {"ok": None, "unknown": None, "warning": 1, "critical": 0}
+PARKED_CRITICAL = "critical"  # the one reason a step parks: a fresh reading says critical
 
 
 class SlotWaitExpired(Exception):
-    """The wait for a slot (queued or parked) reached the caller's deadline;
-    ``parked_reason`` is the tier reason at that moment or None (queued)."""
+    """The wait for a slot (queued or parked) reached the caller's deadline; ``parked_reason`` is
+    ``critical`` when it was parked at that moment, else None (queued)."""
 
     def __init__(self, parked_reason: Optional[str]) -> None:
         super().__init__(parked_reason or "queued")
@@ -39,9 +37,8 @@ class SlotWaitExpired(Exception):
 
 
 class SledgehammerSlots:
-    """See the module docstring. ``manager`` provides ``memory`` (the monitor
-    with the cached ``last_state`` / ``last_snapshot``), ``memory_management_enabled``
-    and ``memory_facts`` (for the refusal body)."""
+    """See the module docstring. ``manager`` provides ``memory`` (the monitor, read fresh here),
+    ``memory_management_enabled`` and ``memory_facts`` (for the refusal body)."""
 
     def __init__(self, manager: Any, max_slots: Optional[int] = None) -> None:
         self._manager = manager
@@ -49,37 +46,30 @@ class SledgehammerSlots:
         self.running = 0
         self._waiters: List[int] = []  # FIFO of waiter tokens
         self._tokens = itertools.count(1)
-        self._cond: Optional[asyncio.Condition] = (
-            None  # bound lazily to the running loop
-        )
+        self._cond: Optional[asyncio.Condition] = None  # bound lazily to the running loop
+        self._critical = False  # the last reading's verdict (the facts and parked_reason)
 
-    # ------------------------------------------------------------- capacity
-    def capacity_now(self) -> int:
-        """Slots allowed by the cached memory tier (no I/O)."""
+    # ------------------------------------------------------------- the memory rule
+    def _critical_now(self) -> bool:
+        """A fresh reading says critical (memory management on). Blocks on file reads: call it in
+        a worker thread."""
         if not getattr(self._manager, "memory_management_enabled", True):
-            return self.max_slots
+            return False
         monitor = getattr(self._manager, "memory", None)
-        state = str(getattr(monitor, "last_state", "unknown"))
-        snap = getattr(monitor, "last_snapshot", None)
-        if snap is not None and getattr(snap, "external_pressure", None):
-            return 0
-        cap = STATE_CAPACITY.get(state)
-        return self.max_slots if cap is None else min(cap, self.max_slots)
+        try:
+            snap = monitor.read()
+            critical = str(monitor.state_for(snap)) == "critical"
+        except Exception:  # pylint: disable=broad-exception-caught  # an unreadable reading admits
+            logger.exception("sledgehammer slots: the memory reading failed")
+            critical = False
+        self._critical = critical
+        return critical
 
     def parked_reason(self) -> Optional[str]:
-        """Why capacity is 0 right now, or None. With memory management off ``capacity_now``
-        ignores the tier, so a wait for a slot is a queue, never a park (fourth fix round B2,
-        MEM5-3: the sweep reads the tier whatever the setting, and a queued step read "parked
-        (critical)")."""
+        """``critical`` while the last reading said so (memory management on), else None."""
         if not getattr(self._manager, "memory_management_enabled", True):
             return None
-        monitor = getattr(self._manager, "memory", None)
-        snap = getattr(monitor, "last_snapshot", None)
-        if snap is not None and getattr(snap, "external_pressure", None):
-            return "external_pressure"
-        if str(getattr(monitor, "last_state", "unknown")) == "critical":
-            return "critical"
-        return None
+        return PARKED_CRITICAL if self._critical else None
 
     def queue_position(self, token: int) -> int:
         """0-based rank of a waiter (0 = next to run); -1 when not waiting."""
@@ -101,36 +91,37 @@ class SledgehammerSlots:
     async def acquire(
         self, parkable: bool, on_wait: Any = None, deadline: Optional[float] = None
     ) -> int:
-        """Take a slot. ``parkable=False``: raise ``MemoryPressure`` when the tier
-        allows nothing (the interactive endpoints' refusal); ``parkable=True``:
-        wait, re-checking the tier every ``PARK_POLL_S``. ``on_wait(position,
-        reason)`` is called on every re-check so a job can publish its queue
-        position / parked state. ``deadline`` (``time.time()``-based): a wait —
-        queued or parked — that reaches it raises ``SlotWaitExpired`` so a job's
-        ``max_total_s`` bounds its wall time including parking (plan §4, review
-        ed2d751 B1). Returns the waiter token (for diagnostics)."""
+        """Take a slot. A fresh reading that says critical: ``parkable=False`` raises
+        ``MemoryPressure`` (the interactive endpoints; nothing ran), ``parkable=True`` waits,
+        reading again every ``PARK_POLL_S``. ``on_wait(position, reason)`` is called on every
+        re-check so a job can publish its queue position / parked state. ``deadline``
+        (``time.time()``-based): a wait, queued or parked, that reaches it raises
+        ``SlotWaitExpired``, so a job's ``max_total_s`` bounds its wall time including parking.
+        Returns the waiter token (for diagnostics)."""
         cond = self._condition()
         token = next(self._tokens)
         async with cond:
             self._waiters.append(token)
             try:
                 while True:
-                    cap = self.capacity_now()
                     first = self._waiters[0] == token
-                    if first and self.running < cap:
-                        self._waiters.remove(token)
-                        self.running += 1
-                        return token
-                    if cap == 0 and not parkable:
-                        self._waiters.remove(token)
-                        raise self._refusal()
+                    if first and self.running < self.max_slots:
+                        if not await asyncio.to_thread(self._critical_now):
+                            self._waiters.remove(token)
+                            self.running += 1
+                            return token
+                        if not parkable:
+                            self._waiters.remove(token)
+                            cond.notify_all()
+                            raise self._refusal()
                     if deadline is not None and time.time() >= deadline:
                         self._waiters.remove(token)
                         cond.notify_all()
-                        raise SlotWaitExpired(self.parked_reason())
+                        raise SlotWaitExpired(self.parked_reason() if first else None)
                     if on_wait is not None:
                         try:
-                            on_wait(self.queue_position(token), self.parked_reason())
+                            on_wait(self.queue_position(token),
+                                    self.parked_reason() if first else None)
                         except Exception:  # pylint: disable=broad-exception-caught
                             pass
                     wait_s = float(Memory.FILL_PARK_POLL_S)
@@ -139,7 +130,7 @@ class SledgehammerSlots:
                     try:
                         await asyncio.wait_for(cond.wait(), timeout=wait_s)
                     except asyncio.TimeoutError:
-                        pass  # re-check the tier
+                        pass  # read again
             except BaseException:
                 if token in self._waiters:
                     self._waiters.remove(token)
@@ -156,23 +147,20 @@ class SledgehammerSlots:
     def _refusal(self) -> MemoryPressure:
         facts: Dict[str, Any] = {}
         try:
-            facts = self._manager.memory_facts()  # a fresh reading (M3, D9)
+            facts = self._manager.memory_facts()  # a fresh reading
         except Exception:  # pylint: disable=broad-exception-caught
             facts = {"state": "critical"}
-        why = ("other processes on this host hold the memory (external_pressure), not this "
-               "server's sessions" if self.parked_reason() == "external_pressure"
-               else "memory is critical")  # the cause the caller can act on (G32)
         return MemoryPressure(
-            f"cannot start sledgehammer: {why}; nothing ran. Whether a retry helps is unknown: "
-            "the caller decides from these facts (releasing idle sessions frees memory; "
-            "fill_sorries waits for capacity)",
+            "cannot start sledgehammer: memory is critical; nothing ran. Whether a retry helps is "
+            "unknown: the caller decides from these facts (releasing idle sessions frees memory; "
+            "fill_sorries waits for memory)",
             facts=facts,
         )
 
     def snapshot(self) -> Dict[str, Any]:
         """Facts for /memory and the job status."""
         return {
-            "sledgehammer_slots": self.capacity_now(),
+            "sledgehammer_slots": self.max_slots,
             "sledgehammer_running": self.running,
             "sledgehammer_waiting": len(self._waiters),
             "sledgehammer_parked_reason": self.parked_reason(),
