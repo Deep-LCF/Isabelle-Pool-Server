@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Sequence
 
-from server.app.services import fill_checks
+from server.app.sorry_check import fill_checks
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job
 

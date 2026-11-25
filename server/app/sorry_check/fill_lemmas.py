@@ -34,7 +34,6 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
-from server.app.services import fill_patch
 from server.app.strict import strict_steps
 from server.app.services.backend_waits import java_error_line, probe_budget_ms, reraise_poisoned
 
@@ -119,13 +118,21 @@ def statements(commands: List[Dict[str, Any]]) -> Optional[List[Statement]]:
     return out
 
 
+def command_error(c: Dict[str, Any]) -> str:
+    """A reported command's error: the first line of Isabelle's first error message, else its
+    status."""
+    said = [str(m["text"]) for m in c.get("messages") or [] if m.get("sev") == "error" and m.get("text")]
+    return said[0].splitlines()[0] if said else (
+        f"its command {c.get('kind')} at line {c.get('line')} is {c.get('status') or 'not reported'}")
+
+
 def _no_fact(s: Statement, names: Optional[List[str]], records: Records) -> Tuple[str, str]:
     """Why Isabelle's record holds no fact of a statement, from Isabelle's own report: a command of
     it failed (Isabelle's error), ``oops`` gave it up, or it binds no name; else IPS could not read
     the record of it."""
     failed = next((c for c in s.commands if c.get("status") == "failed"), None)
     if failed is not None:
-        return FAILED_PROOF, fill_patch.command_error(failed)
+        return FAILED_PROOF, command_error(failed)
     if any(c.get("keyword_kind") == GIVEN_UP_KIND for c in s.commands):
         return FAILED_PROOF, "its proof was given up (`oops`), so Isabelle stored no fact"
     if not records.complete:

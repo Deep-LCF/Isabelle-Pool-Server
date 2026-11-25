@@ -26,8 +26,9 @@ from server.app.core import metrics
 from server.app.core.logging import get_logger
 from server.app.errors import SessionBusyError
 from server.app.services.atp_attribution import AtpAttributionMixin
-from server.app.services import (backend_waits, fill_checks, fill_ends, fill_final, fill_memory,
+from server.app.services import (backend_waits, fill_ends, fill_final, fill_memory,
                                  fill_results, fill_splits, fill_stages, memory_suspension, session_ops)
+from server.app.sorry_check import fill_checks
 from server.app.services.fill_ends import CheckCause, StoppedBy
 from server.app.services.sledgehammer_budget import http_wait_at_s
 from server.app.services.memory_hooks import run_with_memory_hooks

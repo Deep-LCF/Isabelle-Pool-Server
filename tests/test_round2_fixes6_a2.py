@@ -15,9 +15,9 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Dict, List, Optional
 
-from server.app.services import fill_lemmas
+from server.app.sorry_check import fill_lemmas
 from server.app.services.fill_ends import StoppedBy
-from server.app.services.fill_lemmas import Fact, Records
+from server.app.sorry_check.fill_lemmas import Fact, Records
 from tests import test_isolation_round as tir
 from tests.test_round2_fixes6_a3 import NONE, Sess, clean, hammer, run_job, slow_b
 

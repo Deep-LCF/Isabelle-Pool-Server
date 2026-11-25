@@ -7,8 +7,8 @@ import re
 from typing import Any
 from pathlib import Path
 
-from server.app.services import fill_lemmas
-from server.app.services.fill_lemmas import Fact
+from server.app.sorry_check import fill_lemmas
+from server.app.sorry_check.fill_lemmas import Fact
 from tests.test_round2_fixes6_a2 import GOAL, by_name, cmd
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -90,7 +90,7 @@ def test_the_split_pass_reloads_the_submitted_text_with_only_the_split_skeletons
 
 # ---- item 4, ROW8-2 / LEMMA8-4: another oracle than skip_proof (owner D3) ---------------------------
 
-from server.app.services import fill_checks  # noqa: E402
+from server.app.sorry_check import fill_checks  # noqa: E402
 
 
 def test_a_step_resting_on_eval_is_proved_and_names_the_oracle() -> None:
@@ -162,7 +162,7 @@ def test_a_late_proof_nulls_the_lemmas_with_a_cause_the_lsp_words() -> None:
 
 # ---- item 3, LEMMA8-3 / LEMMA8-5 / MCPREC8-1 / RMV8-1 / RMV8-2: `cannot_be_read` says why (owner D4) --
 
-from server.app.services.fill_lemmas import Records  # noqa: E402
+from server.app.sorry_check.fill_lemmas import Records  # noqa: E402
 
 
 def _recs(*rows: Fact, names: Any, complete: bool = True) -> Records:

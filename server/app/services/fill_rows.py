@@ -6,7 +6,8 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from server.app.services import fill_checks, fill_ends, fill_splits
+from server.app.services import fill_ends, fill_splits
+from server.app.sorry_check import fill_checks
 from server.app.services.fill_ends import CheckCause, StoppedBy
 from server.app.services.success_checker import SH_PROVED
 

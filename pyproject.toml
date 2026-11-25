@@ -141,7 +141,7 @@ layers = [
     # automation
     "server.app.services.sledgehammer_slots",
     # sorry_check
-    "server.app.services.fill_checks : server.app.services.fill_lemmas",
+    "server.app.sorry_check",
     # smallstep (with the four session-layer files and success_checker until its split)
     """server.app.services.session : server.app.services.import_coverage : \
        server.app.services.theory_parsing : server.app.services.theory_chunks : \
@@ -168,9 +168,6 @@ ignore_imports = [
     # the JVM-budget table reads two feature constants (lazily): they move to core/budgets.py
     "server.app.services.backend_waits -> server.app.services.import_coverage",
     "server.app.services.backend_waits -> server.app.services.kept_runs",
-    # the sorry check's lemma reading uses the fill patch's command_error: the helper moves to
-    # sorry_check/
-    "server.app.services.fill_lemmas -> server.app.services.fill_patch",
     # a strict step settles a new lease's owed reset (clean_start.settled): a method on the
     # session object
     "server.app.strict.strict_steps -> server.app.services.clean_start",

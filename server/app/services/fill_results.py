@@ -15,7 +15,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from server.app.services import fill_checks, fill_ends, fill_final, fill_rows, fill_splits, fill_stages
+from server.app.services import fill_ends, fill_final, fill_rows, fill_splits, fill_stages
+from server.app.sorry_check import fill_checks
 from server.app.services.success_checker import SH_PROVED
 
 OUTCOME_SKIPPED = "skipped"  # fill_sorries.OUTCOME_SKIPPED (that module imports this one)

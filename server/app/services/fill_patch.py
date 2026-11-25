@@ -124,14 +124,6 @@ def command_start(cmd: Dict[str, Any]) -> Tuple[int, int]:
     return int(cmd.get("line", 0) or 0), col
 
 
-def command_error(c: Dict[str, Any]) -> str:
-    """A reported command's error: the first line of Isabelle's first error message, else its
-    status."""
-    said = [str(m["text"]) for m in c.get("messages") or [] if m.get("sev") == "error" and m.get("text")]
-    return said[0].splitlines()[0] if said else (
-        f"its command {c.get('kind')} at line {c.get('line')} is {c.get('status') or 'not reported'}")
-
-
 # --------------------------------------------------------------- targets
 # (moved from fill_sorries.py at its 600-line cap, third fix round)
 

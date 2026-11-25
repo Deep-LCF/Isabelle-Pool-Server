@@ -35,8 +35,9 @@ from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import StrictRefused
-from server.app.services import (fill_checks, fill_ends, fill_lemmas, fill_memory, fill_patch, fill_splits,
+from server.app.services import (fill_ends, fill_memory, fill_patch, fill_splits,
                                  memory_suspension, session_ops)
+from server.app.sorry_check import fill_checks, fill_lemmas
 from server.app.services.fill_ends import CheckCause
 from server.app.services.backend_waits import discard_if_poisoned, probe_wait_s, report_call_wait_s
 from server.app.services.memory_hooks import run_with_memory_hooks
@@ -141,7 +142,7 @@ def rejections(plan: Plan, commands: List[Dict[str, Any]]) -> Tuple[Dict[int, st
         row = max(owners, key=lambda o: o[0])[1]
         seen.add(id(row))
         if c.get("status") != "ok" and id(row) not in out:
-            out[id(row)] = fill_patch.command_error(c)
+            out[id(row)] = fill_lemmas.command_error(c)
     return out, [r for r, _s in plan.rows if id(r) not in seen]
 
 
