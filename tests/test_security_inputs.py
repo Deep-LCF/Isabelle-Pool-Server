@@ -19,7 +19,7 @@ pytest.importorskip("fastapi", reason="fastapi not installed (container-only tes
 from fastapi.testclient import TestClient  # noqa: E402
 
 from server.app.core.config import Server  # noqa: E402
-from server.app.core.diagnostic_guard import validate_diagnostic_command  # noqa: E402
+from server.app.strict.diagnostic_guard import validate_diagnostic_command  # noqa: E402
 from server.app.dependencies import get_heap_pool, get_session_manager  # noqa: E402
 from server.app.main import app  # noqa: E402
 

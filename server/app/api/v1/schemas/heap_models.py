@@ -6,7 +6,7 @@ from typing import Any, List, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-from server.app.core.input_guards import validate_project_path, validate_safe_name
+from server.app.core.validate import validate_project_path, validate_safe_name
 
 
 def _opt_safe_name(what: str) -> Any:

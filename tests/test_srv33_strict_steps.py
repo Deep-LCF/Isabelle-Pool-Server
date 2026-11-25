@@ -1,5 +1,5 @@
 """SRV-33 (round 3, U16; owner 2026-11-16, O9, O10, O13): the small-step door and oracle walk
-(server/app/services/strict_steps.py) against a fake backend. No Isabelle."""
+(server/app/strict/strict_steps.py) against a fake backend. No Isabelle."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import pytest
 from server.app.api.v1.schemas.API_models import CommandResponse
 from server.app.core.config import Server
 from server.app.errors import StrictRefused
-from server.app.services import strict_steps as ss
+from server.app.strict import strict_steps as ss
 
 
 class _Raw:

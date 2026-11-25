@@ -149,8 +149,7 @@ layers = [
        server.app.services.clean_start : server.app.services.kept_runs : \
        server.app.services.internal_models : server.app.services.success_checker""",
     # strict
-    """server.app.services.strict_steps : server.app.services.strict_check : \
-       server.app.core.diagnostic_guard : server.app.core.input_guards""",
+    "server.app.strict",
     # gateway
     """server.repl.src.python.repl_backend_gateway : server.repl.src.python.thy_init : \
        server.repl.src.python.operation : server.app.services.threaded_backend : \
@@ -159,7 +158,7 @@ layers = [
     "server.app.errors",
     # core
     """server.app.core.config : server.app.core.logging : server.app.core.metrics : \
-       server.app.core.uds : server.app.core.isabelle_env : \
+       server.app.core.uds : server.app.core.isabelle_env : server.app.core.validate : \
        server.app.services.sledgehammer_budget : server.repl.src.python.process_tree""",
 ]
 # Today's imports against the order, each with the change that removes it
@@ -174,7 +173,7 @@ ignore_imports = [
     "server.app.services.fill_lemmas -> server.app.services.fill_patch",
     # a strict step settles a new lease's owed reset (clean_start.settled): a method on the
     # session object
-    "server.app.services.strict_steps -> server.app.services.clean_start",
+    "server.app.strict.strict_steps -> server.app.services.clean_start",
     # the per-session lock reads the memory suspension and ranks the session for the OOM killer:
     # the suspension goes with the memory design (B); the ranking becomes a callback the pool
     # passes in

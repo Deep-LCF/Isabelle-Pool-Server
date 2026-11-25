@@ -459,7 +459,7 @@ def test_f5_a_cancel_while_helpers_are_acquired_releases_them() -> None:
 # ----- F12: a load's answer says what the load left, also without a report ----------------------
 
 def _verdict() -> Any:
-    from server.app.services import strict_steps  # pylint: disable=import-outside-toplevel
+    from server.app.strict import strict_steps  # pylint: disable=import-outside-toplevel
 
     return strict_steps.Verdict(used_sorry=False, oracles=[])
 

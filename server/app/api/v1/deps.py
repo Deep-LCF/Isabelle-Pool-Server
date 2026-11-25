@@ -22,7 +22,7 @@ from server.app.services.backend_waits import POISONED_TEXT
 
 from server.app.core import metrics
 from server.app.core.config import Server
-from server.app.core.input_guards import validate_safe_name
+from server.app.core.validate import validate_safe_name
 from server.app.core.logging import get_logger, set_logging_context
 from server.app.dependencies import get_heap_pool, get_session_manager
 from server.app.errors import Refused, Retry, SessionLeaseError, SlotsBusyError, State
@@ -65,7 +65,7 @@ def require_admin_token(x_admin_token: Optional[str]) -> None:
 
 
 def safe_segment(value: str, what: str) -> str:
-    """Path-parameter form of input_guards.validate_safe_name → 422."""
+    """Path-parameter form of validate.validate_safe_name → 422."""
     try:
         return validate_safe_name(value, what)
     except ValueError as e:

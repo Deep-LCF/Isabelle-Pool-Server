@@ -2,10 +2,9 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from server.app.core.config import Timeouts
-from server.app.core.diagnostic_guard import validate_diagnostic_command
-from server.app.core.input_guards import (
-    ml_mode,
-    reject_code_execution,
+from server.app.strict.diagnostic_guard import validate_diagnostic_command
+from server.app.strict.input_guards import ml_mode, reject_code_execution
+from server.app.core.validate import (
     validate_import_name,
     validate_import_names,
     validate_project_path,

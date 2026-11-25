@@ -9,8 +9,8 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from server.app.core.diagnostic_guard import find_ml_antiquotation, is_ml_antiquotation
-from server.app.core.input_guards import command_skeleton, find_code_execution
+from server.app.strict.diagnostic_guard import find_ml_antiquotation, is_ml_antiquotation
+from server.app.strict.input_guards import command_skeleton, find_code_execution
 
 from test_ml_guard_census import MODELS
 
@@ -19,7 +19,7 @@ from test_ml_guard_census import MODELS
 def _strict_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     """These are the strict mode's tests (ISABELLE_ALLOW_ML_COMMANDS=false); permissive is the
     server default since U15 (owner MD0), so the mode is set here."""
-    from server.app.core import input_guards  # pylint: disable=import-outside-toplevel
+    from server.app.strict import input_guards  # pylint: disable=import-outside-toplevel
 
     monkeypatch.setattr(input_guards.Server, "ALLOW_ML_COMMANDS", False, raising=False)
 

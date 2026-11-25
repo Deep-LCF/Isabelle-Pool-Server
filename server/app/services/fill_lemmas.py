@@ -34,7 +34,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
-from server.app.services import fill_patch, strict_steps
+from server.app.services import fill_patch
+from server.app.strict import strict_steps
 from server.app.services.backend_waits import java_error_line, probe_budget_ms, reraise_poisoned
 
 GOAL_KIND = "thy_goal_stmt"  # Isabelle's keyword kind of a theory-level goal statement

@@ -33,7 +33,7 @@ from .internal_models import (
     SmallStepExecuteResult,
 )
 from .theory_chunks import preview_text
-from . import strict_steps
+from server.app.strict import strict_steps
 from .import_coverage import as_header_failed, begun_with, header_failure
 from .theory_parsing import build_theory_header, parse_theory_header
 

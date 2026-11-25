@@ -17,7 +17,7 @@ from server.app.core.config import Server
 from server.app.errors import StrictRefused
 from server.app.services import fill_sorries as fs
 from server.app.services import fill_stages as st
-from server.app.services import strict_steps
+from server.app.strict import strict_steps
 from tests.test_fill_stages import _job, _Manager, run
 
 

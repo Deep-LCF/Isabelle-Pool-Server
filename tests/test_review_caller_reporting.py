@@ -17,7 +17,8 @@ from server.app.api.v1.schemas import API_models
 from server.app.core.config import Timeouts
 from server.app.errors import (BackendRunningTimeout, BackendTimeout, Retry, SessionLeaseError,
                                SessionNotFound, SessionPoisoned, State)
-from server.app.services import kept_runs, strict_steps
+from server.app.services import kept_runs
+from server.app.strict import strict_steps
 from server.app.services.internal_models import SessionExecutionError, SmallStepExecuteResult
 
 from test_kept_runs import _kept_session

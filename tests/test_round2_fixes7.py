@@ -294,7 +294,7 @@ def test_a_row_that_could_not_be_read_says_could_not_be_read_once() -> None:
 
 
 def test_one_sorry_oracle_name() -> None:
-    from server.app.services import strict_steps  # pylint: disable=import-outside-toplevel
+    from server.app.strict import strict_steps  # pylint: disable=import-outside-toplevel
     assert fill_checks.SORRY_ORACLE is strict_steps.SORRY_ORACLE
 
 

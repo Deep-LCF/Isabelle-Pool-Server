@@ -21,14 +21,14 @@ from server.app.api.v1.schemas.API_models import (
     DocumentLoadRequest,
 )
 from server.app.api.v1.schemas.fill_models import FillSorriesRequest
-from server.app.core.input_guards import find_code_execution
+from server.app.strict.input_guards import find_code_execution
 
 
 @pytest.fixture(autouse=True)
 def _strict_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     """These are the strict mode's tests (ISABELLE_ALLOW_ML_COMMANDS=false); permissive is the
     server default since U15 (owner MD0), so the mode is set here."""
-    from server.app.core import input_guards  # pylint: disable=import-outside-toplevel
+    from server.app.strict import input_guards  # pylint: disable=import-outside-toplevel
 
     monkeypatch.setattr(input_guards.Server, "ALLOW_ML_COMMANDS", False, raising=False)
 
@@ -141,7 +141,7 @@ def test_diagnostic_refuses_an_antiquotation_in_a_formal_comment() -> None:
 
 
 def test_the_switch_still_allows_everything(monkeypatch: pytest.MonkeyPatch) -> None:
-    from server.app.core import input_guards  # pylint: disable=import-outside-toplevel
+    from server.app.strict import input_guards  # pylint: disable=import-outside-toplevel
 
     monkeypatch.setattr(input_guards.Server, "ALLOW_ML_COMMANDS", True, raising=False)
     for _, _, _, text in CENSUS:

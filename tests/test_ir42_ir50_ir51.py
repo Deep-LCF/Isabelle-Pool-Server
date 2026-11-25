@@ -17,7 +17,7 @@ import pytest
 
 from server.app.services.internal_models import SmallStepExecuteResult
 from server.app.core.config import Server
-from server.app.services import strict_steps as ss
+from server.app.strict import strict_steps as ss
 from tests.test_memory_api import LEASE, SID, _Manager, _session, api  # noqa: F401
 
 OK_CMD = {"i": 0, "line": 1, "kind": "lemma", "status": "ok", "messages": []}

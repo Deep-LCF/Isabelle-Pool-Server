@@ -228,7 +228,7 @@ def test_a3_a_load_as_the_first_call_resets_once(world: Any) -> None:
     loads: list = []
 
     def load_document(text: str, *_a: Any, **_k: Any) -> Any:  # the reset path of a real load
-        from server.app.services import strict_steps  # pylint: disable=import-outside-toplevel
+        from server.app.strict import strict_steps  # pylint: disable=import-outside-toplevel
         loads.append(sess.backend.resets)
         strict_steps.reset_document(sess, "the load's reset", unrun_safe=True)
         sess.last_chunk_report = {"report": NO_SORRY_REPORT, "execution_time": 0.0, "timestamp": 0.0}

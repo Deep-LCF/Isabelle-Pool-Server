@@ -42,7 +42,8 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import BackendRunningTimeout, State, StrictRefused
-from server.app.services import fill_checks, fill_memory, memory_suspension, session_ops, strict_steps
+from server.app.services import fill_checks, fill_memory, memory_suspension, session_ops
+from server.app.strict import strict_steps
 from server.app.services.backend_waits import (
     discard_if_poisoned, fill_check_wait_s, probe_wait_s, read_wait_s, report_call_wait_s, reraise_poisoned,
     reset_wait_s)

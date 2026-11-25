@@ -57,7 +57,7 @@ def test_the_job_reports_the_parallelism_that_ran(monkeypatch: pytest.MonkeyPatc
 def test_a_strict_timed_out_load_says_the_document_was_reset(api, monkeypatch):  # noqa: F811
     """IR-51: in the strict mode the timed-out load is reset (V5); the answer says so."""
     from server.app.core.config import Server
-    from server.app.services import strict_steps
+    from server.app.strict import strict_steps
 
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
     resets = []

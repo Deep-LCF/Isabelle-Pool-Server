@@ -25,7 +25,7 @@ must resolve under ``Heap.ALLOWED_ROOTS`` (constructor ``allowed_roots``
 overrides, for tests), manifest and image paths are containment-checked before
 any write/delete, and project sources are scanned for code-executing Isar
 commands in the strict mode (``ISABELLE_ALLOW_ML_COMMANDS=false``; ``isabelle build``
-executes them as the container user). See ``server.app.core.input_guards``.
+executes them as the container user). See ``server.app.strict.input_guards``.
 """
 from __future__ import annotations
 
@@ -41,12 +41,8 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from server.app.core.config import Heap, Server
 from server.app.core import isabelle_env, metrics
-from server.app.core.input_guards import (
-    assert_within,
-    find_code_execution,
-    validate_project_path,
-    validate_safe_name,
-)
+from server.app.strict.input_guards import find_code_execution
+from server.app.core.validate import assert_within, validate_project_path, validate_safe_name
 from server.app.core.logging import get_logger
 from server.app.services import oom_ranking
 from server.app.heaps.heap_errors import (

@@ -19,7 +19,7 @@ from server.app.core.isabelle_env import child_env, isabelle_executable
 from server.app.core.config import Heap, RegularExp, Server, Timeouts
 from server.app.errors import BigStepBusy, BigStepTimeCut, TheoryNameRefused
 from server.app.services.internal_models import BigStepExecuteResult
-from server.app.services import strict_check
+from server.app.strict import strict_check
 from server.app.services import oom_ranking
 from server.app.services.build_memory import build_memory_fact, session_return_code
 from server.app.services.success_checker import ERROR_KIND_MEMORY

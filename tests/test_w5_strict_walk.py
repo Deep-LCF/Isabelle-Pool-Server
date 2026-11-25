@@ -17,7 +17,7 @@ import pytest
 
 from server.app.core.config import Server
 from server.app.errors import BackendRunningTimeout, SessionPoisoned
-from server.app.services import strict_steps as ss
+from server.app.strict import strict_steps as ss
 from tests.test_srv33_strict_steps import HOST, _Raw, _Sess
 
 SORRY_STEP = "sorry\t1\nunnamed\t1"  # strict_after on the kept text: a sorry, an unnamed goal

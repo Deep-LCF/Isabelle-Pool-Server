@@ -47,7 +47,7 @@ class Server:
     # verdict and any client can run code as the server's account (security comes from
     # isolation: an API limited to its users, no secrets in a prover's environment). false is
     # the STRICT mode, best effort with known holes (docs/ISSUES.md SRV-36, SRV-37; frozen, owner
-    # 2026-11-19): server.app.core.input_guards refuses ML,
+    # 2026-11-19): server.app.strict.input_guards refuses ML,
     # ML tactics and antiquotations, file IO, code_printing and axiomatization with 422, and
     # big-step refuses cheats, unnamed goals and oracles (strict_check.py). Responses report
     # the mode as `ml_mode` (MD2).

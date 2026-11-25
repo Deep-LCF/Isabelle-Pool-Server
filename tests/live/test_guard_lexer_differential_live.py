@@ -24,7 +24,7 @@ import tempfile
 from pathlib import Path
 from typing import List, Tuple
 
-from server.app.core.input_guards import command_skeleton
+from server.app.strict.input_guards import command_skeleton
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = Path(__file__).with_name("lexer_diff.scala")
