@@ -11,8 +11,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from server.app.services import fill_sorries as fs
-from server.app.services import fill_stages as st
+from server.app.fill import fill_sorries as fs
+from server.app.fill import fill_stages as st
+from server.app.fill import fill_splits
 
 
 def _target(index=3, host=2, line=2, host_kind="have"):
@@ -68,8 +69,8 @@ def test_needs_isar_retry_only_when_a_proof_did_not_reconstruct():
 
 
 def test_split_skeleton_and_leaves():
-    assert st.split_skeleton(2) == "apply (intro conjI impI allI ballI iffI)\nsubgoal sorry\nsubgoal sorry\ndone"
-    out = st.split_with_leaves(3, ["by simp", None, "using assms by blast"])
+    assert fill_splits.split_skeleton(2) == "apply (intro conjI impI allI ballI iffI)\nsubgoal sorry\nsubgoal sorry\ndone"
+    out = fill_splits.split_with_leaves(3, ["by simp", None, "using assms by blast"])
     assert out.split("\n") == ["apply (intro conjI impI allI ballI iffI)", "subgoal by simp", "subgoal sorry",
                                "subgoal using assms by blast", "done"]
 
@@ -126,7 +127,7 @@ def test_plain_failure_is_not_retried_and_a_conjunction_is_split():
     s = _Session({"ok": True, "subgoals": 1, "goal": "A ∧ B", "shape": "conj", "split": 2, "try0": "", "nitpick": "none"})
     run(st.run_target(m, job, r, s, None))
     assert m.calls == [(3, 1, False)]
-    assert r.stage == "split" and r.outcome == "split" and r.replacement == st.split_skeleton(2)
+    assert r.stage == "split" and r.outcome == "split" and r.replacement == fill_splits.split_skeleton(2)
     assert "sorry" in job.patched_text()[0] and "subgoal sorry" in job.patched_text()[0]
     # an atom is not split; the stage is the hammer and the outcome its verdict
     job2 = _job(); r2 = job2.results[0]
@@ -148,7 +149,7 @@ def test_split_is_off_when_disabled_or_multi_subgoal():
 
 def test_finish_split_keeps_proved_leaves_and_reverts_an_empty_split():
     job = _job(); r = job.results[0]
-    r.stage, r.outcome, r.shape, r.split_k, r.replacement = "split", "split", "conj", 2, st.split_skeleton(2)
+    r.stage, r.outcome, r.shape, r.split_k, r.replacement = "split", "split", "conj", 2, fill_splits.split_skeleton(2)
     st.finish_split(r, ["by simp", None], None)
     assert r.outcome == "split" and r.split_proved == 1 and "subgoal by simp" in r.replacement and "subgoal sorry" in r.replacement
     assert r.to_dict()["split"] == {"k": 2, "proved": 1}
@@ -178,7 +179,7 @@ def test_new_leaf_targets_are_the_subgoal_hosted_sorries():
 
 def test_run_split_pass_reloads_and_closes_out(monkeypatch):
     job = _job(text='lemma a: "A ∧ B"\n  sorry\n'); r = job.results[0]
-    r.stage, r.outcome, r.shape, r.split_k, r.replacement = "split", "split", "conj", 2, st.split_skeleton(2)
+    r.stage, r.outcome, r.shape, r.split_k, r.replacement = "split", "split", "conj", 2, fill_splits.split_skeleton(2)
     patched = job.patched_text()[0]
     assert "subgoal sorry" in patched
 

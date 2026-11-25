@@ -16,7 +16,8 @@ import pytest
 
 from server.app.errors import SessionPoisoned
 from server.app.main import app
-from server.app.services.backend_waits import ERROR_KIND_SESSION_POISONED, discard_if_poisoned
+from server.app.gateway.backend_waits import discard_if_poisoned
+from server.app.errors import ERROR_KIND_SESSION_POISONED
 
 from test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness + fixture)
 from test_memory_api import api  # noqa: F401  pylint: disable=unused-import
@@ -95,7 +96,8 @@ def test_callers_without_a_request_discard_a_poisoned_session() -> None:
 def test_the_kept_run_sweep_discards_a_poisoned_session(monkeypatch) -> None:
     """The sweep resets an overdue kept run under the lock; a poisoned reset used to be
     logged and retried every sweep (IR-8 via A7)."""
-    from server.app.services import kept_runs, session_manager_helpers  # pylint: disable=import-outside-toplevel
+    from server.app.services import session_manager_helpers  # pylint: disable=import-outside-toplevel
+    from server.app.smallstep import kept_runs  # pylint: disable=import-outside-toplevel
 
     sess, seen = _session(), []
 

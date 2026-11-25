@@ -18,7 +18,7 @@ import pytest
 pytest.importorskip("mcp")
 
 from mcp_servers.lsp import fill_advice, fill_tools  # noqa: E402
-from server.app.services import fill_ends  # noqa: E402
+from server.app.fill import fill_ends  # noqa: E402
 from tests import test_isolation_round as tir  # noqa: E402
 from tests import test_round2_fixes4_c1 as c1  # noqa: E402
 from tests.test_fill_sorry_check import _run_job  # noqa: E402

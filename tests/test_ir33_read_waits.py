@@ -7,13 +7,13 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from server.app.services import backend_waits as bw
+from server.app.gateway import backend_waits as bw
 
 REPO = Path(__file__).resolve().parents[1]
 
 
 def test_the_snapshot_wait_mirrors_the_scala_constant() -> None:
-    scala = (REPO / "server/repl/src/main/scala/repl/document_utils.scala").read_text()
+    scala = (REPO / "server/repl/src/main/scala/repl/document/document_utils.scala").read_text()
     ms = int(re.search(r"UNBUDGETED_SNAPSHOT_MS = (\d+)L", scala).group(1))  # type: ignore[union-attr]
     assert bw.SNAPSHOT_WAIT_S == ms / 1000
 
@@ -32,5 +32,5 @@ def test_an_explicit_timeout_is_a_floor() -> None:
 
 
 def test_no_getter_lets_a_smaller_timeout_undercut_its_budget() -> None:
-    src = (REPO / "server/app/services/session.py").read_text()
+    src = (REPO / "server/app/smallstep/session.py").read_text()
     assert "timeout or budget_wait_s" not in src

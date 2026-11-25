@@ -17,8 +17,10 @@ from typing import Any, Dict, List
 
 import pytest
 
-from server.app.services import fill_sorries as fs
-from server.app.services import fill_stages, memory_suspension, session_ops
+from server.app.fill import fill_sorries as fs
+from server.app.services import memory_suspension
+from server.app.smallstep import session_ops
+from server.app.fill import fill_stages
 from tests import test_isolation_round as tir
 from tests import test_isolation_round2_fill as t2
 

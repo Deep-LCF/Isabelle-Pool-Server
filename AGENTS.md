@@ -49,7 +49,7 @@ Design rationale for the architecture lives in `docs/DESIGN_CHOICES.md`; the liv
 - **Theorem prover**: Isabelle 2026 — the `ISABELLE_VERSION` build arg in `deploy/Dockerfile` (default `Isabelle2026`; the 2026 release candidates also build; `Isabelle2025-2` and earlier do not, the PIDE header API changed in 2026-RC1). Heaps are version-locked: never share a user-data volume across versions.
 - **Python**: 3.12 in Docker; 3.10+ acceptable for local dev. On the maintainer's host Python lives in the conda env `Isabelle Pool Server` (`conda run -n Isabelle Pool Server ...`); in the container it is `/usr/local/bin/python`.
 - **Scala**: Scala 3, compiled by Isabelle itself (`isabelle scala_build` from `server/repl/etc/build.props`; no Gradle/JDK in the install — `build.gradle` is IDE-only). scalafmt 3.8.3.
-- **Interop**: Py4J (`server/repl/src/python/repl_backend_gateway.py` ↔ one shared gateway JVM).
+- **Interop**: Py4J (`server/app/gateway/repl_backend_gateway.py` ↔ one shared gateway JVM).
 - **Web framework**: FastAPI + Uvicorn. **HTTP client**: `httpx`.
 - **Metrics**: `prometheus-client`, `prometheus-fastapi-instrumentator`; Prometheus + Grafana + cAdvisor in compose.
 - **MCP**: `mcp>=1.14.1,<2` (the `mcp` extra in `pyproject.toml`; mcp 2.0 removed `mcp.server.fastmcp`; older versions do not pass `Optional[Context]` to a tool).
@@ -140,40 +140,51 @@ repo_root/
 │   └── (deps: the `mcp` extra in pyproject.toml)
 ├── server/
 │   ├── repl/                       # Scala/ML Isabelle REPL backend (an Isabelle component; launched only by the server)
-│   │   ├── src/main/scala/repl/    # 17 files
-│   │   │   ├── repl_backend_gateway.scala   # Py4J entry point / factories (one shared JVM)
-│   │   │   ├── repl_backend.scala + backend_{lifecycle,chunk_ops,file_ops,probes}.scala   # per-session backend
-│   │   │   ├── repl_session.scala           # PIDE document edits, checkpoints (issued-id validation, Bug 22)
-│   │   │   ├── document_utils.scala         # overlay_query, wall-bounded settled_node_snapshot (Bug 15)
-│   │   │   ├── edit_utils.scala             # spliff diff → sequential PIDE edits (Edit_Utils.diff_edits, Bug 18)
-│   │   │   ├── thy_{info,parsing,status}.scala, json_reports.scala, repl_output.scala
-│   │   │   ├── server_utils.scala, session_manager.scala (reads ISABELLE_PARALLEL_PROOFS), vector_env.scala
+│   │   ├── src/main/scala/repl/    # `package repl`, folders by function (each path listed in etc/build.props)
+│   │   │   ├── gateway/                     # repl_backend_gateway.scala (Py4J entry point, the tagged factory, one
+│   │   │   │                                #   shared JVM), repl_backend.scala, repl_settings.scala, repl_output.scala,
+│   │   │   │                                #   json_reports.scala
+│   │   │   ├── prover/                      # session_manager.scala (reads ISABELLE_PARALLEL_PROOFS), server_utils.scala,
+│   │   │   │                                #   session_teardown.scala
+│   │   │   ├── document/                    # repl_session.scala (PIDE document edits, checkpoints, Bug 22),
+│   │   │   │                                #   document_utils.scala (overlay_query, settled_node_snapshot, Bug 15),
+│   │   │   │                                #   edit_utils.scala (spliff diff → PIDE edits, Bug 18), thy_{info,parsing,status}.scala,
+│   │   │   │                                #   backend_{lifecycle,chunk_ops,file_ops}.scala
+│   │   │   ├── queries/                     # backend_probes.scala (the overlay queries' surface)
+│   │   │   ├── build/                       # ips_build.scala, ips_global_theories.scala (the `isabelle ips_*` tools)
+│   │   │   └── memory/                      # jvm_memory.scala
 │   │   ├── src/ml/REPL.ML          # ML Query_Operations (goals / in_proof / facts / state / sledgehammer / sledgehammer_fill / fill_probe) run as PIDE overlays
-│   │   ├── src/python/             # repl_backend_gateway.py (spawns the JVM, Py4J bridge, JVM logs), thy_init.py,
-│   │   │                           #   isabelle_client.py, isabelle_repl.py, operation.py
 │   │   ├── thys/                   # IsabelleREPL.thy + generated wrapper theories
 │   │   ├── Admin/                  # init (component registration, fast no-op when done), ensure_settings.sh
 │   │   │                           #   (ML heap cap + GC logs), container_entrypoint.sh (init -> settings -> exec server)
 │   │   └── etc/build.props         # isabelle scala_build description (build.gradle: IDE-only)
 │   └── app/                        # FastAPI HTTP service
 │       ├── main.py                 # app, lifespan, middleware (request id), exception handlers, /admin page
-│       ├── api/v1/router.py        # aggregate APIRouter + compat re-exports
+│       ├── api/v1/router.py        # aggregate APIRouter (routes in registration order)
 │       ├── api/v1/deps.py          # LeasedSession / admin-token / safe-segment dependencies
 │       ├── api/v1/serializers.py   # response-shaping helpers
 │       ├── api/v1/routes/          # one module per concern: health, sessions, execution, inspection,
 │       │                           #   positional, automation (sledgehammer), checkpoints, heaps
 │       ├── api/v1/schemas/API_models.py  # Pydantic request/response models
 │       ├── core/                   # config.py (all env), logging.py (contextvars), metrics.py (Prometheus),
-│       │                           #   input_guards.py (ML-execution denylist, safe names, heap roots), diagnostic_guard.py
-│       ├── services/
+│       │                           #   validate.py (safe names, import names, heap roots), budgets.py (wall budgets),
+│       │                           #   process_tree.py (/proc trees), isabelle_env.py, uds.py
+│       ├── gateway/                # repl_backend_gateway.py (spawns the JVM, Py4J bridge, JVM logs), thy_init.py
+│       │                           #   (wrapper theories), threaded_backend.py (one worker thread per session),
+│       │                           #   backend_waits.py, backend_reaper.py
+│       ├── strict/                 # the strict mode (frozen): input_guards.py (ML-execution denylist),
+│       │                           #   diagnostic_guard.py, strict_steps.py, strict_check.py
+│       ├── smallstep/              # session.py (per-session state & small-step ops), session_ops.py, clean_start.py,
+│       │                           #   kept_runs.py, theory_parsing.py (also POST /parse_theory_header), import_coverage.py,
+│       │                           #   success_checker.py, theory_chunks.py, internal_models.py, unicode_normaliser.py
+│       ├── automation/             # sledgehammer_slots.py (tier-aware slots), sledgehammer_results.py (the classifier)
+│       ├── sorry_check/            # design A: fill_checks.py (per row), fill_lemmas.py (per lemma)
+│       ├── heaps/                  # heap_pool.py (verified per-project heaps, task-group tenancy), heap_errors.py
+│       ├── bigstep/                # build_verify.py (isabelle build big-step verifier)
+│       ├── fill/                   # the fill job: fill_sorries.py, fill_model.py, fill_stages.py, fill_results.py, ...
+│       ├── services/               # not moved yet (steps 9-10, with the memory design (B)):
 │       │   ├── session_manager.py + session_manager_helpers.py   # LRU pool, leases, cleanup_once(), gateway recovery
-│       │   ├── session.py          # per-session state & small-step ops
-│       │   ├── build_verify.py     # isabelle build big-step verifier
-│       │   ├── threaded_backend.py # serialises Py4J calls per session on one worker thread
-│       │   ├── memory_monitor.py   # cgroup memory admission
-│       │   ├── heap_pool.py        # verified per-project heaps (isabelle build -b), task-group tenancy
-│       │   ├── theory_parsing.py   # canonical theory-header parsing (also POST /parse_theory_header)
-│       │   ├── success_checker.py, theory_chunks.py, internal_models.py, unicode_normaliser.py
+│       │   ├── memory_monitor.py and the other memory modules     # cgroup memory admission, the safety net
 │       ├── static/admin.html       # admin console
 │       ├── dependencies.py         # shared SessionManager / HeapPool
 │       └── errors.py               # custom exceptions & HTTP status mapping
@@ -199,15 +210,15 @@ The former top-level `mcp_lsp_server/` / `mcp_stepwise_server/` shim packages we
 
 - **FastAPI lifespan** (`server/app/main.py`) constructs `SessionManager`, warms `ISABELLE_INITIAL_SESSIONS` sessions, starts the background cleanup task, and registers Prometheus pool gauges. An HTTP middleware attaches a request id (`X-Request-ID` header or generated) to the logging context and logs request start/finish.
 - **Session pool** (`services/session_manager.py`) keeps warm Isabelle sessions in an `OrderedDict` LRU. Each session wraps a `ThreadedBackend`, which serialises all Py4J calls on a single worker thread. The cleanup sweep (`cleanup_once()`) runs every blocking step in `asyncio.to_thread`; `/` and `/readyz` probe the gateway off the loop (Bug 16).
-- **Gateway** (`server/repl/src/python/repl_backend_gateway.py`) spawns one shared Scala JVM via `isabelle scala` and exposes factory methods on `repl.ReplBackendGateway`; JVM stdout/stderr go to `logs/gateway-jvm.log`, Py4J reads are bounded by `ISABELLE_PY4J_READ_TIMEOUT` (900 s), backend creation by `ISABELLE_TIMEOUT_SESSION_CREATE` (600 s).
+- **Gateway** (`server/app/gateway/repl_backend_gateway.py`) spawns one shared Scala JVM via `isabelle scala` and calls the tagged factory on `repl.ReplBackendGateway`; JVM stdout/stderr go to `logs/gateway-jvm.log`, Py4J reads are bounded by `ISABELLE_PY4J_READ_TIMEOUT` (900 s), backend creation by `ISABELLE_TIMEOUT_SESSION_CREATE` (600 s).
 - **Gateway recovery**: if the shared JVM dies or wedges (Bug 9 `Event_Timer` detection), `SessionManager` rebuilds the gateway on the next request; `GET /readyz` returns 503 meanwhile.
 - **Lease model**: clients acquire a session with a `lease_id` (`X-Lease-Id` header). A session has at most one lease, held by one client (a second acquire is refused); releasing it returns the session to the pool. Abandoned leased sessions are force-closed after `ISABELLE_MAX_LEASE_AGE`. Lease ids are never published (Bug 10); the admin listing is behind `X-Admin-Token`.
 - **Memory gate**: every memory design, with its rule and its reason, is in `docs/MEMORY.md` (the single source). In short: `MemoryMonitor` reads cgroup memory (minus reclaimable `inactive_file`); one plan function (`services/memory_plan.py`) decides a create and the admission facts alike, closing idle unleased sessions (largest first) only when that makes room, an idle session with no RSS reading counted unknown (a create then closes the planned sessions one at a time, a reading after each, and stops when admitted); at critical the sweep's relief closes idle unleased sessions one at a time while the tier stays critical; a close returns after its prover's exit, so one fresh reading decides, with no release ledger; a refusal is not retried (owner, 2026-11-20: the caller decides, `retry: unknown`).
 - **Wall budgets (Bug 15)**: the request `timeout` on `POST .../commands`, `verify_chunk`, `diagnostic` is a JVM wall budget — an expired command is **rolled back** and reported `success=false` with a timeout error; it never keeps running. Read-only queries (goals/facts/state) are overlay queries with their own budgets (`ISABELLE_REPL_*_TIMEOUT`) and never wait on a running command. The Python-side future timeout is request timeout + `ISABELLE_TIMEOUT_BACKEND_GRACE`.
-- **Sledgehammer**: a PIDE overlay on the current goal (`isabelle_pool_server_sledgehammer` Query_Operation); an `asyncio.Semaphore` caps in-flight sledgehammers to `ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER` to avoid OOM-killing the gateway (Bug 6). The overlay budget is the ATP timeout plus a grace of half the timeout, 30 s at least (`Backend_Probes.sledgehammer_grace_ms`, `services/sledgehammer_budget.py`); a budget expiry answers 504 `BackendTimeout` with the budget named, not a generic 500 (2026-11-09).
-- **fill_sorries, staged** (2026-11-10, `services/fill_stages.py`): per sorry, try0 (`isabelle_pool_server_fill_probe` also reports the goal, its conclusion shape and the `intro` leaf count) -> nitpick when try0 fails (a genuine counterexample makes the row `false`) -> sledgehammer per subgoal -> one `isar_proofs = true` retry when a proof did not reconstruct -> intro-split into `apply (intro conjI impI allI ballI iffI)` + `subgoal sorry` x K + `done` with a second pass on the leaves (reverted when none proved); `parallel` sibling sessions with the same imports share the targets, bounded by the slots.
+- **Sledgehammer**: a PIDE overlay on the current goal (`isabelle_pool_server_sledgehammer` Query_Operation); the tier-aware sledgehammer slots (`automation/sledgehammer_slots.py`) cap in-flight sledgehammers to `ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER` to avoid OOM-killing the gateway (Bug 6). The overlay budget is the ATP timeout plus a grace of half the timeout, 30 s at least (`Backend_Probes.sledgehammer_grace_ms`, `core/budgets.py`); a budget expiry answers 504 `BackendTimeout` with the budget named, not a generic 500 (2026-11-09).
+- **fill_sorries, staged** (2026-11-10, `fill/fill_stages.py`): per sorry, try0 (`isabelle_pool_server_fill_probe` also reports the goal, its conclusion shape and the `intro` leaf count) -> nitpick when try0 fails (a genuine counterexample makes the row `false`) -> sledgehammer per subgoal -> one `isar_proofs = true` retry when a proof did not reconstruct -> intro-split into `apply (intro conjI impI allI ballI iffI)` + `subgoal sorry` x K + `done` with a second pass on the leaves (reverted when none proved); `parallel` sibling sessions with the same imports share the targets, bounded by the slots.
 - **Big-step verification**: `BuildVerifier` writes a temporary `ROOT` and runs `isabelle build`; results are cached by SHA256. Endpoint `POST /api/v1/sessions/bigstep` (lease-free).
-- **Heap pool** (`services/heap_pool.py`, routes `heaps.py`): verified per-project heaps built with `isabelle build -b` (launcher from `ISABELLE_HOME`, else `/opt/isabelle`), task-group tenancy, destructive endpoints admin-token gated (Bug 13). Its `STATE_DIR` / `ALLOWED_ROOTS` defaults are container paths — native installs override them (README B7).
+- **Heap pool** (`heaps/heap_pool.py`, routes `heaps.py`): verified per-project heaps built with `isabelle build -b` (launcher from `ISABELLE_HOME`, else `/opt/isabelle`), task-group tenancy, destructive endpoints admin-token gated (Bug 13). Its `STATE_DIR` / `ALLOWED_ROOTS` defaults are container paths — native installs override them (README B7).
 - **Checkpoints**: issued ids only; an unknown/invalidated id fails all-or-nothing (Bug 22).
 
 ## Important environment variables
@@ -336,10 +347,10 @@ For the cross-MCP comparison harness, see `evaluation/MCP-comparison/README.md` 
 - **No authentication/authorisation** is implemented. Do not expose the server directly to untrusted networks; run it behind a firewall / SSH tunnel or a reverse proxy.
 - **Leases are the only ownership proof** on mutation paths — and they are never published: the public pool listing (`GET /api/v1/sessions`) carries no `lease_id` fields (Bug 10). The full listing lives behind `GET /api/v1/admin/sessions`, gated by `X-Admin-Token` against `ISABELLE_ADMIN_TOKEN` (empty = disabled; this is the server's only credential, opt-in). Every DELETE is audit-logged and counted (`isabelle_pool_server_sessions_force_closed_total`).
 - **CORS** admits only the origins in `ISABELLE_CORS_ORIGINS`, none by default (SRV-32); the TCP bind defaults to `127.0.0.1`, and `ISABELLE_SERVER_UDS` serves the API on a Unix socket whose directory admits only its group instead (`docs/INSTALL_MANUAL.md` B9).
-- **Code execution in client text (Bug 12).** Every endpoint that hands client Isar to the prover — `POST .../commands`, `.../verify_chunk`, `PUT .../document`, the lease-free `POST /api/v1/sessions/bigstep`, `POST .../fill_sorries` (its `text` was unguarded until 2026-10-27), and heap-pool project sources — runs `server/app/core/input_guards.reject_code_execution`, which in the strict mode (`ISABELLE_ALLOW_ML_COMMANDS=false`; permissive is the default) rejects `ML*`, `SML_*`, `setup`/`*_setup`, `declaration`, `oracle`, translation hooks, `*_file`, `compile_generated_files` with HTTP 422 (comments and string/cartouche bodies are ignored first, so prose mentioning ML passes). The denylist is shared with `diagnostic_guard.py` (which additionally allowlists the leading keyword for `/diagnostic`). Policy switch: `ISABELLE_ALLOW_ML_COMMANDS` (default true, permissive, since 2026-11-16, owner MD0) — with it true **any client can execute arbitrary code in the container**; the MCP tools go through the same endpoints, so the guard covers them too. Theory and import names quoted into generated headers are validated (`validate_import_names`, Bug 23) so a name containing `"` cannot inject commands.
+- **Code execution in client text (Bug 12).** Every endpoint that hands client Isar to the prover — `POST .../commands`, `.../verify_chunk`, `PUT .../document`, the lease-free `POST /api/v1/sessions/bigstep`, `POST .../fill_sorries` (its `text` was unguarded until 2026-10-27), and heap-pool project sources — runs `server/app/strict/input_guards.reject_code_execution`, which in the strict mode (`ISABELLE_ALLOW_ML_COMMANDS=false`; permissive is the default) rejects `ML*`, `SML_*`, `setup`/`*_setup`, `declaration`, `oracle`, translation hooks, `*_file`, `compile_generated_files` with HTTP 422 (comments and string/cartouche bodies are ignored first, so prose mentioning ML passes). The denylist is shared with `diagnostic_guard.py` (which additionally allowlists the leading keyword for `/diagnostic`). Policy switch: `ISABELLE_ALLOW_ML_COMMANDS` (default true, permissive, since 2026-11-16, owner MD0) — with it true **any client can execute arbitrary code in the container**; the MCP tools go through the same endpoints, so the guard covers them too. Theory and import names quoted into generated headers are validated (`validate_import_names`, Bug 23) so a name containing `"` cannot inject commands.
 - **Heap pool inputs (Bug 13).** `task_group`, `session_name`, image `session`/`platform` must match `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`; `project` must resolve under `ISABELLE_HEAP_POOL_ALLOWED_ROOTS` (default `/app:/root/.isabelle`); manifest and image paths are containment-checked before write/delete; project theories are scanned for code-executing commands before `isabelle build`. The destructive heap endpoints require `X-Admin-Token`; `POST /api/v1/heaps/build` stays open (owner decision) but is path-restricted.
 - **The admin console (tracker SEC-1, fixed 2026-11-16, Bug 51):** `GET /admin` no longer carries `ISABELLE_ADMIN_TOKEN`; the console asks for the token and keeps it in the tab's sessionStorage. The page itself is unauthenticated, so keep the port on the trusted network; a real admin login is future work.
-- **Sledgehammer and big-step builds** can spawn external ATP provers and consume large amounts of memory/CPU. The sledgehammer semaphore and the cgroup memory gate limit abuse (`BuildVerifier` is *not* wired to the memory gate; the per-process `ML_OPTIONS --maxheap` cap is the only bound on builds), but resource exhaustion is still possible from trusted clients.
+- **Sledgehammer and big-step builds** can spawn external ATP provers and consume large amounts of memory/CPU. The sledgehammer slots and the cgroup memory gate limit abuse (`BuildVerifier` is *not* wired to the memory gate; the per-process `ML_OPTIONS --maxheap` cap is the only bound on builds), but resource exhaustion is still possible from trusted clients.
 - **MCP servers** run with the privileges of the user invoking them and have access to the underlying Isabelle session. Treat MCP connections as trusted; the streamable-HTTP transports bind 127.0.0.1 by default.
 - `.env` is not tracked; `.env.example` is. `evaluation/MCP-comparison/{deepseek_api,iq_token}.txt` are gitignored eval credentials — never commit them or reuse them as real credentials.
 

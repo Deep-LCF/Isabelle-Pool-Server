@@ -34,7 +34,7 @@ LIMIT_MB = 14336  # 85 %: 12185.6 MB; the floor 512 MB
 class _NoWaitGateway(_FakeGateway):
     """The fake gateway without its 0.3 s creation delay; counts prover starts."""
 
-    def get_repl_backend_with_initial_theories(self, **kw: Any) -> Any:
+    def _new_backend(self, **kw: Any) -> Any:
         self.created += 1
         return _FakeRaw()
 

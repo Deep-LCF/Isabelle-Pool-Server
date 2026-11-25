@@ -13,8 +13,8 @@ DOC = ROOT / "docs" / "MEMORY.md"
 
 def _code_names() -> set:
     texts = [ROOT / "server/app/core/config.py",
-             ROOT / "server/repl/src/main/scala/repl/repl_settings.scala",
-             ROOT / "server/repl/src/main/scala/repl/repl_backend_gateway.scala"]
+             ROOT / "server/repl/src/main/scala/repl/gateway/repl_settings.scala",
+             ROOT / "server/repl/src/main/scala/repl/gateway/repl_backend_gateway.scala"]
     return {n for t in texts for n in re.findall(r"ISABELLE_[A-Z0-9_]+", t.read_text())}
 
 

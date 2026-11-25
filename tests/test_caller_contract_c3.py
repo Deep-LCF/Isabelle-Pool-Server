@@ -13,8 +13,9 @@ from typing import Any, Dict, List
 import pytest
 
 from server.app.errors import SessionGone, SessionPoisoned
-from server.app.services import fill_sorries as fs
-from server.app.services import fill_stages as st
+from server.app.fill import fill_cuts
+from server.app.fill import fill_sorries as fs
+from server.app.fill import fill_stages as st
 from server.app.services.memory_policy import MemoryPolicyMixin
 from server.app.services.session_manager_helpers import SessionManagerHelpersMixin
 from tests.test_fill_stages import _job
@@ -55,7 +56,7 @@ def test_g19_a_lost_session_is_an_error_that_says_whose() -> None:
     assert "job's session was discarded" in own and "helper session" in helper
     assert "your own session is intact" in helper
     job.cancelled, job.error = True, own
-    st.close_rows(job)
+    fill_cuts.close_rows(job)
     assert job.status == "error"
     assert all(r.reason and "not tried" in r.reason for r in job.results if r.outcome == "skipped")
 
@@ -63,7 +64,7 @@ def test_g19_a_lost_session_is_an_error_that_says_whose() -> None:
 def test_g19_a_cancelled_job_stays_cancelled() -> None:
     job = _job()
     job.cancelled = True
-    st.close_rows(job)
+    fill_cuts.close_rows(job)
     assert job.status == "cancelled"
     assert all(r.reason == "cancelled before this sorry was tried" for r in job.results
                if r.outcome == "skipped")

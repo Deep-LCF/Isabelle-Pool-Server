@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Sequence
 
-from server.app.services import fill_checks
+from server.app.sorry_check import fill_checks
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job
 
@@ -164,8 +164,8 @@ def test_a2_a_release_or_close_does_not_load_and_confirms_nothing() -> None:
 def test_a2_where_each_proof_stands_in_the_patched_text() -> None:
     """A split's leaves stand on the lines of their ``subgoal`` (a two-line leaf moves the next one
     down); a target's proof from its ``sorry``'s column to the end of its replacement."""
-    from server.app.services import fill_final, fill_patch, fill_splits  # pylint: disable=import-outside-toplevel
-    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_final, fill_patch, fill_splits  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_sorries as fs  # pylint: disable=import-outside-toplevel
     text = 'lemma a: "A & B & C" sorry\nlemma d: "D" sorry\n'
     cmds = [C(0, "lemma", 1), C(1, "sorry", 1, 22), C(2, "lemma", 2), C(3, "sorry", 2, 14)]
     job = fs.FillJob(session_id="s", text=text, timeout_s=5, max_total_s=60.0, provers="",
@@ -200,7 +200,7 @@ def test_a2_where_each_proof_stands_in_the_patched_text() -> None:
 def test_a6_m6_a_replacement_other_than_the_text_its_check_accepted_is_not_used() -> None:
     """``run_target``'s last word (``fill_checks.accept``): a composed replacement is used only when
     it is exactly the text the step's check accepted (kills M6: ``accept`` ignores the text)."""
-    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_sorries as fs  # pylint: disable=import-outside-toplevel
     job = fs.FillJob(session_id="s", text=tir.THREE, timeout_s=5, max_total_s=60.0, provers="",
                      targets=fs.extract_targets(tir.THREE_CMDS))
     row = job.results[0]
@@ -215,8 +215,8 @@ def test_a6_m11_a_late_step_whose_check_ran_on_another_text_is_not_used() -> Non
     """J1's late step (``fill_results.late_step``): its proof is the row's only when its check
     ran on that very replacement (kills M11: the ``checked == rep`` guard dropped)."""
     import concurrent.futures  # pylint: disable=import-outside-toplevel
-    from server.app.services import fill_results  # pylint: disable=import-outside-toplevel
-    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_results  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_sorries as fs  # pylint: disable=import-outside-toplevel
     job = fs.FillJob(session_id="s", text=tir.THREE, timeout_s=5, max_total_s=60.0, provers="",
                      targets=fs.extract_targets(tir.THREE_CMDS))
     fut: "concurrent.futures.Future[Any]" = concurrent.futures.Future()

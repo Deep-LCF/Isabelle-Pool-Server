@@ -17,12 +17,12 @@ from fastapi.testclient import TestClient
 
 from server.app.dependencies import get_heap_pool, get_session_manager
 from server.app.main import app
-from server.app.services import backend_waits
+from server.app.gateway import backend_waits
 from server.app.services.session_memory import MemoryAwareSession
 from tests.test_memory_api import LEASE, SID, _Backend, _HeapPool, _Manager
 
 ROOT = Path(__file__).resolve().parents[1]
-SCALA = ROOT / "server/repl/src/main/scala/repl/document_utils.scala"
+SCALA = ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala"
 
 
 def _scala_outdated_text() -> str:
@@ -93,7 +93,7 @@ def test_ir55_the_slot_wait_shares_the_requests_deadline() -> None:
 
     from server.app.api.v1 import deps
     from server.app.errors import SlotsBusyError
-    from server.app.services.sledgehammer_slots import SledgehammerSlots
+    from server.app.automation.sledgehammer_slots import SledgehammerSlots
 
     slots = SledgehammerSlots(SimpleNamespace(memory_management_enabled=False), max_slots=1)
     slots.running = 1  # every slot taken elsewhere

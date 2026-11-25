@@ -30,12 +30,14 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol
 
 from server.app.core.config import Memory, Repl, Timeouts
 from server.app.core.logging import get_logger
-from server.app.services.internal_models import SessionStatus
+from server.app.smallstep.internal_models import SessionStatus
 from server.app.services.memory_monitor import proc_matches, read_starttime
-from server.app.services.session import _Isabelle_Session
-from server.app.services.threaded_backend import T, ThreadedBackend
-from server.app.services import backend_waits, memory_gc, oom_ranking, sledgehammer_budget
-from server.repl.src.python import process_tree
+from server.app.smallstep.session import _Isabelle_Session
+from server.app.gateway.threaded_backend import T, ThreadedBackend
+from server.app.services import memory_gc, oom_ranking
+from server.app.gateway import backend_waits
+from server.app.core import budgets
+from server.app.core import process_tree
 
 logger = get_logger(__name__)
 
@@ -357,7 +359,7 @@ class SessionFillMixin:  # pylint: disable=too-few-public-methods
                     int(max_proofs),
                     str(provers or ""),
                 ),
-                timeout=http_timeout or sledgehammer_budget.http_wait_at_s(timeout_s),
+                timeout=http_timeout or budgets.http_wait_at_s(timeout_s),
             )
             try:
                 parsed = json.loads(result) if result else None
@@ -391,7 +393,7 @@ class SessionFillMixin:  # pylint: disable=too-few-public-methods
             result = self._call_backend(
                 lambda: self.backend.raw.fill_probe_at_command(
                     int(index), int(subgoal), int(try0_s), int(nitpick_s)),
-                timeout=http_timeout or sledgehammer_budget.fill_probe_wait_s(try0_s, nitpick_s),
+                timeout=http_timeout or budgets.fill_probe_wait_s(try0_s, nitpick_s),
             )
             try:
                 parsed = json.loads(result) if result else None

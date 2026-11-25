@@ -21,7 +21,8 @@ from server.app.core.config import Memory
 from server.app.dependencies import get_session_manager
 from server.app.main import app
 from server.app.services import memory_monitor as mm
-from server.app.services import oom_ranking, safety_net, session_ops
+from server.app.services import oom_ranking, safety_net
+from server.app.smallstep import session_ops
 from server.app.services.session_manager import SessionManager
 from tests import test_isolation_round as tir
 
@@ -363,8 +364,8 @@ def test_f3_the_sweep_ranks_the_pool(proc: Path) -> None:
 
 
 def test_f3_builds_are_marked_when_they_start(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    from server.app.services.build_verify import BuildVerifier  # pylint: disable=import-outside-toplevel
-    from server.app.services.heap_pool import HeapPool  # pylint: disable=import-outside-toplevel
+    from server.app.bigstep.build_verify import BuildVerifier  # pylint: disable=import-outside-toplevel
+    from server.app.heaps.heap_pool import HeapPool  # pylint: disable=import-outside-toplevel
 
     marked: List[int] = []
     monkeypatch.setattr(oom_ranking, "mark_build", lambda p: marked.append(p.pid))
@@ -392,7 +393,7 @@ def test_f3_builds_are_marked_when_they_start(monkeypatch: pytest.MonkeyPatch, t
 
 
 def test_f3_solvers_are_ranked_by_the_sledgehammer_sampler(proc: Path) -> None:
-    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_sorries as fs  # pylint: disable=import-outside-toplevel
 
     mgr = fs.FillJobMixin.__new__(fs.FillJobMixin)
     mgr.gateway = type("G", (), {"process": type("P", (), {"pid": GW})()})()

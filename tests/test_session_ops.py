@@ -1,4 +1,4 @@
-"""SRV-26: one operation per session at a time (``server/app/services/session_ops.py``).
+"""SRV-26: one operation per session at a time (``server/app/smallstep/session_ops.py``).
 
 No Isabelle: operations are plain functions that sleep and record when they ran. The route
 check uses the memory-API harness (a canned session behind the real app).
@@ -15,7 +15,7 @@ from typing import Any, List, Tuple
 import pytest
 
 from server.app.errors import SessionBusyError
-from server.app.services import session_ops
+from server.app.smallstep import session_ops
 
 from test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness + fixture)
 from test_memory_api import api  # noqa: F401  pylint: disable=unused-import
@@ -172,7 +172,7 @@ FILL_CLOSE_PATHS = {"backend_waits.discard_if_poisoned", "discard_if_poisoned"}
 
 def test_no_session_route_reaches_the_backend_without_the_lock():
     bad = []
-    for path in sorted(ROUTES.glob("*.py")):
+    for path in sorted(ROUTES.rglob("*.py")):
         for line, label in _calls_with_session(ast.parse(path.read_text(encoding="utf-8"))):
             if (path.name, label) not in ALLOWED:
                 bad.append(f"{path.name}:{line} {label}")
@@ -180,10 +180,10 @@ def test_no_session_route_reaches_the_backend_without_the_lock():
 
 
 def test_the_fill_job_reaches_the_session_only_through_the_lock():
-    services = ROUTES.parents[2] / "services"
+    fill = ROUTES.parents[2] / "fill"
     bad = []
     for name in ("fill_sorries.py", "fill_stages.py"):
-        tree = ast.parse((services / name).read_text(encoding="utf-8"))
+        tree = ast.parse((fill / name).read_text(encoding="utf-8"))
         bad += [f"{name}:{line} {label}" for line, label in _calls_with_session(tree)
                 if label not in FILL_CLOSE_PATHS]
     assert not bad, "use session_ops.start_op / run_op: " + ", ".join(bad)

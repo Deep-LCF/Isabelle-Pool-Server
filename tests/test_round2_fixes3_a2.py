@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
 
-from server.app.services import success_checker as sc
+from server.app.automation import sledgehammer_results as sc
 from tests.test_sorry_check_record import WORKER, answers
 
 #: what REPL.ML's tip query answers now for a clean ``apply`` suggestion (a goal with two subgoals)

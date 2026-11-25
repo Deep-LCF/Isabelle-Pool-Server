@@ -1,8 +1,9 @@
 """Gateway JVM leak probe: create and end session backends over and over in one
 gateway JVM and measure what the JVM keeps afterwards.
 
-Runs against any checkout (also one without the fixes), so the same script gives
-the before/after comparison:
+Runs against this checkout's gateway, with the factory the server uses (tagged
+backends; after every cycle the reaper forgets the ended ones, as the server's
+sweep does):
 
     ISABELLE_HOME=... python -m tests.gateway_leak_probe --cycles 10 --out report.json
 
@@ -13,8 +14,7 @@ per cycle each:
   start_fail  Session_Start fails (undefined session)
   load_fail   the session starts, its initial use_theories fails (missing file)
   abandon     the backend is created and the caller gives up on it, as the server
-              does after a creation timeout: on a gateway with tagged backends it
-              calls close_backend(tag), on an older one it just drops it
+              does after a creation timeout: it calls close_backend(tag)
   prover_killed  the session's poly is killed (SIGKILL), then the backend exit()s:
               Session.stop completes, Session_Stop reports the nonzero return code
               as an error; this must not count as a failed stop
@@ -165,7 +165,7 @@ class Jcmd:
 
 class Probe:
     def __init__(self, theory_dir: Path):
-        from server.repl.src.python import repl_backend_gateway as gw_mod
+        from server.app.gateway import repl_backend_gateway as gw_mod
 
         self.gw_mod = gw_mod
         self.gw = gw_mod.ReplBackendGatewayProcess()
@@ -173,14 +173,9 @@ class Probe:
         self.java_pid = find_java_pid(self.gw.process.pid)
         self.jcmd = Jcmd(gw_mod.isabelle_executable, self.java_pid)
         self.theory = str(theory_dir / PROBE_THEORY)
-        self.tagged = self._has("get_repl_backend_tagged")
         self.seq = 0
         self.jvm_log = gw_mod._gateway_log_dir() / "gateway-jvm.log"
         self.jvm_log_offset = self.jvm_log.stat().st_size if self.jvm_log.exists() else 0
-
-    def _has(self, method: str) -> bool:
-        cls = self.jvm.java.lang.Class.forName("repl.ReplBackendGateway")
-        return any(m.getName() == method for m in cls.getMethods())
 
     def _jlist(self, items: List[str]):
         lst = self.jvm.java.util.ArrayList()
@@ -189,10 +184,17 @@ class Probe:
         return lst
 
     def _create(self, theories: List[str], field: str = "HOL", tag: Optional[str] = None):
+        """A backend from the server's factory: tagged (the tag is registered before the
+        prover starts)."""
         args = (True, False, 10, self._jlist(theories), field, self._jlist([]))
-        if tag is not None:
-            return self.jvm.repl.ReplBackendGateway.get_repl_backend_tagged(tag, *args)
-        return self.jvm.repl.ReplBackendGateway.get_repl_backend_with_initial_theories(*args)
+        return self.jvm.repl.ReplBackendGateway.get_repl_backend_tagged(
+            tag or f"leak-probe-{self.seq}", *args)
+
+    def _reap(self) -> None:
+        """The server's sweep: the registry forgets the backends that ended (and stops any
+        still running that no live session owns; the probe holds none after a cycle)."""
+        fence = self.jvm.repl.ReplBackendGateway.reap_fence()
+        self.jvm.repl.ReplBackendGateway.reap_backends(self._jlist([]), fence)
 
     def _expect_failure(self, theories: List[str], field: str) -> str:
         try:
@@ -233,15 +235,10 @@ class Probe:
         elif scenario == "load_fail":
             note = self._expect_failure(["/nonexistent/leak_probe/Missing_Theory"], "HOL")
         elif scenario == "abandon":
-            if self.tagged:
-                tag = f"leak-probe-{self.seq}"
-                backend = self._create([self.theory], tag=tag)
-                del backend
-                note = f"close_backend={self.jvm.repl.ReplBackendGateway.close_backend(tag)}"
-            else:
-                backend = self._create([self.theory])
-                del backend
-                note = "dropped"
+            tag = f"leak-probe-{self.seq}"
+            backend = self._create([self.theory], tag=tag)
+            del backend
+            note = f"close_backend={self.jvm.repl.ReplBackendGateway.close_backend(tag)}"
         elif scenario == "prover_killed":
             backend = self._create([self.theory])
             for pid in _descendants(self.java_pid):
@@ -266,6 +263,7 @@ class Probe:
             del backend
         else:
             raise ValueError(scenario)
+        self._reap()
         return {"note": note}
 
     def measure(self) -> Dict[str, Any]:
@@ -310,7 +308,7 @@ def run(cycles: int, scenarios: List[str], lemmas: int, settle: float,
         _write_probe_theory(Path(d), lemmas)
         probe = Probe(Path(d))
         report: Dict[str, Any] = {
-            "tagged_gateway": probe.tagged, "java_pid": probe.java_pid,
+            "java_pid": probe.java_pid,
             "cycles": cycles, "lemmas": lemmas, "steps": [],
         }
         try:
@@ -327,10 +325,7 @@ def run(cycles: int, scenarios: List[str], lemmas: int, settle: float,
                                 seconds=round(time.time() - t0, 1), **probe.measure())
                     report["steps"].append(step)
                     print(json.dumps(step), flush=True)
-            report["fatal_error"] = (
-                probe.jvm.repl.ReplBackendGateway.fatal_error()
-                if probe._has("fatal_error") else None
-            )
+            report["fatal_error"] = probe.jvm.repl.ReplBackendGateway.fatal_error()
             report["alive"] = bool(probe.jvm.repl.ReplBackendGateway.alive())
             last = report["steps"][-1] if report["steps"] else report["baseline"]
             waited = 0.0

@@ -228,7 +228,7 @@ def test_a3_a_load_as_the_first_call_resets_once(world: Any) -> None:
     loads: list = []
 
     def load_document(text: str, *_a: Any, **_k: Any) -> Any:  # the reset path of a real load
-        from server.app.services import strict_steps  # pylint: disable=import-outside-toplevel
+        from server.app.strict import strict_steps  # pylint: disable=import-outside-toplevel
         loads.append(sess.backend.resets)
         strict_steps.reset_document(sess, "the load's reset", unrun_safe=True)
         sess.last_chunk_report = {"report": NO_SORRY_REPORT, "execution_time": 0.0, "timestamp": 0.0}
@@ -299,9 +299,9 @@ import asyncio  # noqa: E402
 import threading  # noqa: E402
 from typing import Callable, List, Optional  # noqa: E402
 
-from server.app.services import fill_sorries as fs  # noqa: E402
-from server.app.services import session_ops  # noqa: E402
-from server.app.services.sledgehammer_slots import SledgehammerSlots  # noqa: E402
+from server.app.fill import fill_sorries as fs  # noqa: E402
+from server.app.smallstep import session_ops  # noqa: E402
+from server.app.automation.sledgehammer_slots import SledgehammerSlots  # noqa: E402
 
 
 def _cmd(i: int, kind: str, line: int, col: int = 1) -> Dict[str, Any]:
@@ -372,7 +372,6 @@ class _FMgr(fs.FillJobMixin):
         self.memory = _Monitor()
         self.memory_management_enabled = True
         self.slots = SledgehammerSlots(self, n_slots)
-        self.sledgehammer_sem = None
 
     def memory_facts(self, snap: Any = None) -> Dict[str, Any]:
         return {"state": "ok", "retry_after_s": 5}

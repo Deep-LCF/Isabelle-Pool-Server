@@ -16,7 +16,7 @@ import concurrent.futures
 import uuid
 from types import SimpleNamespace
 
-from server.app.services.session import _Isabelle_Session
+from server.app.smallstep.session import _Isabelle_Session
 
 
 _DOC_V1 = "theory Foo imports Main begin\nlemma True by simp\nend"

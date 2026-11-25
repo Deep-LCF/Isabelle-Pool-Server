@@ -5,7 +5,7 @@ from datetime import datetime
 from fastapi import APIRouter, Request
 
 from server.app.core.config import API
-from server.app.core.input_guards import ml_mode
+from server.app.strict.input_guards import ml_mode
 from server.app.core.logging import get_logger
 from server.app.errors import Retry, State
 

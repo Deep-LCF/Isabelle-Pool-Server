@@ -22,7 +22,8 @@ def test_an_initial_theory_with_an_error_fails_the_creation(
     jl = gw.gateway.jvm.java.util.ArrayList()
     jl.add(str(tmp_path / "Bad_Init"))
     with pytest.raises(Exception) as failed:
-        gw.get_repl_backend_with_initial_theories(False, False, 1, jl, "HOL")
+        gw.get_repl_backend_tagged("live-bad-init", False, False, 1, jl, "HOL",
+                                   gw.gateway.jvm.java.util.ArrayList())
     text = str(failed.value)
     at = text.find("initial theory")
     print("\ncreation error:", text[at:at + 300])

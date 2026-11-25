@@ -16,8 +16,9 @@ import time
 from typing import Any, Dict
 
 from server.app.errors import SessionPoisoned
-from server.app.services import fill_final, fill_splits, memory_suspension
-from server.app.services import fill_sorries as fs
+from server.app.services import memory_suspension
+from server.app.fill import fill_final, fill_splits
+from server.app.fill import fill_sorries as fs
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess, _hammer
 from tests.test_fill_sorry_fix2 import _ans, _chain

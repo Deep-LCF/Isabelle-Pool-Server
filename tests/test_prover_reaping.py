@@ -35,9 +35,9 @@ from server.app.errors import GatewayUnavailable
 from server.app.services.memory_monitor import read_starttime
 from server.app.services.session_manager import SessionManager
 from server.app.services.session_memory import MemoryAwareSession
-from server.app.services.threaded_backend import ThreadedBackend
-from server.repl.src.python import process_tree
-from server.repl.src.python import repl_backend_gateway as gw_mod
+from server.app.gateway.threaded_backend import ThreadedBackend
+from server.app.core import process_tree
+from server.app.gateway import repl_backend_gateway as gw_mod
 
 pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux"), reason="process trees are read from /proc"

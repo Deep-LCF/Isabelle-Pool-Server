@@ -47,7 +47,7 @@ class Server:
     # verdict and any client can run code as the server's account (security comes from
     # isolation: an API limited to its users, no secrets in a prover's environment). false is
     # the STRICT mode, best effort with known holes (docs/ISSUES.md SRV-36, SRV-37; frozen, owner
-    # 2026-11-19): server.app.core.input_guards refuses ML,
+    # 2026-11-19): server.app.strict.input_guards refuses ML,
     # ML tactics and antiquotations, file IO, code_printing and axiomatization with 422, and
     # big-step refuses cheats, unnamed goals and oracles (strict_check.py). Responses report
     # the mode as `ml_mode` (MD2).
@@ -122,7 +122,7 @@ class Heap:
     DEFAULT_TASK_GROUP: Final = "default"
     # The Isabelle tool every server-run build uses (big-step, the heap pool): our
     # component's `ips_build`, Isabelle's `build` without the user's preferences file
-    # (server/repl/src/main/scala/repl/ips_build.scala; REPL-33). Same name there.
+    # (server/repl/src/main/scala/repl/build/ips_build.scala; REPL-33). Same name there.
     BUILD_TOOL: Final = "ips_build"
     # Our component's tool that prints the theory names Isabelle resolves to a global theory
     # (`Main`, `Pure`, ...): big-step refuses them as `theory_name` (IR-20, SRV-27).
@@ -246,7 +246,7 @@ class Memory:
 
 class Timeouts:
     # The largest request `timeout` any request model accepts (422 above it; REPL-23, D11).
-    # The derived Py4J read timeout is built from it (server/app/services/backend_waits.py).
+    # The derived Py4J read timeout is built from it (server/app/gateway/backend_waits.py).
     REQUEST_CAP_S: Final        = float(os.getenv("ISABELLE_REQUEST_TIMEOUT_CAP", "3600.0"))
     # The largest sledgehammer budget a request accepts (interactive and fill, 1-300 s), and
     # the fill probe's largest try0 / nitpick budgets: the request models and the backend wait

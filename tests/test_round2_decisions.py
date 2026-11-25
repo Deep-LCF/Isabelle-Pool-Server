@@ -60,7 +60,9 @@ def test_r3_no_memory_answer_text_prescribes_a_wait():
     """The words a memory refusal carries leave the choice to the caller."""
     import inspect  # noqa: PLC0415
 
-    from server.app.services import build_verify, memory_policy, sledgehammer_slots  # noqa: PLC0415
+    from server.app.services import memory_policy  # noqa: PLC0415
+    from server.app.automation import sledgehammer_slots  # noqa: PLC0415
+    from server.app.bigstep import build_verify  # noqa: PLC0415
     for mod in (memory_policy, sledgehammer_slots, build_verify):
         src = inspect.getsource(mod).lower()
         assert "try again later" not in src, mod.__name__
@@ -117,7 +119,7 @@ def test_r3_a_refused_create_reads_memory_once_and_never_waits(monkeypatch):
 
 def test_r2_the_allowance_is_the_larger_of_one_second_and_five_percent():
     from server.app.core.config import Timeouts  # noqa: PLC0415
-    from server.app.services.build_verify import setup_allowance  # noqa: PLC0415
+    from server.app.bigstep.build_verify import setup_allowance  # noqa: PLC0415
     assert Timeouts.BIGSTEP_SETUP_ALLOWANCE_S == 1.0
     assert Timeouts.BIGSTEP_SETUP_ALLOWANCE_FRACTION == 0.05
     assert setup_allowance(10.0) == 1.0     # short requests: the 1 s floor
@@ -175,7 +177,7 @@ def _heap_client(check: Any) -> Any:
 
         async def build(self, *a: Any, **k: Any) -> Any:
             started.append("build")
-            from server.app.services.heap_pool import HeapBuildInProgress  # noqa: PLC0415
+            from server.app.heaps.heap_errors import HeapBuildInProgress  # noqa: PLC0415
             raise HeapBuildInProgress("stub: the test stops here")
 
     app.dependency_overrides[get_session_manager] = lambda: sm

@@ -6,24 +6,25 @@ import uuid
 from collections import OrderedDict
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
-from server.repl.src.python.repl_backend_gateway import ReplBackend, ReplBackendGatewayProcess
-from server.repl.src.python.thy_init import ThyInit
+from server.app.gateway.repl_backend_gateway import ReplBackend, ReplBackendGatewayProcess
+from server.app.gateway.thy_init import ThyInit
 from server.app.core.config import Memory, Server, Timeouts
 from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
-from server.app.errors import GatewayUnavailable, PoolExhausted, SessionBusyError, SessionStartError
-from server.app.services.backend_reaper import BackendReaperMixin
-from server.app.services import clean_start, memory_gc, memory_plan, oom_ranking
+from server.app.errors import GatewayUnavailable, SessionBusyError, SessionStartError
+from server.app.gateway.backend_reaper import BackendReaperMixin
+from server.app.services import memory_gc, memory_plan, oom_ranking
+from server.app.smallstep import clean_start
 from server.app.services.memory_monitor import MemoryMonitor
-from server.app.services.fill_sorries import FillJobMixin
+from server.app.fill.fill_sorries import FillJobMixin
 from server.app.services.memory_policy import MemoryPolicyMixin
-from server.app.services.session import SessionStatus, _Isabelle_Session
+from server.app.smallstep.session import SessionStatus, _Isabelle_Session
 from server.app.services.session_memory import MemoryAwareSession
-from server.app.services.sledgehammer_slots import SledgehammerSlots
-from server.app.services.threaded_backend import ThreadedBackend
+from server.app.automation.sledgehammer_slots import SledgehammerSlots
+from server.app.gateway.threaded_backend import ThreadedBackend
 
 from pathlib import Path
-from server.app.services.build_verify import BuildVerifier
+from server.app.bigstep.build_verify import BuildVerifier
 from server.app.services.session_manager_helpers import (
     SessionManagerHelpersMixin,
     _gateway_lock,
@@ -64,9 +65,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
 
         # Bound concurrent sledgehammer (heavy ML) calls server-wide. Without
         # this, a burst of simultaneous sledgehammers spikes memory and can
-        # OOM-kill the shared gateway JVM (see docs/ISSUES.md). Lazily bound to the
-        # running loop on first use.
-        self.sledgehammer_sem = asyncio.Semaphore(Server.MAX_CONCURRENT_SLEDGEHAMMER)
+        # OOM-kill the shared gateway JVM (see docs/ISSUES.md).
         self.max_concurrent_sledgehammer = Server.MAX_CONCURRENT_SLEDGEHAMMER
         self.slots = SledgehammerSlots(self, Server.MAX_CONCURRENT_SLEDGEHAMMER)
 
@@ -279,55 +278,15 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 raise RuntimeError(f"{where}: failed to create session object for session {session_id}: {e}") from e
 
             try:
-                evict_targets: List[Tuple[uuid.UUID, _Isabelle_Session]] = []
-                pool_full = False
+                # The admission plan reserved this session's place in the pool before its prover
+                # started (memory_plan.admit_create), so it is registered with no second check of
+                # the pool's size (tests/test_create_pool_bound.py).
                 with self._lock:
                     self._lru[session_id] = session
                     self._creating_tags.discard(tag)  # owned by the registry from now on
                     if lease_id is not None:
                         session.acquire_lease(lease_id)
                     self._lru.move_to_end(session_id, last=True)
-                    # Evict excess sessions, but SKIP sessions that are
-                    # actively processing a request or exclusively leased.
-                    while len(self._lru) > self.pool_size:
-                        # Walk LRU oldest-first looking for an idle candidate.
-                        candidate_id: Optional[uuid.UUID] = None
-                        for sid in self._lru:
-                            if sid == session_id:
-                                continue  # never evict the one we just created
-                            s = self._lru[sid]
-                            if not s.in_use and not s.leased:
-                                candidate_id = sid
-                                break
-                        if candidate_id is None:
-                            # Every session is in-use or leased — undo our
-                            # insertion; the (blocking) close happens OUTSIDE
-                            # the lock so other requests are not stalled.
-                            self._lru.pop(session_id, None)
-                            pool_full = True
-                            break
-                        evict_targets.append((candidate_id, self.pop_ended_locked(candidate_id, (
-                            "the server evicted it to make room: the pool was full and it was idle"))))
-                if pool_full:
-                    metrics.pool_exhausted.labels("all_busy").inc()
-                    await asyncio.to_thread(session.close)
-                    raise PoolExhausted(
-                        f"Session pool is full ({self.pool_size} sessions) "
-                        f"and all sessions are actively processing requests or leased; nothing "
-                        f"was created. Whether a retry helps is unknown: the caller decides (or "
-                        f"raises ISABELLE_POOL_SIZE)."
-                    )
-                # Close evicted sessions OUTSIDE the lock.
-                for oldest_id, oldest in evict_targets:
-                    try:
-                        with logging_context(session_id=oldest_id, field=oldest.field):
-                            logger.info("evicting idle LRU session because pool is full")
-                            await asyncio.to_thread(oldest.close)
-                            metrics.sessions_evicted.labels("lru").inc()
-                    except Exception:
-                        logger.exception("failed to close evicted session session_id=%s", oldest_id)
-            except PoolExhausted:
-                raise  # propagate without wrapping
             except Exception as e:
                 await asyncio.to_thread(session.close)
                 logger.exception("failed to register session session_id=%s", session_id)
@@ -362,16 +321,6 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
             timeout=timeout,
             admit=lambda within=None: self.build_admit("bigstep", within),  # bounded (E1)
         )
-
-    async def create_session(
-        self,
-        theories: Optional[List[str]] = None,
-        field: str = Server.DEFAULT_FIELD,
-    ) -> _Isabelle_Session:
-        try:
-            return await self._create_session(theories, field)
-        except Exception as e:  # pool full, memory and gateway keep their 503 (G24)
-            raise self.start_failed(self._where("create_session"), e) from e
 
     async def create_leased_session(
         self,
@@ -424,33 +373,6 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 lease_id,
             )
             return session
-        return None
-
-    def find_session(
-        self,
-        theories: Optional[List[str]] = None,
-        field: Optional[str] = None,
-        reuse_dirty: bool = True,
-    ) -> Optional[_Isabelle_Session]:
-        target_key = self.build_dependency_key(theories, field)
-        with self._lock:
-            for sid, session in reversed(self._lru.items()):
-                if session.status != SessionStatus.ACTIVE:
-                    continue
-                if session.leased:
-                    continue
-                if session.dependency_key != target_key:
-                    continue
-                if not reuse_dirty and len(session.command_history) > 0:
-                    continue
-                # Match found — promote to MRU
-                self._lru.move_to_end(sid, last=True)
-                logger.info(
-                    "found existing session session_id=%s dependency_key=%s",
-                    sid,
-                    target_key[:12],
-                )
-                return session
         return None
 
     async def acquire_session(

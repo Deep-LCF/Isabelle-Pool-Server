@@ -9,8 +9,8 @@ from __future__ import annotations
 from typing import Any, Dict, Optional, Tuple
 
 from server.app.errors import Retry, State
-from server.app.services.backend_waits import ERROR_KIND_PROBE_FAILED, ERROR_KIND_SESSION_POISONED
-from server.app.services.success_checker import ERROR_KIND_PROVER_DIED
+from server.app.errors import ERROR_KIND_PROBE_FAILED, ERROR_KIND_SESSION_POISONED
+from server.app.errors import ERROR_KIND_PROVER_DIED
 
 Outcome = Tuple[Optional[str], Optional[str]]
 GONE = (ERROR_KIND_PROVER_DIED, ERROR_KIND_SESSION_POISONED)

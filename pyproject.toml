@@ -34,6 +34,13 @@ dev = [
     "isort",
     "black",
     "mypy",
+    # The layering gate (tests/test_import_layers.py; [tool.importlinter] below), pinned.
+    # 2.16 is the last release from the original repository (2.17 moved it; PyPI flags the
+    # change of provenance) and grimp 3.19 the version it was tested with.
+    "import-linter==2.16",
+    "grimp==3.19",
+    # The import rewriting of a module move (a libcst codemod, never a regex script).
+    "libcst==1.9.0",
 ]
 
 [tool.setuptools]
@@ -77,3 +84,89 @@ source = ["server", "client"]
 # longer import, and evaluation/ scripts are not tests.
 testpaths = ["tests"]
 addopts = ""
+
+# The import gates (tests/test_import_layers.py runs them; Import Linter, pinned above).
+# The package boundaries of tests/test_dependency_rules.py, and the server's layers: a module
+# imports only from its own layer and the layers below it. `:` joins the modules of one
+# component (they may import each other). Until a component is a package of its own, its layer
+# names its modules. Every product module is in a layer (the test checks it).
+[tool.importlinter]
+root_packages = ["server", "client", "mcp_servers"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "client imports no server or MCP code"
+type = "forbidden"
+source_modules = ["client"]
+forbidden_modules = ["server", "mcp_servers", "mcp"]
+
+[[tool.importlinter.contracts]]
+name = "the MCP servers import no server code"
+type = "forbidden"
+source_modules = ["mcp_servers"]
+forbidden_modules = ["server"]
+
+[[tool.importlinter.contracts]]
+name = "the server imports no client or MCP code"
+type = "forbidden"
+source_modules = ["server"]
+forbidden_modules = ["client", "mcp_servers", "mcp"]
+
+[[tool.importlinter.contracts]]
+name = "server layers"
+type = "layers"
+layers = [
+    # main
+    "server.app.main",
+    # api (the HTTP layer; dependencies.py is its FastAPI dependency wiring)
+    "server.app.api : server.app.dependencies",
+    # sessions
+    """server.app.services.session_manager : server.app.services.session_manager_helpers : \
+       server.app.services.reap""",
+    # fill
+    "server.app.fill",
+    # bigstep, heaps
+    "server.app.bigstep : server.app.heaps",
+    # memory
+    """server.app.services.memory_monitor : server.app.services.memory_plan : \
+       server.app.services.memory_policy : server.app.services.memory_suspension : \
+       server.app.services.memory_gc : server.app.services.memory_hooks : \
+       server.app.services.oom_ranking : server.app.services.safety_net : \
+       server.app.services.build_memory : server.app.services.atp_attribution : \
+       server.app.services.session_memory""",
+    # sorry_check
+    "server.app.sorry_check",
+    # automation (below sorry_check: the sorry check reads its outcome words; it imports only
+    # core and errors)
+    "server.app.automation",
+    # smallstep (with the four session-layer files)
+    "server.app.smallstep",
+    # strict
+    "server.app.strict",
+    # gateway
+    "server.app.gateway",
+    # errors
+    "server.app.errors",
+    # core
+    """server.app.core.config : server.app.core.logging : server.app.core.metrics : \
+       server.app.core.uds : server.app.core.isabelle_env : server.app.core.validate : \
+       server.app.core.budgets : server.app.core.process_tree""",
+]
+# Today's imports against the order, each with the change that removes it
+# (claude-work/2026-11-25-plan-ips-restructure/STRUCTURE.md §6.3). An entry leaves this list only
+# when the code changes; an entry that matches no import fails the gate.
+ignore_imports = [
+    # a strict step settles a new lease's owed reset (clean_start.settled): a method on the
+    # session object
+    "server.app.strict.strict_steps -> server.app.smallstep.clean_start",
+    # the per-session lock reads the memory suspension and ranks the session for the OOM killer:
+    # the suspension goes with the memory design (B); the ranking becomes a callback the pool
+    # passes in
+    "server.app.smallstep.session_ops -> server.app.services.memory_suspension",
+    "server.app.smallstep.session_ops -> server.app.services.oom_ranking",
+    # the suspension stops every fill job (fill_ends): removed with the memory design (B)
+    "server.app.services.memory_suspension -> server.app.fill.fill_ends",
+    # memory's discard of a dead session records the fill job's end (reap.ended_job): the
+    # discard moves into the pool (sessions/)
+    "server.app.services.memory_policy -> server.app.services.reap",
+]

@@ -13,7 +13,7 @@ from typing import Any, List
 import pytest
 
 from server.app.core.config import Server
-from server.app.services.internal_models import SmallStepExecuteResult
+from server.app.smallstep.internal_models import SmallStepExecuteResult
 from tests.test_memory_api import LEASE, SID, _Manager, _session, api  # noqa: F401
 
 PREVIOUS_SORRY = "sorry\t1"  # what the door "step" reads after a rollback: the previous step

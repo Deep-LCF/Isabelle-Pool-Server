@@ -17,7 +17,7 @@ def test_b2_mem5_3_management_off_a_queued_step_is_not_parked(monkeypatch):
     """The reviewer's test_mem5_3, inverted: capacity_now ignores the tier with management off,
     and so does parked_reason now; the step only queues."""
     from server.app.services import memory_gc  # noqa: PLC0415
-    from server.app.services.sledgehammer_slots import SledgehammerSlots, SlotWaitExpired  # noqa: PLC0415
+    from server.app.automation.sledgehammer_slots import SledgehammerSlots, SlotWaitExpired  # noqa: PLC0415
 
     order: List[str] = []
     sm = _idle_pool(monkeypatch, order, "critical", managed=False, cached="unknown")
@@ -47,7 +47,7 @@ def test_b2_mem5_3_management_off_a_queued_step_is_not_parked(monkeypatch):
 
 def test_b2_with_management_on_critical_still_parks(monkeypatch):
     """The control: with management on the same tier parks the step (capacity 0)."""
-    from server.app.services.sledgehammer_slots import SledgehammerSlots  # noqa: PLC0415
+    from server.app.automation.sledgehammer_slots import SledgehammerSlots  # noqa: PLC0415
     order: List[str] = []
     sm = _idle_pool(monkeypatch, order, "critical", managed=True, cached="critical")
     slots = SledgehammerSlots(sm, max_slots=1)
@@ -130,7 +130,7 @@ def test_b6_mem4_3_a_build_at_its_own_provers_cap_is_a_failed_build(fake_build, 
     """MEM4-3: Poly/ML at its own cap prints "Run out of store", then "Failed to recover", and
     exits 1; no process fact says memory, so the build is a verdict: 200, success false,
     retry change_input (the same text fails again at the same cap)."""
-    from server.app.services import build_verify  # noqa: PLC0415
+    from server.app.bigstep import build_verify  # noqa: PLC0415
     from tests.test_round2_fixes2_memory import KILL_THEORY, _bigstep  # noqa: PLC0415
     from tests.test_round2_fixes_memory import _big_mgr  # noqa: PLC0415
     monkeypatch.setattr(build_verify, "session_return_code", lambda *_a, **_k: 1)

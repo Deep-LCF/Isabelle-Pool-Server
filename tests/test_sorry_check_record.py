@@ -319,7 +319,7 @@ def test_the_lines_ml_writes_are_the_lines_scala_reads() -> None:
     """REPL.ML's fill_check writes one line per field; Document_Utils.fill_check_at_command_json
     reads exactly those and makes CONTRACT §1's five keys of them (a check that did not run too)."""
     ml = REPL_ML.read_text(encoding="utf-8")
-    scala = (ROOT / "server/repl/src/main/scala/repl/document_utils.scala").read_text(encoding="utf-8")
+    scala = (ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala").read_text(encoding="utf-8")
     fill_check = ml[ml.index("fun fill_check timeout_s text st ="):]
     fill_check = fill_check[:fill_check.index("\n\n")]
     for line in ('"checked=1"', '"checked=0"', '"skip_proof=" ^', 'prefix "oracle="',
@@ -384,7 +384,7 @@ def test_the_fact_records_lines_ml_writes_are_the_lines_scala_reads() -> None:
     fn = fn[:fn.index("\n\n")]
     assert '["fact", name, where_ name,' in fn and '["failed", name, where_ name,' in fn
     assert 'name = "isabelle_pool_server_fact_records"' in ml
-    scala = (ROOT / "server/repl/src/main/scala/repl/document_utils.scala").read_text(encoding="utf-8")
+    scala = (ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala").read_text(encoding="utf-8")
     json_ = scala[scala.index("def fact_records_json("):scala.index("def fill_check_budget_ms(")]
     assert '"isabelle_pool_server_fact_records_query"' in json_
     assert 'case List("fact", name, where, oracles, rests_on) =>' in json_
@@ -416,7 +416,7 @@ def test_the_chunk_report_gives_each_command_its_keyword_kind() -> None:
     """The FILL helper's request (3): `keyword_kind` on every command of the chunk report
     (Document_Utils.node_status_report), Isabelle's own keyword table of the node (Outer_Syntax,
     or the session's for a node not yet parsed: Session.recent_syntax), never a hand-kept list."""
-    scala = (ROOT / "server/repl/src/main/scala/repl/document_utils.scala").read_text(encoding="utf-8")
+    scala = (ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala").read_text(encoding="utf-8")
     report = scala[scala.index("def node_status_report("):scala.index("Chunk_Report(success, fields, timed_out)")]
     assert '"keyword_kind" -> kinds.get(command.span.name).orNull' in report
     assert "keyword_kinds(session, node_name, snapshot)" in report
@@ -490,10 +490,10 @@ def test_keep_is_gone() -> None:
     hammer's `del:` leaves out every sorried fact. No `keep` from REPL.ML to the Python wrapper."""
     ml = REPL_ML.read_text(encoding="utf-8")
     assert not re.search(r"\bkeep\b|\bkept\b", ml), "REPL.ML"
-    for rel in ("server/repl/src/main/scala/repl/document_utils.scala",
-                "server/repl/src/main/scala/repl/repl_session.scala",
-                "server/repl/src/main/scala/repl/backend_file_ops.scala",
-                "server/repl/src/python/repl_backend_gateway.py"):
+    for rel in ("server/repl/src/main/scala/repl/document/document_utils.scala",
+                "server/repl/src/main/scala/repl/document/repl_session.scala",
+                "server/repl/src/main/scala/repl/document/backend_file_ops.scala",
+                "server/app/gateway/repl_backend_gateway.py"):
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert not re.search(r"\bkeep: |, keep\)|`keep`", text), rel
     import inspect  # pylint: disable=import-outside-toplevel
@@ -544,12 +544,13 @@ REMOVED_ML = (
 #: helpers')
 REMOVED_WORDS = ("may_rest_on", "sorry_hyp", "sorry_local", "sorry_unnamed", "proves_local", "prior=",
                  "ips_assm", "ips_local", "ips_hyp", "ips_probe", "assumptions")
-MINE = ("server/repl/src/ml/REPL.ML", "server/repl/src/main/scala/repl/document_utils.scala",
-        "server/repl/src/main/scala/repl/repl_session.scala",
-        "server/repl/src/main/scala/repl/backend_file_ops.scala",
-        "server/repl/src/main/scala/repl/backend_probes.scala",
+MINE = ("server/repl/src/ml/REPL.ML", "server/repl/src/main/scala/repl/document/document_utils.scala",
+        "server/repl/src/main/scala/repl/document/repl_session.scala",
+        "server/repl/src/main/scala/repl/document/backend_file_ops.scala",
+        "server/repl/src/main/scala/repl/queries/backend_probes.scala",
         "server/app/api/v1/routes/automation.py", "server/app/api/v1/routes/positional.py",
-        "server/app/api/v1/schemas/automation_models.py", "server/app/services/success_checker.py")
+        "server/app/api/v1/schemas/automation_models.py", "server/app/smallstep/success_checker.py",
+        "server/app/automation/sledgehammer_results.py")
 
 
 def _left(text: str, names: Tuple[str, ...]) -> List[str]:
@@ -561,9 +562,12 @@ def test_the_old_detection_is_gone() -> None:
     for rel in MINE:
         assert not _left((ROOT / rel).read_text(encoding="utf-8"), REMOVED_WORDS), rel
     # the FILL helper's request (5): the fifth round's interactive names are gone with their users
-    from server.app.services import success_checker  # pylint: disable=import-outside-toplevel
-    for name in ("UNNAMED_ASSUMPTION", "may_reason", "sledgehammer_may_rest_on"):
-        assert not hasattr(success_checker, name), name
+    # (success_checker's sledgehammer half is automation/sledgehammer_results.py since step 5)
+    from server.app.automation import sledgehammer_results  # pylint: disable=import-outside-toplevel
+    from server.app.smallstep import success_checker  # pylint: disable=import-outside-toplevel
+    for module in (success_checker, sledgehammer_results):
+        for name in ("UNNAMED_ASSUMPTION", "may_reason", "sledgehammer_may_rest_on"):
+            assert not hasattr(module, name), (module.__name__, name)
     for rel in ("tests/fixtures/fill_check_walk.txt", "tests/ml_harness/fill_check_harness.ML",
                 "tests/ml_harness/Fill_Check_Harness.thy", "tests/test_fill_check_walk.py"):
         assert not (ROOT / rel).exists(), rel

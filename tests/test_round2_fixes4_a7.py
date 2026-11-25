@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import asyncio
 
-from server.app.services import fill_final, fill_splits
-from server.app.services import fill_sorries as fs
+from server.app.fill import fill_final, fill_splits
+from server.app.fill import fill_sorries as fs
 from tests import test_isolation_round as tir
 from tests.test_round2_fixes3_a5 import SPLIT_AGAIN, SPLIT_CMDS, SPLIT_TEXT
 

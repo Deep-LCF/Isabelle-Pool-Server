@@ -200,9 +200,6 @@ class SessionPool(GymClientMixin):
         self.registry.unregister(cur.session_id)
         return None
 
-    async def close_for(self, ctx: Any) -> bool:
-        return (await self.close_for_reported(ctx)) == "closed"
-
     async def close_for_reported(self, ctx: Any) -> str:
         """``closed``, ``no active session``, or why it was not closed (it stays current)."""
         async with self._lock:

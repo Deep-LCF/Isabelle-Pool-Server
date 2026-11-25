@@ -3,7 +3,7 @@ reads it (one table, the installed version's own; no client copies)."""
 from fastapi import APIRouter
 
 from server.app.core.config import Server
-from server.app.services.unicode_normaliser import symbol_table
+from server.app.smallstep.unicode_normaliser import symbol_table
 
 router = APIRouter(tags=["symbols"])
 

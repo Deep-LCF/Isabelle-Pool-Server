@@ -18,20 +18,20 @@ from typing import Annotated, AsyncIterator, Awaitable, Callable, List, Optional
 from fastapi import Depends, Header, concurrency
 
 from server.app.errors import SessionPoisoned
-from server.app.services.backend_waits import POISONED_TEXT
+from server.app.gateway.backend_waits import POISONED_TEXT
 
 from server.app.core import metrics
 from server.app.core.config import Server
-from server.app.core.input_guards import validate_safe_name
+from server.app.core.validate import validate_safe_name
 from server.app.core.logging import get_logger, set_logging_context
 from server.app.dependencies import get_heap_pool, get_session_manager
 from server.app.errors import Refused, Retry, SessionLeaseError, SlotsBusyError, State
-from server.app.services.heap_pool import HeapPool
-from server.app.services.session import _Isabelle_Session
+from server.app.heaps.heap_pool import HeapPool
+from server.app.smallstep.session import _Isabelle_Session
 from server.app.services.session_manager import SessionManager
-from server.app.services.session_ops import (
+from server.app.smallstep.session_ops import (
     claim_adds, claim_edits, claim_request, fill_in_flight, fill_owns_document)
-from server.app.services.sledgehammer_slots import SlotWaitExpired
+from server.app.automation.sledgehammer_slots import SlotWaitExpired
 
 logger = get_logger(__name__)
 
@@ -65,7 +65,7 @@ def require_admin_token(x_admin_token: Optional[str]) -> None:
 
 
 def safe_segment(value: str, what: str) -> str:
-    """Path-parameter form of input_guards.validate_safe_name → 422."""
+    """Path-parameter form of validate.validate_safe_name → 422."""
     try:
         return validate_safe_name(value, what)
     except ValueError as e:
@@ -180,7 +180,6 @@ async def sledgehammer_slot(session_manager: SessionManager, wait_s: Optional[fl
     if refuse is not None:
         await asyncio.to_thread(refuse, "sledgehammer")
     slots = getattr(session_manager, "slots", None)
-    sem = getattr(session_manager, "sledgehammer_sem", None)
     taken: List[str] = []
     deadline = None if wait_s is None else time.time() + wait_s  # with the lock wait (IR-55)
 
@@ -195,9 +194,6 @@ async def sledgehammer_slot(session_manager: SessionManager, wait_s: Optional[fl
                     f"every sledgehammer slot stayed in use until this request's wait "
                     f"({wait_s:.0f} s) ran out; nothing was run, retry later") from None
             taken.append("slots")
-        elif sem is not None:
-            await sem.acquire()
-            taken.append("sem")
 
     metrics.sledgehammer_inflight.inc()
     try:
@@ -205,6 +201,4 @@ async def sledgehammer_slot(session_manager: SessionManager, wait_s: Optional[fl
     finally:
         if slots is not None and "slots" in taken:
             await slots.release()
-        if sem is not None and "sem" in taken:
-            sem.release()
         metrics.sledgehammer_inflight.dec()

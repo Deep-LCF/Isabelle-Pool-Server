@@ -11,8 +11,8 @@ from typing import Any, List
 import pytest
 
 from server.app.core.config import Heap
-from server.app.services.build_verify import BuildVerifier
-from server.app.services.heap_pool import HeapPool
+from server.app.bigstep.build_verify import BuildVerifier
+from server.app.heaps.heap_pool import HeapPool
 
 
 class _Proc:
@@ -36,7 +36,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> List[tuple]:
 
 def test_the_tool_name_matches_the_scala_side() -> None:
     assert Heap.BUILD_TOOL == "ips_build"
-    scala = (Path(__file__).resolve().parents[1] / "server/repl/src/main/scala/repl/ips_build.scala")
+    scala = (Path(__file__).resolve().parents[1] / "server/repl/src/main/scala/repl/build/ips_build.scala")
     assert f'val TOOL_NAME = "{Heap.BUILD_TOOL}"' in scala.read_text(encoding="utf-8")
     props = (Path(__file__).resolve().parents[1] / "server/repl/etc/build.props").read_text()
     assert "repl.Ips_Build_Tools" in props and "ips_build.scala" in props

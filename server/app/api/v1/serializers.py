@@ -3,7 +3,7 @@ from typing import Any, Optional
 
 from server.app.core.config import Server
 from server.app.core.logging import get_logger
-from server.app.services.unicode_normaliser import normalise_for_isabelle
+from server.app.smallstep.unicode_normaliser import normalise_for_isabelle
 
 from .schemas.API_models import (
     CommandRange,

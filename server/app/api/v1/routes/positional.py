@@ -6,15 +6,13 @@ import time
 from fastapi import APIRouter, Query
 
 from server.app.core.logging import get_logger
-from server.app.services.session_ops import read_wait_s, run_op
-from server.app.services.sledgehammer_budget import http_wait_at_s
-from server.app.services.success_checker import (
-    SH_PROVED, classify_sledgehammer, resting_error, resting_retry, sledgehammer_fields,
-    sledgehammer_resting)
+from server.app.smallstep.session_ops import read_wait_s, run_op
+from server.app.core.budgets import http_wait_at_s
+from server.app.automation.sledgehammer_results import SH_PROVED, classify_sledgehammer, resting_error, resting_retry, sledgehammer_fields, sledgehammer_resting
 from server.app.errors import State
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
-from ..memory_hooks import track_atps
+from server.app.services.memory_hooks import track_atps
 from ..schemas.API_models import (
     CommandAtLineResponse,
     DefinitionResponse,
@@ -97,7 +95,7 @@ async def sledgehammer_at(
     session_manager: SessionManagerDep,
 ):
     """Position-explicit sledgehammer (overlay print op; no text edits). Shares
-    the server-wide sledgehammer semaphore with the tip-based endpoint."""
+    the server-wide sledgehammer slots with the tip-based endpoint."""
     start = time.time()
     async with sledgehammer_slot(session_manager, http_wait_at_s(request.timeout_s)) as take_slot, \
             track_atps(session_manager, session):

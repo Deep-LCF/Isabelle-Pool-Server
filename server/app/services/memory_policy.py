@@ -21,8 +21,9 @@ from server.app.core import metrics
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
-from server.app.services import clean_start, memory_gc, memory_plan, reap, safety_net
-from server.app.services.session_ops import mid_operation
+from server.app.services import memory_gc, memory_plan, reap, safety_net
+from server.app.smallstep import clean_start
+from server.app.smallstep.session_ops import mid_operation
 from server.app.services.memory_monitor import (
     SOURCE_FALLBACK,
     MemoryMonitor,

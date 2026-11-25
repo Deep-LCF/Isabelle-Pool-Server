@@ -12,9 +12,10 @@ from server.app.core.logging import get_logger, logging_context
 
 from server.app.dependencies import get_session_manager
 from server.app.errors import Refused, Retry, SessionBusyError, State
-from server.app.services import fill_rows, memory_gc
-from server.app.services.fill_ends import StoppedBy
-from server.app.services.backend_waits import discard_state_unknown
+from server.app.services import memory_gc
+from server.app.fill import fill_rows
+from server.app.fill.fill_ends import StoppedBy
+from server.app.gateway.backend_waits import discard_state_unknown
 from ..deps import (
     HeapPoolDep,
     LeasedSession,

@@ -16,14 +16,14 @@ from server.app.api.v1.schemas.API_models import (
     SessionAcquireRequest,
     SessionCreateRequest,
 )
-from server.app.services.heap_pool import (
+from server.app.heaps.heap_errors import (
     HeapBuildFailed,
     HeapBuildInProgress,
     HeapCrossGroup,
     HeapNotFound,
     HeapNotReady,
-    HeapPool,
 )
+from server.app.heaps.heap_pool import HeapPool
 
 
 class _FakeProc:

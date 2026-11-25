@@ -22,20 +22,20 @@ from typing import Any, Callable, Optional, Tuple, TypeVar
 
 from server.app.core.logging import get_logger
 from server.app.errors import SessionGone, SessionPoisoned
-from server.app.services.backend_waits import (
-    ERROR_KIND_SESSION_POISONED,
+from server.app.gateway.backend_waits import (
     POISONED_TEXT,
     discard_state_unknown,
 )
+from server.app.errors import ERROR_KIND_SESSION_POISONED
 from server.app.services.session_memory import (
     check_prover_dead,
     probe_memory,
     prover_dead,
 )
-from server.app.services.success_checker import (
-    ERROR_KIND_PROVER_DIED,
+from server.app.smallstep.success_checker import (
     classify_error_kind,
 )
+from server.app.errors import ERROR_KIND_PROVER_DIED
 
 logger = get_logger(__name__)
 

@@ -14,9 +14,9 @@ import time
 from typing import Any
 
 from server.app.services import memory_suspension
-from server.app.services.internal_models import SmallStepExecuteResult
-from server.app.services import success_checker
-from server.app.services.success_checker import classify_error_kind
+from server.app.smallstep.internal_models import SmallStepExecuteResult
+from server.app.smallstep import success_checker
+from server.app.smallstep.success_checker import classify_error_kind
 from tests.test_isolation_round2_bigstep import _BigStepManager, fake_build  # noqa: F401
 from tests.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
 from tests.test_round2_decisions_memory import _Job, _Manager, _other, _step, _undo_session
@@ -205,7 +205,7 @@ def test_a2_s9c_a_timed_out_theory_header_at_critical_is_no_memory_error(api):
 
 def test_a2_the_header_step_carries_its_timeout_flag(monkeypatch):
     """``enter_thy`` puts the header step's own ``timed_out`` on its error."""
-    import server.app.services.session as sess_mod  # noqa: PLC0415
+    import server.app.smallstep.session as sess_mod  # noqa: PLC0415
     from server.app.errors import SessionError  # noqa: PLC0415
     from tests.test_memory_api import _session  # noqa: PLC0415
     s = _session()
@@ -228,7 +228,7 @@ def test_a2_the_header_step_carries_its_timeout_flag(monkeypatch):
 
 
 def test_a3_s5_a_clean_start_for_a_new_lease_clears_the_suspension():
-    from server.app.services import clean_start  # noqa: PLC0415
+    from server.app.smallstep import clean_start  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _suspended  # noqa: PLC0415
     s = _undo_session()
     mgr = _Manager(s)
@@ -423,7 +423,7 @@ def test_b5_bigstep_busy_for_the_memory_check_says_unknown(fake_build, tmp_path)
 
 def test_b5_the_slot_and_lock_reasons_keep_after_seconds():
     from server.app.errors import Retry  # noqa: PLC0415
-    from server.app.services.build_verify import _busy  # noqa: PLC0415
+    from server.app.bigstep.build_verify import _busy  # noqa: PLC0415
     for why in ("slot", "lock", "start"):
         exc = _busy(why, 1.0)
         assert exc.retry is Retry.AFTER_SECONDS and exc.retry_after_s == 5, why

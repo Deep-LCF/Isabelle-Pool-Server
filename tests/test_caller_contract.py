@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from server.app import errors
 from server.app.api.v1.answers import exception_answer
 from server.app.errors import Refused, Retry, SessionError, State
-from server.app.services.heap_pool import HeapPoolError
+from server.app.heaps.heap_errors import HeapPoolError
 
 ROOT = Path(__file__).resolve().parent.parent
 SERVER = ROOT / "server" / "app"

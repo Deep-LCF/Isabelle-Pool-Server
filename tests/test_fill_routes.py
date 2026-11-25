@@ -15,10 +15,10 @@ from fastapi.testclient import TestClient
 from server.app.dependencies import get_session_manager
 from server.app.main import app
 from server.app.errors import SessionBusyError
-from server.app.services import fill_sorries as fs
-from server.app.services import session_ops
+from server.app.fill import fill_sorries as fs
+from server.app.smallstep import session_ops
 from server.app.services.session_manager import SessionManager
-from server.app.services.sledgehammer_slots import SledgehammerSlots
+from server.app.automation.sledgehammer_slots import SledgehammerSlots
 
 SID = "11111111-1111-1111-1111-111111111111"
 LEASE = {"X-Lease-Id": "lease-1"}
@@ -94,7 +94,6 @@ class _Manager(fs.FillJobMixin):
         self.memory_management_enabled = True
         self.session = session
         self.slots = SledgehammerSlots(self, 2)
-        self.sledgehammer_sem = None
 
     def get_session(self, session_id, lease_id=None, require_lease=True):
         return self.session

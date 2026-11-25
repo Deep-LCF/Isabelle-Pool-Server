@@ -12,7 +12,7 @@ from typing import Any, Dict, List
 
 import pytest
 
-import server.repl.src.python.repl_backend_gateway as gw_mod
+import server.app.gateway.repl_backend_gateway as gw_mod
 from server.app.core import isabelle_env
 
 

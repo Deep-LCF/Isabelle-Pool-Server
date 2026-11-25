@@ -23,7 +23,8 @@ from fastapi.testclient import TestClient
 
 from server.app.dependencies import get_session_manager
 from server.app.main import app
-from server.app.services import memory_suspension, strict_steps
+from server.app.services import memory_suspension
+from server.app.strict import strict_steps
 from tests import test_fill_routes as tfr
 from tests import test_isolation_round as tir
 from tests.test_round2_fixes3_a4 import _CriticalMgr

@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from server.app.core.config import Timeouts
-from server.app.services import backend_waits as bw
+from server.app.gateway import backend_waits as bw
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,7 +29,7 @@ def test_every_wait_has_a_budget_entry() -> None:
 
 def test_a_command_default_above_the_cap_is_clamped_and_covered() -> None:
     code = ("from server.app.core.config import Timeouts\n"
-            "from server.app.services import backend_waits as bw\n"
+            "from server.app.gateway import backend_waits as bw\n"
             "assert Timeouts.COMMAND_DEFAULT_CONFIGURED == 7200.0\n"
             "assert Timeouts.COMMAND_DEFAULT == Timeouts.REQUEST_CAP_S == 3600.0\n"
             "assert bw.jvm_budgets_s()['command_default'] + Timeouts.BACKEND_GRACE_S"

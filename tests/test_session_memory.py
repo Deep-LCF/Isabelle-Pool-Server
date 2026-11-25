@@ -18,7 +18,7 @@ import pytest
 
 from server.app.core import metrics
 from server.app.services import memory_monitor as mm
-from server.app.services.session import SessionStatus
+from server.app.smallstep.session import SessionStatus
 from server.app.services.session_manager import SessionManager
 from server.app.services.session_memory import (
     MemoryAwareSession,

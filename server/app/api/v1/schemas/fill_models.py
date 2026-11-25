@@ -6,7 +6,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 from server.app.core.config import Memory, Timeouts
-from server.app.core.input_guards import reject_code_execution
+from server.app.strict.input_guards import reject_code_execution
 
 
 class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods

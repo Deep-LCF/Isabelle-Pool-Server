@@ -14,7 +14,7 @@ from test_fill_routes import _Session as _RouteSession
 from test_fill_routes import api  # noqa: F401  (fixture)
 
 from server.app.api.v1.schemas.fill_models import FillSorriesRequest
-from server.app.services import fill_stages
+from server.app.fill import fill_stages
 
 
 def test_chunk_mode_is_a_422() -> None:
@@ -57,7 +57,7 @@ def test_the_job_reports_the_parallelism_that_ran(monkeypatch: pytest.MonkeyPatc
 def test_a_strict_timed_out_load_says_the_document_was_reset(api, monkeypatch):  # noqa: F811
     """IR-51: in the strict mode the timed-out load is reset (V5); the answer says so."""
     from server.app.core.config import Server
-    from server.app.services import strict_steps
+    from server.app.strict import strict_steps
 
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
     resets = []

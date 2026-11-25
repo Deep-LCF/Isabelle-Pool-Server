@@ -15,8 +15,8 @@ def test_the_client_grace_covers_the_servers_worst_case() -> None:
 
 def test_the_client_waits_are_the_servers_own(monkeypatch) -> None:  # caller-reporting G46
     from client import execution as ce
-    from server.app.services import sledgehammer_budget as sb
-    from server.app.services.backend_waits import report_call_wait_s
+    from server.app.core import budgets as sb
+    from server.app.gateway.backend_waits import report_call_wait_s
     assert ce.SERVER_CALL_MARGIN_S >= report_call_wait_s(0.0)  # one call's margin past the budget
     assert ce.server_wait_s(60) >= 2 * report_call_wait_s(60) + HOOKS_S
     assert (ce.SLEDGEHAMMER_GRACE_MIN_S, ce.SLEDGEHAMMER_MARGIN_S) == (sb.GRACE_MIN_S, sb.PY_MARGIN_AT_S)

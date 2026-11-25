@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from server.app.core.config import Timeouts
-from server.app.services import kept_runs, session_ops
+from server.app.smallstep import kept_runs, session_ops
 from server.app.services.memory_policy import session_facts_row
 from server.app.services.session_manager import SessionManager
 

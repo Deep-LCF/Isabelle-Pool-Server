@@ -15,9 +15,9 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Dict, List, Optional
 
-from server.app.services import fill_lemmas
-from server.app.services.fill_ends import StoppedBy
-from server.app.services.fill_lemmas import Fact, Records
+from server.app.sorry_check import fill_lemmas
+from server.app.fill.fill_ends import StoppedBy
+from server.app.sorry_check.fill_lemmas import Fact, Records
 from tests import test_isolation_round as tir
 from tests.test_round2_fixes6_a3 import NONE, Sess, clean, hammer, run_job, slow_b
 
@@ -218,8 +218,8 @@ def _only_b(report: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def test_the_404_record_of_a_running_job_says_no_lemma_was_checked() -> None:
-    from server.app.services import fill_rows  # pylint: disable=import-outside-toplevel
-    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_rows  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_sorries as fs  # pylint: disable=import-outside-toplevel
     job = fs.FillJob(session_id="s", text=TWO, timeout_s=5, max_total_s=60.0, provers="",
                      targets=fs.extract_targets(TWO_CMDS))
     job.status = "running"

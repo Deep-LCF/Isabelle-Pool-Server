@@ -26,17 +26,16 @@ from server.app.api.v1.schemas.API_models import (
     SessionCreateRequest,
 )
 from server.app.api.v1.schemas.fill_models import FillSorriesRequest
-from server.app.core import input_guards
+from server.app.strict import input_guards
 from server.app.core.config import Heap, Server
-from server.app.core.input_guards import (
+from server.app.strict.input_guards import (
     command_skeleton,
     find_code_execution,
     reject_code_execution,
-    validate_import_name,
-    validate_project_path,
-    validate_safe_name,
 )
-from server.app.services.heap_pool import HeapPool, HeapRejected
+from server.app.core.validate import validate_import_name, validate_project_path, validate_safe_name
+from server.app.heaps.heap_errors import HeapRejected
+from server.app.heaps.heap_pool import HeapPool
 
 
 # =========================================================== SEC-2: ML guard

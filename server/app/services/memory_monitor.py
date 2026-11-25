@@ -20,7 +20,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from server.app.core.config import Memory
 from server.app.core.logging import get_logger
-from server.repl.src.python import process_tree
+from server.app.core import process_tree
 
 logger = get_logger(__name__)
 

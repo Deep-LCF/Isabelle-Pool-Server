@@ -166,7 +166,7 @@ def test_f2_the_gc_pass_keeps_a_time_bound_per_sweep(monkeypatch):
 
 def test_f3_a_session_that_owes_a_reset_is_not_collected(monkeypatch):
     """The reviewer's test_net3_1, inverted: the GC never runs a new lease's owed reset."""
-    from server.app.services import clean_start  # noqa: PLC0415
+    from server.app.smallstep import clean_start  # noqa: PLC0415
     log: List[str] = []
 
     async def go() -> Any:
@@ -198,7 +198,7 @@ def _out_of_store() -> List[dict]:
 
 def test_f4_a_line_a_call_read_is_in_the_safety_nets_facts(api):  # noqa: F811
     """The reviewer's test_net3_4, inverted."""
-    from server.app.services.internal_models import SmallStepExecuteResult  # noqa: PLC0415
+    from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
     from tests.test_round2_fixes_memory import STORE, _step, _two_clients, _with_store_line  # noqa: PLC0415
     safety_net.reset()
     s, _other, mgr = _two_clients("ok")
@@ -267,7 +267,7 @@ def test_f5_the_turnkey_image_keeps_the_code_defaults_lease_age():
 
 # ---- F6: F2's seven surviving mutants (NET3-8) and F6's last_gc_at (NET3-13) ----------------
 
-from server.app.services.internal_models import SmallStepExecuteResult  # noqa: E402
+from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: E402
 from tests.test_memory_api import LEASE, SID  # noqa: E402
 from tests.test_round2_fixes_memory import STORE, _step, _two_clients, _with_store_line  # noqa: E402
 

@@ -24,7 +24,7 @@ from server.app.api.v1.schemas.API_models import DocumentLoadRequest
 from server.app.api.v1.schemas.fill_models import FillSorriesRequest
 from server.app.errors import Refused, SessionLeaseError
 from server.app.main import app
-from server.app.services import session_ops
+from server.app.smallstep import session_ops
 from server.app.services.session_manager import SessionManager
 from tests import test_isolation_round as tir
 from tests.test_isolation_round import world  # noqa: F401  pylint: disable=unused-import
@@ -262,7 +262,7 @@ def test_a3_a_reused_sessions_first_fill_post_resets_once(world: Any) -> None:
     loads: List[int] = []
 
     def load_document(text: str, *_a: Any, **_k: Any) -> Any:  # the reset path of a real load
-        from server.app.services import strict_steps  # pylint: disable=import-outside-toplevel
+        from server.app.strict import strict_steps  # pylint: disable=import-outside-toplevel
         loads.append(sess.backend.resets)
         strict_steps.reset_document(sess, "the load's reset", unrun_safe=True)
         sess.last_chunk_report = {"report": tir.NO_SORRY_REPORT, "execution_time": 0.0, "timestamp": 0.0}

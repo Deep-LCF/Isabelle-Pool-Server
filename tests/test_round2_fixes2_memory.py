@@ -100,7 +100,8 @@ def test_b1_the_sessions_own_return_code_in_isabelles_build_db_is_read(tmp_path,
 def test_b1_no_log_text_reader_is_left_on_the_big_step_path():
     import inspect  # noqa: PLC0415
 
-    from server.app.services import build_memory, build_verify  # noqa: PLC0415
+    from server.app.services import build_memory  # noqa: PLC0415
+    from server.app.bigstep import build_verify  # noqa: PLC0415
     for mod in (build_memory, build_verify):
         src = inspect.getsource(mod)
         assert "log_memory_line" not in src and "KILL SIGNAL" not in src, mod.__name__
@@ -203,7 +204,7 @@ def test_b4_a_prover_that_died_after_the_line_answers_retry_unknown(api, tmp_pat
 
 def test_b5_with_management_off_a_memory_error_at_critical_suspends_nothing(api):
     from server.app.services import memory_suspension  # noqa: PLC0415
-    from server.app.services.internal_models import SmallStepExecuteResult  # noqa: PLC0415
+    from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
     s, other, mgr = _two_clients("critical")
     mgr.memory_management_enabled = False
@@ -218,7 +219,7 @@ def test_b5_with_management_off_a_memory_error_at_critical_suspends_nothing(api)
 
 def test_b5_with_management_off_a_marked_session_is_not_refused(api):
     from server.app.services import memory_suspension  # noqa: PLC0415
-    from server.app.services import clean_start  # noqa: PLC0415
+    from server.app.smallstep import clean_start  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
     s, other, mgr = _two_clients("critical")
     mgr.memory_management_enabled = True
@@ -238,7 +239,8 @@ def test_b5_with_management_off_a_marked_session_is_not_refused(api):
 
 
 def test_b6_every_row_of_the_memory_facts_carries_suspended():
-    from server.app.services import clean_start, memory_suspension  # noqa: PLC0415
+    from server.app.services import memory_suspension  # noqa: PLC0415
+    from server.app.smallstep import clean_start  # noqa: PLC0415
     from server.app.services.memory_policy import session_facts_row  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _undo_session  # noqa: PLC0415
     s = _undo_session()
@@ -251,7 +253,7 @@ def test_b6_a_load_memory_error_keeps_the_probe_facts_read_before_its_reset(api)
     s, other, mgr = _two_clients("ok")
     s.record_mem_stats({"size_heap": str(1536 * MB)}, now=time.time() - 5)
     s.set_rss(2048 * MB, now=time.time() - 5)
-    from server.app.services.internal_models import SmallStepExecuteResult  # noqa: PLC0415
+    from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
     s.canned_step = SmallStepExecuteResult(success=False, error="Out of memory", subgoals=[],
                                            execution_time=0.1, inserted=True)
     r = api(mgr).put(f"/api/v1/sessions/{SID}/document",
@@ -276,7 +278,7 @@ def test_b6_a_failed_probe_keeps_the_old_readings_age():
 
 
 def test_b6_a2d_a_timed_out_step_whose_error_is_interrupt_is_a_timeout_at_critical(api):
-    from server.app.services.internal_models import SmallStepExecuteResult  # noqa: PLC0415
+    from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
     s, other, mgr = _two_clients("critical")
     mgr.memory.last_state = "critical"
@@ -288,14 +290,14 @@ def test_b6_a2d_a_timed_out_step_whose_error_is_interrupt_is_a_timeout_at_critic
 
 
 def test_b6_a1d_an_indented_first_line_is_no_message_head():
-    from server.app.services.success_checker import classify_error_kind  # noqa: PLC0415
+    from server.app.smallstep.success_checker import classify_error_kind  # noqa: PLC0415
     assert classify_error_kind("Out of memory") == "memory"
     assert classify_error_kind("   Out of memory") is None
     assert classify_error_kind("***  Out of memory") is None
 
 
 def test_b6_a1g_a_memory_message_after_the_first_counts(api):
-    from server.app.services.internal_models import SmallStepExecuteResult  # noqa: PLC0415
+    from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
     s, other, mgr = _two_clients("ok")
     s.canned_step = SmallStepExecuteResult(
@@ -306,7 +308,7 @@ def test_b6_a1g_a_memory_message_after_the_first_counts(api):
 
 
 def test_b6_b1b_a_rise_of_the_oom_kill_count_says_container(api):
-    from server.app.services.internal_models import SmallStepExecuteResult  # noqa: PLC0415
+    from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
     s, other, mgr = _two_clients("ok")
     mgr.memory.oom_kills = lambda: 5  # the kernel killed a process since the server last read 4

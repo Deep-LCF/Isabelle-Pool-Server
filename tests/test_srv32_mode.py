@@ -32,7 +32,7 @@ def test_permissive_is_the_default() -> None:
     env = {k: v for k, v in os.environ.items() if k != "ISABELLE_ALLOW_ML_COMMANDS"}
     out = subprocess.run([sys.executable, "-c",
                           "from server.app.core.config import Server; "
-                          "from server.app.core.input_guards import ml_mode; "
+                          "from server.app.strict.input_guards import ml_mode; "
                           "print(Server.ALLOW_ML_COMMANDS, ml_mode())"],
                          env={**env, "PYTHONPATH": str(ROOT)}, cwd=str(ROOT),
                          capture_output=True, text=True, timeout=120, check=True)

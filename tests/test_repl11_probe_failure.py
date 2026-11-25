@@ -13,7 +13,7 @@ from test_memory_api import LEASE, SID, _Manager, _session, api  # noqa: F401  (
 
 from mcp_servers.stepwise.pool import SessionPool
 from server.app.core.config import Repl, Timeouts
-from server.app.services import backend_waits as bw
+from server.app.gateway import backend_waits as bw
 
 OK_CMD = {"i": 0, "line": 1, "kind": "lemma", "status": "ok", "messages": []}
 

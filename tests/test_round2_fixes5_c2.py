@@ -28,7 +28,7 @@ from fastapi.testclient import TestClient
 from server.app.dependencies import get_session_manager
 from server.app.main import app
 from server.app.services import memory_hooks
-from server.app.services.fill_ends import StoppedBy
+from server.app.fill.fill_ends import StoppedBy
 from server.app.services.memory_policy import MemoryPolicyMixin
 from server.app.services.session_manager_helpers import SessionManagerHelpersMixin
 from tests import test_fill_routes as tfr
@@ -144,8 +144,8 @@ def test_t1c_control_without_a_delete_the_record_says_memory_error_twice(monkeyp
 def test_a_helpers_memory_death_is_not_the_jobs_own(monkeypatch: Any) -> None:
     """A helper session's prover dying of memory leaves the job's own session intact: its final
     check still runs there (A4), so no memory word is put on the check in advance."""
-    from server.app.services import fill_memory  # pylint: disable=import-outside-toplevel
-    from server.app.services import fill_sorries as fs  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_memory  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_sorries as fs  # pylint: disable=import-outside-toplevel
     mgr = tir._FMgr()  # pylint: disable=protected-access
     fj = fs.FillJob(session_id=str(uuid.uuid4()), text=tir.THREE, timeout_s=5, max_total_s=60.0,
                     provers="", targets=fs.extract_targets(tir.THREE_CMDS))

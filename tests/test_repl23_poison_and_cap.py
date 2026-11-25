@@ -21,7 +21,7 @@ from server.app.api.v1.schemas.API_models import (
 from server.app.api.v1.schemas.fill_models import FillSorriesRequest
 from server.app.core.config import Repl, Timeouts
 from server.app.errors import SessionPoisoned
-from server.app.services import backend_waits as bw
+from server.app.gateway import backend_waits as bw
 
 
 def test_the_invariant_every_budget_plus_grace_is_below_the_read_timeout() -> None:

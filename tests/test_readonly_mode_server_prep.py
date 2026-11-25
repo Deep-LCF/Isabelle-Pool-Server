@@ -36,7 +36,7 @@ from server.app.api.v1.schemas.API_models import (
     SledgehammerAtRequest,
 )
 from server.app.errors import SessionError
-from server.app.services.session import _Isabelle_Session
+from server.app.smallstep.session import _Isabelle_Session
 
 
 _CLEAN = SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: '["ok"]',

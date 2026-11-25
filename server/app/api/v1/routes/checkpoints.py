@@ -4,9 +4,9 @@ from fastapi import APIRouter
 from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import Retry, State
-from server.app.services.internal_models import CheckpointUnknown, SessionExecutionError
-from server.app.services.success_checker import get_error_message
-from server.app.services.session_ops import op_wait_s, run_op
+from server.app.smallstep.internal_models import CheckpointUnknown, SessionExecutionError
+from server.app.smallstep.success_checker import get_error_message
+from server.app.smallstep.session_ops import op_wait_s, run_op
 
 from ..answers import failure_response
 from ..deps import EditingSession, LeasedSession

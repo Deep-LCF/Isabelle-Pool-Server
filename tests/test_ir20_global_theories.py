@@ -13,8 +13,8 @@ import pytest
 
 from server.app.core.config import Heap, Server
 from server.app.errors import TheoryNameRefused
-from server.app.services import build_verify
-from server.app.services.build_verify import BuildVerifier
+from server.app.bigstep import build_verify
+from server.app.bigstep.build_verify import BuildVerifier
 
 REPO = Path(__file__).resolve().parents[1]
 TEXT = 'theory {n} imports Main begin\nlemma bad: "False" by simp\nend\n'
@@ -43,10 +43,10 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> List[tuple]:
 
 
 def test_the_tool_name_matches_the_scala_side() -> None:
-    scala = (REPO / "server/repl/src/main/scala/repl/ips_global_theories.scala").read_text()
+    scala = (REPO / "server/repl/src/main/scala/repl/build/ips_global_theories.scala").read_text()
     assert f'val TOOL_NAME = "{Heap.GLOBAL_THEORIES_TOOL}"' in scala
     assert "Ips_Global_Theories.isabelle_tool" in (
-        REPO / "server/repl/src/main/scala/repl/ips_build.scala").read_text()
+        REPO / "server/repl/src/main/scala/repl/build/ips_build.scala").read_text()
     assert "ips_global_theories.scala" in (REPO / "server/repl/etc/build.props").read_text()
 
 

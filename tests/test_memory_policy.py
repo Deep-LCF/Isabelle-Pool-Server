@@ -198,7 +198,7 @@ def test_no_capacity_warnings_for_a_sane_setup():
 # ------------------------------------------------ batch 2: facts + build hook
 
 from server.app.errors import MemoryPressure  # noqa: E402
-from server.app.services.success_checker import classify_error_kind  # noqa: E402
+from server.app.smallstep.success_checker import classify_error_kind  # noqa: E402
 
 
 class _Row:
@@ -303,7 +303,7 @@ def test_bigstep_cache_hit_is_served_under_pressure():
 
 
 def test_real_verifier_cache_hit_skips_admit_and_miss_calls_it():
-    from server.app.services.build_verify import BuildVerifier
+    from server.app.bigstep.build_verify import BuildVerifier
 
     bv = BuildVerifier(max_concurrent_builds=2)
     assert bv.max_concurrent_builds == 2
@@ -315,7 +315,7 @@ def test_real_verifier_cache_hit_skips_admit_and_miss_calls_it():
         raise MemoryPressure("no room")
 
     async def fake_run_build(**kwargs):
-        from server.app.services.internal_models import BigStepExecuteResult
+        from server.app.smallstep.internal_models import BigStepExecuteResult
 
         return BigStepExecuteResult(success=True, execution_time=0.1)
 

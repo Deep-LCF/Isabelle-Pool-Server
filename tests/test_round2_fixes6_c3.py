@@ -18,10 +18,10 @@ import asyncio
 import concurrent.futures
 from typing import Any, Dict
 
-from server.app.services import fill_cuts, fill_final, fill_results, fill_rows, fill_splits
-from server.app.services import fill_sorries as fs
-from server.app.services.fill_ends import CheckCause, StoppedBy
-from server.app.services.sledgehammer_slots import SlotWaitExpired
+from server.app.fill import fill_cuts, fill_final, fill_results, fill_rows, fill_splits
+from server.app.fill import fill_sorries as fs
+from server.app.fill.fill_ends import CheckCause, StoppedBy
+from server.app.automation.sledgehammer_slots import SlotWaitExpired
 from tests import test_isolation_round as tir
 from tests import test_round2_fixes6_a3 as a3
 from tests.test_isolation_round import FakeClock
@@ -252,7 +252,7 @@ def test_c2_m8_the_deletes_404_is_read_for_the_requests_lease_not_the_sessions()
     a new acquire in between): the 404's record goes to the request's own lease only (J11b)."""
     import contextvars  # pylint: disable=import-outside-toplevel
     from server.app.api.v1.routes import fill as rf  # pylint: disable=import-outside-toplevel
-    from server.app.services import session_ops  # pylint: disable=import-outside-toplevel
+    from server.app.smallstep import session_ops  # pylint: disable=import-outside-toplevel
     from tests.test_round2_fixes3_a1 import _GoneMgr  # pylint: disable=import-outside-toplevel
     mgr = _GoneMgr()
     sess = tir._FSess()  # pylint: disable=protected-access

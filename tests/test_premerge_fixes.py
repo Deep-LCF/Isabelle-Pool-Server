@@ -128,7 +128,7 @@ def test_g2_the_arbiter_finds_the_target_and_the_cheats_outside_comments(
 def test_g2_the_arbiter_strips_comments_as_the_server_s_canonical_parse(monkeypatch) -> None:
     """The arbiter may import the client only (tests/test_dependency_rules.py), so it keeps its
     own copy of the comment rule; this pins it to the server's."""
-    from server.app.services.theory_parsing import strip_theory_comments  # pylint: disable=import-outside-toplevel
+    from server.app.smallstep.theory_parsing import strip_theory_comments  # pylint: disable=import-outside-toplevel
 
     arbiter = _arbiter(monkeypatch, {})
     for text in ["a (* b *) c", "a (* b (* nested *) still *) c\nd", "(* open", "x *) y", "\"(*\" z *)",
@@ -178,10 +178,10 @@ def test_g3_a_probe_past_the_cancel_wait_is_said_and_its_helper_released_later(m
     from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
 
     from server.app.api.v1.routes.fill import fill_cancel  # pylint: disable=import-outside-toplevel
-    from server.app.services import fill_stages  # pylint: disable=import-outside-toplevel
-    from server.app.services.backend_waits import report_call_wait_s, reset_wait_s  # pylint: disable=import-outside-toplevel
+    from server.app.fill import fill_stages  # pylint: disable=import-outside-toplevel
+    from server.app.gateway.backend_waits import report_call_wait_s, reset_wait_s  # pylint: disable=import-outside-toplevel
     from server.app.services.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
-    from server.app.services.sledgehammer_budget import fill_probe_wait_s  # pylint: disable=import-outside-toplevel
+    from server.app.core.budgets import fill_probe_wait_s  # pylint: disable=import-outside-toplevel
     from test_fill_job import _cmd  # pylint: disable=import-outside-toplevel
 
     problems = []
@@ -343,7 +343,7 @@ def test_g6_a_reset_load_s_output_does_not_say_the_document_is_unchanged(api, mo
 def test_g6_big_step_s_mode_names_the_server_s_mode(monkeypatch, tmp_path, allow_ml: bool, mode: str) -> None:
     """Big-step's `mode` read `build_strict` in both modes (re-audit §3 G6)."""
     from server.app.core.config import Server  # pylint: disable=import-outside-toplevel
-    from server.app.services import build_verify  # pylint: disable=import-outside-toplevel
+    from server.app.bigstep import build_verify  # pylint: disable=import-outside-toplevel
 
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", allow_ml)
     monkeypatch.setattr(build_verify, "_GLOBAL_THEORIES", frozenset({"Main"}))

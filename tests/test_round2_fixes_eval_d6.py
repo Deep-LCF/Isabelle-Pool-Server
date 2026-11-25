@@ -51,7 +51,7 @@ def test_d6_check_unavailable_is_no_cold_verdict(world: Any, monkeypatch: Any) -
     """EVAL2-4 (scratch E4, inverted): the global-theory table cannot be read; the server
     answers 200 check_unavailable, retry safe. Part A must not count the file as proved
     in-session only."""
-    from server.app.services import build_verify  # pylint: disable=import-outside-toplevel
+    from server.app.bigstep import build_verify  # pylint: disable=import-outside-toplevel
 
     async def no_table(_bin: str) -> Any:
         raise RuntimeError("isabelle ips_global_theories did not answer in 120 s")

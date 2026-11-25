@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from server.app.dependencies import get_session_manager
 from server.app.main import app
-from server.app.services import success_checker as sc
+from server.app.automation import sledgehammer_results as sc
 from server.app.services.session_memory import MemoryAwareSession, SessionFillMixin
 
 SID = "11111111-1111-1111-1111-111111111111"
@@ -137,17 +137,6 @@ def test_sledgehammer_at_command_bad_reply():
     assert s2.sledgehammer_at_command(0)["subgoals"] == -1  # header missing -> -1
 
 
-# ---------------------------------------------------------- memory hooks move
-
-
-def test_memory_hooks_moved_and_reexported():
-    from server.app.api.v1 import memory_hooks as api_hooks
-    from server.app.services import memory_hooks as svc_hooks
-
-    assert api_hooks.run_with_memory_hooks is svc_hooks.run_with_memory_hooks
-    assert api_hooks.PROVER_DIED_TEXT == svc_hooks.PROVER_DIED_TEXT
-
-
 # ---------------------------------------------------------------- routes
 
 
@@ -183,7 +172,6 @@ class _Manager:
     def __init__(self, session):
         self.memory = _Monitor()
         self.session = session
-        self.sledgehammer_sem = None
         self.memory_management_enabled = False
 
     def get_session(self, session_id, lease_id=None, require_lease=True):

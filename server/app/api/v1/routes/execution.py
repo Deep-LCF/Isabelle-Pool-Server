@@ -9,27 +9,27 @@ from fastapi import APIRouter
 from server.app.core.config import Logging
 from server.app.errors import (BackendRunningTimeout, ImportsNotCovered, Refused, Retry, SessionError,
                                SessionNotFound, SessionPoisoned, State)
-from server.app.core.input_guards import validate_import_name
+from server.app.core.validate import validate_import_name
 from server.app.core.logging import get_logger, logging_context
-from server.app.services.backend_waits import (
-    ERROR_KIND_PROBE_FAILED,
-    ERROR_KIND_SESSION_POISONED,
+from server.app.gateway.backend_waits import (
     POISONED_TEXT,
     discard_state_unknown,
 )
-from server.app.services.import_coverage import as_header_failed, header_error_text, uncovered_imports
-from server.app.services import memory_suspension, strict_steps
+from server.app.errors import ERROR_KIND_PROBE_FAILED, ERROR_KIND_SESSION_POISONED
+from server.app.smallstep.import_coverage import as_header_failed, header_error_text, uncovered_imports
+from server.app.services import memory_suspension
+from server.app.strict import strict_steps
 from server.app.services.build_memory import KILLED_TEXTS
-from server.app.services.session_ops import op_wait_s, run_op
-from server.app.services.success_checker import ERROR_KIND_MEMORY, ERROR_KIND_PROVER_DIED
-from server.app.services.theory_parsing import parse_theory_header, suggested_field
+from server.app.smallstep.session_ops import op_wait_s, run_op
+from server.app.errors import ERROR_KIND_MEMORY, ERROR_KIND_PROVER_DIED
+from server.app.smallstep.theory_parsing import parse_theory_header, suggested_field
 
 from ..outcomes import (
     KEPT_NOTE, KEPT_RUNNING_NOTE, RESET_EMPTY_TEXT, RESET_OUTPUT,
     RESET_TIMEOUT_TEXT, STEP_UNCHANGED, bigstep_outcome, chunk_failure_text, chunk_outcome,
     document_outcome, enter_note, session_note, step_outcome)
 from ..deps import AddingSession, LeasedSession, SessionManagerDep
-from ..memory_hooks import (
+from server.app.services.memory_hooks import (
     PROVER_DIED_TEXT,
     first_error_text,
     kind_for,

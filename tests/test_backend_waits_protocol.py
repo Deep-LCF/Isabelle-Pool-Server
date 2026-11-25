@@ -11,7 +11,7 @@ import ast
 from pathlib import Path
 from typing import Set
 
-from server.app.services import backend_waits as bw
+from server.app.gateway import backend_waits as bw
 
 from test_backend_protocol_drift import PROTOCOL_FILE, protocol_methods
 

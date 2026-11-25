@@ -12,7 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from server.app.api.v1.schemas.API_models import BigStepTheoryRequest
-from server.app.services.build_verify import write_root
+from server.app.bigstep.build_verify import write_root
 
 TEXT = 'theory Shared imports Main begin\nlemma inj_false: "False" sorry\nend\n'
 V4 = ('HOL" + options [quick_and_dirty = true] theories "Shared" session "Dummy" in '

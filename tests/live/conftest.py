@@ -261,7 +261,7 @@ def own_gateway(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Any]]
         for key, value in env.items():
             monkeypatch.setenv(key, str(value))
         # pylint: disable=import-outside-toplevel
-        from server.repl.src.python.repl_backend_gateway import ReplBackendGatewayProcess
+        from server.app.gateway.repl_backend_gateway import ReplBackendGatewayProcess
 
         gw = ReplBackendGatewayProcess()
         started.append(gw)
