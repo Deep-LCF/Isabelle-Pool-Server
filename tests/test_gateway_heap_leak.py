@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -120,3 +122,23 @@ def test_is_alive_logs_why_the_gateway_is_dead(caplog):
 
     fake._alive = True
     assert proc.is_alive() is True
+
+
+def _scala_gateway_methods() -> set:
+    """The public method names of the Scala object ReplBackendGateway in this checkout."""
+    root = Path(__file__).resolve().parents[1]
+    paths = list((root / "server/repl/src/main/scala").rglob("repl_backend_gateway.scala"))
+    assert len(paths) == 1, paths
+    src = paths[0].read_text(encoding="utf-8")
+    body = src[src.index("object ReplBackendGateway"):src.index("object Gateway_App")]
+    return set(re.findall(r"^\s*def\s+(\w+)", body, re.M))
+
+
+def test_the_probe_calls_only_methods_the_gateway_has():
+    """The live tests above run the probe against this checkout's gateway: every gateway method
+    it calls must exist there (a heavy run is the only other place a removed one would show)."""
+    probe = (Path(__file__).resolve().parent / "gateway_leak_probe.py").read_text(encoding="utf-8")
+    called = set(re.findall(r"ReplBackendGateway\.(\w+)\(", probe))
+    assert called, "the probe calls no gateway method by name"
+    missing = sorted(called - _scala_gateway_methods())
+    assert not missing, missing
