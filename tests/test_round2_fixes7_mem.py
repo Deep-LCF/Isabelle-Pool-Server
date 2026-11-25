@@ -227,3 +227,46 @@ def test_a_call_with_a_wrong_lease_moves_nothing() -> None:
     else:
         raise AssertionError("a wrong lease was accepted")
     assert s.last_activity == old
+
+
+# --- owner decision 3 (2026-11-25: "b"): an unknown plan closes one at a time, a reading after each
+
+
+def test_d3_an_unknown_create_closes_one_session_at_a_time_and_stops_when_admitted():
+    """MEM's S2: 11000 MB used; four pre-warmed idle sessions with no RSS reading, each freeing
+    900 MB; one close (10100 + 2048 < 12185.6) admits. The create closes one, reads, and stops."""
+    reading: Dict[str, Any] = {"mb": 11000.0}
+    sm = _manager(reading)
+    idle = [_Idle(None, 900, reading) for _ in range(4)]
+    _add(sm, *idle)
+
+    async def go() -> Any:
+        try:
+            return await sm._create_session(["Main"], "HOL", lease_id=f"L-{uuid.uuid4()}")
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            return exc
+
+    got = asyncio.run(go())
+    assert type(got).__name__ == "MemoryAwareSession", got
+    assert sum(1 for s in idle if s.closed) == 1
+
+
+def test_d3_an_unknown_create_that_no_close_admits_is_refused_after_the_planned_closes():
+    """Each unsized session frees 100 MB: no number of closes admits; the create closes the
+    planned sessions one at a time, then answers 503 memory_pressure (no session beyond the plan)."""
+    reading: Dict[str, Any] = {"mb": 12000.0}
+    sm = _manager(reading)
+    idle = [_Idle(None, 100, reading) for _ in range(3)]
+    leased = _Idle(None, 900, reading)
+    leased.leased = True
+    _add(sm, *idle, leased)
+
+    async def go() -> Any:
+        try:
+            return await sm._create_session(["Main"], "HOL", lease_id=f"L-{uuid.uuid4()}")
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            return exc
+
+    got = asyncio.run(go())
+    assert type(got).__name__ == "MemoryPressure"
+    assert all(s.closed for s in idle) and not leased.closed

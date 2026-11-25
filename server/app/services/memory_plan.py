@@ -19,8 +19,8 @@ The rules, in order:
   the field's estimate): idle sessions are counted as closed, the largest RSS first, while the
   rule refuses. A plan that is refused even with every idle session closed closes nothing, unless
   an idle session with no RSS reading is among them: what it frees is **unknown**, not 0, so the
-  plan says ``unknown`` and a create closes them and decides on one fresh reading (owner D1,
-  seventh round, MEM8-2).
+  plan says ``unknown`` and a create closes its sessions one at a time, a reading and a decision
+  after each, stopping when admitted (owner D1, seventh round, MEM8-2; decision 3 (b)).
 
 The sweep's relief (L2) does not use the plan's refusal: at critical it closes idle sessions with
 no lease one at a time, in the plan's order, with a reading after each, while the tier is
@@ -186,9 +186,12 @@ def refusal(manager: Any, where: str, refused: Plan, snap: Optional[MemorySnapsh
 async def admit_create(manager: Any, where: str, field: str) -> None:
     """A create's admission, before any prover starts: plan on a fresh reading; refused, raise at
     once (nothing closed), unless the plan's closes hold sessions of unknown size (``unknown``,
-    owner D1); else close the planned sessions, read once, and decide with the same function,
-    closing nothing more (no second round, no retry: the caller decides). Returns when admitted;
-    the caller reserves with no await in between."""
+    owner D1). Admitted with closes: close the planned sessions, read once, and decide with the
+    same function, closing nothing more (no second round, no retry: the caller decides). An
+    ``unknown`` plan: close its sessions one at a time, in the plan's order, with a reading and a
+    decision after each, and stop as soon as the create is admitted, as the relief does (owner,
+    2026-11-25, decision 3 (b)); a close that failed to stop its prover stops it (M2). Returns
+    when admitted; the caller reserves with no await in between."""
     on = manager.memory_management_enabled
     snap = await asyncio.to_thread(manager.memory.read) if on else None
     first = plan(manager, field, snap)
@@ -196,9 +199,19 @@ async def admit_create(manager: Any, where: str, field: str) -> None:
         raise refusal(manager, where, first, snap)
     if not first.closes:
         return
-    await asyncio.to_thread(
-        close_planned, manager, first.closes,
-        "the server closed it to make room for a new session: it was idle and unleased")
+    why = "the server closed it to make room for a new session: it was idle and unleased"
+    if first.unknown:
+        decided = first
+        for sid in first.closes:
+            failed = await asyncio.to_thread(close_planned, manager, (sid,), why)
+            snap = await asyncio.to_thread(manager.memory.read) if on else None
+            decided = plan(manager, field, snap, may_close=False)
+            if decided.admit:
+                return
+            if failed is not None:
+                break
+        raise refusal(manager, where, decided, snap)
+    await asyncio.to_thread(close_planned, manager, first.closes, why)
     snap = await asyncio.to_thread(manager.memory.read) if on else None
     decided = plan(manager, field, snap, may_close=False)
     if not decided.admit:

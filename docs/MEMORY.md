@@ -85,7 +85,9 @@ Sledgehammer runs and shown per session; admission does not use them.
    A plan refused even with every idle session closed closes nothing, with one exception: an idle
    session with no RSS reading (no theory begun yet, so no prover pid to read) is **unknown**, not
    0 MB. When such sessions are among the closes, the facts say `unknown: true` and a create
-   closes them and decides on its reading after the closes (4). *Why:* pre-warmed sessions and
+   closes the planned sessions one at a time, in the plan's order, with a reading and a decision
+   after each, and stops as soon as it is admitted, as the relief does (owner, 2026-11-25,
+   decision 3 (b): one close made room where all four were closed before). *Why:* pre-warmed sessions and
    sessions released before their first theory have no reading, and counting them 0 refused
    creates that closing them would admit (owner D1, seventh round, MEM8-2). *Cost:* such a create
    may close idle sessions and still be refused. The host floor's rule counts only measured
@@ -123,8 +125,9 @@ deadline (409 `bigstep_busy` / `heap_busy` when it cannot finish in time).
 `GET /api/v1/memory` → `admission` reports the plan (§2.1) for each field of the estimate table,
 the default field and any field asked for (`?field=`): `admit`, `headroom_mb`, `closes` (how many
 idle sessions the create would close first), `reason` when refused (`pool_full`, `host_floor`,
-`memory`) and `unknown` (refused on the measured memory, but the create would close idle sessions
-of unknown size and decide on its reading after them, §2.1); and for a build, `admit` and
+`memory`) and `unknown` (refused on the measured memory, but the create would close the planned
+idle sessions, some of unknown size, one at a time and stop when admitted, §2.1; `closes` is then
+the most it would close); and for a build, `admit` and
 `headroom_mb`. It decides nothing: a create runs the same
 plan on its own fresh reading. The evaluation harnesses wait for `admit: true` before they try
 once.
