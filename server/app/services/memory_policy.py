@@ -4,8 +4,8 @@ admission check for non-session work (big-step and heap-pool `isabelle build`).
 Mixed into ``SessionManager`` (server/app/services/session_manager.py) like
 ``SessionManagerHelpersMixin``; every method reads ``self.memory`` /
 ``self.memory_management_enabled`` / ``self.pool_size`` created in
-``SessionManager.__init__``. Kept in its own module because the manager is
-at the source-size gate (tests/test_source_limits.py).
+``SessionManager.__init__``. Split off the manager by size under the former 600-line gate (removed
+2026-11-25); the restructure moves it into the memory package.
 """
 
 from __future__ import annotations

@@ -113,7 +113,7 @@ FastAPI application providing HTTP endpoints for session management (create, acq
 
 **Key files:**
 - server/app/main.py - FastAPI app setup, middleware (request logging, error handlers), lifespan (startup/shutdown with session manager)
-- server/app/api/v1/routes/*.py - HTTP endpoints, one module per concern (health, sessions, execution, inspection, positional, automation, checkpoints, heaps, memory, fill — `POST/GET/DELETE /api/v1/sessions/{id}/fill_sorries`, the server-side sledgehammer job on every `sorry` of a submitted proof); server/app/api/v1/router.py aggregates them and re-exports names for compatibility; api/v1/deps.py holds the `LeasedSession` dependency (lease check + session resolution + log context) and the admin-token / path-segment guards; api/v1/serializers.py holds response-shaping helpers. Source files are capped at 600 lines by tests/test_source_limits.py.
+- server/app/api/v1/routes/*.py - HTTP endpoints, one module per concern (health, sessions, execution, inspection, positional, automation, checkpoints, heaps, memory, fill — `POST/GET/DELETE /api/v1/sessions/{id}/fill_sorries`, the server-side sledgehammer job on every `sorry` of a submitted proof); server/app/api/v1/router.py aggregates them and re-exports names for compatibility; api/v1/deps.py holds the `LeasedSession` dependency (lease check + session resolution + log context) and the admin-token / path-segment guards; api/v1/serializers.py holds response-shaping helpers. No line cap; files are organised by function (see Code organisation below).
 - server/app/api/v1/schemas/API_models.py - Pydantic models for requests/responses
 - server/app/services/session_manager.py - Session pool lifecycle and lease management (the sessions in an OrderedDict); which idle sessions a create or the relief closes is the admission plan's choice (`services/memory_plan.py`, largest RSS first; docs/MEMORY.md)
 - server/app/services/session.py - Per-session state, small-step command execution, checkpoints, rollback
@@ -202,9 +202,9 @@ container first):
 pytest                       # whole suite
 pytest tests/test_mcp_lsp_server.py -q
 ```
-Two of them are repository gates, not feature tests: `tests/test_dependency_rules.py`
-(package import direction) and `tests/test_source_limits.py` (600-line cap on source
-files, with a ratcheting allow-list). The opt-in live layer `tests/live/` runs against the
+One of them is a repository gate, not a feature test: `tests/test_dependency_rules.py`
+(package import direction). The 600-line cap (`tests/test_source_limits.py`) was removed on
+2026-11-25 (owner; see Code organisation). The opt-in live layer `tests/live/` runs against the
 container's server (`docker exec isabelle-pool-server bash -lc 'cd /app && ISABELLE_LIVE_TESTS=1 python -m pytest tests/live -q'`);
 normal runs skip it. It is light by default (owner, 2026-11-19): the main server alone, no second
 server, own gateway or `isabelle build`. The permissive pass, about 10 minutes, is the gate; the strict pass
@@ -215,6 +215,33 @@ an own gateway or a build are `heavy`, skipped unless `ISABELLE_LIVE_HEAVY=1`: a
 the owner's request, never on the owner's Mac. Run it on an idle local container only. Seeds for pending fixes
 are `xfail(strict=True)` until their fix lands. A test fails when a session it used could not be closed (`LiveSession` asserts its close, waiting out a 409) or when it leaves a prover running (the poly guard kills it and fails the test; TEST-3). Two live modules are corpora: `test_verdict_corpora_live.py` (strict small-step and strict big-step must give every body of `tests/live/verdict_corpus.py` its label — honest, failing, cheats — and agree on agent-written runs; add a cheat there when a review finds one) and `test_features_notebook.py` (runs `examples/features.ipynb` headless against the main server; needs `pip install nbclient ipykernel` in the container, as for pytest). The fill job's deadline tests run on `tests/test_isolation_round.FakeClock` (`time.time` moves only when a fake advances it; round 2 fixes E3), so CPU load cannot change their verdict. One-off smoke scripts still live under
 `claude-work/<task>/` and are not collected.
+
+### Code organisation (owner, 2026-11-25)
+
+Owner: "the 600 line cap is gone, but huge file is still bad practice." These rules hold for every
+change, by any agent:
+- **No line cap.** The 600-line gate is removed: it split files by size, not by function, and left
+  mixin chains (`SessionManager` of six classes) and re-export shims.
+- **A huge file is still bad practice.** Keep each file to one function of the system (one
+  component, one concern). When a file grows large, split it by function inside its component,
+  never by size into a sibling module, a mixin or a re-export "for the old home".
+- **Organise by function.** One Python package, or one Scala folder (each path listed in
+  `server/repl/etc/build.props`), per component: gateway, sessions, smallstep, strict,
+  sorry_check, automation, fill, bigstep, heaps, memory, with `core/` for shared utilities and
+  `api/v1/` as the HTTP layer. A new file goes into its component's package. (The restructure
+  that moves today's flat `services/` there runs in phases after the merge of
+  `impl-scala-backend-fixes`; owner, 2026-11-25.)
+- **Composition, not mixins**, when one object needs several components; give them typed
+  interfaces, and let test fakes implement them in full instead of product code guarding with
+  `getattr` defaults.
+- **No shims.** A move rewrites every importer, tests included: a re-export keeps an import
+  working but silently stops a test's `monkeypatch` of the old module from reaching the code.
+- **History stays out of the code.** A comment says what the code does and, briefly, why. Finding
+  IDs, review rounds and owner decisions go to `docs/ISSUES.md` and `docs/DESIGN_CHOICES.md`.
+- **Reuse before rebuild** (owner, 2026-11-24): "when something is out there with example and
+  other people using, but concrete standarised mantained works, it is better to reuse their work
+  insead of rebuilding things." Prefer a maintained library or Isabelle's own tool, as
+  distributed, to new IPS code.
 
 ### Running the Server Locally
 
@@ -606,7 +633,7 @@ repo_root/
 ├── examples/                      # demo.ipynb (API walkthrough incl. sledgehammer), figs, heap_demo_project
 ├── docs/                          # MEMORY.md (the memory designs, one source), DESIGN_CHOICES.md, ISSUES.md, devnote.md, INSTALL_MANUAL.md
 ├── archive/                       # frozen material: rc0-image/ (how the RC0 image was built)
-├── tests/                         # unit tests; dependency-direction and 600-line size gates live here
+├── tests/                         # unit tests; the dependency-direction gate lives here
 ├── pyproject.toml                 # package + ALL deps (extras mcp/eval/dev), tool config
 └── README.md                      # User documentation
 ```

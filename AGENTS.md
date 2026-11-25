@@ -253,7 +253,7 @@ MCP variables: `mcp_servers/stepwise/config.py` (prefix `ISABELLE_MCP_`: `SERVER
 - Most server files start with `from __future__ import annotations`.
 - Use the logging helpers in `server/app/core/logging.py` and the `logging_context(session_id=..., field=...)` context manager for structured logs.
 - Prefer environment-based config in `server/app/core/config.py` rather than hard-coding values; document new knobs in `.env.example`.
-- Keep source files under 600 lines (`tests/test_source_limits.py`); split rather than extend the allow-list.
+- Code organisation (owner, 2026-11-25): no line cap, but a huge file is bad practice. Organise by function (one package or Scala folder per component), split by function, never by size; composition, not mixins; no re-export shims; history in `docs/ISSUES.md`, not in comments; reuse maintained work before building. The rules in full: CLAUDE.md, "Code organisation".
 
 ## Testing instructions
 
@@ -268,7 +268,7 @@ What the modules guard:
 
 | Module | Guards |
 |---|---|
-| `test_dependency_rules.py`, `test_source_limits.py` | Repository gates: import direction between packages; 600-line source cap. |
+| `test_dependency_rules.py` | Repository gate: import direction between packages (the 600-line cap was removed on 2026-11-25). |
 | `test_threaded_backend.py` | `ThreadedBackend.close()` shutdown semantics (Bugs 1, 2, 8). |
 | `test_cleanup_offloop.py` | Idle-cleanup sweep and health probes never block the event loop (Bug 16). |
 | `test_gateway_resilience.py`, `test_gateway_wedge.py` | JVM log redirection, Py4J read timeout, wedged-gateway detection and recovery (Bugs 9, 11). |
