@@ -320,13 +320,16 @@ class ExecutionMixin(ClientBase):
         null: no load covered it), and the body's ``final_check`` says whether the load ran,
         why not, and whether the session's document now holds ``patched_text``. The load that
         accepts every kept proof also reads Isabelle's record of each lemma of ``patched_text``:
-        ``lemmas: [{name, line, verdict, rests_on, sorry_lines, error}]``, one per theory-level
-        goal statement; ``verdict`` is ``proved`` (no oracle in its record, no ``sorry`` left in
-        its text), ``rests_on_sorry`` (``skip_proof`` in its record, ``rests_on`` naming the
-        sorried theorems the walk names, or a ``sorry`` left in its text, ``sorry_lines``, which
-        an Isabelle build rejects even when the record is clean; this is where an ``obtain …
-        sorry`` fact or a case premise of a sorried rule shows), or ``cannot_be_read`` (a failed
-        proof, with Isabelle's ``error``, or no record to read). ``lemmas`` is null when no load
+        ``lemmas: [{name, line, verdict, cause, rests_on, sorry_lines, oracles, error}]``, one per
+        theory-level goal statement, ``name`` as Isabelle's statement grammar reads it;
+        ``verdict`` is ``proved`` (no ``skip_proof`` in its record, no ``sorry`` left in its text;
+        another oracle such as ``eval`` named in ``oracles``), ``rests_on_sorry`` (``skip_proof``
+        in its record, ``rests_on`` naming the sorried theorems the walk names, or a ``sorry`` or
+        ``\<proof>`` left in its text, ``sorry_lines``, which an Isabelle build rejects even when
+        the record is clean; this is where an ``obtain … sorry`` fact or a case premise of a
+        sorried rule shows), or ``cannot_be_read`` with its ``cause``: ``failed_proof`` (a failed
+        proof or command, Isabelle's ``error``; ``oops``), ``unnamed`` (name it to have it read)
+        or ``read_failed`` (the record could not be read). ``lemmas`` is null when no load
         ran (``final_check.cause`` says why), also in a 404's ``fill_job``. Known limits:
         ``client.fill_limits.FILL_CHECK_LIMITS``."""
         body: dict[str, Any] = {

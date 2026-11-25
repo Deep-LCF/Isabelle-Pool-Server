@@ -101,7 +101,9 @@ Sledgehammer runs and shown per session; admission does not use them.
 
 Two differences between the plan and what a create then sees are inherent: the plan counts a
 session's last RSS reading, while a close frees what the kernel measures; and other calls can run
-between a plan and the create's decision.
+between a plan and the create's decision. The reserved work (creates in flight, running builds) is
+read in each of the create's two plans, so a create or a build that starts between them makes the
+decision ask for more than the first plan closed for (MEM8-7).
 
 *Why one plan function:* the facts' dry run and the create used to compute the same decision in two
 code paths, differently in 11 places, and they disagreed in three rounds (the replacement round,
@@ -188,7 +190,11 @@ Every `ISABELLE_CLEANUP_INTERVAL` (60 s), or every `ISABELLE_MEMORY_WARNING_SWEE
    committed, maximum, non-heap committed, the last release). *Why:* measured live, about 3 GB of
    free JVM heap stayed committed for over 6 minutes after two sessions closed, against a 14 GB
    container. *Cost:* a short delay makes the JVM commit and uncommit again as sessions come and
-   go.
+   go; and at `warning` the sweep runs every 10 s, so the gateway JVM does a full GC that often
+   while the tier stays there (a ZGC full collection runs mostly concurrently, seconds of CPU on
+   a large heap). Each JVM call is bounded (30 s); at `critical` the step runs before L2, so it
+   can delay the relief by that bound (whether to bound it inside the pass budget, or run it after
+   L2, is an open question).
 7. **L2, relief** with memory management on, when a new reading says `critical`: the idle
    sessions with no lease, in the plan's order (the largest RSS first, unsized ones after), closed
    one at a time with a reading after each, while the tier stays critical; whatever a plan would

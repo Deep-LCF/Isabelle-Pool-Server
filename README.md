@@ -161,7 +161,9 @@ which stage settled it and carries the goal text; the status carries the stage c
 A proof found is checked against Isabelle's own records: a row is proved only when Isabelle
 accepts the proof at its place and the proof's own theorem rests on no `sorry`; when the job
 ends, one load of `patched_text` confirms the rows and gives each lemma Isabelle's verdict
-(`proved`, `rests_on_sorry` with any `sorry` lines left, or `cannot_be_read`).
+(`proved`, `rests_on_sorry` with any `sorry` lines left, or `cannot_be_read` with its cause:
+a failed proof, an unnamed statement, or a record that could not be read). Another oracle than
+`sorry`'s (`eval`, `normalization`) is accepted, as Isabelle accepts it, and named in `oracles`.
 
 ### The Python client
 
