@@ -1,11 +1,13 @@
 """A fake JVM for the prover-death tests: one session's provers (a reset starts a new one), served
 at the raw backend seam (``session_phase``, ``prover_return_code``, ``return_code_text``,
 ``store_lines_since``, ``ml_pid``, ``ml_heap``), with ``/proc`` liveness by pid (``install``
-patches ``proc_matches``).
+patches ``proc_matches``, the death check, and ``proc_running``, the sighting).
 
 Each prover has a pid, alive or dead, Poly/ML's lines with their times and its return code. The
 cgroup's OOM-kill count is ``World.oom``: a kill by the kernel raises it (``Prover.die`` with
-``oom=True``), and ``make_manager`` reads it."""
+``oom=True``), and ``make_manager`` reads it. ``Prover.kernel_kill`` and ``Prover.reaped`` follow
+the kernel's own order: the count rises and SIGKILL is queued while the prover stays listed in
+``/proc``, dying (neither a sighting nor a death), until its parent reaps it."""
 from __future__ import annotations
 
 import concurrent.futures
@@ -24,8 +26,19 @@ class Prover:
         self.world = world
         self.pid = pid
         self.alive = True
+        self.dying = False  # listed in /proc, but exiting or with SIGKILL pending
         self.rc: Optional[int] = None
         self.lines: List[Tuple[float, str]] = []
+
+    def kernel_kill(self) -> None:
+        """The kernel's OOM killer chose this prover, in the kernel's order: the cgroup's count
+        rises, then SIGKILL is queued; the prover stays listed while it exits (``reaped``)."""
+        self.world.oom += 1
+        self.dying = True
+
+    def reaped(self, rc: int = 137) -> None:
+        """The dying prover has exited and its parent reaped it: gone from /proc."""
+        self.alive, self.rc = False, rc
 
     def die(self, rc: int, lines: Tuple[str, ...] = (), oom: bool = False) -> None:
         """The prover ends with ``rc`` after ``lines``; ``oom``: the kernel's OOM killer sent the
@@ -61,6 +74,9 @@ class World:
 
     def alive(self, pid: int) -> bool:
         return any(p.pid == pid and p.alive for p in self.provers)
+
+    def running(self, pid: int) -> bool:
+        return any(p.pid == pid and p.alive and not p.dying for p in self.provers)
 
     # ---- raw backend methods ----
     def ml_pid(self) -> str:
@@ -155,13 +171,16 @@ U = f"/api/v1/sessions/{SID}"
 
 
 def install(monkeypatch: Any, *worlds: World) -> None:
-    """``/proc`` liveness by the worlds' pids."""
+    """``/proc`` liveness by the worlds' pids: listed (``proc_matches``), and running, not dying
+    (``proc_running``)."""
     from server.app.memory import memory_monitor, memory_policy, session_memory  # noqa: PLC0415
 
     def alive(pid: int) -> bool:
         return any(w.alive(pid) for w in worlds)
 
     monkeypatch.setattr(session_memory, "proc_matches", lambda pid, st: alive(pid))
+    monkeypatch.setattr(session_memory, "proc_running",
+                        lambda pid, st: any(w.running(pid) for w in worlds), raising=False)
     monkeypatch.setattr(session_memory, "read_starttime", lambda pid: 1)
     monkeypatch.setattr(memory_monitor, "proc_matches", lambda pid, st: alive(pid))
     monkeypatch.setattr(memory_policy, "rss_tree",

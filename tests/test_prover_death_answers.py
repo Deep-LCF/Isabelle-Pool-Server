@@ -18,7 +18,7 @@ from typing import Any, List
 import pytest
 
 from server.app.core.config import Server
-from server.app.errors import SessionError, SessionPoisoned
+from server.app.errors import BackendError, SessionError, SessionPoisoned
 from server.app.memory import memory_hooks
 from server.app.memory.prover_records import ProverEndState, read_store
 from server.app.smallstep.internal_models import ProofState, SmallStepExecuteResult
@@ -135,9 +135,11 @@ def test_a_poisoned_step_says_session_poisoned(api: Any, monkeypatch: Any, stop_
     assert r.status_code == 200 and body.get("error_kind") == "session_poisoned", body
 
 
+@pytest.mark.xfail(strict=True, reason="the reset start failure is not judged yet")
 def test_a_load_whose_reset_failed_says_why(api: Any, monkeypatch: Any) -> None:
-    """A whole-document load resets first; the new prover cannot start: the session is
-    poisoned with the reason."""
+    """A whole-document load resets first; the old prover stops and the JVM fails to start the
+    new one (``call_backend`` makes the JVM's exception a ``BackendError``): no prover runs, so the
+    answer is a prover death that names the failed start, never "state unknown"."""
     world = W.World()
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS)
@@ -145,13 +147,17 @@ def test_a_load_whose_reset_failed_says_why(api: Any, monkeypatch: Any) -> None:
 
     def reset() -> None:
         world.cur.die(0)
-        raise RuntimeError("Session_Manager: the new session could not start (Out of memory)")
+        raise BackendError("the backend failed: Session_Manager: the new session could not "
+                           "start (Out of memory)")
 
     world.reset = reset  # type: ignore[method-assign]
     from server.app.smallstep.session import _Isabelle_Session  # noqa: PLC0415
     s.load_document = _Isabelle_Session.load_document.__get__(s)  # the real load: it resets first
     body = api(sm).put(f"{W.U}/document", json={"text": TEXT}, headers=W.LEASE).json()
-    assert "session_poisoned" in (body.get("error_kind"), body.get("error")), body
+    assert body.get("error_kind") == "prover_died", body
+    assert "did not start" in body["error"] and "Out of memory" in body["error"], body
+    assert (body["state"], body["retry"], body["memory_cause"]) == (
+        "discarded", "new_session", "unknown"), body
 
 
 def test_a_chunk_whose_rollback_failed_says_session_poisoned(api: Any, monkeypatch: Any) -> None:
@@ -375,3 +381,96 @@ def test_a_loads_header_that_timed_out_answers_504_with_the_memory_facts(
     assert r.status_code == 504 and body["state"] == "reset", body
     assert body["retry"] == "larger_timeout", body
     assert {"memory_state", "heap_mb", "probe_age_s"} <= set(body), body
+
+
+# --- one death, one verdict ------------------------------------------------------------------
+@pytest.mark.xfail(strict=True, reason="the discard does not reuse the call's verdict yet")
+def test_a_death_found_before_the_call_is_judged_once(api: Any, monkeypatch: Any) -> None:
+    """The prover printed "Run out of store" and was killed by signal 9 with no OOM-kill count to
+    compare; Isabelle delivered the line late, stamped after the next call began. That call found
+    the prover dead before it ran (no line of its own); the discard tells the same end from the
+    same verdict, so the call's answer and the next 404 name one cause."""
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS)  # no OOM-kill count (cgroup v1, or unreadable)
+    W.make_session(sm, world)
+    world.cur.die(137)
+    world.cur.lines.append((time.time() + 0.5, W.ROS))  # delivered after the phase, stamped late
+    client = api(sm)
+    body = client.post(f"{W.U}/commands", json={"command": "by auto"}, headers=W.LEASE).json()
+    nxt = client.get(W.U, headers=W.LEASE).json()
+    assert body.get("call_ran") is False, body
+    assert body.get("memory_cause") == nxt.get("memory_cause"), (body, nxt)
+
+
+@pytest.mark.xfail(strict=True, reason="the discard does not reuse the call's verdict yet")
+def test_a_line_delivered_after_the_call_began_gives_one_verdict(api: Any,
+                                                                monkeypatch: Any) -> None:
+    """The same with the line arriving through Isabelle's dispatcher thread after the end was read
+    (``World.late_lines``): the call and the next call's 404 give one verdict."""
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS, world)
+    s = W.make_session(sm, world)
+    s.execute_command = lambda *a, **k: SmallStepExecuteResult(  # type: ignore[method-assign]
+        success=True, output="", subgoals=[], execution_time=0.1)
+    client = api(sm)
+    assert client.post(f"{W.U}/commands", json={"command": "by auto"},
+                       headers=W.LEASE).json()["success"] is True
+    world.cur.alive, world.cur.rc = False, 137
+    world.late_lines, world.late_delay = [W.ROS], 0.0
+    body = client.post(f"{W.U}/commands", json={"command": "by auto"}, headers=W.LEASE).json()
+    nxt = client.get(W.U, headers=W.LEASE).json()
+    assert body.get("memory_cause") == nxt.get("memory_cause"), (body, nxt)
+
+
+# --- the judge's fields are facts of the record ----------------------------------------------
+@pytest.mark.xfail(strict=True, reason="killed_by does not follow the record's code yet")
+def test_a_line_in_the_call_then_a_kill_names_the_kill(api: Any, monkeypatch: Any) -> None:
+    """Poly/ML printed "Run out of store" during the call and the prover was then killed by
+    signal 9: a memory death by the call's own line, and ``killed_by: signal_9``, the record's
+    return code."""
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS, world)
+    s = W.make_session(sm, world)
+
+    def step(*_a: Any, **_k: Any) -> Any:
+        world.cur.die(137, lines=(W.ROS,))
+        return SmallStepExecuteResult(success=False, output="", subgoals=[], execution_time=0.1,
+                                      error="Interrupt")
+
+    s.execute_command = step  # type: ignore[method-assign]
+    body = api(sm).post(f"{W.U}/commands", json={"command": "by auto"}, headers=W.LEASE).json()
+    assert body.get("error") == "memory_pressure", body
+    assert (body.get("killed_by"), body.get("memory_cause")) == (
+        "signal_9", "poly_ml_out_of_store"), body
+
+
+NO_WALK_ROUTES = {"step": ("post", "/commands", {"command": "by auto"}),
+                  "chunk": ("post", "/verify_chunk", {"chunk": "lemma x: True by simp"}),
+                  "load": ("put", "/document", {"text": TEXT})}
+
+
+@pytest.mark.xfail(strict=True, reason="a death 200 does not say no walk ran yet")
+@pytest.mark.parametrize("route", sorted(NO_WALK_ROUTES))
+def test_a_death_200_says_no_walk_ran(api: Any, monkeypatch: Any, route: str) -> None:
+    """A death 200 (step, chunk, document load): no check of the text ran, so ``used_sorry``,
+    ``oracles`` and ``failed_proofs`` are null, as in every answer where no walk ran."""
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS, world)
+    s = W.make_session(sm, world)
+
+    def dies(*_a: Any, **_k: Any) -> Any:
+        world.cur.die(137)  # a bare kill: the 200 prover_died
+        return SmallStepExecuteResult(success=False, output="", subgoals=[], execution_time=0.1,
+                                      error="the prover has ended")
+
+    s.execute_command = s.verify_chunk = s.load_document = dies  # type: ignore[method-assign]
+    verb, path, payload = NO_WALK_ROUTES[route]
+    r = getattr(api(sm), verb)(f"{W.U}{path}", json=payload, headers=W.LEASE)
+    out = r.json()
+    assert r.status_code == 200 and out.get("error_kind") == "prover_died", out
+    assert (out.get("used_sorry"), out.get("oracles"), out.get("failed_proofs")) == (
+        None, None, None), out

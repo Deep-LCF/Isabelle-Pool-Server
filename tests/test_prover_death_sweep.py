@@ -6,9 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 import uuid
-from typing import Any
+from typing import Any, Dict, List
+
+import pytest
 
 from server.app.core.config import Timeouts
 from tests import prover_world as W
@@ -99,3 +102,42 @@ def test_the_sweep_finds_a_pid_unknown_death_through_the_kept_pid(monkeypatch: A
     assert uuid.UUID(W.SID) not in sm._lru  # pylint: disable=protected-access
     why = str(sm.missing(uuid.UUID(W.SID)))
     assert "killed by signal 9" in why and "cannot tell who sent it" in why, why
+
+
+
+@pytest.mark.parametrize("delay", [0.2, 0.55, 0.65, 0.9])
+def test_a_call_and_the_sweep_find_one_death_with_one_verdict(api: Any, monkeypatch: Any,
+                                                             delay: float) -> None:
+    """The prover died with code 1; Poly/ML's exit line arrives ``delay`` after the first end
+    read. The sweep reads the record; a step arrives 0.1 s later and finds the death. One discard,
+    and the step's answer and the next 404 agree on memory or not."""
+    world = W.World()
+    world.late_lines, world.late_delay = [W.ROS, W.FTR], delay
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS, world)
+    W.make_session(sm, world)
+    ends: List[Any] = []
+    real = sm.note_ended
+
+    def note(*a: Any, **k: Any) -> Any:
+        ends.append(a[1])
+        return real(*a, **k)
+
+    sm.note_ended = note  # type: ignore[method-assign]
+    world.cur.die(1)
+    out: Dict[str, Any] = {}
+    client = api(sm)
+
+    def call() -> None:
+        time.sleep(0.1)
+        r = client.post(f"{W.U}/commands", json={"command": "by auto"}, headers=W.LEASE)
+        out["call"] = (r.status_code, r.json())
+
+    t = threading.Thread(target=call)
+    t.start()
+    sm.sample_sessions_rss()
+    t.join(10)
+    nxt = client.get(W.U, headers=W.LEASE).json()
+    status, body = out["call"]
+    assert len(ends) == 1, ends  # one discard
+    assert (status == 503) == ("ran out of memory" in nxt.get("detail", "")), (status, body, nxt)

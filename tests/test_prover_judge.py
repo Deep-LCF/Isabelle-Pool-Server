@@ -183,3 +183,42 @@ def test_no_answer_claims_memory_for_a_bare_signal_9() -> None:
         got = judge(Record(**K137), trigger, WARN)
         for text in (got.detail, got.why, got.cause):
             assert "OOM killer does" not in text and "ran out of memory" not in text, text
+
+
+
+# --- the record's facts, apart from the verdict's branch ------------------------------------------
+@pytest.mark.xfail(strict=True, reason="killed_by follows the verdict's branch yet")
+def test_a_line_in_the_call_then_a_kill_says_killed_by_signal_9() -> None:
+    """Poly/ML's line during the call, then a kill by signal 9: the verdict is the line's memory
+    death, and ``killed_by`` is the record's code (137: signal 9)."""
+    got = judge(Record(**K137, lines=NOW_ROS), STEP, WARN)
+    assert got.memory and got.memory_cause == "poly_ml_out_of_store", got
+    assert got.killed_by == "signal_9", got
+
+
+def test_a_line_in_the_call_then_rc1_names_no_kill() -> None:
+    got = judge(Record(**E1, lines=NOW_ROS), STEP, WARN)
+    assert got.memory and got.killed_by is None, got
+
+
+# --- a reset's new prover that did not start ---------------------------------------------------
+START_LINE = "Session start failed for session='HOL': Session startup failed:"
+
+
+@pytest.mark.xfail(strict=True, reason="the record has no start failure yet")
+@pytest.mark.parametrize("rose", [False, True], ids=["no_rise", "count_rose"])
+def test_a_reset_start_failure_is_a_death_whose_cause_is_unknown(rose: bool) -> None:
+    """The reset stopped the old prover and the JVM failed to start the new one: no prover runs.
+    Isabelle records no exit for a prover that ends before its start completes, so the server
+    cannot tell why: a death (never memory), ``memory_cause: unknown``, no kill; the count's rise
+    during the call is said as a fact."""
+    record = Record(start_failed=START_LINE, **(ROSE if rose else {}))  # type: ignore[call-arg]
+    for trigger, status in ((STEP, 200), (READ, 404)):
+        got = judge(record, trigger, CRIT if rose else WARN)
+        assert (got.memory, got.status, got.error_kind) == (False, status, "prover_died"), got
+        assert (got.state.value, got.retry.value) == ("discarded", "new_session"), got
+        assert (got.memory_cause, got.killed_by, got.memory_scope) == ("unknown", None, None)
+        assert "did not start" in got.detail and START_LINE in got.detail, got.detail
+        assert "did not start" in got.why and got.stopped_by == "session_lost", got.why
+        assert ("OOM-kill count" in got.detail) is rose, got.detail
+        assert "ran out of memory" not in got.detail, got.detail
