@@ -109,9 +109,13 @@ def test_a_rejected_header_is_header_failed_and_nothing_else_is():
         SessionNotFound("theory header failed: session gone"),
     ):
         assert as_header_failed(keep) is keep
-    timed = as_header_failed(SessionError(error="theory header failed: timed out (still running at line 1)"))
+    flagged = SessionError(error="theory header failed: timed out (still running at line 1)")
+    flagged.timed_out = True  # the header step's own flag decides, never its text
+    timed = as_header_failed(flagged)
     assert timed.status == 504 and timed.state.value == "rolled_back"  # its own budget: rolled back
     assert timed.retry.value == "larger_timeout"
+    worded = as_header_failed(SessionError(error="theory header failed: its ML timed out"))
+    assert isinstance(worded, HeaderFailed), worded  # a text that only says "timed out": 422
 
 
 @pytest.fixture()
@@ -171,9 +175,9 @@ def test_enter_theory_answers_422_for_a_header_isabelle_rejects(route):
         body["error"] == "header_failed"
         and "Cannot load theory file" in body["message"]
     )
-    timed = _Session(
-        ["Main"], "", fail=SessionError(error="theory header failed: timed out")
-    )
+    flagged = SessionError(error="theory header failed: timed out")
+    flagged.timed_out = True  # the header step's own budget expired
+    timed = _Session(["Main"], "", fail=flagged)
     r = route(timed).post(
         f"/api/v1/sessions/{SID}/enter_theory/T",
         json={"imports": ["Main"]},

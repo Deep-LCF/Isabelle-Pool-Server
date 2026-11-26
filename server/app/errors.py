@@ -107,6 +107,28 @@ class Refused(SessionError):
         return dict(self._extra)
 
 
+class HeaderTimedOut(SessionError):
+    """A theory header whose own step budget expired (``SessionError.timed_out``): the step was
+    undone (``state``: rolled back, or the load's reset), so no verdict on the imports; a larger
+    timeout may help. The route adds the memory facts every timed-out answer carries."""
+    status = 504
+    error_word = "header_timed_out"
+    state = State.ROLLED_BACK
+    retry = Retry.LARGER_TIMEOUT
+
+    def __init__(self, message: str, state: State = State.ROLLED_BACK,
+                 facts: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(error=message, state=state, retry=Retry.LARGER_TIMEOUT)
+        self._facts = dict(facts or {})
+
+    def extra(self) -> Dict[str, Any]:
+        return dict(self._facts)
+
+    def with_facts(self, facts: Dict[str, Any]) -> "HeaderTimedOut":
+        """The same answer with ``facts`` (``memory_state``, ``heap_mb``, ``probe_age_s``)."""
+        return HeaderTimedOut(str(self.error or self), self.state, {**self._facts, **facts})
+
+
 class SessionNotFound(SessionError):
     status = 404
     error_word = "session_not_found"

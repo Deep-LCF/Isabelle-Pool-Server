@@ -6,8 +6,9 @@ from typing import Any, Optional
 from fastapi import APIRouter
 
 from server.app.core.config import Logging
-from server.app.errors import (PROVER_ENDED, BackendRunningTimeout, ImportsNotCovered, ProverEnded,
-                               Refused, Retry, SessionError, SessionPoisoned, State)
+from server.app.errors import (PROVER_ENDED, BackendRunningTimeout, HeaderTimedOut,
+                               ImportsNotCovered, ProverEnded, Refused, Retry, SessionError,
+                               SessionPoisoned, State)
 from server.app.core.validate import validate_import_name
 from server.app.core.logging import get_logger, logging_context
 from server.app.gateway.backend_waits import (
@@ -256,6 +257,9 @@ async def load_document(
             session, load_and_report, op_wait_s(request.timeout), resets=True)  # itself
     except ProverEnded as ended:
         return DocumentLoadResponse(**ended_fields(ended), theory=request.thy_name or "")
+    except HeaderTimedOut as timed:  # the facts every timed-out answer carries
+        raise timed.with_facts(await timeout_facts(
+            session_manager, session, Retry.LARGER_TIMEOUT.value)) from None
     if isinstance(verdict, str):  # out of memory: the document was reset (round 2 decision 1)
         raise await memory_error.failed(session_manager, what="a document load",
                                              state=State.RESET, error_text=verdict, session=session)
@@ -355,7 +359,11 @@ async def enter_theory(
                                             state=State.ROLLED_BACK, error_text=got.line) from None
         if not got.readable:
             exc.error = f"{exc.error}; {prover_records.UNREAD_STORE}"
-        raise as_header_failed(exc) from None
+        refused = as_header_failed(exc)
+        if isinstance(refused, HeaderTimedOut):  # the facts every timed-out answer carries
+            refused = refused.with_facts(await timeout_facts(
+                session_manager, session, Retry.LARGER_TIMEOUT.value))
+        raise refused from None
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
         raise SessionPoisoned(POISONED_TEXT)
     answer = {"success": True, "message": f"Entered theory {theory_name}", "imports": imports}

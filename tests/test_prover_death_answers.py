@@ -21,7 +21,6 @@ from server.app.core.config import Server
 from server.app.errors import SessionError, SessionPoisoned
 from server.app.memory import memory_hooks
 from server.app.memory.prover_records import ProverEndState, read_store
-from server.app.smallstep.import_coverage import HEADER_FAILED_PREFIX
 from server.app.smallstep.internal_models import ProofState, SmallStepExecuteResult
 from server.app.strict import strict_steps
 from tests import prover_world as W
@@ -313,18 +312,66 @@ def test_a_line_printed_while_the_call_waited_is_not_the_calls() -> None:
 
 
 # --- the theory entry's timed-out header --------------------------------------------------------
-def test_the_theory_entrys_header_that_timed_out_answers_504_larger_timeout(api: Any) -> None:
-    """A header step whose own budget expired: no 500 ``session_error`` (state unknown); the step
-    was rolled back and a larger timeout may help."""
-    p = Prover(Event("alive"))
-    sm = _manager(p)
-    s = _session(sm, p)
+TIMED = ("theory header failed: Command timed out after 1000 ms (still running) — rolled back, "
+         "the document is unchanged; retry with a larger timeout")
+NOT_TIMED = "theory header failed: Bad theory import \"Big\": its ML timed out while loading"
+
+
+def _header_fails(api: Any, monkeypatch: Any, text: str, flag: bool) -> Any:
+    from server.app.api.v1.routes import execution  # noqa: PLC0415
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS)
+    s = W.make_session(sm, world)
 
     def enter(*_a: Any, **_k: Any) -> Any:
-        raise SessionError(error=f"{HEADER_FAILED_PREFIX} the theory header timed out after 30 s")
+        err = SessionError(error=text, execution_time=0.0)
+        err.timed_out = flag  # the header step's own flag (import_coverage.header_failure)
+        raise err
 
     s.enter_thy = enter  # type: ignore[method-assign]
-    r = api(sm).post(f"/api/v1/sessions/{SID}/enter_theory/T", headers=LEASE)
+    s.theories = ["Main"]
+    monkeypatch.setattr(execution, "uncovered_imports", lambda *_a, **_k: [])
+    return api(sm).post(f"{W.U}/enter_theory/T", json={"imports": ["Main"], "timeout": 1},
+                        headers=W.LEASE)
+
+
+def test_the_theory_entrys_header_that_timed_out_answers_504_with_the_memory_facts(
+        api: Any, monkeypatch: Any) -> None:
+    """A header step whose own budget expired: no 500 ``session_error``; the step was rolled
+    back, a larger timeout may help, and the answer carries the facts every timed-out answer
+    carries (``memory_state``, ``heap_mb``, ``probe_age_s``)."""
+    r = _header_fails(api, monkeypatch, TIMED, True)
     body = r.json()
-    assert r.status_code == 504 and body["retry"] == "larger_timeout", body
-    assert body["state"] == "rolled_back", body
+    assert r.status_code == 504 and body["error"] == "header_timed_out", body
+    assert body["retry"] == "larger_timeout" and body["state"] == "rolled_back", body
+    assert {"memory_state", "heap_mb", "probe_age_s"} <= set(body), body
+
+
+def test_a_header_error_that_only_says_timed_out_is_the_clients_input(api: Any,
+                                                                     monkeypatch: Any) -> None:
+    r = _header_fails(api, monkeypatch, NOT_TIMED, False)
+    body = r.json()
+    assert r.status_code == 422 and body.get("retry") == "change_input", body
+
+
+def test_a_loads_header_that_timed_out_answers_504_with_the_memory_facts(
+        api: Any, monkeypatch: Any) -> None:
+    """A whole-document load reset the document, then its header's own budget expired."""
+    from server.app.smallstep.import_coverage import as_header_failed  # noqa: PLC0415
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS)
+    s = W.make_session(sm, world)
+
+    def load(*_a: Any, **_k: Any) -> Any:
+        err = SessionError(error=TIMED, execution_time=0.0)
+        err.timed_out = True
+        raise as_header_failed(err, reset=True)
+
+    s.load_document = load  # type: ignore[method-assign]
+    r = api(sm).put(f"{W.U}/document", json={"text": TEXT}, headers=W.LEASE)
+    body = r.json()
+    assert r.status_code == 504 and body["state"] == "reset", body
+    assert body["retry"] == "larger_timeout", body
+    assert {"memory_state", "heap_mb", "probe_age_s"} <= set(body), body
