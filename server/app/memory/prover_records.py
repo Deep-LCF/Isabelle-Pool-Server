@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import dataclasses
 import time
-from typing import Any, List, Optional, Protocol, Tuple, runtime_checkable
+from typing import Any, List, Optional, Tuple
 
 from server.app.memory import safety_net
 
@@ -109,13 +109,6 @@ class ProverEndState:
         it cannot be read; the last count stays)."""
         if oom_count is not None:
             self.oom_seen = oom_count
-
-
-@runtime_checkable
-class HasProverEnd(Protocol):  # pylint: disable=too-few-public-methods
-    """A session that keeps its prover's end state (``SessionMemoryMixin``; test fakes)."""
-
-    prover_end_state: ProverEndState
 
 
 @dataclasses.dataclass(frozen=True)

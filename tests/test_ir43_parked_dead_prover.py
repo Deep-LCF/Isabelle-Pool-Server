@@ -18,12 +18,14 @@ import pytest
 from server.app.memory import memory_policy
 from server.app.smallstep import session_ops
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
+from server.app.memory.prover_records import ProverEndState
 
 
 class _Sess:
     def __init__(self) -> None:
         self.session_id, self.ml_pid, self.n = "s1", 4242, 0
         self._l = threading.Lock()
+        self.prover_end_state = ProverEndState()  # the prover's end state, as a session keeps it
 
     @property
     def in_use(self) -> bool:

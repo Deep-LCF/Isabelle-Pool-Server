@@ -80,7 +80,7 @@ def is_discarded(body: Any) -> bool:
     prover is found dead with no memory record (no Poly/ML exit, no kill by signal 9 while the
     kernel's OOM-kill count rose) answers so with **200** (``error_kind: prover_died``); a
     memory death with 503; any other route's death with 404 ``session_gone``. Either way the
-    session is gone: the MCP drops it (re-audit MCP4-1)."""
+    session is gone: the MCP drops it."""
     return isinstance(body, dict) and body.get("state") == "discarded"
 
 

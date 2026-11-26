@@ -151,11 +151,9 @@ class MemoryPolicyMixin:
             held = self._lru.get(session_id)
             if held is None or (idle_only and mid_operation(held)):
                 return False
-            if verdict is not None and verdict.stopped_by == "memory_error" and hasattr(
-                    self, "mark_job_memory_error"):
-                self.mark_job_memory_error(session_id, verdict)  # before its record is read
-            # its fill job's last state outlives it (G18), read before the end forgets the job;
-            extra = reap.ended_job(self, session_id, why)  # no final check ran (A1, FILL4-1)
+            # its fill job's last state outlives it, read before the end forgets the job, a
+            # memory end marked on it first; no final check ran
+            extra = reap.ended_job(self, session_id, why, verdict)
             session = self._lru.pop(session_id)
             if hasattr(self, "note_ended"):  # its next caller learns why (G22); the job stops and
                 # is forgotten there (B2, J-N2); the job goes to the holder's lease only (J11b)

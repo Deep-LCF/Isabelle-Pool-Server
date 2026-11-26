@@ -536,7 +536,7 @@ def _end_split_pass(job: Any, why: str, by: CheckCause,
                     facts: Optional[Dict[str, Any]] = None) -> None:
     """The split reload failed or lost its session: the document is reset or not known, every
     split reverts with its leaves never tried (``by`` cut them: the rows' ``cut_by``, C3), and the
-    job ends ``error`` saying why (IR-61). ``split_end`` says the same as fields, with ``facts``
+    job ends ``error`` saying why. ``split_end`` says the same as fields, with ``facts``
     (a timed-out reload's memory facts, an unread memory record)."""
     job.split_end = {"cause": by.value, "reason": why, **(facts or {})}
     job.document_text = None
@@ -575,7 +575,7 @@ def _probe_not_run(result: Any, why: str) -> Dict[str, Any]:
 
 
 def lost_session_text(job: Any, session: Any, what: str) -> str:
-    """Why a fill job stopped when a session under it was discarded (caller-reporting G19):
+    """Why a fill job stopped when a session under it was discarded:
     ``what`` ended it (the judge's why, or the state that became unknown)."""
     if str(getattr(session, "session_id", "")) == str(job.session_id):
         return (f"the job's session was discarded: {what}; the results so far are kept, the rest "

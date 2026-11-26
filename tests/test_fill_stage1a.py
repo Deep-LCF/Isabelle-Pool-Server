@@ -17,6 +17,7 @@ from server.app.main import app
 from server.app.automation import sledgehammer_results as sc
 from server.app.fill.fill_queries import SessionFillMixin
 from server.app.services.session_class import MemoryAwareSession
+from server.app.memory.prover_records import ProverEndState
 
 SID = "11111111-1111-1111-1111-111111111111"
 LEASE = {"X-Lease-Id": "lease-1"}
@@ -158,6 +159,7 @@ class _Session:
     def __init__(self, lines, at=None):
         self.lines = lines
         self.at = at
+        self.prover_end_state = ProverEndState()  # the prover's end state, as a session keeps it
 
     def sledgehammer(self, timeout_s):
         return list(self.lines)

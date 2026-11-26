@@ -66,7 +66,7 @@ def tool(**kw: Any) -> Callable[[_F], _F]:
 
 def _seen(ctx: Optional[Context], cur: Any, body: Any) -> Any:
     """An answer that says ``state: discarded`` (a 200 whose prover was found dead with no memory
-    record, as a bare kill by signal 9 leaves it; re-audit MCP4-1): the session ``cur`` the call
+    record, as a bare kill by signal 9 leaves it): the session ``cur`` the call
     used is gone, so the pool
     forgets it, and drops the connection's theory when it is still that session (a theory
     entered meanwhile stays, re-audit MCP5-1); the next call asks for enter_theory instead of

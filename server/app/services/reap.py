@@ -15,6 +15,8 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from server.app.fill import fill_rows
+from server.app.fill.fill_ends import StoppedBy
+from server.app.memory.prover_judge import Verdict
 
 
 def judged(session: Any, lease: Optional[str], bound: float, seen: float) -> bool:
@@ -35,15 +37,20 @@ def still_judged(manager: Any, sid: Any, lease: Optional[str], bound: float, see
         return session is not None and judged(session, lease, bound, seen)
 
 
-def ended_job(manager: Any, sid: Any, why: str) -> Dict[str, Any]:
+def ended_job(manager: Any, sid: Any, why: str, verdict: Optional[Verdict] = None) -> Dict[str, Any]:
     """The ``extra`` of an end that leaves no job to read (a discard, a gateway restart, the reaper;
     FILLEND6-5, FILLEND7-4): the session's fill job's last state as ``fill_job``, as
     ``fill_rows.ended_record`` gives it (G18, FILL4-1), or nothing without a job. Read before the end forgets the job;
     the caller binds the record to the session's lease (the reaper's close re-checks the judged
-    lease under the pool's lock, ``judged``; END8-4)."""
+    lease under the pool's lock, ``judged``; END8-4). ``verdict``: the judged end of the session's
+    prover or gateway; a memory end marks a running job ``memory_error`` first
+    (``FillJobMixin.mark_job_memory_error``), so its record says so."""
     job = manager.fill_status(sid) if hasattr(manager, "fill_status") else None
     if job is None:
         return {}
+    if verdict is not None and verdict.stopped_by == StoppedBy.MEMORY_ERROR.value:
+        manager.mark_job_memory_error(sid, verdict)
+        job = manager.fill_status(sid) or job
     running = job.get("status") in ("queued", "running")  # a finished job's record says the
     # gone session's document holds no patched_text (FILLEND7-4)
     return {"fill_job": fill_rows.ended_record(job, f"the job stopped: {why}" if running else why)}

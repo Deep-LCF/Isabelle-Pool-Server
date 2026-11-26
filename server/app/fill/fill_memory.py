@@ -23,11 +23,12 @@ from typing import Any, Callable, Optional, Union
 
 from server.app.errors import ProverDiedOfMemory, ProverEnded
 from server.app.memory import prover_records
+from server.app.memory.prover_judge import Verdict
 from server.app.automation.sledgehammer_results import SH_ERROR
 from server.app.fill.fill_ends import CheckCause, StoppedBy, mark_stopped
 
 
-def job_died_of_memory(job: Any, session_id: Any, verdict: Any) -> None:
+def job_died_of_memory(job: Any, session_id: Any, verdict: Verdict) -> None:
     """A fill job's prover (``session_id``: the job's own or a helper's) died of memory, or its
     gateway ran out of memory (``verdict``, the judge's): the job stops with ``stopped_by:
     memory_error``; a prover's death names its line in ``error`` and, when the prover was the

@@ -31,6 +31,7 @@ from server.app.dependencies import get_session_manager
 from server.app.fill.fill_ends import StoppedBy
 from server.app.main import app
 from server.app.memory import memory_hooks, prover_records
+from server.app.memory.prover_records import ProverEndState
 from tests import test_fill_routes as tfr
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_fix2 import _ans
@@ -191,6 +192,7 @@ def test_the_death_record_is_read_before_the_discard(monkeypatch):
 
     class _Sess:
         session_id = uuid.uuid4()
+        prover_end_state = ProverEndState()
 
         def prover_end(self) -> Any:
             order.append("end")

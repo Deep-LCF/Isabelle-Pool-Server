@@ -19,6 +19,7 @@ from server.app.api.v1.routes import execution  # noqa: E402
 from server.app.dependencies import get_session_manager  # noqa: E402
 from server.app.errors import HeaderFailed, SessionError, SessionNotFound  # noqa: E402
 from server.app.main import app  # noqa: E402
+from server.app.memory.prover_records import ProverEndState  # noqa: E402
 from server.app.smallstep.import_coverage import (  # noqa: E402
     as_header_failed,
     uncovered_imports,
@@ -57,6 +58,7 @@ class _Session:
         self.backend = _Backend(answer)
         self.entered = []
         self.fail = fail
+        self.prover_end_state = ProverEndState()  # the prover's end state, as a session keeps it
 
     def enter_thy(self, name, timeout=None, imports=None):
         if self.fail is not None:

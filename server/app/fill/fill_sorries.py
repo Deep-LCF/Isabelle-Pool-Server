@@ -27,6 +27,7 @@ from server.app.core.logging import get_logger
 from server.app.errors import (ERROR_KIND_SESSION_POISONED, PROVER_ENDED, ProverDiedOfMemory,
                                ProverEnded, SessionBusyError)
 from server.app.memory.atp_attribution import AtpAttributionMixin
+from server.app.memory.prover_judge import Verdict
 from server.app.smallstep import session_ops
 from server.app.gateway import backend_waits
 from server.app.fill import fill_ends, fill_final, fill_memory, fill_results, fill_splits, fill_stages
@@ -326,7 +327,7 @@ class FillJobMixin(AtpAttributionMixin):
         A still-running task keeps its own reference and finishes on its own."""
         self._jobs().pop(str(session_id), None)
 
-    def mark_job_memory_error(self, session_id: Any, verdict: Any) -> None:
+    def mark_job_memory_error(self, session_id: Any, verdict: Verdict) -> None:
         """The session's prover died of memory, or its gateway ran out of memory
         (``prover_judge.Verdict``, the end the discard judged): its running fill job, if any, ends
         ``memory_error``."""

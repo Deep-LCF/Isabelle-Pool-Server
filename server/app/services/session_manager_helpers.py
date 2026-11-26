@@ -28,7 +28,7 @@ from server.app.errors import (
     GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone, SessionNotFound, SessionStartError)
 from server.app.smallstep.session import SessionStatus
 from server.app.services import reap
-from server.app.memory import memory_hooks, memory_plan, oom_ranking, prover_records
+from server.app.memory import memory_plan, oom_ranking, prover_records
 from server.app.memory.prover_judge import Facts, Trigger, judge
 from server.app.memory.prover_records import Record
 from server.app.smallstep import kept_runs, session_ops
@@ -68,7 +68,6 @@ class SessionManagerHelpersMixin:
     _lru: Dict[uuid.UUID, Any]
     rss_totals: Callable[..., Dict[str, float]]
     sample_sessions_rss: Callable[..., Dict[str, int]]
-    mark_job_memory_error: Callable[..., None]  # FillJobMixin
     reap_orphan_backends: Callable[[], List[str]]  # BackendReaperMixin
     cleanup_interval: float
 
@@ -82,7 +81,7 @@ class SessionManagerHelpersMixin:
         """Record why a session ended; every end passes here (close, sweep, LRU and memory
         eviction, discard, gateway restart), so its fill job stops and is forgotten here too
         (J-N2). ``extra`` (a fill job's last state, G18) rides on the 404 of the lease that held
-        the session, ``lease_id``, of which only a hash is kept (J11b). ``facts`` (a prover end's
+        the session, ``lease_id``, of which only a hash is kept. ``facts`` (a prover end's
         fields, ``prover_judge.Verdict.fields``) ride on every caller's 404."""
         for end_job in ("cancel_job_nowait", "forget_job"):  # every session end prunes the
             fn = getattr(self, end_job, None)                # fill registry here (J-N2)
@@ -204,13 +203,12 @@ class SessionManagerHelpersMixin:
             for sid, held in list(self._lru.items()):  # a job's last state to its lease (FILLEND6-5)
                 verdict = judge(Record(gateway_end="replaced", gateway_cause=cause,
                                        gateway_memory=memory, gateway_killed=killed,
-                                       oom_before=memory_hooks.end_state(held).oom_seen,
+                                       oom_before=held.prover_end_state.oom_seen,
                                        oom_after=oom_now),
                                 Trigger("the gateway's replacement", ran=False), Facts())
-                if verdict.stopped_by == StoppedBy.MEMORY_ERROR.value:
-                    self.mark_job_memory_error(sid, verdict)
                 self.note_ended(sid, verdict.why, getattr(held, "lease_id", None),
-                                facts=verdict.fields(), **reap.ended_job(self, sid, verdict.why))
+                                facts=verdict.fields(),
+                                **reap.ended_job(self, sid, verdict.why, verdict))
             self._lru.clear()
         logger.error("purging %d session(s) belonging to the dead gateway", len(dead))
         for s in dead:
