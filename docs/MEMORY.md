@@ -271,7 +271,10 @@ by decision 1, the kill rule below.)
     yet, the lines are read once more after 0.5 s: Isabelle delivers the last stderr lines on its
     dispatcher thread after the phase is set (as containerd reads its OOM record again after the
     exit). And the cgroup's OOM-kill count now, against its count when the prover was last seen
-    alive (at the session's start, each hooked call's start and end, each sweep).
+    alive (at the session's start, each hooked call's start and end, each sweep). The judge's
+    verdict for the call that found the end is kept beside the record
+    (`ProverEndState.verdict`), and the discard tells the next call that verdict: one judgment
+    per death.
   - **The judge** (one pure function): (1) the gateway's end: a 404 that names it (below); (2)
     Poly/ML's memory exit "Failed to recover - exiting" anywhere in the prover's life, as Poly/ML
     records it, followed by its own exit code 1 (or by an end Isabelle could not read), or an
@@ -310,7 +313,9 @@ by decision 1, the kill rule below.)
     `memory_cause` (`poly_ml_out_of_store`, `kernel_oom_kill`, `gateway_out_of_memory`, or
     `unknown` for a kill whose sender the server cannot tell), `memory_record` and `call_ran`
     (false when the prover had ended before the call ran: the answer says so and names no text
-    of the call). The theory entry, the fill POST and the tip Sledgehammer answer the same shapes.
+    of the call). A death 200 says no check of the text ran: its `used_sorry`, `oracles` and
+    `failed_proofs` are null. The theory entry, the fill POST and the tip Sledgehammer answer the
+    same shapes.
   - **The gateway** (owner, decision 3: "scope gateway"). A gateway JVM thread that dies of
     `OutOfMemoryError` marks the gateway dead (`ISABELLE_GATEWAY_FATAL_ON_OOM`, on by default);
     the server replaces a dead gateway and every session on it ends, leased ones included (owner,
@@ -332,9 +337,14 @@ by decision 1, the kill rule below.)
   `memory_state`, `heap_mb` and `probe_age_s` as fields: the fill POST's answer (with `state` and
   `retry: larger_timeout`), `final_check`, and `split_end` (the split pass's end: its cause, its
   reason, the facts); `memory_record: "unreadable"` when Poly/ML's record could not be read.
-- **The theory entry's header that timed out**: 504 `header_timed_out`, `state: rolled_back` (or
-  `reset` in a load), `retry: larger_timeout`, with the memory facts; the header step's own
-  `timed_out` flag decides it, never its text.
+- **A server-built theory header that failed** (the theory entry with `imports`, and a document
+  load with `imports`): one answer for both (`routes/execution.header_answer`). Poly/ML's
+  out-of-store line since the call began: 503 `memory_pressure` (§7); the header step's own
+  timeout: 504 `header_timed_out`, `retry: larger_timeout`, with the memory facts (the step's
+  `timed_out` flag decides it, never its text); else Isabelle's refusal, 422 `header_failed`,
+  `retry: change_input`, and an unreadable Poly/ML record is said so. `state` is `rolled_back`
+  for the entry (`unchanged` for a refusal) and `reset` for the load, which reset the document
+  before its header.
 - **A timed-out answer** (owner, 2026-11-26, decision 3: "a"; `server/app/memory/timeout_facts.py`).
   Neither the server nor Isabelle records why a run was slow. Every answer whose `retry` is
   `larger_timeout` (a step, a chunk, a document load, a diagnostic, a tip sledgehammer, a big-step

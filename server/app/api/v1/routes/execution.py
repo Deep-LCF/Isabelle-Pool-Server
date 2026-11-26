@@ -16,7 +16,8 @@ from server.app.gateway.backend_waits import (
     discard_state_unknown,
 )
 from server.app.errors import ERROR_KIND_PROBE_FAILED, ERROR_KIND_SESSION_POISONED
-from server.app.smallstep.import_coverage import as_header_failed, uncovered_imports
+from server.app.smallstep.import_coverage import (as_header_failed, is_header_failure,
+                                                  uncovered_imports)
 from server.app.memory import memory_error
 from server.app.strict import strict_steps
 from server.app.memory.build_memory import KILLED_TEXTS
@@ -56,6 +57,26 @@ from ..serializers import parse_command_range, preview
 
 router = APIRouter(tags=["execution"])
 logger = get_logger(__name__)
+
+
+async def header_answer(session_manager: Any, session: Any, exc: SessionError,
+                        got: prover_records.StoreRead, what: str, reset: bool) -> SessionError:
+    """The answer for a server-built theory header that failed, for the theory entry and the
+    document load alike (``reset``: the load reset the document before its header). Poly/ML's
+    out-of-store line since the call began (read in the call's operation, ``got``) makes it the
+    memory error (503); else Isabelle's refusal (422) or the header step's own timeout (504, with
+    the facts every timed-out answer carries); an unreadable record is said so."""
+    if got.line is not None:
+        return await memory_error.failed(session_manager, what=what, session=session,
+                                         state=State.RESET if reset else State.ROLLED_BACK,
+                                         error_text=got.line)
+    if not got.readable:
+        exc.error = f"{exc.error}; {prover_records.UNREAD_STORE}"
+    refused = as_header_failed(exc, reset=reset)
+    if isinstance(refused, HeaderTimedOut):
+        refused = refused.with_facts(await timeout_facts(
+            session_manager, session, Retry.LARGER_TIMEOUT.value))
+    return refused
 
 
 @router.post("/api/v1/sessions/{session_id}/commands", response_model=CommandResponse)
@@ -240,6 +261,10 @@ async def load_document(
             ), session, session_manager, Call("a document load", reports=True))
         except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
             strict_steps.ran_unchecked(session, exc)
+        except SessionError as exc:  # its server-built header failed, after the load's reset
+            if not is_header_failure(exc):
+                raise
+            return None, None, None, (exc, prover_records.read_store(session, window(session))), None
         rep = (session.last_chunk_report or {}).get("report")
         memory = memory_error.load_undone(session, session_manager, out, rep,
                                           since=window(session))
@@ -253,13 +278,15 @@ async def load_document(
         return out, rep, session.entered_thy, verdict, memory
 
     try:
-        (result, override), report, theory, verdict, memory = await run_op(  # a load resets by
-            session, load_and_report, op_wait_s(request.timeout), resets=True)  # itself
+        out, report, theory, verdict, memory = await run_op(  # a load resets by itself
+            session, load_and_report, op_wait_s(request.timeout), resets=True)
     except ProverEnded as ended:
         return DocumentLoadResponse(**ended_fields(ended), theory=request.thy_name or "")
-    except HeaderTimedOut as timed:  # the facts every timed-out answer carries
-        raise timed.with_facts(await timeout_facts(
-            session_manager, session, Retry.LARGER_TIMEOUT.value)) from None
+    if out is None:  # its header failed: the theory entry's answer, after the load's reset
+        refused, got = verdict
+        raise await header_answer(session_manager, session, refused, got, "a document load",
+                                  reset=True) from None
+    result, override = out
     if isinstance(verdict, str):  # out of memory: the document was reset (round 2 decision 1)
         raise await memory_error.failed(session_manager, what="a document load",
                                              state=State.RESET, error_text=verdict, session=session)
@@ -346,24 +373,15 @@ async def enter_theory(
                 session, session_manager, Call("a theory entry"))[1], None
         except PROVER_ENDED:
             raise  # the hooks' judged answer
-        except SessionError as exc:
-            own = type(exc) is SessionError  # pylint: disable=unidiomatic-typecheck  (the header's)
-            return None, (exc, prover_records.read_store(session, window(session)) if own
-                          else prover_records.StoreRead())
+        except SessionError as exc:  # its server-built header failed, or a typed error
+            return None, (exc, prover_records.read_store(session, window(session))
+                          if is_header_failure(exc) else prover_records.StoreRead())
 
     override, failed = await run_op(session, enter, op_wait_s(budget))
-    if failed is not None:  # a rejected header is the client's input: 422
+    if failed is not None:  # its header failed: the answer the document load gives too
         exc, got = failed
-        if got.line is not None:  # Poly/ML's line: the header is rolled back, 503
-            raise await memory_error.failed(session_manager, what="a theory entry", session=session,
-                                            state=State.ROLLED_BACK, error_text=got.line) from None
-        if not got.readable:
-            exc.error = f"{exc.error}; {prover_records.UNREAD_STORE}"
-        refused = as_header_failed(exc)
-        if isinstance(refused, HeaderTimedOut):  # the facts every timed-out answer carries
-            refused = refused.with_facts(await timeout_facts(
-                session_manager, session, Retry.LARGER_TIMEOUT.value))
-        raise refused from None
+        raise await header_answer(session_manager, session, exc, got, "a theory entry",
+                                  reset=False) from None
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
         raise SessionPoisoned(POISONED_TEXT)
     answer = {"success": True, "message": f"Entered theory {theory_name}", "imports": imports}

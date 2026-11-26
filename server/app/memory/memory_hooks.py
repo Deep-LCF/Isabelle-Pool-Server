@@ -16,8 +16,8 @@ cgroup's OOM-kill count is kept on the session (``ProverEndState.seen_alive``): 
 signal 9 is a memory death only when the count rose since then (``prover_judge``).
 
 A prover found dead is judged once (``ended``): its records are read and kept on the session
-(``prover_records``, the first read wins), the judge (``prover_judge``) gives the answer, the
-session is discarded, and the answer is raised: ``ProverDiedOfMemory`` (503) or ``ProverEnded``
+(``prover_records``, the first read wins), the judge (``prover_judge``) gives the answer, kept
+beside the record for the discard to reuse, the session is discarded, and the answer is raised: ``ProverDiedOfMemory`` (503) or ``ProverEnded``
 (404, or the 200 a report route builds from it). The gateway is asked first: when its JVM process
 has exited, every session on it ended with it, and the record is the gateway's end
 (``gateway_ended``), not the prover's own. A Py4J network error on a living gateway leaves the
@@ -129,8 +129,10 @@ def judged(session: Any, manager: Any, trigger: Trigger) -> Verdict:
     except Exception:  # pylint: disable=broad-exception-caught
         logger.debug("heap read after a prover's end failed", exc_info=True)
     memory = facts_now(manager)
-    return judge(record, trigger, Facts(tier=memory.get("state"), memory=memory,
-                                        probe=probe_facts(session)))
+    verdict = judge(record, trigger, Facts(tier=memory.get("state"), memory=memory,
+                                           probe=probe_facts(session)))
+    session.prover_end_state.verdict = verdict  # the discard tells the same end
+    return verdict
 
 
 def ended(session: Any, manager: Any, trigger: Trigger) -> SessionError:

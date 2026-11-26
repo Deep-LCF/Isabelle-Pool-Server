@@ -125,8 +125,9 @@ class MemoryPolicyMixin:
         when the id is unknown (already gone), or with ``idle_only`` (the sweep) when an
         operation runs on it: its request's own dead-prover check judges it (SRV-34).
 
-        A dead prover's ``why`` is the judge's, from its records (``memory_hooks.record_of``: read
-        by the call's hooks, else here, before the close); a prover that died of memory marks its
+        A dead prover's ``why`` is the judge's: the verdict of the call whose hooks found the end
+        (``ProverEndState.verdict``), else judged here from its records (``memory_hooks.record_of``,
+        read before the close: the sweep's own finding); a prover that died of memory marks its
         fill job's end ``memory_error`` (``mark_job_memory_error``), and every caller's next 404
         carries the judge's fields. A session whose state became unknown while its gateway's
         process had ended is the gateway's end."""
@@ -135,7 +136,10 @@ class MemoryPolicyMixin:
         if reason in ("prover_died", "session_poisoned"):
             with self._lock:
                 held = self._lru.get(session_id)
-            if held is not None and not (idle_only and mid_operation(held)):
+            verdict = held.prover_end_state.verdict if held is not None else None
+            if verdict is not None:  # a call judged this end: the next 404 says the same
+                why = verdict.why
+            elif held is not None and not (idle_only and mid_operation(held)):
                 record = (memory_hooks.record_of(held, self) if reason == "prover_died" else
                           memory_hooks.gateway_ended(held, self))  # unknown, unless the gateway ended
                 if record is not None:

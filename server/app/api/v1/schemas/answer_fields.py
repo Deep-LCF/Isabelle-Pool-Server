@@ -11,7 +11,8 @@ ANSWER_STATE = ("What the call left when it failed or did nothing: unchanged | r
                 "reset | discarded | unknown; null on success.")
 NO_WALK = ("null: no walk ran, as in every big-step answer (a build runs none: in the strict mode "
            "its check theory refuses sorry and every oracle; in the permissive mode the build's "
-           "own verdict holds, which the text can relax with quick_and_dirty; isolation B4).")
+           "own verdict holds, which the text can relax with quick_and_dirty; isolation B4), and "
+           "in a step, chunk or load whose prover ended (error_kind prover_died: no check ran).")
 # big-step's request budget (isolation B9: it had no bound and did not cover the waits; round 2
 # B3, owner Q2 = (c): a build that timed out without its full time is the server's error)
 BIGSTEP_TIMEOUT = (

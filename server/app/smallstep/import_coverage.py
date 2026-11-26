@@ -85,16 +85,22 @@ def header_failure(error: Optional[str], hdr: Any) -> SessionError:
     return err
 
 
+def is_header_failure(exc: BaseException) -> bool:
+    """A server-built header's own failure (``header_failure``); a typed subclass
+    (SessionNotFound, ...) keeps its own handling."""
+    plain = type(exc) is SessionError  # pylint: disable=unidiomatic-typecheck  (exact type)
+    return plain and str(getattr(exc, "error", None) or exc).startswith(HEADER_FAILED_PREFIX)
+
+
 def as_header_failed(exc: SessionError, reset: bool = False) -> SessionError:
     """A header Isabelle rejected (an import it cannot load, a malformed name)
     becomes HeaderFailed (422); a header whose own step budget expired (its ``timed_out`` flag,
     never its text) becomes HeaderTimedOut (504); every typed subclass (SessionNotFound, ...)
     keeps its own handling. A memory error is decided by the
-    prover's records before this (the route reads Poly/ML's out-of-store line)."""
+    prover's records before this (``routes/execution.header_answer`` reads Poly/ML's out-of-store
+    line)."""
     msg = str(exc.error or exc)
-    # exact type: a typed subclass (SessionNotFound, ...) keeps its own handler
-    plain = type(exc) is SessionError  # pylint: disable=unidiomatic-typecheck
-    if not plain or not msg.startswith(HEADER_FAILED_PREFIX):
+    if not is_header_failure(exc):
         return exc
     if exc.timed_out:  # its own budget expired: the step was undone, not refused
         undone = ("the load reset the document first, so it is empty now" if reset else

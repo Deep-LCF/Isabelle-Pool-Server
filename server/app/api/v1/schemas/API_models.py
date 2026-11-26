@@ -244,7 +244,7 @@ class DocumentLoadResponse(BaseModel):
         "null: a post-report probe failed) | 'session_poisoned' | None (see CommandResponse).",
     )
     execution_time: float
-    used_sorry: bool = Field(default=False, description=_USED_SORRY)
+    used_sorry: Optional[bool] = Field(default=False, description=_USED_SORRY)
     oracles: Optional[List[OracleRow]] = Field(default_factory=list, description=_ORACLES)
     failed_proofs: Optional[List[FailedProofRow]] = Field(default_factory=list,
                                                           description=_FAILED_PROOFS)
@@ -520,14 +520,15 @@ class ChunkVerifyResponse(BaseModel):
                     "discharged and only the closing `qed` is missing. Submit a bare `qed` "
                     "chunk to finish; do NOT start new proof work.",
     )
-    used_sorry: bool = Field(
+    used_sorry: Optional[bool] = Field(
         default=False,
         description="True if the chunk contains a `sorry` or `oops` command (detected on the "
                     "PARSED commands, so occurrences in comments/strings don't count), or a fact "
                     "it added rests on `sorry`, also one made in an earlier chunk (U16), or, in "
                     "the permissive mode, on a proof that failed (failed_proofs). Such a "
                     "theorem is NOT actually proved. A genuinely proved chunk has success=True, "
-                    "proof_open=False, and used_sorry=False.",
+                    "proof_open=False, and used_sorry=False. Null when no check ran (the chunk's "
+                    "prover ended: error_kind prover_died).",
     )
     timed_out: bool = Field(description="True if the overall wall budget elapsed.")
     stuck_line: int | None = Field(

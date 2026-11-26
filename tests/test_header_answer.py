@@ -19,9 +19,6 @@ from server.app.errors import SessionError
 from tests import prover_world as W
 from tests.test_memory_api import FACTS, api  # noqa: F401  (fixture)
 
-#: Until the document load's header is answered by the theory entry's function.
-ONE_ANSWER = pytest.mark.xfail(strict=True, reason="the load's header has its own answer yet")
-
 TIMED = ("theory header failed: Command timed out after 1000 ms (still running) — rolled back, "
          "the document is unchanged; retry with a larger timeout")
 REFUSED = "theory header failed: Bad theory import \"Nope\""
@@ -92,7 +89,6 @@ def test_the_document_loads_header_failure(api: Any, monkeypatch: Any, case: str
         assert {"memory_state", "heap_mb", "probe_age_s"} <= set(body), body
 
 
-@ONE_ANSWER
 @pytest.mark.parametrize("case", ["memory_line", "memory_line_timed_out", "unreadable"])
 def test_the_document_loads_header_reads_poly_mls_record(api: Any, monkeypatch: Any,  # noqa: F811
                                                          case: str) -> None:

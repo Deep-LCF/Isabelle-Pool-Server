@@ -12,16 +12,21 @@ methods off the session's worker (``session_memory``).
   the session's start, each hooked call's start and end, each sweep) and when the end was found.
 
 A dead prover's record is read once and kept on the session (``ProverEndState.record``, the first
-read wins); the judge (``prover_judge``) gives every answer of that end from it.
+read wins); the judge (``prover_judge``) gives every answer of that end from it, and its verdict
+for the call that found the end is kept beside the record (``ProverEndState.verdict``), so the
+discard tells the same end (one judgment per death).
 """
 
 from __future__ import annotations
 
 import dataclasses
 import time
-from typing import Any, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, List, Optional, Tuple
 
 from server.app.memory import safety_net
+
+if TYPE_CHECKING:  # pragma: no cover  (prover_judge imports this module)
+    from server.app.memory.prover_judge import Verdict
 
 #: 128 + 9: a process killed by signal 9 (SIGKILL); Isabelle's words: "KILL SIGNAL".
 KILL_SIGNAL_RC = 137
@@ -95,14 +100,15 @@ class ProverEndState:
 
     started_at: float = dataclasses.field(default_factory=time.time)  # the prover's start
     record: Optional[Record] = None  # the first record read of its death: every answer's source
+    verdict: Optional["Verdict"] = None  # the judge's answer from it, for the call that found it
     call_began: Optional[float] = None  # the hooked call's start: the window of its own lines
     oom_seen: Optional[int] = None  # the cgroup's OOM-kill count when the prover was last seen alive
 
     def new_prover(self) -> None:
-        """A reset replaced the prover: its own start, and no record yet. The last sighting's
-        count stays: it is older than the new prover, so a later kill's window is wider, never
-        narrower."""
-        self.started_at, self.record = time.time(), None
+        """A reset replaced the prover: its own start, and no record or verdict yet. The last
+        sighting's count stays: it is older than the new prover, so a later kill's window is
+        wider, never narrower."""
+        self.started_at, self.record, self.verdict = time.time(), None, None
 
     def seen_alive(self, oom_count: Optional[int]) -> None:
         """The prover was seen alive when the cgroup's OOM-kill count was ``oom_count`` (None:

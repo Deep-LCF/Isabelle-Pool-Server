@@ -364,16 +364,15 @@ def test_a_header_error_that_only_says_timed_out_is_the_clients_input(api: Any,
 def test_a_loads_header_that_timed_out_answers_504_with_the_memory_facts(
         api: Any, monkeypatch: Any) -> None:
     """A whole-document load reset the document, then its header's own budget expired."""
-    from server.app.smallstep.import_coverage import as_header_failed  # noqa: PLC0415
     world = W.World()
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS)
     s = W.make_session(sm, world)
 
-    def load(*_a: Any, **_k: Any) -> Any:
+    def load(*_a: Any, **_k: Any) -> Any:  # what the session raises: the route answers it
         err = SessionError(error=TIMED, execution_time=0.0)
         err.timed_out = True
-        raise as_header_failed(err, reset=True)
+        raise err
 
     s.load_document = load  # type: ignore[method-assign]
     r = api(sm).put(f"{W.U}/document", json={"text": TEXT}, headers=W.LEASE)
@@ -384,7 +383,6 @@ def test_a_loads_header_that_timed_out_answers_504_with_the_memory_facts(
 
 
 # --- one death, one verdict ------------------------------------------------------------------
-@pytest.mark.xfail(strict=True, reason="the discard does not reuse the call's verdict yet")
 def test_a_death_found_before_the_call_is_judged_once(api: Any, monkeypatch: Any) -> None:
     """The prover printed "Run out of store" and was killed by signal 9 with no OOM-kill count to
     compare; Isabelle delivered the line late, stamped after the next call began. That call found
@@ -403,7 +401,6 @@ def test_a_death_found_before_the_call_is_judged_once(api: Any, monkeypatch: Any
     assert body.get("memory_cause") == nxt.get("memory_cause"), (body, nxt)
 
 
-@pytest.mark.xfail(strict=True, reason="the discard does not reuse the call's verdict yet")
 def test_a_line_delivered_after_the_call_began_gives_one_verdict(api: Any,
                                                                 monkeypatch: Any) -> None:
     """The same with the line arriving through Isabelle's dispatcher thread after the end was read
@@ -452,7 +449,6 @@ NO_WALK_ROUTES = {"step": ("post", "/commands", {"command": "by auto"}),
                   "load": ("put", "/document", {"text": TEXT})}
 
 
-@pytest.mark.xfail(strict=True, reason="a death 200 does not say no walk ran yet")
 @pytest.mark.parametrize("route", sorted(NO_WALK_ROUTES))
 def test_a_death_200_says_no_walk_ran(api: Any, monkeypatch: Any, route: str) -> None:
     """A death 200 (step, chunk, document load): no check of the text ran, so ``used_sorry``,

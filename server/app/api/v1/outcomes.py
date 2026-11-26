@@ -21,13 +21,14 @@ CHUNK_NOTE = "the chunk was rolled back; the document is unchanged"
 
 def ended_fields(exc: ProverEnded) -> Dict[str, Any]:
     """A report route's 200 for a prover found ended (step, chunk, document load): the judge's
-    answer (``exc.verdict``); any other answer of the hooks is raised again."""
+    answer (``exc.verdict``), and no walk ran (``used_sorry``, ``oracles``, ``failed_proofs``
+    null, as ``NO_WALK`` says); any other answer of the hooks is raised again."""
     verdict = exc.verdict
     if verdict is None or verdict.status != 200:
         raise exc
     return {"success": False, "error": verdict.detail, "error_kind": verdict.error_kind,
             "state": verdict.state.value, "retry": verdict.retry.value, "execution_time": 0.0,
-            **verdict.fields()}
+            "used_sorry": None, "oracles": None, "failed_proofs": None, **verdict.fields()}
 
 
 def _words(state: State, retry: Retry) -> Outcome:
