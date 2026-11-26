@@ -1,0 +1,307 @@
+"""A prover's death is told from its own records (``docs/MEMORY.md``, "A prover's death").
+
+When a call finds its prover dead and Poly/ML printed no out-of-store line since the call began,
+the server reads Isabelle's record of how the prover ended (the return code of its ``Terminated``
+phase), before the session is discarded:
+
+- 137 (killed by signal 9, what the kernel's OOM killer sends): a memory error, 503
+  ``memory_pressure``, ``state: discarded``, ``retry: unknown``; ``memory_scope: container`` when
+  the cgroup's OOM-kill count rose during the call or the tier was critical, else ``unknown``; the
+  text says "the prover was killed by signal 9, as the kernel's OOM killer does"; a fill job whose
+  prover it was ends ``stopped_by: memory_error`` and its final check's cause is ``memory_error``;
+- any other code: ``prover_died``, with Isabelle's return code and its words;
+- the code unreadable: ``prover_died``, saying that the server could not read how it ended.
+
+The discard's ``why`` (the next call's 404 ``session_gone``) carries the same cause.
+"""
+from __future__ import annotations
+
+import asyncio
+import threading
+import uuid
+from typing import Any, Dict, List, Optional, Tuple
+
+import pytest
+from fastapi.testclient import TestClient
+
+from server.app.dependencies import get_session_manager
+from server.app.fill.fill_ends import StoppedBy
+from server.app.main import app
+from server.app.memory import memory_hooks, prover_records
+from tests import test_fill_routes as tfr
+from tests import test_isolation_round as tir
+from tests.test_fill_sorry_fix2 import _ans
+from tests.test_memory_api import SID, LEASE, api  # noqa: F401  (fixture)
+from tests.test_round2_decisions_memory import _step
+from tests.test_round2_fixes3_a1 import _register
+from tests.test_round2_fixes4_b1 import NONE, STORE, _CriticalGone, _DyingSess, _until
+from tests.test_round2_fixes_memory import _two_clients
+
+KILLED = (137, "Return code: 137 (KILL SIGNAL)")
+ERROR_END = (1, "Return code: 1 (ERROR)")
+
+
+def _dead(tmp_path: Any, monkeypatch: Any, tier: str = "ok",
+          end: Optional[Tuple[int, str]] = KILLED, lines: Optional[List[str]] = None) -> Any:
+    """A session whose prover is gone (its pid known, no process), with ``end`` as Isabelle's
+    record of its end and ``lines`` as Poly/ML's out-of-store lines."""
+    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
+    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
+    (tmp_path / "proc-empty").mkdir(exist_ok=True)
+    s, _other, mgr = _two_clients(tier)
+    s.record_pid("999")
+    s.record_heap("size_heap=1")
+    s.store_lines_since = lambda since: list(lines or [])  # type: ignore[method-assign]
+    s.prover_end = lambda: end  # type: ignore[method-assign]
+    return s, mgr
+
+
+def test_a_prover_killed_by_signal_9_answers_memory_pressure_discarded(api, tmp_path, monkeypatch):
+    s, mgr = _dead(tmp_path, monkeypatch, "ok")
+    r = _step(api(mgr))
+    body = r.json()
+    assert r.status_code == 503 and body["error"] == "memory_pressure", body
+    assert body["state"] == "discarded" and body["retry"] == "unknown", body
+    assert "killed by signal 9, as the kernel's OOM killer does" in body["detail"], body
+    assert "Return code: 137 (KILL SIGNAL)" in body["detail"], body
+    assert body["memory_scope"] == "unknown", body  # not its own heap cap; no OOM kill counted
+    assert mgr.discarded == [SID]
+
+
+def test_a_kill_at_critical_is_the_containers_memory(api, tmp_path, monkeypatch):
+    _s, mgr = _dead(tmp_path, monkeypatch, "critical")
+    body = _step(api(mgr)).json()
+    assert body["error"] == "memory_pressure" and body["memory_scope"] == "container", body
+
+
+def test_a_kill_while_the_oom_kill_count_rose_during_the_call_is_the_containers(api, tmp_path, monkeypatch):
+    _s, mgr = _dead(tmp_path, monkeypatch, "ok")
+    counts = iter([4, 5, 5, 5])
+    mgr.memory.oom_kills = lambda: next(counts)  # 4 at the call's start, 5 after
+    body = _step(api(mgr)).json()
+    assert body["error"] == "memory_pressure" and body["memory_scope"] == "container", body
+
+
+def test_another_return_code_is_prover_died_with_isabelles_words(api, tmp_path, monkeypatch):
+    _s, mgr = _dead(tmp_path, monkeypatch, "ok", end=ERROR_END)
+    r = _step(api(mgr))
+    body = r.json()
+    assert r.status_code == 200 and body["error_kind"] == "prover_died", body
+    assert "Return code: 1 (ERROR)" in body["error"] and "memory" not in body["error"], body
+    assert body["state"] == "discarded", body
+
+
+def test_an_unreadable_end_says_so(api, tmp_path, monkeypatch):
+    _s, mgr = _dead(tmp_path, monkeypatch, "ok", end=None)
+    body = _step(api(mgr)).json()
+    assert body["error_kind"] == "prover_died", body
+    assert "the server could not read how the prover ended" in body["error"], body
+
+
+def test_poly_mls_line_comes_before_the_return_code(api, tmp_path, monkeypatch):
+    _s, mgr = _dead(tmp_path, monkeypatch, "ok", lines=[STORE])
+    body = _step(api(mgr)).json()
+    assert body["error"] == "memory_pressure" and STORE in body["detail"], body
+    assert "signal 9" not in body["detail"] and body["memory_scope"] == "prover_cap", body
+
+
+@pytest.mark.parametrize("route", ["chunk", "document"])
+def test_the_chunk_and_the_document_load_answer_the_same(api, tmp_path, monkeypatch, route):
+    _s, mgr = _dead(tmp_path, monkeypatch, "ok")
+    client = api(mgr)
+    if route == "chunk":
+        r = client.post(f"/api/v1/sessions/{SID}/verify_chunk", json={"chunk": "by auto"},
+                        headers=LEASE)
+    else:
+        r = client.put(f"/api/v1/sessions/{SID}/document",
+                       json={"text": "theory T imports Main begin\nend\n"}, headers=LEASE)
+    body = r.json()
+    assert r.status_code == 503 and body["state"] == "discarded", body
+    assert "killed by signal 9" in body["detail"], body
+
+
+# --- the session's end and the discard's why -----------------------------------------------------
+
+
+class _Raw:
+    def __init__(self, rc: Any, fail: bool = False) -> None:
+        self.rc, self.fail = rc, fail
+        self.asked: List[int] = []
+
+    def prover_return_code(self, wait_ms: int) -> int:
+        self.asked.append(wait_ms)
+        if self.fail:
+            raise RuntimeError("Py4J gone")
+        return self.rc
+
+    def return_code_text(self, rc: int) -> str:
+        return f"Return code: {rc} (KILL SIGNAL)" if rc == 137 else f"Return code: {rc}"
+
+
+def _with_raw(raw: Any) -> Any:
+    from server.app.memory.session_memory import SessionMemoryMixin  # noqa: PLC0415
+    s = SessionMemoryMixin.__new__(SessionMemoryMixin)
+    s.backend = type("B", (), {"raw": raw})()
+    return s
+
+
+def test_the_end_is_isabelles_return_code_and_words():
+    from server.app.memory import session_memory  # noqa: PLC0415
+    raw = _Raw(137)
+    assert _with_raw(raw).prover_end() == KILLED
+    assert raw.asked == [session_memory.END_WAIT_MS]  # the JVM waits for the Terminated phase
+
+
+@pytest.mark.parametrize("raw", [_Raw(-1), _Raw(137, fail=True)], ids=["running", "unreadable"])
+def test_no_end_while_running_or_unreadable(raw):
+    assert _with_raw(raw).prover_end() is None
+
+
+def test_the_discard_without_a_call_reads_the_end_and_says_why():
+    """The sweep finds an idle session's prover gone: the discard reads the end itself, before
+    the close, and its why names the kill; the session's running fill job ends memory_error."""
+    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    sm = SessionManager()
+    s = tir._session(sm)  # pylint: disable=protected-access
+    s.prover_end = lambda: KILLED  # type: ignore[attr-defined]
+    job = type("J", (), {"status": "running", "session_id": str(s.session_id), "stopped_by": None,
+                         "error": None, "own_memory_error": None, "task": None,
+                         "cancelled": False})()
+    sm.__dict__["_fill_jobs"] = {str(s.session_id): job}
+    sm._jobs = lambda: sm.__dict__["_fill_jobs"]  # type: ignore[method-assign]
+    sm.fill_status = lambda sid: None  # type: ignore[method-assign]
+    assert sm.discard_dead(s.session_id, idle_only=True)
+    why = str(sm.missing(s.session_id))
+    assert "killed by signal 9, as the kernel's OOM killer does" in why, why
+    assert job.stopped_by == StoppedBy.MEMORY_ERROR and job.own_memory_error, vars(job)
+
+
+def test_the_death_record_is_read_before_the_discard(monkeypatch):
+    order: List[str] = []
+
+    class _Sess:
+        session_id = uuid.uuid4()
+
+        def prover_end(self) -> Any:
+            order.append("end")
+            return KILLED
+
+        def store_lines_since(self, since: float) -> List[str]:
+            order.append("lines")
+            return []
+
+    class _Mgr:
+        def discard_dead(self, sid: Any, reason: str = "prover_died") -> bool:
+            order.append("discard")
+            return True
+
+    sess = _Sess()
+    monkeypatch.setattr(memory_hooks, "prover_dead", lambda s: True)
+    out = memory_hooks.run_with_memory_hooks(lambda: "never", sess, _Mgr())
+    assert out == (None, "prover_died") and order == ["lines", "end", "discard"], order
+    death = prover_records.death_of(sess)
+    assert death is not None and death.killed and death.memory
+
+
+def test_the_death_record_words():
+    killed = prover_records.ProverDeath(rc=137, rc_text=KILLED[1])
+    assert killed.killed and killed.memory
+    assert killed.memory_line() == ("the prover was killed by signal 9, as the kernel's OOM "
+                                    "killer does (Isabelle: Return code: 137 (KILL SIGNAL))")
+    other = prover_records.ProverDeath(rc=2, rc_text="Return code: 2 (FAILURE)")
+    assert not other.memory and other.memory_line() is None
+    assert "Return code: 2 (FAILURE)" in other.died_text() and "(error_kind prover_died" in other.ended_why()
+    unread = prover_records.ProverDeath()
+    assert not unread.memory and "could not read how the prover ended" in unread.died_text()
+    line = prover_records.ProverDeath(line=STORE, rc=137)
+    assert line.memory and not line.killed and line.memory_line() == STORE
+
+
+# --- the fill job ---------------------------------------------------------------------------------
+
+
+class _KilledSess(_DyingSess):
+    """Its prover is killed by signal 9 in the operation that sets ``dying``: no out-of-store
+    line, Isabelle's return code 137."""
+
+    def store_lines_since(self, since: float) -> List[str]:
+        self.since.append(since)
+        return []
+
+    def prover_end(self) -> Any:
+        return KILLED if self.dying else None
+
+
+def test_a_fill_step_whose_prover_is_killed_ends_the_job_memory_error(monkeypatch):
+    real = memory_hooks.check_prover_dead
+    monkeypatch.setattr(memory_hooks, "check_prover_dead",
+                        lambda s: bool(getattr(s, "dying", False)) or real(s))
+
+    def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
+        if i == 2:
+            s.dying = True
+        return NONE
+
+    sess = _KilledSess({(0, "by simp"): _ans()},
+                       probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
+                       hammer=hammer)
+
+    async def go() -> Any:
+        mgr = _CriticalGone()
+        _register(mgr, sess)
+        job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
+        await _until(lambda: job.task.done())
+        return mgr
+
+    mgr = asyncio.run(go())
+    record = mgr.missing(sess.session_id, "L").extra()["fill_job"]
+    assert record["stopped_by"] == "memory_error", record
+    assert record["final_check"]["cause"] == "memory_error", record
+    assert "killed by signal 9" in record["error"], record
+
+
+def _fill_post(monkeypatch: Any, end: Any) -> Any:
+    class _Dying(tfr._Session):  # pylint: disable=protected-access
+        dying = False
+
+        def load_document(self, *a: Any, **k: Any) -> Any:
+            out = super().load_document(*a, **k)
+            self.dying = True
+            return out
+
+        def store_lines_since(self, since: float) -> List[str]:
+            return []
+
+        def prover_end(self) -> Any:
+            return end if self.dying else None
+
+    real = memory_hooks.check_prover_dead
+    monkeypatch.setattr(memory_hooks, "check_prover_dead",
+                        lambda s: bool(getattr(s, "dying", False)) or real(s))
+    saved = app.router.lifespan_context
+    app.router.lifespan_context = tfr._no_lifespan  # pylint: disable=protected-access
+    mgr = tfr._Manager(_Dying())  # pylint: disable=protected-access
+    mgr._lock, mgr._lru = threading.Lock(), {}  # pylint: disable=protected-access
+    app.dependency_overrides[get_session_manager] = (lambda m: (lambda: m))(mgr)
+    try:
+        with TestClient(app, raise_server_exceptions=False) as client:
+            return client.post(f"/api/v1/sessions/{tfr.SID}/fill_sorries", json={"text": tfr.TEXT},
+                               headers=tfr.LEASE), mgr
+    finally:
+        app.dependency_overrides.pop(get_session_manager, None)
+        app.router.lifespan_context = saved
+
+
+def test_the_fill_post_whose_prover_is_killed_answers_503_discarded(monkeypatch):
+    r, mgr = _fill_post(monkeypatch, KILLED)
+    body: Dict[str, Any] = r.json()
+    assert r.status_code == 503 and body["error"] == "memory_pressure", body
+    assert body["state"] == "discarded" and "killed by signal 9" in body["detail"], body
+    assert mgr.fill_job(tfr.SID) is None
+
+
+def test_the_fill_post_whose_prover_died_otherwise_says_how(monkeypatch):
+    r, _mgr = _fill_post(monkeypatch, (2, "Return code: 2 (FAILURE)"))
+    body = r.json()
+    assert r.status_code == 404 and body["error"] == "prover_died", body
+    assert "Return code: 2 (FAILURE)" in body["detail"], body

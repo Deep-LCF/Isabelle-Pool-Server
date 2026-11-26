@@ -13,6 +13,7 @@ from server.app.smallstep.unicode_normaliser import ascii_output
 from server.app.automation.sledgehammer_results import SH_ERROR, SH_NOT_RUN, SH_PROVED, SH_TIMEOUT, classify_sledgehammer, resting_error, resting_retry, sledgehammer_fields, sledgehammer_resting
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
+from server.app.memory import memory_error
 from server.app.memory.memory_hooks import override_error, run_with_memory_hooks, track_atps
 from ..schemas.automation_models import SledgehammerRequest, SledgehammerResponse
 from ..serializers import to_ascii
@@ -42,6 +43,7 @@ async def sledgehammer(
     finally:
         metrics.sledgehammer_seconds.observe(time.time() - start)
     elapsed = time.time() - start
+    died = await memory_error.died(session_manager, session, override, "a sledgehammer call")
     if (
         override or suggestions is None
     ):  # dead prover: nothing trustworthy; session discarded
@@ -54,7 +56,7 @@ async def sledgehammer(
     found = outcome == SH_PROVED
     error = error_kind = state = retry = None  # the caller is told why nothing ran (G3)
     if override:  # the session is gone: not "no proof found"
-        outcome, error, error_kind = SH_ERROR, override_error(override, None), override
+        outcome, error, error_kind = SH_ERROR, died or override_error(override, None, session), override
         state, retry = State.DISCARDED.value, Retry.NEW_SESSION.value
     elif outcome == SH_NOT_RUN:
         error, state, retry = fields.get("reason"), State.UNCHANGED.value, Retry.NEVER.value
@@ -72,7 +74,7 @@ async def sledgehammer(
         success=found,
         suggestions=[to_ascii(str(s)) for s in suggestions],
         raw_output=(  # prover died, or state unknown (session_poisoned, SRV-28)
-            override_error(override, None) or ""
+            died or override_error(override, None, session) or ""
             if override
             else "\n".join(to_ascii(str(s)) for s in suggestions)
         ),

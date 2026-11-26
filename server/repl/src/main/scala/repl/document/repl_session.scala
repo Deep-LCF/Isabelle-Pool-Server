@@ -97,6 +97,24 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
    *  prover-level sign, if any, that the ML process is gone. */
   def phase_string: String = session.phase.toString
 
+  /** The prover's return code as Isabelle records it: `Process_Result.rc` of the session's
+   *  `Terminated` phase (`Session.handle_exit`; `rc = process.join()`), waiting up to
+   *  `wait_ms` for that phase (the process can be gone a moment before Isabelle reads its
+   *  exit); `Process_Result.RC.undefined` (-1) while the prover runs. */
+  def prover_return_code(wait_ms: Long): Int = {
+    val deadline = System.currentTimeMillis() + (wait_ms max 0L)
+    @annotation.tailrec def loop(): Int = session.phase match {
+      case isabelle.Session.Terminated(result) => result.rc
+      case _ if System.currentTimeMillis() < deadline => Thread.sleep(50); loop()
+      case _ => Process_Result.RC.undefined
+    }
+    loop()
+  }
+
+  /** Isabelle's own words for a return code (`Process_Result.RC.print_long`, e.g.
+   *  "Return code: 137 (KILL SIGNAL)"). */
+  def return_code_text(rc: Int): String = Process_Result.RC.print_long(rc)
+
   def entered_some_thy: Boolean = current_thy_info.isDefined
 
   def current_thy_begun: Boolean = current_thy_info match {

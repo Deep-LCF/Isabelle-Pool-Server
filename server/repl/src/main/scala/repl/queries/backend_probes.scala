@@ -128,6 +128,13 @@ trait Backend_Probes { this: ReplBackend =>
    *  Repl_Session.phase_string. */
   def session_phase(): String = repl_session.phase_string
 
+  /** The prover's return code as Isabelle records it (its `Terminated` phase), waiting up to
+   *  `wait_ms` for that phase; -1 while it runs. See Repl_Session.prover_return_code. */
+  def prover_return_code(wait_ms: Long): Int = repl_session.prover_return_code(wait_ms)
+
+  /** Isabelle's own words for a return code ("Return code: 137 (KILL SIGNAL)"). */
+  def return_code_text(rc: Int): String = repl_session.return_code_text(rc)
+
   /** Poly/ML's out-of-store lines on this session's prover stderr since `since_ms` (epoch ms):
    *  "<epoch ms>\t<line>" per line, oldest first; see Repl_Session.store_lines_since (round 2
    *  fixes F2). Read in the JVM: works after the prover died. */

@@ -9,7 +9,10 @@ dead-prover check (``/proc`` + start time when the pid is known, else
 Isabelle's ``Session.phase`` — B1), then a read of the prover's pid (while unknown) and heap
 figures from the JVM (``refresh_memory``; skipped on a corpse). A dead prover can answer a step with
 stale output, so its result is overridden to a failure with
-``error_kind="prover_died"`` and the session is discarded (next call 404).
+``error_kind="prover_died"`` and the session is discarded (next call 404). Before the discard the
+prover's own records of its death are read and kept on the session (``prover_records``: Poly/ML's
+out-of-store line since the call began, else Isabelle's return code; and whether the cgroup's
+OOM-kill count rose during the call), for the call's answer and the discard's ``why``.
 Error texts are labelled with ``classify_error_kind`` so a client can tell
 "out of memory" from a proof error.
 """
@@ -17,6 +20,7 @@ Error texts are labelled with ``classify_error_kind`` so a client can tell
 from __future__ import annotations
 
 import contextlib
+import time
 from typing import Any, Callable, Optional, Tuple, TypeVar
 
 from server.app.core.logging import get_logger
@@ -26,6 +30,7 @@ from server.app.gateway.backend_waits import (
     discard_state_unknown,
 )
 from server.app.errors import ERROR_KIND_SESSION_POISONED
+from server.app.memory import prover_records
 from server.app.memory.session_memory import (
     check_prover_dead,
     refresh_memory,
@@ -40,13 +45,21 @@ logger = get_logger(__name__)
 
 T = TypeVar("T")
 
-PROVER_DIED_TEXT = (
-    "prover process died (the session's ML process is gone — out of memory "
-    "or killed); the session has been discarded, open a new one"
-)
+def died_text(session: Any) -> str:
+    """The answer of a call whose prover died (``error_kind prover_died``): how it ended, in
+    Isabelle's words, or that the server could not read it."""
+    death = prover_records.death_of(session) or prover_records.ProverDeath()
+    return death.died_text()
 
 
-def _discard(session: Any, session_manager: Any) -> None:
+def _discard(session: Any, session_manager: Any, began: Optional[float] = None,
+             oom_before: Optional[int] = None) -> None:
+    """Read the dead prover's records (kept on the session), then discard the session."""
+    try:
+        prover_records.remember(session, prover_records.read_death(
+            session, began, session_manager, oom_before))
+    except Exception:  # pylint: disable=broad-exception-caught
+        logger.exception("reading the dead prover's records failed for %s", session.session_id)
     logger.error("prover died session_id=%s; discarding", session.session_id)
     try:
         session_manager.discard_dead(session.session_id)
@@ -68,8 +81,9 @@ def run_with_memory_hooks(
     - after a normal return: death check (pid or Isabelle session phase), then
       the memory read, skipped on a corpse.
     """
+    began, oom_before = time.time(), prover_records.oom_count(session_manager)
     if prover_dead(session):
-        _discard(session, session_manager)
+        _discard(session, session_manager, began, oom_before)
         return None, ERROR_KIND_PROVER_DIED
     try:
         result = fn()
@@ -78,12 +92,12 @@ def run_with_memory_hooks(
         return None, ERROR_KIND_SESSION_POISONED
     except Exception:
         if check_prover_dead(session):
-            _discard(session, session_manager)
-            raise SessionGone(PROVER_DIED_TEXT) from None  # discarded: open a new one (G22)
+            _discard(session, session_manager, began, oom_before)
+            raise SessionGone(died_text(session)) from None  # discarded: open a new one (G22)
         raise
     try:
         if check_prover_dead(session):
-            _discard(session, session_manager)
+            _discard(session, session_manager, began, oom_before)
             return result, ERROR_KIND_PROVER_DIED
         refresh_memory(session)
     except Exception:  # pylint: disable=broad-exception-caught
@@ -91,11 +105,13 @@ def run_with_memory_hooks(
     return result, None
 
 
-def override_error(override: Optional[str], fallback: Optional[str]) -> Optional[str]:
-    """The error text for a hook override: the prover-died text, or the poisoned text
-    when nothing more specific was reported; otherwise ``fallback``."""
+def override_error(override: Optional[str], fallback: Optional[str],
+                   session: Any = None) -> Optional[str]:
+    """The error text for a hook override: the prover-died text (how ``session``'s prover
+    ended), or the poisoned text when nothing more specific was reported; otherwise
+    ``fallback``."""
     if override == ERROR_KIND_PROVER_DIED:
-        return PROVER_DIED_TEXT
+        return died_text(session)
     if override == ERROR_KIND_SESSION_POISONED:
         return fallback or POISONED_TEXT
     return fallback

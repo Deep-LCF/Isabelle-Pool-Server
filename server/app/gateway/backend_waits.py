@@ -114,6 +114,8 @@ WAITS: Dict[str, str] = {
     "enter_thy": "none: bookkeeping and a perspective edit, no wait in the JVM",
     # round 2 fixes F2
     "store_lines_since": "none: a list read in the JVM, off the worker, bounded as the phase read",
+    "prover_end": ("session_memory.END_WAIT_MS in the JVM (the wait for Isabelle's Terminated "
+                   "phase), off the worker, bounded as the phase read (END_READ_S)"),
 }
 
 # Which budget of `jvm_budgets_s` covers each row of WAITS (SRV-30): the invariant test
@@ -130,7 +132,7 @@ BUDGET_OF: Dict[str, str] = {
     "header_imports": "header_imports", "rollback": "rollback", "strict_walk": "subgoals",
     "node_settled": "node_settled", "sledgehammer_at_command": "sledgehammer",
     "fill_probe_at_command": "fill_probe", "enter_thy": "enter_thy",
-    "store_lines_since": "session_phase",
+    "store_lines_since": "session_phase", "prover_end": "session_phase",
     "fill_check_at_command": "fill_check",
 }
 
@@ -157,6 +159,7 @@ ROW_OF_METHOD: Dict[str, str] = {
     "strict_before": "strict_walk", "strict_after": "strict_walk",
     "fact_records": "strict_walk",  # design A, Q3: a walk of the theory on its last command
     "exit": "exit", "store_lines_since": "store_lines_since",
+    "prover_return_code": "prover_end", "return_code_text": "prover_end",
 }
 
 # The Protocol's methods the server never calls, each with why (round 3 review IR-54): with

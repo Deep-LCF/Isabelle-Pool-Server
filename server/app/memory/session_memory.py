@@ -22,7 +22,7 @@ from __future__ import annotations
 import concurrent.futures
 import threading
 import time
-from typing import Any, Callable, Dict, List, Optional, Protocol
+from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
 
 from server.app.core.config import Repl
 from server.app.core.logging import get_logger
@@ -65,6 +65,8 @@ class _CallBackend(Protocol):  # pylint: disable=too-few-public-methods
 _PHASE_READS = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="phase-read")
 _PHASE_CAP = 4  # reads in flight at most: one per worker
 STORE_READ_S = 5.0  # the bound on reading the out-of-store lines (round 2 fixes F2)
+END_WAIT_MS = 3000  # how long the JVM waits for Isabelle to record a gone prover's exit
+END_READ_S = 5.0  # the bound on reading that record (above END_WAIT_MS)
 _phase_lock = threading.Lock()
 PHASE_READS = {"in_flight": 0, "abandoned": 0}  # counted (SRV-31)
 
@@ -259,6 +261,21 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
             return False  # unknown (a timeout, or every worker held): never "dead" on a guess
         self.ml_phase = phase
         return phase.startswith("Terminated")
+
+    def prover_end(self) -> Optional[Tuple[int, str]]:
+        """Isabelle's record of how this prover ended: its return code (the ``Terminated``
+        phase's ``Process_Result.rc``) and Isabelle's words for it; the JVM waits up to
+        ``END_WAIT_MS`` for that phase. None while the prover runs, or when the record cannot be
+        read (a read that failed or reached its bound, or every read worker held)."""
+        got = read_phase(lambda: self.backend.raw.prover_return_code(END_WAIT_MS), END_READ_S)
+        try:
+            rc = int(got) if got is not None else -1
+        except ValueError:
+            return None
+        if rc < 0:
+            return None
+        text = read_phase(lambda: self.backend.raw.return_code_text(rc), Repl.MEM_TIMEOUT_S)
+        return rc, text or f"Return code: {rc}"
 
     def store_lines_since(self, since: float) -> List[str]:
         """Poly/ML's out-of-store lines on this prover's stderr at or after ``since`` (epoch s):

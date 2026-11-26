@@ -21,7 +21,7 @@ from tests import test_isolation_round as tir
 
 # ---- F4 (NET3-4, NET3-11) ------------------------------------------------------------------
 
-from server.app.memory import memory_error, oom_ranking, safety_net  # noqa: E402
+from server.app.memory import memory_error, oom_ranking, prover_records, safety_net  # noqa: E402
 from tests.test_memory_api import api  # noqa: E402,F401  (fixture)
 from tests.test_round2_fixes_net import PROVER_A, _Sess, client, proc  # noqa: E402,F401
 
@@ -61,8 +61,8 @@ def test_f4_the_entry_keeps_the_lines_own_time_and_is_recorded_once():
     s = SessionMemoryMixin.__new__(SessionMemoryMixin)
     s.session_id = "sess-1"
     s.backend = type("B", (), {"raw": _RawLines("1700000000000\tRun out of store - interrupting threads")})()
-    assert memory_error.store_line(s, 1.0) == "Run out of store - interrupting threads"
-    assert memory_error.store_line(s, 1.0) == "Run out of store - interrupting threads"
+    assert prover_records.store_line(s, 1.0) == "Run out of store - interrupting threads"
+    assert prover_records.store_line(s, 1.0) == "Run out of store - interrupting threads"
     got = _out_of_store()
     assert len(got) == 1, got  # read twice, recorded once
     assert got[0]["line_at"] == 1700000000.0 and got[0]["session_id"] == "sess-1"

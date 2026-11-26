@@ -22,7 +22,7 @@ from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
 from server.app.services import reap
-from server.app.memory import memory_plan, safety_net
+from server.app.memory import memory_plan, prover_records, safety_net
 from server.app.smallstep.session_ops import mid_operation
 from server.app.memory.session_memory import refresh_memory
 from server.app.memory.memory_monitor import (
@@ -122,12 +122,26 @@ class MemoryPolicyMixin:
         pool slot. Pops under the lock, closes outside it (best effort — the
         backend has nothing to talk to), counts the eviction. Returns False
         when the id is unknown (already gone), or with ``idle_only`` (the sweep) when an
-        operation runs on it: its request's own dead-prover check judges it (SRV-34)."""
+        operation runs on it: its request's own dead-prover check judges it (SRV-34).
+
+        A dead prover's ``why`` says how it ended, from its own records (``prover_records``:
+        read by the call's hooks, else here, before the close); a prover that died of memory
+        marks its fill job's end ``memory_error`` (``mark_job_memory_error``)."""
         why = ENDED_WHY.get(reason, f"the server discarded it ({reason})")
+        death = None
+        if reason == "prover_died":
+            with self._lock:
+                held = self._lru.get(session_id)
+            if held is not None and not (idle_only and mid_operation(held)):
+                death = prover_records.death_of(held) or prover_records.remember(
+                    held, prover_records.read_death(held, None))
+                why = death.ended_why()
         with self._lock:
             held = self._lru.get(session_id)
             if held is None or (idle_only and mid_operation(held)):
                 return False
+            if death is not None and death.memory and hasattr(self, "mark_job_memory_error"):
+                self.mark_job_memory_error(session_id, death)  # before its record is read
             # its fill job's last state outlives it (G18), read before the end forgets the job;
             extra = reap.ended_job(self, session_id, why)  # no final check ran (A1, FILL4-1)
             session = self._lru.pop(session_id)

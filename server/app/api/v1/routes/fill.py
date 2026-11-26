@@ -13,7 +13,7 @@ from server.app.errors import (BackendRunningTimeout, Refused, Retry, SessionGon
                                SessionPoisoned, State)
 from server.app.gateway.backend_waits import POISONED_TEXT
 from server.app.errors import ERROR_KIND_SESSION_POISONED
-from server.app.memory.memory_hooks import PROVER_DIED_TEXT, first_error_text, run_with_memory_hooks
+from server.app.memory.memory_hooks import died_text, first_error_text, run_with_memory_hooks
 from server.app.memory import memory_error
 from server.app.fill import fill_memory, fill_rows
 from server.app.strict import strict_steps
@@ -106,13 +106,10 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
                                              state=State.RESET, error_text=verdict, session=session)
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
         raise SessionPoisoned(POISONED_TEXT)
-    if override and watch.died and watch.line is not None:  # its prover died of memory (B1, F2)
-        raise await memory_error.failed(session_manager, what="a fill_sorries load",
-                                             state=State.DISCARDED, error_text=watch.line,
-                                             session=session)
-    if override:
-        raise Refused(404, "prover_died", PROVER_DIED_TEXT, State.DISCARDED, Retry.NEW_SESSION,
-                      error_kind="prover_died")
+    if override:  # its prover died: of memory (503), else 404 with how it ended (B1, F2)
+        died = await memory_error.died(session_manager, session, override, "a fill_sorries load")
+        raise Refused(404, "prover_died", died or died_text(session), State.DISCARDED,
+                      Retry.NEW_SESSION, error_kind="prover_died")
     report = loaded or {}
     commands = report.get("commands") or []
     if report.get("timed_out"):  # a timed-out load starts no job (D5; B-23 C3)

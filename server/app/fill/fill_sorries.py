@@ -322,6 +322,15 @@ class FillJobMixin(AtpAttributionMixin):
         A still-running task keeps its own reference and finishes on its own."""
         self._jobs().pop(str(session_id), None)
 
+    def mark_job_memory_error(self, session_id: Any, death: Any) -> None:
+        """The session's prover died of memory (``prover_records.ProverDeath``, found by a discard
+        with no call: the sweep): its running fill job, if any, ends ``memory_error``."""
+        job = self._jobs().get(str(session_id))
+        line = death.memory_line() if death is not None else None
+        if job is None or line is None or job.status not in ("queued", "running"):
+            return
+        fill_memory.job_died_of_memory(job, session_id, line, bool(death.killed))
+
     def cancel_job_nowait(self, session_id: Any) -> None:
         """Thread-safe flag + task cancel for sync close paths (discard_dead). The task then ends
         the job as ``_end_fill`` does, with no final check (third fix round A1)."""

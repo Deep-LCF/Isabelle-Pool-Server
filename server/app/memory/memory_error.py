@@ -2,8 +2,10 @@
 its server-wide part removed by the memory round, sub-decision ①, owner 2026-11-25: "a").
 
 - What counts as a memory error: Poly/ML's own out-of-store line on the prover's stderr since the
-  call began (``store_line``), else ``success_checker.classify_error_kind`` (a message's own head,
-  never a printed goal; ``memory_error``). A call that timed out is no memory error.
+  call began (``prover_records.store_line``), a prover found dead that was killed by signal 9
+  (Isabelle's return code 137, ``prover_records``; ``died``), else
+  ``success_checker.classify_error_kind`` (a message's own head, never a printed goal;
+  ``memory_error``). A call that timed out is no memory error.
 - The call is undone in its own operation: a step that stayed in the document is rolled back
   (``step_undone``), a load's document is reset (``load_undone``: a load cannot be rolled back), a
   dead prover's session is discarded (the routes).
@@ -24,7 +26,8 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from server.app.core.config import Memory
 from server.app.core.logging import get_logger
 from server.app.errors import MEMORY_CHECK, MemoryPressure, Retry, State
-from server.app.memory import safety_net
+from server.app.errors import ERROR_KIND_PROVER_DIED
+from server.app.memory import prover_records
 from server.app.memory.memory_hooks import kind_for
 from server.app.memory.session_memory import refresh_memory
 from server.app.strict.strict_steps import _rolled_back, reset_document
@@ -66,11 +69,18 @@ def scope_of(manager: Any, facts: Dict[str, Any], hint: Optional[str] = None,
              rose: bool = False) -> str:
     """``memory_scope`` from the facts the server has: ``container`` when the tier was critical,
     the OOM-kill count rose, or the caller's own fact says so (``hint``: a build killed by
-    signal 9); ``prover_cap`` when the tier was below critical; else ``unknown``."""
+    signal 9, or the cgroup's OOM-kill count rose during the call); a prover killed by signal 9
+    (``hint`` ``killed``) is never its own heap cap, so ``unknown`` otherwise; ``prover_cap``
+    when the tier was below critical; else ``unknown``."""
     tier = facts.get("state")
     if tier == "critical" or rose or hint == "container":
         return "container"
+    if hint == KILLED_HINT:
+        return "unknown"
     return "prover_cap" if tier in ("ok", "warning") else "unknown"
+
+
+KILLED_HINT = "killed"
 
 
 UNDONE = {
@@ -104,37 +114,6 @@ def memory_line(texts: Iterable[Optional[str]], manager: Any, *, timed_out: bool
     return None
 
 
-def store_line(session: Any, since: Optional[float]) -> Optional[str]:
-    """The newest of Poly/ML's out-of-store lines on the session's prover stderr since ``since``
-    (epoch s), the signal a client's text cannot write (round 2 fixes F2, A1); None when there
-    is none, or it cannot be read. Blocks up to ``session_memory.STORE_READ_S``: call it in a
-    worker thread."""
-    read = getattr(session, "store_lines_since", None)
-    if since is None or not callable(read):
-        return None
-    try:
-        lines = read(since)
-    except Exception:  # pylint: disable=broad-exception-caught
-        return None
-    if not lines:
-        return None
-    _record_line(session, lines[-1])
-    return str(lines[-1])
-
-
-def _record_line(session: Any, line: Any) -> None:
-    """L9's signal in the safety net's facts, once per line (second fix round F4, NET3-4): the
-    session, the line and its own time (``line_at``, None when the reading has none)."""
-    own = vars(session) if hasattr(session, "__dict__") else {}
-    at = getattr(line, "at", None)
-    seen = own.setdefault("_store_lines_recorded", set())
-    if (at, str(line)) in seen:
-        return
-    seen.add((at, str(line)))
-    safety_net.record("out_of_store", session_id=str(getattr(session, "session_id", "")),
-                      line=str(line)[:300], line_at=at)
-
-
 def step_undone(session: Any, manager: Any, out: Any, verdict: Any,
                 since: Optional[float] = None) -> Optional[Tuple[State, str]]:
     """In a step's operation: a failed step whose error says the prover ran out of memory is
@@ -143,7 +122,7 @@ def step_undone(session: Any, manager: Any, out: Any, verdict: Any,
     result, override = out
     if override or result is None or getattr(result, "success", False):
         return None
-    line = store_line(session, since) or memory_line(  # the prover's own line first (F2)
+    line = prover_records.store_line(session, since) or memory_line(  # the prover's own line first (F2)
         [getattr(result, "error", None), *_texts(getattr(result, "messages", None))],
         manager, timed_out=_flag(result, "timed_out"))
     if line is None:
@@ -183,7 +162,7 @@ def load_undone(session: Any, manager: Any, out: Any, report: Optional[Dict[str,
     if override or result is None or getattr(result, "success", False):
         return None
     timed_out = bool((report or {}).get("timed_out")) or _flag(result, "timed_out")
-    line = store_line(session, since) or report_line(  # the prover's own line first (F2)
+    line = prover_records.store_line(session, since) or report_line(  # the prover's own line first (F2)
         report, manager, getattr(result, "error", None), timed_out=timed_out)
     if line is None:
         return None
@@ -226,9 +205,25 @@ def probe_facts(session: Any) -> Dict[str, Any]:
             "rss_age_s": rss_age, "check": MEMORY_CHECK}
 
 
+async def died(manager: Any, session: Any, override: Optional[str], what: str) -> Optional[str]:
+    """A call whose prover the hooks found dead (``override`` ``prover_died``): 503
+    ``memory_pressure`` (``state: discarded``, ``retry: unknown``) when the prover's own records
+    say memory (Poly/ML's out-of-store line since the call began, or a kill by signal 9), else
+    the ``prover_died`` answer's text with Isabelle's return code. None when no prover died."""
+    if override != ERROR_KIND_PROVER_DIED:
+        return None
+    death = prover_records.death_of(session) or prover_records.ProverDeath()
+    line = death.memory_line()
+    if line is not None:
+        hint = "container" if death.oom_rose else (KILLED_HINT if death.killed else None)
+        raise await failed(manager, what=what, state=State.DISCARDED, error_text=line,
+                           session=session, scope_hint=hint, killed=death.killed)
+    return death.died_text()
+
+
 async def failed(manager: Any, *, what: str, state: State, error_text: Optional[str],
                  scope_hint: Optional[str] = None, session: Any = None,
-                 retry: Optional[Retry] = None) -> MemoryPressure:
+                 retry: Optional[Retry] = None, killed: bool = False) -> MemoryPressure:
     """The 503 for a call whose own work ran out of memory (its text already undone, as
     ``state`` says), with the memory facts read now and which memory ran out
     (``memory_scope``, ``SCOPES``). Only this call is affected."""
@@ -240,9 +235,10 @@ async def failed(manager: Any, *, what: str, state: State, error_text: Optional[
         await asyncio.to_thread(refresh_memory, session)
     facts.update(held or probe_facts(session))
     line = (error_text or "").strip().splitlines()[0][:300] if (error_text or "").strip() else matched(error_text)
-    logger.warning("memory error: %s ran out of memory (%s); scope=%s tier=%s", what,
-                   matched(error_text), facts["memory_scope"], facts.get("state"))
+    logger.warning("memory error: %s %s (%s); scope=%s tier=%s", what,
+                   "lost its prover to signal 9" if killed else "ran out of memory",
+                   line if killed else matched(error_text), facts["memory_scope"], facts.get("state"))
+    head = f"{what} failed: {line}" if killed else f"{what} ran out of memory: {line}"
     return MemoryPressure(
-        f"{what} ran out of memory: {line}; {UNDONE[state]}; this is no verdict on the text. "
-        f"{LOCAL_TEXT}. {UNKNOWN_TEXT}",
+        f"{head}; {UNDONE[state]}; this is no verdict on the text. {LOCAL_TEXT}. {UNKNOWN_TEXT}",
         facts=facts, state=state, retry=retry)

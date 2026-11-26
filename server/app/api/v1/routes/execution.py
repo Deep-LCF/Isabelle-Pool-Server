@@ -29,8 +29,9 @@ from ..outcomes import (
     RESET_TIMEOUT_TEXT, STEP_UNCHANGED, bigstep_outcome, chunk_failure_text, chunk_outcome,
     document_outcome, enter_note, session_note, step_outcome)
 from ..deps import EditingSession, LeasedSession, SessionManagerDep
+from server.app.memory import prover_records
 from server.app.memory.memory_hooks import (
-    PROVER_DIED_TEXT,
+    died_text,
     first_error_text,
     kind_for,
     override_error,
@@ -54,20 +55,6 @@ from ..serializers import parse_command_range, preview
 
 router = APIRouter(tags=["execution"])
 logger = get_logger(__name__)
-
-
-async def _died_of_memory(session: Any, manager: Any, override: Optional[str], began: float,
-                          what: str) -> None:
-    """A prover that died after Poly/ML's out-of-store line: a memory error, its session
-    discarded (round 2 fixes F2, L9), ``retry: unknown`` (owner Q4 (a): ``state: discarded``
-    says the session is gone; whether a new one helps, the caller decides from the facts);
-    otherwise the call keeps its prover_died answer."""
-    if override != ERROR_KIND_PROVER_DIED:
-        return
-    line = await asyncio.to_thread(memory_error.store_line, session, began)
-    if line is not None:
-        raise await memory_error.failed(manager, what=what, state=State.DISCARDED,
-                                             error_text=line, session=session)
 
 
 @router.post("/api/v1/sessions/{session_id}/commands", response_model=CommandResponse)
@@ -101,14 +88,14 @@ async def execute_command(
     if memory is not None:  # 503: this call's own memory error
         raise await memory_error.failed(session_manager, what="a step", state=memory[0],
                                              error_text=memory[1], session=session)
-    await _died_of_memory(session, session_manager, override, began, "a step")
+    died = await memory_error.died(session_manager, session, override, "a step")
     logger.info(
         "command finished success=%s execution_time=%s",
         getattr(result, "success", False),
         float(getattr(result, "execution_time", 0.0) or 0.0),
     )
     success = bool(getattr(result, "success", False)) and override is None
-    error = override_error(override, getattr(result, "error", None))
+    error = died or override_error(override, getattr(result, "error", None))
     if verdict.error and not override:  # strict: an oracle, or a walk that failed (rolled back)
         success, error, override = False, verdict.error, verdict.error_kind
     state, retry = step_outcome(success, result, override, verdict)
@@ -187,8 +174,9 @@ async def verify_chunk(
         override = ERROR_KIND_SESSION_POISONED
     elif report.get("probe_error") and not override:
         override = ERROR_KIND_PROBE_FAILED
+    died = await memory_error.died(session_manager, session, override, "a chunk")
     if override == ERROR_KIND_PROVER_DIED:
-        success, error_text = False, PROVER_DIED_TEXT
+        success, error_text = False, died
     elif verdict.error and not override:  # strict: an oracle (the chunk was rolled back)
         success, error_text, override = False, verdict.error, verdict.error_kind
         report = {**report, "error": verdict.error}
@@ -196,15 +184,14 @@ async def verify_chunk(
         error_text, session_manager, timed_out=timed_out, override=override
     )
     state, retry = chunk_outcome(success, report, override)
-    await _died_of_memory(session, session_manager, override, began, "a chunk")
     memory = None if success or override else (  # the prover's own line first (F2)
-        await asyncio.to_thread(memory_error.store_line, session, began)
+        await asyncio.to_thread(prover_records.store_line, session, began)
         or memory_error.report_line(report, session_manager))
     if memory is not None:  # the backend rolled the chunk back; 503 (round 2 decision 1)
         raise await memory_error.failed(session_manager, what="a chunk", session=session,
                                              state=State(state or "rolled_back"), error_text=memory)
-    chunk_error = override_error(override, report.get("error") or (  # a failure says why (G11)
-        None if success else chunk_failure_text(report, error_text)))
+    chunk_error = died or override_error(override, report.get("error") or (  # a failure says why
+        None if success else chunk_failure_text(report, error_text)))  # (G11)
     if override == ERROR_KIND_SESSION_POISONED and chunk_error and POISONED_TEXT not in chunk_error:
         chunk_error = f"{chunk_error}; {POISONED_TEXT}"  # the session was discarded (G17)
     logger.info(
@@ -270,14 +257,14 @@ async def load_document(
     if isinstance(verdict, str):  # out of memory: the document was reset (round 2 decision 1)
         raise await memory_error.failed(session_manager, what="a document load",
                                              state=State.RESET, error_text=verdict, session=session)
-    await _died_of_memory(session, session_manager, override, began, "a document load")
+    died = await memory_error.died(session_manager, session, override, "a document load")
     logger.info(
         "load_document finished success=%s execution_time=%s",
         getattr(result, "success", False),
         float(getattr(result, "execution_time", 0.0) or 0.0),
     )
     success = bool(getattr(result, "success", False)) and override is None
-    error = override_error(override, getattr(result, "error", None))
+    error = died or override_error(override, getattr(result, "error", None))
     if verdict.error and not override:  # strict: refused, so the document was reset (IR-42:
         success, error, override = False, verdict.error, verdict.error_kind  # before the probe)
     elif not override and (report or {}).get("probe_error"):  # proof_open unknown, REPL-11
@@ -360,7 +347,8 @@ async def enter_theory(
     if (
         override
     ):  # the session IS gone: 404, so no client continues on it (review bb1ec6b S3)
-        raise SessionNotFound(PROVER_DIED_TEXT)
+        raise SessionNotFound(await memory_error.died(session_manager, session, override,
+                                                      "a theory entry") or died_text(session))
     answer = {"success": True, "message": f"Entered theory {theory_name}", "imports": imports}
     note = enter_note(session)  # the sweep reset the document before this entry (review CR-2)
     return {**answer, "note": note} if note else answer
