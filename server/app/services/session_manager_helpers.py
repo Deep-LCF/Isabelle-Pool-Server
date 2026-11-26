@@ -29,6 +29,8 @@ from server.app.errors import (
 from server.app.smallstep.session import SessionStatus
 from server.app.services import reap
 from server.app.memory import memory_plan, oom_ranking
+from server.app.memory.prover_judge import Facts, Trigger, judge
+from server.app.memory.prover_records import Record
 from server.app.smallstep import kept_runs, session_ops
 from server.app.fill.fill_ends import StoppedBy
 from server.app.memory.session_memory import expiry_fields, memory_fields
@@ -66,6 +68,7 @@ class SessionManagerHelpersMixin:
     _lru: Dict[uuid.UUID, Any]
     rss_totals: Callable[..., Dict[str, float]]
     sample_sessions_rss: Callable[..., Dict[str, int]]
+    mark_job_memory_error: Callable[..., None]  # FillJobMixin
     reap_orphan_backends: Callable[[], List[str]]  # BackendReaperMixin
     cleanup_interval: float
 
@@ -74,18 +77,20 @@ class SessionManagerHelpersMixin:
     # not the 404 of an id that never existed. Bounded: the oldest records are forgotten.
     ENDED_KEEP = 2000
 
-    def note_ended(self, sid: uuid.UUID, reason: str, lease_id: Optional[str] = None,
-                   **extra: Any) -> None:
+    def note_ended(self, sid: uuid.UUID, reason: str, lease_id: Optional[str] = None, *,
+                   facts: Optional[Dict[str, Any]] = None, **extra: Any) -> None:
         """Record why a session ended; every end passes here (close, sweep, LRU and memory
         eviction, discard, gateway restart), so its fill job stops and is forgotten here too
         (J-N2). ``extra`` (a fill job's last state, G18) rides on the 404 of the lease that held
-        the session, ``lease_id``, of which only a hash is kept (J11b)."""
+        the session, ``lease_id``, of which only a hash is kept (J11b). ``facts`` (a prover end's
+        fields, ``prover_judge.Verdict.fields``) ride on every caller's 404."""
         for end_job in ("cancel_job_nowait", "forget_job"):  # every session end prunes the
             fn = getattr(self, end_job, None)                # fill registry here (J-N2)
             if fn is not None:
                 fn(sid)
         ended = self.__dict__.setdefault("_ended", collections.OrderedDict())
-        ended[sid] = (reason, time.time(), extra, _lease_hash(lease_id) if lease_id else None)
+        ended[sid] = (reason, time.time(), extra, _lease_hash(lease_id) if lease_id else None,
+                      dict(facts or {}))
         ended.move_to_end(sid)
         while len(ended) > self.ENDED_KEEP:
             ended.popitem(last=False)
@@ -105,11 +110,12 @@ class SessionManagerHelpersMixin:
             return SessionNotFound(
                 f"no session {sid}: it never existed here, or ended before the server's last "
                 f"restart or more than {self.ENDED_KEEP} sessions ago; nothing was done")
-        reason, at, extra, holder = record
+        reason, at, extra, holder, facts = record
         own = bool(holder and lease_id and hmac.compare_digest(holder, _lease_hash(lease_id)))
         return SessionGone(
             f"session {sid} ended {time.time() - at:.0f} s ago: {reason}; its document and "
-            "checkpoints are gone, so nothing was done: open a new session", extra if own else None)
+            "checkpoints are gone, so nothing was done: open a new session",
+            {**facts, **(extra if own else {})} or None)
 
     def start_failed(self, where: str, exc: Exception) -> SessionError:
         """A creation that failed: the pool-full and gateway answers keep their 503 (G24); any
@@ -138,7 +144,8 @@ class SessionManagerHelpersMixin:
                     logger.error(
                         "REPL gateway is dead or wedged (probe failed); recovering"
                     )
-                    self._recover_gateway_locked(getattr(self.gateway, "death_cause", None))
+                    gw = self.gateway
+                    self._recover_gateway_locked(gw.death_cause, gw.death_memory, gw.death_killed)
                 if self.gateway is None:
                     logger.info("starting REPL gateway")
                     self.gateway = ReplBackendGatewayProcess(read_timeout=effective_read_timeout_s())
@@ -176,11 +183,15 @@ class SessionManagerHelpersMixin:
         self._alive_probe, self._alive_probe_ts = alive, now
         return alive
 
-    def _recover_gateway_locked(self, cause: Optional[str] = None) -> None:
+    def _recover_gateway_locked(self, cause: Optional[str] = None, memory: bool = False,
+                                killed: bool = False) -> None:
         """Tear down a dead gateway and its now-invalid sessions so the next
         ``_ensure_gateway`` rebuilds. Caller holds ``_gateway_lock``. ``cause``: why the server
-        judged it dead (``ReplBackendGatewayProcess.death_cause``), told to every ended session
-        and its fill job's record.
+        judged it dead (``ReplBackendGatewayProcess.death_cause``); ``memory``: the JVM's own
+        record says it ran out of memory; ``killed``: its process was killed by signal 9. Each
+        session's end is judged as the gateway's (``prover_judge``): its ``why`` for the next
+        call, and a fill job's record (``stopped_by: memory_error``, ``memory_scope: gateway``
+        after the gateway's memory end, by the same kill rule as a prover's).
 
         The sessions' backends point at the dead JVM, so close() is best-effort
         only. thy_init is reset and recreated lazily on the next create.
@@ -188,10 +199,14 @@ class SessionManagerHelpersMixin:
         metrics.gateway_restarts.inc()
         with self._lock:
             dead = list(self._lru.values())
-            why = (f"the server restarted its gateway ({cause or 'it was judged dead'}), and "
-                   f"every session on it ended")
+            verdict = judge(Record(ended_by_ips="gateway_replaced", ips_cause=cause or "it was judged dead",
+                                   ips_memory=memory, ips_killed=killed),
+                            Trigger("the gateway's replacement", ran=False), Facts())
             for sid, held in list(self._lru.items()):  # a job's last state to its lease (FILLEND6-5)
-                self.note_ended(sid, why, getattr(held, "lease_id", None), **reap.ended_job(self, sid, why))
+                if verdict.stopped_by == StoppedBy.MEMORY_ERROR.value:
+                    self.mark_job_memory_error(sid, verdict)
+                self.note_ended(sid, verdict.why, getattr(held, "lease_id", None),
+                                facts=verdict.fields(), **reap.ended_job(self, sid, verdict.why))
             self._lru.clear()
         logger.error("purging %d session(s) belonging to the dead gateway", len(dead))
         for s in dead:
@@ -351,6 +366,23 @@ class SessionManagerHelpersMixin:
         the pool's lock before its cancel and in its close (``reap``, C1). Returns the
         ids that were closed (for tests/diagnostics).
         """
+        # The gateway first: a gateway that died ends every session on it, each told with the
+        # gateway's cause before any of its provers is judged; then the pool is empty.
+        if self.gateway is not None and not await asyncio.to_thread(self.gateway_alive):
+            logger.error("cleanup detected dead gateway; recovering")
+            try:
+                await asyncio.to_thread(self._ensure_gateway)
+            except Exception:
+                logger.exception("background gateway recovery failed")
+            return []
+
+        # The death scan next: a dead prover is told as its end, never reaped as idle nor reset
+        # as a kept run with a false reason (one /proc scan for the known pids; attribution too).
+        try:
+            await asyncio.to_thread(self.sample_sessions_rss)
+        except Exception:  # the sweep must never die
+            logger.exception("rss sampling failed")
+
         now = time.time()
         to_close: List[Tuple[uuid.UUID, str, Optional[str], float, float]] = []  # why (G22), the judgment
         poisoned: List[Any] = []
@@ -406,13 +438,6 @@ class SessionManagerHelpersMixin:
             await asyncio.to_thread(discard_state_unknown, session, self, "poisoned and released")
 
         await self._stop_overdue_kept_runs(now)
-
-        # Attribution + prover-death detection: one /proc scan for every session
-        # with a known ML pid (no backend call); a vanished pid is discarded.
-        try:
-            await asyncio.to_thread(self.sample_sessions_rss)
-        except Exception:  # the sweep must never die
-            logger.exception("rss sampling failed")
         # The kernel's ranking follows the ladder (L10, F3): every session by its state, the
         # gateway's other provers and solvers. Best effort; never raises.
         await asyncio.to_thread(oom_ranking.rank_pool, self)
@@ -424,23 +449,12 @@ class SessionManagerHelpersMixin:
                 await asyncio.to_thread(read)
             except Exception:  # the sweep must never die
                 logger.exception("memory read in the sweep failed")
-        alive = self.gateway is None or await asyncio.to_thread(self.gateway_alive)
-
         # The relief: reclaim idle sessions if the container is under memory pressure,
         # independent of the idle-timeout sweep above.
         if self.memory_management_enabled and not self.memory.can_admit():
             await asyncio.to_thread(
                 self._relieve_memory_pressure, self._where("cleanup_once"))
 
-        # Proactively recover a dead gateway (e.g. OOM-killed) so the server
-        # doesn't sit bricked until the next create request comes in.
-        if not alive:
-            logger.error("cleanup detected dead gateway; recovering")
-            try:
-                await asyncio.to_thread(self._ensure_gateway)
-            except Exception:
-                logger.exception("background gateway recovery failed")
-            return closed
         if self.gateway is not None:
             # Backstop, only on a gateway that just answered the liveness probe
             # (the reaper's own calls are time-bounded too): stop every JVM backend

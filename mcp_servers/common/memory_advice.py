@@ -165,8 +165,8 @@ CALL_STATE_LINES = {
                     "session is as before the call."),
     "reset": ("Isabelle ran out of memory on this call: the session's document was reset, so "
               "it is empty now (the next load starts from nothing)."),
-    "discarded": ("Isabelle ran out of memory on this call and its prover died: the session is "
-                  "gone, with everything it held, and the MCP dropped it, so your next call "
+    "discarded": ("The session's prover died of a memory error, as its records say: the session "
+                  "is gone, with everything it held, and the MCP dropped it, so your next call "
                   "starts on a new session ({reopen})."),
     "kept": "This call's text stays loaded in the session, and nothing more ran on it.",
     "unknown": ("What this call left in the session is unknown: read the session's state (its "

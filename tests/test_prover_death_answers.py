@@ -1,0 +1,329 @@
+"""The answer a call gets when its prover ends (``docs/MEMORY.md``, "A prover's death"), on the
+fake JVM of ``tests/prover_world.py``:
+
+- detection stays in the memory hooks, right around the backend call: a load whose prover died of
+  memory is discarded, not reset; in the strict mode a kill during a load is told as the kill,
+  not as a failed check; a Py4J network error still says ``session_poisoned``;
+- the judge's fields reach the caller on every shape (``killed_by``, ``memory_cause``,
+  ``memory_record``, ``call_ran``);
+- a death found before the call ran names no text of the call;
+- a read route on a living prover reads no heap and no JVM record;
+- the window of a call's own Poly/ML lines starts inside its operation."""
+from __future__ import annotations
+
+import time
+import uuid
+from typing import Any, List
+
+import pytest
+
+from server.app.core.config import Server
+from server.app.errors import SessionError, SessionPoisoned
+from server.app.memory import memory_hooks
+from server.app.memory.prover_records import ProverEndState, read_store
+from server.app.smallstep.import_coverage import HEADER_FAILED_PREFIX
+from server.app.smallstep.internal_models import ProofState, SmallStepExecuteResult
+from server.app.strict import strict_steps
+from tests import prover_world as W
+from tests.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
+from tests.test_prover_death_routes import Event, Prover, _manager, _session
+
+TEXT = "theory T imports Main begin\nend\n"
+FILL_TEXT = "theory T imports Main begin\nlemma \"True\" sorry\nend\n"
+
+
+# --- a load whose prover dies -------------------------------------------------------------------
+def _fail_load(s: Any, world: W.World, whole: bool) -> Any:
+    def load(*_a: Any, **_k: Any) -> Any:
+        if whole:  # the real whole-document load resets first: a new prover, the pid forgotten
+            strict_steps.reset_document(s, "the load's reset", unrun_safe=True)
+        world.cur.die(1, (W.ROS, W.FTR))  # Poly/ML at its cap: its lines, then exit 1
+        s.last_chunk_report = {"report": {"success": False, "timed_out": False, "commands": [
+            {"i": 0, "line": 1, "kind": "lemma", "status": "failed",
+             "messages": [{"sev": "error", "text": "Interrupt"}]}]}, "execution_time": 3.0}
+        return SmallStepExecuteResult(success=False, output="", subgoals=[], execution_time=3.0,
+                                      error="Interrupt")
+    return load
+
+
+@pytest.mark.parametrize("whole", [False, True], ids=["sync_load", "whole_load"])
+def test_a_load_whose_prover_died_of_memory_is_discarded_not_reset(api: Any, monkeypatch: Any,
+                                                                    whole: bool) -> None:
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS)
+    s = W.make_session(sm, world)
+    s.load_document = _fail_load(s, world, whole)  # type: ignore[method-assign]
+    r = api(sm).put(f"{W.U}/document", json={"text": TEXT}, headers=W.LEASE)
+    body = r.json()
+    assert r.status_code == 503 and body["error"] == "memory_pressure", body
+    assert body["state"] == "discarded", body
+    assert uuid.UUID(W.SID) not in sm._lru, "the dead prover's session is discarded"  # pylint: disable=protected-access
+
+
+def test_the_fill_posts_load_whose_prover_died_of_memory_is_discarded(api: Any,
+                                                                     monkeypatch: Any) -> None:
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS)
+    s = W.make_session(sm, world)
+    s.load_document = _fail_load(s, world, False)  # type: ignore[method-assign]
+    r = api(sm).post(f"{W.U}/fill_sorries", json={"text": FILL_TEXT}, headers=W.LEASE)
+    body = r.json()
+    assert r.status_code == 503 and body["state"] == "discarded", body
+
+
+def _killed_load(s: Any, world: W.World, commands: List[Any]) -> Any:
+    def load(*_a: Any, **_k: Any) -> Any:
+        world.cur.die(137)  # killed by signal 9 during the load
+        s.last_chunk_report = {"report": {"success": True, "timed_out": False,
+                                          "commands": commands}, "execution_time": 0.3}
+        return SmallStepExecuteResult(success=True, output="", subgoals=[], execution_time=0.3)
+    return load
+
+
+def test_strict_a_load_whose_prover_was_killed_is_told_as_a_kill(api: Any, monkeypatch: Any) -> None:
+    """Strict mode: the after-load check would fail on the corpse and reset the document; the
+    hooks find the kill first, and a bare kill is a death (rule B), never a strict refusal."""
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS)
+    s = W.make_session(sm, world)
+    s.load_document = _killed_load(s, world, [  # type: ignore[method-assign]
+        {"i": 0, "line": 1, "kind": "theory", "status": "ok", "messages": []}])
+    r = api(sm).put(f"{W.U}/document", json={"text": TEXT}, headers=W.LEASE)
+    body = r.json()
+    assert r.status_code == 200 and body["error_kind"] == "prover_died", body
+    assert body["state"] == "discarded" and body["killed_by"] == "signal_9", body
+    assert uuid.UUID(W.SID) not in sm._lru  # pylint: disable=protected-access
+
+
+def test_strict_the_fill_posts_load_whose_prover_was_killed_is_told_as_a_kill(
+        api: Any, monkeypatch: Any) -> None:
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", False)
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS)
+    s = W.make_session(sm, world)
+    s.load_document = _killed_load(s, world, [  # type: ignore[method-assign]
+        {"i": 0, "line": 1, "kind": "theory", "status": "ok", "messages": []},
+        {"i": 1, "line": 2, "kind": "sorry", "status": "ok", "messages": []}])
+    r = api(sm).post(f"{W.U}/fill_sorries", json={"text": FILL_TEXT}, headers=W.LEASE)
+    body = r.json()
+    assert r.status_code == 404 and body["error"] == "session_gone", body
+    assert body["state"] == "discarded" and body["killed_by"] == "signal_9", body
+
+
+# --- the poisoned discard -----------------------------------------------------------------------
+@pytest.mark.parametrize("stop_rc", [0, 137], ids=["stop_rc0", "stop_rc137"])
+def test_a_poisoned_step_says_session_poisoned(api: Any, monkeypatch: Any, stop_rc: int) -> None:
+    """A Py4J network error: the hooks discard the session at once (IPS's own stop of its
+    prover), and the step says ``session_poisoned``, never a prover death."""
+    world = W.World()
+    world.stop_rc = stop_rc
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS)
+    s = W.make_session(sm, world)
+
+    def poisoned(*_a: Any, **_k: Any) -> Any:
+        s.poisoned = True  # backend_waits.call_backend on a Py4JNetworkError
+        raise SessionPoisoned("Py4J network error")
+
+    s.execute_command = poisoned  # type: ignore[method-assign]
+    r = api(sm).post(f"{W.U}/commands", json={"command": "by auto"}, headers=W.LEASE)
+    body = r.json()
+    assert r.status_code == 200 and body.get("error_kind") == "session_poisoned", body
+
+
+def test_a_load_whose_reset_failed_says_why(api: Any, monkeypatch: Any) -> None:
+    """A whole-document load resets first; the new prover cannot start: the session is
+    poisoned with the reason."""
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS)
+    s = W.make_session(sm, world)
+
+    def reset() -> None:
+        world.cur.die(0)
+        raise RuntimeError("Session_Manager: the new session could not start (Out of memory)")
+
+    world.reset = reset  # type: ignore[method-assign]
+    from server.app.smallstep.session import _Isabelle_Session  # noqa: PLC0415
+    s.load_document = _Isabelle_Session.load_document.__get__(s)  # the real load: it resets first
+    body = api(sm).put(f"{W.U}/document", json={"text": TEXT}, headers=W.LEASE).json()
+    assert "session_poisoned" in (body.get("error_kind"), body.get("error")), body
+
+
+def test_a_chunk_whose_rollback_failed_says_session_poisoned(api: Any, monkeypatch: Any) -> None:
+    """A known limit: a chunk whose prover printed Poly/ML's line, lived, and whose rollback then
+    failed answers ``session_poisoned``; the memory line is not named."""
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS)
+    s = W.make_session(sm, world)
+
+    def chunk(*_a: Any, **_k: Any) -> Any:
+        world.cur.lines.append((time.time(), W.ROS))  # Poly/ML's line; the prover recovers
+        return {"report": {"success": False, "timed_out": False, "state_unknown": True,
+                           "error": "rollback failed", "commands": [
+                               {"i": 0, "line": 1, "kind": "by", "status": "failed",
+                                "messages": [{"sev": "error", "text": "Failed"}]}]},
+                "execution_time": 0.1}
+
+    s.verify_chunk = chunk  # type: ignore[method-assign]
+    r = api(sm).post(f"{W.U}/verify_chunk", json={"chunk": "by auto"}, headers=W.LEASE)
+    body = r.json()
+    assert r.status_code == 200 and body.get("error_kind") == "session_poisoned", body
+
+
+# --- the judge's fields -------------------------------------------------------------------------
+@pytest.mark.parametrize("route", ["step", "state"])
+def test_a_bare_kills_fields_reach_the_caller(api: Any, monkeypatch: Any, route: str) -> None:
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS)
+    s = W.make_session(sm, world)
+
+    def step(*_a: Any, **_k: Any) -> Any:
+        world.cur.die(137)
+        return SmallStepExecuteResult(success=True, output="", subgoals=[], execution_time=0.1)
+
+    s.execute_command = step  # type: ignore[method-assign]
+    client = api(sm)
+    if route == "step":
+        body = client.post(f"{W.U}/commands", json={"command": "by auto"}, headers=W.LEASE).json()
+    else:
+        world.cur.die(137)
+        body = client.get(f"{W.U}/state", headers=W.LEASE).json()
+    assert body.get("killed_by") == "signal_9" and body.get("memory_cause") == "unknown", body
+
+
+def test_an_unreadable_record_is_said_as_a_field(api: Any, monkeypatch: Any) -> None:
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS)
+    s = W.make_session(sm, world)
+
+    def step(*_a: Any, **_k: Any) -> Any:
+        world.cur.die(137)
+        world.readable = False
+        return SmallStepExecuteResult(success=True, output="", subgoals=[], execution_time=0.1)
+
+    s.execute_command = step  # type: ignore[method-assign]
+    body = api(sm).post(f"{W.U}/commands", json={"command": "by auto"}, headers=W.LEASE).json()
+    assert body.get("memory_record") == "unreadable", body
+
+
+# --- a death found before the call ran ----------------------------------------------------------
+@pytest.mark.parametrize("route", ["state", "step"])
+def test_a_kept_runs_memory_death_found_before_the_call(api: Any, monkeypatch: Any,
+                                                       route: str) -> None:
+    """A kept run reached its cap and Poly/ML exited between calls, its lines printed after the
+    prover's start: the death's own memory exit decides (the prover's life), and the answer says
+    the call did not run, naming no text of it."""
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS)
+    s = W.make_session(sm, world)
+    s.background_since = time.time()  # a kept run (an incremental PUT …/document that timed out)
+    time.sleep(0.005)
+    t = time.time()
+    assert t > s.prover_end_state.started_at  # the lines come after the prover's start
+    world.cur.lines = [(t, W.ROS), (t, W.FTR)]
+    world.cur.alive, world.cur.rc = False, 1
+    time.sleep(0.005)
+    called: List[int] = []
+    s.execute_command = lambda *a, **k: called.append(1)  # type: ignore[method-assign]
+    client = api(sm)
+    r = (client.get(f"{W.U}/state", headers=W.LEASE) if route == "state" else
+         client.post(f"{W.U}/commands", json={"command": "by auto"}, headers=W.LEASE))
+    body = r.json()
+    assert r.status_code == 503 and body["error"] == "memory_pressure", body
+    assert body["call_ran"] is False and body["memory_cause"] == "poly_ml_out_of_store", body
+    first = (body.get("detail") or "").split(";")[0]
+    assert "did not run" in first and "ran out of memory" not in first, body
+    assert W.FTR in body["detail"] and not called, body
+
+
+# --- the cost of a read route -------------------------------------------------------------------
+@pytest.mark.parametrize("pid_known", [True, False], ids=["pid_known", "pid_unknown"])
+def test_count_side_reads_of_one_get_state(api: Any, monkeypatch: Any, pid_known: bool) -> None:
+    """A read route's death check reads no heap and no JVM record of a living prover."""
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS)
+    oom = {"n": 0}
+
+    def oom_kills() -> int:
+        oom["n"] += 1
+        return 0
+
+    sm.memory.oom_kills = oom_kills  # type: ignore[method-assign]
+    s = W.make_session(sm, world, pid_known=pid_known)
+    world.ml_pid = lambda: ""  # type: ignore[method-assign]  # the pid stays unknown (if it was)
+    s.get_proof_state = lambda *a, **k: ProofState(  # type: ignore[method-assign]
+        subgoals=["True"], proof_finished=False, current_theory="T")
+    world.calls.clear()
+    client = api(sm)
+    n = 20
+    for _ in range(n):
+        r = client.get(f"{W.U}/state", headers=W.LEASE)
+        assert r.status_code == 200, r.json()
+    per = {k: v / n for k, v in sorted(world.calls.items())}
+    assert not {"ml_heap", "ml_pid", "session_phase", "prover_return_code",
+                "store_lines_since"} & set(per), per
+    assert oom["n"] / n <= 1, oom
+
+
+# --- the window of a call's own lines -----------------------------------------------------------
+class _Line(str):
+    """One of Poly/ML's lines with its own time, as the JVM gives it."""
+
+    at: float = 0.0
+
+
+def _line(text: str, at: float) -> _Line:
+    got = _Line(text)
+    got.at = at
+    return got
+
+
+class _LivingSess:
+    def __init__(self, lines: List[_Line]) -> None:
+        self.session_id = uuid.uuid4()
+        self.prover_end_state = ProverEndState(started_at=0.0)
+        self.lines = lines
+
+    def store_lines_since(self, since: float) -> List[_Line]:
+        return [ln for ln in self.lines if ln.at >= since]
+
+
+def test_a_line_printed_while_the_call_waited_is_not_the_calls() -> None:
+    waited = _line(W.ROS, time.time() - 5.0)  # printed while the call waited for the lock
+    sess = _LivingSess([waited])
+    before = time.time()
+    memory_hooks.run_with_memory_hooks(lambda: None, sess, object())
+    began = memory_hooks.window(sess)
+    assert began is not None and began >= before
+    assert read_store(sess, began).line is None  # not this call's
+    sess.lines.append(_line(W.ROS, time.time() + 1.0))  # printed during the call
+    assert read_store(sess, began).line == W.ROS
+
+
+# --- the theory entry's timed-out header --------------------------------------------------------
+def test_the_theory_entrys_header_that_timed_out_answers_504_larger_timeout(api: Any) -> None:
+    """A header step whose own budget expired: no 500 ``session_error`` (state unknown); the step
+    was rolled back and a larger timeout may help."""
+    p = Prover(Event("alive"))
+    sm = _manager(p)
+    s = _session(sm, p)
+
+    def enter(*_a: Any, **_k: Any) -> Any:
+        raise SessionError(error=f"{HEADER_FAILED_PREFIX} the theory header timed out after 30 s")
+
+    s.enter_thy = enter  # type: ignore[method-assign]
+    r = api(sm).post(f"/api/v1/sessions/{SID}/enter_theory/T", headers=LEASE)
+    body = r.json()
+    assert r.status_code == 504 and body["retry"] == "larger_timeout", body
+    assert body["state"] == "rolled_back", body

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional, Tuple
 
-from server.app.errors import Retry, State
+from server.app.errors import ProverEnded, Retry, State
 from server.app.errors import ERROR_KIND_PROBE_FAILED, ERROR_KIND_SESSION_POISONED
 from server.app.errors import ERROR_KIND_PROVER_DIED
 
@@ -17,6 +17,17 @@ GONE = (ERROR_KIND_PROVER_DIED, ERROR_KIND_SESSION_POISONED)
 KEPT_NOTE = ("the failed text stays in the document (permissive mode): POST …/rollback drops it, "
              "or the next step builds on it")
 CHUNK_NOTE = "the chunk was rolled back; the document is unchanged"
+
+
+def ended_fields(exc: ProverEnded) -> Dict[str, Any]:
+    """A report route's 200 for a prover found ended (step, chunk, document load): the judge's
+    answer (``exc.verdict``); any other answer of the hooks is raised again."""
+    verdict = exc.verdict
+    if verdict is None or verdict.status != 200:
+        raise exc
+    return {"success": False, "error": verdict.detail, "error_kind": verdict.error_kind,
+            "state": verdict.state.value, "retry": verdict.retry.value, "execution_time": 0.0,
+            **verdict.fields()}
 
 
 def _words(state: State, retry: Retry) -> Outcome:

@@ -285,9 +285,9 @@ def test_b1_an_admission_refusal_is_container():
 
 
 def test_b1_the_scope_is_documented_for_callers():
-    from server.app.memory import memory_error as ms  # noqa: PLC0415
+    from server.app.memory import prover_judge as ms  # noqa: PLC0415
     doc = getattr(ms, "SCOPES", {})
-    assert set(doc) == {"prover_cap", "container", "unknown"}, doc
+    assert set(doc) == {"prover_cap", "container", "gateway", "unknown"}, doc
     assert "fails again" in doc["prover_cap"] and "frees" in doc["container"]
 
 

@@ -91,7 +91,7 @@ def test_a2_the_final_load_loads_the_planned_text_and_places_the_planned_proofs(
         return plain(t, *x, **k)
 
     sess.load_document = load  # type: ignore[method-assign]
-    watch = fill_memory.Watch(tir._FMgr(), job, sess, "test")  # pylint: disable=protected-access
+    watch = fill_memory.Watch(sess)
     loaded = fill_final._load(tir._FMgr(), job, sess, planned, watch)  # pylint: disable=protected-access
     assert texts == ['lemma a: "A" sorry\nlemma b: "B" by simp\n']
     assert fill_final.rejections(planned, loaded.commands) == ({id(b): "Failed"}, [])

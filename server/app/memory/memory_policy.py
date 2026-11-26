@@ -22,7 +22,10 @@ from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
 from server.app.services import reap
-from server.app.memory import memory_plan, prover_records, safety_net
+from server.app.gateway.repl_backend_gateway import ReplBackendGatewayProcess, exit_cause
+from server.app.memory import memory_hooks, memory_plan, safety_net
+from server.app.memory.memory_error import facts_now
+from server.app.memory.prover_judge import Facts, Trigger, judge
 from server.app.smallstep.session_ops import mid_operation
 from server.app.memory.session_memory import refresh_memory
 from server.app.memory.memory_monitor import (
@@ -75,11 +78,22 @@ ENDED_WHY = {
 }
 
 
+def gateway_end_why(manager: Any) -> Optional[str]:
+    """The gateway's end, when its process has exited (``exit_cause``): a call whose state became
+    unknown then lost its session to the gateway, not to its own prover."""
+    gw = manager.gateway
+    if gw is None or not gw.has_terminated():
+        return None
+    return (f"its gateway ended ({exit_cause(gw.process.returncode)}), and every session on it "
+            "ended")
+
+
 class MemoryPolicyMixin:
     """Capacity warnings, memory facts and build admission on top of
     ``MemoryMonitor``."""
 
     memory: MemoryMonitor
+    gateway: Optional[ReplBackendGatewayProcess]  # SessionManager.__init__
     memory_management_enabled: bool
     pool_size: int
     _lru: Any
@@ -124,30 +138,40 @@ class MemoryPolicyMixin:
         when the id is unknown (already gone), or with ``idle_only`` (the sweep) when an
         operation runs on it: its request's own dead-prover check judges it (SRV-34).
 
-        A dead prover's ``why`` says how it ended, from its own records (``prover_records``:
-        read by the call's hooks, else here, before the close); a prover that died of memory
-        marks its fill job's end ``memory_error`` (``mark_job_memory_error``)."""
+        A dead prover's ``why`` is the judge's, from its records (``memory_hooks.record_of``: read
+        by the call's hooks, else here, before the close); a prover that died of memory marks its
+        fill job's end ``memory_error`` (``mark_job_memory_error``), and every caller's next 404
+        carries the judge's fields. A session whose state became unknown while its gateway's
+        process had ended is the gateway's end."""
         why = ENDED_WHY.get(reason, f"the server discarded it ({reason})")
-        death = None
+        verdict = None
         if reason == "prover_died":
             with self._lock:
                 held = self._lru.get(session_id)
             if held is not None and not (idle_only and mid_operation(held)):
-                death = prover_records.death_of(held) or prover_records.remember(
-                    held, prover_records.read_death(held, None))
-                why = death.ended_why()
+                record = memory_hooks.record_of(held, self)
+                memory = facts_now(self)
+                verdict = judge(record, Trigger(what="the server's sweep",
+                                                ran=record.window is not None),
+                                Facts(tier=memory.get("state"), memory=memory))
+                why = verdict.why
+        elif reason == "session_poisoned":
+            why = gateway_end_why(self) or why
         with self._lock:
             held = self._lru.get(session_id)
             if held is None or (idle_only and mid_operation(held)):
                 return False
-            if death is not None and death.memory and hasattr(self, "mark_job_memory_error"):
-                self.mark_job_memory_error(session_id, death)  # before its record is read
+            if verdict is not None and verdict.stopped_by == "memory_error" and hasattr(
+                    self, "mark_job_memory_error"):
+                self.mark_job_memory_error(session_id, verdict)  # before its record is read
             # its fill job's last state outlives it (G18), read before the end forgets the job;
             extra = reap.ended_job(self, session_id, why)  # no final check ran (A1, FILL4-1)
             session = self._lru.pop(session_id)
             if hasattr(self, "note_ended"):  # its next caller learns why (G22); the job stops and
                 # is forgotten there (B2, J-N2); the job goes to the holder's lease only (J11b)
-                self.note_ended(session_id, why, getattr(session, "lease_id", None), **extra)
+                facts = {**verdict.fields(), "call_ran": False} if verdict is not None else None
+                self.note_ended(session_id, why, getattr(session, "lease_id", None), facts=facts,
+                                **extra)
             else:  # a manager without the ended record still stops and forgets the job
                 for end_job in ("cancel_job_nowait", "forget_job"):
                     getattr(self, end_job, lambda _sid: None)(session_id)

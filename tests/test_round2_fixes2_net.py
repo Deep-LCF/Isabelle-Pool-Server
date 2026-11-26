@@ -61,8 +61,8 @@ def test_f4_the_entry_keeps_the_lines_own_time_and_is_recorded_once():
     s = SessionMemoryMixin.__new__(SessionMemoryMixin)
     s.session_id = "sess-1"
     s.backend = type("B", (), {"raw": _RawLines("1700000000000\tRun out of store - interrupting threads")})()
-    assert prover_records.store_line(s, 1.0) == "Run out of store - interrupting threads"
-    assert prover_records.store_line(s, 1.0) == "Run out of store - interrupting threads"
+    assert prover_records.read_store(s, 1.0).line == "Run out of store - interrupting threads"
+    assert prover_records.read_store(s, 1.0).line == "Run out of store - interrupting threads"
     got = _out_of_store()
     assert len(got) == 1, got  # read twice, recorded once
     assert got[0]["line_at"] == 1700000000.0 and got[0]["session_id"] == "sess-1"

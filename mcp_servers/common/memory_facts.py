@@ -39,6 +39,9 @@ SCOPE_TEXT = {
                   "(`state`) says how short memory is now; its `admission` is about a new "
                   "session or a build. None of them says that the call's text fits in "
                   "memory."),
+    "gateway": ("The prover server's gateway (the JVM that holds every session) ran out of memory "
+                "(memory_scope gateway): every session on it ended, this one included. Read "
+                "{memory_status} before you open a new session."),
     "unknown": ("The server cannot tell which memory ran out, this call's prover's own limit or "
                 "the server's as a whole (memory_scope unknown). {memory_status} shows the tier "
                 "(`state`) and the `admission` of a new session or a build; none of them says "
@@ -66,14 +69,43 @@ def probe_line(body: Dict[str, Any]) -> Optional[str]:
     return f"This call's prover last showed {' and '.join(parts)}{when}."
 
 
+#: What a prover end's fields say (the server's ``prover_judge.Verdict.fields``).
+NOT_RAN_TEXT = ("Nothing of this call ran: the session's prover had already ended before it "
+                "(call_ran false), so this call's text was not the cause and needs no change.")
+KILLED_TEXT = ("The session's prover was killed by signal 9 (killed_by signal_9); the server "
+               "cannot tell from its records who sent the signal.")
+#: The scope's words for a call that never ran (``call_ran`` false): no advice to change its text.
+NOT_RAN_SCOPE = ("Which memory ran out before this call is not known (memory_scope {scope}). "
+                 "{memory_status} shows the memory now; a new session can take this call.")
+UNREAD_TEXT = ("The server could not read the prover's memory record (memory_record unreadable): "
+               "whether memory ran out is unknown.")
+
+
+def prover_end_lines(body: Dict[str, Any]) -> List[str]:
+    """A prover end's fields in words (``call_ran``, ``killed_by``, ``memory_record``); nothing
+    for a body without them."""
+    lines = []
+    if body.get("call_ran") is False:
+        lines.append(NOT_RAN_TEXT)
+    if body.get("killed_by") == "signal_9":
+        lines.append(KILLED_TEXT)
+    if body.get("memory_record") == "unreadable":
+        lines.append(UNREAD_TEXT)
+    return lines
+
+
 def scope_lines(body: Dict[str, Any], tools: "ToolNames") -> List[str]:
-    """Which memory ran out (``memory_scope``) and the prover's last probe, in words; nothing
-    for a body without a scope (another error, or an older server)."""
+    """Which memory ran out (``memory_scope``) and the prover's last probe, in words, after a
+    prover end's fields; nothing more for a body without a scope (another error, or an older
+    server). A text that never ran gets no advice to change it."""
     scope = body.get("memory_scope")
+    lines = prover_end_lines(body)
     if scope is None:
-        return []
+        return lines
     text = SCOPE_TEXT.get(str(scope), SCOPE_TEXT["unknown"])
-    return [text.format(memory_status=tools.memory_status)] + [
+    if body.get("call_ran") is False and scope in ("prover_cap", "unknown"):
+        text = NOT_RAN_SCOPE.replace("{scope}", str(scope))
+    return lines + [text.format(memory_status=tools.memory_status)] + [
         ln for ln in (probe_line(body),) if ln]
 
 

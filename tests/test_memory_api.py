@@ -367,8 +367,10 @@ def test_known_dead_pid_skips_the_backend_call(api, tmp_path, monkeypatch):
     assert b2["success"] is False and b2["commands"] == []
 
 
-def test_exception_on_dead_prover_becomes_404(api):
-    """review bb1ec6b S2: a call that raises on a corpse discards it and answers 404."""
+def test_exception_on_dead_prover_answers_as_the_return_path(api):
+    """review bb1ec6b S2: a call that raises on a corpse discards it; the answer is the judged
+    one, as when the call returns (this fake JVM gives no return code: a step's 200
+    ``prover_died`` that says the end could not be read)."""
     s = _session()
 
     def boom(*a, **kw):
@@ -382,7 +384,9 @@ def test_exception_on_dead_prover_becomes_404(api):
     resp = api(mgr).post(
         f"/api/v1/sessions/{SID}/commands", json={"command": "by simp"}, headers=LEASE
     )
-    assert resp.status_code == 404
+    body = resp.json()
+    assert resp.status_code == 200 and body["error_kind"] == "prover_died", body
+    assert body["state"] == "discarded" and "could not read how the prover ended" in body["error"]
     assert mgr.discarded == [SID]
 
 

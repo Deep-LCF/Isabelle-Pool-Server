@@ -131,6 +131,25 @@ class SessionGone(SessionNotFound):
         return dict(self._extra)
 
 
+class ProverEnded(SessionGone):
+    """The session's prover was found ended by the memory hooks around a backend call
+    (``memory.memory_hooks``): the session was discarded, and ``verdict`` is the judge's answer
+    (``memory.prover_judge``). A 404 ``session_gone``; the three routes that report a failed run
+    in their result answer a 200 from the verdict instead."""
+    status = 404
+    error_word = "session_gone"
+    state = State.DISCARDED
+    retry = Retry.NEW_SESSION
+
+    def __init__(self, message: str, verdict: Any = None) -> None:
+        super().__init__(message)
+        self.verdict = verdict
+
+    def extra(self) -> Dict[str, Any]:
+        """The judge's fields (``killed_by``, ``memory_cause``, ``memory_record``, ``call_ran``)."""
+        return {**super().extra(), **(self.verdict.fields() if self.verdict is not None else {})}
+
+
 class SessionPoisoned(SessionNotFound):
     """A Py4J network error on a worker call: the JVM's state for this session is
     unknown, so the session is refused and discarded (REPL-23, decision D11)."""
@@ -309,6 +328,24 @@ class MemoryPressure(PoolExhausted):
         facts.setdefault("memory_scope", "container")  # an admission refusal: no room (B1)
         facts.setdefault("check", MEMORY_CHECK)  # B2
         return facts
+
+
+class ProverDiedOfMemory(MemoryPressure):
+    """The session's prover was found dead of memory by the memory hooks (the judge's memory
+    death): 503 ``memory_pressure``, ``state: discarded``; ``verdict`` is the judge's answer."""
+    status = 503
+    error_word = "memory_pressure"
+    state = State.DISCARDED
+    retry = Retry.UNKNOWN
+
+    def __init__(self, message: str | None = None, *, verdict: Any = None,
+                 facts: dict[str, object] | None = None) -> None:
+        super().__init__(message, facts=facts)
+        self.verdict = verdict
+
+
+#: The two answers of a prover found ended (``memory.memory_hooks``).
+PROVER_ENDED = (ProverEnded, ProverDiedOfMemory)
 
 
 class SessionLeaseError(SessionError):

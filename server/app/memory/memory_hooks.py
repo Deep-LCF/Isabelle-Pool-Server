@@ -1,113 +1,166 @@
-"""Request-path memory hooks for the execution routes and the fill job (plan §2.B part 3).
+"""Request-path memory hooks for the routes that reach the prover and the fill job.
 
 Lives in ``memory`` so the fill job can use it without importing the API layer.
 
-``run_with_memory_hooks`` wraps a backend call IN THE SAME WORKER THREAD
-(never on the event loop — plan-review f1fb31a B2): the call, then the
-dead-prover check (``/proc`` + start time when the pid is known, else
-Isabelle's ``Session.phase`` — B1), then a read of the prover's pid (while unknown) and heap
-figures from the JVM (``refresh_memory``; skipped on a corpse). A dead prover can answer a step with
-stale output, so its result is overridden to a failure with
-``error_kind="prover_died"`` and the session is discarded (next call 404). Before the discard the
-prover's own records of its death are read and kept on the session (``prover_records``: Poly/ML's
-out-of-store line since the call began, else Isabelle's return code; and whether the cgroup's
-OOM-kill count rose during the call), for the call's answer and the discard's ``why``.
-A memory error is decided by the prover's own records only (``prover_records``): Poly/ML's
-out-of-store line, or a prover killed by signal 9; no message text decides it.
+``run_with_memory_hooks`` wraps a backend call IN THE SAME WORKER THREAD (never on the event
+loop), right around the call, so a death is found before any undo or reset in the route runs:
+
+- before the call: the pid is known and its process is gone (``/proc`` + start time,
+  microseconds): the call is skipped (a corpse would burn the whole subgoal budget);
+- the call raised: the dead-prover check (``/proc``, else Isabelle's ``Session.phase``);
+- after the call: the same check; then, on the routes that change or run proofs, the prover's
+  pid (while unknown) and heap figures (``refresh_memory``).
+
+A prover found dead is judged once (``ended``): its records are read and kept on the session
+(``prover_records``, the first read wins), the judge (``prover_judge``) gives the answer, the
+session is discarded, and the answer is raised: ``ProverDiedOfMemory`` (503) or ``ProverEnded``
+(404, or the 200 a report route builds from it). A Py4J network error leaves the session's state
+unknown: it is discarded at once and the call answers ``session_poisoned``.
+
+The routes that only read the prover (the proof state, the facts, the positional reads, the
+diagnostic, ``sledgehammer_at``, the checkpoints) use the same checks with no heap read and no JVM
+read unless the prover is gone or the call raised (``Call.read_only``).
 """
 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import time
 from typing import Any, Callable, Optional, Tuple, TypeVar
 
 from server.app.core.logging import get_logger
-from server.app.errors import SessionGone, SessionPoisoned
-from server.app.gateway.backend_waits import (
-    POISONED_TEXT,
-    discard_state_unknown,
-)
-from server.app.errors import ERROR_KIND_SESSION_POISONED
+from server.app.errors import (ERROR_KIND_SESSION_POISONED, ProverDiedOfMemory, ProverEnded,
+                               SessionError, SessionPoisoned)
+from server.app.gateway.backend_waits import POISONED_TEXT, discard_state_unknown
 from server.app.memory import prover_records
+from server.app.memory.memory_error import facts_now, probe_facts
+from server.app.memory.prover_judge import Facts, Trigger, Verdict, judge
+from server.app.memory.prover_records import HasProverEnd, ProverEndState, Record
 from server.app.memory.session_memory import (
     check_prover_dead,
-    refresh_memory,
     prover_dead,
+    refresh_memory,
 )
-from server.app.errors import ERROR_KIND_PROVER_DIED
 
 logger = get_logger(__name__)
 
 T = TypeVar("T")
 
-def died_text(session: Any) -> str:
-    """The answer of a call whose prover died (``error_kind prover_died``): how it ended, in
-    Isabelle's words, or that the server could not read it."""
-    death = prover_records.death_of(session) or prover_records.ProverDeath()
-    return death.died_text()
+@dataclasses.dataclass(frozen=True)
+class Call:
+    """The hooked call: its words for an answer (``what``), whether its route reports a failed
+    run in a 200 result (``reports``: step, chunk, document load), and whether it only reads the
+    prover (``read_only``: the death check only)."""
+
+    what: str = "a call on this session"
+    reports: bool = False
+    read_only: bool = False
 
 
-def _discard(session: Any, session_manager: Any, began: Optional[float] = None,
-             oom_before: Optional[int] = None) -> None:
-    """Read the dead prover's records (kept on the session), then discard the session."""
+def end_state(session: Any) -> ProverEndState:
+    """The session's prover end state (a fresh one for a session that keeps none)."""
+    return session.prover_end_state if isinstance(session, HasProverEnd) else ProverEndState()
+
+
+def window(session: Any) -> Optional[float]:
+    """The start of the session's last hooked call, taken inside its operation: the window of
+    that call's own Poly/ML lines (None before any hooked call)."""
+    return end_state(session).call_began
+
+
+def answer(verdict: Verdict) -> SessionError:
+    """The judged answer as the error a route raises."""
+    if verdict.memory:
+        return ProverDiedOfMemory(verdict.detail, verdict=verdict, facts=dict(verdict.facts))
+    return ProverEnded(verdict.detail, verdict=verdict)
+
+
+def record_of(session: Any, manager: Any, window: Optional[float] = None,
+              oom_before: Optional[int] = None) -> Record:
+    """The dead prover's records, read once and kept on the session (the first read wins).
+    Blocks (bounded): a worker thread, before the session is discarded."""
+    state = end_state(session)
+    if state.record is None:
+        try:
+            state.record = prover_records.read(session, state, manager, oom_before, window)
+        except Exception:  # pylint: disable=broad-exception-caught
+            logger.exception("reading the dead prover's records failed for %s", session.session_id)
+            state.record = Record(readable=False, window=window)
+    return state.record
+
+
+def judged(session: Any, manager: Any, trigger: Trigger,
+           oom_before: Optional[int] = None) -> Verdict:
+    """The prover's end, judged for this call from its record, with the memory facts now."""
+    record = record_of(session, manager, trigger.since, oom_before)
     try:
-        prover_records.remember(session, prover_records.read_death(
-            session, began, session_manager, oom_before))
+        refresh_memory(session)  # the prover's latest heap figures (Heap_Watch keeps the last)
     except Exception:  # pylint: disable=broad-exception-caught
-        logger.exception("reading the dead prover's records failed for %s", session.session_id)
-    logger.error("prover died session_id=%s; discarding", session.session_id)
+        logger.debug("heap read after a prover's end failed", exc_info=True)
+    memory = facts_now(manager)
+    return judge(record, trigger, Facts(tier=memory.get("state"), memory=memory,
+                                        probe=probe_facts(session)))
+
+
+def ended(session: Any, manager: Any, trigger: Trigger,
+          oom_before: Optional[int] = None) -> SessionError:
+    """The session's prover ended: judge it, discard the session, return the answer."""
+    verdict = judged(session, manager, trigger, oom_before)
+    logger.error("prover died session_id=%s (%s); discarding", session.session_id, verdict.why)
     try:
-        session_manager.discard_dead(session.session_id)
+        manager.discard_dead(session.session_id)
     except Exception:  # pylint: disable=broad-exception-caught
         logger.exception("discard_dead failed for %s", session.session_id)
+    return answer(verdict)
 
 
 def run_with_memory_hooks(
-    fn: Callable[[], T], session: Any, session_manager: Any
+    fn: Callable[[], T], session: Any, session_manager: Any, call: Call = Call()
 ) -> Tuple[Optional[T], Optional[str]]:
-    """Run ``fn`` (a blocking backend call) bracketed by the hooks. Returns
-    ``(result, override)`` where ``override`` is ``"prover_died"`` or None
-    (``result`` is None when the call was skipped). Call via ``asyncio.to_thread``.
-
-    - pid known and its process gone (microseconds): skip the backend entirely
-      — a corpse would otherwise burn the whole subgoal budget (review bb1ec6b S1);
-    - ``fn`` raised on a dead prover (e.g. sledgehammer timing out on a corpse):
-      discard and answer 404 like the next call would (S2);
-    - after a normal return: death check (pid or Isabelle session phase), then
-      the memory read, skipped on a corpse.
-    """
+    """Run ``fn`` (a blocking backend call) bracketed by the hooks (module docstring). Returns
+    ``(result, override)`` where ``override`` is ``"session_poisoned"`` or None (``result`` None
+    then); a prover found ended raises the judged answer. Call it in the operation's thread."""
     began, oom_before = time.time(), prover_records.oom_count(session_manager)
+    end_state(session).call_began = began
+    trigger = Trigger(what=call.what, reports=call.reports, since=began, ran=False)
     if prover_dead(session):
-        _discard(session, session_manager, began, oom_before)
-        return None, ERROR_KIND_PROVER_DIED
+        raise ended(session, session_manager, trigger, oom_before)
+    trigger = dataclasses.replace(trigger, ran=True)
     try:
         result = fn()
-    except SessionPoisoned:  # a Py4J network error: state unknown, discard now (REPL-23)
+    except SessionPoisoned:  # a Py4J network error: state unknown, discard now
+        if call.read_only:
+            raise  # the app's handler discards it
         discard_state_unknown(session, session_manager, "Py4J network error")
         return None, ERROR_KIND_SESSION_POISONED
     except Exception:
         if check_prover_dead(session):
-            _discard(session, session_manager, began, oom_before)
-            raise SessionGone(died_text(session)) from None  # discarded: open a new one (G22)
+            raise ended(session, session_manager, trigger, oom_before) from None
         raise
-    try:
-        if check_prover_dead(session):
-            _discard(session, session_manager, began, oom_before)
-            return result, ERROR_KIND_PROVER_DIED
-        refresh_memory(session)
-    except Exception:  # pylint: disable=broad-exception-caught
-        logger.exception("memory hook failed (ignored)")
+    dead = prover_dead(session) if call.read_only else check_prover_dead(session)
+    if dead:
+        raise ended(session, session_manager, trigger, oom_before)
+    if not call.read_only:
+        try:
+            refresh_memory(session)
+        except Exception:  # pylint: disable=broad-exception-caught
+            logger.exception("memory hook failed (ignored)")
     return result, None
 
 
-def override_error(override: Optional[str], fallback: Optional[str],
-                   session: Any = None) -> Optional[str]:
-    """The error text for a hook override: the prover-died text (how ``session``'s prover
-    ended), or the poisoned text when nothing more specific was reported; otherwise
-    ``fallback``."""
-    if override == ERROR_KIND_PROVER_DIED:
-        return died_text(session)
+def checked(fn: Callable[[], T], session: Any, session_manager: Any, what: str) -> Callable[[], T]:
+    """``fn`` (a read of the prover) under the death check only, for ``session_ops.run_op``."""
+    def run() -> T:
+        result, _override = run_with_memory_hooks(fn, session, session_manager,
+                                                  Call(what=what, read_only=True))
+        return result  # type: ignore[return-value]  # a read-only call has no override
+    return run
+
+
+def override_error(override: Optional[str], fallback: Optional[str]) -> Optional[str]:
+    """The error text for a hook override: the poisoned text when nothing more specific was
+    reported; otherwise ``fallback``."""
     if override == ERROR_KIND_SESSION_POISONED:
         return fallback or POISONED_TEXT
     return fallback

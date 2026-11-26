@@ -17,6 +17,7 @@ from server.app.main import app
 from server.app.errors import SessionBusyError
 from server.app.fill import fill_sorries as fs
 from server.app.smallstep import session_ops
+from server.app.memory.prover_records import ProverEndState
 from server.app.services.session_manager import SessionManager
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 
@@ -55,6 +56,8 @@ class _Session:
         self.field, self.leased, self.in_use, self.ml_pid = "HOL", True, False, None
         self.activity, self.delay, self.calls = 0, delay, 0
         self.last_chunk_report = None
+        self.prover_end_state = ProverEndState()  # the prover's end state, as a session keeps it
+        self.background_since = None  # no kept sync run, as a session starts
 
     def update_activity(self):
         self.activity += 1

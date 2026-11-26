@@ -106,9 +106,10 @@ def test_fill5_3_below_critical_the_split_pass_ends_with_the_reason_and_suspends
 
 
 def _final_load_dies(monkeypatch: Any, via_discard: bool) -> Any:
-    """a (try0), b from a: the final load's prover dies after Poly/ML's out-of-store line. With
-    ``via_discard`` the real hooks find it dead and discard (MCP5-4); else a hook answers
-    ``prover_died`` with no discard (the reviewer's FILL5-3b)."""
+    """a (try0), b from a: the final load's prover dies after Poly/ML's out-of-store line; the
+    real hooks find it dead and discard (MCP5-4). (A hook that answered ``prover_died`` with no
+    discard, the reviewer's FILL5-3b, no longer exists: the hooks raise the judged answer.)"""
+    assert via_discard
     sess = _OomSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
                     probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
                     hammer=_hammer({2: "using a by simp"}))
@@ -150,15 +151,6 @@ def _final_load_dies(monkeypatch: Any, via_discard: bool) -> Any:
     return sess, mgr, job, discards, order
 
 
-def test_fill5_3b_a_final_load_whose_prover_dies_after_the_store_line_is_a_memory_error(monkeypatch: Any) -> None:
-    sess, mgr, job, _discards, _order = _final_load_dies(monkeypatch, via_discard=False)
-    fc = job.to_dict()["final_check"]
-    assert sess.since  # Poly/ML's line was read
-    assert fc["status"] == "not_confirmed" and fc["cause"] == "memory_error"
-    assert "ran out of memory" in fc["reason"] and STORE in fc["reason"]
-    assert getattr(mgr, "memory_suspension", None) is None  # critical too: no server-wide part
-
-
 def test_mcp5_4_the_line_is_read_before_the_discard_and_the_job_names_it(monkeypatch: Any) -> None:
     sess, mgr, job, discards, order = _final_load_dies(monkeypatch, via_discard=True)
     body = job.to_dict()
@@ -167,6 +159,7 @@ def test_mcp5_4_the_line_is_read_before_the_discard_and_the_job_names_it(monkeyp
     assert sess.store_lines_since(0.0)
     fc = body["final_check"]
     assert fc["cause"] == "memory_error" and "ran out of memory" in fc["reason"]
+    assert STORE in fc["reason"] and fc["status"] == "not_confirmed"  # Poly/ML's line is named
     assert body["stopped_by"] == "memory_error" and getattr(mgr, "memory_suspension", None) is None
     assert (body["results"][1]["outcome"], body["results"][1]["confirmed"]) == ("proved", None)
 

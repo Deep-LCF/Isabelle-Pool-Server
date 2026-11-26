@@ -17,6 +17,7 @@ class _FakeGateway:
         self._alive = alive
         self.probe_calls = 0
         self.terminated = False
+        self.death_cause, self.death_memory, self.death_killed = None, False, False
 
     def is_alive(self):
         self.probe_calls += 1

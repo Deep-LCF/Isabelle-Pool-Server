@@ -102,6 +102,7 @@ class _Dead:
 
     def __init__(self, cause: str) -> None:
         self.death_cause, self.terminated = cause, False
+        self.death_memory, self.death_killed = False, False
 
     def is_alive(self) -> bool:
         return False

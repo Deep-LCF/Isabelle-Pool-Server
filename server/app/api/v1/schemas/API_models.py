@@ -216,6 +216,20 @@ _ORACLES = ("The facts the text added that rest on an oracle, with the oracles' 
             "that failed is null too (used_sorry is then true).")
 
 
+#: The fields of a prover found ended (``memory.prover_judge``); null otherwise.
+PROVER_KILLED_BY = "'signal_9' when the session's prover was killed by signal 9; else null."
+PROVER_MEMORY_CAUSE = ("Why the prover's end counts as memory: 'poly_ml_out_of_store' (Poly/ML's "
+                       "own out-of-store record), 'kernel_oom_kill' (a kill by signal 9 with the "
+                       "cgroup's OOM-kill count risen since the prover was last seen alive), "
+                       "'gateway_out_of_memory'; 'unknown' for a kill by signal 9 whose sender "
+                       "the server cannot tell (no memory error); null otherwise.")
+PROVER_MEMORY_RECORD = ("'unreadable' when the server could not read the prover's memory record "
+                        "(Poly/ML's out-of-store lines), so it cannot tell whether the end was "
+                        "memory; else null.")
+PROVER_CALL_RAN = ("false when the prover had already ended before this call ran (nothing of "
+                   "the call ran); true when it ended during the call; null otherwise.")
+
+
 class DocumentLoadResponse(BaseModel):
     success: bool
     theory: str
@@ -238,6 +252,10 @@ class DocumentLoadResponse(BaseModel):
     memory_state: Optional[str] = Field(default=None, description=TIMEOUT_MEMORY_STATE)
     heap_mb: Optional[float] = Field(default=None, description=TIMEOUT_HEAP_MB)
     probe_age_s: Optional[float] = Field(default=None, description=TIMEOUT_PROBE_AGE)
+    killed_by: Optional[str] = Field(default=None, description=PROVER_KILLED_BY)
+    memory_cause: Optional[str] = Field(default=None, description=PROVER_MEMORY_CAUSE)
+    memory_record: Optional[str] = Field(default=None, description=PROVER_MEMORY_RECORD)
+    call_ran: Optional[bool] = Field(default=None, description=PROVER_CALL_RAN)
 
 
 _ML_MODE = ("The server's mode (MD2): 'strict' (ISABELLE_ALLOW_ML_COMMANDS=false; training "
@@ -276,6 +294,10 @@ class CommandResponse(BaseModel):
     memory_state: Optional[str] = Field(default=None, description=TIMEOUT_MEMORY_STATE)
     heap_mb: Optional[float] = Field(default=None, description=TIMEOUT_HEAP_MB)
     probe_age_s: Optional[float] = Field(default=None, description=TIMEOUT_PROBE_AGE)
+    killed_by: Optional[str] = Field(default=None, description=PROVER_KILLED_BY)
+    memory_cause: Optional[str] = Field(default=None, description=PROVER_MEMORY_CAUSE)
+    memory_record: Optional[str] = Field(default=None, description=PROVER_MEMORY_RECORD)
+    call_ran: Optional[bool] = Field(default=None, description=PROVER_CALL_RAN)
 
 
 class ProofStateResponse(BaseModel):
@@ -530,6 +552,10 @@ class ChunkVerifyResponse(BaseModel):
     memory_state: Optional[str] = Field(default=None, description=TIMEOUT_MEMORY_STATE)
     heap_mb: Optional[float] = Field(default=None, description=TIMEOUT_HEAP_MB)
     probe_age_s: Optional[float] = Field(default=None, description=TIMEOUT_PROBE_AGE)
+    killed_by: Optional[str] = Field(default=None, description=PROVER_KILLED_BY)
+    memory_cause: Optional[str] = Field(default=None, description=PROVER_MEMORY_CAUSE)
+    memory_record: Optional[str] = Field(default=None, description=PROVER_MEMORY_RECORD)
+    call_ran: Optional[bool] = Field(default=None, description=PROVER_CALL_RAN)
 
 class ParseTheoryHeaderRequest(BaseModel):
     text: str

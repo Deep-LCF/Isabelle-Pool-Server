@@ -121,6 +121,7 @@ def status_body(job: Any, queue_wait_s: float = 0.0,
         "patched_text": patched,
         "error": job.error,
         "stopped_by": fill_ends.word(getattr(job, "stopped_by", None)),  # who stopped it (C1)
+        "memory_scope": job.memory_scope,  # which memory ran out, when a memory end stopped it
         "sledgehammer_peak_mb": round(job.peak_rss_bytes / (1024.0 * 1024.0), 1),
         "stages": fill_stages.stage_counts(job.results),
         "parallel": job.parallel,

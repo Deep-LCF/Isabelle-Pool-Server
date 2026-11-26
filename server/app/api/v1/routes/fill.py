@@ -9,13 +9,14 @@ from fastapi import APIRouter, concurrency
 from fastapi.responses import JSONResponse
 
 from server.app.core.logging import get_logger
-from server.app.errors import (BackendRunningTimeout, Refused, Retry, SessionGone, SessionNotFound,
+from server.app.errors import (BackendRunningTimeout, Retry, SessionGone, SessionNotFound,
                                SessionPoisoned, State)
 from server.app.gateway.backend_waits import POISONED_TEXT
 from server.app.errors import ERROR_KIND_SESSION_POISONED
-from server.app.memory.memory_hooks import died_text, first_error_text, run_with_memory_hooks
+from server.app.memory.memory_hooks import Call, first_error_text, run_with_memory_hooks, window
 from server.app.memory import memory_error
-from server.app.fill import fill_memory, fill_rows
+from server.app.memory.timeout_facts import timeout_facts
+from server.app.fill import fill_rows
 from server.app.strict import strict_steps
 from server.app.fill.fill_ends import StoppedBy
 from server.app.smallstep.session_ops import (check_request, current_claim, op_lock, op_wait_s,
@@ -71,20 +72,15 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
     def call() -> Any:
         return session.load_document(request.text, None, None, request.load_timeout, True)
 
-    # a prover that dies after Poly/ML's out-of-store line ran out of memory: the line is read
-    # before the hooks discard the session (fill_memory.Watch; B1, NET3-7's fill POST)
-    watch = fill_memory.Watch(session_manager, None, session, "a fill_sorries load")
-
+    # a prover found dead is the hooks' (memory_hooks): their judged answer is raised from run_op
     def load_and_report() -> Any:  # the report is read inside the operation (SRV-31)
-        watch.begin()
         try:
-            out = run_with_memory_hooks(call, session, watch)
+            out = run_with_memory_hooks(call, session, session_manager, Call("a fill_sorries load"))
         except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
             strict_steps.ran_unchecked(session, exc)
-        watch.after(out)
         rep = (session.last_chunk_report or {}).get("report")
         memory = memory_error.load_undone(session, session_manager, out, rep,  # reset
-                                          since=watch.since)  # Poly/ML's own line (F2)
+                                          since=window(session))  # Poly/ML's own line
         if memory.line is not None:
             return out, (rep, memory.line, False)
         verdict = None
@@ -106,13 +102,16 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
                                              state=State.RESET, error_text=verdict, session=session)
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
         raise SessionPoisoned(POISONED_TEXT)
-    if override:  # its prover died: of memory (503), else 404 with how it ended (B1, F2)
-        died = await memory_error.died(session_manager, session, override, "a fill_sorries load")
-        raise Refused(404, "prover_died", died or died_text(session), State.DISCARDED,
-                      Retry.NEW_SESSION, error_kind="prover_died")
     report = loaded or {}
     commands = report.get("commands") or []
+    timed: Dict[str, Any] = {}
     if report.get("timed_out"):  # a timed-out load starts no job (D5; B-23 C3)
+        # what it left and the memory facts, as every timed-out answer carries
+        kept = session.background_since is not None and not (
+            verdict is not None and verdict.error)  # a sync keeps its run; else the load reset
+        state = State.KEPT if kept else State.RESET
+        timed = {"state": state.value, "retry": Retry.LARGER_TIMEOUT.value,
+                 **await timeout_facts(session_manager, session, Retry.LARGER_TIMEOUT.value)}
         report = {**report, "success": False, "error": (  # strict: it says "reset" (IR-51)
             f"{verdict.error}; no fill job was started" if verdict is not None and verdict.error
             else report.get("error")
@@ -136,6 +135,7 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
                 "eta_s": {"worst": 0.0, "typical": 0.0},
                 "load_success": bool(report.get("success")),
                 "load_error": load_error,
+                **timed,
             },
         )
     try:

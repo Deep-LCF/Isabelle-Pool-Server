@@ -6,6 +6,9 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
+
+from server.app.errors import ProverEnded
 from server.app.memory.memory_hooks import run_with_memory_hooks
 from server.app.services.session_class import MemoryAwareSession
 
@@ -71,10 +74,9 @@ def test_reset_forgets_the_old_pid_and_the_hook_keeps_the_session():
         1,
     )  # a pid that does not exist: "dead" by /proc
     mgr = _Mgr()
-    _, override = run_with_memory_hooks(lambda: "x", s, mgr)
-    assert override == "prover_died" and mgr.discarded == [
-        s.session_id
-    ]  # the stale pid rule, unchanged
+    with pytest.raises(ProverEnded):  # "dead" by /proc: judged (its end unreadable) and discarded
+        run_with_memory_hooks(lambda: "x", s, mgr)
+    assert mgr.discarded == [s.session_id]  # the stale pid rule, unchanged
     s2 = _session()
     s2.ml_pid, s2.ml_starttime = 999_999_999, 1
     s2._reset_bookkeeping()  # what load_document's reset path calls

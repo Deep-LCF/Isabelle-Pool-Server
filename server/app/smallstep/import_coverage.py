@@ -95,8 +95,11 @@ def as_header_failed(exc: SessionError, reset: bool = False) -> SessionError:
     plain = type(exc) is SessionError  # pylint: disable=unidiomatic-typecheck
     if not plain or not msg.startswith(HEADER_FAILED_PREFIX):
         return exc
-    if "timed out" in msg.lower():
-        return exc
+    if "timed out" in msg.lower():  # its own budget expired: the step was undone, not refused
+        undone = ("the load reset the document first, so it is empty now" if reset else
+                  "the header was rolled back, so no theory is begun")
+        return Refused(504, "header_timed_out", f"{msg}; {undone}: retry with a larger timeout",
+                       State.RESET if reset else State.ROLLED_BACK, Retry.LARGER_TIMEOUT)
     if reset:  # a document load reset the document before its header failed (G13)
         return HeaderFailed(error=f"{msg}; the load reset the document first, so it is empty now: "
                                   "send the load again with corrected imports",

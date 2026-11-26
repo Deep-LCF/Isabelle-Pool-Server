@@ -30,6 +30,7 @@ from server.app.smallstep.internal_models import SessionStatus
 from server.app.memory.memory_monitor import proc_matches, read_starttime, rss_tree
 from server.app.gateway.threaded_backend import T, ThreadedBackend
 from server.app.memory import oom_ranking
+from server.app.memory.prover_records import ProverEndState
 
 logger = get_logger(__name__)
 
@@ -128,6 +129,7 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
     sledgehammer_peak_bytes: int
     sledgehammer_shared_with: int
     sledgehammer_sampled_at: float
+    prover_end_state: ProverEndState
 
     def _init_memory(self) -> None:
         self.ml_pid = None
@@ -142,6 +144,7 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         self.sledgehammer_peak_bytes = 0
         self.sledgehammer_shared_with = 0
         self.sledgehammer_sampled_at = 0.0
+        self.prover_end_state = ProverEndState()  # the prover starts with the session
 
     @property
     def heap_bytes(self) -> Optional[int]:
@@ -221,6 +224,7 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         self.ml_starttime = None
         self.ml_heap = {}
         self.heap_sampled_at = self.mem_sampled_at = 0.0
+        self.prover_end_state.new_prover()
 
     def note_sledgehammer_rss(
         self, rss_bytes: int, shared_with: int = 0, now: Optional[float] = None

@@ -32,13 +32,15 @@ import asyncio
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from server.app.core.logging import get_logger
-from server.app.errors import StrictRefused
+from server.app.errors import PROVER_ENDED, StrictRefused
 from server.app.smallstep import session_ops
 from server.app.fill import fill_cuts, fill_ends, fill_memory, fill_patch, fill_splits, fill_stages
 from server.app.sorry_check import fill_checks, fill_lemmas
 from server.app.fill.fill_ends import CheckCause
 from server.app.gateway.backend_waits import discard_if_poisoned, probe_wait_s, report_call_wait_s
+from server.app.memory.memory_error import probe_facts
 from server.app.memory.memory_hooks import run_with_memory_hooks
+from server.app.memory.timeout_facts import tier_now
 from server.app.fill.fill_rows import kept
 from server.app.automation.sledgehammer_results import SH_PROVED
 
@@ -47,13 +49,16 @@ logger = get_logger(__name__)
 
 class Failed(Exception):
     """The final load could not run or give a report: no row is confirmed. ``memory``: the load's
-    memory line, when it ran out of memory; ``cause``: ``final_check.cause`` (C1)."""
+    memory line, when it ran out of memory; ``cause``: ``final_check.cause``; ``facts``: the
+    fields ``final_check`` carries (a timed-out load's memory facts, an unread record)."""
 
     def __init__(self, why: str, memory: Optional[str] = None,
-                 cause: CheckCause = CheckCause.LOAD_FAILED) -> None:
+                 cause: CheckCause = CheckCause.LOAD_FAILED,
+                 facts: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(why)
         self.memory = memory
         self.cause = CheckCause.MEMORY_ERROR if memory is not None else cause
+        self.facts = dict(facts or {})
 
 
 def wait_s(job: Any) -> float:
@@ -179,30 +184,32 @@ class Loaded(NamedTuple):
 
 def _load(manager: Any, job: Any, session: Any, plan: Plan, watch: fill_memory.Watch) -> Loaded:
     """In the operation's thread: load the plan's text as the split pass's reload does; when the
-    load rejects no planned proof, read the text's record (``fill_lemmas.lemma_records``) under the
-    memory hooks with the load's watch, so a prover that dies there is read from the load's start
+    load rejects no planned proof, read the text's record (``fill_lemmas.lemma_records``) in the
+    same operation, so a prover that dies there is judged by the hooks with the load
     (FILLEND6-4's rule). Raises ``Failed`` when the load gives no report to read. Reads nothing of
-    the job that may change meanwhile (A2): the plan holds it. A prover that died after Poly/ML's
-    out-of-store line ran out of memory (``watch``, B1, MCP5-4)."""
+    the job that may change meanwhile: the plan holds it."""
     result, override = fill_stages.reload_call(manager, job, session, plan.text, watch)()
+    unread = {"memory_record": "unreadable"} if watch.unread else {}  # said as a field
     if override:
-        raise Failed(fill_memory.text(watch, override), cause=CheckCause.SESSION_LOST,
-                     memory=watch.line if watch.died else None)
+        raise Failed(f"the load lost the session ({override})", cause=CheckCause.SESSION_LOST)
     report = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
-    if watch.line is not None:  # reload_call read the load's memory error first (FILLEND6-3)
-        raise Failed(f"the load ran out of memory ({watch.line}); the document was reset", memory=watch.line)
-    if report.get("timed_out"):
-        raise Failed(f"the load timed out (load_timeout {job.load_timeout:g} s)")
+    if watch.living is not None:  # reload_call read the load's memory error first
+        raise Failed(f"the load ran out of memory ({watch.living}); the document was reset",
+                     memory=watch.living)
+    if report.get("timed_out"):  # the memory facts every timed-out answer carries
+        probe = probe_facts(session)
+        raise Failed(f"the load timed out (load_timeout {job.load_timeout:g} s)", facts={
+            "memory_state": tier_now(manager), "heap_mb": probe.get("heap_mb"),
+            "probe_age_s": probe.get("probe_age_s"), **unread})
     if result is None:
-        raise Failed("the load gave no answer")
+        raise Failed("the load gave no answer", facts=unread)
     commands = list(report.get("commands") or [])
     if rejections(plan, commands)[0]:
         return Loaded(commands, None)
-    records, died = run_with_memory_hooks(lambda: fill_lemmas.lemma_records(session), session, watch)
-    if died:
-        watch.after((records, died))
-        raise Failed(fill_memory.text(watch, died, "its record read"), cause=CheckCause.SESSION_LOST,
-                     memory=watch.line if watch.died else None)
+    records, poisoned = run_with_memory_hooks(lambda: fill_lemmas.lemma_records(session), session,
+                                              manager)
+    if poisoned:
+        raise Failed(f"its record read lost the session ({poisoned})", cause=CheckCause.SESSION_LOST)
     return Loaded(commands, records)
 
 
@@ -294,10 +301,10 @@ def _late_lines(job: Any, plan: Plan) -> List[int]:
 
 
 def _set(job: Any, status: str, loads: int, reason: Optional[str],
-         cause: Optional[CheckCause] = None) -> None:
+         cause: Optional[CheckCause] = None, facts: Optional[Dict[str, Any]] = None) -> None:
     patched = job.patched_text()[0]
     holds = getattr(job, "document_text", None) == patched
-    job.final_check = {
+    job.final_check = {**(facts or {}),
         "status": status, "loads": loads, "reason": reason, "cause": fill_ends.word(cause),
         "document_holds_patched_text": holds,
         "note": ("the session's document holds patched_text" if holds else
@@ -364,7 +371,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
     try:
         for n in (1, 2):
             plan = plan_of(job)  # before the lock wait: a late result is no part (A2)
-            watch = fill_memory.Watch(manager, job, session, "a fill job's final load")  # B1
+            watch = fill_memory.Watch(session)
 
             def call(p: Plan = plan, w: fill_memory.Watch = watch) -> Loaded:
                 job.final_loads += 1  # final_check.loads on any path (MCP6-1)
@@ -378,10 +385,19 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                 job.final_loaded = n == 2  # the document holds the text still, or the first load's
                 _set(job, "not_run" if n == 1 else "not_confirmed", n - 1, str(exc), exc.cause)
                 return
+            except PROVER_ENDED as exc:  # judged by the hooks; the discard ended the job
+                memory = fill_memory.met_end(job, session, exc)
+                job.document_text = None
+                _set(job, "not_confirmed", n, fill_memory.ended_text(exc),
+                     CheckCause.MEMORY_ERROR if memory else CheckCause.SESSION_LOST)
+                return
             except (Failed, StrictRefused) as exc:
                 why = "; ".join(exc.findings) if isinstance(exc, StrictRefused) else str(exc)
                 job.document_text = None if isinstance(exc, StrictRefused) or "reset" in why else plan.text
-                _set(job, "not_confirmed", n, why, getattr(exc, "cause", CheckCause.LOAD_FAILED))
+                failed = exc if isinstance(exc, Failed) else None
+                _set(job, "not_confirmed", n, why,
+                     failed.cause if failed is not None else CheckCause.LOAD_FAILED,
+                     failed.facts if failed is not None else None)
                 return
             job.document_text = plan.text
             rejected, unseen = rejections(plan, loaded.commands)

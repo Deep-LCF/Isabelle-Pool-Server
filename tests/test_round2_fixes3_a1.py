@@ -50,6 +50,7 @@ class _GoneMgr(tir._FMgr):  # pylint: disable=protected-access
         super().__init__()
         self._lock = threading.Lock()
         self._lru: Dict[Any, Any] = {}
+        self.gateway = None  # the pool's gateway (the poisoned discard reads its end)
 
 
 def _register(mgr: _GoneMgr, sess: Any) -> None:

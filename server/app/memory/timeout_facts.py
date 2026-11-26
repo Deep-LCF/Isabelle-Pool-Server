@@ -27,7 +27,7 @@ logger = get_logger(__name__)
 FIELDS = ("memory_state", "heap_mb", "probe_age_s")
 
 
-def _tier(manager: Any) -> str:
+def tier_now(manager: Any) -> str:
     """The tier on a fresh reading, or ``unknown``. Blocks on file reads: a worker thread."""
     monitor: Any = getattr(manager, "memory", None)
     try:
@@ -42,7 +42,7 @@ async def timeout_facts(manager: Any, session: Any, retry: Optional[str]) -> Dic
     None (the fields are on the answer's model either way)."""
     if retry != Retry.LARGER_TIMEOUT.value:
         return dict.fromkeys(FIELDS)
-    tier = await asyncio.to_thread(_tier, manager)
+    tier = await asyncio.to_thread(tier_now, manager)
     probe = probe_facts(session) if session is not None else {}
     return {"memory_state": tier, "heap_mb": probe.get("heap_mb"),
             "probe_age_s": probe.get("probe_age_s")}
