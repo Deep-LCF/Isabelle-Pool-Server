@@ -106,7 +106,6 @@ def test_a_rejected_header_is_header_failed_and_nothing_else_is():
     assert "not begun" in str(out) and out.state.value == "unchanged"  # nothing was inserted (G10)
     for keep in (
         SessionError(error="theory header failed: timed out (still running at line 1)"),
-        SessionError(error="theory header failed: Out of memory"),
         SessionError(error="TimeoutError: Backend call timed out after 30.0s"),
         SessionNotFound("theory header failed: session gone"),
     ):

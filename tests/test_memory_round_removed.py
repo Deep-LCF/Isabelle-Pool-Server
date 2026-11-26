@@ -1,7 +1,7 @@
 """The memory round's removal gate (design (B), 2026-11-25): no product file and no current doc names
 a mechanism, setting or field the round removed (the suspension, the GC pass and the JVM step,
 the size estimates and the plan's arithmetic, the slots' tier shrinking and second refusal, the
-overlay heap probe). History stays where it belongs: docs/ISSUES.md, docs/MOVED_PATHS.md and the
+overlay heap probe; the fix round: the message classifier for memory). History stays where it belongs: docs/ISSUES.md, docs/MOVED_PATHS.md and the
 round's records are not scanned; neither are the tests, which name the removed names to assert
 that they are gone."""
 from __future__ import annotations
@@ -32,6 +32,9 @@ REMOVED = [
     "mem_stats", "maybe_probe_mem", "record_mem_stats", "probe_memory", "mem_probe_error",
     "cached_ml_pid", "forget_ml_pid", "MEM_BUDGET_MS", "ISABELLE_MEMORY_PROBE_MIN_INTERVAL_S",
     "isabelle_pool_server_mem",
+    # the message classifier for memory (only Poly/ML's and Isabelle's records decide)
+    "ERROR_PATTERNS", "ISABELLE_MEMORY_ERROR_PATTERNS", "classify_error_kind", "is_memory_head",
+    "message_head", "kind_for", "report_line", "header_error_text",
 ]
 PATTERN = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(n) for n in REMOVED) + r")(?![A-Za-z0-9_])")
 

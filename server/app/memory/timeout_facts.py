@@ -29,7 +29,7 @@ FIELDS = ("memory_state", "heap_mb", "probe_age_s")
 
 def _tier(manager: Any) -> str:
     """The tier on a fresh reading, or ``unknown``. Blocks on file reads: a worker thread."""
-    monitor = getattr(manager, "memory", None)
+    monitor: Any = getattr(manager, "memory", None)
     try:
         return str(monitor.state_for(monitor.read()))
     except Exception:  # pylint: disable=broad-exception-caught

@@ -34,7 +34,7 @@ from server.app.fill.fill_ends import CheckCause, StoppedBy
 from server.app.core.budgets import http_wait_at_s
 from server.app.memory.memory_hooks import run_with_memory_hooks
 from server.app.automation.sledgehammer_slots import SlotWaitExpired
-from server.app.automation.sledgehammer_results import SH_ERROR
+from server.app.automation.sledgehammer_results import SH_ERROR, SH_PROVED
 from server.app.fill.fill_cuts import close_rows, past_deadline
 from server.app.fill.fill_model import OUTCOME_SKIPPED, StepResult, _classify_step
 from server.app.fill.fill_patch import SorryTarget, build_patch, extract_targets, replacement_for
@@ -71,6 +71,7 @@ class TargetResult:
     confirmed: Optional[bool] = None  # the final load accepted its proof (fill_final; null: no load)
     untried_why: Optional[str] = None  # a split: why some of its leaves were not tried (FILL6-4)
     cut_by: Any = None  # the end that cut some of its work (fill_ends word; fifth fix round C3)
+    probe_store_line: Optional[str] = None  # Poly/ML's line in its probe, its prover alive
 
     def to_dict(self, running: bool = False) -> Dict[str, Any]:
         """The §3.2 row for this target (``fill_results.row_body``)."""
@@ -326,7 +327,7 @@ class FillJobMixin(AtpAttributionMixin):
         """The session's prover died of memory (``prover_records.ProverDeath``, found by a discard
         with no call: the sweep): its running fill job, if any, ends ``memory_error``."""
         job = self._jobs().get(str(session_id))
-        line = death.memory_line() if death is not None else None
+        line = death.memory_cause() if death is not None else None
         if job is None or line is None or job.status not in ("queued", "running"):
             return
         fill_memory.job_died_of_memory(job, session_id, line, bool(death.killed))
@@ -485,7 +486,7 @@ class FillJobMixin(AtpAttributionMixin):
         watch = fill_memory.Watch(self, job, session, "a fill job's sledgehammer step")  # B1
         try:  # the lock, then the slot; both held until the thread ends (SRV-26, FILL-4)
             fut: "asyncio.Future[Any]" = await session_ops.start_op(
-                session, watch.op(lambda: run_with_memory_hooks(call, session, watch)),
+                session, watch.op(lambda: run_with_memory_hooks(call, session, watch), living=True),
                 http_wait_at_s(job.timeout_s), take_slot)
         except (SlotWaitExpired, SessionBusyError) as exc:
             # nothing ran and no slot is held (review ed2d751 B1): only this step is skipped
@@ -543,6 +544,8 @@ class FillJobMixin(AtpAttributionMixin):
             return StepResult(subgoal, OUTCOME_SKIPPED, ms=ms, reason=fill_stages.OUTDATED_REASON)
         step = fill_checks.judge_step(job, target, _classify_step(reply or {}), reply, isar)
         step.subgoal, step.ms = subgoal, ms
+        if step.outcome != SH_PROVED:  # a proof Isabelle checked stands; else Poly/ML's record
+            fill_memory.living_step(step, watch)
         step.subgoals = int((reply or {}).get("subgoals", -1))
         metrics.fill_steps_total.labels(step.outcome).inc()
         return step

@@ -84,9 +84,9 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
         watch.after(out)
         rep = (session.last_chunk_report or {}).get("report")
         memory = memory_error.load_undone(session, session_manager, out, rep,  # reset
-                                               since=watch.since)  # Poly/ML's own line too (F2)
-        if memory is not None:
-            return out, (rep, memory)
+                                          since=watch.since)  # Poly/ML's own line (F2)
+        if memory.line is not None:
+            return out, (rep, memory.line, False)
         verdict = None
         if out[1] is None:
             # U16: the strict door and the walk; in the strict mode a cheat word, an unnamed
@@ -95,10 +95,10 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
             verdict = strict_steps.check_document(session, refuse_oracles=True,
                                                   ok=bool(getattr(out[0], "success", False)),
                                                   timed_out=bool((rep or {}).get("timed_out")))
-        return out, (rep, verdict)
+        return out, (rep, verdict, memory.unread)
 
     t0 = time.time()
-    (_result, override), (loaded, verdict) = await run_op(  # one operation per session (SRV-26)
+    (_result, override), (loaded, verdict, unread) = await run_op(  # one operation per session (SRV-26)
         session, load_and_report, op_wait_s(request.load_timeout), resets=True)  # A3
     load_s = time.time() - t0  # the final check's typical load, for the job's ETA (FILL4-4)
     if isinstance(verdict, str):  # out of memory: reset, no job, 503
@@ -119,8 +119,9 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
             or "the document load timed out; no fill job was started (raise load_timeout)")}
         commands = []
     # a failed load says why: the report's own error, else its first failing command (H13, S22)
-    load_error = None if report.get("success") else (
-        report.get("error") or first_error_text(report.get("commands")) or "the text did not load")
+    load_error = None if report.get("success") else memory_error.with_unread(
+        report.get("error") or first_error_text(report.get("commands")) or "the text did not load",
+        unread)
     if not any(c.get("kind") == "sorry" for c in commands):
         session_manager.forget_job(session.session_id)  # a GET never shows an older job (J11)
         return JSONResponse(

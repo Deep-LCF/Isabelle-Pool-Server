@@ -20,7 +20,7 @@ from server.app.core.config import Server
 from server.app.dependencies import get_session_manager
 from server.app.main import app
 from tests.test_isolation_round2_bigstep import fake_build  # noqa: F401  (fixture)
-from tests.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
+from tests.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
 from tests.test_round2_fixes_memory import _big_mgr, _two_clients, _untouched
 
 MB = 1024 * 1024
@@ -186,6 +186,7 @@ def test_b5_with_management_off_a_memory_error_at_critical_suspends_nothing(api)
     from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
     s, other, mgr = _two_clients("critical")
     mgr.memory_management_enabled = False
+    poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error="Out of memory", subgoals=[],
                                            execution_time=0.1)
     r = _step(api(mgr))
@@ -205,6 +206,7 @@ def test_b6_a_load_memory_error_keeps_the_probe_facts_read_before_its_reset(api)
     s.record_heap(f"size_heap={1536 * MB}", now=time.time() - 5)
     s.set_rss(2048 * MB, now=time.time() - 5)
     from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
+    poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error="Out of memory", subgoals=[],
                                            execution_time=0.1, inserted=True)
     r = api(mgr).put(f"/api/v1/sessions/{SID}/document",
@@ -240,30 +242,13 @@ def test_b6_a2d_a_timed_out_step_whose_error_is_interrupt_is_a_timeout_at_critic
     _untouched(mgr, other)
 
 
-def test_b6_a1d_an_indented_first_line_is_no_message_head():
-    from server.app.smallstep.success_checker import classify_error_kind  # noqa: PLC0415
-    assert classify_error_kind("Out of memory") == "memory"
-    assert classify_error_kind("   Out of memory") is None
-    assert classify_error_kind("***  Out of memory") is None
-
-
-def test_b6_a1g_a_memory_message_after_the_first_counts(api):
-    from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
-    s, other, mgr = _two_clients("ok")
-    s.canned_step = SmallStepExecuteResult(
-        success=False, error="Failed to finish proof", subgoals=[], execution_time=0.1,
-        messages=[{"sev": "error", "text": "Failed to finish proof"},
-                  {"sev": "error", "text": "Out of memory"}])
-    assert _step(api(mgr)).json().get("error") == "memory_pressure"
-
-
 def test_b6_b1b_a_rise_of_the_oom_kill_count_says_container(api):
     from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
     s, other, mgr = _two_clients("ok")
     mgr.memory.oom_kills = lambda: 5  # the kernel killed a process since the server last read 4
     mgr._oom_kills_seen = 4
+    poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error="Out of memory", subgoals=[],
                                            execution_time=0.1)
     assert _step(api(mgr)).json()["memory_scope"] == "container"

@@ -16,9 +16,8 @@ from typing import Any
 from server.app.memory import memory_error
 from server.app.smallstep.internal_models import SmallStepExecuteResult
 from server.app.smallstep import success_checker
-from server.app.smallstep.success_checker import classify_error_kind
 from tests.test_isolation_round2_bigstep import _BigStepManager, fake_build  # noqa: F401
-from tests.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
+from tests.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
 from tests.test_round2_decisions_memory import _Job, _Manager, _other, _step, _undo_session
 
 # An ordinary failed proof: Isabelle prints the goal in the error, and this goal quotes a string.
@@ -44,23 +43,6 @@ def _untouched(mgr: Any, other: Any) -> None:
 
 
 # ---- A1: the matching rule -------------------------------------------------------------------
-
-
-def test_a1_a_pattern_counts_only_at_the_head_of_a_message():
-    assert classify_error_kind("Out of memory") == "memory"
-    assert classify_error_kind("*** Run out of store - interrupting threads") == "memory"
-    assert classify_error_kind('exception Size raised (line 12 of "x.ML")') == "memory"
-    assert classify_error_kind('Foo.thy:3:5: Out of memory') == "memory"
-    assert classify_error_kind(HONEST_FAIL) is None
-    assert classify_error_kind("Failed: ''Out of memory'' is not a fact") is None
-    assert classify_error_kind("out of memory") is None  # Poly/ML's own spelling only
-
-
-def test_a1_interrupt_counts_only_as_the_whole_message_at_critical():
-    assert classify_error_kind("Interrupt", memory_state="critical") == "memory"
-    assert classify_error_kind("Interrupt", memory_state="ok") is None
-    assert classify_error_kind(INTERRUPT_GOAL, memory_state="critical") is None
-    assert classify_error_kind("Undefined fact: interrupt_handler", memory_state="critical") is None
 
 
 def test_a1_no_log_text_reader_remains():
@@ -149,6 +131,7 @@ def test_a1_s3_a_bigstep_whose_proof_fails_on_such_a_goal_is_unsolved(api, fake_
 
 def test_a1_a_real_memory_error_at_ok_affects_only_the_failing_call(api):
     s, other, mgr = _two_clients("ok")
+    poly_line(s)  # Poly/ML's own line decides it
     s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
                                            execution_time=0.1, in_node=True, inserted=True)
     r = _step(api(mgr))
@@ -212,8 +195,6 @@ def test_a2_the_header_step_carries_its_timeout_flag(monkeypatch):
         raise AssertionError("the header did not fail")
 
 
-
-
 # ---- A7 (BIG2-2): a build killed by signal 9 is no verdict; the whole log is read -------------
 
 
@@ -266,6 +247,7 @@ def _scope_of_step(api: Any, tier: str, **mgr_attrs: Any) -> dict:
     s, other, mgr = _two_clients(tier)
     for k, v in mgr_attrs.items():
         setattr(mgr, k, v)
+    poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
                                            execution_time=0.1)
     r = _step(api(mgr))
@@ -331,6 +313,7 @@ def test_b2_a_memory_answer_carries_the_provers_last_probe_and_its_age(api):
     s.ml_heap = {"size_heap": 1536 * 1024 * 1024}
     s.rss_bytes = 2048 * 1024 * 1024
     s.mem_sampled_at = s.heap_sampled_at = s.rss_sampled_at = time.time() - 12.0  # each reading's time (B6)
+    poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
                                            execution_time=0.1)
     body = _step(api(mgr)).json()
@@ -342,6 +325,7 @@ def test_b2_a_memory_answer_carries_the_provers_last_probe_and_its_age(api):
 def test_b2_a_probe_without_readings_says_null_and_every_memory_answer_names_the_check(api):
     from server.app.errors import MemoryPressure  # noqa: PLC0415
     s, other, mgr = _two_clients("ok")
+    poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
                                            execution_time=0.1)
     s.mem_sampled_at = 0.0

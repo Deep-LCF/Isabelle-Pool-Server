@@ -59,7 +59,7 @@ class SledgehammerSlots:
     def _critical_reading(self) -> Tuple[bool, Any]:
         """A fresh reading: (it says critical, the snapshot). An unreadable reading admits
         (``(False, None)``). Blocks on file reads: call it in a worker thread."""
-        monitor = getattr(self._manager, "memory", None)
+        monitor: Any = getattr(self._manager, "memory", None)
         try:
             snap = monitor.read()
             return str(monitor.state_for(snap)) == "critical", snap

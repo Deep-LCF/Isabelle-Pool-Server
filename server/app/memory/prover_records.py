@@ -32,22 +32,43 @@ KILLED_TEXT = "the prover was killed by signal 9, as the kernel's OOM killer doe
 UNREAD_END = "the server could not read how the prover ended"
 
 
-def store_line(session: Any, since: Optional[float]) -> Optional[str]:
-    """The newest of Poly/ML's out-of-store lines on the session's prover stderr since ``since``
-    (epoch s), a signal a client's text cannot write; None when there is none, or it cannot be
-    read. Blocks up to ``session_memory.STORE_READ_S``: call it in a
-    worker thread."""
+#: What an answer says when Poly/ML's record could not be read: no memory word, and no "not
+#: memory" either.
+UNREAD_STORE = ("the server could not read the prover's memory record (Poly/ML's out-of-store "
+                "lines), so it cannot tell whether this call ran out of memory")
+
+
+@dataclasses.dataclass(frozen=True)
+class StoreRead:
+    """The read of Poly/ML's out-of-store lines since a call began: the newest ``line``, or none
+    (``line`` None, ``readable``), or the record could not be read (``readable`` False)."""
+
+    line: Optional[str] = None
+    readable: bool = True
+
+
+def read_store(session: Any, since: Optional[float]) -> StoreRead:
+    """Poly/ML's newest out-of-store line on the session's prover stderr since ``since`` (epoch
+    s), a signal a client's text cannot write. ``since`` None asks nothing. Blocks up to
+    ``session_memory.STORE_READ_S``: call it in a worker thread."""
+    if since is None:
+        return StoreRead()
     read = getattr(session, "store_lines_since", None)
-    if since is None or not callable(read):
-        return None
     try:
-        lines = read(since)
+        lines = read(since) if callable(read) else None
     except Exception:  # pylint: disable=broad-exception-caught
-        return None
+        lines = None
+    if lines is None:
+        return StoreRead(readable=False)
     if not lines:
-        return None
+        return StoreRead()
     _record_line(session, lines[-1])
-    return str(lines[-1])
+    return StoreRead(line=str(lines[-1]))
+
+
+def store_line(session: Any, since: Optional[float]) -> Optional[str]:
+    """``read_store``'s line alone (None: none, or unreadable)."""
+    return read_store(session, since).line
 
 
 def _record_line(session: Any, line: Any) -> None:
@@ -86,7 +107,7 @@ class ProverDeath:
         """How the prover ended, in Isabelle's words, or that it could not be read."""
         return f"Isabelle: {self.rc_text}" if self.rc is not None else UNREAD_END
 
-    def memory_line(self) -> Optional[str]:
+    def memory_cause(self) -> Optional[str]:
         """The memory error's own line: Poly/ML's, else the kill's words; None when the death
         is no memory error."""
         if self.line is not None:

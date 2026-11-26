@@ -223,8 +223,8 @@ class DocumentLoadResponse(BaseModel):
     error: str | None = None
     error_kind: str | None = Field(
         default=None,
-        description="'memory' | 'prover_died' | 'probe_failed' (the report's proof_open / "
-        "pending_qed are null: a post-report probe failed) | None (see CommandResponse).",
+        description="'prover_died' | 'probe_failed' (the report's proof_open / pending_qed are "
+        "null: a post-report probe failed) | 'session_poisoned' | None (see CommandResponse).",
     )
     execution_time: float
     used_sorry: bool = Field(default=False, description=_USED_SORRY)
@@ -251,9 +251,12 @@ class CommandResponse(BaseModel):
     error: str | None = None
     error_kind: str | None = Field(
         default=None,
-        description="Why the command failed when it was not a proof error: 'memory' (the ML "
-        "runtime ran out of memory) or 'prover_died' (the session's ML process is "
-        "gone; the session was discarded — open a new one). None otherwise.",
+        description="Why the command failed when it was not a proof error: 'prover_died' (the "
+        "session's ML process is gone, and Isabelle's record of its end says nothing of memory; "
+        "the session was discarded — open a new one), 'probe_failed', 'session_poisoned'. None "
+        "otherwise. A memory error (Poly/ML's out-of-store line, or a prover killed by signal 9) "
+        "is no 200: it answers 503 memory_pressure. A big-step build says 'memory' only for a "
+        "kernel kill, which the route answers as 503 too.",
     )
     subgoal_error: str | None = None
     subgoals: List[str]
@@ -516,9 +519,8 @@ class ChunkVerifyResponse(BaseModel):
     )
     error_kind: str | None = Field(
         default=None,
-        description="'memory' when a command failed because the ML runtime ran out of "
-        "memory, 'prover_died' when the session's ML process is gone (session "
-        "discarded), 'probe_failed' when a post-report probe failed and the chunk was "
+        description="'prover_died' when the session's ML process is gone (session "
+        "discarded; a memory error answers 503 memory_pressure instead), 'probe_failed' when a post-report probe failed and the chunk was "
         "rolled back (retry it), 'session_poisoned' when that rollback failed too (state "
         "unknown; session discarded), None for ordinary proof errors / success.",
     )

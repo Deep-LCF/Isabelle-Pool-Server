@@ -206,15 +206,15 @@ def test_the_death_record_is_read_before_the_discard(monkeypatch):
 def test_the_death_record_words():
     killed = prover_records.ProverDeath(rc=137, rc_text=KILLED[1])
     assert killed.killed and killed.memory
-    assert killed.memory_line() == ("the prover was killed by signal 9, as the kernel's OOM "
+    assert killed.memory_cause() == ("the prover was killed by signal 9, as the kernel's OOM "
                                     "killer does (Isabelle: Return code: 137 (KILL SIGNAL))")
     other = prover_records.ProverDeath(rc=2, rc_text="Return code: 2 (FAILURE)")
-    assert not other.memory and other.memory_line() is None
+    assert not other.memory and other.memory_cause() is None
     assert "Return code: 2 (FAILURE)" in other.died_text() and "(error_kind prover_died" in other.ended_why()
     unread = prover_records.ProverDeath()
     assert not unread.memory and "could not read how the prover ended" in unread.died_text()
     line = prover_records.ProverDeath(line=STORE, rc=137)
-    assert line.memory and not line.killed and line.memory_line() == STORE
+    assert line.memory and not line.killed and line.memory_cause() == STORE
 
 
 # --- the fill job ---------------------------------------------------------------------------------

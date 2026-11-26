@@ -199,18 +199,6 @@ class Memory:
     WARNING_SWEEP_INTERVAL_S: Final = float(
         os.getenv("ISABELLE_MEMORY_WARNING_SWEEP_INTERVAL_S", "10")
     )
-    # The heads ("|"-separated, case-sensitive) of an error message that mean the ML
-    # runtime ran out of memory: a message counts only when its own first line begins with
-    # one, never when a printed goal or term contains it (success_checker.classify_error_kind;
-    # round 2 fixes A1).
-    ERROR_PATTERNS: Final = tuple(
-        p
-        for p in os.getenv(
-            "ISABELLE_MEMORY_ERROR_PATTERNS",
-            "Out of memory|Run out of store|exception Size raised",
-        ).split("|")
-        if p
-    )
     # Capacity sanity check at startup (server/app/memory/memory_policy.py): the hard
     # per-process ML heap cap (the same ISABELLE_ML_MAXHEAP_MB the entrypoint writes into the
     # Isabelle user settings: read here for the check only; Poly/ML enforces it).

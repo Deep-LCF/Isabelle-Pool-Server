@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from server.app.smallstep.internal_models import SmallStepExecuteResult
-from tests.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
+from tests.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
 from tests.test_round2_decisions_memory import _Job, _Manager, _other, _step, _undo_session
 
 OOM = "*** Out of memory"
@@ -37,6 +37,7 @@ def _two(tier: str) -> Any:
 def test_a_memory_error_answers_its_own_call_only(api, tier):
     s, other, mgr = _two(tier)
     other.background_since = time.time() - 5  # another session's kept run
+    poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
                                            execution_time=0.1, in_node=True, inserted=True)
     r = _step(api(mgr))
@@ -55,10 +56,12 @@ def test_a_memory_error_answers_its_own_call_only(api, tier):
 
 def test_the_next_call_on_the_same_session_runs_at_critical(api):
     s, _other_s, mgr = _two("critical")
+    poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
                                            execution_time=0.1)
     client = api(mgr)
     assert _step(client).status_code == 503
+    s.backend.raw.store = ""  # the line is the earlier call's: this call printed none
     s.canned_step = SmallStepExecuteResult(success=True, subgoals=[], execution_time=0.1)
     r = _step(client)
     assert r.status_code == 200 and r.json()["success"] is True, r.json()

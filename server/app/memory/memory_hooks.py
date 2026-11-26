@@ -13,8 +13,8 @@ stale output, so its result is overridden to a failure with
 prover's own records of its death are read and kept on the session (``prover_records``: Poly/ML's
 out-of-store line since the call began, else Isabelle's return code; and whether the cgroup's
 OOM-kill count rose during the call), for the call's answer and the discard's ``why``.
-Error texts are labelled with ``classify_error_kind`` so a client can tell
-"out of memory" from a proof error.
+A memory error is decided by the prover's own records only (``prover_records``): Poly/ML's
+out-of-store line, or a prover killed by signal 9; no message text decides it.
 """
 
 from __future__ import annotations
@@ -35,9 +35,6 @@ from server.app.memory.session_memory import (
     check_prover_dead,
     refresh_memory,
     prover_dead,
-)
-from server.app.smallstep.success_checker import (
-    classify_error_kind,
 )
 from server.app.errors import ERROR_KIND_PROVER_DIED
 
@@ -124,24 +121,6 @@ def track_atps(session_manager: Any, session: Any) -> Any:
     if track is None:
         return contextlib.nullcontext()
     return track(session)
-
-
-def kind_for(
-    error_text: Optional[str],
-    session_manager: Any,
-    *,
-    timed_out: bool = False,
-    override: Optional[str] = None,
-) -> Optional[str]:
-    """``error_kind`` for a result: the hook's override wins, else the text
-    classifier with the monitor's cached tier (no I/O)."""
-    if override:
-        return override
-    try:
-        state = str(session_manager.memory.last_state)
-    except Exception:  # pylint: disable=broad-exception-caught
-        state = "unknown"
-    return classify_error_kind(error_text, memory_state=state, timed_out=timed_out)
 
 
 def first_error_text(commands: Any) -> Optional[str]:

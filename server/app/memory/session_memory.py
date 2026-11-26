@@ -277,14 +277,17 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         text = read_phase(lambda: self.backend.raw.return_code_text(rc), Repl.MEM_TIMEOUT_S)
         return rc, text or f"Return code: {rc}"
 
-    def store_lines_since(self, since: float) -> List[str]:
+    def store_lines_since(self, since: float) -> Optional[List[str]]:
         """Poly/ML's out-of-store lines on this prover's stderr at or after ``since`` (epoch s):
-        "Run out of store …" / "Failed to recover …", oldest first (round 2 fixes F2). Read in
-        the JVM, off the worker and bounded like the phase read, so it works while an
-        operation runs and after the prover died; [] when none or unreadable."""
+        "Run out of store …" / "Failed to recover …", oldest first. Read in the JVM, off the
+        worker and bounded like the phase read, so it works while an operation runs and after
+        the prover died; [] when none, None when the record could not be read (the read failed
+        or reached its bound, or every read worker was held)."""
         got = read_phase(lambda: self.backend.raw.store_lines_since(int(since * 1000)),
                          STORE_READ_S)
-        return [StoreLine.parse(ln) for ln in (got or "").splitlines() if ln.strip()]
+        if got is None:
+            return None
+        return [StoreLine.parse(ln) for ln in got.splitlines() if ln.strip()]
 
     def memory_fields(self) -> Dict[str, Any]:
         """Listing / facts fields (never the pid: it is an internal handle)."""

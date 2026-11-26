@@ -42,7 +42,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import BackendRunningTimeout, State, StrictRefused
-from server.app.memory import memory_error
+from server.app.memory import memory_error, prover_records
 from server.app.smallstep import session_ops
 from server.app.fill import fill_memory
 from server.app.sorry_check import fill_checks
@@ -60,7 +60,7 @@ from server.app.fill.fill_patch import build_patch, extract_targets, replacement
 from server.app.fill.fill_ends import CheckCause
 from server.app.memory.memory_hooks import run_with_memory_hooks
 from server.app.core.budgets import fill_check_s, fill_probe_wait_s, http_wait_at_s
-from server.app.automation.sledgehammer_results import SH_PROVED
+from server.app.automation.sledgehammer_results import SH_ERROR, SH_PROVED
 from server.app.smallstep.unicode_normaliser import ascii_output
 
 logger = get_logger(__name__)
@@ -116,7 +116,7 @@ async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dic
     watch = fill_memory.Watch(manager, job, session, "a fill job's try0 and nitpick probe")  # B1
     try:
         fut = await session_ops.start_op(  # one operation per session (SRV-26)
-            session, watch.op(lambda: run_with_memory_hooks(call, session, watch)),
+            session, watch.op(lambda: run_with_memory_hooks(call, session, watch), living=True),
             probe_wait_s() + job.try0_s + job.nitpick_s, check=deadline_check(job))  # FILL-4
         try:
             reply, override = await asyncio.shield(fut)
@@ -130,10 +130,15 @@ async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dic
         logger.warning("fill probe failed index=%s: %s", result.target.index, exc)
         return _probe_not_run(result, str(exc))
     result.probe_ms = int((time.time() - t0) * 1000)
+    if not override and watch.living is not None:  # Poly/ML's line: the row's memory error
+        result.probe_store_line = watch.living.splitlines()[0][:300]
+        _probe_not_run(result, f"its prover ran out of memory (Poly/ML: {result.probe_store_line})")
+        return reply if isinstance(reply, dict) else {}  # a try0 proof Isabelle checked stands
     if not override and isinstance(reply, dict) and reply.get("outdated"):
         return reply  # run_target skips the target with OUTDATED_REASON (IR-53)
     if override or not isinstance(reply, dict) or not reply.get("ok"):
-        return _probe_not_run(result, override or str((reply or {}).get("error") or "no answer"))
+        why = override or str((reply or {}).get("error") or "no answer")
+        return _probe_not_run(result, f"{why}; {prover_records.UNREAD_STORE}" if watch.unread else why)
     return read_probe(result, reply)
 
 
@@ -203,6 +208,11 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
         result.reason = OUTDATED_REASON
         return
     if reply and apply_try0(result, reply):
+        return
+    if result.probe_store_line:  # the probe's prover ran out of memory: this row's
+        result.outcome, result.cut_by = SH_ERROR, CheckCause.MEMORY_ERROR  # error (it lives)
+        result.reason = (f"the try0 and nitpick probe ran out of memory (Poly/ML: "
+                         f"{result.probe_store_line}); only this sorry was affected")
         return
     if reply and apply_nitpick(result):
         return
@@ -475,9 +485,10 @@ def reload_call(manager: Any, job: Any, session: Any, text: str,
         rep = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
         if watch is not None:
             watch.after(out)
-            line = memory_error.load_undone(session, manager, out, rep, since=watch.since)
-            if line is not None:  # reset: no strict walk on it (FILLEND6-3); the caller reads it
-                watch.noted(line)
+            got = memory_error.load_undone(session, manager, out, rep, since=watch.since)
+            watch.unread = watch.unread or got.unread
+            if got.line is not None:  # reset: no strict walk on it (FILLEND6-3); the caller reads it
+                watch.noted(got.line)
                 return out
         if out[1] is None and strict_steps.strict():  # checked as the fill input was (IR-47)
             try:

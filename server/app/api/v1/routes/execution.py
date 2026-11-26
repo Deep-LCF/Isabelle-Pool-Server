@@ -16,7 +16,7 @@ from server.app.gateway.backend_waits import (
     discard_state_unknown,
 )
 from server.app.errors import ERROR_KIND_PROBE_FAILED, ERROR_KIND_SESSION_POISONED
-from server.app.smallstep.import_coverage import as_header_failed, header_error_text, uncovered_imports
+from server.app.smallstep.import_coverage import as_header_failed, uncovered_imports
 from server.app.memory import memory_error
 from server.app.strict import strict_steps
 from server.app.memory.build_memory import KILLED_TEXTS
@@ -34,7 +34,6 @@ from server.app.memory.timeout_facts import timeout_facts
 from server.app.memory.memory_hooks import (
     died_text,
     first_error_text,
-    kind_for,
     override_error,
     run_with_memory_hooks,
 )
@@ -86,9 +85,9 @@ async def execute_command(
                                                            since=began)
 
     (result, override), verdict, memory = await run_op(session, step, op_wait_s(request.timeout))
-    if memory is not None:  # 503: this call's own memory error
-        raise await memory_error.failed(session_manager, what="a step", state=memory[0],
-                                             error_text=memory[1], session=session)
+    if memory.line is not None:  # 503: this call's own memory error (Poly/ML's line)
+        raise await memory_error.failed(session_manager, what="a step", state=memory.state,
+                                        error_text=memory.line, session=session)
     died = await memory_error.died(session_manager, session, override, "a step")
     logger.info(
         "command finished success=%s execution_time=%s",
@@ -104,8 +103,7 @@ async def execute_command(
         success=success,
         output=getattr(result, "output", None),
         error=error,
-        error_kind=kind_for(error, session_manager, override=override,  # its timed_out (B6)
-                           timed_out=bool(getattr(result, "timed_out", False))),
+        error_kind=override,
         subgoal_error=getattr(result, "subgoal_error", None),
         subgoals=[] if verdict.rolled_back else (getattr(result, "subgoals", []) or []),  # IR-50
         execution_time=float(getattr(result, "execution_time", 0.0) or 0.0),
@@ -114,8 +112,9 @@ async def execute_command(
         oracles=verdict.oracles,
         failed_proofs=strict_steps.failed_proofs(verdict),
         state=state, retry=retry,
-        note=session_note(session, state, retry,
-                          KEPT_NOTE if state == State.KEPT.value else verdict.note),
+        note=memory_error.with_unread(session_note(
+            session, state, retry, KEPT_NOTE if state == State.KEPT.value else verdict.note),
+            memory.unread),
         **await timeout_facts(session_manager, session, retry),
     )
 
@@ -182,16 +181,13 @@ async def verify_chunk(
     elif verdict.error and not override:  # strict: an oracle (the chunk was rolled back)
         success, error_text, override = False, verdict.error, verdict.error_kind
         report = {**report, "error": verdict.error}
-    error_kind = kind_for(
-        error_text, session_manager, timed_out=timed_out, override=override
-    )
+    error_kind = override
     state, retry = chunk_outcome(success, report, override)
-    memory = None if success or override else (  # the prover's own line first (F2)
-        await asyncio.to_thread(prover_records.store_line, session, began)
-        or memory_error.report_line(report, session_manager))
-    if memory is not None:  # the backend rolled the chunk back; 503 (round 2 decision 1)
+    memory = (prover_records.StoreRead() if success or override else  # Poly/ML's line (F2)
+              await asyncio.to_thread(prover_records.read_store, session, began))
+    if memory.line is not None:  # the backend rolled the chunk back; 503 (round 2 decision 1)
         raise await memory_error.failed(session_manager, what="a chunk", session=session,
-                                             state=State(state or "rolled_back"), error_text=memory)
+                                        state=State(state or "rolled_back"), error_text=memory.line)
     chunk_error = died or override_error(override, report.get("error") or (  # a failure says why
         None if success else chunk_failure_text(report, error_text)))  # (G11)
     if override == ERROR_KIND_SESSION_POISONED and chunk_error and POISONED_TEXT not in chunk_error:
@@ -213,7 +209,8 @@ async def verify_chunk(
         failed_proofs=strict_steps.failed_proofs(verdict),
         error=chunk_error,
         error_kind=error_kind,
-        state=state, retry=retry, note=session_note(session, state, retry, verdict.note),
+        state=state, retry=retry, note=memory_error.with_unread(
+            session_note(session, state, retry, verdict.note), not memory.readable),
         **await timeout_facts(session_manager, session, retry),
     )
 
@@ -246,16 +243,16 @@ async def load_document(
             strict_steps.ran_unchecked(session, exc)
         rep = (session.last_chunk_report or {}).get("report")
         memory = memory_error.load_undone(session, session_manager, out, rep, since=began)
-        if memory is not None:  # (owner, round 2 decision 1)
-            return out, rep, session.entered_thy, memory
+        if memory.line is not None:  # Poly/ML's line: reset, 503 (owner, round 2 decision 1)
+            return out, rep, session.entered_thy, memory.line, memory
         verdict = (strict_steps.check_document(  # U16: the door and the walk, after the load
             session, own_sorry=bool((rep or {}).get("used_sorry")),
             ok=bool(getattr(out[0], "success", False)),
             timed_out=bool((rep or {}).get("timed_out")))  # strict: reset, never kept (V5)
             if out[1] is None else strict_steps.Verdict(used_sorry=True, oracles=None))
-        return out, rep, session.entered_thy, verdict
+        return out, rep, session.entered_thy, verdict, memory
 
-    (result, override), report, theory, verdict = await run_op(  # a load resets by itself (A3)
+    (result, override), report, theory, verdict, memory = await run_op(  # a load resets by itself (A3)
         session, load_and_report, op_wait_s(request.timeout), resets=True)
     if isinstance(verdict, str):  # out of memory: the document was reset (round 2 decision 1)
         raise await memory_error.failed(session_manager, what="a document load",
@@ -286,14 +283,16 @@ async def load_document(
         theory=theory,
         output=output,
         error=error,
-        error_kind=kind_for(error, session_manager, override=override),
+        error_kind=override,
         execution_time=float(getattr(result, "execution_time", 0.0) or 0.0),
         used_sorry=verdict.used_sorry,
         oracles=verdict.oracles,
         failed_proofs=strict_steps.failed_proofs(verdict),
         report=report if request.report else None,
         state=state, retry=retry,
-        note=KEPT_RUNNING_NOTE if state == State.KEPT.value and kept_running else verdict.note,
+        note=memory_error.with_unread(
+            KEPT_RUNNING_NOTE if state == State.KEPT.value and kept_running else verdict.note,
+            memory.unread),
         **await timeout_facts(session_manager, session, retry),
     )
 
@@ -333,6 +332,7 @@ async def enter_theory(
         uncovered = await run_op(session, lambda: uncovered_imports(session, imports), op_wait_s())
         if uncovered:
             raise ImportsNotCovered(uncovered, list(getattr(session, "theories", [])))
+    began = time.time()  # Poly/ML's out-of-store lines since then are this call's
     try:
         budget = request.timeout if request else None  # a header that timed out names it (G37)
         _, override = await run_op(  # the hook is the first chance to learn the ML pid
@@ -341,10 +341,13 @@ async def enter_theory(
                 session, session_manager), op_wait_s(budget))
     except SessionError as exc:  # a rejected header is the client's input: 422
         own = type(exc) is SessionError  # pylint: disable=unidiomatic-typecheck  (the header's)
-        if own and memory_error.memory_error(header_error_text(str(exc)), session_manager,
-                                                  timed_out=bool(exc.timed_out)):  # A2
+        got = (await asyncio.to_thread(prover_records.read_store, session, began) if own
+               else prover_records.StoreRead())
+        if got.line is not None:  # Poly/ML's line: the header is rolled back, 503
             raise await memory_error.failed(session_manager, what="a theory entry", session=session,
-                                                 state=State.ROLLED_BACK, error_text=str(exc)) from None
+                                            state=State.ROLLED_BACK, error_text=got.line) from None
+        if not got.readable:
+            exc.error = f"{exc.error}; {prover_records.UNREAD_STORE}"
         raise as_header_failed(exc) from None
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
         raise SessionPoisoned(POISONED_TEXT)

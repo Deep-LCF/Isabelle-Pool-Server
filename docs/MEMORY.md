@@ -168,12 +168,21 @@ acting and duplicated this rule.
 
 ## 7. A memory error
 
-**What counts:** Poly/ML's own "Run out of store" / "Failed to recover" line on the prover's
-stderr since the call began (read in the JVM, also after the prover died: a prover that died after
-that line ran out of memory); else an error whose own first line begins with one of
-`ISABELLE_MEMORY_ERROR_PATTERNS`, or is `Interrupt` at critical; never a call that timed out. For a
-build: only an exit by signal 9 (137) or Isabelle's build log recording 137. A build that reaches
-its own heap cap is a failed build (200, `retry: change_input`), not a memory error.
+**What counts** (owner, 2026-11-26, decision 4: "a"): the prover's own records only. Poly/ML's own
+"Run out of store" / "Failed to recover" line on the prover's stderr since the call began (read in
+the JVM, also after the prover died: a prover that died after that line ran out of memory), or a
+prover found dead that was killed by signal 9 (Isabelle's record of its end, return code 137 "KILL
+SIGNAL"; §8). No message text decides it: an error whose text says "Out of memory", an
+`Interrupt`, or `exception Size raised` is an ordinary failed call with Isabelle's error (`retry:
+change_input`). The read of Poly/ML's record has three outcomes: a line, no line, or unreadable
+(the read failed or reached its bound, or every read worker was held); unreadable is said so in the
+answer's `note` (no memory word, and no "not memory" either). For a build: only an exit by signal 9
+(137) or Isabelle's build log recording 137. A build that reaches its own heap cap is a failed
+build (200, `retry: change_input`), not a memory error.
+
+*Why the records only:* a message's text is what the client's own text can print (a goal, a
+`writeln`, an `error` in ML), and an `Interrupt` has many causes; Poly/ML's out-of-store line and
+Isabelle's return code are written by the runtime and the prover's host, never by the text.
 
 **Rule** (owner, 2026-11-25, sub-decision ①: "a", which revises round 2 decision 1's server-wide
 part; `server/app/memory/memory_error.py`): the failing call is undone in its own operation (a

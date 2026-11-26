@@ -13,13 +13,16 @@ C4, FILLEND6-4) and the fill POST's load read a memory error as the execution ro
   (``stopped_by: memory_error`` and the job's ``error``); a hook that answered ``prover_died``
   without that discard is read after it (``Watch.after``); a prover that died of something else
   is told with Isabelle's return code (``text``);
-- a load whose own error says so (``memory_error.load_undone``, with the load's ``since``)
-  resets the document, as before; a reload reads it before its strict check (FILLEND6-3).
+- a failed load whose prover printed Poly/ML's line since it began (``memory_error.load_undone``,
+  with the load's ``since``) resets the document, as before; a reload reads it before its strict
+  check (FILLEND6-3);
+- a sledgehammer step or the try0 and nitpick probe whose prover lives but printed Poly/ML's
+  line since the operation began (``Watch.op(..., living=True)``, read in the operation's
+  thread): that row's memory error (``cut_by: memory_error``); the job goes on. A record that
+  could not be read is said so in the row (``Watch.unread``).
 
-Known limits (FILLEND6-6; the general case of NET3-7 is recorded in PENDING): the fill POST whose
-load raises on a dead prover answers the plain 404 (no memory word); a step or probe whose prover
-lives reads only its own answer's text, not Poly/ML's line; a parallel job's helpers' loads
-(``fill_stages.acquire_siblings``) read no memory error.
+Known limit: a parallel job's helpers' loads (``fill_stages.acquire_siblings``) read no memory
+error.
 
 A memory error is the operation's own (the memory round, sub-decision ①): it stops nothing else.
 """
@@ -30,7 +33,8 @@ import time
 from typing import Any, Callable, Optional
 
 from server.app.memory import prover_records
-from server.app.fill.fill_ends import StoppedBy, mark_stopped
+from server.app.automation.sledgehammer_results import SH_ERROR
+from server.app.fill.fill_ends import CheckCause, StoppedBy, mark_stopped
 from server.app.errors import ERROR_KIND_PROVER_DIED
 
 
@@ -57,6 +61,8 @@ class Watch:
         self.died = False
         self.killed = False  # it died by signal 9 (no out-of-store line)
         self.death: Optional[prover_records.ProverDeath] = None
+        self.living: Optional[str] = None  # Poly/ML's line while the prover lives (op(living))
+        self.unread = False  # Poly/ML's record could not be read
         self._read = False
 
     def __getattr__(self, name: str) -> Any:
@@ -67,15 +73,23 @@ class Watch:
         """The operation starts: Poly/ML's lines count from here."""
         self.since = time.time()
 
-    def op(self, hooked: Callable[[], Any]) -> Callable[[], Any]:
+    def op(self, hooked: Callable[[], Any], living: bool = False) -> Callable[[], Any]:
         """The operation's function: ``hooked`` (a call under ``run_with_memory_hooks`` with this
-        watch as its manager) between ``begin`` and ``after``."""
+        watch as its manager) between ``begin`` and ``after``; with ``living``, Poly/ML's line
+        of a prover that lives is read too (``living``, ``unread``)."""
         def run() -> Any:
             self.begin()
             out = hooked()
             self.after(out)
+            if living and not self.died:
+                self.read_living()
             return out
         return run
+
+    def read_living(self) -> None:
+        """Poly/ML's out-of-store line since the operation began, its prover alive."""
+        got = prover_records.read_store(self._session, self.since)
+        self.living, self.unread = got.line, not got.readable
 
     def discard_dead(self, session_id: Any, reason: str = ERROR_KIND_PROVER_DIED, **kw: Any) -> Any:
         """The hooks found the prover dead: read its out-of-store line first, then discard."""
@@ -106,9 +120,21 @@ class Watch:
         death = prover_records.death_of(self._session) or prover_records.remember(
             self._session, prover_records.read_death(self._session, self.since))
         self.death = death
-        line = death.memory_line()
+        line = death.memory_cause()
         if line is not None:
             self.noted(line, died=True, killed=death.killed)
+
+
+def living_step(step: Any, watch: Watch) -> None:
+    """A step whose prover printed Poly/ML's line and lives: the row's memory error (its
+    ``outcome`` error, ``cut_by: memory_error``); a record that could not be read is said so."""
+    if watch.living is not None:
+        step.outcome = SH_ERROR
+        step.reason = (f"the step ran out of memory (Poly/ML: {watch.living.splitlines()[0][:300]}); "
+                       "only this step was affected")
+        step.cut_by = CheckCause.MEMORY_ERROR
+    elif watch.unread:
+        step.reason = (f"{step.reason}; " if step.reason else "") + prover_records.UNREAD_STORE
 
 
 def text(watch: Optional[Watch], override: str, what: str = "the load") -> str:

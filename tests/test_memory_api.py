@@ -93,8 +93,21 @@ class _Backend:
         return None
 
 
+#: Poly/ML's own out-of-store line: a memory error is read from it, never from a message's text.
+POLY_LINE = "Run out of store - interrupting threads"
+
+
+def poly_line(session, line=POLY_LINE):
+    """The fake prover printed Poly/ML's out-of-store line (on its stderr, read in the JVM)."""
+    session.backend.raw.store = f"1\t{line}"
+
+
 class _Raw:
     phase = "Ready"
+    store = ""  # Poly/ML's out-of-store lines as the JVM gives them ("<ms>\t<line>" per line)
+
+    def store_lines_since(self, since_ms):
+        return self.store
 
     def rollback(self):  # the undo after a memory error (round 2 decision 1)
         return None
@@ -246,15 +259,16 @@ def test_root_health_carries_memory_tier(api):
 def test_command_out_of_memory_is_labelled(api):
     s = _session()
     s.canned_step = SmallStepExecuteResult(
-        success=False, error="*** Out of memory", subgoals=[], execution_time=0.1
+        success=False, error="Interrupt", subgoals=[], execution_time=0.1
     )
+    poly_line(s)
     client = api(_Manager(s))
     r = client.post(
         f"/api/v1/sessions/{SID}/commands", json={"command": "by auto"}, headers=LEASE
     )
     body = r.json()  # no verdict: 503 memory_pressure (owner, round 2 decision 1)
     assert r.status_code == 503 and body["error"] == "memory_pressure", body
-    assert body["retry"] == "unknown" and "Out of memory" in body["detail"]
+    assert body["retry"] == "unknown" and POLY_LINE in body["detail"]
 
 
 def test_command_ordinary_error_has_no_kind(api):
@@ -407,6 +421,7 @@ def test_chunk_error_message_is_classified(api):
         },
         "execution_time": 0.2,
     }
+    poly_line(s)
     body = (
         api(_Manager(s))
         .post(
@@ -475,6 +490,7 @@ def test_document_load_carries_error_kind(api):
     s.canned_step = SmallStepExecuteResult(
         success=False, error="Run out of store", subgoals=[], execution_time=0.1
     )
+    poly_line(s)
     body = (
         api(_Manager(s))
         .put(

@@ -189,7 +189,6 @@ def test_no_capacity_warnings_for_a_sane_setup():
 # ------------------------------------------------ batch 2: facts + build hook
 
 from server.app.errors import MemoryPressure  # noqa: E402
-from server.app.smallstep.success_checker import classify_error_kind  # noqa: E402
 
 
 class _Row:
@@ -335,22 +334,3 @@ def test_real_verifier_cache_hit_skips_admit_and_miss_calls_it():
     assert bv.inflight == 0
 
 
-@pytest.mark.parametrize(
-    "text,state,timed_out,expected",
-    [
-        ("*** Out of memory", "ok", False, "memory"),
-        ("exception Size raised (line 3)", "ok", False, "memory"),
-        ("Run out of store - interrupting threads", "warning", False, "memory"),
-        ("Interrupt", "critical", False, "memory"),
-        ("Interrupt", "warning", False, None),
-        ("Interrupt", "critical", True, None),  # timeout classification wins
-        ("Out of memory", "critical", True, None),  # never override timed_out
-        ("Failed to apply initial proof method", "critical", False, None),
-        ("", "critical", False, None),
-        (None, "critical", False, None),
-    ],
-)
-def test_classify_error_kind(text, state, timed_out, expected):
-    assert (
-        classify_error_kind(text, memory_state=state, timed_out=timed_out) == expected
-    )

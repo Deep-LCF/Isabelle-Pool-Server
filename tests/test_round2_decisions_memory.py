@@ -16,7 +16,8 @@ from typing import Any, Dict, List
 import pytest
 
 from server.app.smallstep.internal_models import SmallStepExecuteResult
-from tests.test_memory_api import FACTS, LEASE, SID, _Raw, _session, api  # noqa: F401  (fixture)
+from tests.test_memory_api import (FACTS, LEASE, POLY_LINE, SID, _Raw, _session, api,  # noqa: F401
+                                   poly_line)
 
 OOM = "*** Out of memory"
 
@@ -85,9 +86,13 @@ class _Manager:
         return None
 
 
-def _undo_session() -> Any:
+def _undo_session(line: Any = None) -> Any:
+    """A session whose undo calls are recorded; ``line``: Poly/ML printed this out-of-store line
+    (a memory error is read from it, never from a message's text)."""
     s = _session()
     s.backend.raw = _RawUndo()
+    if line:
+        poly_line(s, line)
     return s
 
 
@@ -117,16 +122,16 @@ def _assert_503(r: Any, state: str, what: str) -> Dict[str, Any]:
 
 
 def test_r1_a_kept_step_that_ran_out_of_memory_is_rolled_back_and_answers_503(api):
-    s = _undo_session()
+    s = _undo_session(POLY_LINE)
     s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
                                            execution_time=0.1, in_node=True, inserted=True)
     body = _assert_503(_step(api(_Manager(s))), "rolled_back", "a step ran out of memory")
     assert s.backend.raw.calls == ["rollback"]
-    assert "Out of memory" in body["detail"]
+    assert POLY_LINE in body["detail"]
 
 
 def test_r1_a_step_the_backend_never_kept_answers_unchanged(api):
-    s = _undo_session()
+    s = _undo_session(POLY_LINE)
     s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
                                            execution_time=0.1)
     _assert_503(_step(api(_Manager(s))), "unchanged", "a step")
@@ -134,7 +139,7 @@ def test_r1_a_step_the_backend_never_kept_answers_unchanged(api):
 
 
 def test_r1_a_chunk_that_ran_out_of_memory_answers_503_rolled_back(api):
-    s = _undo_session()
+    s = _undo_session(POLY_LINE)
     s.canned_chunk = {"report": {"success": False, "timed_out": False, "commands": [
         {"i": 0, "line": 1, "kind": "lemma", "status": "ok", "messages": []},
         {"i": 1, "line": 2, "kind": "by", "status": "failed",
@@ -146,7 +151,7 @@ def test_r1_a_chunk_that_ran_out_of_memory_answers_503_rolled_back(api):
 
 
 def test_r1_a_load_that_ran_out_of_memory_resets_the_document_and_answers_503(api):
-    s = _undo_session()
+    s = _undo_session(POLY_LINE)
     s.canned_step = SmallStepExecuteResult(success=False, error="Run out of store", subgoals=[],
                                            execution_time=0.1)
     r = api(_Manager(s)).put(f"/api/v1/sessions/{SID}/document",
@@ -190,7 +195,7 @@ def test_r1_a_big_step_build_that_ran_out_of_memory_answers_503(api, tmp_path):
 
 def test_r1_a_theory_entry_that_ran_out_of_memory_answers_503(api):
     from server.app.errors import SessionError  # noqa: PLC0415
-    s = _undo_session()
+    s = _undo_session(POLY_LINE)
 
     def oom(*a: Any, **k: Any) -> Any:
         raise SessionError("theory header failed: *** Out of memory")

@@ -21,7 +21,7 @@ from server.app.core import budgets
 from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import HeaderFailed, Refused, Retry, SessionError, State
-from server.app.smallstep.success_checker import classify_error_kind, step_flags
+from server.app.smallstep.success_checker import step_flags
 from server.app.gateway.threaded_backend import ThreadedBackend
 
 logger = get_logger(__name__)
@@ -85,22 +85,17 @@ def header_failure(error: Optional[str], hdr: Any) -> SessionError:
     return err
 
 
-def header_error_text(msg: str) -> str:
-    """Isabelle's own message of a failed header: the text after the server's prefix
-    (``HEADER_FAILED_PREFIX``), so that a memory message keeps its head (round 2 fixes A1)."""
-    return msg[len(HEADER_FAILED_PREFIX):].lstrip(": ") if msg.startswith(HEADER_FAILED_PREFIX) else msg
-
-
 def as_header_failed(exc: SessionError, reset: bool = False) -> SessionError:
     """A header Isabelle rejected (an import it cannot load, a malformed name)
-    becomes HeaderFailed (422); a timeout or a memory failure while loading, and
-    every typed subclass (SessionNotFound, ...), keep their own handling."""
+    becomes HeaderFailed (422); a timeout while loading, and every typed subclass
+    (SessionNotFound, ...), keep their own handling. A memory error is decided by the
+    prover's records before this (the route reads Poly/ML's out-of-store line)."""
     msg = str(exc.error or exc)
     # exact type: a typed subclass (SessionNotFound, ...) keeps its own handler
     plain = type(exc) is SessionError  # pylint: disable=unidiomatic-typecheck
     if not plain or not msg.startswith(HEADER_FAILED_PREFIX):
         return exc
-    if "timed out" in msg.lower() or classify_error_kind(header_error_text(msg)) is not None:
+    if "timed out" in msg.lower():
         return exc
     if reset:  # a document load reset the document before its header failed (G13)
         return HeaderFailed(error=f"{msg}; the load reset the document first, so it is empty now: "

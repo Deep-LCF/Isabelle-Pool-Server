@@ -165,7 +165,7 @@ ALLOWED = {("execution.py", "discard_state_unknown"),  # a close path, not an op
            ("sessions.py", "discard_state_unknown"),  # release of a poisoned session (IR-29)
            # Poly/ML's out-of-store lines: a list read in the JVM off the worker, bounded as the
            # phase read; no prover operation, and it must work after the prover died (F2)
-           ("execution.py", "prover_records.store_line")}
+           ("execution.py", "prover_records.read_store")}
 # The fill job discards a poisoned session itself (SRV-28): a close path too.
 FILL_CLOSE_PATHS = {"backend_waits.discard_if_poisoned", "discard_if_poisoned"}
 

@@ -1,11 +1,12 @@
 """A memory error: the failing call undone, and its 503 (owner, 2026-11-20, round 2 decision 1;
 its server-wide part removed by the memory round, sub-decision ①, owner 2026-11-25: "a").
 
-- What counts as a memory error: Poly/ML's own out-of-store line on the prover's stderr since the
-  call began (``prover_records.store_line``), a prover found dead that was killed by signal 9
-  (Isabelle's return code 137, ``prover_records``; ``died``), else
-  ``success_checker.classify_error_kind`` (a message's own head, never a printed goal;
-  ``memory_error``). A call that timed out is no memory error.
+- What counts as a memory error, the prover's own records only (``prover_records``): Poly/ML's
+  out-of-store line on the prover's stderr since the call began (``read_store``), or a prover
+  found dead that was killed by signal 9 (Isabelle's return code 137; ``died``). No message
+  text decides it (an ``exception Size raised`` is a failed step with Isabelle's error). When
+  Poly/ML's record cannot be read, the answer says so (``Reading.unread``,
+  ``prover_records.UNREAD_STORE``).
 - The call is undone in its own operation: a step that stayed in the document is rolled back
   (``step_undone``), a load's document is reset (``load_undone``: a load cannot be rolled back), a
   dead prover's session is discarded (the routes).
@@ -21,17 +22,15 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+import dataclasses
+from typing import Any, Dict, Optional
 
-from server.app.core.config import Memory
 from server.app.core.logging import get_logger
 from server.app.errors import MEMORY_CHECK, MemoryPressure, Retry, State
 from server.app.errors import ERROR_KIND_PROVER_DIED
 from server.app.memory import prover_records
-from server.app.memory.memory_hooks import kind_for
 from server.app.memory.session_memory import refresh_memory
 from server.app.strict.strict_steps import _rolled_back, reset_document
-from server.app.errors import ERROR_KIND_MEMORY
 
 logger = get_logger(__name__)
 
@@ -91,93 +90,63 @@ UNDONE = {
 }
 
 
-def memory_error(text: Optional[str], manager: Any, *, timed_out: bool = False) -> bool:
-    """True when ``text`` (Isabelle's error) says the prover ran out of memory."""
-    return kind_for(text, manager, timed_out=timed_out) == ERROR_KIND_MEMORY
+@dataclasses.dataclass(frozen=True)
+class Reading:
+    """What Poly/ML's record says of a failed call: its out-of-store ``line`` since the call
+    began (a memory error, undone as ``state`` says), or none; ``unread`` when the record could
+    not be read (the answer says so)."""
+
+    line: Optional[str] = None
+    state: Optional[State] = None
+    unread: bool = False
 
 
-def _texts(messages: Any) -> List[str]:
-    out: List[str] = []
-    for m in messages or []:
-        t = m.get("text") if isinstance(m, dict) else (m if isinstance(m, str) else getattr(m, "text", None))
-        sev = m.get("sev") if isinstance(m, dict) else getattr(m, "sev", "error")
-        if t and sev in (None, "error"):
-            out.append(str(t))
-    return out
-
-
-def memory_line(texts: Iterable[Optional[str]], manager: Any, *, timed_out: bool = False) -> Optional[str]:
-    """The first of ``texts`` that says the prover ran out of memory, else None."""
-    for t in texts:
-        if t and memory_error(t, manager, timed_out=timed_out):
-            return t
-    return None
+def _failed(out: Any) -> bool:
+    result, override = out
+    return not (override or result is None or getattr(result, "success", False))
 
 
 def step_undone(session: Any, manager: Any, out: Any, verdict: Any,
-                since: Optional[float] = None) -> Optional[Tuple[State, str]]:
-    """In a step's operation: a failed step whose error says the prover ran out of memory is
-    rolled back when it stayed in the document (permissive keeps a failed step); returns the
-    state left and Isabelle's line, or None when it was no memory error."""
-    result, override = out
-    if override or result is None or getattr(result, "success", False):
-        return None
-    line = prover_records.store_line(session, since) or memory_line(  # the prover's own line first (F2)
-        [getattr(result, "error", None), *_texts(getattr(result, "messages", None))],
-        manager, timed_out=_flag(result, "timed_out"))
-    if line is None:
-        return None
+                since: Optional[float] = None) -> Reading:
+    """In a step's operation: a failed step whose prover printed Poly/ML's out-of-store line
+    since ``since`` is rolled back when it stayed in the document (permissive keeps a failed
+    step); returns the line and the state left, else no line (``unread`` when the record could
+    not be read)."""
+    del manager
+    result = out[0]
+    if not _failed(out):
+        return Reading()
+    got = prover_records.read_store(session, since)
+    if got.line is None:
+        return Reading(unread=not got.readable)
     if getattr(result, "in_node", False) and not getattr(verdict, "rolled_back", False):
         _rolled_back(session, "a memory error")  # a failed rollback: poisoned, 404 (IR-38)
-        return State.ROLLED_BACK, line
+        return Reading(got.line, State.ROLLED_BACK)
     gone = getattr(result, "inserted", False) or getattr(verdict, "rolled_back", False)
-    return (State.ROLLED_BACK if gone else State.UNCHANGED), line
-
-
-def _flag(result: Any, name: str) -> bool:
-    """A result's step flag: a backend method (``Repl_Result``) or a plain field (the internal
-    models)."""
-    v = getattr(result, name, False)
-    return bool(v() if callable(v) else v)
-
-
-def report_line(report: Optional[Dict[str, Any]], manager: Any, *extra: Optional[str],
-                timed_out: Optional[bool] = None) -> Optional[str]:
-    """The memory line of a chunk or load report (any command's error, the report's own), or
-    None. ``timed_out``: the call's own flag when the report has none (a ``report: false`` load,
-    round 2 fixes A2); a timed-out call is no memory error."""
-    rep = report or {}
-    texts: List[Optional[str]] = [rep.get("error"), *extra]
-    for c in rep.get("commands") or []:
-        texts.extend(_texts(c.get("messages")))
-    late = bool(rep.get("timed_out")) if timed_out is None else timed_out
-    return memory_line(texts, manager, timed_out=late)
+    return Reading(got.line, State.ROLLED_BACK if gone else State.UNCHANGED)
 
 
 def load_undone(session: Any, manager: Any, out: Any, report: Optional[Dict[str, Any]],
-                since: Optional[float] = None) -> Optional[str]:
-    """In a document load's operation: a load whose error says the prover ran out of memory
-    resets the document (a load cannot be rolled back); returns Isabelle's line, or None."""
-    result, override = out
-    if override or result is None or getattr(result, "success", False):
-        return None
-    timed_out = bool((report or {}).get("timed_out")) or _flag(result, "timed_out")
-    line = prover_records.store_line(session, since) or report_line(  # the prover's own line first (F2)
-        report, manager, getattr(result, "error", None), timed_out=timed_out)
-    if line is None:
-        return None
+                since: Optional[float] = None) -> Reading:
+    """In a document load's operation: a failed load whose prover printed Poly/ML's out-of-store
+    line since ``since`` resets the document (a load cannot be rolled back); returns the line,
+    else no line (``unread`` when the record could not be read)."""
+    del manager, report
+    if not _failed(out):
+        return Reading()
+    got = prover_records.read_store(session, since)
+    if got.line is None:
+        return Reading(unread=not got.readable)
     vars(session)["_memory_probe"] = probe_facts(session)  # before the reset forgets it (MEM3-4)
     reset_document(session, "the reset after a memory error")  # failed: poisoned, 404 (IR-46)
-    return line
+    return Reading(got.line, State.RESET)
 
 
-def matched(text: Optional[str]) -> str:
-    """The pattern that made ``text`` a memory error: the cause's words (no other text)."""
-    lower = (text or "").lower()
-    for pat in Memory.ERROR_PATTERNS:
-        if pat.lower() in lower:
-            return pat
-    return "Interrupt while memory was critical"
+def with_unread(note: Optional[str], unread: bool) -> Optional[str]:
+    """An answer's note, with the words for a Poly/ML record that could not be read."""
+    if not unread:
+        return note
+    return f"{note}; {prover_records.UNREAD_STORE}" if note else prover_records.UNREAD_STORE
 
 
 def _facts(manager: Any) -> Dict[str, Any]:
@@ -213,7 +182,7 @@ async def died(manager: Any, session: Any, override: Optional[str], what: str) -
     if override != ERROR_KIND_PROVER_DIED:
         return None
     death = prover_records.death_of(session) or prover_records.ProverDeath()
-    line = death.memory_line()
+    line = death.memory_cause()
     if line is not None:
         hint = "container" if death.oom_rose else (KILLED_HINT if death.killed else None)
         raise await failed(manager, what=what, state=State.DISCARDED, error_text=line,
@@ -234,10 +203,10 @@ async def failed(manager: Any, *, what: str, state: State, error_text: Optional[
     if held is None and session is not None:  # the prover's latest heap figures (Heap_Watch)
         await asyncio.to_thread(refresh_memory, session)
     facts.update(held or probe_facts(session))
-    line = (error_text or "").strip().splitlines()[0][:300] if (error_text or "").strip() else matched(error_text)
+    line = ((error_text or "").strip().splitlines() or ["out of store"])[0][:300]
     logger.warning("memory error: %s %s (%s); scope=%s tier=%s", what,
                    "lost its prover to signal 9" if killed else "ran out of memory",
-                   line if killed else matched(error_text), facts["memory_scope"], facts.get("state"))
+                   line, facts["memory_scope"], facts.get("state"))
     head = f"{what} failed: {line}" if killed else f"{what} ran out of memory: {line}"
     return MemoryPressure(
         f"{head}; {UNDONE[state]}; this is no verdict on the text. {LOCAL_TEXT}. {UNKNOWN_TEXT}",
