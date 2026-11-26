@@ -201,6 +201,8 @@ def test_the_death_record_is_read_before_the_discard(monkeypatch):
             return []
 
     class _Mgr:
+        gateway = None  # the pool's gateway JVM: none in this fake
+
         def discard_dead(self, sid: Any, reason: str = "prover_died") -> bool:
             order.append("discard")
             return True

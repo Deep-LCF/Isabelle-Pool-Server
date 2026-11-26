@@ -28,7 +28,7 @@ from server.app.errors import (
     GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone, SessionNotFound, SessionStartError)
 from server.app.smallstep.session import SessionStatus
 from server.app.services import reap
-from server.app.memory import memory_plan, oom_ranking
+from server.app.memory import memory_hooks, memory_plan, oom_ranking, prover_records
 from server.app.memory.prover_judge import Facts, Trigger, judge
 from server.app.memory.prover_records import Record
 from server.app.smallstep import kept_runs, session_ops
@@ -189,9 +189,10 @@ class SessionManagerHelpersMixin:
         ``_ensure_gateway`` rebuilds. Caller holds ``_gateway_lock``. ``cause``: why the server
         judged it dead (``ReplBackendGatewayProcess.death_cause``); ``memory``: the JVM's own
         record says it ran out of memory; ``killed``: its process was killed by signal 9. Each
-        session's end is judged as the gateway's (``prover_judge``): its ``why`` for the next
-        call, and a fill job's record (``stopped_by: memory_error``, ``memory_scope: gateway``
-        after the gateway's memory end, by the same kill rule as a prover's).
+        session's end is judged as the gateway's (``prover_judge``; its kill against the
+        session's last sighting alive, the same kill rule as a prover's): its ``why`` for the
+        next call, and a fill job's record (``stopped_by: memory_error``, ``memory_scope:
+        gateway`` after the gateway's memory end).
 
         The sessions' backends point at the dead JVM, so close() is best-effort
         only. thy_init is reset and recreated lazily on the next create.
@@ -199,10 +200,13 @@ class SessionManagerHelpersMixin:
         metrics.gateway_restarts.inc()
         with self._lock:
             dead = list(self._lru.values())
-            verdict = judge(Record(ended_by_ips="gateway_replaced", ips_cause=cause or "it was judged dead",
-                                   ips_memory=memory, ips_killed=killed),
-                            Trigger("the gateway's replacement", ran=False), Facts())
+            oom_now = prover_records.oom_count(self)
             for sid, held in list(self._lru.items()):  # a job's last state to its lease (FILLEND6-5)
+                verdict = judge(Record(gateway_end="replaced", gateway_cause=cause,
+                                       gateway_memory=memory, gateway_killed=killed,
+                                       oom_before=memory_hooks.end_state(held).oom_seen,
+                                       oom_after=oom_now),
+                                Trigger("the gateway's replacement", ran=False), Facts())
                 if verdict.stopped_by == StoppedBy.MEMORY_ERROR.value:
                     self.mark_job_memory_error(sid, verdict)
                 self.note_ended(sid, verdict.why, getattr(held, "lease_id", None),

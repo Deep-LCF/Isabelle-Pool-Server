@@ -11,6 +11,8 @@ import time
 import uuid
 from typing import Any, Optional
 
+import pytest
+
 from server.app.errors import SessionPoisoned
 from server.app.services import session_manager_helpers as helpers
 from tests import prover_world as W
@@ -201,3 +203,76 @@ def test_known_limit_a_call_in_flight_on_a_running_gateway_out_of_memory_is_pois
     assert body["error_kind"] == "session_poisoned", body
     nxt = client.get(f"/api/v1/sessions/{SID}", headers=LEASE).json()
     assert "state became unknown" in nxt["detail"], nxt
+
+
+# --- a gateway killed before the sweep saw it -----------------------------------------------------
+def _gateway_killed_now(sm: Any, world: W.World, oom: bool) -> None:
+    """The gateway JVM is killed by signal 9 (Popen returncode -9); its provers die with it (their
+    stdin closed); no JVM is left to read a record from. ``oom``: the kernel's OOM killer sent it
+    (the cgroup's count rises first)."""
+    world.oom += int(oom)
+    world.cur.die(0)
+    world.readable = False
+    sm.gateway = _DeadGateway(KILLED, memory=False, rc=-9)
+
+
+@pytest.mark.parametrize("oom", [False, True], ids=["bare_kill", "oom_kill"])
+def test_a_call_after_the_gateway_was_killed_names_the_gateway(api: Any, monkeypatch: Any,
+                                                              oom: bool) -> None:
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS, world)
+    s = W.make_session(sm, world)
+    s.prover_end_state.seen_alive(0)  # its last sighting alive, the count 0
+    s.execute_command = lambda *a, **k: None  # type: ignore[method-assign]  # never reached
+    _gateway_killed_now(sm, world, oom)
+    client = api(sm)
+    r = client.post(f"{W.U}/commands", json={"command": "by auto"}, headers=W.LEASE)
+    body = r.json()
+    assert r.status_code == 404 and body["error"] == "session_gone", body
+    assert body["state"] == "discarded" and body["retry"] == "new_session", body
+    assert "gateway" in body["detail"] and (HEDGED in body["detail"]) is not oom, body
+    assert "could not read" not in body["detail"], body  # not its own prover's unread record
+    nxt = client.get(W.U, headers=W.LEASE).json()
+    assert "gateway" in nxt["detail"] and (HEDGED in nxt["detail"]) is not oom, nxt
+
+
+@pytest.mark.parametrize("oom", [False, True], ids=["bare_kill", "oom_kill"])
+def test_a_running_fill_step_at_a_gateway_kill_ends_by_the_kill_rule(monkeypatch: Any,
+                                                                    oom: bool) -> None:
+    """The job's step is in flight when the JVM is killed: its Py4J call fails at once. The job
+    ends by the kill rule: ``memory_error`` with ``memory_scope: gateway`` when the kernel's
+    OOM-kill count rose, else ``session_lost`` with words that say the sender is unknown."""
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS, world)
+    s = W.make_session(sm, world)
+    s.prover_end_state.seen_alive(0)
+
+    def hammer(*_a: Any, **_k: Any) -> Any:
+        time.sleep(0.1)
+        _gateway_killed_now(sm, world, oom)
+        s.poisoned = True
+        raise SessionPoisoned("Py4J network error")  # the in-flight call's connection broke
+
+    s.sledgehammer_at_command = hammer  # type: ignore[method-assign]
+    s.fill_probe_at_command = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no probe"))  # type: ignore[method-assign]
+
+    async def go() -> None:
+        job = sm.start_fill(s, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+                            max_total_s=60, provers="", isar=False, split=False)
+        for _ in range(200):
+            await asyncio.sleep(0.02)
+            if job.status not in ("queued", "running"):
+                break
+
+    asyncio.run(go())
+    record = (sm.missing(uuid.UUID(W.SID), "lease-1").extra() or {}).get("fill_job") or {}
+    assert "gateway" in str(record.get("error")), record
+    if oom:
+        assert record["stopped_by"] == "memory_error", record
+        assert record.get("memory_scope") == "gateway", record
+    else:
+        assert record["stopped_by"] == "session_lost", record
+        assert record.get("memory_scope") is None and HEDGED in str(record.get("error")), record
+

@@ -49,6 +49,9 @@ class _Manager:
     """Enough of SessionManager for the routes: a registry of sessions, a
     fill job registry, the memory facts (``tier`` switches them) and a recorded cancel."""
 
+    gateway = None  # the pool's gateway JVM: none in this fake
+
+
     def __init__(self, *sessions: Any) -> None:
         from tests.test_memory_api import _Monitor  # noqa: PLC0415
         self.memory = _Monitor()

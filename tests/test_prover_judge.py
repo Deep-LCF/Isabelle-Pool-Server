@@ -98,21 +98,21 @@ ROWS: Dict[str, Any] = {
     "end_not_recorded": (Record(rc=None), READ, WARN, dict(
         memory=False, status=404, detail_in=["could not read how the prover ended"],
         why_in=["could not read how the prover ended"])),
-    "gateway_out_of_memory": (Record(ended_by_ips="gateway_replaced", ips_cause=GW_OOM,
-                                     ips_memory=True), STEP, WARN, dict(
+    "gateway_out_of_memory": (Record(gateway_end="replaced", gateway_cause=GW_OOM,
+                                     gateway_memory=True), STEP, WARN, dict(
         memory=False, status=404, error="session_gone", stopped_by="memory_error",
         memory_scope="gateway", memory_cause="gateway_out_of_memory",
         why_in=["the server restarted its gateway (" + GW_OOM])),
-    "gateway_exited": (Record(ended_by_ips="gateway_replaced",
-                              ips_cause="the gateway JVM exited with code 3"), STEP, WARN, dict(
+    "gateway_exited": (Record(gateway_end="replaced",
+                              gateway_cause="the gateway JVM exited with code 3"), STEP, WARN, dict(
         memory=False, status=404, stopped_by="session_lost", memory_scope=None,
         memory_cause=None, why_in=["the gateway JVM exited with code 3"])),
-    "gateway_killed_no_oom_count": (Record(ended_by_ips="gateway_replaced", ips_cause="killed",
-                                           ips_killed=True), STEP, WARN, dict(
+    "gateway_killed_no_oom_count": (Record(gateway_end="replaced", gateway_cause="killed",
+                                           gateway_killed=True), STEP, WARN, dict(
         status=404, stopped_by="session_lost", memory_scope=None, memory_cause="unknown",
         why_in=["the gateway JVM was killed by signal 9", HEDGED])),
-    "gateway_killed_oom_count_rose": (Record(ended_by_ips="gateway_replaced", ips_cause="killed",
-                                             ips_killed=True, **ROSE), STEP, WARN, dict(
+    "gateway_killed_oom_count_rose": (Record(gateway_end="replaced", gateway_cause="killed",
+                                             gateway_killed=True, **ROSE), STEP, WARN, dict(
         status=404, stopped_by="memory_error", memory_scope="gateway")),
     "death_found_before_the_call": (Record(**E1, lines=BEFORE), Trigger("a step", True, T0, False),
                                     WARN, dict(

@@ -22,7 +22,7 @@ from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
 from server.app.services import reap
-from server.app.gateway.repl_backend_gateway import ReplBackendGatewayProcess, exit_cause
+from server.app.gateway.repl_backend_gateway import ReplBackendGatewayProcess
 from server.app.memory import memory_hooks, memory_plan, prover_records, safety_net
 from server.app.memory.memory_error import facts_now
 from server.app.memory.prover_judge import Facts, Trigger, judge
@@ -76,16 +76,6 @@ ENDED_WHY = {
                          "connection failed, or a rollback or reset failed), so the server "
                          "discarded it"),
 }
-
-
-def gateway_end_why(manager: Any) -> Optional[str]:
-    """The gateway's end, when its process has exited (``exit_cause``): a call whose state became
-    unknown then lost its session to the gateway, not to its own prover."""
-    gw = manager.gateway
-    if gw is None or not gw.has_terminated():
-        return None
-    return (f"its gateway ended ({exit_cause(gw.process.returncode)}), and every session on it "
-            "ended")
 
 
 class MemoryPolicyMixin:
@@ -145,18 +135,18 @@ class MemoryPolicyMixin:
         process had ended is the gateway's end."""
         why = ENDED_WHY.get(reason, f"the server discarded it ({reason})")
         verdict = None
-        if reason == "prover_died":
+        if reason in ("prover_died", "session_poisoned"):
             with self._lock:
                 held = self._lru.get(session_id)
             if held is not None and not (idle_only and mid_operation(held)):
-                record = memory_hooks.record_of(held, self)
-                memory = facts_now(self)
-                verdict = judge(record, Trigger(what="the server's sweep",
-                                                ran=record.window is not None),
-                                Facts(tier=memory.get("state"), memory=memory))
-                why = verdict.why
-        elif reason == "session_poisoned":
-            why = gateway_end_why(self) or why
+                record = (memory_hooks.record_of(held, self) if reason == "prover_died" else
+                          memory_hooks.gateway_ended(held, self))  # unknown, unless the gateway ended
+                if record is not None:
+                    memory = facts_now(self)
+                    verdict = judge(record, Trigger(what="the server's sweep",
+                                                    ran=record.window is not None),
+                                    Facts(tier=memory.get("state"), memory=memory))
+                    why = verdict.why
         with self._lock:
             held = self._lru.get(session_id)
             if held is None or (idle_only and mid_operation(held)):

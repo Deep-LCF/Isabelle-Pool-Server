@@ -376,6 +376,8 @@ class _Monitor:
 
 
 class _FMgr(fs.FillJobMixin):
+    gateway = None  # the pool's gateway JVM: none in this fake
+
     def __init__(self, n_slots: int = 2) -> None:
         self.memory = _Monitor()
         self.memory_management_enabled = True

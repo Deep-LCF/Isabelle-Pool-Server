@@ -18,8 +18,10 @@ signal 9 is a memory death only when the count rose since then (``prover_judge``
 A prover found dead is judged once (``ended``): its records are read and kept on the session
 (``prover_records``, the first read wins), the judge (``prover_judge``) gives the answer, the
 session is discarded, and the answer is raised: ``ProverDiedOfMemory`` (503) or ``ProverEnded``
-(404, or the 200 a report route builds from it). A Py4J network error leaves the session's state
-unknown: it is discarded at once and the call answers ``session_poisoned``.
+(404, or the 200 a report route builds from it). The gateway is asked first: when its JVM process
+has exited, every session on it ended with it, and the record is the gateway's end
+(``gateway_ended``), not the prover's own. A Py4J network error on a living gateway leaves the
+session's state unknown: it is discarded at once and the call answers ``session_poisoned``.
 
 The routes that only read the prover (the proof state, the facts, the positional reads, the
 diagnostic, ``sledgehammer_at``, the checkpoints) use the same checks with no heap read and no JVM
@@ -37,6 +39,7 @@ from server.app.core.logging import get_logger
 from server.app.errors import (ERROR_KIND_SESSION_POISONED, ProverDiedOfMemory, ProverEnded,
                                SessionError, SessionPoisoned)
 from server.app.gateway.backend_waits import POISONED_TEXT, discard_state_unknown
+from server.app.gateway.repl_backend_gateway import exit_cause
 from server.app.memory import prover_records
 from server.app.memory.memory_error import facts_now, probe_facts
 from server.app.memory.prover_judge import Facts, Trigger, Verdict, judge
@@ -89,13 +92,33 @@ def seen_alive(session: Any, manager: Any, oom_count: Optional[int] = None) -> N
             prover_records.oom_count(manager) if oom_count is None else oom_count)
 
 
+#: ``Popen.returncode`` of a JVM killed by signal 9 (directly, or through its launcher's shell).
+GATEWAY_KILLED_CODES = (-9, 137)
+
+
+def gateway_ended(session: Any, manager: Any) -> Optional[Record]:
+    """The gateway's end, when its JVM process has exited: every session on it ended with it, so
+    this is the session's end record (its kill by signal 9 judged against the session's last
+    sighting alive). None while the process runs."""
+    gw = manager.gateway
+    if gw is None or not gw.has_terminated():
+        return None
+    rc = gw.process.returncode
+    return Record(gateway_end="exited", gateway_cause=exit_cause(rc),
+                  gateway_killed=rc in GATEWAY_KILLED_CODES,
+                  oom_before=end_state(session).oom_seen,
+                  oom_after=prover_records.oom_count(manager))
+
+
 def record_of(session: Any, manager: Any, window: Optional[float] = None) -> Record:
-    """The dead prover's records, read once and kept on the session (the first read wins).
-    Blocks (bounded): a worker thread, before the session is discarded."""
+    """The session's end record, read once and kept on the session (the first read wins): the
+    gateway's end when its process has exited, else the dead prover's records. Blocks (bounded):
+    a worker thread, before the session is discarded."""
     state = end_state(session)
     if state.record is None:
         try:
-            state.record = prover_records.read(session, state, manager, window)
+            state.record = gateway_ended(session, manager) or prover_records.read(
+                session, state, manager, window)
         except Exception:  # pylint: disable=broad-exception-caught
             logger.exception("reading the dead prover's records failed for %s", session.session_id)
             state.record = Record(readable=False, window=window)
@@ -144,9 +167,11 @@ def run_with_memory_hooks(
     trigger = dataclasses.replace(trigger, ran=True)
     try:
         result = fn()
-    except SessionPoisoned:  # a Py4J network error: state unknown, discard now
+    except SessionPoisoned:  # a Py4J network error
+        if gateway_ended(session, session_manager) is not None:  # the gateway's end, not unknown
+            raise ended(session, session_manager, trigger) from None
         if call.read_only:
-            raise  # the app's handler discards it
+            raise  # state unknown: the app's handler discards it
         discard_state_unknown(session, session_manager, "Py4J network error")
         return None, ERROR_KIND_SESSION_POISONED
     except Exception:

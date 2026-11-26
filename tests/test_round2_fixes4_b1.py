@@ -136,6 +136,8 @@ def _final_load_dies(monkeypatch: Any, via_discard: bool) -> Any:
         monkeypatch.setattr(fill_stages, "run_with_memory_hooks", hooks)
 
     class _Mgr(_CriticalMgr):
+        gateway = None  # the pool's gateway JVM: none in this fake
+
         def discard_dead(self, sid: Any, reason: str = "prover_died") -> bool:
             discards.append(reason)
             order.append("discard")

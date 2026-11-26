@@ -46,6 +46,8 @@ class _Backend:
 
 
 class _Mgr:
+    gateway = None  # the pool's gateway JVM: none in this fake
+
     def __init__(self):
         self.discarded = []
 

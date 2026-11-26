@@ -5,10 +5,10 @@ job's end words. No I/O: the memory hooks (``memory_hooks``) and the sweep read,
 
 The memory verdict, from records only:
 
-1. IPS ended the prover itself (``ended_by_ips``: the gateway's replacement): not the prover's
-   death; the answer is IPS's reason. After the gateway's own memory end (the JVM's own
-   out-of-memory record, or a kill by signal 9 with the kernel's OOM-kill count risen) a fill job
-   ends ``memory_error``, scope ``gateway``.
+1. The gateway ended (``gateway_end``: its process exited, or the server replaced it): not the
+   prover's own death; the answer names the gateway's end, a 404 on every route. After the
+   gateway's memory end (the JVM's own out-of-memory record, or its kill by signal 9 with the
+   kernel's OOM-kill count risen) a fill job ends ``memory_error``, scope ``gateway``.
 2. Poly/ML's memory exit ("Failed to recover - exiting") is in the dead prover's record, or an
    out-of-store line was printed during the call: a memory death (``DEAD_PROVER_WINDOW``).
 3. Return code 137 (killed by signal 9): a memory death of the container only when the cgroup's
@@ -47,15 +47,12 @@ OOM_KILL_TEXT = ("the prover was killed by signal 9, and the kernel's OOM-kill c
 UNREAD_END = "the server could not read how the prover ended"
 UNREAD_STORE = ("the server could not read the prover's memory record (Poly/ML's out-of-store "
                 "lines), so it cannot tell whether it ran out of memory")
-HEDGED_KILL = ("the prover was killed by signal 9; the kernel recorded no OOM kill in this "
-               "container, so the server cannot tell who sent it (the kernel's OOM killer, an "
-               "operator, another program)")
-HEDGED_KILL_NO_COUNT = ("the prover was killed by signal 9; the server has no reading of the "
-                        "kernel's OOM-kill count to compare (it cannot be read here, or was not "
-                        "read while the prover was seen alive), so it cannot tell who sent it")
-HEDGED_GATEWAY_KILL = ("the gateway JVM was killed by signal 9; the kernel recorded no OOM kill in "
-                       "this container, so the server cannot tell who sent it (the kernel's OOM "
-                       "killer, an operator, another program)")
+#: The two readings of a kill by signal 9 that is no memory death, by whether both OOM-kill counts
+#: were read; each ends "so the server cannot tell who sent it".
+NO_OOM_KILL = "the kernel recorded no OOM kill in this container since it was last seen alive"
+NO_OOM_COUNT = ("the server has no reading of the kernel's OOM-kill count to compare (it cannot "
+                "be read here, or was not read while it was seen alive)")
+SENDERS = "the kernel's OOM killer, an operator, another program"
 BEFORE = "the session's prover had already ended before this call ran"
 #: What every memory 503 says of the rest of the server.
 LOCAL_TEXT = "Only this call was affected: no other session's work was stopped"
@@ -77,8 +74,6 @@ UNDONE = {
     State.UNCHANGED: "nothing was kept",
     State.DISCARDED: "the prover died and the session was discarded: open a new session",
 }
-#: The words of the gateway's replacement, for a record that has no cause of its own.
-GATEWAY_END = "the server restarted its gateway, and every session on it ended"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -140,6 +135,13 @@ def scope_of(tier: Optional[str], container: bool = False) -> str:
     return "prover_cap" if tier in ("ok", "warning") else "unknown"
 
 
+def hedged_kill(subject: str, record: Record) -> str:
+    """The words of a kill by signal 9 that is no memory death: ``subject`` ("the prover", "the
+    gateway JVM") was killed, and whether the kernel's count says anything."""
+    count = NO_OOM_KILL if record.oom_compared else NO_OOM_COUNT
+    return f"{subject} was killed by signal 9; {count}, so the server cannot tell who sent it ({SENDERS})"
+
+
 def _how(record: Record) -> str:
     how = f"Isabelle: {record.rc_text}" if record.rc is not None else UNREAD_END
     return how if record.readable else f"{how}; {UNREAD_STORE}"
@@ -156,8 +158,8 @@ def _memory_line(record: Record, trigger: Trigger) -> Optional[str]:
 
 def judge(record: Record, trigger: Trigger, facts: Facts) -> Verdict:
     """The answer for a prover found ended (module docstring)."""
-    if record.ended_by_ips is not None:
-        return _ips_end(record, trigger)
+    if record.gateway_end is not None:
+        return _gateway_end(record, trigger)
     line = _memory_line(record, trigger) if record.readable else None
     killed = line is None and record.rc == KILL_SIGNAL_RC
     unread = None if record.readable else "unreadable"
@@ -167,8 +169,7 @@ def judge(record: Record, trigger: Trigger, facts: Facts) -> Verdict:
     if killed and record.oom_rose:
         return _memory(trigger, facts, f"{OOM_KILL_TEXT} ({_how(record)})", True,
                        scope_of(facts.tier, True), "kernel_oom_kill", unread)
-    hedged = HEDGED_KILL if record.oom_compared else HEDGED_KILL_NO_COUNT
-    how = f"{hedged} ({_how(record)})" if killed else _how(record)
+    how = f"{hedged_kill('the prover', record)} ({_how(record)})" if killed else _how(record)
     why = f"its prover process died (error_kind {ERROR_KIND_PROVER_DIED}; {how}), so the server discarded it"
     when = "prover process died" if trigger.ran else f"{trigger.what} did not run: {BEFORE}"
     detail = f"{when} ({how}); the session has been discarded, open a new one"
@@ -202,17 +203,19 @@ def _memory(trigger: Trigger, facts: Facts, cause: str, killed: bool, scope: str
     return dataclasses.replace(verdict, facts=body)
 
 
-def _ips_end(record: Record, trigger: Trigger) -> Verdict:
-    memory = record.ips_memory or (record.ips_killed and record.oom_rose)
-    hedged = record.ips_killed and not record.oom_rose
-    cause = HEDGED_GATEWAY_KILL if hedged else record.ips_cause
-    why = (f"the server restarted its gateway ({cause}), and every session on it ended" if cause
-           else GATEWAY_END)
+def _gateway_end(record: Record, trigger: Trigger) -> Verdict:
+    memory = record.gateway_memory or (record.gateway_killed and record.oom_rose)
+    hedged = record.gateway_killed and not record.oom_rose
+    cause = hedged_kill("the gateway JVM", record) if hedged else (
+        record.gateway_cause or "it was judged dead")
+    why = (f"the server restarted its gateway ({cause}), and every session on it ended"
+           if record.gateway_end == "replaced" else
+           f"its gateway ended ({cause}), and every session on it ended")
     return Verdict(
         memory=False, status=404, error="session_gone", state=State.DISCARDED,
         retry=Retry.NEW_SESSION, error_kind=None,
         memory_scope="gateway" if memory else None,
         detail=f"the session ended: {why}; open a new session", why=why, cause=why, killed=False,
         stopped_by="memory_error" if memory else "session_lost", call_ran=trigger.ran,
-        killed_by="signal_9" if record.ips_killed else None,
+        killed_by="signal_9" if record.gateway_killed else None,
         memory_cause=("unknown" if hedged else "gateway_out_of_memory" if memory else None))

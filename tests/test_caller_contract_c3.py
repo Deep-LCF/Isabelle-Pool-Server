@@ -17,6 +17,7 @@ from server.app.fill import fill_cuts
 from server.app.fill import fill_sorries as fs
 from server.app.fill import fill_stages as st
 from server.app.memory.memory_policy import MemoryPolicyMixin
+from server.app.memory.prover_records import ProverEndState
 from server.app.services.session_manager_helpers import SessionManagerHelpersMixin
 from tests.test_fill_stages import _job
 
@@ -25,6 +26,7 @@ class _Mgr(SessionManagerHelpersMixin, MemoryPolicyMixin):  # type: ignore[misc]
     def __init__(self, job_body: Dict[str, Any]) -> None:  # pylint: disable=super-init-not-called
         self._lock, self._lru, self.body = threading.Lock(), {}, job_body
         self.cancelled: List[Any] = []
+        self.gateway = None  # the pool's gateway JVM: none in this fake
 
     def fill_status(self, sid: Any) -> Dict[str, Any]:
         return dict(self.body)
@@ -39,7 +41,8 @@ class _Mgr(SessionManagerHelpersMixin, MemoryPolicyMixin):  # type: ignore[misc]
 def test_g18_a_discarded_session_s_404_carries_its_fill_job() -> None:
     sid = uuid.uuid4()
     mgr = _Mgr({"status": "running", "results": [{"outcome": "proved"}], "patched_text": "by simp"})
-    mgr._lru[sid] = SimpleNamespace(close=lambda: None, ml_pid=1, lease_id="L")  # pylint: disable=protected-access
+    mgr._lru[sid] = SimpleNamespace(close=lambda: None, ml_pid=1, lease_id="L", session_id=sid,  # pylint: disable=protected-access
+                                    prover_end_state=ProverEndState())
     assert mgr.discard_dead(sid, "prover_died") is True
     assert "fill_job" not in mgr.missing(sid).extra()  # another caller: no job (J11b)
     gone = mgr.missing(sid, "L")  # the lease that held the session

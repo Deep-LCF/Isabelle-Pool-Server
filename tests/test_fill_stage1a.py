@@ -173,6 +173,8 @@ class _Session:
 
 
 class _Manager:
+    gateway = None  # the pool's gateway JVM: none in this fake
+
     def __init__(self, session):
         self.memory = _Monitor()
         self.session = session

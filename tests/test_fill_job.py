@@ -267,6 +267,8 @@ class _Session(SessionMemoryMixin):
 
 
 class _JobMgr(fs.FillJobMixin):
+    gateway = None  # the pool's gateway JVM: none in this fake
+
     def __init__(self):
         self.memory = _Mon("ok")
         self.memory_management_enabled = True
