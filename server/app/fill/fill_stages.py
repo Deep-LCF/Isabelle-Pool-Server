@@ -41,8 +41,9 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from server.app.core.logging import get_logger
-from server.app.errors import (PROVER_ENDED, BackendRunningTimeout, SessionPoisoned, State,
-                               StrictRefused)
+from server.app.errors import (PROVER_ENDED, BackendRunningTimeout, Retry, SessionPoisoned,
+                               State, StrictRefused)
+from server.app.memory.timeout_facts import timeout_facts
 from server.app.memory import memory_error, prover_records
 from server.app.smallstep import session_ops
 from server.app.fill import fill_memory
@@ -470,8 +471,11 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
         else:  # its leaves would come from a report whose edit the backend discarded
             why = f"the reload timed out (load_timeout {job.load_timeout:g} s)"
         why = f"{why}; {prover_records.UNREAD_STORE}" if watch.unread else why
+        facts: Dict[str, Any] = {"memory_record": "unreadable"} if watch.unread else {}
+        if report.get("timed_out") and watch.living is None and not override:
+            facts.update(await timeout_facts(manager, session, Retry.LARGER_TIMEOUT.value))
         _end_split_pass(job, why, CheckCause.MEMORY_ERROR if watch.living is not None else
-                        CheckCause.SESSION_LOST if override else CheckCause.LOAD_FAILED)
+                        CheckCause.SESSION_LOST if override else CheckCause.LOAD_FAILED, facts)
         return
     job.document_text = patched
     spans = skeleton_spans(job, bad)  # each split's own leaves, by line (audit F4)
@@ -528,10 +532,13 @@ def reload_call(manager: Any, job: Any, session: Any, text: str,
     return load
 
 
-def _end_split_pass(job: Any, why: str, by: CheckCause) -> None:
+def _end_split_pass(job: Any, why: str, by: CheckCause,
+                    facts: Optional[Dict[str, Any]] = None) -> None:
     """The split reload failed or lost its session: the document is reset or not known, every
     split reverts with its leaves never tried (``by`` cut them: the rows' ``cut_by``, C3), and the
-    job ends ``error`` saying why (IR-61)."""
+    job ends ``error`` saying why (IR-61). ``split_end`` says the same as fields, with ``facts``
+    (a timed-out reload's memory facts, an unread memory record)."""
+    job.split_end = {"cause": by.value, "reason": why, **(facts or {})}
     job.document_text = None
     for r in job.results:
         if r.stage == STAGE_SPLIT:

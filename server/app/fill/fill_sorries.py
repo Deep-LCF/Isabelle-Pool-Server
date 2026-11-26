@@ -130,6 +130,7 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     stopped_by: Optional[StoppedBy] = None  # who stopped it (fill_ends, C1); None: it ended by itself
     own_memory_error: Optional[str] = None  # its own prover died of memory (fill_memory; C2, FILLEND6-1)
     memory_scope: Optional[str] = None  # which memory ran out when a memory end stopped it
+    split_end: Optional[Dict[str, Any]] = None  # the split pass's end, when its reload ended it
 
     def __post_init__(self) -> None:
         self.results = [TargetResult(target=t) for t in self.targets]

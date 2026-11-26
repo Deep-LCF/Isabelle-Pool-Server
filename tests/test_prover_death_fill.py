@@ -107,6 +107,14 @@ def test_a_split_reload_that_timed_out_ends_the_pass(monkeypatch: Any) -> None:
     run(st.run_split_pass(m, job, S(), None, fs.TargetResult))
     assert m.calls == [] and job.leaf_results == []  # no leaf from the discarded edit
     assert "sorry" in job.patched_text()[0]
+    end = job.to_dict()["split_end"]  # the split pass's end, with a timed-out load's facts
+    assert end["cause"] == "load_failed" and "timed out" in end["reason"], end
+    assert {"memory_state", "heap_mb", "probe_age_s"} <= set(end), end
+
+
+def test_a_split_pass_that_ran_says_no_end() -> None:
+    job = _job(text='lemma a: "A"\n  sorry\n')
+    assert job.to_dict()["split_end"] is None
 
 
 def _fill_methods(s: Any) -> None:
