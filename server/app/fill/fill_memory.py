@@ -4,16 +4,18 @@ Every operation of a fill job (a sledgehammer step, the try0 and nitpick probe, 
 reload, the final load and the read of its record, a helper's load) runs its backend call under
 the memory hooks (``memory.memory_hooks``): a prover found dead there is judged once, its session
 discarded, and the judged answer raised (``errors.PROVER_ENDED``). The discard marks the job's
-end from the verdict (``job_died_of_memory``: ``stopped_by: memory_error`` for a memory death
-or a gateway that ran out of memory), so the 404 ``fill_job`` record of the job's own session
-names it; a helper's death is marked by the step that met it.
+end from the verdict where it reads the job's record (``services.reap.ended_job``, then
+``job_died_of_memory``: ``stopped_by: memory_error`` for a memory death or a gateway that ran
+out of memory), so the 404 ``fill_job`` record of the job's own session names it. A helper's
+death in a step stops the job, marked by the step that met it (``met_end``); a helper that dies
+in its own load is dropped, and the job goes on.
 
 What stays here is the living memory error: a step or the probe whose prover lives but printed
 Poly/ML's out-of-store line since the operation began (``Watch.op(..., living=True)``, read in
 the operation's thread): that row's memory error (``cut_by: memory_error``); the job goes on. A
 record that could not be read is said so in the row (``Watch.unread``).
 
-A memory error is the operation's own (the memory round, sub-decision ①): it stops nothing else.
+A memory error is the operation's own: it stops nothing else.
 """
 
 from __future__ import annotations

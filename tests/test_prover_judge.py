@@ -37,19 +37,19 @@ HEDGED = "cannot tell who sent it"
 ROWS: Dict[str, Any] = {
     # name: (record, trigger, facts, expected fields; "_in" / "_out" check a text)
     "kill_no_oom_count_on_a_report_route": (Record(**K137), STEP, WARN, dict(
-        memory=False, status=200, error="prover_died", error_kind="prover_died",
+        memory=False, status=200, error_kind="prover_died",
         state="discarded", retry="new_session", memory_scope=None, stopped_by="session_lost",
         killed_by="signal_9", memory_cause="unknown",
         detail_in=["killed by signal 9", HEDGED, "Return code: 137 (KILL SIGNAL)"],
         detail_out=["ran out of memory", "OOM killer does"],
         why_in=["killed by signal 9", HEDGED, "so the server discarded it"])),
     "kill_no_oom_count_elsewhere": (Record(**K137), READ, WARN, dict(
-        memory=False, status=404, error="session_gone", state="discarded", retry="new_session",
+        memory=False, status=404, state="discarded", retry="new_session",
         killed_by="signal_9", memory_cause="unknown", detail_in=[HEDGED])),
     "kill_no_oom_count_at_critical": (Record(**K137), READ, CRIT, dict(
         memory=False, status=404, memory_cause="unknown")),
     "kill_oom_count_rose": (Record(**K137, **ROSE), READ, WARN, dict(
-        memory=True, status=503, error="memory_pressure", state="discarded", retry="unknown",
+        memory=True, status=503, state="discarded", retry="unknown",
         memory_scope="container", stopped_by="memory_error", killed_by="signal_9",
         memory_cause="kernel_oom_kill",
         detail_in=["a proof-state read failed", "killed by signal 9", "OOM-kill count",
@@ -80,7 +80,7 @@ ROWS: Dict[str, Any] = {
         detail_in=["prover process died", "Return code: 1 (ERROR)"],
         why_in=["its prover process died", "Return code: 1 (ERROR)"])),
     "rc1_elsewhere": (Record(**E1), READ, WARN, dict(
-        memory=False, status=404, error="session_gone", state="discarded", retry="new_session",
+        memory=False, status=404, state="discarded", retry="new_session",
         detail_in=["Return code: 1 (ERROR)"])),
     "rc143": (Record(**E143), READ, WARN, dict(memory=False, status=404,
                                                detail_in=["Return code: 143"])),
@@ -100,7 +100,7 @@ ROWS: Dict[str, Any] = {
         why_in=["could not read how the prover ended"])),
     "gateway_out_of_memory": (Record(gateway_end="replaced", gateway_cause=GW_OOM,
                                      gateway_memory=True), STEP, WARN, dict(
-        memory=False, status=404, error="session_gone", stopped_by="memory_error",
+        memory=False, status=404, stopped_by="memory_error",
         memory_scope="gateway", memory_cause="gateway_out_of_memory", gateway_killed_by=None,
         why_in=["the server restarted its gateway (" + GW_OOM])),
     "gateway_exited": (Record(gateway_end="replaced",

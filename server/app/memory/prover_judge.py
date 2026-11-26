@@ -104,8 +104,7 @@ class Verdict:  # pylint: disable=too-many-instance-attributes
     """The judged answer."""
 
     memory: bool
-    status: int  # 503, 404, or 200 (a report route's result)
-    error: str  # memory_pressure | session_gone | prover_died
+    status: int  # 503 memory_pressure, 404 session_gone, or 200 (a report route's result)
     state: State
     retry: Retry
     error_kind: Optional[str]
@@ -178,9 +177,7 @@ def judge(record: Record, trigger: Trigger, facts: Facts) -> Verdict:
     when = "prover process died" if trigger.ran else f"{trigger.what} did not run: {BEFORE}"
     detail = f"{when} ({how}); the session has been discarded, open a new one"
     return Verdict(
-        memory=False, status=200 if trigger.reports else 404,
-        error=ERROR_KIND_PROVER_DIED if trigger.reports else "session_gone",
-        state=State.DISCARDED, retry=Retry.NEW_SESSION, error_kind=ERROR_KIND_PROVER_DIED,
+        memory=False, status=200 if trigger.reports else 404, state=State.DISCARDED, retry=Retry.NEW_SESSION, error_kind=ERROR_KIND_PROVER_DIED,
         memory_scope=None, detail=detail, why=why, cause=how, killed=killed,
         stopped_by="session_lost", call_ran=trigger.ran, memory_record=unread,
         killed_by="signal_9" if killed else None, memory_cause="unknown" if killed else None)
@@ -196,7 +193,7 @@ def _memory(trigger: Trigger, facts: Facts, cause: str, killed: bool, scope: str
     why = (f"{head}, so the server discarded it" if killed else
            f"its prover ran out of memory and died (Poly/ML: {head}), so the server discarded it")
     verdict = Verdict(
-        memory=True, status=503, error="memory_pressure", state=State.DISCARDED,
+        memory=True, status=503, state=State.DISCARDED,
         retry=Retry.UNKNOWN, error_kind=None, memory_scope=scope,
         detail=(f"{said}; {UNDONE[State.DISCARDED]}; this is no verdict on the text. "
                 f"{LOCAL_TEXT}. {UNKNOWN_TEXT}"),
@@ -216,7 +213,7 @@ def _gateway_end(record: Record, trigger: Trigger) -> Verdict:
            if record.gateway_end == "replaced" else
            f"its gateway ended ({cause}), and every session on it ended")
     return Verdict(
-        memory=False, status=404, error="session_gone", state=State.DISCARDED,
+        memory=False, status=404, state=State.DISCARDED,
         retry=Retry.NEW_SESSION, error_kind=None,
         memory_scope="gateway" if memory else None,
         detail=f"the session ended: {why}; open a new session", why=why, cause=why, killed=False,

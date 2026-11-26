@@ -1,8 +1,9 @@
 """Only Poly/ML's and Isabelle's records decide a memory error (``docs/MEMORY.md``, "A memory
 error").
 
-A memory error is Poly/ML's own out-of-store line on the prover's stderr since the call began, or
-a prover killed by signal 9 (Isabelle's return code 137). No message text decides it: the
+A memory error is Poly/ML's own out-of-store line on the prover's stderr since the call began, or,
+for a dead prover, a kill by signal 9 (Isabelle's return code 137) while the cgroup's OOM-kill
+count rose (``tests/test_prover_judge.py``). No message text decides it: the
 message-head patterns (``ISABELLE_MEMORY_ERROR_PATTERNS``) and the ``Interrupt``-at-critical rule
 are gone. ``exception Size raised`` is an ordinary failed step with Isabelle's error. The read of
 Poly/ML's lines is three-way: a line, no line, or unreadable; an unreadable record is said so in

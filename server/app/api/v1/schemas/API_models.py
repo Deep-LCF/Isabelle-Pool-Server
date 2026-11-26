@@ -274,9 +274,10 @@ class CommandResponse(BaseModel):
     error_kind: str | None = Field(
         default=None,
         description="Why the command failed when it was not a proof error: 'prover_died' (the "
-        "session's ML process is gone, and Isabelle's record of its end says nothing of memory; "
-        "the session was discarded — open a new one), 'probe_failed', 'session_poisoned'. None "
-        "otherwise. A memory error (Poly/ML's out-of-store line, or a prover killed by signal 9) "
+        "session's ML process is gone, and its records show no memory death: a bare kill by "
+        "signal 9 says killed_by and memory_cause 'unknown'; the session was discarded — open a "
+        "new one), 'probe_failed', 'session_poisoned'. None otherwise. A memory error (Poly/ML's "
+        "out-of-store line, or a prover killed by signal 9 while the cgroup's OOM-kill count rose) "
         "is no 200: it answers 503 memory_pressure. A big-step build says 'memory' only for a "
         "kernel kill, which the route answers as 503 too.",
     )

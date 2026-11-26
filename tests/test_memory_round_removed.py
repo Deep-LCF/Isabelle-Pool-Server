@@ -1,7 +1,9 @@
 """The memory round's removal gate (design (B), 2026-11-25): no product file and no current doc names
 a mechanism, setting or field the round removed (the suspension, the GC pass and the JVM step,
 the size estimates and the plan's arithmetic, the slots' tier shrinking and second refusal, the
-overlay heap probe; the fix round: the message classifier for memory). History stays where it belongs: docs/ISSUES.md, docs/MOVED_PATHS.md and the
+overlay heap probe; the fix round: the message classifier for memory; the prover-death round: the
+death answer's many builders, the kill rule that read a bare kill by signal 9 as memory, and the
+prototype's option toggles). History stays where it belongs: docs/ISSUES.md, docs/MOVED_PATHS.md and the
 round's records are not scanned; neither are the tests, which name the removed names to assert
 that they are gone."""
 from __future__ import annotations
@@ -35,6 +37,21 @@ REMOVED = [
     # the message classifier for memory (only Poly/ML's and Isabelle's records decide)
     "ERROR_PATTERNS", "ISABELLE_MEMORY_ERROR_PATTERNS", "classify_error_kind", "is_memory_head",
     "message_head", "kind_for", "report_line", "header_error_text",
+    # the prover-death round: one judge (memory/prover_judge.py) replaced the death builders
+    "died_text", "ended_why", "ProverDeath", "death_of", "read_death", "store_line",
+    "KILLED_HINT", "_died_line", "_discard", "_tier",
+    # ... the kill rule that read a bare kill by signal 9 as memory, and the prototype's toggles
+    "KILL_RULE", "GATEWAY_MEMORY_END", "LOAD_FACTS", "load_facts", "CHECK_READ_ROUTES",
+    "Q1_WINDOW",
+    # ... and the prototype's names the round replaced
+    "end_state", "HasProverEnd", "ended_by_ips", "ips_cause", "ips_memory", "ips_killed",
+    "_ips_end", "gateway_end_why", "HEDGED_KILL", "HEDGED_KILL_NO_COUNT", "HEDGED_GATEWAY_KILL",
+    "GATEWAY_END",
+]
+#: Removed calls and answers too generic to scan as one name (``died``, ``text``, ``noted``).
+REMOVED_SHAPES = [
+    "memory_error.died(", "watch.begin(", "watch.after(", ".noted(", "fill_memory.text(",
+    'Refused(404, "prover_died"',
 ]
 PATTERN = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(n) for n in REMOVED) + r")(?![A-Za-z0-9_])")
 
@@ -62,4 +79,7 @@ def test_no_removed_memory_name_is_left() -> None:
         for i, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
             for m in PATTERN.finditer(line):
                 found.append((str(path.relative_to(ROOT)), i, m.group(1)))
+            for shape in REMOVED_SHAPES:
+                if shape in line:
+                    found.append((str(path.relative_to(ROOT)), i, shape))
     assert not found, "\n".join(f"{p}:{i}: {n}" for p, i, n in found[:80])
