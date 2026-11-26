@@ -369,6 +369,13 @@ by decision 1, the kill rule below.)
     sweep finds the death through the pid Scala kept (at most one sweep interval);
   - a chunk whose prover printed Poly/ML's line, lived, and whose rollback then failed answers
     `session_poisoned`; the memory line is not named;
+  - a whole-document load (or the fill POST's load, or any reset) whose new prover is killed
+    while it starts: when the start fails at once, the reset fails and the load answers
+    `session_poisoned` (`discarded`, `new_session`, as a failed reset does; its text names a
+    backend failure, not the kill); when the prover is killed while it loads its theories,
+    Isabelle's `use_theories` waits on, and the call answers only when the reset's budget runs
+    out (`ISABELLE_TIMEOUT_SESSION_CREATE` + grace, 610 s), with the judged death (both seen live
+    in the prover-death round; a fix would be in the Scala backend, outside this design);
   - a step that returns between Poly/ML's "Run out of store" and its exit gets the living memory
     error (503 `rolled_back`: the prover lived when it answered), and the next call is told the
     death; both answers are true at their time;
