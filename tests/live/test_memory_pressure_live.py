@@ -1,10 +1,11 @@
 """The memory round's pressure test (design (B), sub-decision ⑤, owner 2026-11-25: "a").
 
 Opt-in and light: it runs only with ``ISABELLE_LIVE_PRESSURE=1``, against the main server of the
-local container recreated with a lowered memory limit (about 4–5 GB; the round's ``pressure.sh``
-writes the compose override, runs this module and restores the normal container). At that limit
-the override also lowers ``ISABELLE_MEMORY_PRESSURE_THRESHOLD`` (70 %) and the round's script caps
-the gateway JVM's heap (1 GB) for the test only: at 85 % of 5 GB the room above the threshold is
+local container recreated with a lowered memory limit (about 4–5 GB). Its driver is
+``tests/live/pressure.sh``, beside this module: it recreates the container with
+``tests/live/compose_pressure.yml``, runs this module, and restores the normal container on every
+exit. At that limit the override also lowers ``ISABELLE_MEMORY_PRESSURE_THRESHOLD`` (70 %) and the
+driver caps the gateway JVM's heap (1 GB) for the test only: at 85 % of 5 GB the room above the threshold is
 less than one session's start, and the launcher's 4 GB JVM heap alone fills the container, so the
 kernel, not the server, would decide (runs 1–3, 2026-11-25; ``docs/MEMORY.md`` §4, §13). One server,
 HOL sessions only, no build, no solver; permissive (it grows memory with ML in the text). It checks
@@ -41,7 +42,8 @@ from .support import Api, LiveSession, poly_pids
 pytestmark = [pytest.mark.permissive,
               pytest.mark.skipif(os.environ.get("ISABELLE_LIVE_PRESSURE") != "1",
                                  reason="the pressure test: ISABELLE_LIVE_PRESSURE=1 with the "
-                                        "container at a lowered memory limit (pressure.sh)")]
+                                        "container at a lowered memory limit "
+                                        "(tests/live/pressure.sh)")]
 
 OUT = Path(os.environ.get("ISABELLE_PRESSURE_OUT", "/app/logs/memory_pressure.json"))
 THRESHOLD = float(os.environ.get("ISABELLE_MEMORY_PRESSURE_THRESHOLD", "85"))

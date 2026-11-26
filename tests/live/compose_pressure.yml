@@ -1,0 +1,8 @@
+# The pressure test's default override (tests/live/pressure.sh): a 5 GB container, admission at 70 %.
+services:
+  isabelle-pool-server:
+    mem_limit: 5120m
+    memswap_limit: 5120m
+    environment:
+      ISABELLE_MEMORY_PRESSURE_THRESHOLD: "70"
+      ISABELLE_MEMORY_WARNING_THRESHOLD: "55"
