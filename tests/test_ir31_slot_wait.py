@@ -95,6 +95,9 @@ def test_srv34_nit_a_pid_that_changed_during_the_scan_is_not_judged(monkeypatch:
         def prover_alive(self) -> bool:
             return True
 
+        def prover_running(self) -> bool:
+            return True
+
     sess = _S()
 
     def scan(pids: Any) -> dict:

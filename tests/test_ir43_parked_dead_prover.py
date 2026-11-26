@@ -43,6 +43,9 @@ class _Sess:
     def prover_alive(self) -> bool:
         return False
 
+    def prover_running(self) -> bool:
+        return False
+
     def close(self) -> None:
         pass
 

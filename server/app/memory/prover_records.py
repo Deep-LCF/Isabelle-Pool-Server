@@ -9,7 +9,8 @@ methods off the session's worker (``session_memory``).
 - For a prover found dead, Isabelle's record of how it ended: the return code of its
   ``Terminated`` phase and Isabelle's words for it, read even when a line exists.
 - The cgroup's OOM-kill count when the prover was last seen alive (``ProverEndState.oom_seen``:
-  the session's start, each hooked call's start and end, each sweep) and when the end was found.
+  the session's start, each hooked call's start and end, each sweep; a sighting reads the count
+  first and counts only a prover the kernel does not record as dying) and when the end was found.
 
 A dead prover's record is read once and kept on the session (``ProverEndState.record``, the first
 read wins); the judge (``prover_judge``) gives every answer of that end from it, and its verdict

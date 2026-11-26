@@ -170,6 +170,9 @@ class _Session:
     def prover_alive(self):
         return None
 
+    def prover_running(self):
+        return None
+
     def check_prover_dead(self):
         return False
 

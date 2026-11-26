@@ -271,7 +271,12 @@ by decision 1, the kill rule below.)
     yet, the lines are read once more after 0.5 s: Isabelle delivers the last stderr lines on its
     dispatcher thread after the phase is set (as containerd reads its OOM record again after the
     exit). And the cgroup's OOM-kill count now, against its count when the prover was last seen
-    alive (at the session's start, each hooked call's start and end, each sweep). The judge's
+    alive (at the session's start, each hooked call's start and end, each sweep). A sighting
+    reads the count first, then `/proc`, and counts only a prover the kernel does not record as
+    dying (`memory_monitor.proc_running`: not state `Z` or `X`, no `PF_EXITING`, no SIGKILL
+    pending in `SigPnd` or `ShdPnd`); only a sighting sets that baseline, so a call's start with
+    the pid unknown sets none (the kernel raises the count before it queues its SIGKILL, and a
+    killed prover stays listed while it exits). The judge's
     verdict for the call that found the end is kept beside the record
     (`ProverEndState.verdict`), and the discard tells the next call that verdict: one judgment
     per death.
@@ -394,7 +399,12 @@ by decision 1, the kill rule below.)
   - the prover's start is the server's stamp, a little after the real start: a line printed in
     that gap is not part of its life (a prover is not out of store while it starts);
   - two OOM-count windows: the living memory error and big-step compare with the last facts the
-    server read, a death with the prover's last sighting alive; neither gives a wrong verdict;
+    server read, a death with the prover's last sighting alive. A sighting of a dying prover is
+    no sighting, so a kernel kill seen while its victim exits is still told as the kernel's. One
+    gap is left: a sighting whose count read falls after the kernel raised the count and whose
+    `/proc` reads fall before the kernel queued its SIGKILL (two adjacent statements of the
+    kernel's kill, microseconds) takes the risen count, and that death is told as a kill the
+    kernel did not count;
   - in the permissive mode a theory's own ML can print Poly/ML's words on its prover's stderr
     (where a theory can forge its verdict anyway): a line printed in the call reads as that call's
     memory error, and printed exit words read as a memory death when the prover then exits with

@@ -285,6 +285,7 @@ def test_a_fill_step_whose_prover_is_killed_ends_the_job_by_the_kill_rule(monkey
 
         mgr.memory.oom_kills = oom_kills  # type: ignore[attr-defined]
         _register(mgr, sess)
+        sess.prover_end_state.seen_alive(0)  # a sighting before the job: the kill rule's baseline
         job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
         await _until(lambda: job.task.done())
         return mgr

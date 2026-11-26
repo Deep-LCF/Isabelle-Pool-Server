@@ -115,6 +115,7 @@ def test_a_session_is_seen_alive_at_its_start(monkeypatch: Any) -> None:
     from tests.test_memory_batch3 import _FakeRaw  # noqa: PLC0415
     monkeypatch.setattr(_FakeRaw, "ml_pid", lambda self: "4242", raising=False)
     monkeypatch.setattr(session_memory, "proc_matches", lambda pid, st: True)
+    monkeypatch.setattr(session_memory, "proc_running", lambda pid, st: True)
     monkeypatch.setattr(session_memory, "read_starttime", lambda pid: 1)
     sm = _manager(pool_size=2, memory_on=False)
     sm.memory.oom_kills = lambda: 7  # type: ignore[method-assign]

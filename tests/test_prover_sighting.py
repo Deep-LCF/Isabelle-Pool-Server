@@ -31,10 +31,6 @@ from server.app.smallstep.internal_models import SmallStepExecuteResult
 from tests import prover_world as W
 from tests.test_memory_api import FACTS, api  # noqa: F401  (fixture)
 
-#: Until the sighting reads the kernel's dying records, count first, and only a real sighting
-#: sets the baseline.
-SIGHTING = pytest.mark.xfail(strict=True, reason="the sighting rule is not built yet")
-
 OK = SmallStepExecuteResult(success=True, output="", subgoals=[], execution_time=0.1)
 GONE = SmallStepExecuteResult(success=False, output="", subgoals=[], execution_time=0.1,
                               error="the prover has ended")
@@ -76,7 +72,6 @@ def proc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
-@SIGHTING
 @pytest.mark.parametrize("kw, running", [
     ({}, True),
     ({"state": "R"}, True),
@@ -100,7 +95,6 @@ def test_proc_running_reads_the_kernels_dying_records(proc: Path, kw: Dict[str, 
         assert mm.proc_matches(4242, START) is True  # the death check: still listed
 
 
-@SIGHTING
 def test_proc_running_is_false_for_a_pid_not_listed(proc: Path) -> None:
     assert mm.proc_running(4242, START) is False
 
@@ -145,7 +139,6 @@ def _on_proc(proc: Path) -> Any:
     return world, kernel, sm, s
 
 
-@SIGHTING
 @pytest.mark.parametrize("phase", ["pending", "exiting", "zombie"])
 def test_a_calls_end_that_sees_the_dying_victim_keeps_the_old_baseline(api: Any, proc: Path,
                                                                      phase: str) -> None:
@@ -168,7 +161,6 @@ def test_a_calls_end_that_sees_the_dying_victim_keeps_the_old_baseline(api: Any,
     assert body.get("memory_cause") == "kernel_oom_kill" and NO_KILL not in str(body), body
 
 
-@SIGHTING
 @pytest.mark.parametrize("phase", ["pending", "exiting", "zombie"])
 def test_the_sweep_that_sees_the_dying_victim_keeps_the_old_baseline(proc: Path,
                                                                      phase: str) -> None:
@@ -217,7 +209,6 @@ def test_a_sighting_after_another_processes_oom_kill_still_moves_the_baseline(
     assert body.get("error_kind") == "prover_died" and body.get("memory_cause") == "unknown", body
 
 
-@SIGHTING
 def test_the_count_is_read_before_the_proc_check(api: Any, proc: Path,
                                                 monkeypatch: pytest.MonkeyPatch) -> None:
     """The kernel's kill lands just after the call's end has read /proc: the sighting's count is
@@ -250,7 +241,6 @@ def test_the_count_is_read_before_the_proc_check(api: Any, proc: Path,
     assert body.get("memory_cause") == "kernel_oom_kill", body
 
 
-@SIGHTING
 def test_the_known_limit_a_sighting_inside_the_kernels_kill(api: Any, proc: Path,
                                                            monkeypatch: pytest.MonkeyPatch) -> None:
     """The known limit (``docs/MEMORY.md`` §8): the sighting reads the count after the kernel
@@ -303,7 +293,6 @@ def _world(monkeypatch: Any, pid_known: bool = True) -> Any:
     return world, sm, s
 
 
-@SIGHTING
 def test_a_kernel_kill_during_a_call_is_told_at_the_next_call(api: Any, monkeypatch: Any) -> None:
     """The kernel kills the prover during a call that then ends normally; the prover is still
     listed at the call's end, dying. The next call finds it reaped: the kernel's kill."""
@@ -323,7 +312,6 @@ def test_a_kernel_kill_during_a_call_is_told_at_the_next_call(api: Any, monkeypa
     assert body.get("memory_cause") == "kernel_oom_kill", body
 
 
-@SIGHTING
 def test_a_kernel_kill_of_an_idle_prover_is_told_by_the_sweep(monkeypatch: Any) -> None:
     """The same at the sweep: a sweep that finds the idle victim dying makes no sighting."""
     world, sm, s = _world(monkeypatch)
@@ -339,7 +327,6 @@ def test_a_kernel_kill_of_an_idle_prover_is_told_by_the_sweep(monkeypatch: Any) 
     assert NO_KILL not in str(gone), str(gone)
 
 
-@SIGHTING
 def test_a_first_call_with_the_pid_unknown_takes_no_sighting(api: Any, monkeypatch: Any) -> None:
     """A session whose pid was not known at its start was never seen alive; its prover was killed
     by the kernel before the first call, which finds the death through the session phase. The

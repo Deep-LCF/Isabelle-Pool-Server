@@ -27,7 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
 from server.app.core.config import Repl
 from server.app.core.logging import get_logger
 from server.app.smallstep.internal_models import SessionStatus
-from server.app.memory.memory_monitor import proc_matches, read_starttime, rss_tree
+from server.app.memory.memory_monitor import proc_matches, proc_running, read_starttime, rss_tree
 from server.app.gateway.threaded_backend import T, ThreadedBackend
 from server.app.memory import oom_ranking
 from server.app.memory.prover_records import ProverEndState
@@ -249,6 +249,14 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
             return None
         return proc_matches(self.ml_pid, self.ml_starttime)
 
+    def prover_running(self) -> Optional[bool]:
+        """A sighting: None until the pid is known; else whether THAT process runs and the
+        kernel does not record it as dying (``proc_running``). A dying prover is still listed
+        (``prover_alive``), so it is neither a sighting nor a death until it is reaped."""
+        if self.ml_pid is None:
+            return None
+        return proc_running(self.ml_pid, self.ml_starttime)
+
     def check_prover_dead(self, timeout: float = 5.0) -> bool:
         """Request-path death check (plan-review f1fb31a B1): ``/proc`` + start
         time when the pid is known; otherwise Isabelle's ``Session.phase`` via
@@ -319,8 +327,8 @@ def prover_dead(session: Any) -> bool:
 
 
 def prover_seen_alive(session: Any) -> bool:
-    """True only when the pid is known AND its process exists (a sighting, ``/proc`` only)."""
-    return isinstance(session, SessionMemoryMixin) and session.prover_alive() is True
+    """A sighting: the pid is known AND that process runs, not dying (``prover_running``)."""
+    return isinstance(session, SessionMemoryMixin) and session.prover_running() is True
 
 
 def check_prover_dead(session: Any) -> bool:

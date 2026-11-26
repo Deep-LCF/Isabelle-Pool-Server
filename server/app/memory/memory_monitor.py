@@ -227,6 +227,35 @@ def proc_matches(pid: int, starttime: Optional[int]) -> bool:
     return read_starttime(pid) == starttime
 
 
+#: ``PF_EXITING`` in the flags field of /proc/<pid>/stat (include/linux/sched.h).
+_PF_EXITING = 0x4
+#: SIGKILL (signal 9) in the SigPnd/ShdPnd masks of /proc/<pid>/status (bit signal - 1).
+_SIGKILL_BIT = 1 << 8
+
+
+def proc_running(pid: int, starttime: Optional[int]) -> bool:
+    """True only while ``pid`` is listed with ``starttime`` and the kernel does not record it as
+    dying: not a zombie or dead (state ``Z``, ``X``), not exiting (``PF_EXITING``), no SIGKILL
+    pending (``SigPnd``, ``ShdPnd``). The kernel raises the cgroup's OOM-kill count before it
+    queues its SIGKILL (mm/oom_kill.c), so a process seen running after the count was read was
+    not yet the victim of a kill that count holds. Unreadable: False (no sighting)."""
+    fields = process_tree.stat_fields(pid, _PROC_ROOT)
+    try:
+        state, flags, start = fields[0], int(fields[6]), int(fields[19])  # type: ignore[index]
+    except (TypeError, IndexError, ValueError):
+        return False
+    if (starttime is not None and start != starttime) or state in ("Z", "X", "x") \
+            or flags & _PF_EXITING:
+        return False
+    try:
+        with open(f"{_PROC_ROOT}/{pid}/status", "r", encoding="utf-8") as fh:
+            masks = [int(v, 16) for k, _, v in (ln.partition(":") for ln in fh)
+                     if k in ("SigPnd", "ShdPnd")]
+    except (OSError, ValueError):
+        return False
+    return len(masks) == 2 and not any(m & _SIGKILL_BIT for m in masks)
+
+
 def read_rss(pid: int) -> Optional[int]:
     """Resident set size of one process in bytes (``VmRSS`` from
     /proc/<pid>/status); None when the process is gone or unreadable."""

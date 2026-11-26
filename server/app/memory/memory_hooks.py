@@ -13,7 +13,9 @@ loop), right around the call, so a death is found before any undo or reset in th
 
 Each time the prover is seen alive (``/proc``, its pid known: at the call's start and end), the
 cgroup's OOM-kill count is kept on the session (``ProverEndState.seen_alive``): a later kill by
-signal 9 is a memory death only when the count rose since then (``prover_judge``).
+signal 9 is a memory death only when the count rose since then (``prover_judge``). A sighting
+reads the count first and counts only a prover the kernel does not record as dying
+(``session_memory.prover_seen_alive``); only a sighting sets that baseline.
 
 A prover found dead is judged once (``ended``): its records are read and kept on the session
 (``prover_records``, the first read wins), the judge (``prover_judge``) gives the answer, kept
@@ -81,11 +83,12 @@ def answer(verdict: Verdict) -> SessionError:
 
 
 def seen_alive(session: Any, manager: Any, oom_count: Optional[int] = None) -> None:
-    """The prover is seen alive now (``/proc``): the cgroup's OOM-kill count of this sighting
-    (``oom_count``, read now when None) is the baseline of a later kill."""
+    """The prover is seen alive now (``/proc``, running and not dying): the cgroup's OOM-kill
+    count of this sighting (``oom_count``, read now when None, always before the ``/proc`` check:
+    the kernel raises the count before its kill) is the baseline of a later kill."""
+    count = prover_records.oom_count(manager) if oom_count is None else oom_count
     if prover_seen_alive(session):
-        session.prover_end_state.seen_alive(
-            prover_records.oom_count(manager) if oom_count is None else oom_count)
+        session.prover_end_state.seen_alive(count)
 
 
 #: ``Popen.returncode`` of a JVM killed by signal 9 (directly, or through its launcher's shell).
@@ -158,10 +161,7 @@ def run_with_memory_hooks(
     trigger = Trigger(what=call.what, reports=call.reports, since=began, ran=False)
     if prover_dead(session):
         raise ended(session, session_manager, trigger)
-    if state.oom_seen is None:  # never seen alive (its pid not known yet): the call's start
-        state.seen_alive(oom_start)
-    else:
-        seen_alive(session, session_manager, oom_start)
+    seen_alive(session, session_manager, oom_start)  # a sighting only with its pid known
     trigger = dataclasses.replace(trigger, ran=True)
     try:
         result = fn()

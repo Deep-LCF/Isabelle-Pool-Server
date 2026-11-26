@@ -1,6 +1,6 @@
 """The prover-death answer on every route (``docs/MEMORY.md``, "A prover's death"): death events
 by the routes, through the real routes and a real ``SessionManager``, with a fake prover at the
-session's seam (``prover_alive``, ``store_lines_since``, ``prover_end``).
+session's seam (``prover_alive``, ``prover_running``, ``store_lines_since``, ``prover_end``).
 
 Each cell's expected answer:
 
@@ -137,6 +137,7 @@ def _session(sm: SessionManager, p: Prover) -> MemoryAwareSession:
     s.acquire_lease("lease-1")
     s.ml_pid = 999  # the pid is known: /proc is the liveness read (here: the fake's)
     s.prover_alive = lambda: p.alive  # type: ignore[method-assign]
+    s.prover_running = lambda: p.alive  # type: ignore[method-assign]  # never dying in this fake
     s.store_lines_since = p.store_lines_since  # type: ignore[method-assign,assignment]
     s.prover_end = p.prover_end  # type: ignore[method-assign,assignment]
     s.read_memory = lambda now=None: False  # type: ignore[method-assign]

@@ -262,6 +262,9 @@ class _Session(SessionMemoryMixin):
     def prover_alive(self):
         return None
 
+    def prover_running(self):
+        return None
+
     def check_prover_dead(self, timeout=5.0):
         return self.dead
 

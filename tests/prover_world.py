@@ -180,7 +180,7 @@ def install(monkeypatch: Any, *worlds: World) -> None:
 
     monkeypatch.setattr(session_memory, "proc_matches", lambda pid, st: alive(pid))
     monkeypatch.setattr(session_memory, "proc_running",
-                        lambda pid, st: any(w.running(pid) for w in worlds), raising=False)
+                        lambda pid, st: any(w.running(pid) for w in worlds))
     monkeypatch.setattr(session_memory, "read_starttime", lambda pid: 1)
     monkeypatch.setattr(memory_monitor, "proc_matches", lambda pid, st: alive(pid))
     monkeypatch.setattr(memory_policy, "rss_tree",
