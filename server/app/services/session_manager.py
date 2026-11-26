@@ -56,6 +56,9 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         self._lock = threading.Lock()
         # tags of the backend creations in flight (backend_reaper.py), under _lock
         self._creating_tags: Set[str] = set()
+        # one admission or relief at a time (memory_plan): held by the worker thread that runs
+        # it; taken before _lock, never after
+        self.relief_lock = threading.RLock()
         self._cleanup_task: Optional[asyncio.Task] = None
 
         # Container-aware memory management (replaces the old Scala JVM-heap

@@ -256,10 +256,11 @@ class SessionManagerHelpersMixin:
     def _relieve_memory_pressure(self, where: str) -> Any:
         """The sweep's relief at critical: the one procedure a create runs too
         (``memory_plan.relieve``: idle sessions with no lease closed one at a time, the largest
-        first, a fresh reading after each, until the reading admits). Returns the last reading.
-        Synchronous: call it in a worker thread. Leased sessions are never touched."""
-        snap, _admitted = memory_plan.relieve(self, where, "sweep")
-        return snap
+        first, a fresh reading after each, until the reading admits). Returns the last reading,
+        or None when another relief or admission was running (it reads after each of its closes;
+        the sweep does not wait for it). Synchronous: call it in a worker thread. Leased sessions
+        are never touched."""
+        return memory_plan.relieve_unless_running(self, where, "sweep")
 
     # ----- read-only info / reporting + idle cleanup loop -----------------
     def list_sessions(self, *, include_lease: bool = False) -> List[Dict[str, Any]]:

@@ -11,10 +11,16 @@ rules and their reasons: ``docs/MEMORY.md``, "Admission" and "Relief").
   session's prover runs, so each create's reading includes the previous create's prover.
 - **Relief** (``relieve``): one procedure for a create the reading refuses and for the sweep at
   critical. Idle sessions with no lease are closed one at a time, the largest first (RSS, read
-  fresh; the heap where no RSS can be read), with a fresh reading after each, until the reading
-  admits. A close that failed to stop its prover stops the relief (``relief_stopped``). When the
-  host itself is under its floor and the idle sessions' memory cannot lift it, nothing is closed:
-  IPS never closes its sessions for memory other processes hold.
+  fresh; the heap where no RSS can be read), with a fresh reading after each (also after a
+  candidate that was skipped: closed by another path, leased or busy), until the reading admits.
+  A close that failed to stop its prover stops the relief (``relief_stopped``). When the host
+  itself is under its floor and the idle sessions' memory cannot lift it, nothing is closed: IPS
+  never closes its sessions for memory other processes hold.
+- **One admission or relief at a time** (``manager.relief_lock``, held by the worker thread that
+  runs it, so a cancelled create's thread keeps it until its closes end): each reads after the
+  other's closes. The sweep does not wait for it: while another admission or relief runs, the
+  sweep skips its relief (``relieve_unless_running``). A create cancelled while its thread waits
+  for the lock does nothing once it holds it. Lock order: ``relief_lock``, then the pool's lock.
 """
 
 from __future__ import annotations
@@ -22,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import threading
 from typing import Any, AsyncIterator, List, Optional, Tuple
 
 from server.app.core import metrics
@@ -118,7 +125,27 @@ def relieve(manager: Any, where: str, purpose: str) -> Tuple[MemorySnapshot, boo
     time, the largest first, with a fresh reading after each, until the reading admits; a close
     that failed to stop its prover stops it; nothing is closed for memory others hold. Returns the
     last reading and whether it admits. ``purpose`` (``create`` or ``sweep``) is recorded with
-    each close. Synchronous: call it in a worker thread. Leased sessions are never touched."""
+    each close. Synchronous: call it in a worker thread. Leased sessions are never touched. Holds
+    ``manager.relief_lock`` (one admission or relief at a time)."""
+    with manager.relief_lock:
+        return _relieve(manager, where, purpose)
+
+
+def relieve_unless_running(manager: Any, where: str, purpose: str) -> Optional[MemorySnapshot]:
+    """The sweep's relief: skipped (None) while another relief or admission runs, which reads
+    after each of its closes and stops at the same reading; else ``relieve``'s last reading.
+    Synchronous."""
+    if not manager.relief_lock.acquire(blocking=False):
+        logger.info("relief skipped where=%s: another relief or admission runs", where)
+        return None
+    try:
+        return _relieve(manager, where, purpose)[0]
+    finally:
+        manager.relief_lock.release()
+
+
+def _relieve(manager: Any, where: str, purpose: str) -> Tuple[MemorySnapshot, bool]:
+    """``relieve``'s body; the caller holds ``manager.relief_lock``."""
     snap = manager.memory.read()
     if manager.memory.can_admit(snap):
         return snap, True
@@ -137,7 +164,10 @@ def relieve(manager: Any, where: str, purpose: str) -> Tuple[MemorySnapshot, boo
     for sid, size in idle:
         before = snap
         closed, failed = close_one(manager, sid, RELIEF_WHY, "memory")
-        if not closed:
+        if not closed:  # leased, busy or closed by another path meanwhile: read again
+            snap = manager.memory.read()
+            if manager.memory.can_admit(snap):
+                break
             continue
         snap = manager.memory.read()
         safety_net.record("relief", session_id=str(sid), purpose=purpose,
@@ -181,9 +211,19 @@ def _make_room(manager: Any, where: str) -> None:
     logger.debug("pool room made where=%s", where)
 
 
-def _admit(manager: Any, where: str) -> None:
+def _admit(manager: Any, where: str, gone: Optional[threading.Event] = None) -> None:
     """A create's admission, before any prover starts (synchronous; the caller holds the create
-    turn): the pool by count, then the memory on a fresh reading with the relief when it refuses."""
+    turn): the pool by count, then the memory on a fresh reading with the relief when it refuses.
+    Holds ``manager.relief_lock`` for its whole run, so a cancelled create's thread keeps it until
+    it ends; ``gone`` set (the create was cancelled before the lock was free): nothing is done."""
+    with manager.relief_lock:
+        if gone is not None and gone.is_set():
+            logger.info("admission skipped where=%s: its create was cancelled", where)
+            return
+        _admit_locked(manager, where)
+
+
+def _admit_locked(manager: Any, where: str) -> None:
     with manager._lock:  # pylint: disable=protected-access
         idle, excess = _idle_in_order(manager), _excess(manager)
     if excess > len(idle):  # refused at once, nothing closed
@@ -218,4 +258,9 @@ async def admit_create(manager: Any, where: str) -> None:
     """A create's admission (see the module); the caller holds ``create_turn``. Raises 503
     ``pool_full`` or ``memory_pressure`` (``retry: unknown``, the facts); returns when admitted,
     and the caller reserves the pool place with no await in between."""
-    await asyncio.to_thread(_admit, manager, where)
+    gone = threading.Event()
+    try:
+        await asyncio.to_thread(_admit, manager, where, gone)
+    except BaseException:
+        gone.set()  # a cancelled create: its thread, once it holds the lock, does nothing
+        raise
