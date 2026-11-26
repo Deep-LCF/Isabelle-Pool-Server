@@ -1,5 +1,13 @@
 """Execution: small-step commands, diagnostics, verify_chunk, whole-document load,
-sledgehammer (tip and positioned), big-step builds, and the chunk-report renderer."""
+sledgehammer (tip and positioned), big-step builds, and the chunk-report renderer.
+
+A timed-out answer (``retry: larger_timeout``: a step, a chunk, a document load, a diagnostic, a
+tip sledgehammer, a big-step build) also carries the memory facts the server has, since neither
+the server nor Isabelle records why a run was slow: ``memory_state`` (the server's memory tier on
+a fresh reading when the call ended), ``heap_mb`` and ``probe_age_s`` (the session's prover's
+latest ML heap from Isabelle's statistics stream and its age; None for a big-step build). They
+are None on every other answer. The client repeats no call: whether a larger timeout helps is
+the caller's choice."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -55,6 +63,9 @@ class ExecutionMixin(ClientBase):
         *,
         lease_id: str | None = None,
     ) -> dict[str, Any]:
+        """Run one small-step command. A failure says why (``error``), what it left (``state``)
+        and whether a retry helps (``retry``); a timed-out step (``retry: larger_timeout``) also
+        carries ``memory_state``, ``heap_mb`` and ``probe_age_s`` (see the module docstring)."""
         budget = timeout if timeout is not None else self.timeout
         response = await self._request(
             "POST",
@@ -85,7 +96,9 @@ class ExecutionMixin(ClientBase):
         right call when ``verify_chunk`` would discard ``thm``/search output.
 
         Code-executing / IO commands (``ML``, ``setup``, ``*_file``, ...) are rejected by the
-        server with HTTP 422. Returns ``{success, output, error, execution_time}``.
+        server with HTTP 422. Returns ``{success, output, error, execution_time}``; a timed-out
+        diagnostic (``retry: larger_timeout``) also carries ``memory_state``, ``heap_mb`` and
+        ``probe_age_s`` (see the module docstring).
         """
         budget = timeout if timeout is not None else self.timeout
         response = await self._request(
@@ -112,7 +125,9 @@ class ExecutionMixin(ClientBase):
         Returns a per-command status report in source order:
         ``{success, timed_out, stuck_line, commands: [{index, line, kind, status,
         messages}], execution_time}``. On timeout the report is partial and ``stuck_line``
-        names the still-``running`` command (the likely loop) — no intermediate timeouts.
+        names the still-``running`` command (the likely loop) — no intermediate timeouts. A
+        timed-out chunk (``retry: larger_timeout``) also carries ``memory_state``, ``heap_mb``
+        and ``probe_age_s`` (see the module docstring).
         """
         budget = timeout if timeout is not None else self.timeout
         response = await self._request(
@@ -158,7 +173,9 @@ class ExecutionMixin(ClientBase):
         state stays for inspection). The report is also retained server-side and
         queryable via :meth:`get_last_report`.
 
-        Returns ``{success, theory, output, error, execution_time, report}``.
+        Returns ``{success, theory, output, error, execution_time, report}``; a timed-out load
+        (``retry: larger_timeout``) also carries ``memory_state``, ``heap_mb`` and
+        ``probe_age_s`` (see the module docstring).
         """
         budget = timeout if timeout is not None else self.timeout
         response = await self._request(
@@ -224,7 +241,9 @@ class ExecutionMixin(ClientBase):
         """Run Isabelle's sledgehammer on the current proof goal.
 
         Returns a dict with keys: success (bool), suggestions (list of strings),
-        raw_output (str), execution_time (float), outcome, method, rests_on_sorry.
+        raw_output (str), execution_time (float), outcome, method, rests_on_sorry; a timed-out
+        run (``retry: larger_timeout``) also carries ``memory_state``, ``heap_mb`` and
+        ``probe_age_s`` (see the module docstring).
 
         ``success`` and ``outcome == "proved"`` only for a suggestion whose own closed theorem
         holds no ``sorry`` (design A: Isabelle's oracles of the theorem the suggestion closes at
@@ -398,6 +417,9 @@ class ExecutionMixin(ClientBase):
         dependencies: list[str] | None = None,
         timeout: float = 300.0,
     ) -> httpx.Response:
+        """Build the theory with ``isabelle build`` on the server. A build that timed out with
+        its full time answers 200 ``retry: larger_timeout`` with ``memory_state`` (the server's
+        tier when it ended; ``heap_mb`` and ``probe_age_s`` are None: no session)."""
         payload: dict[str, Any] = {
             "theory_name": theory_name,
             "field": field,

@@ -27,6 +27,7 @@ from mcp.server.fastmcp import Context
 from ..common import dump_json as _j
 from ..common import is_not_found, translate_http_error
 from ..common.connections import run_http, run_stdio
+from ..common.memory_advice import timeout_advice, timeout_line
 from ..common.proof_search import sledgehammer_answer
 from .config import Config
 from .headers import attempt_prefix, field_for, header_fields, header_text
@@ -57,10 +58,15 @@ def _verdict(load: Dict[str, Any], lost: str = LOST_FILE) -> Dict[str, Any]:
     report's (a strict refusal reset the document after a clean report), with error_kind, the
     state it left, the retry, its note and the failed-proof and oracle rows; only those set. A
     discarded session (its prover died; the MCP dropped it, MCP4-1) gets ``lost`` as advice."""
-    keys = ("error", "error_kind", "state", "retry", "note", "failed_proofs", "oracles")
+    keys = ("error", "error_kind", "state", "retry", "note", "failed_proofs", "oracles",
+            "memory_state", "heap_mb", "probe_age_s")
     out = {k: load[k] for k in keys if load.get(k) not in (None, [])}
-    if load.get("state") == "discarded":
-        out["advice"] = [lost]
+    advice = [lost] if load.get("state") == "discarded" else []
+    critical = timeout_line(load, TOOLS.memory_status)  # a timeout at critical memory
+    if critical:
+        advice.append(critical)
+    if advice:
+        out["advice"] = advice
     return out
 
 
@@ -222,8 +228,9 @@ async def isabelle_query(file_path: str, command: str, ctx: Optional[Context] = 
     setup, *_file, ...) are rejected. Transient: the proof script is untouched.
     """
     binding, _ = await _bound_synced(file_path, ctx)
-    return _j(await pool.read(
-        binding, lambda c, sid: c.diagnostic(sid, command, lease_id=binding.lease_id)))
+    return _j(timeout_advice(await pool.read(
+        binding, lambda c, sid: c.diagnostic(sid, command, lease_id=binding.lease_id)),
+        TOOLS.memory_status))
 
 
 @synced_tool()
@@ -293,8 +300,9 @@ async def isabelle_sledgehammer(
     """
     binding, _ = await _bound_synced(file_path, ctx)
     if line is None:
-        return _j(sledgehammer_answer(await pool.read(
-            binding, lambda c, sid: c.sledgehammer(sid, timeout_s=timeout_s, lease_id=binding.lease_id))))
+        return _j(timeout_advice(sledgehammer_answer(await pool.read(
+            binding, lambda c, sid: c.sledgehammer(sid, timeout_s=timeout_s, lease_id=binding.lease_id))),
+            TOOLS.memory_status))
     return _j(sledgehammer_answer(await pool.read(
         binding,
         lambda c, sid: c.sledgehammer_at(sid, line, subgoal=subgoal, timeout_s=timeout_s,

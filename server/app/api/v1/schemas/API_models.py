@@ -18,7 +18,7 @@ from server.app.api.v1.schemas.heap_models import (  # noqa: F401  pylint: disab
     HeapGroupsResponse, HeapListResponse, HeapManifestResponse, HeapTheoryFile,
 )
 from .answer_fields import (ANSWER_ERROR, ANSWER_NOTE, ANSWER_RETRY, ANSWER_STATE, BIGSTEP_TIMEOUT,
-                            NO_WALK)
+                            NO_WALK, TIMEOUT_HEAP_MB, TIMEOUT_MEMORY_STATE, TIMEOUT_PROBE_AGE)
 # The sledgehammer models live in automation_models.py (size gate); re-exported for older imports.
 from .automation_models import (  # noqa: F401  pylint: disable=unused-import
     SledgehammerAtRequest, SledgehammerAtResponse, SledgehammerRequest, SledgehammerResponse)
@@ -235,6 +235,9 @@ class DocumentLoadResponse(BaseModel):
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)
     retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
     note: Optional[str] = Field(default=None, description=ANSWER_NOTE)
+    memory_state: Optional[str] = Field(default=None, description=TIMEOUT_MEMORY_STATE)
+    heap_mb: Optional[float] = Field(default=None, description=TIMEOUT_HEAP_MB)
+    probe_age_s: Optional[float] = Field(default=None, description=TIMEOUT_PROBE_AGE)
 
 
 _ML_MODE = ("The server's mode (MD2): 'strict' (ISABELLE_ALLOW_ML_COMMANDS=false; training "
@@ -267,6 +270,9 @@ class CommandResponse(BaseModel):
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)
     retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
     note: Optional[str] = Field(default=None, description=ANSWER_NOTE)
+    memory_state: Optional[str] = Field(default=None, description=TIMEOUT_MEMORY_STATE)
+    heap_mb: Optional[float] = Field(default=None, description=TIMEOUT_HEAP_MB)
+    probe_age_s: Optional[float] = Field(default=None, description=TIMEOUT_PROBE_AGE)
 
 
 class ProofStateResponse(BaseModel):
@@ -344,6 +350,9 @@ class DiagnosticResponse(BaseModel):
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)  # a failure: unchanged
     retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
     execution_time: float
+    memory_state: Optional[str] = Field(default=None, description=TIMEOUT_MEMORY_STATE)
+    heap_mb: Optional[float] = Field(default=None, description=TIMEOUT_HEAP_MB)
+    probe_age_s: Optional[float] = Field(default=None, description=TIMEOUT_PROBE_AGE)
 
 
 class CommandMessage(BaseModel):
@@ -516,6 +525,9 @@ class ChunkVerifyResponse(BaseModel):
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)
     retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
     note: Optional[str] = Field(default=None, description=ANSWER_NOTE)
+    memory_state: Optional[str] = Field(default=None, description=TIMEOUT_MEMORY_STATE)
+    heap_mb: Optional[float] = Field(default=None, description=TIMEOUT_HEAP_MB)
+    probe_age_s: Optional[float] = Field(default=None, description=TIMEOUT_PROBE_AGE)
 
 class ParseTheoryHeaderRequest(BaseModel):
     text: str

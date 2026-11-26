@@ -10,6 +10,11 @@
   a build only; a call on a session the caller holds is never refused for memory, and no fact
   promises that the call's text fits in memory (re-audit MCP3-4).
 
+- ``timeout_line``: a timed-out answer (``retry: larger_timeout``) carries the memory tier when
+  the call ended (``memory_state``) and the prover's latest heap (``heap_mb``, ``probe_age_s``):
+  one line when the tier was critical (a slow run can be memory pressure, not the text). The
+  call is never repeated.
+
 Facts only: no line names a time to wait (no timer; the caller reads the memory check first,
 owner decision 3), and none names a server path (decision D4: the agent calls the MCP's tools).
 """
@@ -69,6 +74,22 @@ def scope_lines(body: Dict[str, Any], tools: "ToolNames") -> List[str]:
     text = SCOPE_TEXT.get(str(scope), SCOPE_TEXT["unknown"])
     return [text.format(memory_status=tools.memory_status)] + [
         ln for ln in (probe_line(body),) if ln]
+
+
+#: The memory facts of a timed-out answer (the server's ``memory/timeout_facts.py``).
+TIMEOUT_FIELDS = ("memory_state", "heap_mb", "probe_age_s")
+TIMEOUT_CRITICAL = (
+    "The server's memory was critical when this call ended (memory_state critical): a slow run "
+    "can be memory pressure, not the text. {memory_status} shows the memory now; whether and "
+    "when to call again with a larger timeout is yours to decide (nothing repeats the call).")
+
+
+def timeout_line(body: Dict[str, Any], memory_status: str) -> Optional[str]:
+    """One line for a timed-out answer whose memory tier was critical when the call ended;
+    None otherwise."""
+    if body.get("retry") == "larger_timeout" and body.get("memory_state") == "critical":
+        return TIMEOUT_CRITICAL.format(memory_status=memory_status)
+    return None
 
 
 #: Why the server would refuse a new session now (``admission.sessions.<field>.reason``).

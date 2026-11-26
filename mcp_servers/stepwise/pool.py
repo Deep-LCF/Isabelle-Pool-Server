@@ -25,6 +25,7 @@ from ..common import (
     translate_http_error,
 )
 from ..common.connections import Connections, close_when_free
+from ..common.memory_facts import TIMEOUT_FIELDS
 from .config import TOOLS, Config
 
 
@@ -255,6 +256,8 @@ class SessionPool(GymClientMixin):
                         "used_sorry": rep.get("used_sorry"),
                         "n_failed": sum(1 for x in cmds if x.get("status") == "failed"),
                         "n_running": sum(1 for x in cmds if x.get("status") == "running"),
+                        # a timed-out chunk's memory facts, as the server gives them
+                        **{k: rep.get(k) for k in ("retry", *TIMEOUT_FIELDS) if rep.get(k) is not None},
                     }
                 except httpx.HTTPStatusError as e:
                     # A memory 503 (the create is the gated call) becomes the

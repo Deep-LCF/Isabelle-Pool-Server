@@ -12,7 +12,9 @@ from server.app.smallstep.session_ops import (
     global_facts_wait_s, op_wait_s, read_wait_s, run_op)
 
 from ..answers import failure_response
-from ..deps import EditingSession, LeasedSession
+from server.app.memory.timeout_facts import timeout_facts
+
+from ..deps import EditingSession, LeasedSession, SessionManagerDep
 from ..schemas.API_models import (
     DiagnosticRequest,
     DiagnosticResponse,
@@ -26,7 +28,8 @@ logger = get_logger(__name__)
 
 
 @router.post("/api/v1/sessions/{session_id}/diagnostic", response_model=DiagnosticResponse)
-async def run_diagnostic(request: DiagnosticRequest, session: EditingSession):
+async def run_diagnostic(request: DiagnosticRequest, session: EditingSession,
+                         session_manager: SessionManagerDep):
     """Run a single READ-ONLY diagnostic command (thm, term, find_theorems, print_*, ...)
     and return its output. The command runs transiently and does not alter the proof. Input
     is gatekept by the DiagnosticRequest validator (allowlist of diagnostic keywords + denylist
@@ -52,6 +55,7 @@ async def run_diagnostic(request: DiagnosticRequest, session: EditingSession):
         state=None if ok else State.UNCHANGED.value,
         retry=None if ok else retry.value,
         execution_time=float(getattr(result, "execution_time", 0.0) or 0.0),
+        **await timeout_facts(session_manager, session, None if ok else retry.value),
     )
 
 

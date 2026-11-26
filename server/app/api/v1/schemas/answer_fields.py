@@ -29,3 +29,16 @@ BIGSTEP_TIMEOUT = (
 ANSWER_RETRY =("Whether a retry can help: safe | after_seconds | larger_timeout | change_input | "
                 "new_session | check_state | never | unknown (the server cannot tell; the caller "
                 "decides from the facts); null on success.")
+
+# A timed-out answer's memory facts (``memory/timeout_facts.py``): the server cannot tell why a run
+# was slow, so it gives what it has and the caller decides.
+TIMEOUT_MEMORY_STATE = (
+    "Only when retry is larger_timeout: the server's memory tier (ok | warning | critical | "
+    "unknown) on a fresh reading when the call ended. Neither the server nor Isabelle records why "
+    "a run was slow; this and the heap reading are the facts the server has, and the caller "
+    "decides whether a larger timeout or less memory pressure comes first. null otherwise.")
+TIMEOUT_HEAP_MB = (
+    "Only when retry is larger_timeout: the session's prover's latest ML heap (Poly/ML "
+    "size_heap, MB) from Isabelle's statistics stream; null when none was read, and for a "
+    "big-step build (no session).")
+TIMEOUT_PROBE_AGE = "The age (s) of that heap reading; null with heap_mb."

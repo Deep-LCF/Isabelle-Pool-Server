@@ -30,6 +30,7 @@ from ..outcomes import (
     document_outcome, enter_note, session_note, step_outcome)
 from ..deps import EditingSession, LeasedSession, SessionManagerDep
 from server.app.memory import prover_records
+from server.app.memory.timeout_facts import timeout_facts
 from server.app.memory.memory_hooks import (
     died_text,
     first_error_text,
@@ -115,6 +116,7 @@ async def execute_command(
         state=state, retry=retry,
         note=session_note(session, state, retry,
                           KEPT_NOTE if state == State.KEPT.value else verdict.note),
+        **await timeout_facts(session_manager, session, retry),
     )
 
 
@@ -212,6 +214,7 @@ async def verify_chunk(
         error=chunk_error,
         error_kind=error_kind,
         state=state, retry=retry, note=session_note(session, state, retry, verdict.note),
+        **await timeout_facts(session_manager, session, retry),
     )
 
 
@@ -291,6 +294,7 @@ async def load_document(
         report=report if request.report else None,
         state=state, retry=retry,
         note=KEPT_RUNNING_NOTE if state == State.KEPT.value and kept_running else verdict.note,
+        **await timeout_facts(session_manager, session, retry),
     )
 
 
@@ -382,6 +386,7 @@ async def execute_big_step(request: BigStepTheoryRequest, session_manager: Sessi
         theory_verified=result.theory_verified,
         used_sorry=None, oracles=None, failed_proofs=None,  # no walk ran (isolation B4, P2)
         state=state, retry=retry, note=note,
+        **await timeout_facts(session_manager, None, retry),  # no session: the tier only
     )
 
 

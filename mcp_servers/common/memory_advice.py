@@ -48,6 +48,7 @@ from .memory_facts import (  # noqa: F401  (SCOPE_TEXT, probe_line re-exported)
     admission_lines,
     probe_line,
     scope_lines,
+    timeout_line,
 )
 from .registry import KIND_SCRATCH, KIND_THEORY, Entry, SessionRegistry
 
@@ -506,3 +507,15 @@ def with_reminder(out: Any, note: str) -> Any:
         obj["memory_reminder"] = note
         return json.dumps(obj, default=str)
     return out + "\n\n" + note
+
+
+def timeout_advice(body: Any, memory_status: str) -> Any:
+    """A JSON answer as it is, with one ``advice`` line when it timed out while the server's
+    memory was critical (``memory_facts.timeout_line``); never a repeated call."""
+    if not isinstance(body, dict):
+        return body
+    line = timeout_line(body, memory_status)
+    if line is None:
+        return body
+    advice = list(body["advice"]) if isinstance(body.get("advice"), list) else []
+    return {**body, "advice": advice + [line]}

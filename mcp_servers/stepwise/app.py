@@ -17,7 +17,8 @@ from client.async_client import PoolAsyncClient
 
 from ..common import is_discarded, is_lost, make_guard
 from ..common.connections import release_on_end, run_stdio
-from ..common.memory_advice import memory_status_answer, translate_http_error
+from ..common.memory_advice import (memory_status_answer, timeout_advice, timeout_line,
+                                    translate_http_error)
 from ..common.proof_search import sledgehammer_answer
 from .config import TOOLS, Config
 from .pool import SessionPool
@@ -84,9 +85,13 @@ def _failure_lines(report: Dict[str, Any]) -> List[str]:
     lines = []
     if report.get("error"):
         lines.append(f"  ERROR: {report['error']}")
-    meta = [f"{k}={report[k]}" for k in ("error_kind", "state", "retry") if report.get(k)]
+    meta = [f"{k}={report[k]}" for k in ("error_kind", "state", "retry", "memory_state", "heap_mb",
+                                         "probe_age_s") if report.get(k) is not None]
     if meta:
         lines.append("  " + " ".join(meta))
+    critical = timeout_line(report, TOOLS.memory_status)  # a timeout at critical memory
+    if critical:
+        lines.append(f"  NOTE: {critical}")
     if report.get("note"):
         lines.append(f"  NOTE: {report['note']}")
     if report.get("state") == "discarded":
@@ -246,8 +251,8 @@ async def diagnostic(command: str, ctx: Context) -> str:
     """
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(_seen(ctx, cur, await c.diagnostic(cur.session_id, command, lease_id=cur.lease_id)),
-                      default=str)
+    return json.dumps(timeout_advice(_seen(ctx, cur, await c.diagnostic(
+        cur.session_id, command, lease_id=cur.lease_id)), TOOLS.memory_status), default=str)
 
 
 @tool()
@@ -269,8 +274,9 @@ async def sledgehammer(ctx: Context, timeout_s: int = 30) -> str:
     names first."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(sledgehammer_answer(_seen(ctx, cur, await c.sledgehammer(
-        cur.session_id, timeout_s=timeout_s, lease_id=cur.lease_id))), default=str)
+    return json.dumps(timeout_advice(sledgehammer_answer(_seen(ctx, cur, await c.sledgehammer(
+        cur.session_id, timeout_s=timeout_s, lease_id=cur.lease_id))), TOOLS.memory_status),
+        default=str)
 
 
 @tool()

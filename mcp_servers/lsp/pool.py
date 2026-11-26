@@ -75,7 +75,7 @@ def _busy_refusal(exc: httpx.HTTPStatusError) -> Optional[Dict[str, Any]]:
 
 
 LOAD_FIELDS = ("success", "error", "error_kind", "state", "retry", "note", "used_sorry", "oracles",
-               "failed_proofs")
+               "failed_proofs", "memory_state", "heap_mb", "probe_age_s")
 FILL_TERMINAL = ("done", "cancelled", "error")  # a fill job in these states runs no more steps
 
 

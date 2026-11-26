@@ -8,7 +8,8 @@ from pydantic import BaseModel, Field
 
 from server.app.core.config import Timeouts
 
-from .answer_fields import ANSWER_ERROR, ANSWER_RETRY, ANSWER_STATE
+from .answer_fields import (ANSWER_ERROR, ANSWER_RETRY, ANSWER_STATE, TIMEOUT_HEAP_MB,
+                            TIMEOUT_MEMORY_STATE, TIMEOUT_PROBE_AGE)
 
 FOUND = ("True only when a proof was found (a 'Try this:' line) whose own closed theorem holds no "
          "sorry (design A: Isabelle's oracles of the theorem the proof closes at its subgoal; one "
@@ -52,6 +53,9 @@ class SledgehammerResponse(BaseModel):
     error_kind: Optional[str] = None
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)
     retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
+    memory_state: Optional[str] = Field(default=None, description=TIMEOUT_MEMORY_STATE)
+    heap_mb: Optional[float] = Field(default=None, description=TIMEOUT_HEAP_MB)
+    probe_age_s: Optional[float] = Field(default=None, description=TIMEOUT_PROBE_AGE)
 
 
 class SledgehammerAtRequest(BaseModel):

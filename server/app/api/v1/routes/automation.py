@@ -14,6 +14,7 @@ from server.app.automation.sledgehammer_results import SH_ERROR, SH_NOT_RUN, SH_
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
 from server.app.memory import memory_error
+from server.app.memory.timeout_facts import timeout_facts
 from server.app.memory.memory_hooks import override_error, run_with_memory_hooks, track_atps
 from ..schemas.automation_models import SledgehammerRequest, SledgehammerResponse
 from ..serializers import to_ascii
@@ -84,5 +85,6 @@ async def sledgehammer(
         preplay=fields.get("preplay"),
         rests_on_sorry=[dict(r, method=ascii_output(r["method"])) for r in resting],
         error=error, error_kind=error_kind, state=state, retry=retry,
+        **await timeout_facts(session_manager, session, retry),
     )
 
