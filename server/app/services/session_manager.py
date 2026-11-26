@@ -288,9 +288,15 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 self.end_backend_create(tag)
             logger.exception("failed to create session object for session_id=%s", session_id)
             raise RuntimeError(f"{where}: failed to create session object for session {session_id}: {e}") from e
-        # its prover's pid (asked at its start), heap and RSS from the start: never fails a create
-        await asyncio.to_thread(refresh_memory, session)
-        await asyncio.to_thread(session.read_rss)
+        # its prover's pid (asked at its start), heap and RSS from the start: never fails a
+        # create. The prover runs and no registry owns it yet: any exit here (a cancel) hands
+        # it to a closing thread with no await, so no prover is left running.
+        try:
+            await asyncio.to_thread(refresh_memory, session)
+            await asyncio.to_thread(session.read_rss)
+        except BaseException:
+            self.close_unregistered_soon(session, tag)
+            raise
 
         try:
             # The admission reserved this session's place in the pool before its prover
