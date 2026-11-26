@@ -63,8 +63,14 @@ ROWS: Dict[str, Any] = {
         detail_in=["a step ran out of memory", FTR], detail_out=["could not read"],
         why_in=["ran out of memory and died (Poly/ML: " + FTR])),
     "exit_line_at_critical": (Record(**E1, lines=BEFORE), STEP, CRIT, dict(memory_scope="container")),
-    "exit_line_then_kill": (Record(**K137, lines=BEFORE), STEP, WARN, dict(
-        memory=True, memory_cause="poly_ml_out_of_store", killed_by=None)),
+    "exit_line_then_kill": (Record(**K137, lines=BEFORE), STEP, WARN, dict(  # Poly/ML exits 1
+        memory=False, status=200, killed_by="signal_9", memory_cause="unknown")),
+    "exit_line_then_oom_kill": (Record(**K137, lines=BEFORE, **ROSE), STEP, WARN, dict(
+        memory=True, memory_cause="kernel_oom_kill", memory_scope="container")),
+    "exit_line_end_unreadable": (Record(rc=None, lines=BEFORE), STEP, WARN, dict(
+        memory=True, memory_cause="poly_ml_out_of_store")),
+    "exit_line_then_rc2": (Record(rc=2, rc_text="Return code: 2 (FAILURE)", lines=BEFORE), STEP,
+                           WARN, dict(memory=False, status=200)),
     "line_in_the_call_then_rc1": (Record(**E1, lines=NOW_ROS), STEP, WARN, dict(
         memory=True, memory_scope="prover_cap", detail_in=[ROS])),
     "old_recovered_line_then_kill": (Record(**K137, lines=OLD_ROS), STEP, WARN, dict(

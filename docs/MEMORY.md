@@ -273,7 +273,8 @@ by decision 1, the kill rule below.)
     exit). And the cgroup's OOM-kill count now, against its count when the prover was last seen
     alive (at the session's start, each hooked call's start and end, each sweep).
   - **The judge** (one pure function): (1) the gateway's end: a 404 that names it (below); (2)
-    Poly/ML's memory exit "Failed to recover - exiting" anywhere in the prover's life, or an
+    Poly/ML's memory exit "Failed to recover - exiting" anywhere in the prover's life, as Poly/ML
+    records it, followed by its own exit code 1 (or by an end Isabelle could not read), or an
     out-of-store line printed during the call: a memory death; (3) return code 137 (killed by
     signal 9): a memory death only when the OOM-kill count rose since the prover was last seen
     alive (scope `container`, `memory_cause: kernel_oom_kill`); else a death with
@@ -376,7 +377,12 @@ by decision 1, the kill rule below.)
   - the prover's start is the server's stamp, a little after the real start: a line printed in
     that gap is not part of its life (a prover is not out of store while it starts);
   - two OOM-count windows: the living memory error and big-step compare with the last facts the
-    server read, a death with the prover's last sighting alive; neither gives a wrong verdict.
+    server read, a death with the prover's last sighting alive; neither gives a wrong verdict;
+  - in the permissive mode a theory's own ML can print Poly/ML's words on its prover's stderr
+    (where a theory can forge its verdict anyway): a line printed in the call reads as that call's
+    memory error, and printed exit words read as a memory death when the prover then exits with
+    code 1; followed by a kill they are no memory exit (Poly/ML's own ends with code 1). The
+    strict mode refuses ML.
   A big-step build keeps its own rule: a build the kernel killed (exit 137 or −9, or Isabelle's
   build log recording 137) is 503 `memory_pressure` (§7).
 

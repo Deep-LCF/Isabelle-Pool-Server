@@ -9,8 +9,9 @@ The memory verdict, from records only:
    prover's own death; the answer names the gateway's end, a 404 on every route. After the
    gateway's memory end (the JVM's own out-of-memory record, or its kill by signal 9 with the
    kernel's OOM-kill count risen) a fill job ends ``memory_error``, scope ``gateway``.
-2. Poly/ML's memory exit ("Failed to recover - exiting") is in the dead prover's record, or an
-   out-of-store line was printed during the call: a memory death (``DEAD_PROVER_WINDOW``).
+2. Poly/ML's memory exit ("Failed to recover - exiting", then its exit code 1) is in the dead
+   prover's record, or an out-of-store line was printed during the call: a memory death
+   (``DEAD_PROVER_WINDOW``).
 3. Return code 137 (killed by signal 9): a memory death of the container only when the cgroup's
    OOM-kill count rose since the prover was last seen alive; otherwise a death, its facts in
    fields (``killed_by: signal_9``, ``memory_cause: unknown``) and words that say the server
@@ -34,7 +35,7 @@ import dataclasses
 from typing import Any, Dict, Literal, Optional
 
 from server.app.errors import ERROR_KIND_PROVER_DIED, Retry, State
-from server.app.memory.prover_records import KILL_SIGNAL_RC, Record
+from server.app.memory.prover_records import KILL_SIGNAL_RC, POLY_EXIT_RC, Record
 
 #: Which of Poly/ML's lines make a dead prover's end a memory death. "life": its memory exit
 #: anywhere since the prover started (a kept run that died between calls is memory), or an
@@ -151,10 +152,13 @@ def _how(record: Record) -> str:
 
 
 def _memory_line(record: Record, trigger: Trigger) -> Optional[str]:
-    """Poly/ML's line that makes the death a memory death, or None."""
+    """Poly/ML's line that makes the death a memory death, or None. Over the prover's life only
+    its memory exit counts, and only as Poly/ML records it: followed by its own exit code (1), or
+    by an end Isabelle could not read; another code (a kill by signal 9) is not that exit."""
     own = record.since(trigger.since if trigger.since is not None else record.window) \
         if trigger.ran else ()
-    if DEAD_PROVER_WINDOW == "life" and record.exit_line is not None:
+    if (DEAD_PROVER_WINDOW == "life" and record.exit_line is not None
+            and record.rc in (POLY_EXIT_RC, None)):
         return record.exit_line
     return own[-1].text if own else None
 

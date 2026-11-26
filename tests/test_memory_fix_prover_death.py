@@ -102,14 +102,22 @@ def test_an_unreadable_end_says_so(api, tmp_path, monkeypatch):
     assert "the server could not read how the prover ended" in body["error"], body
 
 
-def test_poly_mls_line_comes_before_the_return_code(api, tmp_path, monkeypatch):
+def test_poly_mls_exit_line_decides_its_own_exit(api, tmp_path, monkeypatch):
     """The prover died before the call (found by the pre-check): Poly/ML's memory exit over the
-    prover's life is the record, whatever the return code."""
+    prover's life, followed by its own exit code 1, is a memory death."""
     exit_line = "Failed to recover - exiting"
-    _s, mgr = _dead(tmp_path, monkeypatch, "ok", lines=[STORE, exit_line])
+    _s, mgr = _dead(tmp_path, monkeypatch, "ok", end=ERROR_END, lines=[STORE, exit_line])
     body = _step(api(mgr)).json()
     assert body["error"] == "memory_pressure" and exit_line in body["detail"], body
     assert "signal 9" not in body["detail"] and body["memory_scope"] == "prover_cap", body
+
+
+def test_poly_mls_exit_words_and_a_kill_are_a_kill(api, tmp_path, monkeypatch):
+    """Poly/ML's exit words followed by a kill by signal 9 are not Poly/ML's memory exit (it ends
+    with code 1): words a theory's own ML printed in the permissive mode, then a kill."""
+    _s, mgr = _dead(tmp_path, monkeypatch, "ok", lines=[STORE, "Failed to recover - exiting"])
+    body = _step(api(mgr)).json()
+    assert body["error_kind"] == "prover_died" and body["killed_by"] == "signal_9", body
 
 
 @pytest.mark.parametrize("route", ["chunk", "document"])
