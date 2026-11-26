@@ -107,3 +107,75 @@ def test_a_split_reload_that_timed_out_ends_the_pass(monkeypatch: Any) -> None:
     run(st.run_split_pass(m, job, S(), None, fs.TargetResult))
     assert m.calls == [] and job.leaf_results == []  # no leaf from the discarded edit
     assert "sorry" in job.patched_text()[0]
+
+
+def _fill_methods(s: Any) -> None:
+    s.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
+        "found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
+    s.fill_check_at_command = lambda *a, **k: {  # type: ignore[method-assign]
+        "checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}
+
+    def no_probe(*_a: Any, **_k: Any) -> Any:
+        raise RuntimeError("no probe in this fake")
+
+    s.fill_probe_at_command = no_probe  # type: ignore[method-assign]
+
+
+def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
+        monkeypatch: Any) -> None:
+    """A parallel job's helper dies of memory in its load (Poly/ML's words, exit 1); the job's own
+    session lives and runs every row: the helper is dropped, and the job ended by itself
+    (``stopped_by`` null), as for a helper's death of anything else."""
+    from server.app.fill import fill_final  # noqa: PLC0415
+    from server.app.services.session_class import MemoryAwareSession  # noqa: PLC0415
+    from tests import prover_world as W  # noqa: PLC0415
+    from tests import test_fill_routes as tfr  # noqa: PLC0415
+    from tests.test_memory_api import FACTS  # noqa: PLC0415
+
+    async def no_final(*_a: Any, **_k: Any) -> None:
+        return None
+
+    monkeypatch.setattr(fill_final, "run", no_final)  # the final load is not this test's matter
+    own_world, help_world = W.World(), W.World()
+    help_world.provers[0].pid = 2000
+    W.install(monkeypatch, own_world, help_world)
+    sm = W.make_manager(FACTS)
+    own = W.make_session(sm, own_world)
+    _fill_methods(own)
+    helper = MemoryAwareSession(session_id=uuid.uuid4(), session_theories=[], loaded_theories=["x"],
+                                dependency_key="k", wrapper_theory=None, session_field="HOL",
+                                backend=W.Backend(help_world), task_group="default")
+    helper.acquire_lease("lease-h")
+    helper.record_pid("2000")
+    with sm._lock:  # pylint: disable=protected-access
+        sm._lru[helper.session_id] = helper  # pylint: disable=protected-access
+
+    def helper_load(*_a: Any, **_k: Any) -> Any:
+        time.sleep(0.05)
+        help_world.cur.die(1, (W.ROS, W.FTR))  # the helper's prover at its cap: exit 1
+        helper.last_chunk_report = {"report": tfr.REPORT}
+        return type("R", (), {"success": False, "error": "Interrupt"})()
+
+    helper.load_document = helper_load  # type: ignore[method-assign]
+
+    async def acquire_session(**_kw: Any) -> Any:
+        return helper, False, "lease-h"
+
+    sm.acquire_session = acquire_session  # type: ignore[method-assign]
+    sm.slots.max_slots = 4
+
+    async def go() -> Any:
+        job = sm.start_fill(own, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+                            max_total_s=60, provers="", parallel=2, isar=False, split=False)
+        for _ in range(300):
+            await asyncio.sleep(0.02)
+            if job.status not in ("queued", "running"):
+                break
+        return sm.fill_status(own.session_id)
+
+    body = asyncio.run(go())
+    assert helper.session_id not in sm._lru  # pylint: disable=protected-access  # dropped
+    assert "ran out of memory" in str(sm.missing(helper.session_id)), str(sm.missing(helper.session_id))
+    assert body["status"] == "done" and body["results"][0]["outcome"] == "proved", body
+    assert body.get("stopped_by") is None and body.get("memory_scope") is None, body
+    assert body.get("error") is None, body

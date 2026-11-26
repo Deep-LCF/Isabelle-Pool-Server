@@ -349,10 +349,9 @@ async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int
                 report = (getattr(sib, "last_chunk_report", None) or {}).get("report") or {}
                 if len(report.get("commands") or []) != n_commands:
                     raise RuntimeError("sibling command count differs")
-            except PROVER_ENDED as exc:  # its prover ended: the hooks discarded it
-                logger.info("fill: sibling %s lost (%s)", sib.session_id, exc)
-                fill_memory.met_end(job, sib, exc)
-                out.pop()
+            except PROVER_ENDED as exc:  # its prover ended: the hooks discarded it; the job
+                logger.info("fill: sibling %s lost (%s)", sib.session_id, exc)  # goes on without
+                out.pop()  # it, and its end words stay the job's own
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 logger.info("fill: sibling %s unusable (%s)", getattr(sib, "session_id", "?"), exc)
                 out.pop()
