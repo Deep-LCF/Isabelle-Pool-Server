@@ -13,7 +13,7 @@ from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
 from server.app.errors import GatewayUnavailable, SessionBusyError, SessionStartError
 from server.app.gateway.backend_reaper import BackendReaperMixin
-from server.app.memory import memory_plan, oom_ranking
+from server.app.memory import memory_hooks, memory_plan, oom_ranking
 from server.app.smallstep import clean_start
 from server.app.memory.memory_monitor import MemoryMonitor
 from server.app.fill.fill_sorries import FillJobMixin
@@ -297,6 +297,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         try:
             await asyncio.to_thread(refresh_memory, session)
             await asyncio.to_thread(session.read_rss)
+            await asyncio.to_thread(memory_hooks.seen_alive, session, self)  # the first sighting
         except BaseException:
             self.close_unregistered_soon(session, tag)
             raise

@@ -8,7 +8,8 @@ methods off the session's worker (``session_memory``).
   prover's whole life come from one read. Three ways: lines, none, or unreadable.
 - For a prover found dead, Isabelle's record of how it ended: the return code of its
   ``Terminated`` phase and Isabelle's words for it, read even when a line exists.
-- The cgroup's OOM-kill count at the call's start and when the end was found.
+- The cgroup's OOM-kill count when the prover was last seen alive (``ProverEndState.oom_seen``:
+  the session's start, each hooked call's start and end, each sweep) and when the end was found.
 
 A dead prover's record is read once and kept on the session (``ProverEndState.record``, the first
 read wins); the judge (``prover_judge``) gives every answer of that end from it.
@@ -53,8 +54,8 @@ class Record:  # pylint: disable=too-many-instance-attributes
     ips_cause: Optional[str] = None  # its words (the gateway's death cause)
     ips_memory: bool = False  # the gateway JVM's own out-of-memory record
     ips_killed: bool = False  # the gateway JVM's process was killed by signal 9
-    oom_before: Optional[int] = None  # the cgroup's OOM-kill count at the call's start
-    oom_after: Optional[int] = None  # ... and when the end was found
+    oom_before: Optional[int] = None  # the cgroup's OOM-kill count when last seen alive
+    oom_after: Optional[int] = None  # ... and when the end was found (None: not readable)
     window: Optional[float] = None  # the start of the call that found the end (its own lines)
 
     def since(self, at: Optional[float]) -> Tuple[PolyLine, ...]:
@@ -70,9 +71,14 @@ class Record:  # pylint: disable=too-many-instance-attributes
         return next((ln.text for ln in reversed(self.lines) if EXIT_LINE in ln.text), None)
 
     @property
+    def oom_compared(self) -> bool:
+        """Both counts were read: the server can say whether the kernel recorded an OOM kill."""
+        return self.oom_before is not None and self.oom_after is not None
+
+    @property
     def oom_rose(self) -> bool:
-        """The cgroup's OOM-kill count rose during the call (container-wide: a process in this
-        container, not necessarily this prover)."""
+        """The cgroup's OOM-kill count rose since the prover was last seen alive (container-wide:
+        a process in this container, not necessarily this prover)."""
         return (self.oom_before is not None and self.oom_after is not None
                 and self.oom_after > self.oom_before)
 
@@ -84,10 +90,19 @@ class ProverEndState:
     started_at: float = dataclasses.field(default_factory=time.time)  # the prover's start
     record: Optional[Record] = None  # the first record read of its death: every answer's source
     call_began: Optional[float] = None  # the hooked call's start: the window of its own lines
+    oom_seen: Optional[int] = None  # the cgroup's OOM-kill count when the prover was last seen alive
 
     def new_prover(self) -> None:
-        """A reset replaced the prover: its own start, and no record yet."""
+        """A reset replaced the prover: its own start, and no record yet. The last sighting's
+        count stays: it is older than the new prover, so a later kill's window is wider, never
+        narrower."""
         self.started_at, self.record = time.time(), None
+
+    def seen_alive(self, oom_count: Optional[int]) -> None:
+        """The prover was seen alive when the cgroup's OOM-kill count was ``oom_count`` (None:
+        it cannot be read; the last count stays)."""
+        if oom_count is not None:
+            self.oom_seen = oom_count
 
 
 @runtime_checkable
@@ -158,12 +173,13 @@ def oom_count(manager: Any) -> Optional[int]:
 
 
 def read(session: Any, state: ProverEndState, manager: Any = None,
-         oom_before: Optional[int] = None, window: Optional[float] = None) -> Record:
+         window: Optional[float] = None) -> Record:
     """The records of a prover found dead, read once: Poly/ML's lines since the prover started
     (``state.started_at``), Isabelle's return code and its words (the JVM waits up to
-    ``session_memory.END_WAIT_MS`` for them), and the OOM-kill count against ``oom_before``;
-    ``window``: the start of the call that found the end. Blocks (bounded): call it in a worker
-    thread, before the session is discarded."""
+    ``session_memory.END_WAIT_MS`` for them), and the OOM-kill count now against the count of
+    the prover's last sighting alive (``state.oom_seen``); ``window``: the start of the call that
+    found the end. Blocks (bounded): call it in a worker thread, before the session is
+    discarded."""
     lines = _lines(session, state.started_at)
     for line in lines or []:
         _record_line(session, line)
@@ -171,5 +187,4 @@ def read(session: Any, state: ProverEndState, manager: Any = None,
     got = end() if callable(end) else None
     rc, text = got if got is not None else (None, "")
     return Record(rc=rc, rc_text=text, lines=tuple(lines or ()), readable=lines is not None,
-                  oom_before=oom_before,
-                  oom_after=oom_count(manager) if oom_before is not None else None, window=window)
+                  oom_before=state.oom_seen, oom_after=oom_count(manager), window=window)

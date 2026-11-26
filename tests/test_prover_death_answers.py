@@ -249,7 +249,8 @@ def test_a_kept_runs_memory_death_found_before_the_call(api: Any, monkeypatch: A
 # --- the cost of a read route -------------------------------------------------------------------
 @pytest.mark.parametrize("pid_known", [True, False], ids=["pid_known", "pid_unknown"])
 def test_count_side_reads_of_one_get_state(api: Any, monkeypatch: Any, pid_known: bool) -> None:
-    """A read route's death check reads no heap and no JVM record of a living prover."""
+    """A read route's death check reads no heap and no JVM record of a living prover; it reads
+    the cgroup's OOM-kill count at most twice (the sightings at the call's start and end)."""
     world = W.World()
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS)
@@ -273,7 +274,7 @@ def test_count_side_reads_of_one_get_state(api: Any, monkeypatch: Any, pid_known
     per = {k: v / n for k, v in sorted(world.calls.items())}
     assert not {"ml_heap", "ml_pid", "session_phase", "prover_return_code",
                 "store_lines_since"} & set(per), per
-    assert oom["n"] / n <= 1, oom
+    assert oom["n"] / n <= 2, oom  # the sightings at the call's start and end (pid known)
 
 
 # --- the window of a call's own lines -----------------------------------------------------------

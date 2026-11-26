@@ -50,6 +50,9 @@ UNREAD_STORE = ("the server could not read the prover's memory record (Poly/ML's
 HEDGED_KILL = ("the prover was killed by signal 9; the kernel recorded no OOM kill in this "
                "container, so the server cannot tell who sent it (the kernel's OOM killer, an "
                "operator, another program)")
+HEDGED_KILL_NO_COUNT = ("the prover was killed by signal 9; the server has no reading of the "
+                        "kernel's OOM-kill count to compare (it cannot be read here, or was not "
+                        "read while the prover was seen alive), so it cannot tell who sent it")
 HEDGED_GATEWAY_KILL = ("the gateway JVM was killed by signal 9; the kernel recorded no OOM kill in "
                        "this container, so the server cannot tell who sent it (the kernel's OOM "
                        "killer, an operator, another program)")
@@ -164,7 +167,8 @@ def judge(record: Record, trigger: Trigger, facts: Facts) -> Verdict:
     if killed and record.oom_rose:
         return _memory(trigger, facts, f"{OOM_KILL_TEXT} ({_how(record)})", True,
                        scope_of(facts.tier, True), "kernel_oom_kill", unread)
-    how = HEDGED_KILL + f" ({_how(record)})" if killed else _how(record)
+    hedged = HEDGED_KILL if record.oom_compared else HEDGED_KILL_NO_COUNT
+    how = f"{hedged} ({_how(record)})" if killed else _how(record)
     why = f"its prover process died (error_kind {ERROR_KIND_PROVER_DIED}; {how}), so the server discarded it"
     when = "prover process died" if trigger.ran else f"{trigger.what} did not run: {BEFORE}"
     detail = f"{when} ({how}); the session has been discarded, open a new one"

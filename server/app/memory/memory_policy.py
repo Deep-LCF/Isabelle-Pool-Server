@@ -23,7 +23,7 @@ from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
 from server.app.services import reap
 from server.app.gateway.repl_backend_gateway import ReplBackendGatewayProcess, exit_cause
-from server.app.memory import memory_hooks, memory_plan, safety_net
+from server.app.memory import memory_hooks, memory_plan, prover_records, safety_net
 from server.app.memory.memory_error import facts_now
 from server.app.memory.prover_judge import Facts, Trigger, judge
 from server.app.smallstep.session_ops import mid_operation
@@ -209,6 +209,7 @@ class MemoryPolicyMixin:
             ]
         scanned = {sid: s.ml_pid for sid, s in pairs}  # the pids the /proc scan looks at
         tree = rss_tree(set(scanned.values()))
+        oom = prover_records.oom_count(self)  # the count of this sweep's sightings
         dead = []
         for sid, session in pairs:
             if mid_operation(session):  # a reset replaces the prover (a parked step runs none),
@@ -221,6 +222,7 @@ class MemoryPolicyMixin:
                 dead.append(sid)
             else:
                 session.set_rss(rss, now)
+                memory_hooks.seen_alive(session, self, oom)
         dead = [sid for sid in dead if self.discard_dead(sid, idle_only=True)]
         return {"sampled": len(pairs) - len(dead), "dead": len(dead)}
 

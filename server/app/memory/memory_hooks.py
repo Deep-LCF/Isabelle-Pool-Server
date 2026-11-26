@@ -11,6 +11,10 @@ loop), right around the call, so a death is found before any undo or reset in th
 - after the call: the same check; then, on the routes that change or run proofs, the prover's
   pid (while unknown) and heap figures (``refresh_memory``).
 
+Each time the prover is seen alive (``/proc``, its pid known: at the call's start and end), the
+cgroup's OOM-kill count is kept on the session (``ProverEndState.seen_alive``): a later kill by
+signal 9 is a memory death only when the count rose since then (``prover_judge``).
+
 A prover found dead is judged once (``ended``): its records are read and kept on the session
 (``prover_records``, the first read wins), the judge (``prover_judge``) gives the answer, the
 session is discarded, and the answer is raised: ``ProverDiedOfMemory`` (503) or ``ProverEnded``
@@ -40,6 +44,7 @@ from server.app.memory.prover_records import HasProverEnd, ProverEndState, Recor
 from server.app.memory.session_memory import (
     check_prover_dead,
     prover_dead,
+    prover_seen_alive,
     refresh_memory,
 )
 
@@ -76,24 +81,30 @@ def answer(verdict: Verdict) -> SessionError:
     return ProverEnded(verdict.detail, verdict=verdict)
 
 
-def record_of(session: Any, manager: Any, window: Optional[float] = None,
-              oom_before: Optional[int] = None) -> Record:
+def seen_alive(session: Any, manager: Any, oom_count: Optional[int] = None) -> None:
+    """The prover is seen alive now (``/proc``): the cgroup's OOM-kill count of this sighting
+    (``oom_count``, read now when None) is the baseline of a later kill."""
+    if prover_seen_alive(session):
+        end_state(session).seen_alive(
+            prover_records.oom_count(manager) if oom_count is None else oom_count)
+
+
+def record_of(session: Any, manager: Any, window: Optional[float] = None) -> Record:
     """The dead prover's records, read once and kept on the session (the first read wins).
     Blocks (bounded): a worker thread, before the session is discarded."""
     state = end_state(session)
     if state.record is None:
         try:
-            state.record = prover_records.read(session, state, manager, oom_before, window)
+            state.record = prover_records.read(session, state, manager, window)
         except Exception:  # pylint: disable=broad-exception-caught
             logger.exception("reading the dead prover's records failed for %s", session.session_id)
             state.record = Record(readable=False, window=window)
     return state.record
 
 
-def judged(session: Any, manager: Any, trigger: Trigger,
-           oom_before: Optional[int] = None) -> Verdict:
+def judged(session: Any, manager: Any, trigger: Trigger) -> Verdict:
     """The prover's end, judged for this call from its record, with the memory facts now."""
-    record = record_of(session, manager, trigger.since, oom_before)
+    record = record_of(session, manager, trigger.since)
     try:
         refresh_memory(session)  # the prover's latest heap figures (Heap_Watch keeps the last)
     except Exception:  # pylint: disable=broad-exception-caught
@@ -103,10 +114,9 @@ def judged(session: Any, manager: Any, trigger: Trigger,
                                         probe=probe_facts(session)))
 
 
-def ended(session: Any, manager: Any, trigger: Trigger,
-          oom_before: Optional[int] = None) -> SessionError:
+def ended(session: Any, manager: Any, trigger: Trigger) -> SessionError:
     """The session's prover ended: judge it, discard the session, return the answer."""
-    verdict = judged(session, manager, trigger, oom_before)
+    verdict = judged(session, manager, trigger)
     logger.error("prover died session_id=%s (%s); discarding", session.session_id, verdict.why)
     try:
         manager.discard_dead(session.session_id)
@@ -121,11 +131,16 @@ def run_with_memory_hooks(
     """Run ``fn`` (a blocking backend call) bracketed by the hooks (module docstring). Returns
     ``(result, override)`` where ``override`` is ``"session_poisoned"`` or None (``result`` None
     then); a prover found ended raises the judged answer. Call it in the operation's thread."""
-    began, oom_before = time.time(), prover_records.oom_count(session_manager)
-    end_state(session).call_began = began
+    began, oom_start = time.time(), prover_records.oom_count(session_manager)
+    state = end_state(session)
+    state.call_began = began
     trigger = Trigger(what=call.what, reports=call.reports, since=began, ran=False)
     if prover_dead(session):
-        raise ended(session, session_manager, trigger, oom_before)
+        raise ended(session, session_manager, trigger)
+    if state.oom_seen is None:  # never seen alive (its pid not known yet): the call's start
+        state.seen_alive(oom_start)
+    else:
+        seen_alive(session, session_manager, oom_start)
     trigger = dataclasses.replace(trigger, ran=True)
     try:
         result = fn()
@@ -136,16 +151,17 @@ def run_with_memory_hooks(
         return None, ERROR_KIND_SESSION_POISONED
     except Exception:
         if check_prover_dead(session):
-            raise ended(session, session_manager, trigger, oom_before) from None
+            raise ended(session, session_manager, trigger) from None
         raise
     dead = prover_dead(session) if call.read_only else check_prover_dead(session)
     if dead:
-        raise ended(session, session_manager, trigger, oom_before)
+        raise ended(session, session_manager, trigger)
     if not call.read_only:
         try:
             refresh_memory(session)
         except Exception:  # pylint: disable=broad-exception-caught
             logger.exception("memory hook failed (ignored)")
+    seen_alive(session, session_manager)
     return result, None
 
 

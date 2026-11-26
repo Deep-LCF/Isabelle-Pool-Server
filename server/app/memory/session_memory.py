@@ -320,6 +320,11 @@ def prover_dead(session: Any) -> bool:
     return isinstance(session, SessionMemoryMixin) and session.prover_alive() is False
 
 
+def prover_seen_alive(session: Any) -> bool:
+    """True only when the pid is known AND its process exists (a sighting, ``/proc`` only)."""
+    return isinstance(session, SessionMemoryMixin) and session.prover_alive() is True
+
+
 def check_prover_dead(session: Any) -> bool:
     """Request-path signal (may ask the backend for the session phase)."""
     return isinstance(session, SessionMemoryMixin) and session.check_prover_dead()

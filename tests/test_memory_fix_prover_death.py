@@ -76,10 +76,10 @@ def test_a_bare_kill_is_a_death_whose_sender_is_unknown(api, tmp_path, monkeypat
     assert mgr.discarded == [SID]
 
 
-def test_a_kill_while_the_oom_kill_count_rose_during_the_call_is_the_containers(api, tmp_path, monkeypatch):
-    _s, mgr = _dead(tmp_path, monkeypatch, "ok")
-    counts = iter([4, 5, 5, 5])
-    mgr.memory.oom_kills = lambda: next(counts)  # 4 at the call's start, 5 after
+def test_a_kill_after_which_the_oom_kill_count_rose_is_the_containers(api, tmp_path, monkeypatch):
+    s, mgr = _dead(tmp_path, monkeypatch, "ok")
+    s.prover_end_state.seen_alive(4)  # the count when the prover was last seen alive
+    mgr.memory.oom_kills = lambda: 5  # the kernel counted a kill since
     body = _step(api(mgr)).json()
     assert body["error"] == "memory_pressure" and body["memory_scope"] == "container", body
     assert body["memory_cause"] == "kernel_oom_kill" and body["killed_by"] == "signal_9", body
