@@ -5,14 +5,24 @@ overlay heap probe; the fix round: the message classifier for memory; the prover
 death answer's many builders, the kill rule that read a bare kill by signal 9 as memory, and the
 prototype's option toggles). History stays where it belongs: docs/ISSUES.md, docs/MOVED_PATHS.md and the
 round's records are not scanned; neither are the tests, which name the removed names to assert
-that they are gone."""
+that they are gone.
+
+Two lists: the hand list below (the earlier rounds' names, the prototype's names that never were
+in a commit, and a short list of removed wordings), and the list derived from the prover-death
+round's own deletions (``removed_names_derived.json``, written by ``removed_gate.py derive`` from
+git; its residual is stated in ``removed_gate.py``)."""
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Iterator, List, Tuple
 
+from tests import removed_gate
+
 ROOT = Path(__file__).resolve().parents[1]
+DERIVED = json.loads((Path(__file__).parent / "removed_names_derived.json").read_text(
+    encoding="utf-8"))
 
 REMOVED = [
     # ② the GC lever
@@ -54,6 +64,12 @@ REMOVED_SHAPES = [
     'Refused(404, "prover_died"',
     # the kill rule A's words for a prover's bare kill
     "the prover was killed by signal 9, as the kernel's OOM killer does",
+    # the earlier rule that a kill by signal 9 is a memory error, as CLAUDE.md and docs/MEMORY.md
+    # worded it
+    "killed by signal 9 (Isabelle's return code 137)",
+    "killed by signal 9, Isabelle's return code 137",
+    "A prover killed by signal 9 is a memory error",
+    "killed by signal 9, what the kernel's OOM killer sends",
 ]
 PATTERN = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(n) for n in REMOVED) + r")(?![A-Za-z0-9_])")
 
@@ -85,3 +101,8 @@ def test_no_removed_memory_name_is_left() -> None:
                 if shape in line:
                     found.append((str(path.relative_to(ROOT)), i, shape))
     assert not found, "\n".join(f"{p}:{i}: {n}" for p, i, n in found[:80])
+
+
+def test_no_derived_removed_name_is_back() -> None:
+    hits = removed_gate.check(ROOT, DERIVED)
+    assert not hits, "\n".join(f"{p}:{ln} {what}" for p, ln, what in hits)

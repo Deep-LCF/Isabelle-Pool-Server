@@ -285,10 +285,10 @@ def test_b1_an_admission_refusal_is_container():
 
 
 def test_b1_the_scope_is_documented_for_callers():
-    from server.app.memory import prover_judge as ms  # noqa: PLC0415
-    doc = getattr(ms, "SCOPES", {})
-    assert set(doc) == {"prover_cap", "container", "gateway", "unknown"}, doc
-    assert "fails again" in doc["prover_cap"] and "frees" in doc["container"]
+    """Each scope is worded for the agent by the MCP's one source of scope words."""
+    from mcp_servers.common.memory_facts import SCOPE_TEXT  # noqa: PLC0415
+    assert set(SCOPE_TEXT) == {"prover_cap", "container", "gateway", "unknown"}, SCOPE_TEXT
+    assert "fail again" in SCOPE_TEXT["prover_cap"] and "frees" in SCOPE_TEXT["container"]
 
 
 def test_b1_heap_busy_says_unknown(monkeypatch):

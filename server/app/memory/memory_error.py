@@ -10,8 +10,8 @@ its server-wide part removed by the memory round, sub-decision ①, owner 2026-1
 - The call is undone in its own operation: a step that stayed in the document is rolled back
   (``step_undone``), a load's document is reset (``load_undone``: a load cannot be rolled back).
 - The answer is 503 ``memory_pressure`` with ``retry: unknown`` (``failed``): what was undone, the
-  memory facts, which memory ran out (``memory_scope``, ``SCOPES``) and the failing prover's last
-  heap and RSS readings with their ages (``probe_facts``).
+  memory facts, which memory ran out (``memory_scope``, ``prover_judge.scope_of``) and the failing
+  prover's last heap and RSS readings with their ages (``probe_facts``).
 
 A memory error answers its own call only, at any tier: no other session's work is stopped, no
 other session is marked, and the same session's next call runs as any call does.
@@ -137,7 +137,7 @@ async def failed(manager: Any, *, what: str, state: State, error_text: Optional[
                  retry: Optional[Retry] = None) -> MemoryPressure:
     """The 503 for a call whose own work ran out of memory (its text already undone, as
     ``state`` says), with the memory facts read now and which memory ran out
-    (``memory_scope``, ``SCOPES``). Only this call is affected."""
+    (``memory_scope``, ``prover_judge.scope_of``). Only this call is affected."""
     rose = await asyncio.to_thread(_oom_rose, manager)
     facts = await asyncio.to_thread(facts_now, manager)
     facts["memory_scope"] = scope_of(facts.get("state"), rose or scope_hint == "container")

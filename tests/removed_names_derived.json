@@ -1,0 +1,249 @@
+{
+ "ranges": [
+  "8b9504d..0222ca0",
+  "0222ca0..HEAD"
+ ],
+ "names": [
+  {
+   "module": "server.app.fill.fill_memory",
+   "class": null,
+   "name": "text",
+   "gone": null
+  },
+  {
+   "module": "server.app.fill.fill_memory",
+   "class": "Watch",
+   "name": "_died_line",
+   "gone": "yes"
+  },
+  {
+   "module": "server.app.fill.fill_memory",
+   "class": "Watch",
+   "name": "after",
+   "gone": null
+  },
+  {
+   "module": "server.app.fill.fill_memory",
+   "class": "Watch",
+   "name": "begin",
+   "gone": null
+  },
+  {
+   "module": "server.app.fill.fill_memory",
+   "class": "Watch",
+   "name": "discard_dead",
+   "gone": null
+  },
+  {
+   "module": "server.app.fill.fill_memory",
+   "class": "Watch",
+   "name": "noted",
+   "gone": "yes"
+  },
+  {
+   "module": "server.app.memory.atp_attribution",
+   "class": "AtpAttributionMixin",
+   "name": "gateway",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.memory_error",
+   "class": null,
+   "name": "KILLED_HINT",
+   "gone": "yes"
+  },
+  {
+   "module": "server.app.memory.memory_error",
+   "class": null,
+   "name": "LOCAL_TEXT",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.memory_error",
+   "class": null,
+   "name": "SCOPES",
+   "gone": "yes"
+  },
+  {
+   "module": "server.app.memory.memory_error",
+   "class": null,
+   "name": "UNDONE",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.memory_error",
+   "class": null,
+   "name": "UNKNOWN_TEXT",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.memory_error",
+   "class": null,
+   "name": "_facts",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.memory_error",
+   "class": null,
+   "name": "died",
+   "gone": "yes"
+  },
+  {
+   "module": "server.app.memory.memory_error",
+   "class": null,
+   "name": "scope_of",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.memory_hooks",
+   "class": null,
+   "name": "_discard",
+   "gone": "yes"
+  },
+  {
+   "module": "server.app.memory.memory_hooks",
+   "class": null,
+   "name": "died_text",
+   "gone": "yes"
+  },
+  {
+   "module": "server.app.memory.memory_policy",
+   "class": "MemoryPolicyMixin",
+   "name": "gateway",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.memory_policy",
+   "class": "MemoryPolicyMixin",
+   "name": "pool_size",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.prover_judge",
+   "class": null,
+   "name": "SCOPES",
+   "gone": "yes"
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": null,
+   "name": "KILLED_TEXT",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": null,
+   "name": "ProverDeath",
+   "gone": "yes"
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": null,
+   "name": "UNREAD_END",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": null,
+   "name": "death_of",
+   "gone": "yes"
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": null,
+   "name": "read_death",
+   "gone": "yes"
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": null,
+   "name": "remember",
+   "gone": "yes"
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": null,
+   "name": "store_line",
+   "gone": "yes"
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": "ProverDeath",
+   "name": "died_text",
+   "gone": "yes"
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": "ProverDeath",
+   "name": "ended_why",
+   "gone": "yes"
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": "ProverDeath",
+   "name": "how",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": "ProverDeath",
+   "name": "killed",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": "ProverDeath",
+   "name": "line",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": "ProverDeath",
+   "name": "memory",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": "ProverDeath",
+   "name": "memory_cause",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": "ProverDeath",
+   "name": "oom_rose",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": "ProverDeath",
+   "name": "rc",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.prover_records",
+   "class": "ProverDeath",
+   "name": "rc_text",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.session_memory",
+   "class": "SessionMemoryMixin",
+   "name": "_call_backend",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.session_memory",
+   "class": "SessionMemoryMixin",
+   "name": "session_id",
+   "gone": null
+  },
+  {
+   "module": "server.app.memory.timeout_facts",
+   "class": null,
+   "name": "_tier",
+   "gone": "yes"
+  }
+ ]
+}
+

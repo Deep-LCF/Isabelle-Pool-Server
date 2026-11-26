@@ -22,7 +22,6 @@ from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
 from server.app.services import reap
-from server.app.gateway.repl_backend_gateway import ReplBackendGatewayProcess
 from server.app.memory import memory_hooks, memory_plan, prover_records, safety_net
 from server.app.memory.memory_error import facts_now
 from server.app.memory.prover_judge import Facts, Trigger, judge
@@ -83,9 +82,7 @@ class MemoryPolicyMixin:
     ``MemoryMonitor``."""
 
     memory: MemoryMonitor
-    gateway: Optional[ReplBackendGatewayProcess]  # SessionManager.__init__
     memory_management_enabled: bool
-    pool_size: int
     _lru: Any
     _lock: threading.Lock
     build_verifier: Any

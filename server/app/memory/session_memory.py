@@ -112,10 +112,8 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
     """Memory facts of one session; see the module docstring."""
 
     # provided by _Isabelle_Session
-    session_id: Any
     status: Any
     backend: ThreadedBackend
-    _call_backend: _CallBackend
 
     ml_pid: Optional[int]
     ml_starttime: Optional[int]  # /proc start time of ml_pid: guards against pid reuse

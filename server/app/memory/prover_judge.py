@@ -60,16 +60,6 @@ BEFORE = "the session's prover had already ended before this call ran"
 LOCAL_TEXT = "Only this call was affected: no other session's work was stopped"
 UNKNOWN_TEXT = ("Whether a retry helps is unknown: the caller decides from the memory facts "
                 "(GET /api/v1/memory)")
-#: Which memory ran out, and what each scope means for a caller.
-SCOPES = {
-    "prover_cap": ("one prover reached its own ML heap limit (--maxheap) while the server had "
-                   "room: the same text fails again; change or split it"),
-    "container": ("the server's memory was short (the tier was critical, or the kernel's OOM "
-                  "killer stopped a process): the call can work once memory frees; read "
-                  "GET /api/v1/memory first"),
-    "gateway": "the gateway JVM ran out of memory, and every session on it ended",
-    "unknown": "the server cannot tell which memory ran out",
-}
 UNDONE = {
     State.ROLLED_BACK: "the text was rolled back: the document is as before",
     State.RESET: "the document was reset: it is empty now",
