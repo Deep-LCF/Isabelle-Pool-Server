@@ -223,7 +223,8 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
         step = await manager._run_step(job, result.target, subgoal, session, slots)  # noqa: SLF001
         if result.subgoals < 0:
             result.subgoals = step.subgoals
-        if step.outcome != SH_PROVED and job.isar and needs_isar_retry(step.lines):
+        memory = step.cut_by is CheckCause.MEMORY_ERROR  # its prover ran out: no more work on it
+        if step.outcome != SH_PROVED and job.isar and not memory and needs_isar_retry(step.lines):
             # a prover found a proof the one-liner could not reconstruct: ask
             # once for a structured Isar proof (sledgehammer isar_proofs = true)
             retry = await manager._run_step(job, result.target, subgoal, session, slots, isar=True)  # noqa: SLF001
@@ -243,8 +244,9 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
             result.cut_by = cut_word if cut else step.cut_by  # the end that cut its work (C3)
             fill_checks.keep_rests_note(result)  # a refused proof stays named (FILL2-10)
             if (result.outcome not in (OUTCOME_PARTIAL, OUTCOME_SKIPPED) and allow_split  # never a
-                    and job.split and result.stage != STAGE_ISAR and cut is None):  # skipped target
-                mark_split(result)  # (J2), nor one whose isar retry was cut (FILL-2)
+                    and job.split and result.stage != STAGE_ISAR and cut is None  # skipped target
+                    and not memory):  # (J2), one whose isar retry was cut (FILL-2), nor a memory error
+                mark_split(result)
             if result.stage is None:
                 result.stage = STAGE_HAMMER
             return

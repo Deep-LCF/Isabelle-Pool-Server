@@ -195,3 +195,30 @@ def test_the_probe_whose_prover_printed_the_line_says_so():
     assert row_b["cut_by"] == "memory_error" and STORE in (row_b["reason"] or ""), row_b
     assert body["stopped_by"] is None, body
     assert body["results"][2]["cut_by"] != "memory_error", body["results"][2]  # the next sorry ran
+
+
+def test_a_steps_memory_error_is_not_split_nor_retried_as_isar():
+    """A row whose step ran out of memory keeps its memory error: no intro split (a second pass
+    on the prover that just ran out) and no Isar retry overwrite it."""
+    calls: List[Any] = []
+
+    def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
+        calls.append((i, isar))
+        s.dying = True
+        return {"found": False, "subgoals": 1,
+                "results": ["e: Proof reconstruction failed (the proof may be wrong)"]}
+
+    sess = _LivingSess({}, probes={0: tir.CONJ}, hammer=hammer)
+
+    async def go() -> Any:
+        mgr = _CriticalGone()
+        _register(mgr, sess)
+        job = tir._start(mgr, sess, 'lemma c: "C & D" sorry\n',  # pylint: disable=protected-access
+                         [tir._cmd(0, "lemma", 1), tir._cmd(1, "sorry", 1, 18)],  # pylint: disable=protected-access
+                         split=True, isar=True)
+        await _until(lambda: job.task.done())
+        return job
+
+    row = asyncio.run(go()).to_dict()["results"][0]
+    assert row["outcome"] == "error" and row["cut_by"] == "memory_error", row
+    assert calls == [(0, False)], calls  # no Isar retry, no leaf of a split
