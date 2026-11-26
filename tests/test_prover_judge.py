@@ -187,7 +187,6 @@ def test_no_answer_claims_memory_for_a_bare_signal_9() -> None:
 
 
 # --- the record's facts, apart from the verdict's branch ------------------------------------------
-@pytest.mark.xfail(strict=True, reason="killed_by follows the verdict's branch yet")
 def test_a_line_in_the_call_then_a_kill_says_killed_by_signal_9() -> None:
     """Poly/ML's line during the call, then a kill by signal 9: the verdict is the line's memory
     death, and ``killed_by`` is the record's code (137: signal 9)."""

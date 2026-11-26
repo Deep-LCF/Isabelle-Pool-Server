@@ -24,8 +24,9 @@ The memory verdict, from records only:
 The answer has three shapes, by kind: a memory death is 503 ``memory_pressure``; another death is
 a 200 ``error_kind: prover_died`` on a route that reports failed runs in its result (step, chunk,
 document load), else 404 ``session_gone``. Every one says ``state: discarded`` and carries the
-fields ``killed_by`` (the session's prover's kill), ``gateway_killed_by`` (the gateway's),
-``memory_cause``, ``memory_record`` and ``call_ran``. A death found before the call ran says so,
+fields ``killed_by`` (the session's prover's kill: the record's return code 137, whatever the
+verdict), ``gateway_killed_by`` (the gateway's), ``memory_cause``, ``memory_record`` and
+``call_ran``. A death found before the call ran says so,
 and names no text of the call.
 """
 
@@ -158,14 +159,15 @@ def judge(record: Record, trigger: Trigger, facts: Facts) -> Verdict:
     if record.gateway_end is not None:
         return _gateway_end(record, trigger)
     line = _memory_line(record, trigger) if record.readable else None
-    killed = line is None and record.rc == KILL_SIGNAL_RC
+    signal_9 = record.rc == KILL_SIGNAL_RC  # the record's fact (killed_by), whatever the verdict
+    killed = line is None and signal_9  # the verdict's: a kill with no memory line
     unread = None if record.readable else "unreadable"
     if line is not None:
         return _memory(trigger, facts, line, False, scope_of(facts.tier, record.oom_rose),
-                       "poly_ml_out_of_store", unread)
+                       "poly_ml_out_of_store", unread, signal_9)
     if killed and record.oom_rose:
         return _memory(trigger, facts, f"{OOM_KILL_TEXT} ({_how(record)})", True,
-                       scope_of(facts.tier, True), "kernel_oom_kill", unread)
+                       scope_of(facts.tier, True), "kernel_oom_kill", unread, signal_9)
     how = f"{hedged_kill('the prover', record)} ({_how(record)})" if killed else _how(record)
     why = f"its prover process died (error_kind {ERROR_KIND_PROVER_DIED}; {how}), so the server discarded it"
     when = "prover process died" if trigger.ran else f"{trigger.what} did not run: {BEFORE}"
@@ -178,7 +180,7 @@ def judge(record: Record, trigger: Trigger, facts: Facts) -> Verdict:
 
 
 def _memory(trigger: Trigger, facts: Facts, cause: str, killed: bool, scope: str,
-            memory_cause: str, memory_record: Optional[str]) -> Verdict:
+            memory_cause: str, memory_record: Optional[str], signal_9: bool) -> Verdict:
     head = cause.splitlines()[0][:300] if cause else "out of store"
     if not trigger.ran:
         said = f"{trigger.what} did not run: {BEFORE} ({head if killed else 'Poly/ML: ' + head})"
@@ -192,7 +194,7 @@ def _memory(trigger: Trigger, facts: Facts, cause: str, killed: bool, scope: str
         detail=(f"{said}; {UNDONE[State.DISCARDED]}; this is no verdict on the text. "
                 f"{LOCAL_TEXT}. {UNKNOWN_TEXT}"),
         why=why, cause=head, killed=killed, stopped_by="memory_error", call_ran=trigger.ran,
-        killed_by="signal_9" if killed else None, memory_cause=memory_cause,
+        killed_by="signal_9" if signal_9 else None, memory_cause=memory_cause,
         memory_record=memory_record)
     body = {**facts.memory, **facts.probe, "memory_scope": scope, **verdict.fields()}
     return dataclasses.replace(verdict, facts=body)

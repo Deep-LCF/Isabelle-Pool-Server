@@ -173,7 +173,6 @@ LINE_THEN_KILL = {"memory_scope": "prover_cap", "killed_by": "signal_9",
                   "memory_cause": "poly_ml_out_of_store", "memory_record": None}
 
 
-@pytest.mark.xfail(strict=True, reason="no words for a kill after Poly/ML's line yet")
 def test_a_kill_after_poly_mls_line_is_worded_as_memory_by_its_record() -> None:
     """``killed_by: signal_9`` with ``memory_cause: poly_ml_out_of_store``: the prover printed its
     out-of-store record, then was killed: memory by its own record, not an unknown sender."""

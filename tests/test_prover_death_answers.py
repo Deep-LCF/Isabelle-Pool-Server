@@ -422,7 +422,6 @@ def test_a_line_delivered_after_the_call_began_gives_one_verdict(api: Any,
 
 
 # --- the judge's fields are facts of the record ----------------------------------------------
-@pytest.mark.xfail(strict=True, reason="killed_by does not follow the record's code yet")
 def test_a_line_in_the_call_then_a_kill_names_the_kill(api: Any, monkeypatch: Any) -> None:
     """Poly/ML printed "Run out of store" during the call and the prover was then killed by
     signal 9: a memory death by the call's own line, and ``killed_by: signal_9``, the record's

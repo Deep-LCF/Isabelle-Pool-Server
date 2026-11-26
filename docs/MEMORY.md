@@ -314,7 +314,9 @@ by decision 1, the kill rule below.)
     with `error_kind: prover_died` on the three routes that report a failed run in their result
     (step, chunk, document load), else 404 `session_gone`; both `state: discarded`,
     `retry: new_session`. Every answer of a death and the next call's 404 carry the judge's
-    fields: `killed_by` (the session's own prover), `gateway_killed_by` (the gateway JVM),
+    fields: `killed_by` (the session's own prover, from its record's return code: 137 is
+    `signal_9`, also when Poly/ML's line of the call makes the death a memory death),
+    `gateway_killed_by` (the gateway JVM),
     `memory_cause` (`poly_ml_out_of_store`, `kernel_oom_kill`, `gateway_out_of_memory`, or
     `unknown` for a kill whose sender the server cannot tell), `memory_record` and `call_ran`
     (false when the prover had ended before the call ran: the answer says so and names no text
@@ -521,6 +523,8 @@ server. Their memory mechanisms (`mcp_servers/common/guard.py`, `memory_advice.p
   `session_gone`): the MCP passes the judge's fields through and words them, never the text. A
   bare kill by signal 9 gets no line that claims memory ("the server cannot tell who sent the
   signal, nor whether memory was the cause"); `kernel_oom_kill` says the count is container-wide;
+  a kill after Poly/ML's line (`killed_by: signal_9`, `memory_cause: poly_ml_out_of_store`) says
+  the prover printed its out-of-store record during the call that found its end;
   `call_ran: false` says the call's own text never ran, and a memory death found before the call
   ran keeps its scope's advice, said of the text the prover ran then (`prover_cap`: that text
   fails again the same way, change or split it; the usual case is a kept run of the same file).

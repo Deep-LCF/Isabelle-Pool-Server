@@ -89,6 +89,10 @@ KILLED_TEXT = {
                         "OOM-kill count rose (memory_cause kernel_oom_kill): most likely the "
                         "kernel's OOM killer. The count is container-wide, so it names the "
                         "container, not this process alone."),
+    "poly_ml_out_of_store": ("{who} printed Poly/ML's out-of-store record during the call that "
+                             "found its end and was then killed by signal 9 ({field} signal_9; "
+                             "memory_cause poly_ml_out_of_store): it ran out of memory by its own "
+                             "record."),
 }
 PROVER_WHO = "The session's prover"
 GATEWAY_WHO = ("The prover server's gateway JVM (it holds every session; all of them ended, this "
