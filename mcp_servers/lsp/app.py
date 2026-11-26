@@ -28,6 +28,7 @@ from ..common import dump_json as _j
 from ..common import is_not_found, translate_http_error
 from ..common.connections import run_http, run_stdio
 from ..common.memory_advice import timeout_advice, timeout_line
+from ..common.memory_facts import PROVER_END_FIELDS, prover_end_lines
 from ..common.proof_search import sledgehammer_answer
 from .config import Config
 from .headers import attempt_prefix, field_for, header_fields, header_text
@@ -59,9 +60,10 @@ def _verdict(load: Dict[str, Any], lost: str = LOST_FILE) -> Dict[str, Any]:
     state it left, the retry, its note and the failed-proof and oracle rows; only those set. A
     discarded session (its prover died; the MCP dropped it, MCP4-1) gets ``lost`` as advice."""
     keys = ("error", "error_kind", "state", "retry", "note", "failed_proofs", "oracles",
-            "memory_state", "heap_mb", "probe_age_s")
+            "memory_state", "heap_mb", "probe_age_s", *PROVER_END_FIELDS)
     out = {k: load[k] for k in keys if load.get(k) not in (None, [])}
     advice = [lost] if load.get("state") == "discarded" else []
+    advice += prover_end_lines(load)  # a dead prover's fields in words
     critical = timeout_line(load, TOOLS.memory_status)  # a timeout at critical memory
     if critical:
         advice.append(critical)

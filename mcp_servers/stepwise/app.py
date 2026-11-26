@@ -19,6 +19,7 @@ from ..common import is_discarded, is_lost, make_guard
 from ..common.connections import release_on_end, run_stdio
 from ..common.memory_advice import (memory_status_answer, timeout_advice, timeout_line,
                                     translate_http_error)
+from ..common.memory_facts import PROVER_END_FIELDS, prover_end_lines
 from ..common.proof_search import sledgehammer_answer
 from .config import TOOLS, Config
 from .pool import SessionPool
@@ -64,8 +65,9 @@ def tool(**kw: Any) -> Callable[[_F], _F]:
 
 
 def _seen(ctx: Optional[Context], cur: Any, body: Any) -> Any:
-    """An answer that says ``state: discarded`` (a 200 whose prover was found dead, as a kernel
-    OOM kill leaves it; re-audit MCP4-1): the session ``cur`` the call used is gone, so the pool
+    """An answer that says ``state: discarded`` (a 200 whose prover was found dead with no memory
+    record, as a bare kill by signal 9 leaves it; re-audit MCP4-1): the session ``cur`` the call
+    used is gone, so the pool
     forgets it, and drops the connection's theory when it is still that session (a theory
     entered meanwhile stays, re-audit MCP5-1); the next call asks for enter_theory instead of
     answering ``session_gone``."""
@@ -86,9 +88,11 @@ def _failure_lines(report: Dict[str, Any]) -> List[str]:
     if report.get("error"):
         lines.append(f"  ERROR: {report['error']}")
     meta = [f"{k}={report[k]}" for k in ("error_kind", "state", "retry", "memory_state", "heap_mb",
-                                         "probe_age_s") if report.get(k) is not None]
+                                         "probe_age_s", *PROVER_END_FIELDS)
+            if report.get(k) is not None]
     if meta:
         lines.append("  " + " ".join(meta))
+    lines += [f"  NOTE: {line}" for line in prover_end_lines(report)]  # a dead prover's fields
     critical = timeout_line(report, TOOLS.memory_status)  # a timeout at critical memory
     if critical:
         lines.append(f"  NOTE: {critical}")

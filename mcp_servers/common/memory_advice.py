@@ -43,6 +43,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from .memory_facts import (  # noqa: F401  (SCOPE_TEXT, probe_line re-exported)
+    PROVER_END_FIELDS,
     SCOPE_FIELDS,
     SCOPE_TEXT,
     admission_lines,
@@ -165,9 +166,11 @@ CALL_STATE_LINES = {
                     "session is as before the call."),
     "reset": ("Isabelle ran out of memory on this call: the session's document was reset, so "
               "it is empty now (the next load starts from nothing)."),
-    "discarded": ("The session's prover died of a memory error, as its records say: the session "
-                  "is gone, with everything it held, and the MCP dropped it, so your next call "
-                  "starts on a new session ({reopen})."),
+    "discarded": ("The session's prover died, and the server's records count it as memory "
+                  "(memory_cause: Poly/ML's own out-of-store exit, or a kill by signal 9 while "
+                  "the kernel's OOM-kill count rose): the session is gone, with everything it "
+                  "held, and the MCP dropped it, so your next call starts on a new session "
+                  "({reopen})."),
     "kept": "This call's text stays loaded in the session, and nothing more ran on it.",
     "unknown": ("What this call left in the session is unknown: read the session's state (its "
                 "source or proof state) before you repeat anything that changes the document."),
@@ -425,6 +428,7 @@ def memory_answer(  # pylint: disable=too-many-arguments
     if facts.get("note") is not None:
         out["note"] = facts["note"]
     out.update({k: facts[k] for k in SCOPE_FIELDS if k in facts})  # a null probe passes too
+    out.update({k: facts[k] for k in PROVER_END_FIELDS if k in facts})  # a dead prover's fields
     if "check" in facts:  # the server's memory endpoint: the agent calls the MCP's own tool
         out["check"] = tools.memory_status
     if seconds:

@@ -43,6 +43,7 @@ from ..common import (  # noqa: F401  (is_not_found re-exported)
     is_not_found,
 )
 from ..common.connections import Connections, close_when_free
+from ..common.memory_facts import PROVER_END_FIELDS
 from .config import Config
 from .headers import (  # noqa: F401  (re-exported: they lived here until the size gate)
     attempt_prefix,
@@ -75,7 +76,7 @@ def _busy_refusal(exc: httpx.HTTPStatusError) -> Optional[Dict[str, Any]]:
 
 
 LOAD_FIELDS = ("success", "error", "error_kind", "state", "retry", "note", "used_sorry", "oracles",
-               "failed_proofs", "memory_state", "heap_mb", "probe_age_s")
+               "failed_proofs", "memory_state", "heap_mb", "probe_age_s", *PROVER_END_FIELDS)
 FILL_TERMINAL = ("done", "cancelled", "error")  # a fill job in these states runs no more steps
 
 

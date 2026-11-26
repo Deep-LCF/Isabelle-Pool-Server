@@ -1,10 +1,13 @@
 """The server's memory facts in words, for both MCP servers (owner decision 3, Part B,
 2026-11-21; split out of memory_advice.py at the source-size gate).
 
-- ``scope_lines``: which memory ran out (``memory_scope``: ``prover_cap``, ``container`` or
-  ``unknown``) and the failing prover's last probe (``heap_mb``, ``rss_mb``, ``probe_age_s``)
-  of a memory answer: the 503 ``memory_pressure`` of a step, chunk, load, ``enter_theory``,
-  fill POST or big-step, 409 ``bigstep_busy`` for its memory check, 409 ``heap_busy``.
+- ``scope_lines``: which memory ran out (``memory_scope``: ``prover_cap``, ``container``,
+  ``gateway`` or ``unknown``) and the failing prover's last probe (``heap_mb``, ``rss_mb``,
+  ``probe_age_s``) of a memory answer: the 503 ``memory_pressure`` of a step, chunk, load,
+  ``enter_theory``, fill POST or big-step, 409 ``bigstep_busy`` for its memory check, 409
+  ``heap_busy``; before them, a dead prover's fields in words (``prover_end_lines``), on the
+  memory 503, the 404 ``session_gone`` and the 200 ``prover_died`` alike. No line claims
+  memory for a kill by signal 9 that the kernel's OOM-kill count does not show.
 - ``admission_lines``: ``GET /api/v1/memory``'s ``admission`` (would the server admit a new
   session per field, or a build, on its reading now, and why not). ``admission`` is about a new session or
   a build only; a call on a session the caller holds is never refused for memory, except a
@@ -32,7 +35,7 @@ SCOPE_FIELDS = ("memory_scope", "heap_mb", "rss_mb", "probe_age_s")
 SCOPE_TEXT = {
     "prover_cap": ("This call's prover reached its own memory limit (its ML heap cap) while the "
                    "server had memory to spare (memory_scope prover_cap): the same text will fail "
-                   "again, also once memory frees. Change it or split it (smaller steps, one "
+                   "again, also once memory frees, so change it or split it (smaller steps, one "
                    "subgoal at a time, fewer facts or smaller terms) before you call again."),
     "container": ("The prover server as a whole ran out of memory (memory_scope container): the "
                   "call may work once memory frees. Read {memory_status} first: its tier "
@@ -69,42 +72,75 @@ def probe_line(body: Dict[str, Any]) -> Optional[str]:
     return f"This call's prover last showed {' and '.join(parts)}{when}."
 
 
-#: What a prover end's fields say (the server's ``prover_judge.Verdict.fields``).
-NOT_RAN_TEXT = ("Nothing of this call ran: the session's prover had already ended before it "
-                "(call_ran false), so this call's text was not the cause and needs no change.")
-KILLED_TEXT = ("The session's prover was killed by signal 9 (killed_by signal_9); the server "
-               "cannot tell from its records who sent the signal.")
-#: The scope's words for a call that never ran (``call_ran`` false): no advice to change its text.
-NOT_RAN_SCOPE = ("Which memory ran out before this call is not known (memory_scope {scope}). "
-                 "{memory_status} shows the memory now; a new session can take this call.")
+#: The fields of a prover's end (the server's ``prover_judge.Verdict.fields``): on every answer of
+#: a dead prover, the next call's 404 included.
+PROVER_END_FIELDS = ("killed_by", "gateway_killed_by", "memory_cause", "memory_record",
+                     "call_ran")
+NOT_RAN_TEXT = ("Nothing of this call ran (call_ran false): the session's prover had already ended "
+                "before it, running what the session held before this call; this call's own text "
+                "never ran.")
+#: A kill by signal 9 by its ``memory_cause``, for the session's prover and for the gateway.
+KILLED_TEXT = {
+    "unknown": ("{who} was killed by signal 9 ({field} signal_9). The kernel's OOM-kill count did "
+                "not rise since it was last seen alive, or could not be read (memory_cause "
+                "unknown), so the server cannot tell who sent the signal, nor whether memory was "
+                "the cause."),
+    "kernel_oom_kill": ("{who} was killed by signal 9 ({field} signal_9) while the kernel's "
+                        "OOM-kill count rose (memory_cause kernel_oom_kill): most likely the "
+                        "kernel's OOM killer. The count is container-wide, so it names the "
+                        "container, not this process alone."),
+}
+PROVER_WHO = "The session's prover"
+GATEWAY_WHO = ("The prover server's gateway JVM (it holds every session; all of them ended, this "
+               "one included)")
+GATEWAY_OOM_TEXT = ("The prover server's gateway JVM ran out of memory by its own record "
+                    "(memory_cause gateway_out_of_memory): every session on it ended, this one "
+                    "included.")
 UNREAD_TEXT = ("The server could not read the prover's memory record (memory_record unreadable): "
                "whether memory ran out is unknown.")
+#: The scope's words for a memory death found before the call ran (``call_ran`` false): said of
+#: the text the prover ran then (a kept run of an earlier load, for example), never of this one.
+NOT_RAN_SCOPE = {
+    "prover_cap": ("The prover reached its own memory limit (its ML heap cap) while it ran what "
+                   "the session held before this call, while the server had memory to spare "
+                   "(memory_scope prover_cap): that text fails again the same way, also once "
+                   "memory frees, so change it or split it before you load it again."),
+    "unknown": ("The server cannot tell which memory ran out (memory_scope unknown) while the "
+                "prover ran what the session held before this call. {memory_status} shows the "
+                "memory now; if that text fails again while memory is not tight, change it or "
+                "split it."),
+}
 
 
 def prover_end_lines(body: Dict[str, Any]) -> List[str]:
-    """A prover end's fields in words (``call_ran``, ``killed_by``, ``memory_record``); nothing
-    for a body without them."""
+    """A prover end's fields in words (``call_ran``, ``killed_by``, ``gateway_killed_by``,
+    ``memory_cause``, ``memory_record``); nothing for a body without them."""
     lines = []
     if body.get("call_ran") is False:
         lines.append(NOT_RAN_TEXT)
-    if body.get("killed_by") == "signal_9":
-        lines.append(KILLED_TEXT)
+    cause = str(body.get("memory_cause"))
+    for field, who in (("killed_by", PROVER_WHO), ("gateway_killed_by", GATEWAY_WHO)):
+        if body.get(field) == "signal_9":
+            lines.append(KILLED_TEXT.get(cause, KILLED_TEXT["unknown"]).format(who=who, field=field))
+    if cause == "gateway_out_of_memory":
+        lines.append(GATEWAY_OOM_TEXT)
     if body.get("memory_record") == "unreadable":
         lines.append(UNREAD_TEXT)
     return lines
 
 
 def scope_lines(body: Dict[str, Any], tools: "ToolNames") -> List[str]:
-    """Which memory ran out (``memory_scope``) and the prover's last probe, in words, after a
-    prover end's fields; nothing more for a body without a scope (another error, or an older
-    server). A text that never ran gets no advice to change it."""
+    """A prover end's fields in words, then which memory ran out (``memory_scope``) and the
+    prover's last probe; nothing more for a body without a scope (another error, or an older
+    server). A memory death found before the call ran gets its scope's advice said of the text
+    that ran then."""
     scope = body.get("memory_scope")
     lines = prover_end_lines(body)
     if scope is None:
         return lines
     text = SCOPE_TEXT.get(str(scope), SCOPE_TEXT["unknown"])
-    if body.get("call_ran") is False and scope in ("prover_cap", "unknown"):
-        text = NOT_RAN_SCOPE.replace("{scope}", str(scope))
+    if body.get("call_ran") is False and scope in NOT_RAN_SCOPE:
+        text = NOT_RAN_SCOPE[str(scope)]
     return lines + [text.format(memory_status=tools.memory_status)] + [
         ln for ln in (probe_line(body),) if ln]
 

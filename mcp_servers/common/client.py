@@ -76,10 +76,11 @@ def is_lost(exc: BaseException) -> bool:
 
 
 def is_discarded(body: Any) -> bool:
-    """True for an answer body that says ``state: discarded``. A step, chunk, load or
-    sledgehammer whose prover is found dead with no out-of-store line (a kernel OOM kill, any
-    SIGKILL) answers so with **200** (``error_kind: prover_died``); a memory error's prover death
-    with 503. Either way the session is gone: the MCP drops it (re-audit MCP4-1)."""
+    """True for an answer body that says ``state: discarded``. A step, chunk or load whose
+    prover is found dead with no memory record (no Poly/ML exit, no kill by signal 9 while the
+    kernel's OOM-kill count rose) answers so with **200** (``error_kind: prover_died``); a
+    memory death with 503; any other route's death with 404 ``session_gone``. Either way the
+    session is gone: the MCP drops it (re-audit MCP4-1)."""
     return isinstance(body, dict) and body.get("state") == "discarded"
 
 

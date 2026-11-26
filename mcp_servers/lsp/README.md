@@ -29,9 +29,12 @@ reaped, its prover died) answers `session_gone`; the file's next call opens it o
 session (with the task group and heap it had) and loads it. A scratch call whose warm session
 was gone answers `session_gone` (nothing ran; the MCP dropped it, so the next call takes a
 fresh one). A call whose answer says `state: discarded` (its prover died: a 200 with
-`error_kind: prover_died` when no out-of-store line came, as after a kernel OOM kill, or a
-memory 503 when one came) shows that answer, and the MCP drops the session at once: the file's
-next call opens it on a fresh session, and the scratch pool never hands that session out again.
+`error_kind: prover_died` when its records show no memory death, as after a kill by signal 9
+that the kernel's OOM-kill count does not show, or a memory 503 when they show one) shows that
+answer with the dead prover's fields in words (`killed_by`, `gateway_killed_by`,
+`memory_cause`, `memory_record`, `call_ran`), and the MCP drops the session at once: the
+file's next call opens it on a fresh session, and the scratch pool never hands that session
+out again.
 A fill status or cancel that answers 404 `session_gone` drops the file's session the same way
 (re-audit MCP4-1), and shows the job's record the 404 carries (`fill_job`: its results,
 `patched_text`, `stopped_by`, `final_check`); after the job's own memory error
