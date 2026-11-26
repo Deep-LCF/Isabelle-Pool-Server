@@ -654,6 +654,44 @@ That the release is *necessary* is shown by the unit test on budget-driven relie
 run (the live threshold is a lever); the gateway JVMs' own memory is in the cgroup figure but
 attributed to no session (open item).
 
+### 2.11 A dead prover: one record, one judge (2026-11-26)
+
+*The rules as they are now, with their reasons, are stated in `docs/MEMORY.md` §8 (the one source
+for memory designs); this section keeps the choice's history.*
+
+**The problem:** the answer for a dead prover was built in 19 places (5 detectors, 4 line windows,
+5 answer shapes) and grew from 122 to 710 lines in 40 days; each fix round fixed the builders its
+brief named and left the others (the round's research: `claude-work/2026-11-26-plan-prover-death-answer/`).
+**Chosen (owner, 2026-11-26, "a", the compromise):** detection stays where it worked, right around
+each backend call (the memory hooks), and only the part that looped is replaced: one record of the
+dead prover, read once and kept on the session, and one pure judge that every path calls; the 13
+routes with no check get the hooks' death check (decision 5: "all 13"); rare or platform-hidden
+cases are known limits, and a stopping rule bounds the reviews. **Alternatives:** a check point
+around the whole operation with per-prover ids and marks (versions 1 and 2: moving the detection
+point caused three Highs, and version 2 needed new machinery only to repair the move); a patch per
+path; the two Highs alone. **Why:** the supervisors and prover servers surveyed decide once, from
+one record per worker, and every call answers from it; where a second path rebuilds the answer,
+the answers differ.
+
+**The decisions inside it (owner, 2026-11-26):**
+- *Decision 1, "Take the common procedure":* a kill by signal 9 is a memory death only when the
+  cgroup's OOM-kill count rose since the prover was last seen alive; otherwise a death with
+  `killed_by: signal_9`, `memory_cause: unknown` and words that say the sender is unknown. It
+  replaces decision 2b's "a prover killed by signal 9 is a memory error". *Alternative:* decision
+  2b as built (a bare 137 is memory, scope unknown). *Why:* Kubernetes, Docker and systemd never
+  set a memory cause from exit code 137 alone; the count is the one kernel record the server can
+  read.
+- *Decision 2:* Poly/ML's memory exit over the dead prover's life ("Lets try over the prover's
+  life, but if it continues to produce holes, then we have to switch back to safer approach"),
+  with a switch-back rule to "only since the call began" (`prover_judge.DEAD_PROVER_WINDOW`).
+- *Decision 3, "scope gateway":* a fill job ended by a gateway that ran out of memory says
+  `stopped_by: memory_error`, `memory_scope: gateway` (replacing the fix round's builder choice
+  `session_lost`).
+- *Decision 4, "fields":* a timed-out fill load's memory facts as fields (`final_check`, the fill
+  POST's answer, `split_end`), an unreadable record as `memory_record: "unreadable"`.
+- *Decision 5, "all 13":* the death check on state, subgoals, the facts, diagnostic, command at
+  line, goals, hover, definition, `sledgehammer_at`, checkpoint save, restore and rollback.
+
 ## 3. How the server works (report v2, Appendix E; moved here 2026-10-27)
 
 The technical report keeps the client's view (its Section 4) and points here for the mechanism.

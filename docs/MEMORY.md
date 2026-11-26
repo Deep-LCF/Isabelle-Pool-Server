@@ -19,8 +19,8 @@ study, 2026-11-25); this page states each mechanism, its rule and its reason.
 | Admission | a create or a build starts only on a fresh reading that admits it; no size estimated; creates one at a time; the pool by count |
 | Relief | one procedure for a create that is refused and for the sweep at critical: idle unleased sessions closed one at a time, largest first, a reading after each |
 | Solvers | a fixed Sledgehammer slot count; no new solver while critical |
-| A memory error | decided by the prover's own records only (Poly/ML's out-of-store line, a kill by signal 9); the failing call undone; 503 `memory_pressure` to that call only |
-| Dead prover | its session discarded, told with Isabelle's record of how the prover ended |
+| A memory error | decided by the prover's own records only (Poly/ML's out-of-store line since the call began); the failing call undone; 503 `memory_pressure` to that call only |
+| Dead prover | found by the hooks around every backend call and by the sweep; one record read once, one judge, three answer shapes; a kill by signal 9 is memory only when the kernel's OOM-kill count rose since the prover was last seen alive (§8) |
 | A timed-out answer | keeps "timed out", adds the tier when the call ended and the prover's latest heap |
 | Kernel ranking | `oom_score_adj` on the server's children (Linux, optional) |
 | Gateway out of memory | the gateway JVM replaced |
@@ -208,11 +208,10 @@ the cgroup, so a finished step's `release()` waited for it.
 
 ## 7. A memory error
 
-**What counts** (owner, 2026-11-26, decision 4: "a"): the prover's own records only. Poly/ML's own
-"Run out of store" / "Failed to recover" line on the prover's stderr since the call began (read in
-the JVM, also after the prover died: a prover that died after that line ran out of memory), or a
-prover found dead that was killed by signal 9 (Isabelle's record of its end, return code 137 "KILL
-SIGNAL"; §8). No message text decides it: an error whose text says "Out of memory", an
+**What counts** (owner, 2026-11-26, decision 4: "a"): the prover's own records only. For a prover
+that lives: Poly/ML's own "Run out of store" / "Failed to recover" line on the prover's stderr
+since the call began (read in the JVM). For a prover found dead, the judge of §8 decides, from the
+prover's whole life and Isabelle's record of its end. No message text decides it: an error whose text says "Out of memory", an
 `Interrupt`, or `exception Size raised` is an ordinary failed call with Isabelle's error (`retry:
 change_input`). The read of Poly/ML's record has three outcomes: a line, no line, or unreadable
 (the read failed or reached its bound, or every read worker was held); unreadable is said so in the
@@ -226,10 +225,11 @@ Isabelle's return code are written by the runtime and the prover's host, never b
 
 **Rule** (owner, 2026-11-25, sub-decision ①: "a", which revises round 2 decision 1's server-wide
 part; `server/app/memory/memory_error.py`): the failing call is undone in its own operation (a
-step rolled back, a load's document reset, a dead prover's session discarded) and answers 503
+step rolled back, a load's document reset; a dead prover's session is discarded, §8) and answers 503
 `memory_pressure` with `state`, `retry: unknown`, `memory_scope` (`prover_cap`: this prover reached
 its own limit while the server had room, the same text fails again; `container`: the server was
-short, at critical or after the kernel's OOM killer acted; `unknown`), the prover's last heap and
+short, at critical or after the kernel's OOM killer acted; `gateway`: the gateway JVM ran out of
+memory, §8; `unknown`), the prover's last heap and
 RSS readings with their ages, and `check`. **That call only:** no other session is marked, no fill
 job is stopped, no kept run is reset, and the same session's next call runs as any call does. In a
 fill job: a sledgehammer step or the try0 and nitpick probe whose prover lives but printed Poly/ML's
@@ -245,36 +245,95 @@ cap. No other system found stops every worker's new work because one worker fail
 ## 8. A prover's death, the gateway, timeouts, kept runs
 
 Owner, 2026-11-26 (decision 2b): "must inform the caller, you cannot let the caller guess what is
-the reason of a failure."
+the reason of a failure." (Its rule that a prover killed by signal 9 is a memory error is replaced
+by decision 1, the kill rule below.)
 
-- **A prover's death.** Before and after each backend call, and in each sweep: a prover whose
-  process is gone (pid and start time; while the pid is unknown, Isabelle's session phase) is
-  discarded; a Py4J error discards the session as `session_poisoned`. Before the discard the
-  server reads the prover's own records (`server/app/memory/prover_records.py`): Poly/ML's
-  out-of-store line since the call began, else Isabelle's record of how the prover ended, the
-  return code of its `Terminated` phase (`Process_Result.rc`; the JVM waits a moment for that
-  phase, since the process can be gone just before Isabelle reads its exit):
-  - Poly/ML's line, or return code 137 (killed by signal 9, what the kernel's OOM killer sends;
-    Isabelle's words "KILL SIGNAL"; checked live, 2026-11-26, a prover killed with `kill -9`): a
-    memory error, 503 `memory_pressure`, `state: discarded`, `retry: unknown`; for a kill,
-    `memory_scope: container` when the cgroup's OOM-kill count rose during the call or the tier was
-    critical, else `unknown`, and the text says "the prover was killed by signal 9, as the kernel's
-    OOM killer does"; a fill job whose prover it was ends `stopped_by: memory_error` (and, its own
-    prover, `final_check.cause: memory_error`), also when the sweep finds it;
-  - any other return code: `error_kind: prover_died`, with Isabelle's return code and its words
-    (`Process_Result.RC`: 1 error, 2 failure, 130 interrupt, …);
-  - the end unreadable: `prover_died`, saying that the server could not read how the prover ended.
-  The next call's 404 `session_gone` gives the same cause.
-  *Why:* the owner's rule above; Isabelle records the code, and the kill is the platform's own
-  fact (the rule big-step builds already follow, process facts only).
-- **The gateway.** A gateway JVM thread that dies of `OutOfMemoryError` marks the gateway dead
-  (`ISABELLE_GATEWAY_FATAL_ON_OOM`, on by default); the server replaces a dead gateway and every
-  session on it ends, leased ones included (owner, decision B-22). Each ended session's `why` (its
-  next call's 404) and a fill job's 404 record say the cause the server saw: the JVM ran out of
-  memory (with its own line), it did not answer the liveness probe within its bound, it answered
-  the probe false (its Event_Timer wedged), or its process exited with code N (a signal named; 9
-  "as the kernel's OOM killer does"). The job's `stopped_by` stays `session_lost`: its own prover
-  did not die.
+- **A prover's death** (the prover-death round, owner, 2026-11-26, decisions 0–5;
+  `server/app/memory/`: `memory_hooks.py` detects, `prover_records.py` reads, `prover_judge.py`
+  decides). The common procedure of supervisors and worker pools: one record per worker, decided
+  once, and every path answers from it.
+  - **Detection** stays right around each backend call, in the operation's thread
+    (`run_with_memory_hooks`), so a death is found before any undo or reset in the route: before
+    the call (the pid known and its process gone: the call is skipped), when the call raised, and
+    after it (`/proc` by pid and start time; while the pid is unknown, Isabelle's session phase).
+    Every route that reaches the prover is hooked, the 13 read routes included (owner, decision 5,
+    "all 13": state, subgoals, local and global facts, diagnostic, command at line, goals, hover,
+    definition, `sledgehammer_at`, checkpoint save, restore, rollback): on them the check reads
+    `/proc` only, with no heap read and no Py4J call while the prover lives. The sweep finds the
+    deaths of sessions with no call (§11). The gateway is asked first: when its JVM process has
+    exited, every session on it ended with it, and the record is the gateway's end, not the
+    prover's own.
+  - **The record**, read once per death and kept on the session (`ProverEndState.record`; the
+    first read wins): Isabelle's record of how the prover ended first, the return code of its
+    `Terminated` phase and Isabelle's words for it (the JVM waits up to 3 s for that phase); then
+    Poly/ML's out-of-store lines since the prover started (a time the server stamps at its start
+    and at each reset). When the code is 1, Poly/ML's own exit code, and no exit line is there
+    yet, the lines are read once more after 0.5 s: Isabelle delivers the last stderr lines on its
+    dispatcher thread after the phase is set (as containerd reads its OOM record again after the
+    exit). And the cgroup's OOM-kill count now, against its count when the prover was last seen
+    alive (at the session's start, each hooked call's start and end, each sweep).
+  - **The judge** (one pure function): (1) the gateway's end: a 404 that names it (below); (2)
+    Poly/ML's memory exit "Failed to recover - exiting" anywhere in the prover's life, or an
+    out-of-store line printed during the call: a memory death; (3) return code 137 (killed by
+    signal 9): a memory death only when the OOM-kill count rose since the prover was last seen
+    alive (scope `container`, `memory_cause: kernel_oom_kill`); else a death with
+    `killed_by: signal_9`, `memory_cause: unknown` and the words "the prover was killed by signal
+    9; the kernel recorded no OOM kill in this container since it was last seen alive, so the
+    server cannot tell who sent it (the kernel's OOM killer, an operator, another program)" (or,
+    where no count can be compared, that the server has no reading to compare); (4) the record
+    unreadable: a death, and the answer says the server cannot tell whether it was memory
+    (`memory_record: unreadable`); (5) any other code: a death, with Isabelle's words for it
+    (`Process_Result.RC`: 1 error, 2 failure, 130 interrupt, …).
+  - **The kill rule** (owner, decision 1: "Take the common procedure"). *Why:* Kubernetes, Docker
+    and systemd keep the exit code and the memory cause as two fields, and set the memory cause
+    only from a memory record (the cgroup's counter, the supervisor's own kill); exit code 137
+    alone never sets it. The kernel's `oom_kill` count is the one such record the server can read
+    (the kernel log is closed in a container). It replaces decision 2b's "a prover killed by
+    signal 9 is a memory error". The count is compared with the prover's last sighting alive, not
+    the call's start, since the kernel's usual victim (the `oom_score_adj` ranking, §9) is an idle
+    session, killed between calls.
+  - **The life window and its switch-back** (owner, decision 2: "Lets try over the prover's
+    life, but if it continues to produce holes, then we have to switch back to safer approach").
+    Poly/ML's memory exit anywhere in a dead prover's life makes its death a memory death, so a
+    kept run that died between calls is told as memory. The living memory error keeps "since the
+    call began" (§7). *Switch-back rule:* if a review, attack or live check finds the life window
+    giving a wrong verdict (a memory death the prover did not have, or a death it hides or
+    misnames), set `prover_judge.DEAD_PROVER_WINDOW = "call"` (only lines since the call began),
+    record the finding and tell the owner.
+  - **Three answer shapes**, by kind, never by path: a memory death is 503 `memory_pressure`
+    (`state: discarded`, `retry: unknown`, `memory_scope`, the facts); another death is a 200
+    with `error_kind: prover_died` on the three routes that report a failed run in their result
+    (step, chunk, document load), else 404 `session_gone`; both `state: discarded`,
+    `retry: new_session`. Every answer of a death and the next call's 404 carry the judge's
+    fields: `killed_by` (the session's own prover), `gateway_killed_by` (the gateway JVM),
+    `memory_cause` (`poly_ml_out_of_store`, `kernel_oom_kill`, `gateway_out_of_memory`, or
+    `unknown` for a kill whose sender the server cannot tell), `memory_record` and `call_ran`
+    (false when the prover had ended before the call ran: the answer says so and names no text
+    of the call). The theory entry, the fill POST and the tip Sledgehammer answer the same shapes.
+  - **The gateway** (owner, decision 3: "scope gateway"). A gateway JVM thread that dies of
+    `OutOfMemoryError` marks the gateway dead (`ISABELLE_GATEWAY_FATAL_ON_OOM`, on by default);
+    the server replaces a dead gateway and every session on it ends, leased ones included (owner,
+    decision B-22). Each session's end is judged as the gateway's: its 404 says the cause the
+    server saw (the JVM ran out of memory, with its own line; it did not answer the liveness
+    probe; it answered false; its process exited with code N; a kill by signal 9 worded by the
+    kill rule) and carries `gateway_killed_by: signal_9` for a kill. After the gateway's memory
+    end (the JVM's own out-of-memory record, or its kill with the OOM-kill count risen since the
+    session's last sighting) a fill job on it ends `stopped_by: memory_error`,
+    `memory_scope: gateway`; any other gateway end ends it `session_lost`. A call or a fill step
+    that meets the exited gateway before the sweep (its Py4J call fails) is told the gateway's end
+    too.
+  - **The fill job.** Its own prover's death stops it (`stopped_by: memory_error` for a memory
+    death, else `session_lost`), marked where the discard reads the job's record
+    (`services/reap.py`); a helper whose prover dies in a step stops it too; a helper that dies in
+    its own load is dropped, and the job goes on (`stopped_by` stays null when it ends by itself).
+  The next call's 404 `session_gone` gives the same cause and fields.
+- **The fill loads' facts** (owner, decision 4: "fields"). A fill load that timed out carries
+  `memory_state`, `heap_mb` and `probe_age_s` as fields: the fill POST's answer (with `state` and
+  `retry: larger_timeout`), `final_check`, and `split_end` (the split pass's end: its cause, its
+  reason, the facts); `memory_record: "unreadable"` when Poly/ML's record could not be read.
+- **The theory entry's header that timed out**: 504 `header_timed_out`, `state: rolled_back` (or
+  `reset` in a load), `retry: larger_timeout`, with the memory facts; the header step's own
+  `timed_out` flag decides it, never its text.
 - **A timed-out answer** (owner, 2026-11-26, decision 3: "a"; `server/app/memory/timeout_facts.py`).
   Neither the server nor Isabelle records why a run was slow. Every answer whose `retry` is
   `larger_timeout` (a step, a chunk, a document load, a diagnostic, a tip sledgehammer, a big-step
@@ -288,11 +347,38 @@ the reason of a failure."
   acceptable"). The final load of `patched_text` runs at any tier, like any load on a held session:
   no memory guard stops it. The condition holds by the rules above: a load that reaches its
   prover's cap reads Poly/ML's line (`final_check.cause: memory_error`); a prover the kernel kills
-  reads return code 137 (`memory_error`); a gateway that runs out of memory names it in the job's
-  record; a load slowed until its budget runs out says the tier and the heap.
+  while its OOM-kill count rises is a memory death too (`memory_error`); a gateway that runs out
+  of memory names it in the job's record; a load slowed until its budget runs out says the tier
+  and the heap as fields.
 - **Kept-run bound.** A run kept by an incremental `PUT …/document` that outlives
   `ISABELLE_KEEP_MAX_S` is stopped by a reset of that session's document, leased or not (owner,
   decision B-23).
+- **Known limits** (the round's stopping rule: a rare or platform-hidden case is written down
+  here, and nothing is built for it):
+  - a kept run whose prover dies between calls is answered from the lines since that prover
+    started, but cannot be checked live: Isabelle hides process exit from Isabelle/ML;
+  - the routes that read only the server's own records or the JVM's document model (`GET` the
+    session, `source`, `history`, `stats`, `last_report`) answer them until the next call that
+    reaches the prover, or the sweep (so a dead session's `source` text is not lost);
+  - a gateway JVM out of memory but still running, with a call in flight: that call answers
+    `session_poisoned` (state unknown) until the gateway is replaced;
+  - a session whose pid is not known yet (after every reset, until the next hooked call that is
+    not a read, or the sweep, reads it): the snapshot reads (command at line, goals, hover,
+    definition, the checkpoints, rollback) answer the dead prover's last snapshot (200) until the
+    sweep finds the death through the pid Scala kept (at most one sweep interval);
+  - a chunk whose prover printed Poly/ML's line, lived, and whose rollback then failed answers
+    `session_poisoned`; the memory line is not named;
+  - a step that returns between Poly/ML's "Run out of store" and its exit gets the living memory
+    error (503 `rolled_back`: the prover lived when it answered), and the next call is told the
+    death; both answers are true at their time;
+  - who sent a signal 9 the kernel did not count: the container cannot tell, and the answer says
+    so; the OOM-kill count is container-wide, so a rise names the container, not the prover;
+  - the prover's start is the server's stamp, a little after the real start: a line printed in
+    that gap is not part of its life (a prover is not out of store while it starts);
+  - two OOM-count windows: the living memory error and big-step compare with the last facts the
+    server read, a death with the prover's last sighting alive; neither gives a wrong verdict.
+  A big-step build keeps its own rule: a build the kernel killed (exit 137 or −9, or Isabelle's
+  build log recording 137) is 503 `memory_pressure` (§7).
 
 ## 9. Kernel ranking
 
@@ -320,12 +406,14 @@ until its own work makes Poly/ML collect (the memory round's pressure test measu
 ## 11. The sweep and the facts
 
 **The sweep**, every `ISABELLE_CLEANUP_INTERVAL` (60 s), or every
-`ISABELLE_MEMORY_WARNING_SWEEP_INTERVAL_S` (10 s) at `warning` or `critical`, in this order: close
-sessions idle past `ISABELLE_IDLE_TIMEOUT` (no lease) or leased but unused past
+`ISABELLE_MEMORY_WARNING_SWEEP_INTERVAL_S` (10 s) at `warning` or `critical`, in this order: a
+dead gateway first (it is replaced, every session on it told the gateway's end, and the sweep
+stops there); read every session's pid, heap and RSS and discard a session whose prover died (a
+sighting of each living one, §8), so a dead prover is never reaped as idle nor reset as a kept
+run; close sessions idle past `ISABELLE_IDLE_TIMEOUT` (no lease) or leased but unused past
 `ISABELLE_MAX_LEASE_AGE` (a fill job on such a session ends with it, `stopped_by: reap`); discard
-poisoned sessions; reset runs kept past `ISABELLE_KEEP_MAX_S`; read every session's pid, heap and
-RSS and discard a session whose prover died; rank the processes for the kernel (§9); read the
-tier; at critical, the relief (§5); replace a dead gateway, else stop any prover no session owns.
+poisoned sessions; reset runs kept past `ISABELLE_KEEP_MAX_S`; rank the processes for the kernel
+(§9); read the tier; at critical, the relief (§5); stop any prover no session owns.
 
 **What a client sees:**
 - `X-Memory-State` on every answer (the last tier; no new reading).
@@ -393,8 +481,16 @@ server. Their memory mechanisms (`mcp_servers/common/guard.py`, `memory_advice.p
   theory); else say that the server closes others' idle sessions itself; on repeated failures,
   builds in flight, other task groups holding the memory or external pressure, stop and tell the
   user. The advice is worded by `memory_scope` (`prover_cap`: change or split the text, no release
-  advice; `container`: it may work once memory frees, read the memory tool first; `unknown`) and
-  passes `heap_mb`, `rss_mb`, `probe_age_s` and `check` (the MCP's own memory tool) through.
+  advice; `container`: it may work once memory frees, read the memory tool first; `gateway`: every
+  session on the gateway ended; `unknown`) and passes `heap_mb`, `rss_mb`, `probe_age_s` and
+  `check` (the MCP's own memory tool) through.
+- **A prover's death** (§8), on all three shapes (the memory 503, the 200 `prover_died`, the 404
+  `session_gone`): the MCP passes the judge's fields through and words them, never the text. A
+  bare kill by signal 9 gets no line that claims memory ("the server cannot tell who sent the
+  signal, nor whether memory was the cause"); `kernel_oom_kill` says the count is container-wide;
+  `call_ran: false` says the call's own text never ran, and a memory death found before the call
+  ran keeps its scope's advice, said of the text the prover ran then (`prover_cap`: that text
+  fails again the same way, change or split it; the usual case is a kept run of the same file).
 - **Reminders.** After a successful call, while the client's last `X-Memory-State` is `warning`
   or `critical`, a `memory_reminder` is attached to the answer. *Why:* the agent learns of the
   pressure before a refusal.

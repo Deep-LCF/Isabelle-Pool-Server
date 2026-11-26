@@ -52,6 +52,8 @@ REMOVED = [
 REMOVED_SHAPES = [
     "memory_error.died(", "watch.begin(", "watch.after(", ".noted(", "fill_memory.text(",
     'Refused(404, "prover_died"',
+    # the kill rule A's words for a prover's bare kill
+    "the prover was killed by signal 9, as the kernel's OOM killer does",
 ]
 PATTERN = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(n) for n in REMOVED) + r")(?![A-Za-z0-9_])")
 
