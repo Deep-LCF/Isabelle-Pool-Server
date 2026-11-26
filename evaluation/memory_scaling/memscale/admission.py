@@ -34,9 +34,8 @@ ADMIT_POLL_S = 5.0
 #: The longest wait for the server's word (s); reached, the call is not tried.
 ADMIT_MAX_S = 600.0
 #: The server's default field (``ISABELLE_DEFAULT_FIELD``'s default). Its admission row stands
-#: for a heap that has no row of its own: the server lists a row per field with a memory
-#: estimate and the default field, and sizes any other heap by its default session estimate
-#: (2048 MB, the default field's own estimate by default; re-audit EVAL3-4).
+#: for a heap that has no row of its own: the server lists the default field's row and the
+#: field asked for (``?field=``), and every row reads the same reading (re-audit EVAL3-4).
 SERVER_DEFAULT_FIELD = "HOL"
 
 Facts = Dict[str, Any]
@@ -50,8 +49,9 @@ def _admit_row(rows: Any, key: str) -> Optional[bool]:
 def session_fact(facts: Facts, field: str) -> Tuple[Optional[bool], Optional[str]]:
     """Would the server admit a new session of ``field`` now, and which fact says so.
 
-    ``admission.sessions[field]`` is the create path's own plan run dry (round 5, B3; the
-    replacement round M3: the relief by closing idle unleased sessions, the pool size). A heap with no row
+    ``admission.sessions[field]`` is read from the server's reading alone (the memory round,
+    design (B)): the pool size and the reading, with no close counted, so at critical it says
+    ``False`` where a create, which runs the relief first, may then be admitted. A heap with no row
     is not "no facts" (re-audit EVAL3-4): the default field's row answers for it, else the
     build's row, and the fact's name says which. (None, None): no ``admission`` at all, a
     server older than these facts."""
@@ -80,9 +80,10 @@ def session_admits(facts: Facts, field: str) -> Optional[bool]:
 
 
 def step_admits(facts: Facts, session_id: str) -> Optional[bool]:
-    """Would the server run a step on ``session_id`` now? The server's rule for a call on a
+    """Would the server run a step on ``session_id`` now? The server's rule for a step on a
     session the caller holds: no memory check (the memory round, sub-decision ①: a memory error
-    answers its own call only, so no session is ever suspended). True whenever the server gives
+    answers its own call only, so no session is ever suspended; only a Sledgehammer call, which
+    T6 does not make, is refused at critical). True whenever the server gives
     its memory facts (``admission`` and the ``sessions`` list); a session missing from the rows
     is not in the pool (its step answers 404). None: a server without these facts."""
     del session_id  # no per-session rule: kept for the callers' signature

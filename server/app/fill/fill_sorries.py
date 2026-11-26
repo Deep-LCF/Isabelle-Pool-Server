@@ -3,7 +3,7 @@
 An agent submits a proof that still contains ``sorry``s; the server locates every
 ``sorry`` command in the chunk report, and a per-session asyncio task runs
 sledgehammer on the goal BEFORE each one — hosted by command index (stage 1a),
-sequentially, one subgoal at a time, under the tier-aware sledgehammer slots
+sequentially, one subgoal at a time, under the server's fixed sledgehammer slots
 (parked, not refused, at ``critical``). The job state lives on the manager keyed
 by session id (one job per session), is polled through the routes, and is
 cancelled whenever the session is closed, released or discarded (review B2).

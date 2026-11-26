@@ -200,14 +200,14 @@ this MCP's to release) and never words advice; it reports **facts**: every 503 b
 **registry** of what it holds (session id and lease stay private; the agent sees a display-only
 `ref`), turns a memory 503 into `{"error": "memory_pressure", "your_sessions": [...],
 "others": {...}, "advice": [...]}`, and while the server is at warning/critical attaches a
-`memory_reminder` to results and closes its idle warm scratch sessions first. Advice, in order:
+`memory_reminder` to results and closes its idle warm scratch sessions first. Each of these mechanisms, with its rule and its reason, is stated in [docs/MEMORY.md](../../docs/MEMORY.md) §14, the one source for memory designs. Advice, in order:
 release what you hold but do not use (`isabelle_release_idle()`, `isabelle_close(file,
 destroy=true)`), and — when the memory is held by other clients, builds, or external pressure —
 stop and tell the user. The memory answers say `retry: unknown` (owner decision M3): the server
 cannot tell whether a retry helps, gives no `retry_after_s`, and the MCP names no time of its
 own; decide from the facts. A call whose prover ran out of memory answers `memory_pressure` with
 `state: rolled_back` (a file load: `reset`); the error is that call's own, no other session's
-work stops. `state` is what the call left, `memory_state` the tier; the first advice line follows it: `discarded` (the prover died after Poly/ML's out-of-store line: the session is gone, the MCP drops it, and the next call opens the file, or takes a scratch session, anew), `unknown`, and `unchanged` (nothing ran). Each memory answer (the 503 `memory_pressure`; 409 `bigstep_busy` for its memory check; 409 `heap_busy`) also says which memory ran out, `memory_scope`: `prover_cap` (this call's own prover reached its ML heap cap while the server had room: the same text fails again, so change it or split it; the advice then names no release), `container` (the server as a whole ran out: the call may work once memory frees; read `isabelle_memory_status()` first), or `unknown`. It carries the prover's last probe (`heap_mb`, `rss_mb`, `probe_age_s`, each may be null) and `check`, which names `isabelle_memory_status()`. That tool shows the server's `admission` (would it admit a new session for each field, or a build, on its reading now, and why not: `pool_full`, `host_floor` or `memory`), as facts. `admission` is about a new session or a build only: a call on a session you hold is never refused for memory, and no fact says that the call's text fits in memory. Nothing names a time to wait.
+work stops. `state` is what the call left, `memory_state` the tier; the first advice line follows it: `discarded` (the prover died after Poly/ML's out-of-store line: the session is gone, the MCP drops it, and the next call opens the file, or takes a scratch session, anew), `unknown`, and `unchanged` (nothing ran). Each memory answer (the 503 `memory_pressure`; 409 `bigstep_busy` for its memory check; 409 `heap_busy`) also says which memory ran out, `memory_scope`: `prover_cap` (this call's own prover reached its ML heap cap while the server had room: the same text fails again, so change it or split it; the advice then names no release), `container` (the server as a whole ran out: the call may work once memory frees; read `isabelle_memory_status()` first), or `unknown`. It carries the prover's last probe (`heap_mb`, `rss_mb`, `probe_age_s`, each may be null) and `check`, which names `isabelle_memory_status()`. That tool shows the server's `admission` (would it admit a new session for each field, or a build, on its reading now, and why not: `pool_full`, `host_floor` or `memory`), as facts. `admission` is about a new session or a build only: a call on a session you hold is never refused for memory, except a Sledgehammer call, which starts no solver while memory is critical (503 `memory_pressure`), and no fact says that the call's text fits in memory. Nothing names a time to wait.
 `failures_in_a_row` counts the refusals in a row (also those a tool answers itself, such as a
 `multi_attempt` candidate's), and from the second the advice says to stop and tell the user. Knobs: `ISABELLE_MCP_LSP_SCRATCH_IDLE_S`
 (default 300 s, warm scratch TTL) and `ISABELLE_MCP_LSP_ADVICE_IDLE_S` (default 120 s).
@@ -221,8 +221,10 @@ per file) and the tool returns `patched_text` with every proved `sorry` replaced
 answer verbatim; several single-method answers for a multi-subgoal `sorry` as an `apply` chain
 + `done`), the per-sorry outcomes and the lines still `sorry`. The agent writes the text to the
 file and verifies with `isabelle_diagnostic_messages`. The server caps the sledgehammers it runs
-by memory tier — 2 at `ok`, 1 at `warning`, none at `critical`, where a job is **parked**
-(`parked: true`, `parked_reason`) until the tier drops — and reports a deterministic ETA
+at a fixed count (`ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER`), whatever the memory tier; no new
+solver starts while memory is critical: a job's step is then **parked** (`parked: true`,
+`parked_reason: critical`) until a fresh reading is below critical, and an interactive
+sledgehammer is refused (503 `memory_pressure`) — and reports a deterministic ETA
 (`eta_s.typical` = remaining × 6 s, `eta_s.worst` = remaining × (`timeout_s` + 30) + queue wait)
 and the job's `queue_position` (−1 = not queued). The tool waits `ISABELLE_MCP_LSP_FILL_PATIENCE_S`
 (240 s; keep it ≤ the MCP client's tool timeout − 60) and then returns the partial state with

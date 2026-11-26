@@ -1,7 +1,7 @@
 """fill_sorries tools of the LSP MCP server (plan 2026-10-18 §1.5, §3.3): the
 agent writes a proof with ``sorry`` at every goal it cannot close, the server
-runs sledgehammer on each ``sorry`` (one job per file session, tier-aware
-slots, a deterministic ETA) and returns the patched text. Registered on the
+runs sledgehammer on each ``sorry`` (one job per file session, the server's
+fixed sledgehammer slots, a deterministic ETA) and returns the patched text. Registered on the
 shared ``mcp`` from server.py when app.py imports this module."""
 
 from __future__ import annotations
@@ -126,8 +126,9 @@ async def isabelle_fill_sorries(
     isabelle_diagnostic_messages. One job per file; each `sorry` gets
     `timeout_s` (default 30) of sledgehammer, the whole job `max_total_s`
     (default 600); the server runs the steps one at a time per file and caps
-    them globally by memory tier (2 at ok, 1 at warning, parked at critical —
-    `queue_position` -1 = not queued; `parked` with the reason). Result:
+    them globally at a fixed count of sledgehammer slots, whatever the memory
+    tier; no new solver starts while memory is critical: a step then waits
+    (`parked` with the reason) — `queue_position` -1 = not queued. Result:
     {filled, n, continuing, results: [{line, host_kind, subgoals, outcome
     (proved|none|timeout|error|false|split|rests_on_sorry|pending|skipped), method, reason,
     rests_on, confirmed, tried, cut_by, per_subgoal}], lemmas: [{name, line, verdict

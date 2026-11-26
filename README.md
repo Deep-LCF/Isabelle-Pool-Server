@@ -156,7 +156,7 @@ method); `nitpick` on what try0 cannot close, so a false statement comes back as
 `false` with its counterexample; sledgehammer; a structured-proof retry when a prover
 found a proof the one-liner could not reconstruct; and a split of a failed conjunction,
 universal, implication or equivalence into `intro` leaves attacked in a second pass.
-`parallel` sibling sessions share the work under the memory-tier slots. Each row says
+`parallel` sibling sessions share the work under the server's fixed sledgehammer slots. Each row says
 which stage settled it and carries the goal text; the status carries the stage counts.
 A proof found is checked against Isabelle's own records: a row is proved only when Isabelle
 accepts the proof at its place and the proof's own theorem rests on no `sorry`; when the job

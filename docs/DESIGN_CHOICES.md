@@ -625,6 +625,9 @@ per path, so concurrent first calls share one session.
 
 ### 2.10 Memory protocol: the server reports facts, the MCP words the advice (2026-10-17)
 
+*The mechanisms as they are now, each with its rule and reason, are stated in `docs/MEMORY.md`
+§14 (the one source for memory designs); this section keeps the choice's history.*
+
 **Chosen:** the server never words advice and never evicts a leased session (owner decisions
 D3/D4): it publishes structured facts (503 `error` keys, `X-Memory-State`, `/api/v1/memory`,
 `error_kind`). Each MCP server keeps a **registration list** of the sessions it holds (kind, what

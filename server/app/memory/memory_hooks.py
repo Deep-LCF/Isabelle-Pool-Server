@@ -1,7 +1,6 @@
 """Request-path memory hooks for the execution routes and the fill job (plan §2.B part 3).
 
-Lives in ``services`` so the fill job (a service) can use it without importing the
-API layer (fill_sorries plan review S2); ``api/v1/memory_hooks.py`` re-exports it.
+Lives in ``memory`` so the fill job can use it without importing the API layer.
 
 ``run_with_memory_hooks`` wraps a backend call IN THE SAME WORKER THREAD
 (never on the event loop — plan-review f1fb31a B2): the call, then the

@@ -7,8 +7,9 @@
   fill POST or big-step, 409 ``bigstep_busy`` for its memory check, 409 ``heap_busy``.
 - ``admission_lines``: ``GET /api/v1/memory``'s ``admission`` (would the server admit a new
   session per field, or a build, on its reading now, and why not). ``admission`` is about a new session or
-  a build only; a call on a session the caller holds is never refused for memory, and no fact
-  promises that the call's text fits in memory (re-audit MCP3-4).
+  a build only; a call on a session the caller holds is never refused for memory, except a
+  Sledgehammer call, which starts no solver while memory is critical (503 ``memory_pressure``),
+  and no fact promises that the call's text fits in memory (re-audit MCP3-4).
 
 - ``timeout_line``: a timed-out answer (``retry: larger_timeout``) carries the memory tier when
   the call ended (``memory_state``) and the prover's latest heap (``heap_mb``, ``probe_age_s``):
@@ -126,7 +127,9 @@ def admission_lines(facts: Dict[str, Any]) -> List[str]:
             lines.append("Right now the server " + "; it ".join(parts) + ". It checks again "
                          "when the call comes, on a fresh reading. These facts are about a new "
                          "session or a build only: a call on a session you hold (a step, a load, "
-                         "a fill job) is never refused for memory, and no fact here says that its "
-                         "text fits in its prover's memory (a call whose own prover reached its "
-                         "limit, memory_scope prover_cap, fails again even with room).")
+                         "a fill job) is never refused for memory, except a Sledgehammer call, "
+                         "which starts no solver while memory is critical (503 memory_pressure), "
+                         "and no fact here says that its text fits in its prover's memory (a call "
+                         "whose own prover reached its limit, memory_scope prover_cap, fails again "
+                         "even with room).")
     return lines
