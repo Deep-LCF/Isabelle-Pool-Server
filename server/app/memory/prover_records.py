@@ -27,6 +27,12 @@ from server.app.memory import safety_net
 KILL_SIGNAL_RC = 137
 #: Poly/ML's memory exit: printed on stderr just before it exits with code 1.
 EXIT_LINE = "Failed to recover"
+#: Poly/ML's own exit code, the one its memory exit has.
+POLY_EXIT_RC = 1
+#: The second read's bound: Isabelle delivers the prover's last stderr lines on its dispatcher
+#: thread, after the ``Terminated`` phase is set, so a code 1 with no exit line yet is read once
+#: more after this long.
+EXIT_LINE_WAIT_S = 0.5
 
 #: What an answer says when Poly/ML's record could not be read: no memory word, and no "not
 #: memory" either.
@@ -174,17 +180,21 @@ def oom_count(manager: Any) -> Optional[int]:
 
 def read(session: Any, state: ProverEndState, manager: Any = None,
          window: Optional[float] = None) -> Record:
-    """The records of a prover found dead, read once: Poly/ML's lines since the prover started
-    (``state.started_at``), Isabelle's return code and its words (the JVM waits up to
-    ``session_memory.END_WAIT_MS`` for them), and the OOM-kill count now against the count of
-    the prover's last sighting alive (``state.oom_seen``); ``window``: the start of the call that
-    found the end. Blocks (bounded): call it in a worker thread, before the session is
-    discarded."""
-    lines = _lines(session, state.started_at)
-    for line in lines or []:
-        _record_line(session, line)
+    """The records of a prover found dead, read once: Isabelle's return code and its words first
+    (the JVM waits up to ``session_memory.END_WAIT_MS`` for them), then Poly/ML's lines since the
+    prover started (``state.started_at``), read once more after ``EXIT_LINE_WAIT_S`` when the
+    code is Poly/ML's own (1) and no exit line is there yet; and the OOM-kill count now against
+    the count of the prover's last sighting alive (``state.oom_seen``). ``window``: the start of
+    the call that found the end. Blocks (bounded): call it in a worker thread, before the
+    session is discarded."""
     end = getattr(session, "prover_end", None)
     got = end() if callable(end) else None
     rc, text = got if got is not None else (None, "")
+    lines = _lines(session, state.started_at)
+    if rc == POLY_EXIT_RC and lines is not None and not any(EXIT_LINE in ln.text for ln in lines):
+        time.sleep(EXIT_LINE_WAIT_S)
+        lines = _lines(session, state.started_at) or lines
+    for line in lines or []:
+        _record_line(session, line)
     return Record(rc=rc, rc_text=text, lines=tuple(lines or ()), readable=lines is not None,
                   oom_before=state.oom_seen, oom_after=oom_count(manager), window=window)

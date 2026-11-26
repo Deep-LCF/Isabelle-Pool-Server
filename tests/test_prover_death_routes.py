@@ -309,6 +309,14 @@ def _text(body: Dict[str, Any]) -> str:
     return " ".join(str(body.get(k) or "") for k in ("detail", "error", "note", "raw_output"))
 
 
+@pytest.fixture(autouse=True)
+def _short_second_read(monkeypatch: Any) -> None:
+    """A code-1 death reads Poly/ML's lines once more after a bound (``tests/
+    test_prover_records.py``); here the bound is short, so the matrix runs fast."""
+    from server.app.memory import prover_records  # noqa: PLC0415
+    monkeypatch.setattr(prover_records, "EXIT_LINE_WAIT_S", 0.001)
+
+
 @pytest.mark.parametrize("route,event", _cells())
 def test_cell(api, route: str, event: str) -> None:
     ev = EVENTS[event]

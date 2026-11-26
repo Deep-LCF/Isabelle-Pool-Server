@@ -48,7 +48,9 @@ class World:
         self.stop_rc = 0  # the rc Isabelle records when IPS stops the prover (stdin closed)
         self.keep_pid = False  # Scala's Heap_Watch keeps the pid asked at the start, dead or not
         self.oom = 0  # the cgroup's OOM-kill count (container-wide)
-        self.late_lines: List[str] = []  # lines Isabelle delivers after the exit is recorded
+        self.late_lines: List[str] = []  # lines Isabelle delivers after the exit is recorded,
+        self.late_delay = 0.0  # this long after the end was read (its dispatcher thread)
+        self._late_due: Optional[float] = None
 
     @property
     def cur(self) -> Prover:
@@ -110,9 +112,8 @@ class World:
         p = self.cur
         if p.alive or p.rc is None:
             return -1
-        for x in self.late_lines:  # Isabelle's dispatcher delivers them after the phase is set
-            p.lines.append((time.time(), x))
-        self.late_lines = []
+        if self.late_lines and self._late_due is None:  # delivered after the phase is set
+            self._late_due = time.time() + self.late_delay
         return p.rc
 
     def return_code_text(self, rc: int) -> str:
@@ -122,6 +123,9 @@ class World:
         self._n("store_lines_since")
         if not self.readable:
             raise RuntimeError("Py4J: An error occurred while calling o42.store_lines_since")
+        if self._late_due is not None and time.time() >= self._late_due:
+            self.cur.lines += [(time.time(), x) for x in self.late_lines]
+            self.late_lines, self._late_due = [], None
         out = []
         for p in self.provers:
             out += [f"{int(t * 1000)}\t{x}" for t, x in p.lines if int(t * 1000) >= since_ms]

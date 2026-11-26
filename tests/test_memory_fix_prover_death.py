@@ -184,8 +184,8 @@ def test_the_discard_without_a_call_reads_the_end_and_says_why():
 
 
 def test_the_death_record_is_read_before_the_discard(monkeypatch):
-    """The hooks read the dead prover's records (lines, then its end), then discard, and raise
-    the judged answer; the backend call is skipped."""
+    """The hooks read the dead prover's records (its end, then the lines), then discard, and
+    raise the judged answer; the backend call is skipped."""
     from server.app.errors import ProverEnded  # noqa: PLC0415
     order: List[str] = []
 
@@ -209,7 +209,7 @@ def test_the_death_record_is_read_before_the_discard(monkeypatch):
     monkeypatch.setattr(memory_hooks, "prover_dead", lambda s: True)
     with pytest.raises(ProverEnded) as got:
         memory_hooks.run_with_memory_hooks(lambda: order.append("ran"), sess, _Mgr())
-    assert order == ["lines", "end", "discard"], order
+    assert order == ["end", "lines", "discard"], order
     assert got.value.verdict.killed and not got.value.verdict.memory  # a bare kill
 
 
