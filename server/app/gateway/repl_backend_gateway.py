@@ -185,6 +185,17 @@ def gateway_jvm_options(log_dir: Path) -> "list[str]":
             "filecount=3,filesize=10M"]
 
 
+def exit_cause(rc: Optional[int]) -> str:
+    """The words for a gateway JVM process that ended with ``rc`` (``Popen.returncode``: a
+    negative code is the signal that killed it; 137 is 128 + 9 from the launcher's shell)."""
+    oom = ", as the kernel's OOM killer does"
+    if rc is not None and rc < 0:
+        return f"the gateway JVM was killed by signal {-rc}{oom if rc == -9 else ''}"
+    if rc == 137:
+        return f"the gateway JVM exited with code 137 (killed by signal 9{oom})"
+    return f"the gateway JVM exited with code {rc}"
+
+
 class ReplBackendGatewayProcess:
     """
     Class to manage an instance of the Scala REPL gateway process.
@@ -194,6 +205,10 @@ class ReplBackendGatewayProcess:
     POLL_INTERVAL: float = Repl.GATEWAY_POLL_INTERVAL
     POLL_TIMEOUT: float = Repl.GATEWAY_POLL_TIMEOUT
     TERMINATE_WAIT: float = Repl.GATEWAY_TERMINATE_WAIT
+
+    #: Why the last liveness check judged the gateway dead (``is_alive``), in the server's
+    #: words; None while it is alive. Every session the replacement ends is told this.
+    death_cause: Optional[str] = None
 
     def __init__(self, read_timeout: Optional[float] = None) -> None:
         """``read_timeout``: the Py4J read timeout (s); the server passes the value derived
@@ -290,6 +305,7 @@ class ReplBackendGatewayProcess:
                 "and gateway-jvm-gc.log for the cause)",
                 self.process.returncode,
             )
+            self.death_cause = exit_cause(self.process.returncode)
             return False
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         try:
@@ -307,11 +323,18 @@ class ReplBackendGatewayProcess:
                     "gateway liveness probe answered false: %s",
                     reason or "Event_Timer wedged (docs/ISSUES.md Bug 9)",
                 )
+                self.death_cause = (
+                    f"the gateway JVM ran out of memory ({str(reason)[:300]})" if reason else
+                    "the gateway answered its liveness probe false (its Event_Timer is wedged)")
+            else:
+                self.death_cause = None
             return alive
         except Exception as e:
             logger.warning(
                 "gateway liveness probe failed: %s: %s", type(e).__name__, e
             )
+            self.death_cause = (f"the gateway did not answer its liveness probe within "
+                                f"{self.PROBE_TIMEOUT:g} s ({type(e).__name__})")
             return False
         finally:
             pool.shutdown(wait=False, cancel_futures=True)

@@ -138,7 +138,7 @@ class SessionManagerHelpersMixin:
                     logger.error(
                         "REPL gateway is dead or wedged (probe failed); recovering"
                     )
-                    self._recover_gateway_locked()
+                    self._recover_gateway_locked(getattr(self.gateway, "death_cause", None))
                 if self.gateway is None:
                     logger.info("starting REPL gateway")
                     self.gateway = ReplBackendGatewayProcess(read_timeout=effective_read_timeout_s())
@@ -176,9 +176,11 @@ class SessionManagerHelpersMixin:
         self._alive_probe, self._alive_probe_ts = alive, now
         return alive
 
-    def _recover_gateway_locked(self) -> None:
+    def _recover_gateway_locked(self, cause: Optional[str] = None) -> None:
         """Tear down a dead gateway and its now-invalid sessions so the next
-        ``_ensure_gateway`` rebuilds. Caller holds ``_gateway_lock``.
+        ``_ensure_gateway`` rebuilds. Caller holds ``_gateway_lock``. ``cause``: why the server
+        judged it dead (``ReplBackendGatewayProcess.death_cause``), told to every ended session
+        and its fill job's record.
 
         The sessions' backends point at the dead JVM, so close() is best-effort
         only. thy_init is reset and recreated lazily on the next create.
@@ -186,7 +188,8 @@ class SessionManagerHelpersMixin:
         metrics.gateway_restarts.inc()
         with self._lock:
             dead = list(self._lru.values())
-            why = "the server restarted its gateway (out of memory or unresponsive), and every session on it ended"
+            why = (f"the server restarted its gateway ({cause or 'it was judged dead'}), and "
+                   f"every session on it ended")
             for sid, held in list(self._lru.items()):  # a job's last state to its lease (FILLEND6-5)
                 self.note_ended(sid, why, getattr(held, "lease_id", None), **reap.ended_job(self, sid, why))
             self._lru.clear()
