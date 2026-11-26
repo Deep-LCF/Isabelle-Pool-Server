@@ -23,8 +23,9 @@ The memory verdict, from records only:
 The answer has three shapes, by kind: a memory death is 503 ``memory_pressure``; another death is
 a 200 ``error_kind: prover_died`` on a route that reports failed runs in its result (step, chunk,
 document load), else 404 ``session_gone``. Every one says ``state: discarded`` and carries the
-fields ``killed_by``, ``memory_cause``, ``memory_record`` and ``call_ran``. A death found before
-the call ran says so, and names no text of the call.
+fields ``killed_by`` (the session's prover's kill), ``gateway_killed_by`` (the gateway's),
+``memory_cause``, ``memory_record`` and ``call_ran``. A death found before the call ran says so,
+and names no text of the call.
 """
 
 from __future__ import annotations
@@ -116,14 +117,17 @@ class Verdict:  # pylint: disable=too-many-instance-attributes
     stopped_by: str  # a fill job's end word: memory_error | session_lost
     call_ran: bool = True
     memory_record: Optional[str] = None  # "unreadable" when the record could not be read
-    killed_by: Optional[str] = None  # "signal_9"
-    memory_cause: Optional[str] = None  # poly_ml_out_of_store | kernel_oom_kill | unknown | ...
+    killed_by: Optional[str] = None  # "signal_9": the session's prover was killed
+    gateway_killed_by: Optional[str] = None  # "signal_9": the gateway JVM was killed
+    memory_cause: Optional[str] = None  # poly_ml_out_of_store | kernel_oom_kill |
+    #                                     gateway_out_of_memory | unknown
     facts: Dict[str, Any] = dataclasses.field(default_factory=dict)
 
     def fields(self) -> Dict[str, Any]:
         """The judge's fields every answer of this end carries."""
         return {"killed_by": self.killed_by, "memory_cause": self.memory_cause,
-                "memory_record": self.memory_record, "call_ran": self.call_ran}
+                "memory_record": self.memory_record, "call_ran": self.call_ran,
+                "gateway_killed_by": self.gateway_killed_by}
 
 
 def scope_of(tier: Optional[str], container: bool = False) -> str:
@@ -217,5 +221,6 @@ def _gateway_end(record: Record, trigger: Trigger) -> Verdict:
         memory_scope="gateway" if memory else None,
         detail=f"the session ended: {why}; open a new session", why=why, cause=why, killed=False,
         stopped_by="memory_error" if memory else "session_lost", call_ran=trigger.ran,
-        killed_by="signal_9" if record.gateway_killed else None,
-        memory_cause=("unknown" if hedged else "gateway_out_of_memory" if memory else None))
+        gateway_killed_by="signal_9" if record.gateway_killed else None,
+        memory_cause=("gateway_out_of_memory" if record.gateway_memory else
+                      "kernel_oom_kill" if memory else "unknown" if hedged else None))

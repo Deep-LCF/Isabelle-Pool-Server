@@ -217,7 +217,10 @@ _ORACLES = ("The facts the text added that rest on an oracle, with the oracles' 
 
 
 #: The fields of a prover found ended (``memory.prover_judge``); null otherwise.
-PROVER_KILLED_BY = "'signal_9' when the session's prover was killed by signal 9; else null."
+PROVER_KILLED_BY = ("'signal_9' when the session's own prover was killed by signal 9; else null "
+                    "(a gateway's kill is gateway_killed_by).")
+PROVER_GATEWAY_KILLED_BY = ("'signal_9' when the gateway JVM, which holds every session, was "
+                            "killed by signal 9 and the session's prover ended with it; else null.")
 PROVER_MEMORY_CAUSE = ("Why the prover's end counts as memory: 'poly_ml_out_of_store' (Poly/ML's "
                        "own out-of-store record), 'kernel_oom_kill' (a kill by signal 9 with the "
                        "cgroup's OOM-kill count risen since the prover was last seen alive), "
@@ -256,6 +259,7 @@ class DocumentLoadResponse(BaseModel):
     memory_cause: Optional[str] = Field(default=None, description=PROVER_MEMORY_CAUSE)
     memory_record: Optional[str] = Field(default=None, description=PROVER_MEMORY_RECORD)
     call_ran: Optional[bool] = Field(default=None, description=PROVER_CALL_RAN)
+    gateway_killed_by: Optional[str] = Field(default=None, description=PROVER_GATEWAY_KILLED_BY)
 
 
 _ML_MODE = ("The server's mode (MD2): 'strict' (ISABELLE_ALLOW_ML_COMMANDS=false; training "
@@ -298,6 +302,7 @@ class CommandResponse(BaseModel):
     memory_cause: Optional[str] = Field(default=None, description=PROVER_MEMORY_CAUSE)
     memory_record: Optional[str] = Field(default=None, description=PROVER_MEMORY_RECORD)
     call_ran: Optional[bool] = Field(default=None, description=PROVER_CALL_RAN)
+    gateway_killed_by: Optional[str] = Field(default=None, description=PROVER_GATEWAY_KILLED_BY)
 
 
 class ProofStateResponse(BaseModel):
@@ -556,6 +561,7 @@ class ChunkVerifyResponse(BaseModel):
     memory_cause: Optional[str] = Field(default=None, description=PROVER_MEMORY_CAUSE)
     memory_record: Optional[str] = Field(default=None, description=PROVER_MEMORY_RECORD)
     call_ran: Optional[bool] = Field(default=None, description=PROVER_CALL_RAN)
+    gateway_killed_by: Optional[str] = Field(default=None, description=PROVER_GATEWAY_KILLED_BY)
 
 class ParseTheoryHeaderRequest(BaseModel):
     text: str

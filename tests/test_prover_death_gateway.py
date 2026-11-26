@@ -276,3 +276,44 @@ def test_a_running_fill_step_at_a_gateway_kill_ends_by_the_kill_rule(monkeypatch
         assert record["stopped_by"] == "session_lost", record
         assert record.get("memory_scope") is None and HEDGED in str(record.get("error")), record
 
+
+# --- the gateway's own fields ---------------------------------------------------------------------
+def test_the_gateway_kill_is_not_named_out_of_memory(monkeypatch: Any) -> None:
+    """The sweep's path: a gateway killed by signal 9 with no OOM-kill count is no memory end;
+    its kill is the gateway's (``gateway_killed_by``), not the session's prover's (``killed_by``:
+    the prover died of its closed stdin)."""
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS, world)
+    s = W.make_session(sm, world)
+    s.prover_end_state.seen_alive(0)
+    _gateway_dies(sm, world, monkeypatch)
+    asyncio.run(sm.cleanup_once())
+    extra = sm.missing(uuid.UUID(W.SID), "lease-1").extra() or {}
+    assert extra.get("memory_cause") == "unknown", extra
+    assert extra.get("killed_by") is None and extra.get("gateway_killed_by") == "signal_9", extra
+
+
+@pytest.mark.parametrize("oom", [False, True], ids=["bare_kill", "oom_kill"])
+def test_a_calls_answer_after_a_gateway_kill_names_the_gateways_kill(api: Any, monkeypatch: Any,
+                                                                    oom: bool) -> None:
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS, world)
+    s = W.make_session(sm, world)
+    s.prover_end_state.seen_alive(0)
+    s.execute_command = lambda *a, **k: None  # type: ignore[method-assign]
+    _gateway_killed_now(sm, world, oom)
+    client = api(sm)
+    body = client.post(f"{W.U}/commands", json={"command": "by auto"}, headers=W.LEASE).json()
+    nxt = client.get(W.U, headers=W.LEASE).json()
+    for got in (body, nxt):
+        assert got["killed_by"] is None and got["gateway_killed_by"] == "signal_9", got
+        assert got["memory_cause"] == ("kernel_oom_kill" if oom else "unknown"), got
+
+
+def test_a_gateway_out_of_its_own_memory_names_its_record(monkeypatch: Any) -> None:
+    gone = _job_ended_by(monkeypatch, _DeadGateway(GW_OOM, memory=True, rc=None), sweep=False)
+    extra = gone.extra()
+    assert extra["memory_cause"] == "gateway_out_of_memory", extra
+    assert extra["killed_by"] is None and extra["gateway_killed_by"] is None, extra

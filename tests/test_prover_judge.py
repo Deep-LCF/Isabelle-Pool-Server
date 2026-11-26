@@ -101,7 +101,7 @@ ROWS: Dict[str, Any] = {
     "gateway_out_of_memory": (Record(gateway_end="replaced", gateway_cause=GW_OOM,
                                      gateway_memory=True), STEP, WARN, dict(
         memory=False, status=404, error="session_gone", stopped_by="memory_error",
-        memory_scope="gateway", memory_cause="gateway_out_of_memory",
+        memory_scope="gateway", memory_cause="gateway_out_of_memory", gateway_killed_by=None,
         why_in=["the server restarted its gateway (" + GW_OOM])),
     "gateway_exited": (Record(gateway_end="replaced",
                               gateway_cause="the gateway JVM exited with code 3"), STEP, WARN, dict(
@@ -110,10 +110,12 @@ ROWS: Dict[str, Any] = {
     "gateway_killed_no_oom_count": (Record(gateway_end="replaced", gateway_cause="killed",
                                            gateway_killed=True), STEP, WARN, dict(
         status=404, stopped_by="session_lost", memory_scope=None, memory_cause="unknown",
+        killed_by=None, gateway_killed_by="signal_9",
         why_in=["the gateway JVM was killed by signal 9", HEDGED])),
     "gateway_killed_oom_count_rose": (Record(gateway_end="replaced", gateway_cause="killed",
                                              gateway_killed=True, **ROSE), STEP, WARN, dict(
-        status=404, stopped_by="memory_error", memory_scope="gateway")),
+        status=404, stopped_by="memory_error", memory_scope="gateway",
+        memory_cause="kernel_oom_kill", killed_by=None, gateway_killed_by="signal_9")),
     "death_found_before_the_call": (Record(**E1, lines=BEFORE), Trigger("a step", True, T0, False),
                                     WARN, dict(
         memory=True, call_ran=False, detail_in=["a step did not run", FTR],
@@ -164,7 +166,7 @@ def test_a_death_found_before_the_call_names_no_text_of_it() -> None:
     first = got.detail.split(";")[0]
     assert "did not run" in first and "ran out of memory" not in first and "failed" not in first
     assert got.fields() == {"killed_by": "signal_9", "memory_cause": "kernel_oom_kill",
-                            "memory_record": None, "call_ran": False}
+                            "memory_record": None, "call_ran": False, "gateway_killed_by": None}
     hedged = judge(Record(**K137), Trigger("a proof-state read", False, T0, False), WARN)
     assert "did not run" in hedged.detail.split(";")[0] and hedged.call_ran is False
 

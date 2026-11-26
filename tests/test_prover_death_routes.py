@@ -361,7 +361,8 @@ def test_cell(api, route: str, event: str) -> None:
     cause = ("poly_ml_out_of_store" if ev.lines_at is not None and ev.readable else
              "kernel_oom_kill" if killed and ev.oom else "unknown" if killed else None)
     fields = {"call_ran": ev.when != "between", "killed_by": "signal_9" if killed else None,
-              "memory_cause": cause, "memory_record": None if ev.readable else "unreadable"}
+              "memory_cause": cause, "memory_record": None if ev.readable else "unreadable",
+              "gateway_killed_by": None}  # the prover's own end, never the gateway's
     for key, want in fields.items():  # the judge's fields, on every shape
         assert body.get(key) == want, (key, body)
     assert uuid.UUID(SID) not in sm._lru, "the session is discarded"  # pylint: disable=protected-access
