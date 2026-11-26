@@ -5,10 +5,13 @@ One counter for every sledgehammer run on the server: the interactive ``/sledgeh
 ``ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER``; it does not move with the memory tier. The one memory
 rule for solvers is here: no new solver starts while a fresh reading says critical (with memory
 management on). ``acquire(parkable=False)`` (the synchronous endpoints) raises ``MemoryPressure``
-then (nothing ran); ``acquire(parkable=True)`` (a fill step) waits and reads again every
-``PARK_POLL_S`` (it is *parked*). A running step is never interrupted. Waiters are served in FIFO
-order; ``queue_position`` is a waiter's rank. With memory management off a wait for a slot is a
-queue, never a park.
+then (nothing ran), wherever it would wait: it reads on arrival, before it joins the queue, again
+at the head with a free slot, and once more when its wait ends with no slot (at critical the
+memory answer, not "slots busy"). ``acquire(parkable=True)`` (a fill step) waits and reads again
+every ``PARK_POLL_S`` (it is *parked*). A running step is never interrupted. Waiters are served
+in FIFO order; ``queue_position`` is a waiter's rank. The parked reason is a fact about the queue:
+``critical`` while a step is parked because its reading said so. With memory management off no
+reading runs: a wait for a slot is a queue, never a park.
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
@@ -47,29 +50,34 @@ class SledgehammerSlots:
         self._waiters: List[int] = []  # FIFO of waiter tokens
         self._tokens = itertools.count(1)
         self._cond: Optional[asyncio.Condition] = None  # bound lazily to the running loop
-        self._critical = False  # the last reading's verdict (the facts and parked_reason)
+        self._parked: Set[int] = set()  # the waiters parked because their reading said critical
 
     # ------------------------------------------------------------- the memory rule
-    def _critical_now(self) -> bool:
-        """A fresh reading says critical (memory management on). Blocks on file reads: call it in
-        a worker thread."""
-        if not getattr(self._manager, "memory_management_enabled", True):
-            return False
+    def _managed(self) -> bool:
+        return bool(getattr(self._manager, "memory_management_enabled", True))
+
+    def _critical_reading(self) -> Tuple[bool, Any]:
+        """A fresh reading: (it says critical, the snapshot). An unreadable reading admits
+        (``(False, None)``). Blocks on file reads: call it in a worker thread."""
         monitor = getattr(self._manager, "memory", None)
         try:
             snap = monitor.read()
-            critical = str(monitor.state_for(snap)) == "critical"
-        except Exception:  # pylint: disable=broad-exception-caught  # an unreadable reading admits
+            return str(monitor.state_for(snap)) == "critical", snap
+        except Exception:  # pylint: disable=broad-exception-caught
             logger.exception("sledgehammer slots: the memory reading failed")
-            critical = False
-        self._critical = critical
-        return critical
+            return False, None
+
+    async def _read_critical(self) -> Tuple[bool, Any]:
+        """``_critical_reading`` in a worker thread; no thread at all with memory management
+        off."""
+        if not self._managed():
+            return False, None
+        return await asyncio.to_thread(self._critical_reading)
 
     def parked_reason(self) -> Optional[str]:
-        """``critical`` while the last reading said so (memory management on), else None."""
-        if not getattr(self._manager, "memory_management_enabled", True):
-            return None
-        return PARKED_CRITICAL if self._critical else None
+        """``critical`` while a waiter is parked because its reading said so (memory management
+        on), else None."""
+        return PARKED_CRITICAL if self._parked and self._managed() else None
 
     def queue_position(self, token: int) -> int:
         """0-based rank of a waiter (0 = next to run); -1 when not waiting."""
@@ -98,6 +106,10 @@ class SledgehammerSlots:
         (``time.time()``-based): a wait, queued or parked, that reaches it raises
         ``SlotWaitExpired``, so a job's ``max_total_s`` bounds its wall time including parking.
         Returns the waiter token (for diagnostics)."""
+        if not parkable:  # refused at once wherever it would wait: it would not run at critical
+            critical, snap = await self._read_critical()  # before the queue's lock (release())
+            if critical:
+                raise self._refusal(snap)
         cond = self._condition()
         token = next(self._tokens)
         async with cond:
@@ -106,22 +118,27 @@ class SledgehammerSlots:
                 while True:
                     first = self._waiters[0] == token
                     if first and self.running < self.max_slots:
-                        if not await asyncio.to_thread(self._critical_now):
+                        critical, snap = await self._read_critical()
+                        if not critical:
                             self._waiters.remove(token)
+                            self._parked.discard(token)
                             self.running += 1
                             return token
                         if not parkable:
                             self._waiters.remove(token)
                             cond.notify_all()
-                            raise self._refusal()
+                            raise self._refusal(snap)
+                        self._parked.add(token)
                     if deadline is not None and time.time() >= deadline:
+                        critical, snap = (False, None) if parkable else await self._read_critical()
                         self._waiters.remove(token)
                         cond.notify_all()
-                        raise SlotWaitExpired(self.parked_reason() if first else None)
+                        if critical:  # the wait ended at critical: the memory answer
+                            raise self._refusal(snap)
+                        raise SlotWaitExpired(self._reason(token))
                     if on_wait is not None:
                         try:
-                            on_wait(self.queue_position(token),
-                                    self.parked_reason() if first else None)
+                            on_wait(self.queue_position(token), self._reason(token))
                         except Exception:  # pylint: disable=broad-exception-caught
                             pass
                     wait_s = float(Memory.FILL_PARK_POLL_S)
@@ -134,8 +151,13 @@ class SledgehammerSlots:
             except BaseException:
                 if token in self._waiters:
                     self._waiters.remove(token)
+                self._parked.discard(token)
                 cond.notify_all()
                 raise
+
+    def _reason(self, token: int) -> Optional[str]:
+        """The parked reason of one waiter: ``critical`` while its own reading parked it."""
+        return PARKED_CRITICAL if token in self._parked else None
 
     async def release(self) -> None:
         """Give a slot back and wake the waiters."""
@@ -144,10 +166,11 @@ class SledgehammerSlots:
             self.running = max(0, self.running - 1)
             cond.notify_all()
 
-    def _refusal(self) -> MemoryPressure:
+    def _refusal(self, snap: Any = None) -> MemoryPressure:
+        """The 503 with the facts of the reading that refused (``snap``)."""
         facts: Dict[str, Any] = {}
         try:
-            facts = self._manager.memory_facts()  # a fresh reading
+            facts = self._manager.memory_facts(snap)
         except Exception:  # pylint: disable=broad-exception-caught
             facts = {"state": "critical"}
         return MemoryPressure(

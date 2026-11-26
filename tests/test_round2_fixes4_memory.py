@@ -41,12 +41,26 @@ def test_b2_mem5_3_management_off_a_queued_step_is_not_parked(monkeypatch):
 
 
 def test_b2_with_management_on_critical_still_parks(monkeypatch):
-    """The control: with management on a fresh critical reading parks the step."""
-    from server.app.automation.sledgehammer_slots import SledgehammerSlots  # noqa: PLC0415
+    """The control: with management on a fresh critical reading parks a real step (it waits,
+    says ``critical`` while parked, and takes no slot)."""
+    from server.app.automation import sledgehammer_slots as ss  # noqa: PLC0415
+    monkeypatch.setattr(ss.Memory, "FILL_PARK_POLL_S", 0.05)
     order: List[str] = []
     sm = _idle_pool(monkeypatch, order, "critical", managed=True, cached="critical")
-    slots = SledgehammerSlots(sm, max_slots=1)
-    assert slots._critical_now() and slots.parked_reason() == "critical"  # pylint: disable=protected-access
+    slots = ss.SledgehammerSlots(sm, max_slots=1)
+
+    async def go() -> Any:
+        seen: List[Any] = []
+        step = asyncio.create_task(slots.acquire(parkable=True, on_wait=lambda p, r: seen.append(r)))
+        await asyncio.sleep(0.2)
+        try:
+            return slots.parked_reason(), seen, step.done(), slots.running
+        finally:
+            step.cancel()
+
+    reason, seen, done, running = asyncio.run(go())
+    assert reason == "critical" and "critical" in seen and not done and running == 0, (reason, seen)
+    assert order.count("read") >= 2  # it read again while parked
 
 
 # ---- B3 (MEM5-2; owner Q3 (a)): the relief waits for the GC pass at most its budget -------------
