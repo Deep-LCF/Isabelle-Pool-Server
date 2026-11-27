@@ -1987,7 +1987,7 @@ re-audited the same day (`REVIEW_FULL_OPERATION_ROUND2.md`): F3, F6, F8, F10 and
 F4, F5, F9 and F11 fixed with gaps; F7 partly. The round G1–G6 (2026-11-20, `b62b805` to
 `ae6e322`) answers the gaps; the reviewer's audit of it (`claude-work/2026-11-20-verify-findings/AUDIT_G1_G6.md`)
 found G1–G6 done as asked, with one residue, R1 (Medium, permissive only: the arbiter's comment
-stripper does not know string or cartouche literals), recorded in PENDING.md. Found by the full-operation audit
+stripper does not know string or cartouche literals), tracked as EVAL-23. Found by the full-operation audit
 (`claude-work/2026-11-19-audit-full-operation/`, F3 to F14), the merge gate the owner set for
 the branch (`REVIEW_FULL_OPERATION.md`). The strict-only findings F1 and F2 are SRV-36 and
 SRV-37: recorded, not fixed (the step-by-step strict mode is frozen).
