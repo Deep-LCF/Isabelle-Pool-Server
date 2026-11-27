@@ -208,6 +208,7 @@ def test_the_admin_token_is_not_in_the_models_repr(monkeypatch):
 
 def test_a_setting_reads_its_exact_name(monkeypatch):
     """Names are case-sensitive; a misspelt name is not read (a known limit)."""
+    monkeypatch.delenv("ISABELLE_POOL_SIZE", raising=False)
     monkeypatch.setenv("isabelle_pool_size", "7")
     monkeypatch.setenv("ISABELLE_POOLSIZE", "7")
     assert ServerSettings().DEFAULT_POOL_SIZE == 24

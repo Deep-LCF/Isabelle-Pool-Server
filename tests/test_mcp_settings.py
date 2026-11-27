@@ -57,7 +57,11 @@ def test_the_two_servers_read_their_own_prefix(monkeypatch):
     assert (StepwiseSettings().PORT, LspSettings().PORT) == (9001, 9002)
 
 
-def test_the_defaults_are_unchanged():
+def test_the_defaults_are_unchanged(monkeypatch):
+    for name in ("SERVER_URL", "GYM_URL", "PORT", "SCRATCH_WAIT_TIMEOUT", "ATTEMPT_TIMEOUT",
+                 "FIELD_FROM_IMPORTS", "CHUNK_TIMEOUT", "MAX_PARALLEL"):
+        monkeypatch.delenv("ISABELLE_MCP_LSP_" + name, raising=False)
+        monkeypatch.delenv("ISABELLE_MCP_" + name, raising=False)
     lsp, step = LspSettings(), StepwiseSettings()
     assert (lsp.SERVER_URL, lsp.PORT, lsp.SCRATCH_WAIT_TIMEOUT, lsp.FIELD_FROM_IMPORTS) == (
         "http://localhost:8000", 8849, 240.0, False)
