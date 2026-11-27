@@ -1,6 +1,5 @@
-"""The lemma verdicts of a fill job (design A of the replacement round; owner, 2026-11-24, "Adapte A"
-and decision 3; CONTRACT §2): what Isabelle's own record says of each lemma of ``patched_text``,
-read once, after the final load.
+"""The lemma verdicts of a fill job: what Isabelle's own record says of each lemma of
+``patched_text``, read once, after the final load.
 
 - ``lemma_records``: the one backend call. In the load's own operation, Isabelle's record of every
   fact the text stored: its oracles (``Thm_Deps.all_oracles``), the sorried theorems the walk
@@ -20,15 +19,15 @@ read once, after the final load.
   - ``rests_on_sorry``: ``skip_proof`` in its record (``rests_on``: the sorried theorems the walk
     names), or a ``sorry`` (or its alias ``\\<proof>``) left in its text (``sorry_lines``), even when
     the record is clean: an
-    Isabelle build rejects it (``Pure/Isar/method.ML:155-158``; owner decision 3);
-  - ``cannot_be_read``: no record to read, and ``cause`` says why (owner D4, seventh round):
+    Isabelle build rejects it (``Pure/Isar/method.ML:155-158``);
+  - ``cannot_be_read``: no record to read, and ``cause`` says why:
     ``failed_proof`` (a proof in it failed: its record cannot be read, as ``thm_oracles`` says
     "Malformed proofs"; or a command of it failed, or ``oops`` gave it up, so Isabelle stored no
     fact), ``unnamed`` (an unnamed statement stores no fact: name it to have it read) or
     ``read_failed`` (IPS could not read Isabelle's record); ``error`` says it in words, with
     Isabelle's own error where there is one.
   - another oracle than ``skip_proof`` (``eval``, ``normalization``): Isabelle accepts the proof,
-    so the lemma is ``proved`` and ``oracles`` names it (owner D3, seventh round; LEMMA8-4).
+    so the lemma is ``proved`` and ``oracles`` names it.
 """
 
 from __future__ import annotations
@@ -42,13 +41,13 @@ GOAL_KIND = "thy_goal_stmt"  # Isabelle's keyword kind of a theory-level goal st
 THEORY_KIND = "thy_"  # Isabelle's theory-level keyword kinds all begin so (Keyword.theory)
 # Isabelle's skip-proof commands: `sorry` and its alias `\<proof>` (Pure.thy), as the report names
 # them; the same list as IPS_Strict.ML's `cheat_commands` (tests/test_round2_fixes7.py holds them
-# equal). A `sorry` left in a statement's text is any of them (LEMMA8-2)
+# equal). A `sorry` left in a statement's text is any of them
 SKIP_PROOF_COMMANDS = frozenset({"sorry", "\\<proof>"})
 SORRY_ORACLE = strict_steps.SORRY_ORACLE
 
 GIVEN_UP_KIND = "qed_global"  # Isabelle's keyword kind of `oops` (Pure.thy): the proof given up
 PROVED, RESTS, UNREADABLE = "proved", "rests_on_sorry", "cannot_be_read"
-# why a statement reads ``cannot_be_read`` (owner D4, seventh round)
+# why a statement reads ``cannot_be_read``
 FAILED_PROOF, UNNAMED, READ_FAILED = "failed_proof", "unnamed", "read_failed"
 
 
@@ -83,7 +82,7 @@ class _RecordQuery(Protocol):  # pylint: disable=too-few-public-methods
 def lemma_records(session: Any) -> Records:
     """The per-fact record of the session's document, read in the final load's own operation (the
     one place IPS asks the backend for it): Isabelle's record of every fact the theory stores
-    (``session.fill_queries.fact_records``, Scala ``Backend_Probes.fact_records``; CONTRACT §2), each placed on
+    (``session.fill_queries.fact_records``, Scala ``Backend_Probes.fact_records``), each placed on
     its statement by the report index of the command that bound it, and ``complete`` when the list
     holds every stored fact. A failed read proves nothing (``error``)."""
     try:
