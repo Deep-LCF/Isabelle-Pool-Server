@@ -81,9 +81,11 @@ def test_isabelle_binary_follows_isabelle_home(tmp_path, monkeypatch):
     """Native installs put Isabelle anywhere; the heap pool must resolve the
     launcher from ISABELLE_HOME exactly like the gateway does, with the
     container path as the fallback (2026-10-05, native-install README)."""
-    monkeypatch.setenv("ISABELLE_HOME", "/srv/Isabelle2026")
+    from server.app.core.config import Isabelle
+
+    monkeypatch.setattr(Isabelle, "HOME", "/srv/Isabelle2026")
     assert HeapPool(state_dir=str(tmp_path)).isabelle == "/srv/Isabelle2026/bin/isabelle"
-    monkeypatch.delenv("ISABELLE_HOME")
+    monkeypatch.setattr(Isabelle, "HOME", None)
     assert HeapPool(state_dir=str(tmp_path)).isabelle == "/opt/isabelle/bin/isabelle"
     assert HeapPool(state_dir=str(tmp_path), isabelle="/x/isabelle").isabelle == "/x/isabelle"
 

@@ -22,6 +22,8 @@ import sqlite3
 from pathlib import Path
 from typing import List, Optional
 
+from server.app.core.config import Isabelle
+
 #: Exit statuses of a process killed by signal 9 (128 + 9 from a shell; -9 from Python).
 KILL_CODES = (137, -9)
 #: The answer's words for a build killed by signal 9: the server's memory was short
@@ -34,9 +36,8 @@ KILLED_TEXTS = (KILLED_TEXT, SESSION_KILLED_TEXT)
 
 
 def _heaps_dirs(home: Optional[str]) -> List[Path]:
-    env = os.environ.get("ISABELLE_HEAPS")
-    if env:
-        return [Path(env)]
+    if Isabelle.HEAPS:
+        return [Path(Isabelle.HEAPS)]
     base = Path(home or os.path.expanduser("~")) / ".isabelle"
     return [Path(p) for p in glob.glob(str(base / "*" / "heaps"))]
 

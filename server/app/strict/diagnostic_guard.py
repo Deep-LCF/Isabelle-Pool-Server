@@ -27,9 +27,10 @@ proves too aggressive.
 """
 from __future__ import annotations
 
-import os
 import re
 from typing import Final, Optional
+
+from server.app.core.config import Server
 
 # Leading-keyword allowlist ---------------------------------------------------
 # print_*/find_* are, by Isabelle convention, read-only inspectors. This prefix
@@ -132,9 +133,6 @@ _HEAD_RE: Final = re.compile(r"^\s*([A-Za-z][A-Za-z0-9_]*)")
 # Control characters other than tab/newline are never valid in a command.
 _CONTROL_RE: Final = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
-MAX_LEN: Final = int(os.getenv("ISABELLE_DIAGNOSTIC_MAX_LEN", "4000"))
-
-
 def validate_diagnostic_command(command: str) -> str:
     """Return the stripped command if it is a safe read-only diagnostic, else
     raise ``ValueError``. See the module docstring for the policy."""
@@ -143,8 +141,8 @@ def validate_diagnostic_command(command: str) -> str:
     cmd = command.strip()
     if not cmd:
         raise ValueError("command must not be empty")
-    if len(cmd) > MAX_LEN:
-        raise ValueError(f"command too long (> {MAX_LEN} chars)")
+    if len(cmd) > Server.DIAGNOSTIC_MAX_LEN:
+        raise ValueError(f"command too long (> {Server.DIAGNOSTIC_MAX_LEN} chars)")
     if _CONTROL_RE.search(cmd):
         raise ValueError("command contains disallowed control characters")
 

@@ -218,3 +218,16 @@ def test_a_test_may_patch_a_setting_and_a_constant(monkeypatch):
     monkeypatch.setattr(TimeoutSettings, "BIGSTEP_SETUP_ALLOWANCE_S", 0.5)
     assert config.Server.ALLOW_ML_COMMANDS is False
     assert config.Timeouts.BIGSTEP_SETUP_ALLOWANCE_S == 0.5
+
+
+def test_every_setting_is_read_through_a_model():
+    """No product module reads a setting from the environment itself: ``os.getenv`` and
+    ``os.environ.get`` appear nowhere in the server (core/isabelle_env.py copies the
+    environment for the processes it starts, which reads no setting)."""
+    found = []
+    for pkg in ("server/app",):
+        for path in sorted((ROOT / pkg).rglob("*.py")):
+            for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if re.search(r"\bos\.getenv\(|\bos\.environ\.get\(", line):
+                    found.append(f"{path.relative_to(ROOT)}:{i}: {line.strip()}")
+    assert not found, found

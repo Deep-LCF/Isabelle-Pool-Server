@@ -19,6 +19,8 @@ import os
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional
 
+from server.app.core.config import Isabelle
+
 #: The only variables an ``isabelle`` child inherits from the server's environment.
 OS_BASICS = ("HOME", "PATH", "USER", "LOGNAME")
 #: IPS's settings are the server's ``ISABELLE_*`` variables (the project's naming
@@ -26,11 +28,16 @@ OS_BASICS = ("HOME", "PATH", "USER", "LOGNAME")
 IPS_PREFIX = "ISABELLE_"
 
 
+#: The Isabelle distribution when ISABELLE_HOME is unset (the container's path).
+DEFAULT_HOME = "/opt/isabelle"
+
+
 def isabelle_executable() -> str:
-    """The `isabelle` launcher, resolved like the gateway's: ``$ISABELLE_HOME/bin/isabelle``
-    (the container sets ``/opt/isabelle``), never a PATH lookup, since a child's PATH is
+    """The `isabelle` launcher of every process the server starts (the gateway, big-step, the
+    heap pool): ``$ISABELLE_HOME/bin/isabelle``, never a PATH lookup, since a child's PATH is
     only the server's."""
-    return str(Path(os.environ.get("ISABELLE_HOME", "/opt/isabelle")) / "bin" / "isabelle")
+    home = Isabelle.HOME if Isabelle.HOME is not None else DEFAULT_HOME
+    return str(Path(home) / "bin" / "isabelle")
 
 
 def child_env(extra: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
