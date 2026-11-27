@@ -587,7 +587,10 @@ server. Their memory mechanisms (`mcp_servers/common/guard.py`, `memory_advice.p
   whose rows lose their command index), as an HTTP intermediary forwards what it does not
   recognise (RFC 9110 §5.1); the contract test reads bodies the server builds (a finished job, a
   404, a timed-out POST). The new fields are worded: a job ended by the gateway's memory end
-  (`memory_scope: gateway`), a split pass whose reload timed out at critical memory
+  (`memory_scope: gateway`), a job's `prover_cap` and `container` scopes as the job's own work
+  (`fill_advice.JOB_SCOPE_TEXT`; a step on one sorry, or a load of the whole text when
+  `split_end.cause` or `final_check` says so; never "this call", since a status poll ran
+  nothing), a split pass whose reload timed out at critical memory
   (`split_end`), a fill POST whose load timed out (`state`, `retry: larger_timeout`, the memory
   facts): the load timed out after the tool's fixed budget (`ISABELLE_MCP_LSP_LOAD_TIMEOUT`,
   120 s), which the tool cannot raise, so the agent can shorten or split the file or ask whoever

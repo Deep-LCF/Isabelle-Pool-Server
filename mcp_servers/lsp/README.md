@@ -268,7 +268,13 @@ the server's fields only, never from the words of `error` or `reason`: `stopped_
 (`stopped_by`, `final_check.cause`, or a row's or leaf's `cut_by` says `memory_error`) it does
 not tell you to resubmit, also on the budget's line: whether a new job helps is unknown, so you
 decide from the memory facts; the same holds for the lemmas the final load did not check after a
-memory error. `max_total_s` is worded as the job's budget. A server older than the row fields gets a neutral line
+memory error. Which memory ran out (`memory_scope`, set when a memory end stopped the job) is
+worded as the job's own work, never as the poll's: `prover_cap` (a prover of the job reached its
+own heap cap in a step on one sorry, or in a load of the whole text: change or split that
+sorry's goal, or the theory, before a new job tries it; no release advice), `container` (the
+server as a whole ran out: the work may succeed once memory frees; read
+`isabelle_memory_status()` first), `gateway` (every session on it ended); which work it was is
+read from `split_end.cause` and `final_check` (`cause`, `loads`). `max_total_s` is worded as the job's budget. A server older than the row fields gets a neutral line
 (read the reason and the error, and decide). A row whose proof rests on a sorried theorem
 (`rests_on_sorry`) gets "prove those first", naming its `rests_on`; a row the final load rejected
 (`confirmed: false`) is "prove by hand". Each lemma's verdict gets its own line: `rests_on_sorry`
