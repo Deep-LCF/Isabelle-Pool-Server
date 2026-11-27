@@ -25,7 +25,7 @@ class CommandRequest(BaseModel):
     def _no_code_execution(cls, v: str) -> str:
         # ML / setup / file-IO commands are rejected (422) in the strict mode
         # (ISABELLE_ALLOW_ML_COMMANDS=false) — see strict.input_guards. A blank command is a
-        # 422 too, as for verify_chunk (D9-empty).
+        # 422 too, as for verify_chunk.
         if not v.strip():
             raise ValueError("command must not be blank")
         return reject_code_execution(v, what="command")
@@ -89,13 +89,13 @@ class DocumentLoadRequest(BaseModel):
 
 
 class OracleRow(BaseModel):
-    """A fact the text added that rests on an oracle (U16): `skip_proof` is `sorry`'s."""
+    """A fact the text added that rests on an oracle: `skip_proof` is `sorry`'s."""
     fact: str
     oracles: List[str]
 
 
 class FailedProofRow(BaseModel):
-    """A fact the text added that rests on a proof that failed, with Isabelle's error (IR-44)."""
+    """A fact the text added that rests on a proof that failed, with Isabelle's error."""
     fact: str
     error: str
 
@@ -213,10 +213,10 @@ class BigStepTheoryRequest(BaseModel):
     field: str | None = None
     theory: str
     timeout: float = Field(default=Timeouts.BIGSTEP_DEFAULT, gt=0, le=Timeouts.REQUEST_CAP_S,
-                           allow_inf_nan=False, description=BIGSTEP_TIMEOUT)  # B9 (P3, P4)
+                           allow_inf_nan=False, description=BIGSTEP_TIMEOUT)
 
     check_dependencies = field_validator("dependencies")(classmethod(opt_imports))
-    # both are written into the generated ROOT and file name (SRV-27, EVAL_S3F R0)
+    # both are written into the generated ROOT and file name
     check_theory_name = field_validator("theory_name")(classmethod(
         lambda cls, v: validate_short_theory_name(v)))
     check_field = field_validator("field")(classmethod(

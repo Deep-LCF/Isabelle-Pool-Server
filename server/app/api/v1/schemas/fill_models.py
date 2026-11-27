@@ -1,5 +1,4 @@
-"""Request model of the server-side ``fill_sorries`` job (``routes/fill.py``; plan 2026-10-18
-§3.1)."""
+"""Request model of the server-side ``fill_sorries`` job (``routes/fill.py``)."""
 
 from typing import Literal, Optional
 
@@ -10,8 +9,7 @@ from server.app.strict.input_guards import reject_code_execution
 
 
 class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
-    """Submit a proof with ``sorry``s for the server-side sledgehammer job
-    (plan 2026-10-18 §3.1)."""
+    """Submit a proof with ``sorry``s for the server-side sledgehammer job."""
 
     text: str = Field(
         description="The proof text; every `sorry` command becomes a target."
@@ -42,7 +40,7 @@ class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
         pattern=r"^[a-z0-9_]+( [a-z0-9_]+)*$",
         description="Optional space-separated prover names (Isabelle default when omitted).",
     )
-    # staged fill (2026-11-10): cheap closers first, a verdict per failed sorry,
+    # staged fill: cheap closers first, a verdict per failed sorry,
     # a structured retry, mechanical splitting, and parallel sessions
     try0_s: int = Field(default=5, ge=0, le=Timeouts.FILL_TRY0_MAX_S,
                         description="try0 (simp/auto/blast/linarith/...) budget per method before sledgehammer; 0 = off.")
@@ -61,6 +59,6 @@ class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
     def _no_code_execution(cls, v: str) -> str:
         # routes/fill.py hands `text` to the session itself (load_document /
         # verify_chunk), so the validators of the other text models never see
-        # it: with the guard on, this route still accepted ML and
-        # axiomatization until 2026-10-27 (report recheck 3B.2).
+        # it: without this check, this route would accept ML and
+        # axiomatization with the guard on.
         return reject_code_execution(v, what="fill text")

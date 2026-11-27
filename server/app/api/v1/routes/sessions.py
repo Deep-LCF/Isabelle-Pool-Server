@@ -68,7 +68,7 @@ def _session_inputs(request, heap_pool):
         heap_theories, field, session_dirs, dependency_extra = _resolve_heap_for_session(
             heap_pool, task_group, request.heap_session, request.project
         )
-        # order kept: the later import wins a shared short name (D15)
+        # order kept: the later import wins a shared short name
         theories = list(dict.fromkeys((theories or []) + heap_theories))
     return theories, field, task_group, session_dirs, dependency_extra
 
@@ -107,8 +107,8 @@ async def create_session(
 async def list_sessions(session_manager: SessionManagerDep):
     """Public pool listing. Never carries lease ids: a lease token is an
     ownership proof for mutation endpoints, so publishing it would let any
-    caller destroy any session (the lease leak). The full listing lives
-    behind the token-gated admin endpoint below."""
+    caller destroy any session. The full listing lives behind the
+    token-gated admin endpoint below."""
     sessions = session_manager.list_sessions()
     logger.debug("listed %s sessions", len(sessions))
     return {"sessions": sessions} if sessions else {"sessions": []}
@@ -180,10 +180,10 @@ DISCARDED_NOTE = ("the session's state was unknown (session_poisoned), so it was
 
 async def _cancel_fill_job(session_manager: Any, session_id: str, session: Any = None,
                            stopped_by: StoppedBy = StoppedBy.CLOSE) -> Dict[str, Any]:
-    """Cancel + await the session's fill job (fill_sorries B2); what the answer says about it
-    (G7, review CR-4): the job's last state and a note, or nothing when no job was running.
-    ``cancel_job`` returns once the job's last step has left the session (bounded; audit F11),
-    so release and both closes may go on at once. ``stopped_by``: which end (C1)."""
+    """Cancel + await the session's fill job; what the answer says about it: the job's last
+    state and a note, or nothing when no job was running. ``cancel_job`` returns once the job's
+    last step has left the session (bounded), so release and both closes may go on at once.
+    ``stopped_by``: which end."""
     if not await session_manager.fill.cancel_job(session_id, session, stopped_by=stopped_by):
         return {}
     return {"fill_job": session_manager.fill.fill_status(session_id), "note": FILL_CANCELLED_NOTE}
@@ -192,7 +192,7 @@ async def _cancel_fill_job(session_manager: Any, session_id: str, session: Any =
 def closed_answer(told: Dict[str, Any]) -> Dict[str, Any]:
     """A close's own answer: the cancelled job's last state, whose document flag now says the
     closed session's document holds no ``patched_text`` (``fill_rows.ended_record``, as the 404
-    records say; END8-4)."""
+    records say)."""
     job = told.get("fill_job")
     if not isinstance(job, dict):
         return told
@@ -201,7 +201,7 @@ def closed_answer(told: Dict[str, Any]) -> Dict[str, Any]:
 
 def _busy_after_cancel(exc: SessionBusyError, told: Dict[str, Any], what: str) -> Exception:
     """The 409 of a release or close that cancelled a fill job and still found the session
-    busy: it says the job was cancelled and carries its last state (review CR-4, audit F11)."""
+    busy: it says the job was cancelled and carries its last state."""
     if not told:
         return exc
     return Refused(409, "session_busy", f"{exc}; its fill job was cancelled first (fill_job is its "
@@ -219,8 +219,8 @@ async def release_session(
     for reuse.  Unlike DELETE, the backend stays alive."""
     with logging_context(session_id=session_id):
         lease_id = require_lease_id(x_lease_id)
-        # Validate the lease BEFORE touching the job (fill_sorries review 4c253fe B1):
-        # a caller without the lease must not be able to cancel another client's job.
+        # Validate the lease BEFORE touching the job: a caller without the lease must
+        # not be able to cancel another client's job.
         session = session_manager.get_session(session_id, lease_id=lease_id, require_lease=True)
         told = await _cancel_fill_job(session_manager, session_id, session,  # a fill job ends with the lease
                                      StoppedBy.RELEASE)
@@ -230,10 +230,10 @@ async def release_session(
         except SessionBusyError as exc:
             raise _busy_after_cancel(exc, told, "released") from None
         logger.info("session lease released")
-        if getattr(session, "poisoned", False):  # never back into the pool (IR-29)
+        if getattr(session, "poisoned", False):  # never back into the pool
             await asyncio.to_thread(discard_state_unknown, session, session_manager,
                                     "released while poisoned")
-            told["note"] = "; ".join(filter(None, [told.get("note"), DISCARDED_NOTE]))  # CR-4
+            told["note"] = "; ".join(filter(None, [told.get("note"), DISCARDED_NOTE]))
         return {"success": True, "session_id": session_id, **told}
 
 
@@ -256,7 +256,7 @@ async def get_session_info(session: LeasedSession):
         "active_requests": session.active_request_count,
         "label": session.label,
         "task_group": session.task_group,
-        "background_since": getattr(session, "background_since", None),  # SRV-23 (C4)
+        "background_since": getattr(session, "background_since", None),  # a kept document run
     }
 
 
@@ -271,9 +271,8 @@ async def close_session(
         lease_id = x_lease_id
         if not lease_id:
             # A session released back to the pool carries NO lease to present,
-            # so it is uncloseable by lease check alone (the force-close gap
-            # that made zombie sessions immortal). Closing one is an admin
-            # action instead: X-Admin-Token against ISABELLE_ADMIN_TOKEN.
+            # so it is uncloseable by lease check alone. Closing one is an
+            # admin action instead: X-Admin-Token against ISABELLE_ADMIN_TOKEN.
             if not (Server.ADMIN_TOKEN and x_admin_token == Server.ADMIN_TOKEN):
                 raise Refused(
                     400, "lease_or_admin_token_required",
@@ -281,7 +280,7 @@ async def close_session(
                     "without its lease is an admin call); nothing was closed",
                     State.UNCHANGED, Retry.CHANGE_INPUT)
             logger.info("force-closing unleased session via admin token")
-            told = await _cancel_fill_job(  # authorised: cancel BEFORE the backend stops (B2)
+            told = await _cancel_fill_job(  # authorised: cancel BEFORE the backend stops
                 session_manager, session_id)
             try:
                 await asyncio.to_thread(session_manager.close_session, session_id,
@@ -290,7 +289,7 @@ async def close_session(
                 raise _busy_after_cancel(exc, told, "closed") from None
         else:
             logger.info("closing session")
-            # Validate the lease BEFORE the job is touched (review 4c253fe B1).
+            # Validate the lease BEFORE the job is touched.
             session = session_manager.get_session(
                 session_id, lease_id=lease_id, require_lease=True
             )
@@ -306,7 +305,7 @@ async def close_session(
             "session force-closed via DELETE session_id=%s lease_prefix=%s",
             session_id, (lease_id or "admin")[:6],
         )
-        return {"success": True, **closed_answer(told)}  # a cancelled fill job's last state (review CR-4)
+        return {"success": True, **closed_answer(told)}  # a cancelled fill job's last state
 
 
 @router.get("/api/v1/sessions/{session_id}/history")

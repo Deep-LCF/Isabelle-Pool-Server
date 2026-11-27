@@ -45,7 +45,7 @@ class SledgehammerResponse(BaseModel):
         default=None, description=OUTCOMES + " | not_run (no open goal: sledgehammer did not "
                                              "run; `error` says why)"
     )
-    preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out (REPL-29)
+    preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out
     method: Optional[str] = Field(default=None, description=METHOD)
     rests_on_sorry: List[Dict[str, Any]] = Field(default_factory=list, description=RESTS)
     error: Optional[str] = Field(default=None, description=ANSWER_ERROR)
@@ -71,10 +71,10 @@ class SledgehammerAtResponse(BaseModel):
     error: Optional[str] = None
     execution_time: float = 0.0
     outcome: Optional[str] = Field(default=None, description=OUTCOMES)
-    preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out (REPL-29)
+    preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out
     method: Optional[str] = Field(default=None, description=METHOD)
     rests_on_sorry: List[Dict[str, Any]] = Field(default_factory=list, description=RESTS)
-    # when every proof found is in rests_on_sorry (third fix round A2): unchanged, and
+    # when every proof found is in rests_on_sorry: unchanged, and
     # change_input (each rests on sorry) or unknown (a check could not run)
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)
     retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)

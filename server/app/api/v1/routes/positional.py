@@ -111,12 +111,12 @@ async def sledgehammer_at(
             request.line, request.subgoal, request.timeout_s), session, session_manager,
             "a sledgehammer call"), http_wait_at_s(request.timeout_s), take_slot)  # the lock, then the slot
     results = [to_ascii(str(r)) for r in (result.get("results") or [])]
-    # `found` used to copy the backend's flag, which is true whenever the overlay
+    # `found` is not the backend's flag, which is true whenever the overlay
     # answered — including "No proof found". A proof is found only on "Try this:".
     outcome, method = classify_sledgehammer(results, error=result.get("error"))
-    resting = sledgehammer_resting(results)  # found, but not offered (design A, CONTRACT §4)
+    resting = sledgehammer_resting(results)  # found, but not offered (rests on sorry)
     results, fields = sledgehammer_fields(results)  # structured lines are not shown
-    unused = bool(resting) and outcome != SH_PROVED  # what is left, whether a retry helps (A2)
+    unused = bool(resting) and outcome != SH_PROVED  # what is left, whether a retry helps
     return SledgehammerAtResponse(
         found=outcome == SH_PROVED,
         preplay=fields.get("preplay"),

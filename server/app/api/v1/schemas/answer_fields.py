@@ -1,5 +1,5 @@
-"""Descriptions of the failure-answer fields (owner, 2026-11-17: the caller is told why, the
-state left and whether a retry helps; server/app/errors.py)."""
+"""Descriptions of the failure-answer fields (the caller is told why, the state left and
+whether a retry helps; server/app/errors.py)."""
 
 from server.app.core.config import Timeouts
 
@@ -13,8 +13,8 @@ NO_WALK = ("null: no walk ran, as in every big-step answer (a build runs none: i
            "its check theory refuses sorry and every oracle; in the permissive mode the build's "
            "own verdict holds, which the text can relax with quick_and_dirty; isolation B4), and "
            "in a step, chunk or load whose prover ended (error_kind prover_died: no check ran).")
-# big-step's request budget (isolation B9: it had no bound and did not cover the waits; round 2
-# B3, owner Q2 = (c): a build that timed out without its full time is the server's error)
+# big-step's request budget: bounded, and it covers the waits; a build that timed out without
+# its full time is the server's error
 BIGSTEP_TIMEOUT = (
     "Seconds for the whole request, above 0 and at most the server's cap "
     "(ISABELLE_REQUEST_TIMEOUT_CAP). The waits for a build slot, for the same text's build sent "

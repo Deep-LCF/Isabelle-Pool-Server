@@ -49,7 +49,7 @@ async def run_diagnostic(request: DiagnosticRequest, session: EditingSession,
     )
     ok = bool(getattr(result, "success", False))
     retry = Retry.LARGER_TIMEOUT if getattr(result, "timed_out", False) else Retry.CHANGE_INPUT
-    return DiagnosticResponse(  # a failed query left nothing behind (review CR-3)
+    return DiagnosticResponse(  # a failed query left nothing behind
         success=ok,
         output=to_ascii(getattr(result, "output", None)),
         error=getattr(result, "error", None),
@@ -61,7 +61,7 @@ async def run_diagnostic(request: DiagnosticRequest, session: EditingSession,
 
 
 def _read_failed(state: SessionExecutionError) -> JSONResponse:
-    """A read the backend could not answer (G25): 502, nothing changed, a retry is safe."""
+    """A read the backend could not answer: 502, nothing changed, a retry is safe."""
     return failure_response(502, "backend_error", f"reading the proof state failed: {state.error}; "
                             "nothing was changed", State.UNCHANGED, Retry.SAFE,
                             execution_time=state.execution_time)

@@ -1,6 +1,6 @@
 """Errors that reach callers, and the one shape every failure answer takes.
 
-The owner's rule (2026-11-17): every call that fails or does nothing tells the caller why, the
+The rule: every call that fails or does nothing tells the caller why, the
 state it left (``State``) and whether a retry can help (``Retry``). Every class here states all
 four (``status``, ``error_word``, ``state``, ``retry``) in its own body, so no class inherits a
 guess; a raise site may override ``state`` and ``retry`` when it knows better
@@ -42,7 +42,7 @@ ERROR_KIND_PROBE_FAILED = "probe_failed"  # a post-report probe failed
 ERROR_KIND_SESSION_POISONED = "session_poisoned"  # the state is unknown: the session was discarded
 
 CONTRACT_FIELDS = ("error", "detail", "state", "retry", "retry_after_s")
-MEMORY_CHECK = "/api/v1/memory"  # where a memory answer's caller reads the memory (round 2 fixes B2)
+MEMORY_CHECK = "/api/v1/memory"  # where a memory answer's caller reads the memory
 
 
 def failure_body(error: str, detail: Any, state: State, retry: Retry,
@@ -65,7 +65,7 @@ class SessionError(Exception):
     state = State.UNKNOWN
     retry = Retry.CHECK_STATE
     retry_after_s: Optional[int] = None
-    timed_out = False  # the failing step's own budget expired (a header step's; round 2 fixes A2)
+    timed_out = False  # the failing step's own budget expired (a header step's)
 
     def __init__(
         self,
@@ -138,8 +138,8 @@ class SessionNotFound(SessionError):
 
 class SessionGone(SessionNotFound):
     """A session the server ended (closed, reaped, evicted, its prover died, its gateway
-    restarted): the 404 says when and why (caller-reporting G22), and carries the last state of
-    a fill job it ran (``fill_job``, G18)."""
+    restarted): the 404 says when and why, and carries the last state of a fill job it ran
+    (``fill_job``)."""
     status = 404
     error_word = "session_gone"
     state = State.DISCARDED
@@ -174,7 +174,7 @@ class ProverEnded(SessionGone):
 
 class SessionPoisoned(SessionNotFound):
     """A Py4J network error on a worker call: the JVM's state for this session is
-    unknown, so the session is refused and discarded (REPL-23, decision D11)."""
+    unknown, so the session is refused and discarded."""
     status = 404
     error_word = "session_poisoned"
     state = State.DISCARDED
@@ -203,8 +203,7 @@ class BackendTimeout(SessionError, TimeoutError):
     wait in `Session._call_backend`). Also a `TimeoutError`, so callers that
     already catch the builtin keep working. Mapped to 504 by main.py so the
     client learns *what* ran out of time instead of the generic 500 that the
-    uncaught builtin produced (plain-arm P2 run, 2026-11-09: three tip
-    sledgehammers at timeout_s=120/180 answered `Internal server error`)."""
+    uncaught builtin produces."""
     status = 504
     error_word = "backend_timeout"
     state = State.UNCHANGED  # the job had not started: it was never run
@@ -212,8 +211,8 @@ class BackendTimeout(SessionError, TimeoutError):
 
 
 class BackendRunningTimeout(BackendTimeout):
-    """A backend call's wait expired while it ran (O8): it may still finish in the backend,
-    unchecked. The strict mode discards the session (round 3 review IR-48); a 504 otherwise."""
+    """A backend call's wait expired while it ran: it may still finish in the backend,
+    unchecked. The strict mode discards the session; a 504 otherwise."""
     status = 504
     error_word = "backend_timeout_running"
     state = State.UNKNOWN
@@ -222,7 +221,7 @@ class BackendRunningTimeout(BackendTimeout):
 
 class BackendError(SessionError):
     """The backend raised an error the server has no other word for: 502 with Isabelle's own
-    line (never the Java stack; caller-reporting G25). What it changed is unknown."""
+    line (never the Java stack). What it changed is unknown."""
     status = 502
     error_word = "backend_error"
     state = State.UNKNOWN
@@ -230,9 +229,9 @@ class BackendError(SessionError):
 
 
 class SnapshotOutdated(SessionError):
-    """The backend refused to read an outdated snapshot (the document was still being updated;
-    REPL-38): nothing was read and nothing changed, so a retry is safe. 409 ``snapshot_outdated``
-    (round 3 review IR-52; it was a 500)."""
+    """The backend refused to read an outdated snapshot (the document was still being
+    updated): nothing was read and nothing changed, so a retry is safe. 409
+    ``snapshot_outdated``."""
     status = 409
     error_word = "snapshot_outdated"
     state = State.UNCHANGED
@@ -244,7 +243,7 @@ class ImportsNotCovered(SessionError):
     """enter_theory asked for imports the session's context does not include:
     IPS fixes a session's theory context when it is acquired, and the imports
     of a theory header only gate loading, so the theory would be checked
-    without them (docs/ISSUES.md; training-metrics review afd3de9). 409."""
+    without them. 409."""
     status = 409
     error_word = "imports_not_covered"
     state = State.UNCHANGED
@@ -267,7 +266,7 @@ class ImportsNotCovered(SessionError):
 class HeaderFailed(SessionError):
     """enter_theory's generated header was rejected by Isabelle: an import that
     cannot be loaded, an illegal or malformed name. The client's input, not a
-    server failure: 422 (review 83baa0a S1; it used to answer 500)."""
+    server failure: 422."""
     status = 422
     error_word = "header_failed"
     state = State.KEPT  # the raise site says which
@@ -280,7 +279,7 @@ class HeaderFailed(SessionError):
 class TheoryNameRefused(SessionError):
     """A big-step ``theory_name`` that Isabelle resolves to a global theory (``Main``,
     ``Complex_Main``, ``Pure``, ...): the build would check the library's theory, not the
-    submitted file (round 3 review IR-20, SRV-27). The client's input: 422."""
+    submitted file. The client's input: 422."""
     status = 422
     error_word = "theory_name_refused"
     state = State.UNCHANGED
@@ -288,7 +287,7 @@ class TheoryNameRefused(SessionError):
 
 
 class StrictRefused(SessionError):
-    """The strict mode's door check refused a text (U16, SRV-33): a cheat word or an unnamed
+    """The strict mode's door check refused a text: a cheat word or an unnamed
     goal, found by Isabelle's lexer with the theory's keywords; or the walk refused it. Nothing
     ran, what ran was rolled back, or the document was reset: the raise site says which
     (``state``). 422."""
@@ -332,18 +331,18 @@ class PoolExhausted(SessionError):
     status = 503
     error_word = "pool_full"
     state = State.UNCHANGED
-    retry = Retry.UNKNOWN  # no wait advised: the caller decides (owner, round 2 decision 3)
+    retry = Retry.UNKNOWN  # no wait advised: the caller decides
 
 
 class MemoryPressure(PoolExhausted):
     """Raised when memory admission refuses new work (session create/acquire,
     big-step or heap build). Carries the structured facts the 503 body shows:
     numbers, state, and the sessions involved — never lease ids. The wording of
-    any advice is the client's (MCP's) job (owner decision D4)."""
+    any advice is the client's (MCP's) job."""
     status = 503
     error_word = "memory_pressure"
     state = State.UNCHANGED
-    retry = Retry.UNKNOWN  # no wait advised: the caller decides (owner, round 2 decision 3)
+    retry = Retry.UNKNOWN  # no wait advised: the caller decides
 
     def __init__(
         self,
@@ -361,8 +360,8 @@ class MemoryPressure(PoolExhausted):
         facts = {k: v for k, v in self.facts.items() if k not in ("state", "retry_after_s")}
         if "state" in self.facts:
             facts["memory_state"] = self.facts["state"]
-        facts.setdefault("memory_scope", "container")  # an admission refusal: no room (B1)
-        facts.setdefault("check", MEMORY_CHECK)  # B2
+        facts.setdefault("memory_scope", "container")  # an admission refusal: no room
+        facts.setdefault("check", MEMORY_CHECK)
         return facts
 
 
@@ -394,7 +393,7 @@ class SessionLeaseError(SessionError):
 
 class SessionBusyError(SessionError):
     """Another operation holds the session, or a release / close met work in flight: nothing
-    was done (SRV-26)."""
+    was done."""
     status = 409
     error_word = "session_busy"
     state = State.UNCHANGED
@@ -404,7 +403,7 @@ class SessionBusyError(SessionError):
 
 class SlotsBusyError(SessionBusyError):
     """Every sledgehammer slot stayed in use for the request's wait: a shortage of the
-    server-wide slots, not of this session (round 3 review IR-55). Nothing ran."""
+    server-wide slots, not of this session. Nothing ran."""
     status = 409
     error_word = "sledgehammer_slots_busy"
     state = State.UNCHANGED
@@ -414,7 +413,7 @@ class SlotsBusyError(SessionBusyError):
 
 class BigStepBusy(SessionBusyError):
     """A big-step request's timeout ran out while it waited for a build slot, or for the same
-    text's build sent before it (isolation B9, P4: the waits had no bound). Nothing was built."""
+    text's build sent before it. Nothing was built."""
     status = 409
     error_word = "bigstep_busy"
     state = State.UNCHANGED
@@ -423,8 +422,8 @@ class BigStepBusy(SessionBusyError):
 
     def __init__(self, message: str, *, memory: bool = False) -> None:
         """``memory``: the memory admission check did not finish in time, a memory answer:
-        ``retry: unknown`` with its scope and where to look, no wait (round 2 fixes B5, 3-i);
-        the slot and lock reasons keep ``after_seconds``."""
+        ``retry: unknown`` with its scope and where to look, no wait; the slot and lock
+        reasons keep ``after_seconds``."""
         super().__init__(message, retry=Retry.UNKNOWN if memory else None)
         self.memory = memory
         if memory:
@@ -437,14 +436,14 @@ class BigStepBusy(SessionBusyError):
 class BigStepTimeCut(SessionError):
     """A big-step build timed out after the request's waits (a build slot, the same text's
     build, the memory admission, Isabelle's global-theory table) had used more of its timeout
-    than the setup allowance (``build_verify.setup_allowance``: max(1 s, 5 % of the timeout),
-    round 2 decision 2 (b)): the build did not have its full time, so its timeout is the
-    server's fault, not a verdict on the text (owner Q2 = (c), isolation round 2 B3). The build was killed; nothing was verified or kept. Not
-    ``internal_error``: the state is known."""
+    than the setup allowance (``build_verify.setup_allowance``: max(1 s, 5 % of the timeout)):
+    the build did not have its full time, so its timeout is the server's fault, not a verdict
+    on the text. The build was killed; nothing was verified or kept. Not ``internal_error``:
+    the state is known."""
     status = 503
     error_word = "bigstep_time_cut"
     state = State.UNCHANGED
-    retry = Retry.UNKNOWN  # no wait advised: the caller decides (owner, round 2 decision 3)
+    retry = Retry.UNKNOWN  # no wait advised: the caller decides
 
     def __init__(self, message: str, *, build_s: float | None = None,
                  waited_s: float | None = None, timeout_s: float | None = None) -> None:
