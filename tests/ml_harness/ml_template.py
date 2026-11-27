@@ -4,7 +4,7 @@
 lines, in their order, are the ML files every session loads. The sorry check's harness
 (``run_in_container.sh``) stages its base theory from it as the server writes the default theory
 (``ThyInit.generate_thy_file`` with ``DEFAULT_THEORY`` and ``DEFAULT_IMPORTS``), and the record's
-pin (``tests/test_sorry_check_record.py``) covers the same files, in the same order.
+pin (``tests/test_sorry_check_record.py``) covers that theory and the same ML files, in the same order.
 
     python3 tests/ml_harness/ml_template.py stage DIR
 
@@ -14,8 +14,8 @@ writes ``DIR/thys/<DEFAULT_THEORY>.thy`` and each ML file at the place its ``ML_
     python3 tests/ml_harness/ml_template.py pin
 
 prints the record's pin, the first line of ``tests/fixtures/sorry_check_record.txt``.
-``thy_init`` imports only the standard library, so this runs with any Python 3.10 or later,
-outside the project's environment.
+``thy_init`` imports only the standard library, so this runs outside the project's environment, with
+the host's ``python3`` (3.9, macOS's own, included).
 """
 
 from __future__ import annotations
@@ -52,9 +52,13 @@ def ml_files() -> List[Path]:
 
 
 def pin() -> str:
-    """The record's pin: the sha256 of every ML file a session loads, in their order."""
-    return "# ML sha256 " + " ".join(
-        f"{f.name}={hashlib.sha256(f.read_bytes()).hexdigest()}" for f in ml_files())
+    """The record's pin: the sha256 of the default theory the harness stages (``init.thy`` filled as
+    the server fills it, so a change to the template's imports counts) and of every ML file a
+    session loads, in their order."""
+    base = thy_init.ThyInit().generate_thy_file(list(thy_init.DEFAULT_IMPORTS), thy_init.DEFAULT_THEORY)
+    return "# sha256 " + " ".join(
+        [f"{thy_init.DEFAULT_THEORY}.thy={hashlib.sha256(base.encode('utf-8')).hexdigest()}"]
+        + [f"{f.name}={hashlib.sha256(f.read_bytes()).hexdigest()}" for f in ml_files()])
 
 
 def stage(out: Path) -> str:

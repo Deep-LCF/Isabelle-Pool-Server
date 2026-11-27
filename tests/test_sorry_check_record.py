@@ -274,14 +274,16 @@ def _assert_modes(kind: str, spec: Dict[str, str], failed_at: Dict[str, object])
 
 
 def test_the_record_is_of_the_current_ml_files() -> None:
-    """The pin covers every ML file init.thy loads, in its order."""
+    """The pin covers the default theory the harness stages from init.thy (its imports count) and
+    every ML file init.thy loads, in its order."""
     head = RECORD.read_text(encoding="utf-8").splitlines()[0]
     assert head == pin(), (
-        "an ML file changed since tests/fixtures/sorry_check_record.txt was recorded: rerun "
-        "tests/ml_harness/run_in_container.sh --record in the local container")
+        "init.thy or an ML file changed since tests/fixtures/sorry_check_record.txt was recorded: "
+        "rerun tests/ml_harness/run_in_container.sh --record in the local container")
     files = ml_files()
-    assert head == "# ML sha256 " + " ".join(
-        f"{f.name}={hashlib.sha256(f.read_bytes()).hexdigest()}" for f in files)
+    assert head.split(" ")[3:] == [
+        f"{f.name}={hashlib.sha256(f.read_bytes()).hexdigest()}" for f in files]
+    assert head.split(" ")[2].startswith("IsabelleREPL.thy=")
     assert files[0].name == "IPS_Strict.ML" and SORRY_ML in files
 
 

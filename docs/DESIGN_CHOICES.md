@@ -456,16 +456,17 @@ run (CLI-2); the memory probe and the death check stay outside the lock.
 **Old:** one file, `REPL.ML` (834 lines), held the ML half of every query (the sorry check, the state
 queries, Sledgehammer, the fill probe, the pid, the strict registrations), and three theories listed
 the ML files by hand: `IsabelleREPL.thy` (a session with no imports), `init.thy` (the template of every
-generated wrapper) and the sorry-check harness's theory. A one-line change to the fill probe changed
-the sha256 the sorry check's record is pinned to. **Chosen** (owner, 1a = M1 and 1b = (c)): one file
+generated wrapper) and the sorry-check harness's theory; two functions shared the name `local_facts`.
+**Chosen** (owner, 1a = M1 and 1b = (c)): one file
 per function (`IPS_Text`, `IPS_Sorry_Check`, `IPS_State_Queries`, `IPS_Sledgehammer`,
 `IPS_Fill_Probe`, `IPS_Prover_Pid`, `IPS_Strict_Queries`, after `IPS_Strict`), each query's
 registration beside the code it calls, at the top level after the file's structure, the strict
 registrations outside `IPS_Strict.ML` (big-step embeds it); and no base theory: `init.thy` is the one
 list, the default theory `IsabelleREPL` is generated from it under the same name and path (the owner:
 "The init.thy and IsabelleREPL.thy are actually the same except import has a placeholder"), and the
-harness builds its base from it with `ThyInit`'s own substitution. The record's pin covers every file
-`init.thy` loads. A wrapper is written only when its text differs, through a temporary file and
+harness builds its base from it with `ThyInit`'s own substitution. The record's pin covers that base
+theory and every file `init.thy` loads: the harness loads them all, so a change to any of them (the
+fill probe's too) is recorded again, a light run that shows nothing the harness reads changed. A wrapper is written only when its text differs, through a temporary file and
 `os.replace`. Behaviour-preserving: the harness printed the record's 489 lines unchanged before and
 after the split, and the prover sees the same theories in the same order. **Alternatives:** one file
 (M0); all registrations in one last file; a base theory `IPS_Base.thy` that loads the ML and that

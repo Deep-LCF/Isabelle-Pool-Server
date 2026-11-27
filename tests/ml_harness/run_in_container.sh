@@ -26,7 +26,7 @@ OUT="$(docker exec "$C" bash -lc "cd $D/thys && /opt/isabelle/bin/isabelle proce
 docker exec "$C" rm -rf "$D"
 echo "$OUT"
 if [ "${1:-}" = "--record" ]; then
-  PIN="$(python3 "$ROOT/tests/ml_harness/ml_template.py" pin)"  # every ML file init.thy loads
+  PIN="$(python3 "$ROOT/tests/ml_harness/ml_template.py" pin)"  # the base theory, every ML file
   { echo "$PIN"; echo "$OUT"; } > "$ROOT/tests/fixtures/sorry_check_record.txt"
   # the real answers of the rows in the server's mode, as the JSON Scala makes of them
   # (Document_Utils.fill_check_at_command_json; tests/test_sorry_check_record.py checks the copy)
