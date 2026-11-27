@@ -77,3 +77,15 @@ otherwise, and is reached through its component.
 | `thys/IsabelleREPL.thy` (tracked) | generated from `thys/init.thy` by `ThyInit.gen_default` (`server/app/gateway/thy_init.py`, `DEFAULT_THEORY`, `DEFAULT_IMPORTS`), same name and path, untracked |
 | the ML lists of `IsabelleREPL.thy` and `tests/ml_harness/Sorry_Check_Harness.thy` | `thys/init.thy` only (the harness: `tests/ml_harness/ml_template.py`) |
 | the record's pin `# REPL.ML sha256 …` (`tests/fixtures/sorry_check_record.txt`) | `# sha256 IsabelleREPL.thy=<sha> <file>=<sha> …`: the default theory the harness stages from `init.thy`, then every file `init.thy` loads, in its order |
+
+## The evaluation (round E, branch `round-e-evaluation-out`)
+
+The evaluation moved to a repository of its own with its history (working name
+`Isabelle-Pool-Server-evaluation`, beside this one); its paths there are the same as here.
+
+| Old | New |
+|---|---|
+| `evaluation/` (scripts, results, `MCP-comparison/`, `memory_scaling/`, `training_metrics/`, `runs_analysis.ipynb`, `Server_Concurrency.thy`) | the evaluation repository, same paths; its untracked data (corpora, runs, results) stays in a checkout's `evaluation/`, ignored |
+| `tests/eval_runner_world.py`, `tests/test_memscale_*.py`, `tests/test_trainmetrics_*.py`, `tests/test_round2_*eval*.py`, `tests/test_round2_decisions_eval.py`, `tests/test_isolation_round2_arbiter.py`, `tests/test_mcp_comparison_fixes.py`, `tests/test_lsp_runner.py`, `tests/test_theory_splitter.py` | the evaluation repository's `tests/`, same names |
+| the evaluation tests of `tests/test_full_operation_fixes.py`, `test_isolation_round.py`, `test_premerge_fixes.py`, `test_import_order.py`, `test_srv32_mode.py`, `test_dependency_rules.py` | the evaluation repository's files of the same names; the server tests stay here |
+| the `eval` extra of `pyproject.toml` | the evaluation repository's `pyproject.toml` |
