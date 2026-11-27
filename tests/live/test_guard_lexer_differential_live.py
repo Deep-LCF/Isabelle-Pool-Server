@@ -5,7 +5,8 @@ The guard lexes in Python, so that it runs without the JVM. Three of its bypasse
 that second implementation (the census's `"(*"` string, IR-3's back-quote escape). This test
 runs Isabelle's `Token.explode` (I26 `Pure/Isar/token.scala:128`) through a standalone
 `isabelle scala` script, rebuilds the skeleton the guard should produce from Isabelle's
-tokens, and compares it with `command_skeleton` on the unit tables and the evaluation corpus.
+tokens, and compares it with `command_skeleton` on the unit tables and a corpus of Isabelle's own
+theories (`src/HOL/Analysis` of the Isabelle under test).
 
 Its limits:
 - the Scala lexer is Isabelle's second implementation; the ML lexer decides what runs. They
@@ -26,10 +27,10 @@ from typing import List, Tuple
 
 from server.app.strict.input_guards import command_skeleton
 
-REPO = Path(__file__).resolve().parents[2]
 SCRIPT = Path(__file__).with_name("lexer_diff.scala")
-CORPUS = REPO / "evaluation" / "HOL_corpus"
-ISABELLE = Path(os.environ.get("ISABELLE_HOME", "/opt/isabelle")) / "bin" / "isabelle"
+ISABELLE_HOME = Path(os.environ.get("ISABELLE_HOME", "/opt/isabelle"))
+ISABELLE = ISABELLE_HOME / "bin" / "isabelle"
+CORPUS = ISABELLE_HOME / "src" / "HOL" / "Analysis"
 OPENERS = ("‹", "\\<open>")
 LITERAL_OPENERS = ("\"", "`", "(*", "‹", "\\<open>", "\\<comment>", "\\<^")
 

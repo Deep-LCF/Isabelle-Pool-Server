@@ -107,7 +107,8 @@ tokens; no reuse at all.
   leaks sessions when clients die silently.
 - *Leases pros:* exclusive use is enforced by the server, not by client discipline;
   expiry (`MAX_LEASE_AGE`) plus force-close bounds the damage of a vanished client. There is
-  a formal concurrency proof for acquire/release (`evaluation/Server_Concurrency.thy`).
+  a formal concurrency proof for acquire/release (`evaluation/Server_Concurrency.thy` of the
+  evaluation repository).
 - *Reuse pros:* amortizes the dominant cost. *cons:* a reused session carries document state.
 
 **Why:** leases give multi-client safety with a self-healing failure mode. On reuse, the
@@ -785,8 +786,8 @@ edits in `repl_session.scala` and `edit_utils.scala`; overlay queries in `docume
 `src/ml/` (1.17); the per-command report in `document_utils.scala`; the HTTP layer in `server/app`; the
 pool in `server/app/sessions`; the memory monitor in `server/app/memory`; the guards in
 `server/app/strict` and `server/app/core/validate.py`; the MCP servers in
-`mcp_servers/stepwise` and `mcp_servers/lsp`; the experiments in `evaluation/memory_scaling` and
-`evaluation/training_metrics`.
+`mcp_servers/stepwise` and `mcp_servers/lsp`; the experiments in the evaluation repository's
+`evaluation/memory_scaling` and `evaluation/training_metrics`.
 
 ## Cross-cutting lesson
 

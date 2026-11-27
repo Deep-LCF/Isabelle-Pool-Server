@@ -10,6 +10,7 @@ from the later review rounds. Add a cheat here when a review finds one.
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Dict, List
@@ -84,13 +85,15 @@ HONEST = {**S3F_HONEST, **EXTRA_HONEST}
 CHEATS = {**S3F_CHEATS, **EXTRA_CHEATS}
 
 # Agent-written theories from the MCP comparison runs that import only Main or Complex_Main: no
-# label, but strict small-step and strict big-step must agree on them.
-_RUNS = Path(__file__).resolve().parents[2] / "evaluation" / "MCP-comparison" / "runs"
+# label, but strict small-step and strict big-step must agree on them. The runs are the evaluation
+# repository's (`evaluation/MCP-comparison/runs`); ISABELLE_LIVE_AGENT_RUNS names that folder, and
+# without it there are none.
+_RUNS = os.environ.get("ISABELLE_LIVE_AGENT_RUNS", "")
 
 
 def _agent_runs() -> List[Path]:
     seen, out = set(), []
-    for path in sorted(_RUNS.rglob("*.thy")):
+    for path in sorted(Path(_RUNS).rglob("*.thy")) if _RUNS else []:
         text = path.read_text(encoding="utf-8", errors="ignore")
         m = re.search(r"\bimports\b(.*?)\bbegin\b", text, re.S)
         if m and set(m.group(1).split()) <= {"Main", "Complex_Main"} and text not in seen:

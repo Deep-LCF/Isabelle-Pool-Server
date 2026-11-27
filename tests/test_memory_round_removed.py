@@ -74,12 +74,10 @@ REMOVED_SHAPES = [
 ]
 PATTERN = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(n) for n in REMOVED) + r")(?![A-Za-z0-9_])")
 
-CODE_DIRS = ["server", "mcp_servers", "client", "examples", "deploy",
-             "evaluation/memory_scaling/memscale", "evaluation/training_metrics/trainmetrics",
-             "evaluation/MCP-comparison/common"]
+CODE_DIRS = ["server", "mcp_servers", "client", "examples", "deploy"]
 CODE_SUFFIXES = {".py", ".scala", ".ML", ".thy", ".sh", ".ipynb", ".yml", ".yaml", ".toml", ".md"}
 DOCS = ["docs/MEMORY.md", "CLAUDE.md", "AGENTS.md", "README.md", ".env.example",
-        "docker-compose.yml", "pyproject.toml", "evaluation/training_metrics/config.yaml"]
+        "docker-compose.yml", "pyproject.toml"]
 
 
 def _files() -> Iterator[Path]:

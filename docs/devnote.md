@@ -12,7 +12,8 @@ file per experiment under `docs/experiments/`, in date order:
 The raw transcripts behind these tables are under `evaluation/MCP-comparison/runs/`
 (gitignored); the runner and `analyze.py` live in `evaluation/MCP-comparison/`.
 Performance benchmarks (small-step / big-step throughput) are a separate thing:
-`evaluation/results/benchmark_runs.json` + `evaluation/runs_analysis.ipynb`.
+`evaluation/results/benchmark_runs.json` + `evaluation/runs_analysis.ipynb`. These paths are
+the evaluation repository's (the evaluation moved there on 2026-11-27).
 
 Architecture rationale is in `DESIGN_CHOICES.md`; the bug log and dated work
 log are in `ISSUES.md`.

@@ -491,7 +491,7 @@ evaluation.
    - the Python client: `PoolAsyncClient("http://ips", uds="/run/ips/ips.sock")`;
    - the MCPs: `ISABELLE_MCP_SERVER_UDS=/run/ips/ips.sock` (stepwise) and
      `ISABELLE_MCP_LSP_SERVER_UDS=/run/ips/ips.sock` (LSP);
-   - the evaluation scripts: `--uds /run/ips/ips.sock`.
+   - the evaluation scripts (the evaluation repository): `--uds /run/ips/ips.sock`.
 
    From another machine, forward a local port to the socket over SSH. This needs sshd's
    stream-local forwarding, which is on by default, and a login that is in `ipsusers`. The

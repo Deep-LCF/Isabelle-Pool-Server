@@ -3,7 +3,7 @@
 Read-only material kept for reference. The two earlier REPL prototypes this
 server grew out of (unpublished) were removed from the repository on
 2026-11-10, together with their baseline scripts and the unmaintained
-installer; their benchmark runs remain in `evaluation/results/`.
+installer; their benchmark runs remain in the evaluation repository's `evaluation/results/`.
 
 | Path | What it is | Status |
 |---|---|---|

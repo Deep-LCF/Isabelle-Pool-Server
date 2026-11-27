@@ -263,11 +263,6 @@ afp
 project/metals.sbt
 metals.sbt
 
-**/qIsabelle/**
-**/HOL_corpus/**/*.thy
-**/HOL_corpus/**/*.ML
-**/HOL_corpus/**/**/
-
 !*.code-workspace
 
 .claude
@@ -281,21 +276,10 @@ server/repl/thys/wrap_*.thy
 server/repl/thys/IsabelleREPL.thy
 server/repl/thys/.*.tmp
 
-**/miniF2F/**
-
 # Cline agent rules: local-only, never tracked.
 .clinerules/
 
-**/MCP-comparison/runs/**
-**/MCP-comparison/iq_token.txt
-
-**/MCP-comparison/deepseek_api.txt
-
-# memory-scaling experiment outputs (samples are large; the .gitkeep keeps the folder)
-evaluation/memory_scaling/results/*
-!evaluation/memory_scaling/results/.gitkeep
-evaluation/memory_scaling/results/runner-logs/
-evaluation/memory_scaling/results/ips-logs/
-evaluation/memory_scaling/results/pide-logs/
-evaluation/training_metrics/results/*
-!evaluation/training_metrics/results/.gitkeep
+# The evaluation and its experiments have their own repository. A checkout
+# from before the move keeps its data here (corpora, runs, results, the MCP comparison's key and
+# token files): never tracked.
+/evaluation/

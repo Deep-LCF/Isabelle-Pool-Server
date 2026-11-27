@@ -35,7 +35,6 @@ unpublished REPL prototypes by Tom Milan (University of Cambridge) and Zijing Li
 | `client/` | Async Python HTTP client (`PoolAsyncClient`), its own package, httpx only |
 | `mcp_servers/` | The two MCP servers for LLM agents and their shared code; [mcp_servers/README.md](mcp_servers/README.md) |
 | `deploy/` | Dockerfile, setup scripts, systemd unit, monitoring configs, operations and troubleshooting; [deploy/README.md](deploy/README.md) |
-| `evaluation/` | Benchmark scripts and results, the MCP-comparison harness, memory-scaling and training-metrics studies; READMEs per folder |
 | `examples/` | `demo.ipynb` (HTTP client and both MCP servers end to end), demo theories, a heap demo project |
 | `tests/` | Unit tests, no Isabelle needed (`pytest` from the repo root) |
 | `docs/` | Design choices, issues and work log, installation by hand, feature inventory, experiment write-ups |
@@ -216,9 +215,9 @@ memory protocol and a smoke test without an agent are in
 
 ## Evaluation and development
 
-- Benchmarks and results: [evaluation/results/README.md](evaluation/results/README.md);
-  the MCP comparison harness: [evaluation/MCP-comparison/README.md](evaluation/MCP-comparison/README.md);
-  memory scaling and training metrics have their own READMEs under `evaluation/`;
+- Benchmarks and results, the MCP comparison harness, the memory-scaling and training-metrics
+  experiments: their own repository (the evaluation repository; it installs this repository's
+  client and names an IPS checkout to start the server and the MCP servers from);
   experiment write-ups under [docs/experiments/](docs/experiments/).
 - Developer reference: [CLAUDE.md](CLAUDE.md) / [AGENTS.md](AGENTS.md) (architecture,
   conventions, environment variables), [docs/FEATURE_INVENTORY.md](docs/FEATURE_INVENTORY.md).
@@ -255,8 +254,8 @@ the prover session lives and who owns it; the Pool Server's place is the shared 
   sibling I/R component, a REPL with fork, merge and `repl_sledgehammer`. It is the system
   behind "Just Type It in Isabelle!" ([arXiv:2604.15713](https://arxiv.org/abs/2604.15713)).
   I/Q is interactive and editor-attached: one human's session, one agent beside them. The
-  Pool Server is headless and multi-tenant; its `evaluation/MCP-comparison/` harness ran the
-  two side by side.
+  Pool Server is headless and multi-tenant; its MCP-comparison harness (now in the evaluation
+  repository) ran the two side by side.
 - **[Isabelle PIDE AI](https://github.com/kappelmann/isabelle-pide-ai)** (Kevin Kappelmann;
   LGPL-3.0; formerly *PIDE MCP*, the name its forks such as `danmatichuk/isabelle-pide-mcp`
   still carry; preprint at the CICM 2026 AI4Math workshop, [Zenodo](https://doi.org/10.5281/zenodo.21519365)).
