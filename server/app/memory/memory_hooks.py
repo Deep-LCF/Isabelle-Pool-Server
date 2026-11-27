@@ -146,7 +146,8 @@ def judged(session: Any, manager: Any, trigger: Trigger) -> Verdict:
 def ended(session: Any, manager: Any, trigger: Trigger) -> SessionError:
     """The session's prover ended: judge it, discard the session, return the answer. A session
     the server had already ended (its gateway replaced, or a discard by another path) answers
-    that end: its ended record, the 404 every later call gets (``manager.missing``)."""
+    that end: its ended record, the 404 every later call gets (``manager.missing``), with this
+    call's own ``call_ran``: a call that ran is told that it ran and that its result was lost."""
     verdict = judged(session, manager, trigger)
     logger.error("prover died session_id=%s (%s); discarding", session.session_id, verdict.why)
     try:
@@ -155,7 +156,8 @@ def ended(session: Any, manager: Any, trigger: Trigger) -> SessionError:
         logger.exception("discard_dead failed for %s", session.session_id)
         discarded = True
     if discarded is False:  # it had left the pool already: the server's end answers
-        gone: SessionError = manager.missing(session.session_id, session.lease_id)
+        gone: SessionError = manager.missing(session.session_id, session.lease_id,
+                                             ran=trigger.ran)
         return gone
     return answer(verdict)
 

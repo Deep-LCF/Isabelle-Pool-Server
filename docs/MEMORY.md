@@ -342,7 +342,9 @@ by decision 1, the kill rule below.)
     that meets the exited gateway before the sweep (its Py4J call fails) is told the gateway's end
     too. A call whose session the server had already ended while it ran (the gateway's
     replacement, or a discard by another path) answers that end, the 404 every later call gets,
-    whatever branch of the hooks found it (`memory_hooks.ended`).
+    whatever branch of the hooks found it (`memory_hooks.ended`), with its own `call_ran`: a call
+    that ran says `call_ran: true` and that its result was lost with the session, never "nothing
+    was done" (its text may be what used the memory).
   - **A reset whose new prover did not start** (a whole-document load, the fill POST's load and
     the fill job's reloads reset first, inside the hooks): the reset stopped the old prover and
     the JVM failed to start the new one, so no prover runs. It is that prover's death, judged by

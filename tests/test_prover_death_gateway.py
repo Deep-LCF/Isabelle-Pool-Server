@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 
 import pytest
 
+from mcp_servers.common.memory_facts import prover_end_lines
 from server.app.errors import SessionPoisoned
 from server.app.services import session_manager_helpers as helpers
 from tests import prover_world as W
@@ -375,7 +376,9 @@ def test_a_call_in_flight_at_the_gateways_replacement_answers_that_end(
     """A step is in flight; the sweep replaces the gateway (its JVM ran out of memory, still
     running; or its process was killed); then the step's Py4J call fails. The session had already
     left the pool with the gateway's end: one end record, no second discard, and the step's
-    answer and the next 404 name the gateway."""
+    answer and the next 404 name the gateway. The step ran (its text may be what used the
+    memory): its answer says ``call_ran: true`` and that its result was lost, and the MCP's
+    words never say its text did not run; the next call's 404 says ``call_ran: false``."""
     world = W.World()
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
@@ -419,6 +422,10 @@ def test_a_call_in_flight_at_the_gateways_replacement_answers_that_end(
     nxt = client.get(W.U, headers=W.LEASE).json()
     assert len(ends) == 1, ends
     assert status == 404 and "gateway" in str(body.get("detail")), (status, body, nxt)
+    assert body.get("call_ran") is True, body
+    assert "result was lost" in body["detail"] and "nothing was done" not in body["detail"], body
+    assert not any("never ran" in ln for ln in prover_end_lines(body)), body
+    assert nxt.get("call_ran") is False and "nothing was done" in nxt["detail"], nxt
 
 
 def test_a_fill_step_in_flight_at_the_gateways_replacement(monkeypatch: Any) -> None:

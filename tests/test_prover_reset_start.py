@@ -149,6 +149,22 @@ def test_a_reset_that_fails_during_the_gateways_replacement_answers_that_end(
     nxt = client.get(W.U, headers=W.LEASE).json()
     assert r.status_code == 404 and "gateway" in _text(body), (body, nxt)
     assert "did not start" not in _text(body), body
+    assert body.get("call_ran") is True and nxt.get("call_ran") is False, (body, nxt)
+
+
+def test_a_reset_that_timed_out_while_running_is_no_start_failure(api: Any,
+                                                                 monkeypatch: Any) -> None:
+    """Only the JVM's error of a reset is its start failure: a reset whose wait expired while it
+    ran (the 10-minute wait's other side, ``docs/MEMORY.md`` §8) leaves the state unknown and
+    answers ``session_poisoned``, as documented."""
+    def reset(_world: Any, _sm: Any, _s: Any) -> None:
+        raise BackendRunningTimeout("Backend call timed out after 610.0s while running")
+
+    _w, sm, _s = _setup(monkeypatch, reset)
+    body = api(sm).put(f"{W.U}/document", json={"text": TEXT}, headers=W.LEASE).json()
+    assert body.get("error_kind") == "session_poisoned", body
+    assert (body["state"], body["retry"]) == ("discarded", "new_session"), body
+    assert "did not start" not in _text(body) and body.get("memory_cause") is None, body
 
 
 def test_a_load_with_imports_whose_reset_fails(api: Any, monkeypatch: Any) -> None:

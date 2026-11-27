@@ -203,6 +203,29 @@ def test_a_bare_kills_fields_reach_the_caller(api: Any, monkeypatch: Any, route:
     assert body.get("killed_by") == "signal_9" and body.get("memory_cause") == "unknown", body
 
 
+def test_a_discard_that_raises_still_answers_the_judged_death(api: Any, monkeypatch: Any) -> None:
+    """The discard of a dead prover's session raises: the call still answers its judged death,
+    not the 404 of a session the server never knew (``memory_hooks.ended``)."""
+    world = W.World()
+    W.install(monkeypatch, world)
+    sm = W.make_manager(FACTS)
+    s = W.make_session(sm, world)
+
+    def step(*_a: Any, **_k: Any) -> Any:
+        world.cur.die(137)
+        return SmallStepExecuteResult(success=True, output="", subgoals=[], execution_time=0.1)
+
+    def discard(*_a: Any, **_k: Any) -> bool:
+        raise RuntimeError("the close failed")
+
+    s.execute_command = step  # type: ignore[method-assign]
+    sm.discard_dead = discard  # type: ignore[method-assign]
+    r = api(sm).post(f"{W.U}/commands", json={"command": "by auto"}, headers=W.LEASE)
+    body = r.json()
+    assert r.status_code == 200 and body.get("error_kind") == "prover_died", body
+    assert body.get("killed_by") == "signal_9" and body.get("call_ran") is True, body
+
+
 def test_an_unreadable_record_is_said_as_a_field(api: Any, monkeypatch: Any) -> None:
     world = W.World()
     W.install(monkeypatch, world)

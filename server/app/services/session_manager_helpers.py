@@ -101,9 +101,12 @@ class SessionManagerHelpersMixin:
         self.note_ended(sid, reason, lease_id, **extra)
         return self._lru.pop(sid, None)
 
-    def missing(self, sid: uuid.UUID, lease_id: Optional[str] = None) -> SessionNotFound:
+    def missing(self, sid: uuid.UUID, lease_id: Optional[str] = None,
+                ran: bool = False) -> SessionNotFound:
         """The 404 for an id not in the pool: why it ended, if this server ended it. Session ids
-        are public, so the ended session's records go only to the lease that held it (J11b)."""
+        are public, so the ended session's records go only to the lease that held it (J11b).
+        ``ran``: the answer to a call that ran while the server ended the session (its result
+        is lost), not to a later call."""
         record = self.__dict__.get("_ended", {}).get(sid)
         if record is None:
             return SessionNotFound(
@@ -111,10 +114,13 @@ class SessionManagerHelpersMixin:
                 f"restart or more than {self.ENDED_KEEP} sessions ago; nothing was done")
         reason, at, extra, holder, facts = record
         own = bool(holder and lease_id and hmac.compare_digest(holder, _lease_hash(lease_id)))
+        done = ("this call ran, and its result was lost with the session" if ran else
+                "so nothing was done")
         return SessionGone(
             f"session {sid} ended {time.time() - at:.0f} s ago: {reason}; its document and "
-            "checkpoints are gone, so nothing was done: open a new session",
-            {**facts, **(extra if own else {})} or None)
+            f"checkpoints are gone, {done}: open a new session",
+            {**facts, **({"call_ran": True} if ran and facts else {}), **(extra if own else {})}
+            or None)
 
     def start_failed(self, where: str, exc: Exception) -> SessionError:
         """A creation that failed: the pool-full and gateway answers keep their 503 (G24); any
