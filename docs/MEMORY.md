@@ -587,7 +587,10 @@ server. Their memory mechanisms (`mcp_servers/common/guard.py`, `memory_advice.p
   whose rows lose their command index), as an HTTP intermediary forwards what it does not
   recognise (RFC 9110 §5.1); the contract test reads bodies the server builds (a finished job, a
   404, a timed-out POST). The new fields are worded: a job ended by the gateway's memory end
-  (`memory_scope: gateway`), a split pass whose reload timed out at critical memory
+  (`memory_scope: gateway`), a job's `prover_cap` and `container` scopes as the job's own work
+  (`fill_advice.JOB_SCOPE_TEXT`; a step on one sorry, or a load of the whole text when
+  `split_end.cause` or `final_check` says so; never "this call", since a status poll ran
+  nothing), a split pass whose reload timed out at critical memory
   (`split_end`), a fill POST whose load timed out (`state`, `retry: larger_timeout`, the memory
   facts): the load timed out after the tool's fixed budget (`ISABELLE_MCP_LSP_LOAD_TIMEOUT`,
   120 s), which the tool cannot raise, so the agent can shorten or split the file or ask whoever
@@ -595,7 +598,11 @@ server. Their memory mechanisms (`mcp_servers/common/guard.py`, `memory_advice.p
   or a cancel's 404 `session_gone` passes the 404's own fields (`contract_answer`) with one advice
   source: the job's lines, the end's fields in words with no `call_ran` words (a poll is not the
   call that ran), then one line that the session ended. The stepwise batch item passes the
-  chunk's fields the same way and words a dead prover's fields.
+  chunk's fields the same way and words a dead prover's fields. The LSP's load tools
+  (`isabelle_open`, `isabelle_sync`, `isabelle_diagnostic_messages`, `isabelle_multi_attempt`,
+  `isabelle_run_code`) pass every field of the load's answer the server set but `report`
+  (`app.LOAD_HIDDEN`; each tool reshapes it), so the timeout facts and a dead prover's fields
+  reach the agent with no list of their names; the contract test reads the server's load model.
 - **Reminders.** After a successful call, while the client's last `X-Memory-State` is `warning`
   or `critical`, a `memory_reminder` is attached to the answer. *Why:* the agent learns of the
   pressure before a refusal.

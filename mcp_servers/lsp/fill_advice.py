@@ -85,6 +85,35 @@ MEMORY_STOP_LINE = (
     "A memory error stopped this job or its final check (memory_error): whether a new fill job "
     "would help is unknown after a memory error: decide from the memory facts "
     "(isabelle_memory_status()) whether and when to start one; nothing repeats it for you.")
+# Which memory ran out when a memory end stopped the job (`memory_scope`), said of the job's own
+# work: the status poll that shows it ran nothing, so the common words ("this call",
+# memory_facts.SCOPE_TEXT) are not true here. {work} is the work that ran out, by the fields
+# (``_ran_out``).
+JOB_SCOPE_TEXT = {
+    "prover_cap": (
+        "A prover of this job (its own or a parallel helper's) reached its own memory limit (its "
+        "ML heap cap) in {work}, while the server had memory to spare (memory_scope prover_cap): "
+        "that work fails again the same way, also once memory frees, so change or split {text} "
+        "({how}) before a new fill job tries it."),
+    "container": (
+        "The prover server as a whole ran out of memory during {work} (memory_scope container): "
+        "that work may succeed once memory frees. Read {memory_status} first: its tier (`state`) "
+        "says how short memory is now; its `admission` is about a new session or a build. None "
+        "of them says that the job's text fits in memory."),
+    "gateway": SCOPE_TEXT["gateway"],
+}
+# The work that ran out: one sorry's step (the try0 and nitpick probe, a sledgehammer step), or a
+# load of the job's whole text (the split pass's reload, the final load of patched_text)
+RAN_OUT_STEP = {
+    "work": "a step on one of the job's sorries",
+    "text": "the goal of the sorry whose step ran out",
+    "how": "smaller steps, one subgoal at a time, intermediate `have` steps, fewer facts or "
+           "smaller terms"}
+RAN_OUT_LOAD = {
+    "work": "a load of the job's whole text, the split pass's reload or the final load of "
+            "patched_text",
+    "text": "the theory",
+    "how": "smaller theories, or shorter proofs in it"}
 
 # The verdicts of a lemma and of a row's step check (CONTRACT §1, §2): the server's words.
 PROVED = "proved"
@@ -166,6 +195,18 @@ def memory_end(body: Dict[str, Any]) -> bool:
     then (owner M3, Q5)."""
     rows = [p for r in body.get("results") or [] for p in [r, *(r.get("leaves") or [])]]
     return memory_stop(body) or any(p.get("cut_by") == MEMORY_ERROR for p in rows)
+
+
+def _ran_out(body: Dict[str, Any]) -> Dict[str, str]:
+    """Which work of the job ran out of memory, by the fields: a load of the whole text when the
+    split pass ended for memory (``split_end.cause``) or the final load ran and its cause is
+    memory (``final_check.loads``, ``final_check.cause``); else a step on one sorry."""
+    raw_split, raw_final = body.get("split_end"), body.get("final_check")
+    split_end: Dict[str, Any] = raw_split if isinstance(raw_split, dict) else {}
+    final: Dict[str, Any] = raw_final if isinstance(raw_final, dict) else {}
+    load = split_end.get("cause") == MEMORY_ERROR or (
+        final.get("cause") == MEMORY_ERROR and bool(final.get("loads")))
+    return RAN_OUT_LOAD if load else RAN_OUT_STEP
 
 
 def _not_checked_line(body: Dict[str, Any], final: Dict[str, Any]) -> str:
@@ -507,8 +548,9 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
         advice.append(_stopped_advice(body, rows, stopped))
     if memory_end(body) and not continuing and not (worded_memory or stopped or budget):
         advice.append(MEMORY_STOP_LINE)  # no line above said it
-    if memory_end(body) and not continuing and body.get("memory_scope") == "gateway":
-        advice.append(SCOPE_TEXT["gateway"].format(memory_status=MEMORY_STATUS))
+    scope = JOB_SCOPE_TEXT.get(str(body.get("memory_scope")))
+    if memory_end(body) and not continuing and scope:  # which memory ran out, as the job's own
+        advice.append(scope.format(memory_status=MEMORY_STATUS, **_ran_out(body)))
     split_end = body.get("split_end") if isinstance(body.get("split_end"), dict) else {}
     if split_end.get("memory_state") == "critical":  # a split reload that timed out at critical
         advice.append(LOAD_TIMED_OUT_CRITICAL)

@@ -28,7 +28,7 @@ from ..common import dump_json as _j
 from ..common import is_not_found, translate_http_error
 from ..common.connections import run_http, run_stdio
 from ..common.memory_advice import timeout_advice, timeout_line
-from ..common.memory_facts import PROVER_END_FIELDS, prover_end_lines
+from ..common.memory_facts import prover_end_lines
 from ..common.proof_search import sledgehammer_answer
 from .config import Config
 from .headers import attempt_prefix, field_for, header_fields, header_text
@@ -52,16 +52,21 @@ from .server import (  # noqa: F401
 
 LOST_FILE = ("The file's session was discarded (its prover died): the MCP dropped it, and your "
              "next call on the file opens the file on a new session and loads it.")
+#: The fields of the server's load answer (``PUT …/document``) the tools leave out; every other
+#: field the server sets reaches the agent, as an HTTP intermediary forwards what it does not
+#: recognise (RFC 9110 §5.1; the fill tools' ``fill_advice.HIDDEN`` is the same rule). ``report``:
+#: each tool reshapes it (the diagnostics, the failed commands, ``proof_open``), and its raw form
+#: holds every command's source and messages.
+LOAD_HIDDEN = ("report",)
 
 
 def _verdict(load: Dict[str, Any], lost: str = LOST_FILE) -> Dict[str, Any]:
-    """The load's own verdict beside its report (caller-reporting M6): its error wins over the
-    report's (a strict refusal reset the document after a clean report), with error_kind, the
-    state it left, the retry, its note and the failed-proof and oracle rows; only those set. A
-    discarded session (its prover died; the MCP dropped it, MCP4-1) gets ``lost`` as advice."""
-    keys = ("error", "error_kind", "state", "retry", "note", "failed_proofs", "oracles",
-            "memory_state", "heap_mb", "probe_age_s", *PROVER_END_FIELDS)
-    out = {k: load[k] for k in keys if load.get(k) not in (None, [])}
+    """The load's own answer beside its report (caller-reporting M6): every field the server set
+    but ``LOAD_HIDDEN``, only those set (not null, not an empty text or list: a load with a
+    report has an empty ``output``). It wins over a field of the same name the tool took from
+    the report: a strict refusal reset the document after a clean report. A discarded session
+    (its prover died; the MCP dropped it, MCP4-1) gets ``lost`` as advice."""
+    out = {k: v for k, v in load.items() if k not in LOAD_HIDDEN and v not in (None, "", [])}
     advice = [lost] if load.get("state") == "discarded" else []
     advice += prover_end_lines(load)  # a dead prover's fields in words
     critical = timeout_line(load, TOOLS.memory_status)  # a timeout at critical memory
