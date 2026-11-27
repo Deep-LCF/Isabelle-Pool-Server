@@ -60,7 +60,6 @@ class GatewayLife:
     def ensure(self) -> None:
         """Start the gateway JVM when there is none, and replace it first when it is dead or
         wedged (``recover_locked``). Blocking (it may start a JVM): a worker thread."""
-        where = self.pool._where("_ensure_gateway")  # the locator its answer's text names
         try:
             with _gateway_lock:
                 # If the gateway JVM died (e.g. OOM-killed under a sledgehammer
@@ -79,7 +78,7 @@ class GatewayLife:
                     logger.info("REPL gateway started")
         except Exception as e:
             logger.exception("failed to start REPL gateway")
-            raise GatewayUnavailable(f"{where}: failed to start REPL gateway: {e}") from e
+            raise GatewayUnavailable(f"failed to start REPL gateway: {e}") from e
 
     def create_raw_backend(self, loaded_theories: List[str], session_dirs: Optional[List[str]],
                            field: str, tag: str) -> Any:

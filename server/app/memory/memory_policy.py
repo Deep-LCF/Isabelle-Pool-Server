@@ -239,12 +239,12 @@ class MemoryPolicy:
             self.oom_kills_seen = seen  # oom_rose compares with it
         return facts
 
-    def create_refused(self, where: str, snap: MemorySnapshot) -> MemoryPressure:
+    def create_refused(self, snap: MemorySnapshot) -> MemoryPressure:
         """The 503 for a session create/acquire the gate refused."""
         metrics.pool_exhausted.labels("memory").inc()
         facts = self.memory_facts(snap)
         return MemoryPressure(
-            f"{where}: cannot create session: memory pressure too high "
+            "cannot create session: memory pressure too high "
             f"({snap.pressure_pct:.0f}%, {snap.available_mb:.0f}MB available) "
             f"after closing the idle sessions it could; nothing was created. Whether a retry helps is "
             f"unknown: the caller decides from these facts (or raises the container memory "

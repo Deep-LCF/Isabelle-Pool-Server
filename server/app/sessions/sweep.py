@@ -167,7 +167,7 @@ class Sweep:
         # never touched.
         if self.pool.memory_management_enabled and not self.pool.memory.can_admit():
             await asyncio.to_thread(memory_plan.relieve_unless_running, self.pool,
-                                    self.pool._where("cleanup_once"), "sweep")
+                                    "Sweep.cleanup_once", "sweep")
 
         if self.pool.gateway is not None:
             # Backstop, only on a gateway that just answered the liveness probe

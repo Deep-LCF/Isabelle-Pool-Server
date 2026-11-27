@@ -49,7 +49,6 @@ def test_g22_the_record_is_bounded() -> None:
 
 def test_g27_a_bad_session_id_is_a_404() -> None:
     m = _mgr()
-    m._where = lambda name: name  # pylint: disable=protected-access
     with pytest.raises(SessionNotFound, match="is not a session id"):
         m._normalize_session_id("abc")  # pylint: disable=protected-access
 

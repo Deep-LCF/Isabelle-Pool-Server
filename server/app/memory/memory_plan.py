@@ -217,7 +217,7 @@ def _admit_locked(manager: MemoryHost, where: str) -> None:
     if manager.memory_management_enabled:
         snap, admitted = relieve(manager, where, "create")
         if not admitted:
-            raise manager.memory_policy.create_refused(where, snap)
+            raise manager.memory_policy.create_refused(snap)
     _make_room(manager, where)
 
 

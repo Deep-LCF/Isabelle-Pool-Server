@@ -56,9 +56,6 @@ ENDED_WHY = {
                          "discarded it"),
 }
 
-#: The module named by the locator of some answers' texts (``SessionManager._where``).
-WHERE_MODULE = "server.app.sessions.session_manager_helpers"
-
 
 class SessionManager:
     """The session pool and the composition root: the sessions (``_lru``, under ``_lock``),
@@ -125,7 +122,6 @@ class SessionManager:
         )
 
     async def startup(self) -> None:
-        where = self._where("startup")
         initial_sessions = self.initial_sessions
         if initial_sessions < 0:
             logger.warning("invalid initial_sessions=%s; defaulting to 2", initial_sessions)
@@ -141,7 +137,7 @@ class SessionManager:
         except Exception as e:
             if isinstance(e, GatewayUnavailable):
                 raise
-            raise GatewayUnavailable(f"{where}: gateway startup failed: {e}") from e
+            raise GatewayUnavailable(f"gateway startup failed: {e}") from e
 
         try:
             if self.thy_init is None:
@@ -150,7 +146,7 @@ class SessionManager:
                 logger.info("ThyInit initialized")
         except Exception as e:
             logger.exception("failed to initialize ThyInit")
-            raise SessionStartError(f"{where}: failed to initialize ThyInit: {e}") from e
+            raise SessionStartError(f"failed to initialize ThyInit: {e}") from e
 
         for i in range(initial_sessions):
             try:
@@ -158,7 +154,7 @@ class SessionManager:
                 await self._create_session()
             except Exception as e:
                 logger.exception("failed to pre-start session %s", i)
-                raise SessionStartError(f"{where}: failed to pre-start session {i}: {e}") from e
+                raise SessionStartError(f"failed to pre-start session {i}: {e}") from e
 
     async def shutdown(self) -> None:
         logger.info("session manager shutdown started")
@@ -206,7 +202,7 @@ class SessionManager:
         task_group: Optional[str] = None,
         dependency_extra: Optional[str] = None,
     ) -> _Isabelle_Session:
-        where = self._where("_create_session")
+        where = "SessionManager._create_session"  # names the asking function in log lines
         # Off the event loop: may spawn the gateway JVM (~40s) and holds a
         # threading lock — inline it and every other request stalls.
         await asyncio.to_thread(self.gateway_life.ensure)
@@ -241,7 +237,7 @@ class SessionManager:
                     loaded_theories = [wrapper_theory]
             except Exception as e:
                 logger.exception("failed to prepare initial theory file")
-                raise RuntimeError(f"{where}: failed to generate initial theory file: {e}") from e
+                raise RuntimeError(f"failed to generate initial theory file: {e}") from e
 
             # One create at a time (memory_plan.create_turn), from the admission until the new
             # session's prover runs and is registered, so the next create's reading includes
@@ -297,19 +293,19 @@ class SessionManager:
                 Timeouts.SESSION_CREATE,
             )
             raise GatewayUnavailable(
-                f"{where}: session creation timed out after "
+                "session creation timed out after "
                 f"{Timeouts.SESSION_CREATE:.0f}s — gateway unresponsive"
             ) from None
         except Exception as e:
             logger.exception("failed to create raw backend for session_id=%s", session_id)
-            raise RuntimeError(f"{where}: failed to create raw backend for session {session_id}: {e}") from e
+            raise RuntimeError(f"failed to create raw backend for session {session_id}: {e}") from e
 
         try:
             backend = ThreadedBackend(raw_backend, name=f"isabelle-{session_id.hex[:8]}")
         except Exception as e:
             self.reaper.abandon_backend_soon(tag)
             logger.exception("failed to create threaded backend for session_id=%s", session_id)
-            raise RuntimeError(f"{where}: failed to create threaded backend for session {session_id}: {e}") from e
+            raise RuntimeError(f"failed to create threaded backend for session {session_id}: {e}") from e
 
         try:
             session = MemoryAwareSession(  # _Isabelle_Session + memory facts
@@ -328,7 +324,7 @@ class SessionManager:
             finally:  # also when the request is cancelled during the close
                 self.end_backend_create(tag)
             logger.exception("failed to create session object for session_id=%s", session_id)
-            raise RuntimeError(f"{where}: failed to create session object for session {session_id}: {e}") from e
+            raise RuntimeError(f"failed to create session object for session {session_id}: {e}") from e
         # its prover's pid (asked at its start), heap and RSS from the start: never fails a
         # create. The prover runs and no registry owns it yet: any exit here (a cancel) hands
         # it to a closing thread with no await, so no prover is left running.
@@ -354,7 +350,7 @@ class SessionManager:
         except Exception as e:
             await asyncio.to_thread(session.close)
             logger.exception("failed to register session session_id=%s", session_id)
-            raise RuntimeError(f"{where}: failed to add session {session_id} to session manager: {e}") from e
+            raise RuntimeError(f"failed to add session {session_id} to session manager: {e}") from e
 
         logger.info(
             "session created session_id=%s dependency_key=%s wrapper_theory=%s",
@@ -481,11 +477,6 @@ class SessionManager:
         return SessionStartError(  # Session_Manager.failed_load_message: the client's theories
             f"the new session could not start ({line}); nothing was created",
             retry=Retry.CHANGE_INPUT if "did not load" in line else Retry.SAFE)
-
-    def _where(self, func_name: str) -> str:
-        """The locator that begins the text of some answers (a create's 503, a gateway that
-        could not start): it is part of those answers, so it keeps the module name they show."""
-        return f"{WHERE_MODULE}.{self.__class__.__name__}.{func_name}"
 
     def _normalize_field(self, field: Optional[str]) -> str:
         if field is None:
@@ -696,7 +687,7 @@ class SessionManager:
             )
             return session, lease_id
         except Exception as e:  # pool full, memory and gateway keep their 503 (G24)
-            raise self.start_failed(self._where("create_leased_session"), e) from e
+            raise self.start_failed("SessionManager.create_leased_session", e) from e
 
     def _find_and_lease_session_locked(
         self,
@@ -763,7 +754,7 @@ class SessionManager:
                 initial_thys=theories, field=field, lease_id=lease_id, session_dirs=session_dirs,
                 task_group=task_group, dependency_extra=dependency_extra)
         except Exception as e:
-            raise self.start_failed(self._where("acquire_session"), e) from e
+            raise self.start_failed("SessionManager.acquire_session", e) from e
         logger.info(
             "session leased (new) session_id=%s lease_id=%s",
             new_session.session_id, lease_id,
