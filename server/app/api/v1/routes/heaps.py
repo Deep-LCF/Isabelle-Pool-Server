@@ -18,12 +18,12 @@ from fastapi import APIRouter, Depends, Header, Query
 
 from server.app.core.config import Heap
 from server.app.core.logging import get_logger, logging_context
-from server.app.dependencies import get_heap_pool, get_session_manager
 from server.app.errors import MEMORY_CHECK, Refused, Retry, State
 from server.app.heaps.heap_errors import HeapBuildInProgress
 from server.app.sessions.session_manager import SessionManager
 
-from ..deps import HeapPoolDep, require_admin_token, safe_segment
+from ..deps import (
+    HeapPoolDep, get_heap_pool, get_session_manager, require_admin_token, safe_segment)
 from ..schemas.heap_models import (
     AvailableHeapsResponse,
     HeapBuildRequest,

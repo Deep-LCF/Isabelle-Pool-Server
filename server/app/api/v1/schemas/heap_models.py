@@ -1,6 +1,5 @@
-"""Heap-pool request and response models (Stage 3: verified per-project heaps and
-task-group tenancy). Their own module, since ``API_models.py`` sits at the source-size gate;
-``API_models`` re-exports them for older imports."""
+"""Request and response models of the heap-pool endpoints (``routes/heaps.py``; Stage 3:
+verified per-project heaps and task-group tenancy)."""
 
 from typing import Any, List, Optional
 
@@ -10,7 +9,8 @@ from server.app.core.validate import validate_project_path, validate_safe_name
 
 
 def _opt_safe_name(what: str) -> Any:
-    """Field validator: an optional path-segment-safe identifier (as in ``API_models``)."""
+    """Field validator: an optional path-segment-safe identifier (as
+    ``field_validators.opt_safe_name``, as a classmethod)."""
     def _v(cls: Any, v: Optional[str]) -> Optional[str]:
         return None if v is None else validate_safe_name(v, what)
     return classmethod(_v)

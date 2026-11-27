@@ -15,7 +15,7 @@ import py4j.protocol
 import pytest
 from fastapi.testclient import TestClient
 
-from server.app.dependencies import get_heap_pool, get_session_manager
+from server.app.api.v1.deps import get_heap_pool, get_session_manager
 from server.app.main import app
 from server.app.gateway import backend_waits
 from server.app.sessions.session_class import MemoryAwareSession

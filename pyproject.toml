@@ -118,8 +118,8 @@ type = "layers"
 layers = [
     # main
     "server.app.main",
-    # api (the HTTP layer; dependencies.py is its FastAPI dependency wiring)
-    "server.app.api : server.app.dependencies",
+    # api (the HTTP layer)
+    "server.app.api",
     # sessions
     "server.app.sessions",
     # fill

@@ -5,7 +5,8 @@ names stayed; this table gives each old path its new place. Phase 0 and phase 1 
 `restructure-phase01`): every component moved into a package of its own under `server/app/`,
 except the session pool and memory. Memory moved with the memory design (B) (restructure step 9,
 branch `memory-round`); the session pool moved in step 10 (branch `restructure-steps-10-11`), and
-`server/app/services/` is gone.
+`server/app/services/` is gone; step 11 folded `server/app/dependencies.py` into the HTTP layer and
+split `API_models.py` by route module.
 
 ## Python
 
@@ -33,6 +34,8 @@ branch `memory-round`); the session pool moved in step 10 (branch `restructure-s
 | `server/app/services/memory_gc.py` | removed (step 9: no GC lever, sub-decision ②) |
 | `server/app/services/session_manager.py`, `session_manager_helpers.py`, `reap.py`, `session_class.py` | `server/app/sessions/` (step 10) |
 | `discard_dead` and its `ENDED_WHY` table, of `MemoryPolicyMixin` in `server/app/memory/memory_policy.py` | `SessionManagerHelpersMixin` in `server/app/sessions/session_manager_helpers.py` (step 10: the pool's end of a dead session) |
+| `server/app/dependencies.py` (`get_session_manager`, `get_heap_pool`) | `server/app/api/v1/deps.py` (step 11) |
+| `server/app/api/v1/schemas/API_models.py` | split by route module (step 11), in `server/app/api/v1/schemas/`: `session_models.py` (`SessionCreateRequest`, `SessionAcquireRequest`, `SessionResponse`, `SessionAcquireResponse`), `execution_models.py` (`CommandRequest`, `EnterTheoryRequest`, `DocumentLoadRequest`, `DocumentLoadResponse`, `OracleRow`, `FailedProofRow`, `CommandResponse`, `CommandMessage`, `CommandStatus`, `ChunkVerifyRequest`, `ChunkVerifyResponse`, `BigStepTheoryRequest`, `ParseTheoryHeaderRequest`, `ParseTheoryHeaderResponse`, and the shared descriptions `_USED_SORRY`, `_FAILED_PROOFS`, `_ORACLES`, `_ML_MODE`, `PROVER_*`), `inspection_models.py` (`ProofStateResponse`, `FactsResponse`, `DiagnosticRequest`, `DiagnosticResponse`), `positional_models.py` (`Position`, `CommandRange`, `LocatedCommand`, `CommandAtLineResponse`, `GoalsResponse`, `HoverResponse`, `DefinitionTarget`, `DefinitionResponse`), `checkpoint_models.py` (`StateCheckpoint`); its validators `_opt_safe_name`, `_opt_project`, `_opt_imports`, `_opt_theory_name`: `field_validators.py` (`opt_safe_name`, ...); its re-exports of the heap and sledgehammer models removed (they are in `heap_models.py`, `automation_models.py`) |
 
 ## Scala (`server/repl/src/main/scala/repl/`, `package repl` kept)
 

@@ -341,7 +341,7 @@ def test_b2_a_probe_without_readings_says_null_and_every_memory_answer_names_the
 def test_b5_bigstep_busy_for_the_memory_check_says_unknown(fake_build, tmp_path):
     from fastapi.testclient import TestClient  # noqa: PLC0415
 
-    from server.app.dependencies import get_session_manager  # noqa: PLC0415
+    from server.app.api.v1.deps import get_session_manager  # noqa: PLC0415
     from server.app.main import app  # noqa: PLC0415
     from tests.test_isolation_round2_bigstep import (OK_MEMORY, _manager, _slow_check,  # noqa: PLC0415
                                                      _text)
@@ -385,7 +385,7 @@ def _memory_manager(used_mb: float, limit_mb: float = 14336.0) -> Any:
 def _memory_get(sm: Any) -> dict:
     from fastapi.testclient import TestClient  # noqa: PLC0415
 
-    from server.app.dependencies import get_session_manager  # noqa: PLC0415
+    from server.app.api.v1.deps import get_session_manager  # noqa: PLC0415
     from server.app.main import app  # noqa: PLC0415
     app.dependency_overrides[get_session_manager] = lambda: sm
     try:

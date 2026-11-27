@@ -113,8 +113,8 @@ FastAPI application providing HTTP endpoints for session management (create, acq
 
 **Key files:**
 - server/app/main.py - FastAPI app setup, middleware (request logging, error handlers), lifespan (startup/shutdown with session manager)
-- server/app/api/v1/routes/*.py - HTTP endpoints, one module per concern (health, sessions, execution, inspection, positional, automation, checkpoints, heaps, memory, fill — `POST/GET/DELETE /api/v1/sessions/{id}/fill_sorries`, the server-side sledgehammer job on every `sorry` of a submitted proof); server/app/api/v1/router.py aggregates them; api/v1/deps.py holds the `LeasedSession` dependency (lease check + session resolution + log context) and the admin-token / path-segment guards; api/v1/serializers.py holds response-shaping helpers. No line cap; files are organised by function (see Code organisation below).
-- server/app/api/v1/schemas/API_models.py - Pydantic models for requests/responses
+- server/app/api/v1/routes/*.py - HTTP endpoints, one module per concern (health, sessions, execution, inspection, positional, automation, checkpoints, heaps, memory, fill — `POST/GET/DELETE /api/v1/sessions/{id}/fill_sorries`, the server-side sledgehammer job on every `sorry` of a submitted proof); server/app/api/v1/router.py aggregates them; api/v1/deps.py holds the `LeasedSession` dependency (lease check + session resolution + log context), the admin-token / path-segment guards and the app's session manager and heap pool (`get_session_manager`, `get_heap_pool`); api/v1/serializers.py holds response-shaping helpers. No line cap; files are organised by function (see Code organisation below).
+- server/app/api/v1/schemas/*_models.py - Pydantic models for requests/responses, one module per route module (session, execution, inspection, positional, checkpoint, automation, fill, heap; `field_validators.py` the request fields' shared validators, `answer_fields.py` the shared field descriptions)
 - server/app/sessions/session_manager.py - Session pool lifecycle and lease management (the sessions in an OrderedDict); which idle sessions a create or the relief closes is the relief's choice (`memory/memory_plan.py`, largest RSS first, one at a time; docs/MEMORY.md)
 - server/app/smallstep/session.py - Per-session state, small-step command execution, checkpoints, rollback
 - server/app/bigstep/build_verify.py - Big-step verification via isabelle build CLI
@@ -566,9 +566,9 @@ repo_root/
 │       │                          #   layers below it (Import Linter, [tool.importlinter] in pyproject.toml)
 │       ├── main.py                # FastAPI app, middleware, exception handlers
 │       ├── errors.py              # the caller contract: State/Retry words, error_kind words, every error class
-│       ├── dependencies.py        # FastAPI dependency injection
 │       ├── api/v1/                # the HTTP layer: router.py (routes/*.py, one module per concern, in order),
-│       │                          #   deps.py, serializers.py, answers.py, outcomes.py, schemas/ (API_models.py + models)
+│       │                          #   deps.py (+ the app's manager and heap pool), serializers.py, answers.py, outcomes.py,
+│       │                          #   schemas/ (one *_models.py per route module, field_validators.py, answer_fields.py)
 │       ├── core/
 │       │   ├── config.py          # Environment-based config
 │       │   ├── logging.py         # Structured logging setup

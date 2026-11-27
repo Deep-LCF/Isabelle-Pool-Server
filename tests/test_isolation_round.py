@@ -13,7 +13,7 @@ from typing import Any, Dict
 import pytest
 from fastapi.testclient import TestClient
 
-from server.app.dependencies import get_heap_pool, get_session_manager
+from server.app.api.v1.deps import get_heap_pool, get_session_manager
 from server.app.main import app
 from server.app.memory.prover_records import ProverEndState
 from server.app.sessions.session_manager import SessionManager

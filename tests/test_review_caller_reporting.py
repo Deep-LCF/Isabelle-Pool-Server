@@ -6,6 +6,8 @@ refusals say what helps (CR-5); a load's reset that never ran is the 504 it is (
 
 from __future__ import annotations
 
+import importlib
+import pkgutil
 from typing import Any, Dict, Optional
 
 import pytest
@@ -13,7 +15,7 @@ from pydantic import BaseModel
 
 from server.app.api.v1 import outcomes
 from server.app.api.v1.deps import require_lease_id
-from server.app.api.v1.schemas import API_models
+from server.app.api.v1 import schemas
 from server.app.core.config import Timeouts
 from server.app.errors import (BackendRunningTimeout, BackendTimeout, Retry, SessionLeaseError,
                                SessionNotFound, SessionPoisoned, State)
@@ -103,8 +105,13 @@ def test_cr3_a_failed_diagnostic_says_nothing_changed_and_what_helps(api, timed_
 
 
 def _models() -> Dict[str, type]:
-    return {n: c for n, c in vars(API_models).items()
-            if isinstance(c, type) and issubclass(c, BaseModel) and c is not BaseModel}
+    """Every request and response model, of every schema module."""
+    found: Dict[str, type] = {}
+    for info in pkgutil.iter_modules(schemas.__path__):
+        module = importlib.import_module(f"{schemas.__name__}.{info.name}")
+        found.update({n: c for n, c in vars(module).items()
+                      if isinstance(c, type) and issubclass(c, BaseModel) and c is not BaseModel})
+    return found
 
 
 def test_cr3_every_answer_that_can_report_a_failure_says_why() -> None:

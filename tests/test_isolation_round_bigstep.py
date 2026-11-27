@@ -21,10 +21,10 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from server.app.api.v1.schemas.API_models import BigStepTheoryRequest, CommandResponse
+from server.app.api.v1.schemas.execution_models import BigStepTheoryRequest, CommandResponse
 from server.app.api.v1.schemas.heap_models import HeapBuildRequest
 from server.app.core.config import Heap, Memory, Server, Timeouts
-from server.app.dependencies import get_session_manager
+from server.app.api.v1.deps import get_session_manager
 from server.app.errors import BigStepBusy, MemoryPressure, Retry, State
 from server.app.main import app
 from server.app.bigstep import build_verify
@@ -245,7 +245,7 @@ def test_b9_the_timeout_is_bounded_and_finite():
 
 def test_b9_a_default_above_the_cap_is_clamped():
     code = ("from server.app.core.config import Timeouts\n"
-            "from server.app.api.v1.schemas.API_models import BigStepTheoryRequest as R\n"
+            "from server.app.api.v1.schemas.execution_models import BigStepTheoryRequest as R\n"
             "assert Timeouts.BIGSTEP_DEFAULT == Timeouts.REQUEST_CAP_S == 3600.0\n"
             "assert R(theory_name='T', theory='theory T imports Main begin end').timeout == 3600.0\n")
     env = {**os.environ, "ISABELLE_TIMEOUT_BIGSTEP": "7200", "ISABELLE_REQUEST_TIMEOUT_CAP": "3600",

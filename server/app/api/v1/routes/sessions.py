@@ -10,7 +10,6 @@ from server.app.core import metrics
 from server.app.core.config import Heap, Server
 from server.app.core.logging import get_logger, logging_context
 
-from server.app.dependencies import get_session_manager
 from server.app.errors import Refused, Retry, SessionBusyError, State
 from server.app.fill import fill_rows
 from server.app.fill.fill_ends import StoppedBy
@@ -19,10 +18,11 @@ from ..deps import (
     HeapPoolDep,
     LeasedSession,
     SessionManagerDep,
+    get_session_manager,
     require_admin_token,
     require_lease_id,
 )
-from ..schemas.API_models import (
+from ..schemas.session_models import (
     SessionAcquireRequest,
     SessionAcquireResponse,
     SessionCreateRequest,

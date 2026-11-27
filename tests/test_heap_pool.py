@@ -11,8 +11,8 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from server.app.api.v1.schemas.API_models import (
-    HeapBuildRequest,
+from server.app.api.v1.schemas.heap_models import HeapBuildRequest
+from server.app.api.v1.schemas.session_models import (
     SessionAcquireRequest,
     SessionCreateRequest,
 )

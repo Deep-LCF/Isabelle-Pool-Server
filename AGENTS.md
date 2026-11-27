@@ -161,11 +161,11 @@ repo_root/
 │   └── app/                        # FastAPI HTTP service
 │       ├── main.py                 # app, lifespan, middleware (request id), exception handlers, /admin page
 │       ├── api/v1/router.py        # aggregate APIRouter (routes in registration order)
-│       ├── api/v1/deps.py          # LeasedSession / admin-token / safe-segment dependencies
+│       ├── api/v1/deps.py          # LeasedSession / admin-token / safe-segment dependencies; the shared SessionManager / HeapPool
 │       ├── api/v1/serializers.py   # response-shaping helpers
 │       ├── api/v1/routes/          # one module per concern: health, sessions, execution, inspection,
 │       │                           #   positional, automation (sledgehammer), checkpoints, heaps
-│       ├── api/v1/schemas/API_models.py  # Pydantic request/response models
+│       ├── api/v1/schemas/         # Pydantic request/response models, one *_models.py per route module
 │       ├── core/                   # config.py (all env), logging.py (contextvars), metrics.py (Prometheus),
 │       │                           #   validate.py (safe names, import names, heap roots), budgets.py (wall budgets),
 │       │                           #   process_tree.py (/proc trees), isabelle_env.py, uds.py
@@ -189,7 +189,6 @@ repo_root/
 │       │   ├── session_class.py    # MemoryAwareSession (the session, its memory facts, the fill queries)
 │       │   ├── reap.py             # the reaper's re-check; the fill job record of an end with no check
 │       ├── static/admin.html       # admin console
-│       ├── dependencies.py         # shared SessionManager / HeapPool
 │       └── errors.py               # custom exceptions & HTTP status mapping
 ├── tests/                          # unit tests (no Isabelle needed) — see "Testing instructions"
 ├── deploy/                         # Dockerfile, setup.sh, turnkey-image scripts, monitoring/

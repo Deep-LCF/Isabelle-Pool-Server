@@ -162,7 +162,7 @@ def _heap_client(check: Any) -> Any:
     ``check(kind)``; the heap pool must not start a build (it records the attempt)."""
     from fastapi.testclient import TestClient  # noqa: PLC0415
 
-    from server.app.dependencies import get_heap_pool, get_session_manager  # noqa: PLC0415
+    from server.app.api.v1.deps import get_heap_pool, get_session_manager  # noqa: PLC0415
     from server.app.main import app  # noqa: PLC0415
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
 

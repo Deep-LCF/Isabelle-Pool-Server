@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from server.app.core.config import Server
-from server.app.dependencies import get_session_manager
+from server.app.api.v1.deps import get_session_manager
 from server.app.main import app
 from tests.test_isolation_round2_bigstep import fake_build  # noqa: F401  (fixture)
 from tests.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)

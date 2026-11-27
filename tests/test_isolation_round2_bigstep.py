@@ -18,9 +18,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from server.app.api.v1.schemas.API_models import BigStepTheoryRequest
+from server.app.api.v1.schemas.execution_models import BigStepTheoryRequest
 from server.app.core.config import Heap, Memory, Timeouts
-from server.app.dependencies import get_session_manager
+from server.app.api.v1.deps import get_session_manager
 from server.app.errors import BigStepBusy, MemoryPressure, Retry, SessionError, State
 from server.app.main import app
 from server.app.bigstep import build_verify

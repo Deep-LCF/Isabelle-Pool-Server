@@ -17,7 +17,7 @@ from typing import Any, Dict
 import pytest
 from fastapi.testclient import TestClient
 
-from server.app.dependencies import get_session_manager
+from server.app.api.v1.deps import get_session_manager
 from server.app.main import app
 from server.app.smallstep.internal_models import SmallStepExecuteResult
 from tests.test_memory_api import LEASE, SID, _Manager, _session, api  # noqa: F401  (fixture)

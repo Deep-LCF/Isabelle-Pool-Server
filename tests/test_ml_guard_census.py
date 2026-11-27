@@ -13,13 +13,13 @@ from typing import Any, Callable, Dict
 import pytest
 from pydantic import ValidationError
 
-from server.app.api.v1.schemas.API_models import (
+from server.app.api.v1.schemas.execution_models import (
     BigStepTheoryRequest,
     ChunkVerifyRequest,
     CommandRequest,
-    DiagnosticRequest,
     DocumentLoadRequest,
 )
+from server.app.api.v1.schemas.inspection_models import DiagnosticRequest
 from server.app.api.v1.schemas.fill_models import FillSorriesRequest
 from server.app.strict.input_guards import find_code_execution
 

@@ -60,7 +60,7 @@ def _check(arbiter: Any, tmp_path: Path, text: str, theorem: str = "t") -> Dict[
 # ----- G1: the gate is removed (owner, 2026-11-19: "remove gate, its a failure") ----------------
 
 def test_g1_no_gate_anywhere_and_the_arbiter_keeps_the_mode(monkeypatch, tmp_path, capsys) -> None:
-    from server.app.api.v1.schemas.API_models import CommandResponse  # pylint: disable=import-outside-toplevel
+    from server.app.api.v1.schemas.execution_models import CommandResponse  # pylint: disable=import-outside-toplevel
 
     problems = []
     if "gate" in CommandResponse.model_fields:

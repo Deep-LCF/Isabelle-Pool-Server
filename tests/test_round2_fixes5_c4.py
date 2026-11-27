@@ -21,7 +21,7 @@ from typing import Any, List
 
 from fastapi.testclient import TestClient
 
-from server.app.dependencies import get_session_manager
+from server.app.api.v1.deps import get_session_manager
 from server.app.main import app
 from server.app.memory import memory_error
 from server.app.strict import strict_steps

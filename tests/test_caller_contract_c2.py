@@ -15,7 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 from server.app.api.v1 import outcomes as oc
-from server.app.api.v1.schemas.API_models import ChunkVerifyRequest, CommandRequest
+from server.app.api.v1.schemas.execution_models import ChunkVerifyRequest, CommandRequest
 from server.app.errors import (GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone,
                                SessionNotFound, SessionStartError, State)
 from server.app.gateway.backend_waits import java_error_line

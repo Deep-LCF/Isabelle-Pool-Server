@@ -111,7 +111,7 @@ def test_session_error_handler_returns_detail():
 def test_chunk_verify_request_rejects_empty_chunk():
     from pydantic import ValidationError
 
-    from server.app.api.v1.schemas.API_models import ChunkVerifyRequest
+    from server.app.api.v1.schemas.execution_models import ChunkVerifyRequest
 
     with pytest.raises(ValidationError):
         ChunkVerifyRequest(chunk="   \n  ")

@@ -7,7 +7,7 @@ from typing import Any, Callable, List, Optional
 
 import pytest
 
-from server.app.api.v1.schemas.API_models import CommandResponse
+from server.app.api.v1.schemas.execution_models import CommandResponse
 from server.app.core.config import Server
 from server.app.errors import StrictRefused
 from server.app.strict import strict_steps as ss

@@ -12,7 +12,7 @@ from ..answers import failure_response
 from server.app.memory.memory_hooks import checked
 
 from ..deps import EditingSession, LeasedSession, SessionManagerDep
-from ..schemas.API_models import StateCheckpoint
+from ..schemas.checkpoint_models import StateCheckpoint
 
 router = APIRouter(tags=["checkpoints"])
 logger = get_logger(__name__)
