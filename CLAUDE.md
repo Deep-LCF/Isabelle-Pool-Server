@@ -138,14 +138,14 @@ Async HTTP client for end-users. Provides high-level workflows for session creat
 
 The benchmark scripts and their consolidated results, the cross-MCP comparison harness, the
 memory-scaling (`memscale`) and training-metrics (`trainmetrics`) experiments moved to a repository
-of their own on 2026-11-27 (round E; built locally beside this one, working name
-`../Isabelle-Pool-Server-evaluation`, with `evaluation/`'s history and the tests of that code). Its
+of their own on 2026-11-27 (round E): [Isabelle-Pool-Server-Evaluation-Tools](https://github.com/FullBackward/Isabelle-Pool-Server-Evaluation-Tools), with
+`evaluation/`'s history and the tests of that code, cloned beside this checkout. Its
 `README.md` holds the scripts and the evaluation workflow, its `ISSUES.md` the open EVAL rows. It
 imports IPS's client only, installed from an IPS checkout (a path, or a git URL at a commit), and one
 setting names that checkout (`IPS_CHECKOUT`, default `../Isabelle-Pool-Server`) where it starts
 IPS's server or MCP servers or reads its files. Nothing here imports it (`tests/test_dependency_rules.py`).
-A checkout from before the move keeps its untracked data in `evaluation/` (corpora, runs, results;
-ignored, `.gitignore`).
+Its published results are in [Isabelle-Pool-Server-results](https://github.com/FullBackward/Isabelle-Pool-Server-results).
+A checkout from before the move may still hold untracked data in `evaluation/` (ignored, `.gitignore`).
 
 ## Development Workflow
 

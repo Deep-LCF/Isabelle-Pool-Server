@@ -80,8 +80,8 @@ otherwise, and is reached through its component.
 
 ## The evaluation (round E, branch `round-e-evaluation-out`)
 
-The evaluation moved to a repository of its own with its history (working name
-`Isabelle-Pool-Server-evaluation`, beside this one); its paths there are the same as here.
+The evaluation moved to a repository of its own with its history,
+[Isabelle-Pool-Server-Evaluation-Tools](https://github.com/FullBackward/Isabelle-Pool-Server-Evaluation-Tools) (cloned beside this one); its paths there are the same as here.
 
 | Old | New |
 |---|---|
