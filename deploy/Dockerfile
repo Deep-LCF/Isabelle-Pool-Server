@@ -9,7 +9,7 @@
 # (website-<version>/dist/), final releases in dist/; both are tried, on the
 # official host and on mirrors. Build context is the repo root.
 #
-# Isabelle 2026 notes (from the RC0 migration, docs/ISSUES.md / AGENTS.md):
+# Isabelle 2026 notes:
 #  - No system JDK and NEVER a JAVA_HOME: Isabelle 2026 resolves its own
 #    bundled JDK (a foreign JAVA_HOME fails with "Unknown JAVA_HOME") and
 #    compiles the Scala backend itself (`isabelle scala_build`, from

@@ -14,8 +14,8 @@
 #      (--minheap, --enablegcsharing) are restated explicitly.
 #   2. JVM GC logging for every Isabelle-launched JVM (the gateway above all).
 #      Same trap: env vars (ISABELLE_TOOL_JAVA_OPTIONS, JAVA_TOOL_OPTIONS) are
-#      clobbered or filtered by the toolchain's settings evaluation
-#      (docs/ISSUES.md Bug 11), so the settings file is the only reliable
+#      clobbered or filtered by the toolchain's settings evaluation,
+#      so the settings file is the only reliable
 #      injection point. %p keeps each JVM's log separate (gateway vs build tools).
 #
 # Idempotent: an entry already present (including a hand-tuned one) is left
