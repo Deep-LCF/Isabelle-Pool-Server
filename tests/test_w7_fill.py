@@ -54,6 +54,12 @@ def test_ir53_an_outdated_step_is_skipped_not_an_error(monkeypatch: pytest.Monke
     assert step.outcome == "skipped" and step.reason == st.OUTDATED_REASON and step.subgoals == -1
 
 
+# what session_ops reads of a session: its request count and the hook of an operation's start
+# and end (nothing to count or rank here)
+_OPS = dict(_acquire_request=lambda: None, _release_request=lambda: None,
+            in_use_changed=lambda: None)
+
+
 class _Null:
     async def __aenter__(self) -> None:
         return None
@@ -80,7 +86,7 @@ def test_ir47_a_strict_refusal_of_the_reload_reverts_the_splits(monkeypatch: pyt
     monkeypatch.setattr(st, "run_with_memory_hooks", lambda call, sess, mgr: (call(), None))
     job, r = _split_job()
     sess = SimpleNamespace(last_chunk_report={"report": {"commands": []}},
-                           load_document=lambda *a: SimpleNamespace(success=True))
+                           load_document=lambda *a: SimpleNamespace(success=True), **_OPS)
     run(st.run_split_pass(_Manager([]), job, sess, None, fs.TargetResult))
     assert checked == [False]  # every strict refusal of the reload is raised by load() (IR-61)
     assert "the strict check refused the reload" in (r.reason or ""), r.reason
@@ -92,7 +98,7 @@ def test_ir47_permissive_reloads_are_not_checked(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(st, "run_with_memory_hooks", lambda call, sess, mgr: (call(), None))
     job, r = _split_job()
     sess = SimpleNamespace(last_chunk_report={"report": {"commands": []}},
-                           load_document=lambda *a: SimpleNamespace(success=True))
+                           load_document=lambda *a: SimpleNamespace(success=True), **_OPS)
     run(st.run_split_pass(_Manager([]), job, sess, None, fs.TargetResult))
     assert "refused the reload" not in (r.reason or "") and job.error is None
 

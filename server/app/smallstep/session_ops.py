@@ -29,7 +29,6 @@ from typing import Any, Awaitable, Callable, Optional
 from server.app.core.config import Repl, Timeouts
 from server.app.errors import Refused, Retry, SessionBusyError, State
 from server.app.smallstep import clean_start
-from server.app.memory import oom_ranking
 from server.app.gateway.backend_waits import probe_wait_s, report_call_wait_s
 from server.app.gateway.threaded_backend import T
 
@@ -41,11 +40,11 @@ BUSY_FILL_TEXT = ("a fill_sorries job is running on this session; nothing was ru
 
 def busy_text(session: Any) -> str:
     """The 409 text: it names a fill job when one runs on the session (round 3 review IR-31)."""
-    return BUSY_FILL_TEXT if getattr(session, "fill_job_active", False) else BUSY_TEXT
+    return BUSY_FILL_TEXT if session.fill_job_active else BUSY_TEXT
 
 
 def _fill_job_ended(session: Any, task: Any) -> None:
-    if getattr(session, "fill_job_task", None) is task:  # not a newer job's flag (IR-56)
+    if session.fill_job_task is task:  # not a newer job's flag (IR-56)
         session.fill_job_active = False
 
 
@@ -155,10 +154,11 @@ def check_request(session: Any) -> None:
 
 
 def _claim(session: Any, acquire: bool) -> None:
-    fn = getattr(session, "_acquire_request" if acquire else "_release_request", None)
-    if fn is not None:
-        fn()
-    oom_ranking.rank_session(session)  # leased with an operation 300, idle 500 (L10, F3)
+    if acquire:
+        session._acquire_request()  # pylint: disable=protected-access
+    else:
+        session._release_request()  # pylint: disable=protected-access
+    session.in_use_changed()  # the pool's session ranks its prover: running 300, idle 500
 
 
 async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
@@ -244,7 +244,7 @@ def mid_operation(session: Any) -> bool:
     """An operation may be using the session's backend now (a reset replaces its prover; the
     sweep leaves its dead-prover check to the request, SRV-34). A step parked for a slot runs
     nothing, so it is not: a prover that dies meanwhile is the sweep's (round 3 review IR-43)."""
-    return bool(getattr(session, "in_use", False)) and not getattr(session, "waiting_for_slot", False)
+    return bool(session.in_use) and not session.waiting_for_slot
 
 
 def busy(session: Any) -> bool:

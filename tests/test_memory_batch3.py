@@ -146,6 +146,15 @@ def test_sledgehammer_route_refused_at_critical():
         field = "HOL"
         leased = True
 
+        def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+            pass
+
+        def _release_request(self) -> None:
+            pass
+
+        def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+            pass
+
         def sledgehammer(self, timeout_s):
             raise AssertionError("must not run at critical")
 

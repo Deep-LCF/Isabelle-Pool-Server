@@ -43,8 +43,14 @@ class _Slots:
             self._cond.notify_all()
 
 
+# what session_ops counts on a session: its request count and the hook of an operation's start
+# and end (nothing to count or rank here), and no fill job on it
+_OPS = dict(_acquire_request=lambda: None, _release_request=lambda: None,
+            in_use_changed=lambda: None, fill_job_active=False)
+
+
 def _session() -> Any:
-    return SimpleNamespace(session_id="s1", sledgehammer_at_command=lambda *a, **k: {
+    return SimpleNamespace(session_id="s1", **_OPS, sledgehammer_at_command=lambda *a, **k: {
         "subgoals": 1, "results": ["Try this: by simp (1 ms)", "outcome=some", "method=by simp"]})
 
 
@@ -106,7 +112,7 @@ def test_a_busy_session_skips_only_that_step(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_the_route_and_a_fill_step_on_one_session_do_not_stall() -> None:
     """Both take the lock, then the one slot: they run one after the other."""
-    sess = SimpleNamespace(session_id="s1")
+    sess = SimpleNamespace(session_id="s1", **_OPS)
     order: List[str] = []
 
     def work(name: str) -> Any:
@@ -133,7 +139,7 @@ def test_the_route_and_a_fill_step_on_one_session_do_not_stall() -> None:
 
 
 def test_a_failed_slot_releases_the_lock_and_runs_nothing() -> None:
-    sess, ran = SimpleNamespace(session_id="s1"), []
+    sess, ran = SimpleNamespace(session_id="s1", **_OPS), []
 
     async def refuse() -> None:
         raise RuntimeError("memory critical")

@@ -24,6 +24,8 @@ class _IdleSession:
     leased = False
     lease_id = None
     field = "HOL"
+    in_use = False
+    waiting_for_slot = False
 
     def __init__(self):
         self.last_activity = 0.0  # idle since the epoch

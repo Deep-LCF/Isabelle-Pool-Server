@@ -237,6 +237,15 @@ class _Session(SessionMemoryMixin):
     """Fake memory-aware session: canned `sledgehammer_at_command` replies keyed
     by (host, subgoal); `delay` keeps a step running so cancellation is observable."""
 
+    def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+        pass
+
+    def _release_request(self) -> None:
+        pass
+
+    def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+        pass
+
     def __init__(self, replies, delay=0.0, dead=False):
         self.session_id = uuid.uuid4()
         self.replies, self.calls, self.activity = replies, [], 0

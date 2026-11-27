@@ -104,6 +104,15 @@ def test_a_split_reload_that_timed_out_ends_the_pass(monkeypatch: Any) -> None:
     class S:
         last_chunk_report = None
 
+        def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+            pass
+
+        def _release_request(self) -> None:
+            pass
+
+        def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+            pass
+
         def load_document(self, text: str, thy: Any, imports: Any, timeout: Any, report: Any) -> Any:
             self.last_chunk_report = {"report": {"timed_out": True, "commands": [
                 {"i": 0, "kind": "lemma", "line": 1}, {"i": 1, "kind": "apply", "line": 2},
@@ -131,6 +140,15 @@ def test_a_split_reload_that_timed_out_with_its_record_read_says_no_unread(
 
     class S:
         last_chunk_report = None
+
+        def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+            pass
+
+        def _release_request(self) -> None:
+            pass
+
+        def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+            pass
 
         def store_lines_since(self, _since: float) -> Any:
             return []  # Poly/ML's record read: no out-of-store line

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 import time
@@ -89,6 +90,11 @@ class _Isabelle_Session:
         self.entered_thy = ""
         self._active_requests = 0
         self._active_requests_lock = threading.Lock()
+        # an operation waits for a sledgehammer slot (session_ops.start_op; mid_operation)
+        self.waiting_for_slot = False
+        # a fill job runs on the session until its task ends (session_ops.mark_fill_job)
+        self.fill_job_active = False
+        self.fill_job_task: Optional["asyncio.Task[Any]"] = None
 
         # Exclusive-lease support: when a session is leased, only the
         # holder (identified by lease_id) may use it. The pool's lookup
@@ -131,6 +137,10 @@ class _Isabelle_Session:
     def _release_request(self) -> None:
         with self._active_requests_lock:
             self._active_requests = max(0, self._active_requests - 1)
+
+    def in_use_changed(self) -> None:
+        """An operation started or ended on the session (``session_ops``). The pool's session
+        class ranks its prover for the OOM killer here (``MemoryAwareSession``)."""
 
     @property
     def leased(self) -> bool:

@@ -35,6 +35,9 @@ class _ProbeSession(_Session):
     def _release_request(self) -> None:
         self.active -= 1
 
+    def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+        pass
+
     @property
     def in_use(self) -> bool:
         return self.active > 0

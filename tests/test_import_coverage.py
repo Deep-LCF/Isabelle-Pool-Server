@@ -53,6 +53,15 @@ class _Session:
     session_id = SID
     field = "HOL"
 
+    def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+        pass
+
+    def _release_request(self) -> None:
+        pass
+
+    def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+        pass
+
     def __init__(self, theories, answer, fail=None):
         self.theories = theories
         self.backend = _Backend(answer)

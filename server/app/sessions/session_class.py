@@ -9,6 +9,7 @@ from typing import Any, Optional
 from server.app.core import process_tree
 from server.app.core.logging import get_logger
 from server.app.fill.fill_queries import SessionFillMixin
+from server.app.memory import oom_ranking
 from server.app.memory.memory_monitor import proc_matches
 from server.app.memory.session_memory import SessionMemoryMixin
 from server.app.smallstep.session import _Isabelle_Session
@@ -22,6 +23,11 @@ class MemoryAwareSession(SessionMemoryMixin, SessionFillMixin, _Isabelle_Session
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._init_memory()
+
+    def in_use_changed(self) -> None:
+        """An operation started or ended: the prover's OOM class follows (leased with an
+        operation 300, leased and idle 500; ``oom_ranking``)."""
+        oom_ranking.rank_session(self)
 
     def close(self) -> None:
         """Close the backend (the JVM stops the prover); then, when the ML pid

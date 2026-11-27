@@ -156,6 +156,15 @@ class _Session:
     in_use = False
     ml_pid = None
 
+    def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+        pass
+
+    def _release_request(self) -> None:
+        pass
+
+    def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+        pass
+
     def __init__(self, lines, at=None):
         self.lines = lines
         self.at = at

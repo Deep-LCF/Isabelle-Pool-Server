@@ -51,6 +51,15 @@ class _Session:
     """A session whose load returns a report with one sorry and whose
     sledgehammer step answers after a short delay (so a job is observable)."""
 
+    def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+        pass
+
+    def _release_request(self) -> None:
+        pass
+
+    def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+        pass
+
     def __init__(self, delay=0.2):
         self.session_id = uuid.UUID(SID)
         self.field, self.leased, self.in_use, self.ml_pid = "HOL", True, False, None

@@ -43,6 +43,15 @@ class _Manager:
 
 
 class _Session:
+    def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+        pass
+
+    def _release_request(self) -> None:
+        pass
+
+    def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+        pass
+
     def __init__(self, probe):
         self.probe, self.probes = probe, []
         self.prover_end_state = ProverEndState()  # the prover's end state, as a session keeps it
@@ -187,6 +196,15 @@ def test_run_split_pass_reloads_and_closes_out(monkeypatch):
 
     class S:
         last_chunk_report = None
+        def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+            pass
+
+        def _release_request(self) -> None:
+            pass
+
+        def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+            pass
+
         def load_document(self, text, thy, imports, timeout, report):
             # the reloaded document: two subgoal-hosted sorries on lines 3 and 4
             self.last_chunk_report = {"report": {"commands": [

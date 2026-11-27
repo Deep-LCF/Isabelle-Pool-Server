@@ -33,7 +33,10 @@ def _sess(timed_out: bool, resets: List[int]) -> Any:
         last_chunk_report={"report": {"commands": [], "timed_out": timed_out}},
         load_document=lambda *a: SimpleNamespace(success=not timed_out),
         backend=SimpleNamespace(raw=SimpleNamespace(reset=lambda: resets.append(1))),
-        _call_backend=lambda fn, timeout=None: fn(), _reset_bookkeeping=lambda: None)
+        _call_backend=lambda fn, timeout=None: fn(), _reset_bookkeeping=lambda: None,
+        # session_ops: the request count and the hook of an operation's start and end
+        _acquire_request=lambda: None, _release_request=lambda: None,
+        in_use_changed=lambda: None)
 
 
 @pytest.fixture(autouse=True)

@@ -25,6 +25,7 @@ from server.app.sessions.session_manager_helpers import SessionManagerHelpersMix
 class _Sess:
     def __init__(self) -> None:
         self.session_id, self.ml_pid, self.n = "s1", 4242, 0
+        self.waiting_for_slot = False  # an operation parked for a slot sets it (session_ops)
         self._l = threading.Lock()
         self.prover_end_state = ProverEndState()  # the prover's end state, as a session keeps it
 
@@ -40,6 +41,9 @@ class _Sess:
     def _release_request(self) -> None:
         with self._l:
             self.n -= 1
+
+    def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+        pass
 
     def prover_alive(self) -> bool:
         return False

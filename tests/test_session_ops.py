@@ -30,6 +30,7 @@ class _Counted:
         self.n = 0
         self.seen: List[int] = []
         self._l = threading.Lock()
+        self.fill_job_active = False  # no fill job on it (session_ops.busy_text)
 
     def _acquire_request(self) -> None:
         with self._l:
@@ -38,6 +39,9 @@ class _Counted:
     def _release_request(self) -> None:
         with self._l:
             self.n -= 1
+
+    def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+        pass
 
 
 def _op(log: List[Tuple[str, str, float]], name: str, secs: float, s: Any = None):
