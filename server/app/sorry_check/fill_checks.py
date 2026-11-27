@@ -5,8 +5,9 @@ replacement round, owner 2026-11-24: "Adapte A", reading Q1).
 Every proof a fill job finds (try0, sledgehammer, the isar retry, a split leaf) is checked before
 its row says ``proved``: the exact text ``patched_text`` would hold is replayed at the target's
 host, in the same session operation as the step that found it, and the oracles of the found
-proof's own closed theorem are read (REPL.ML's fill check; Scala ``fill_check_at_command_json``;
-the answer's fields: CONTRACT §1, parsed here once, in ``step_verdict``).
+proof's own closed theorem are read (``IPS_Sorry_Check.fill_check``; Scala
+``fill_check_at_command_json``; the answer's fields: CONTRACT §1, parsed here once, in
+``step_verdict``).
 
 - No oracle: the proof is used.
 - ``skip_proof``: the proof used a theorem that rests on ``sorry`` (a sorry lemma by name or
@@ -115,7 +116,7 @@ def step_verdict(check: Any) -> StepVerdict:
     if not isinstance(check, dict):
         return StepVerdict(False, OUTCOME_ERROR, [], "could not be checked for sorry (no check ran)")
     if check.get("error"):
-        err = str(check["error"])  # REPL.ML's "could not be read: …" says it already (ROW8-4)
+        err = str(check["error"])  # fill_check's "could not be read: …" says it already (ROW8-4)
         return StepVerdict(False, OUTCOME_ERROR, [], err if err.startswith("could not be read")
                            else f"could not be checked for sorry ({err})")
     skip, oracles = check.get("skip_proof"), check.get("oracles")

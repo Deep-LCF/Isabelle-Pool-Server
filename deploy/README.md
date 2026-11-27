@@ -30,8 +30,8 @@ user-data directory or volume between two Isabelle versions.
   natively `logs/server.stdout.log` and `logs/gateway-jvm.log`.
 - **Upgrade**: `git pull && ./deploy/setup.sh` (Docker) or re-run
   `native_setup.sh` after a pull or an Isabelle upgrade. A Scala/ML change needs
-  `isabelle scala_build` and a server restart; new sessions pick up `REPL.ML`
-  at their start.
+  `isabelle scala_build` and a server restart; new sessions pick up the ML files
+  (`server/repl/src/ml/`) at their start.
 - **New Isabelle**: `./deploy/setup.sh --isabelle-version <V>`; rebuild heaps
   with `--build-heaps`.
 - **Share an image**: `./deploy/export_turnkey.sh --save`

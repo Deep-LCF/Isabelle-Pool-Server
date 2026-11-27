@@ -3,11 +3,12 @@
 The host has no Isabelle, so the answers are recorded: ``tests/ml_harness/run_in_container.sh
 --record`` runs the harness ``tests/ml_harness/Sorry_Check_Harness.thy`` in the local container
 (``isabelle process_theories`` on the HOL heap, no build) and writes
-``tests/fixtures/sorry_check_record.txt`` with the sha256 of the REPL.ML it ran. Every case runs in
-three modes (``[plain]``: no parallel proofs; ``[parallel]``: the document's proofs forked, as a
-session's; ``[parallel, check in a worker]``: also the check in an interactive worker, as a PIDE
-query runs), and every mode must give the same answer. This test asserts every line against the
-specification below (CONTRACT §1, §2, §4; owner, 2026-11-24, design A):
+``tests/fixtures/sorry_check_record.txt`` with the sha256 of each ML file it ran (the ML files
+``server/repl/thys/init.thy`` loads, in its order: ``tests/ml_harness/ml_template.py``). Every
+case runs in three modes (``[plain]``: no parallel proofs; ``[parallel]``: the document's proofs
+forked, as a session's; ``[parallel, check in a worker]``: also the check in an interactive
+worker, as a PIDE query runs), and every mode must give the same answer. This test asserts every
+line against the specification below (CONTRACT §1, §2, §4; owner, 2026-11-24, design A):
 
 - a row (Q1): Isabelle accepts the found proof at its host, and its own closed theorem's oracles
   are read; ``skip_proof`` refuses it, naming the sorried theorems the walk can name. An
@@ -35,11 +36,17 @@ from typing import Dict, List, Tuple
 
 import pytest
 
+from tests.ml_harness.ml_template import ml_files, pin
 
 ROOT = Path(__file__).resolve().parents[1]
 RECORD = ROOT / "tests/fixtures/sorry_check_record.txt"
 ANSWERS = ROOT / "tests/fixtures/row_check_answers.json"
-REPL_ML = ROOT / "server/repl/src/ml/REPL.ML"
+SORRY_ML = ROOT / "server/repl/src/ml/IPS_Sorry_Check.ML"
+
+
+def all_ml() -> str:
+    """The text of every ML file a session loads (init.thy's list)."""
+    return "\n".join(f.read_text(encoding="utf-8") for f in ml_files())
 
 PLAIN, PARALLEL, WORKER = "plain", "parallel", "parallel, check in a worker"
 MODES = (PLAIN, PARALLEL, WORKER)
@@ -266,12 +273,18 @@ def _assert_modes(kind: str, spec: Dict[str, str], failed_at: Dict[str, object])
 # --- the record itself ----------------------------------------------------------------------------
 
 
-def test_the_record_is_of_the_current_repl_ml() -> None:
+def test_the_record_is_of_the_current_ml_files() -> None:
+    """The pin covers the default theory the harness stages from init.thy (its imports count) and
+    every ML file init.thy loads, in its order."""
     head = RECORD.read_text(encoding="utf-8").splitlines()[0]
-    sha = hashlib.sha256(REPL_ML.read_bytes()).hexdigest()
-    assert head == f"# REPL.ML sha256 {sha}", (
-        "REPL.ML changed since tests/fixtures/sorry_check_record.txt was recorded: rerun "
-        "tests/ml_harness/run_in_container.sh --record in the local container")
+    assert head == pin(), (
+        "init.thy or an ML file changed since tests/fixtures/sorry_check_record.txt was recorded: "
+        "rerun tests/ml_harness/run_in_container.sh --record in the local container")
+    files = ml_files()
+    assert head.split(" ")[3:] == [
+        f"{f.name}={hashlib.sha256(f.read_bytes()).hexdigest()}" for f in files]
+    assert head.split(" ")[2].startswith("IsabelleREPL.thy=")
+    assert files[0].name == "IPS_Strict.ML" and SORRY_ML in files
 
 
 def test_the_modes_are_what_they_say() -> None:
@@ -316,9 +329,9 @@ def test_the_check_s_own_goal_changes_no_found_proof() -> None:
 
 
 def test_the_lines_ml_writes_are_the_lines_scala_reads() -> None:
-    """REPL.ML's fill_check writes one line per field; Document_Utils.fill_check_at_command_json
+    """IPS_Sorry_Check.fill_check writes one line per field; Document_Utils.fill_check_at_command_json
     reads exactly those and makes CONTRACT §1's five keys of them (a check that did not run too)."""
-    ml = REPL_ML.read_text(encoding="utf-8")
+    ml = SORRY_ML.read_text(encoding="utf-8")
     scala = (ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala").read_text(encoding="utf-8")
     fill_check = ml[ml.index("fun fill_check timeout_s text st ="):]
     fill_check = fill_check[:fill_check.index("\n\n")]
@@ -373,13 +386,13 @@ def test_every_lemma_record_agrees_with_thm_oracles() -> None:
 
 
 def test_the_fact_records_lines_ml_writes_are_the_lines_scala_reads() -> None:
-    """REPL.ML's fact_records writes "fact\\t<name>\\t<where>\\t<oracles>\\t<rests_on>" or
+    """IPS_Sorry_Check.fact_records writes "fact\\t<name>\\t<where>\\t<oracles>\\t<rests_on>" or
     "failed\\t<name>\\t<where>\\t<error>", then goal_names "statement\\t<k>\\t<names>" for each
     statement source Scala sends; Document_Utils.fact_records_json reads exactly those and gives
     each fact {fact, name, index, oracles, rests_on, error} (CONTRACT §2), and each statement, by
     Isabelle's keyword kinds (no hand-kept list), {index, line, kind, names} (seventh round D4).
     The fields no caller read (a fact's line, command, kind) are gone (RMV8-2)."""
-    ml = REPL_ML.read_text(encoding="utf-8")
+    ml = SORRY_ML.read_text(encoding="utf-8")
     fn = ml[ml.index("fun fact_records st ="):]
     fn = fn[:fn.index("\n\n")]
     assert '["fact", name, where_ name,' in fn and '["failed", name, where_ name,' in fn
@@ -394,7 +407,7 @@ def test_the_fact_records_lines_ml_writes_are_the_lines_scala_reads() -> None:
         assert f'"{key}" ->' in json_, key
     assert '"command" ->' not in json_
     assert "goals.map(_._1.source)" in json_ and 'case List("statement", k, ns) =>' in json_
-    assert "Repl.fact_records st @ Repl.goal_names st args" in ml
+    assert "IPS_Sorry_Check.fact_records st @ IPS_Sorry_Check.goal_names st args" in ml
     names = ml[ml.index("fun goal_names st srcs ="):]
     assert '"statement\\t" ^ string_of_int k ^ "\\t"' in names[:names.index("\n\n")]
     assert "Keyword.THY_GOAL_STMT" in json_ and "skip_end = true" in json_
@@ -487,9 +500,10 @@ def test_the_fill_hammer_leaves_out_the_sorried_facts() -> None:
 def test_keep_is_gone() -> None:
     """The FILL helper's request (4): `keep` is dead under design A (a proved target still holds
     its `sorry` in the job's document, so a proof that uses it reads skip_proof anyway); the fill
-    hammer's `del:` leaves out every sorried fact. No `keep` from REPL.ML to the Python wrapper."""
-    ml = REPL_ML.read_text(encoding="utf-8")
-    assert not re.search(r"\bkeep\b|\bkept\b", ml), "REPL.ML"
+    hammer's `del:` leaves out every sorried fact. No `keep` from the ML files to the Python
+    wrapper."""
+    ml = all_ml()
+    assert not re.search(r"\bkeep\b|\bkept\b", ml), "the ML files"
     for rel in ("server/repl/src/main/scala/repl/document/document_utils.scala",
                 "server/repl/src/main/scala/repl/document/repl_session.scala",
                 "server/repl/src/main/scala/repl/document/backend_file_ops.scala",
@@ -527,8 +541,8 @@ def test_the_interactive_wrap_follows_the_check() -> None:
 
 # --- A6: the old detection is gone ----------------------------------------------------------------
 
-#: every function and value of the fifth round's detection the new design does not use, in REPL.ML
-#: (A6, owner: "all the code for old unused detections are all removed")
+#: every function and value of the fifth round's detection the new design does not use, in the ML
+#: files (A6, owner: "all the code for old unused detections are all removed")
 REMOVED_ML = (
     "enclosing_goals", "climb_step", "close_with_probe", "probe_name", "goal_nodes",
     "case_instance", "states_case_premise", "shown_premises", "subgoal_hyps", "rulified",
@@ -544,7 +558,8 @@ REMOVED_ML = (
 #: helpers')
 REMOVED_WORDS = ("may_rest_on", "sorry_hyp", "sorry_local", "sorry_unnamed", "proves_local", "prior=",
                  "ips_assm", "ips_local", "ips_hyp", "ips_probe", "assumptions")
-MINE = ("server/repl/src/ml/REPL.ML", "server/repl/src/main/scala/repl/document/document_utils.scala",
+MINE = (*(str(f.relative_to(ROOT)) for f in ml_files()),
+        "server/repl/src/main/scala/repl/document/document_utils.scala",
         "server/repl/src/main/scala/repl/document/repl_session.scala",
         "server/repl/src/main/scala/repl/document/backend_file_ops.scala",
         "server/repl/src/main/scala/repl/queries/backend_probes.scala",
@@ -558,7 +573,10 @@ def _left(text: str, names: Tuple[str, ...]) -> List[str]:
 
 
 def test_the_old_detection_is_gone() -> None:
-    assert not _left(REPL_ML.read_text(encoding="utf-8"), REMOVED_ML)
+    # every ML file but the strict mode's own checks (IPS_Strict.ML keeps its own
+    # `generator_heads`, quickcheck's generator equations; it never held the sorry check)
+    assert not _left("\n".join(f.read_text(encoding="utf-8") for f in ml_files()
+                               if f.name != "IPS_Strict.ML"), REMOVED_ML)
     for rel in MINE:
         assert not _left((ROOT / rel).read_text(encoding="utf-8"), REMOVED_WORDS), rel
     # the FILL helper's request (5): the fifth round's interactive names are gone with their users
@@ -575,10 +593,12 @@ def test_the_old_detection_is_gone() -> None:
     assert "Fill_Check_Harness" not in runner and "fill_check_walk" not in runner
 
 
-def test_repl_ml_points_to_the_one_known_limits_list() -> None:
-    """CONTRACT §5: the known limits are one list, client/fill_limits.py; REPL.ML only points."""
-    ml = REPL_ML.read_text(encoding="utf-8")
-    assert "Known limits: one list, client/fill_limits.py (FILL_CHECK_LIMITS)." in ml
+def test_the_sorry_check_points_to_the_one_known_limits_list() -> None:
+    """CONTRACT §5: the known limits are one list, client/fill_limits.py; the ML files only
+    point."""
+    assert "Known limits: one list, client/fill_limits.py (FILL_CHECK_LIMITS)." in SORRY_ML.read_text(
+        encoding="utf-8")
+    ml = all_ml()
     assert "(11)" not in ml and "Not seen (a proof that rests on sorry may read proved)" not in ml
 
 

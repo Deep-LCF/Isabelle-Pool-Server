@@ -1,15 +1,16 @@
-(* The interactive check (CONTRACT §4): Repl.checked_methods on suggestions, as the sledgehammer
-   query checks each method it found ("<kind>=<why>\t<method>": clean, rests_on_sorry with the
-   names, unchecked with Isabelle's line), and Repl.sledgehammer_results with try0's simp as the
-   only prover (sledgehammer_params; no solver runs), its structured lines only (the timings
-   vary). The hammer cases select facts with MePo and learn nothing: the default filter's MaSh
-   part learns across runs (sledgehammer_commands.ML:63-64), so its suggestions drift between
-   records. Every case in every mode. With each checked case, the wrap test: each suggestion run as
-   Isar commands at the host itself ("ok" when it ran and, for a last `apply`, closed a subgoal,
-   as Sledgehammer means it to), which the check's verdict must follow (checked or not). *)
+(* The interactive check (CONTRACT §4): IPS_Sorry_Check.checked_methods on suggestions, as the
+   sledgehammer query checks each method it found ("<kind>=<why>\t<method>": clean, rests_on_sorry
+   with the names, unchecked with Isabelle's line), and IPS_Sledgehammer.sledgehammer_results with
+   try0's simp as the only prover (sledgehammer_params; no solver runs), its structured lines only
+   (the timings vary). The hammer cases select facts with MePo and learn nothing: the default
+   filter's MaSh part learns across runs (sledgehammer_commands.ML:63-64), so its suggestions drift
+   between records. Every case in every mode. With each checked case, the wrap test: each
+   suggestion run as Isar commands at the host itself ("ok" when it ran and, for a last `apply`,
+   closed a subgoal, as Sledgehammer means it to), which the check's verdict must follow (checked
+   or not). *)
 
 fun checked_answer i methods st =
-  Repl.checked_methods i st methods
+  IPS_Sorry_Check.checked_methods i st methods
   |> map (fn (m, (k, why)) => k ^ "=" ^ why ^ "\t" ^ m) |> space_implode " | ";
 
 fun direct_methods methods st =
@@ -38,7 +39,7 @@ fun checked_case label host i methods =
 (* "may_rest_on=" is kept in the filter as a guard: the removed answer's line would show in the
    record, and tests/test_sorry_check_record.py fails on it (RMV8-4) *)
 fun hammer_answer_at i st =
-  Repl.sledgehammer_results 20 i st
+  IPS_Sledgehammer.sledgehammer_results 20 i st
   |> filter (fn l => exists (fn p => String.isPrefix p l)
       ["outcome=", "method=", "rests_on_sorry=", "unchecked=", "may_rest_on="])
   |> space_implode " | ";
@@ -93,7 +94,7 @@ val _ = hammer_case_with "blast" 2 "blast only, subgoal 2, try0's line names no 
 (* the fill hammer's `del:` (sledgehammer_fill): the theory's own facts and the host's local facts
    whose record holds `skip_proof`, but `this` *)
 fun del_answer st =
-  #del (Repl.sorry_fact_override (Proof.enter_backward (Toplevel.proof_of st)))
+  #del (IPS_Sorry_Check.sorry_fact_override (Proof.enter_backward (Toplevel.proof_of st)))
   |> map (Facts.ref_name o #1) |> sort_strings |> space_implode "," |> prefix "del=";
 fun del_case label host =
   modes |> List.app (fn mode =>

@@ -153,8 +153,11 @@ repo_root/
 │   │   │   ├── queries/                     # backend_probes.scala (the overlay queries' surface)
 │   │   │   ├── build/                       # ips_build.scala, ips_global_theories.scala (the `isabelle ips_*` tools)
 │   │   │   └── memory/                      # heap_watch.scala (Heap_Watch, Backend_Memory)
-│   │   ├── src/ml/REPL.ML          # ML Query_Operations (goals / in_proof / facts / state / sledgehammer / sledgehammer_fill / fill_probe) run as PIDE overlays
-│   │   ├── thys/                   # IsabelleREPL.thy + generated wrapper theories
+│   │   ├── src/ml/                 # the ML side, one file per function (IPS_Strict, IPS_Text, IPS_Sorry_Check,
+│   │   │                           #   IPS_State_Queries, IPS_Sledgehammer, IPS_Fill_Probe, IPS_Prover_Pid,
+│   │   │                           #   IPS_Strict_Queries); queries run as PIDE overlays, each registered beside its code
+│   │   ├── thys/                   # init.thy (the template, the one list of ML files); generated wrappers and
+│   │   │                           #   the default theory IsabelleREPL (untracked)
 │   │   ├── Admin/                  # init (component registration, fast no-op when done), ensure_settings.sh
 │   │   │                           #   (ML heap cap + GC logs), container_entrypoint.sh (init -> settings -> exec server)
 │   │   └── etc/build.props         # isabelle scala_build description (build.gradle: IDE-only)

@@ -415,7 +415,7 @@ evaluation.
    sudo find "$I" -maxdepth 1 -type f -exec chown ips:ips {} +
    sudo install -d -o ips -g ips -m 0755 "$I/heaps"
    sudo install -d -o ips -g ips -m 0750 /var/lib/ips/.isabelle/heap_pool
-   sudo chown ips:ips server/repl/thys
+   sudo chown ips:ips server/repl/thys   # the server creates and replaces its theory files here
    ```
 
    Why the sticky bit (`1770`): the server writes `servers.db`, `host.db`, `mash_state`

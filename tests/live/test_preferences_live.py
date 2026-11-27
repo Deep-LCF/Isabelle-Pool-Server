@@ -21,6 +21,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict
 
+from server.app.gateway.thy_init import DEFAULT_THEORY, Success, ThyInit
+
 PREFS = Path(os.environ.get("ISABELLE_HOME_USER", "/root/.isabelle/Isabelle2026")) / "etc" / "preferences"
 
 
@@ -38,7 +40,9 @@ def test_sessions_ignore_the_preferences_file(own_gateway: Callable[..., Any]) -
     try:
         gw = own_gateway()
         jl = gw.gateway.jvm.java.util.ArrayList()
-        jl.add("$ISABELLE_REPL_HOME/thys/IsabelleREPL")
+        # the default theory, written as the server writes it for a session with no imports
+        assert isinstance(ThyInit().gen_default(), Success)
+        jl.add(f"$ISABELLE_REPL_HOME/thys/{DEFAULT_THEORY}")
         t0 = time.monotonic()
         be = gw.get_repl_backend_tagged("live-prefs", False, False, 1, jl, "HOL",
                                         gw.gateway.jvm.java.util.ArrayList())

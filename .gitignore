@@ -278,6 +278,8 @@ claude-work/
 server/app/logs/
 logs/
 server/repl/thys/wrap_*.thy
+server/repl/thys/IsabelleREPL.thy
+server/repl/thys/.*.tmp
 
 **/miniF2F/**
 

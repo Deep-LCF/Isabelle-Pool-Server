@@ -5,8 +5,9 @@ read once, after the final load.
 - ``lemma_records``: the one backend call. In the load's own operation, Isabelle's record of every
   fact the text stored: its oracles (``Thm_Deps.all_oracles``), the sorried theorems the walk
   names, a failed proof's error, and the report index of the command that bound the fact's name;
-  and the names each goal statement binds, read by Isabelle's own statement grammar (REPL.ML
-  ``goal_names``), so a statement that stored no fact is still called by its name.
+  and the names each goal statement binds, read by Isabelle's own statement grammar
+  (``IPS_Sorry_Check.goal_names``), so a statement that stored no fact is still called by its
+  name.
 - ``verdicts``: one verdict per theory-level goal statement of the text. Which commands those are,
   and how far each one's text runs, is Isabelle's parse: the report's commands and their keyword
   kinds (``thy_goal_stmt``, Isabelle's goal-statement kind: ``lemma``, ``theorem``,

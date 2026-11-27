@@ -22,7 +22,8 @@ from server.app.core import budgets
 from server.app.sessions.session_class import MemoryAwareSession
 
 ROOT = Path(__file__).resolve().parents[1]
-REPL_ML = ROOT / "server/repl/src/ml/REPL.ML"
+SORRY_ML = ROOT / "server/repl/src/ml/IPS_Sorry_Check.ML"
+SLEDGEHAMMER_ML = ROOT / "server/repl/src/ml/IPS_Sledgehammer.ML"
 DOC_UTILS = ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala"
 
 
@@ -92,7 +93,7 @@ def test_fill_check_budgets_agree_with_scala():
 
 
 def test_the_query_is_registered_where_scala_calls_it():
-    ml = REPL_ML.read_text(encoding="utf-8")
+    ml = SORRY_ML.read_text(encoding="utf-8")
     scala = DOC_UTILS.read_text(encoding="utf-8")
     assert 'name = "isabelle_pool_server_fill_check"' in ml
     assert '"isabelle_pool_server_fill_check_query"' in scala
@@ -263,10 +264,10 @@ def test_a_later_stage_s_own_reason_does_not_hide_the_refused_lemma():
 def test_the_fill_hammer_has_del_and_the_interactive_one_does_not():
     """``del:`` is the fill job's (part 2 of E4); the interactive answers are checked instead,
     so a caller still sees a suggestion that rests on sorry, listed apart (ii = (a))."""
-    ml = REPL_ML.read_text(encoding="utf-8")
-    fill = ml[ml.index("fun sledgehammer_fill"):ml.index("fun shape_of")]
+    ml = SLEDGEHAMMER_ML.read_text(encoding="utf-8")
+    fill = ml[ml.index("fun sledgehammer_fill"):ml.index("\nend;", ml.index("fun sledgehammer_fill"))]
     tip = ml[ml.index("fun sledgehammer_results"):ml.index("fun sledgehammer_fill")]
-    assert "(sorry_fact_override bwd_state)" in fill  # every sorried fact (keep is gone, 6 A6)
+    assert "(IPS_Sorry_Check.sorry_fact_override bwd_state)" in fill  # every sorried fact (keep is gone, 6 A6)
     assert "Sledgehammer_Fact.no_fact_override" in tip
 
 
@@ -274,7 +275,7 @@ def test_the_fill_hammer_has_del_and_the_interactive_one_does_not():
 
 from server.app.automation import sledgehammer_results as sc  # noqa: E402
 
-M2_LINES = [  # what REPL.ML's checked sledgehammer query prints for the M2 goal
+M2_LINES = [  # what the checked sledgehammer query (IPS_Sledgehammer.ML) prints for the M2 goal
     "simp: Try this: using m2_false by simp (0.3 ms)", "metis: Try this: by (metis m2_false) (2 ms)",
     "outcome=some",
     "rests_on_sorry=m2_false\tusing m2_false by simp", "rests_on_sorry=m2_false\tby (metis m2_false)"]
@@ -345,7 +346,7 @@ def test_a5_a_clean_suggestion_is_shown_and_the_resting_ones_are_not():
 
 
 def test_the_interactive_query_checks_each_found_method():
-    ml = REPL_ML.read_text(encoding="utf-8")
+    ml = SLEDGEHAMMER_ML.read_text(encoding="utf-8")
     tip = ml[ml.index("fun sledgehammer_results"):ml.index("fun sledgehammer_fill")]
     assert "checked_outcome_lines outcome i state (! methods) printed" in tip
 

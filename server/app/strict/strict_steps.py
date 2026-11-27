@@ -4,8 +4,8 @@ Every route that puts submitted text into a session goes through here: ``POST â€
 and ``verify_chunk`` (``guarded``), ``PUT â€¦/document`` and the ``fill_sorries`` input
 (``check_document``). ``/diagnostic`` keeps its allowlist.
 
-- **Before a step**, one overlay query on the document's last command (REPL.ML
-  ``strict_before``, built on ``IPS_Strict.ML``, which every session loads with its wrapper
+- **Before a step**, one overlay query on the document's last command (``strict_before`` of
+  ``IPS_Strict_Queries.ML``, built on ``IPS_Strict.ML``, which every session loads with its wrapper
   theory): in the strict mode the door findings of the request text, i.e. U14's cheat words
   and unnamed top-level goals found by Isabelle's lexer and statement grammar with the
   theory's keywords (owner, 2026-11-16: "Isabelle lexer"), refused with 422 before anything

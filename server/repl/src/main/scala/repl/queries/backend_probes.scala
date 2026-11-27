@@ -11,8 +11,9 @@ import isabelle._
  *  sledgehammer / diagnostic tools) and the LSP-like read-only one.
  *
  *  Every STATE query is an OVERLAY QUERY, not a text edit (since 2026-09-30):
- *  a Query_Operation registered in REPL.ML is attached as a temporary document
- *  overlay to the node's LAST command (`Repl_Session.current_state_host`), runs
+ *  a Query_Operation registered in an IPS ML file (server/repl/src/ml/, every one
+ *  loaded by init.thy) is attached as a temporary document overlay to the node's
+ *  LAST command (`Repl_Session.current_state_host`), runs
  *  against that command's result state — which IS the current toplevel state,
  *  exactly what an appended command would see — and its instance-tagged
  *  results are read from the host's command_results
@@ -63,7 +64,7 @@ object Backend_Probes {
 trait Backend_Probes { this: ReplBackend =>
   import Backend_Probes._
 
-  /** Run `print_fn` (a REPL.ML Query_Operation name + "_query") as an overlay
+  /** Run `print_fn` (an IPS Query_Operation name + "_query") as an overlay
    *  on the current-state host and return its result lines in order.
    *  `skip_end`: host on the command before the theory's own `end`, if the node has one
    *  (read from the host's snapshot: one snapshot wait, round 3 review IR-33). Raises
@@ -85,8 +86,8 @@ trait Backend_Probes { this: ReplBackend =>
         else content
     }
 
-  /** U16 (SRV-33), before a step: REPL.ML `strict_before` on the document's last command
-   *  (the door findings of `text` when `strict`, refused before anything runs), as
+  /** U16 (SRV-33), before a step: `strict_before` (IPS_Strict_Queries.ML) on the document's last
+   *  command (the door findings of `text` when `strict`, refused before anything runs), as
    *  tab-separated lines joined by newlines; the theory's own fact names stay in the prover
    *  under `token` (round 3 review IR-37). "" when the theory has not begun: there is no
    *  command to host the query, and the door after the step decides. Raises on budget expiry
@@ -97,8 +98,8 @@ trait Backend_Probes { this: ReplBackend =>
       List(if (strict) "1" else "0", text, token), budget_ms,
       skip_end = true).mkString("\n")
 
-  /** U16, after a step: REPL.ML `strict_after` on the step's last command. The door reads
-   *  the text as PIDE parsed it (round 3 review IR-19): `door` "step" = the kept step's or
+  /** U16, after a step: `strict_after` (IPS_Strict_Queries.ML) on the step's last command. The
+   *  door reads the text as PIDE parsed it (round 3 review IR-19): `door` "step" = the kept step's or
    *  chunk's own commands (`own_commands_source`), "document" = the whole node, "" = none.
    *  From that text: the door findings (`strict`), whether it states an unnamed goal or has
    *  a `sorry`; then the facts the theory did not hold when `strict_before` stored its names

@@ -1,5 +1,5 @@
 """REPL-29 (I-4 part b, decision D14; owner O4): sledgehammer answers carry Sledgehammer's own
-outcome and method (structured lines from REPL.ML); the text is only a fallback. A proof whose
+outcome and method (structured lines from IPS_Text.outcome_lines); the text is only a fallback. A proof whose
 preplay timed out is found, flagged, and its method is clean, so the fill job patches it."""
 
 from __future__ import annotations

@@ -19,6 +19,7 @@ import pytest
 
 from server.app.gateway import repl_backend_gateway
 from server.app.memory import memory_plan
+from tests.ml_harness.ml_template import ml_files
 
 ROOT = Path(__file__).resolve().parents[1]
 MB = 1024 * 1024
@@ -102,7 +103,7 @@ def test_the_overlay_probe_is_gone():
     for name in ("maybe_probe_mem", "record_mem_stats"):
         assert not hasattr(session_memory.ProverMemory, name), name
     assert not hasattr(session_memory, "probe_memory")
-    ml = (ROOT / "server/repl/src/ml/REPL.ML").read_text()
+    ml = "\n".join(f.read_text() for f in ml_files())  # every ML file a session loads
     assert "isabelle_pool_server_mem\"" not in ml and "mem_stats" not in ml
     probes = (ROOT / "server/repl/src/main/scala/repl/queries/backend_probes.scala").read_text()
     assert "mem_stats" not in probes
@@ -111,7 +112,7 @@ def test_the_overlay_probe_is_gone():
 
 
 def test_the_pid_protocol_command_is_the_one_heap_watch_sends():
-    ml = (ROOT / "server/repl/src/ml/REPL.ML").read_text()
+    ml = (ROOT / "server/repl/src/ml/IPS_Prover_Pid.ML").read_text()
     scala = (ROOT / "server/repl/src/main/scala/repl/memory/heap_watch.scala").read_text()
     for word in ("isabelle_pool_server.ml_pid", "isabelle_pool_server_ml_pid"):
         assert word in ml and word in scala, word

@@ -73,7 +73,7 @@ floor keeps the host itself from swapping or killing.
   0.5 s and posts them on `Session.runtime_statistics`; `Heap_Watch` keeps the latest post of each
   session. `heap_mb` is `size_heap`, the dynamic heap Poly/ML has reserved.
 - **The pid** is asked once, when the prover has started and loaded IPS's wrapper theory: an IPS
-  protocol handler sends the protocol command `REPL.ML` defines and keeps the pid the prover runs
+  protocol handler sends the protocol command `IPS_Prover_Pid.ML` defines and keeps the pid the prover runs
   as (the pattern of Isabelle's own `print_operations` handler). A reset starts a new prover,
   which is asked again. Where `/proc` is absent the pid is unknown.
 - **RSS** (the prover's `poly` process and its children) is read from `/proc` by that pid: at the

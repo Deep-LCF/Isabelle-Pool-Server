@@ -47,9 +47,12 @@ object Repl_Session {
       "send a corrected header"
 }
 
-class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] = List("$ISABELLE_REPL_HOME/thys/IsabelleREPL"), field: String = "HOL", session_dirs: List[String] = Nil) {
-  //private val helper_thy = "$ISABELLE_REPL_HOME/thys/IsabelleREPL"
-  private val helper_thy = initial_thys.headOption.getOrElse("$ISABELLE_REPL_HOME/thys/IsabelleREPL")
+class Repl_Session(session_manager: Session_Manager, initial_thys: List[String], field: String = "HOL", session_dirs: List[String] = Nil) {
+  /* the session's own theory (its wrapper, or the default theory) comes first: no prover starts
+     without it */
+  if (initial_thys.isEmpty)
+    error("a session needs its theory: the list of initial theories is empty")
+  private val helper_thy = initial_thys.head
 
   private var session_thys: Map[String, Thy_Info] = Map.empty
 
