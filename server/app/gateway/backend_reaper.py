@@ -2,8 +2,7 @@
 
 Every session backend is created with a tag (its session id) that the gateway
 JVM registers BEFORE the prover starts (repl_backend_gateway.scala, "Tagged
-backends and the reaper"). That gives three guarantees the untagged factory did
-not have:
+backends and the reaper"). That gives three guarantees:
 
 - A creation the server gives up on (``Timeouts.SESSION_CREATE``, an error) is
   stopped in the JVM by its tag (``abandon_backend``), even while it is still
