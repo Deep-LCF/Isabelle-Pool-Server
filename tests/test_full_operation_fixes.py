@@ -498,7 +498,7 @@ def test_f13_acquire_with_reuse_dirty_false_skips_a_used_session() -> None:
     import uuid  # pylint: disable=import-outside-toplevel
 
     from server.app.smallstep.session import _Isabelle_Session  # pylint: disable=import-outside-toplevel
-    from server.app.services.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
+    from server.app.sessions.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
 
     sm = SessionManager()
     key = sm.build_dependency_key(["Main"], "HOL")

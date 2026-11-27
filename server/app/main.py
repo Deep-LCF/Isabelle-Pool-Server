@@ -25,7 +25,7 @@ from server.app.api.v1.answers import exception_answer, failure_response
 from server.app.errors import Retry, SessionError, SessionPoisoned, State
 from server.app.gateway.backend_waits import POISONED_TEXT
 from server.app.errors import ERROR_KIND_SESSION_POISONED
-from server.app.services.session_manager import SessionManager
+from server.app.sessions.session_manager import SessionManager
 from server.app.heaps.heap_errors import HeapPoolError
 from server.app.heaps.heap_pool import HeapPool
 

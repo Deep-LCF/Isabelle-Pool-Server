@@ -58,7 +58,7 @@ class _Backend:
 
 
 def _session(raw: Any) -> Any:
-    from server.app.services.session_class import MemoryAwareSession  # noqa: PLC0415
+    from server.app.sessions.session_class import MemoryAwareSession  # noqa: PLC0415
     return MemoryAwareSession(session_id=uuid.uuid4(), session_theories=[], loaded_theories=["x"],
                               dependency_key="k", wrapper_theory=None, session_field="HOL",
                               backend=_Backend(raw), task_group="default")
@@ -138,7 +138,7 @@ def test_a_create_reads_the_pid_and_the_heap_at_once():
 
 
 def test_the_sweep_reads_every_idle_sessions_heap():
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
     sm = SessionManager()
     a, b = _session(_Raw(heap="age_ms=0\nsize_heap=104857600")), _session(_Raw(pid=""))
     for s in (a, b):

@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from server.app.core.config import Server
-from server.app.dependencies import get_session_manager
+from server.app.api.v1.deps import get_session_manager
 from server.app.main import app
 from tests.test_isolation_round2_bigstep import fake_build  # noqa: F401  (fixture)
 from tests.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
@@ -131,7 +131,7 @@ class _IdleSession:
 
 def _create_manager(monkeypatch: Any, reading: dict) -> Any:
     from server.app.core.config import Memory  # noqa: PLC0415
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
     from tests.test_memory_batch3 import _FakeGateway, _monitor, _snap  # noqa: PLC0415
     sm = SessionManager()
     sm.memory = _monitor()

@@ -760,7 +760,8 @@ recorded with a manifest of source fingerprints; a mismatch returns a stale-heap
 **Where to look.** Session start in `server/repl/src/main/scala/repl/prover/session_manager.scala`; document
 edits in `repl_session.scala` and `edit_utils.scala`; overlay queries in `document_utils.scala` and
 `src/ml/REPL.ML`; the per-command report in `document_utils.scala`; the HTTP layer in `server/app`; the
-pool and memory monitor in `server/app/services`; the guards in `server/app/core`; the MCP servers in
+pool in `server/app/sessions`; the memory monitor in `server/app/memory`; the guards in
+`server/app/strict` and `server/app/core/validate.py`; the MCP servers in
 `mcp_servers/stepwise` and `mcp_servers/lsp`; the experiments in `evaluation/memory_scaling` and
 `evaluation/training_metrics`.
 

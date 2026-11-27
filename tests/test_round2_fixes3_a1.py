@@ -20,8 +20,7 @@ from typing import Any, Dict, List
 
 from server.app.fill import fill_final, fill_results, fill_stages
 from server.app.fill import fill_sorries as fs
-from server.app.memory.memory_policy import MemoryPolicyMixin
-from server.app.services.session_manager_helpers import SessionManagerHelpersMixin
+from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job
 from tests.test_fill_sorry_fix2 import _ans, _chain
@@ -42,7 +41,7 @@ class _GoneMgr(tir._FMgr):  # pylint: disable=protected-access
     """The fill fake manager with the real discard_dead / note_ended / missing (G18, J11b)."""
 
     ENDED_KEEP = 2000
-    discard_dead = MemoryPolicyMixin.discard_dead
+    discard_dead = SessionManagerHelpersMixin.discard_dead
     note_ended = SessionManagerHelpersMixin.note_ended
     missing = SessionManagerHelpersMixin.missing
 

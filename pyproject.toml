@@ -118,11 +118,10 @@ type = "layers"
 layers = [
     # main
     "server.app.main",
-    # api (the HTTP layer; dependencies.py is its FastAPI dependency wiring)
-    "server.app.api : server.app.dependencies",
+    # api (the HTTP layer)
+    "server.app.api",
     # sessions
-    """server.app.services.session_manager : server.app.services.session_manager_helpers : \
-       server.app.services.reap : server.app.services.session_class""",
+    "server.app.sessions",
     # fill
     "server.app.fill",
     # bigstep, heaps
@@ -156,7 +155,4 @@ ignore_imports = [
     "server.app.strict.strict_steps -> server.app.smallstep.clean_start",
     # the per-session lock ranks the session for the OOM killer: a callback the pool passes in
     "server.app.smallstep.session_ops -> server.app.memory.oom_ranking",
-    # memory's discard of a dead session records the fill job's end (reap.ended_job): the
-    # discard moves into the pool (sessions/)
-    "server.app.memory.memory_policy -> server.app.services.reap",
 ]

@@ -55,7 +55,7 @@ class _Idle:
 
 
 def _manager(monkeypatch: Any, reading: Dict[str, Any], pool_size: int = 24) -> Any:
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
     sm = SessionManager()
     sm.memory = _monitor()
 
@@ -198,4 +198,5 @@ def test_b2_the_relief_waits_for_the_close_and_reads_once_after_it(monkeypatch):
     _add(sm, s1, s2)
     sm._relieve_memory_pressure("test")  # pylint: disable=protected-access
     assert s1.closed and not s2.closed  # 11000 MB after s1: admitted (85 % is 12185.6)
-    assert importlib.util.find_spec("server.app.services.prover_exit") is None
+    assert (importlib.util.find_spec("server.app.services") is None  # the package went too
+            or importlib.util.find_spec("server.app.services.prover_exit") is None)

@@ -19,7 +19,7 @@ from pathlib import Path
 
 from server.app.gateway import backend_waits
 from server.app.core import budgets
-from server.app.services.session_class import MemoryAwareSession
+from server.app.sessions.session_class import MemoryAwareSession
 
 ROOT = Path(__file__).resolve().parents[1]
 REPL_ML = ROOT / "server/repl/src/ml/REPL.ML"
@@ -306,7 +306,7 @@ def test_found_proofs_that_could_not_be_checked_are_no_success():
 
 def test_the_routes_say_why_a_found_proof_is_no_success():
     from fastapi.testclient import TestClient  # pylint: disable=import-outside-toplevel
-    from server.app.dependencies import get_session_manager  # pylint: disable=import-outside-toplevel
+    from server.app.api.v1.deps import get_session_manager  # pylint: disable=import-outside-toplevel
     from server.app.main import app  # pylint: disable=import-outside-toplevel
     from tests import test_fill_stage1a as t1  # pylint: disable=import-outside-toplevel
 

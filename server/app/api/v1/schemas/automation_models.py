@@ -1,6 +1,5 @@
 """Request and response models of the interactive sledgehammer endpoints (``POST …/sledgehammer``,
-``POST …/sledgehammer_at``). Their own module: ``API_models.py`` sits at the source-size gate
-(moved for round 2 fixes E4, which added ``rests_on_sorry``); ``API_models`` re-exports them."""
+``POST …/sledgehammer_at``; ``routes/automation.py``, ``routes/positional.py``)."""
 
 from typing import Any, Dict, List, Optional
 

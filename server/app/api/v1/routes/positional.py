@@ -13,7 +13,7 @@ from server.app.errors import State
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
 from server.app.memory.memory_hooks import checked, track_atps
-from ..schemas.API_models import (
+from ..schemas.positional_models import (
     CommandAtLineResponse,
     DefinitionResponse,
     DefinitionTarget,

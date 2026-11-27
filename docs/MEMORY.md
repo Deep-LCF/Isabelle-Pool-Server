@@ -251,7 +251,8 @@ by decision 1, the kill rule below.)
 
 - **A prover's death** (the prover-death round, owner, 2026-11-26, decisions 0–5;
   `server/app/memory/`: `memory_hooks.py` detects, `prover_records.py` reads, `prover_judge.py`
-  decides). The common procedure of supervisors and worker pools: one record per worker, decided
+  decides; the pool's `discard_dead`, `server/app/sessions/session_manager_helpers.py`, ends the
+  session). The common procedure of supervisors and worker pools: one record per worker, decided
   once, and every path answers from it.
   - **Detection** stays right around each backend call, in the operation's thread
     (`run_with_memory_hooks`), so a death is found before any undo or reset in the route: before
@@ -356,7 +357,7 @@ by decision 1, the kill rule below.)
     with no wire call (the wire still names the old, stopped prover); the gateway is asked first.
   - **The fill job.** Its own prover's death stops it (`stopped_by: memory_error` for a memory
     death, else `session_lost`), marked where the discard reads the job's record
-    (`services/reap.py`); a helper whose prover dies in a step stops it too; a helper that dies in
+    (`sessions/reap.py`); a helper whose prover dies in a step stops it too; a helper that dies in
     its own load is dropped, and the job goes on (`stopped_by` stays null when it ends by itself).
   The next call's 404 `session_gone` gives the same cause and fields.
 - **The fill loads' facts** (owner, decision 4: "fields"). A fill load that timed out carries

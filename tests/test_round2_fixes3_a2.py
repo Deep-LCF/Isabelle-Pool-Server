@@ -25,7 +25,7 @@ UNNAMED_LINES = ["Try this: using p by simp (0.2 ms)", "outcome=some", "rests_on
 
 def _both_routes(lines: List[str]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     from fastapi.testclient import TestClient  # pylint: disable=import-outside-toplevel
-    from server.app.dependencies import get_session_manager  # pylint: disable=import-outside-toplevel
+    from server.app.api.v1.deps import get_session_manager  # pylint: disable=import-outside-toplevel
     from server.app.main import app  # pylint: disable=import-outside-toplevel
     from tests import test_fill_stage1a as t1  # pylint: disable=import-outside-toplevel
 

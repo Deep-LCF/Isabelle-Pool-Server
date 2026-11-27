@@ -15,12 +15,12 @@ import pytest
 from pydantic import ValidationError
 
 from server.app.api.v1 import outcomes as oc
-from server.app.api.v1.schemas.API_models import ChunkVerifyRequest, CommandRequest
+from server.app.api.v1.schemas.execution_models import ChunkVerifyRequest, CommandRequest
 from server.app.errors import (GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone,
                                SessionNotFound, SessionStartError, State)
 from server.app.gateway.backend_waits import java_error_line
 from server.app.smallstep.import_coverage import HEADER_FAILED_PREFIX, as_header_failed
-from server.app.services.session_manager_helpers import SessionManagerHelpersMixin
+from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
 
 
 def _mgr() -> Any:

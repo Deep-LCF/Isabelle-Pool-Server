@@ -1,121 +1,19 @@
+"""Request and response models of the execution endpoints (``routes/execution.py``: a command, a
+chunk, a document load, ``enter_theory``, big-step, the theory-header parse), with the
+descriptions their answers share: the walk's fields (``used_sorry``, ``oracles``,
+``failed_proofs``), the mode, and the fields of a prover found ended."""
+
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from server.app.core.config import Timeouts
-from server.app.strict.diagnostic_guard import validate_diagnostic_command
 from server.app.strict.input_guards import ml_mode, reject_code_execution
-from server.app.core.validate import (
-    validate_import_name,
-    validate_import_names,
-    validate_project_path,
-    validate_safe_name,
-    validate_session_name,
-    validate_short_theory_name,
-)
-# The heap-pool models live in heap_models.py (size gate); re-exported for older imports.
-from server.app.api.v1.schemas.heap_models import (  # noqa: F401  pylint: disable=unused-import
-    AvailableHeap, AvailableHeapsResponse, HeapBuildRequest, HeapEntryResponse, HeapGroupInfo,
-    HeapGroupsResponse, HeapListResponse, HeapManifestResponse, HeapTheoryFile,
-)
-from .answer_fields import (ANSWER_ERROR, ANSWER_NOTE, ANSWER_RETRY, ANSWER_STATE, BIGSTEP_TIMEOUT,
-                            NO_WALK, TIMEOUT_HEAP_MB, TIMEOUT_MEMORY_STATE, TIMEOUT_PROBE_AGE)
-# The sledgehammer models live in automation_models.py (size gate); re-exported for older imports.
-from .automation_models import (  # noqa: F401  pylint: disable=unused-import
-    SledgehammerAtRequest, SledgehammerAtResponse, SledgehammerRequest, SledgehammerResponse)
+from server.app.core.validate import validate_session_name, validate_short_theory_name
 
-
-def _opt_safe_name(what: str):
-    """Field validator factory: optional path-segment-safe identifier."""
-    def _v(cls, v):
-        return None if v is None else validate_safe_name(v, what)
-    return _v
-
-
-def _opt_project(cls, v):
-    return None if v is None else validate_project_path(v)
-
-
-def _opt_imports(cls, v):
-    return None if v is None else validate_import_names(v)
-
-
-def _opt_theory_name(cls, v):
-    """A single theory name that gets spliced into a generated header /
-    ROOT — same character policy as import names (no quotes, whitespace)."""
-    return None if v is None else validate_import_name(v)
-
-
-class SessionCreateRequest(BaseModel):
-    theories: List[str] | None = None
-    field: str | None = None
-    label: str | None = Field(
-        default=None,
-        description="Free-form observability label (e.g. the file path a "
-                    "file-synced client is mirroring). Echoed in session info; "
-                    "no pooling behavior change.",
-    )
-    task_group: str | None = Field(
-        default=None,
-        description="Task group for heap-pool tenancy (default: 'default'). Sessions "
-                    "may only use heaps of their own group.",
-    )
-    heap_session: str | None = Field(
-        default=None,
-        description="Name of a ready heap-pool session to start on (resolves within "
-                    "task_group). The wrapper then states the heap's theories.",
-    )
-    project: str | None = Field(
-        default=None,
-        description="Project dir of a heap-pool entry (alternative to heap_session).",
-    )
-
-    check_theories = field_validator("theories")(classmethod(_opt_imports))
-    check_task_group = field_validator("task_group")(classmethod(_opt_safe_name("task_group")))
-    check_heap_session = field_validator("heap_session")(classmethod(_opt_safe_name("heap_session")))
-    check_project = field_validator("project")(classmethod(_opt_project))
-
-
-class SessionAcquireRequest(BaseModel):
-    theories: List[str] = Field(default_factory=list)
-    field: str | None = None
-    reuse_dirty: bool = Field(
-        default=True,
-        description="True: a used session may be handed out, False: never (a new one starts). "
-                    "A used session starts clean either way (records cleared, document reset).",
-    )
-    task_group: str | None = Field(
-        default=None,
-        description="Task group for heap-pool tenancy (default: 'default').",
-    )
-    heap_session: str | None = Field(
-        default=None,
-        description="Name of a ready heap-pool session to start on (within task_group).",
-    )
-    project: str | None = Field(
-        default=None,
-        description="Project dir of a heap-pool entry (alternative to heap_session).",
-    )
-    label: str | None = Field(
-        default=None,
-        description="Human-readable label shown in the admin console; applied on "
-                    "EVERY acquire (fresh or reused) so it follows the current "
-                    "holder rather than the original creator.",
-    )
-
-    check_theories = field_validator("theories")(classmethod(_opt_imports))
-    check_task_group = field_validator("task_group")(classmethod(_opt_safe_name("task_group")))
-    check_heap_session = field_validator("heap_session")(classmethod(_opt_safe_name("heap_session")))
-    check_project = field_validator("project")(classmethod(_opt_project))
-
-
-class SessionResponse(BaseModel):
-    session_id: str
-    created_at: float
-    theories: List[str]
-    status: str
-    lease_id: str = Field(description="Exclusive lease identifier required for session-specific endpoints.")
-    label: str | None = None
-    task_group: str | None = None
+from .answer_fields import (ANSWER_NOTE, ANSWER_RETRY, ANSWER_STATE, BIGSTEP_TIMEOUT, NO_WALK,
+                            TIMEOUT_HEAP_MB, TIMEOUT_MEMORY_STATE, TIMEOUT_PROBE_AGE)
+from .field_validators import opt_imports, opt_theory_name
+from .positional_models import CommandRange
 
 
 class CommandRequest(BaseModel):
@@ -126,7 +24,7 @@ class CommandRequest(BaseModel):
     @classmethod
     def _no_code_execution(cls, v: str) -> str:
         # ML / setup / file-IO commands are rejected (422) in the strict mode
-        # (ISABELLE_ALLOW_ML_COMMANDS=false) — see core.input_guards. A blank command is a
+        # (ISABELLE_ALLOW_ML_COMMANDS=false) — see strict.input_guards. A blank command is a
         # 422 too, as for verify_chunk (D9-empty).
         if not v.strip():
             raise ValueError("command must not be blank")
@@ -143,7 +41,7 @@ class EnterTheoryRequest(BaseModel):
     timeout: Optional[float] = Field(default=None, gt=0, le=Timeouts.REQUEST_CAP_S, description=(
         "Wall budget (s) for loading the header's imports; default: the command default (G37)."))
 
-    check_imports = field_validator("imports")(classmethod(_opt_imports))
+    check_imports = field_validator("imports")(classmethod(opt_imports))
 
 
 class DocumentLoadRequest(BaseModel):
@@ -175,8 +73,8 @@ class DocumentLoadRequest(BaseModel):
                     "load or ISABELLE_KEEP_MAX_S, when a sweep resets the document.",
     )
 
-    check_imports = field_validator("imports")(classmethod(_opt_imports))
-    check_thy_name = field_validator("thy_name")(classmethod(_opt_theory_name))
+    check_imports = field_validator("imports")(classmethod(opt_imports))
+    check_thy_name = field_validator("thy_name")(classmethod(opt_theory_name))
 
     @field_validator("text")
     @classmethod
@@ -309,33 +207,6 @@ class CommandResponse(BaseModel):
     gateway_killed_by: Optional[str] = Field(default=None, description=PROVER_GATEWAY_KILLED_BY)
 
 
-class ProofStateResponse(BaseModel):
-    subgoals: List[str]
-    proof_finished: bool
-    pending_qed: bool = False
-    current_theory: str
-
-
-class FactsResponse(BaseModel):
-    facts: List[str]
-    count: int
-
-
-class StateCheckpoint(BaseModel):
-    checkpoint_id: int
-    timestamp: float
-
-
-class SessionAcquireResponse(BaseModel):
-    session_id: str
-    created_at: float
-    theories: List[str]
-    status: str
-    reused: bool = Field(description="True if an existing session was returned, False if a new one was created.")
-    lease_id: str = Field(description="Exclusive lease identifier. Pass to /release to return the session to the pool.")
-    task_group: str | None = None
-
-
 class BigStepTheoryRequest(BaseModel):
     theory_name: str
     dependencies: List[str] = Field(default_factory=list)
@@ -344,7 +215,7 @@ class BigStepTheoryRequest(BaseModel):
     timeout: float = Field(default=Timeouts.BIGSTEP_DEFAULT, gt=0, le=Timeouts.REQUEST_CAP_S,
                            allow_inf_nan=False, description=BIGSTEP_TIMEOUT)  # B9 (P3, P4)
 
-    check_dependencies = field_validator("dependencies")(classmethod(_opt_imports))
+    check_dependencies = field_validator("dependencies")(classmethod(opt_imports))
     # both are written into the generated ROOT and file name (SRV-27, EVAL_S3F R0)
     check_theory_name = field_validator("theory_name")(classmethod(
         lambda cls, v: validate_short_theory_name(v)))
@@ -359,52 +230,12 @@ class BigStepTheoryRequest(BaseModel):
         return reject_code_execution(v, what="theory text")
 
 
-class DiagnosticRequest(BaseModel):
-    command: str = Field(
-        description="A single READ-ONLY Isabelle diagnostic command: thm, term, prop, typ, "
-        "prf, find_theorems, find_consts, or any print_*/find_* inspector. The command runs "
-        "transiently (it does NOT alter the proof script). Code-executing / IO commands (ML, "
-        "setup, *_file, ...) are rejected with HTTP 422.",
-    )
-    timeout: Optional[float] = Field(default=Timeouts.COMMAND_DEFAULT, gt=0, le=Timeouts.REQUEST_CAP_S)
-
-    @field_validator("command")
-    @classmethod
-    def _gatekeep_command(cls, v: str) -> str:
-        # Raises ValueError -> FastAPI returns 422 with the reason. Keeps the
-        # allowlist/denylist policy in one place (core.diagnostic_guard).
-        return validate_diagnostic_command(v)
-
-
-class DiagnosticResponse(BaseModel):
-    success: bool = Field(description="False if the command produced an error message.")
-    output: str | None = Field(default=None, description="The diagnostic's writeln/state output: "
-                               "the theorem for `thm`, the matches for `find_theorems`, the term for `term`.")
-    error: str | None = None
-    state: Optional[str] = Field(default=None, description=ANSWER_STATE)  # a failure: unchanged
-    retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
-    execution_time: float
-    memory_state: Optional[str] = Field(default=None, description=TIMEOUT_MEMORY_STATE)
-    heap_mb: Optional[float] = Field(default=None, description=TIMEOUT_HEAP_MB)
-    probe_age_s: Optional[float] = Field(default=None, description=TIMEOUT_PROBE_AGE)
-
-
 class CommandMessage(BaseModel):
     sev: str = Field(description="Message severity: 'error' or 'warning'.")
     text: str
 
 
 CommandResponse.model_rebuild()  # its `messages` field names CommandMessage, defined here
-
-
-class Position(BaseModel):
-    line: int = Field(description="1-based line.")
-    col: int = Field(description="1-based column (UTF-16 units, i.e. LSP columns).")
-
-
-class CommandRange(BaseModel):
-    start: Position
-    end: Position
 
 
 class CommandStatus(BaseModel):
@@ -420,68 +251,6 @@ class CommandStatus(BaseModel):
                     "Message-level offsets do not exist for DRAFT nodes, so diagnostics "
                     "carry their owning command's range (jEdit granularity).")
     messages: List[CommandMessage] = Field(default_factory=list)
-
-
-class LocatedCommand(BaseModel):
-    """A command located by a line-based read-only query (jEdit cursor semantics:
-    comment/blank lines resolve to the nearest preceding non-ignored command)."""
-    kind: str = Field(description="Command keyword, e.g. 'have', 'lemma', 'by'.")
-    source: str = Field(description="Source text of the command.")
-    range: Optional[CommandRange] = Field(
-        default=None, description="1-based line/column extent (node-absolute).")
-
-
-class CommandAtLineResponse(BaseModel):
-    """Read-only query: the command containing a 1-based line of the current node.
-    Snapshot-based (no edits, no ML probes); consumed by the LSP-like file-sync mode."""
-    found: bool
-    kind: Optional[str] = None
-    source: Optional[str] = None
-    range: Optional[CommandRange] = None
-    error: Optional[str] = None
-
-
-class GoalsResponse(BaseModel):
-    """Read-only query: rendered goal state before/after the command containing a
-    1-based line. State messages only exist with show_states on
-    (ISABELLE_SHOW_STATES, default true); with it off the goal lists are empty.
-    `goals_after` is the command's last state message as one raw text element (no
-    subgoal splitting); `goals_before` likewise for the previous non-ignored command."""
-    found: bool
-    command: Optional[LocatedCommand] = None
-    goals_before: List[str] = Field(default_factory=list)
-    goals_after: List[str] = Field(default_factory=list)
-    error: Optional[str] = None
-
-
-class HoverResponse(BaseModel):
-    """Hover info at a 1-based line/col (UTF-16 columns). Snapshot + Rendering —
-    no evaluation. `contents` are the tooltip entries (entity kind, type, docs)."""
-    found: bool
-    range: Optional[CommandRange] = None
-    contents: List[str] = Field(default_factory=list)
-    error: Optional[str] = None
-
-
-class DefinitionTarget(BaseModel):
-    """One go-to-definition target. kind=file → file/line/col(/end_*); kind=node →
-    node + start_line/end_line (entity defined in the entry document itself);
-    kind=path → file only (loaded-file references); kind=command_id → unresolved."""
-    kind: str
-    file: Optional[str] = None
-    line: Optional[int] = None
-    col: Optional[int] = None
-    end_line: Optional[int] = None
-    end_col: Optional[int] = None
-    node: Optional[str] = None
-    start_line: Optional[int] = None
-    id: Optional[str] = None
-
-
-class DefinitionResponse(BaseModel):
-    found: bool
-    targets: List[DefinitionTarget] = Field(default_factory=list)
-    error: Optional[str] = None
 
 
 class ChunkVerifyRequest(BaseModel):

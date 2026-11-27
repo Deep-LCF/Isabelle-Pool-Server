@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import pytest
 from fastapi.testclient import TestClient
 
-from server.app.dependencies import get_session_manager
+from server.app.api.v1.deps import get_session_manager
 from server.app.fill.fill_ends import StoppedBy
 from server.app.main import app
 from server.app.memory import memory_hooks, prover_records
@@ -176,7 +176,7 @@ def test_no_end_while_running_or_unreadable(raw):
 def test_the_discard_without_a_call_reads_the_end_and_says_why():
     """The sweep finds an idle session's prover gone: the discard reads the end itself, before
     the close, and its why names the kill; a bare kill is no memory end of its fill job."""
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
     sm = SessionManager()
     s = tir._session(sm)  # pylint: disable=protected-access
     s.prover_end = lambda: KILLED  # type: ignore[attr-defined]

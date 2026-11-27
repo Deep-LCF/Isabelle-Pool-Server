@@ -21,8 +21,8 @@ from tests.test_memory_round_admission import LIMIT_MB, _manager, _one
 
 @pytest.mark.parametrize("slow", ["refresh_memory", "read_rss"])
 def test_a_create_cancelled_after_its_prover_started_leaves_no_prover(monkeypatch, slow):
-    from server.app.services import session_class  # noqa: PLC0415
-    from server.app.services import session_manager as smod  # noqa: PLC0415
+    from server.app.sessions import session_class  # noqa: PLC0415
+    from server.app.sessions import session_manager as smod  # noqa: PLC0415
     exits: List[str] = []
 
     class _Raw:
@@ -57,7 +57,7 @@ def test_a_create_cancelled_after_its_prover_started_leaves_no_prover(monkeypatc
 
 def test_a_cancelled_create_returns_at_once_and_its_prover_is_closed(monkeypatch):
     """The cancel does not wait for the close (a wedged JVM's close takes up to ~125 s)."""
-    from server.app.services import session_manager as smod  # noqa: PLC0415
+    from server.app.sessions import session_manager as smod  # noqa: PLC0415
     log: List[str] = []
 
     class _SlowExit:
@@ -93,8 +93,8 @@ def test_a_cancelled_create_returns_at_once_and_its_prover_is_closed(monkeypatch
 def test_a_raising_close_keeps_the_cancel(monkeypatch):
     """A close that raises never replaces the ``CancelledError`` (a fill job reads any other
     exception from a helper's create as "no helper" and would go on), and the tag is dropped."""
-    from server.app.services import session_class  # noqa: PLC0415
-    from server.app.services import session_manager as smod  # noqa: PLC0415
+    from server.app.sessions import session_class  # noqa: PLC0415
+    from server.app.sessions import session_manager as smod  # noqa: PLC0415
 
     sm = _manager({"mb": 0.50 * LIMIT_MB})
 

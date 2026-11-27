@@ -142,7 +142,7 @@ def test_a_create_cancelled_before_the_lock_was_free_does_nothing_once_it_has_it
 
 
 def test_the_relief_lock_is_a_public_reentrant_lock_of_the_manager():
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
     sm = SessionManager()
     lock = sm.relief_lock
     assert lock.acquire(blocking=False)

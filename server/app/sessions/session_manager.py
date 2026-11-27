@@ -19,14 +19,14 @@ from server.app.memory.memory_monitor import MemoryMonitor
 from server.app.fill.fill_sorries import FillJobMixin
 from server.app.memory.memory_policy import MemoryPolicyMixin
 from server.app.smallstep.session import SessionStatus, _Isabelle_Session
-from server.app.services.session_class import MemoryAwareSession
+from server.app.sessions.session_class import MemoryAwareSession
 from server.app.memory.session_memory import refresh_memory
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.gateway.threaded_backend import ThreadedBackend
 
 from pathlib import Path
 from server.app.bigstep.build_verify import BuildVerifier
-from server.app.services.session_manager_helpers import (
+from server.app.sessions.session_manager_helpers import (
     SessionManagerHelpersMixin,
     _gateway_lock,
 )

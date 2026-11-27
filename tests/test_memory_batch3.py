@@ -14,12 +14,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from server.app.core.config import Memory
-from server.app.dependencies import get_session_manager
+from server.app.api.v1.deps import get_session_manager
 from server.app.errors import MemoryPressure
 from server.app.main import app
 from server.app.memory import memory_monitor as mm
 from server.app.memory import memory_policy as mp
-from server.app.services.session_manager import SessionManager
+from server.app.sessions.session_manager import SessionManager
 
 MB = 1024**2
 

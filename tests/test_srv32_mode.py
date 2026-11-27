@@ -20,7 +20,7 @@ from typing import Any, Iterator, List
 import pytest
 
 from server.app.api.v1.routes import health
-from server.app.api.v1.schemas.API_models import ChunkVerifyResponse, CommandResponse
+from server.app.api.v1.schemas.execution_models import ChunkVerifyResponse, CommandResponse
 from server.app.core.config import Server
 
 from evaluation.scripts import server_mode

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from evaluation.scripts.theory_splitter import extract_imports
 from server.app.api.v1.routes import sessions as session_routes
-from server.app.services.session_manager_helpers import SessionManagerHelpersMixin
+from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
 from server.app.gateway.thy_init import ThyInit
 
 CART = [

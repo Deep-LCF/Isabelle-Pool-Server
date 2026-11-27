@@ -1,5 +1,5 @@
-"""Request model of the server-side ``fill_sorries`` job (plan 2026-10-18 §3.1).
-Its own module: ``API_models.py`` sits at the source-size gate."""
+"""Request model of the server-side ``fill_sorries`` job (``routes/fill.py``; plan 2026-10-18
+§3.1)."""
 
 from typing import Literal, Optional
 

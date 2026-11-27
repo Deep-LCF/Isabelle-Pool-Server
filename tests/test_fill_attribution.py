@@ -11,7 +11,7 @@ import pytest
 
 from server.app.fill import fill_sorries as fs
 from server.app.memory import memory_monitor as mm
-from server.app.services.session_class import MemoryAwareSession
+from server.app.sessions.session_class import MemoryAwareSession
 
 
 def _fake_proc(tmp_path, procs):

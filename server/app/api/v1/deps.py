@@ -7,7 +7,8 @@ once, as a dependency, so a handler declares ``session: LeasedSession`` and
 gets the resolved, lease-checked session with the log context already set.
 
 Admin gating and path-segment validation live here too so the three
-destructive heap endpoints and the admin listing share one implementation.
+destructive heap endpoints and the admin listing share one implementation, and
+so do the app's session manager and heap pool, read from the application state.
 """
 import asyncio
 import functools
@@ -15,7 +16,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import Annotated, AsyncIterator, Awaitable, Callable, List, Optional
 
-from fastapi import Depends, Header, concurrency
+from fastapi import Depends, Header, Request, concurrency
 
 from server.app.errors import SessionPoisoned
 from server.app.gateway.backend_waits import POISONED_TEXT
@@ -24,16 +25,32 @@ from server.app.core import metrics
 from server.app.core.config import Server
 from server.app.core.validate import validate_safe_name
 from server.app.core.logging import get_logger, set_logging_context
-from server.app.dependencies import get_heap_pool, get_session_manager
 from server.app.errors import Refused, Retry, SessionLeaseError, SlotsBusyError, State
 from server.app.heaps.heap_pool import HeapPool
 from server.app.smallstep.session import _Isabelle_Session
-from server.app.services.session_manager import SessionManager
+from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep.session_ops import (
     claim_edits, claim_request, fill_in_flight, fill_owns_document)
 from server.app.automation.sledgehammer_slots import SlotWaitExpired
 
 logger = get_logger(__name__)
+
+
+def get_session_manager(request: Request) -> SessionManager:
+    session_manager = getattr(request.app.state, "session_manager", None)
+    if session_manager is None:
+        logger.error("session_manager missing from application state")
+        raise RuntimeError("Session manager is not initialized")
+    return session_manager
+
+
+def get_heap_pool(request: Request) -> HeapPool:
+    heap_pool = getattr(request.app.state, "heap_pool", None)
+    if heap_pool is None:
+        logger.error("heap_pool missing from application state")
+        raise RuntimeError("Heap pool is not initialized")
+    return heap_pool
+
 
 # Header parameters, declared once. The alias is what appears in OpenAPI.
 LeaseHeader = Annotated[Optional[str], Header(alias="X-Lease-Id")]

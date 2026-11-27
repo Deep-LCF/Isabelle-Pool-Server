@@ -22,19 +22,21 @@ from pydantic import ValidationError
 from server.app.api.v1.serializers import parse_command_range as _parse_command_range
 from server.app.api.v1.serializers import to_ascii as _ascii
 from server.app.core.config import Server
-from server.app.api.v1.schemas.API_models import (
+from server.app.api.v1.schemas.positional_models import (
     CommandAtLineResponse,
     CommandRange,
-    CommandStatus,
     DefinitionResponse,
     DefinitionTarget,
-    DocumentLoadRequest,
     GoalsResponse,
     HoverResponse,
     LocatedCommand,
     Position,
-    SledgehammerAtRequest,
 )
+from server.app.api.v1.schemas.execution_models import (
+    CommandStatus,
+    DocumentLoadRequest,
+)
+from server.app.api.v1.schemas.automation_models import SledgehammerAtRequest
 from server.app.errors import SessionError
 from server.app.smallstep.session import _Isabelle_Session
 

@@ -1,6 +1,6 @@
 """The fill job's backend calls on a session (the sledgehammer step, the probe, the check of a
 found proof, Isabelle's record of the theory's facts): one part of the session class
-(``services/session_class.MemoryAwareSession``)."""
+(``sessions/session_class.MemoryAwareSession``)."""
 
 from __future__ import annotations
 

@@ -12,11 +12,11 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from server.app.dependencies import get_session_manager
+from server.app.api.v1.deps import get_session_manager
 from server.app.main import app
 from server.app.automation import sledgehammer_results as sc
 from server.app.fill.fill_queries import SessionFillMixin
-from server.app.services.session_class import MemoryAwareSession
+from server.app.sessions.session_class import MemoryAwareSession
 from server.app.memory.prover_records import ProverEndState
 
 SID = "11111111-1111-1111-1111-111111111111"

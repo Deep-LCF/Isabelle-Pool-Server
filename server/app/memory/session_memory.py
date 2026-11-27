@@ -10,7 +10,7 @@ off the session's worker and bounded (``read_phase``), so they work while an ope
 after the prover died.
 
 ``SessionMemoryMixin`` is one part of the session class the manager instantiates
-(``services/session_class.MemoryAwareSession``). Helpers at module level are no-ops
+(``sessions/session_class.MemoryAwareSession``). Helpers at module level are no-ops
 for sessions without the mixin (test stubs).
 
 ``heap_mb`` is ``size_heap``, the dynamic heap the runtime has reserved; the mmapped heap image

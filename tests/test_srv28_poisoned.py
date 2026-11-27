@@ -98,7 +98,7 @@ def test_callers_without_a_request_discard_a_poisoned_session() -> None:
 def test_the_kept_run_sweep_discards_a_poisoned_session(monkeypatch) -> None:
     """The sweep resets an overdue kept run under the lock; a poisoned reset used to be
     logged and retried every sweep (IR-8 via A7)."""
-    from server.app.services import session_manager_helpers  # pylint: disable=import-outside-toplevel
+    from server.app.sessions import session_manager_helpers  # pylint: disable=import-outside-toplevel
     from server.app.smallstep import kept_runs  # pylint: disable=import-outside-toplevel
 
     sess, seen = _session(), []

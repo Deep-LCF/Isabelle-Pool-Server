@@ -15,7 +15,7 @@ import pytest
 
 from mcp_servers.common.memory_facts import prover_end_lines
 from server.app.errors import SessionPoisoned
-from server.app.services import session_manager_helpers as helpers
+from server.app.sessions import session_manager_helpers as helpers
 from tests import prover_world as W
 from tests import test_fill_routes as tfr
 from tests.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)

@@ -19,7 +19,7 @@ from typing import Any, Dict, List
 
 from fastapi.testclient import TestClient
 
-from server.app.dependencies import get_session_manager
+from server.app.api.v1.deps import get_session_manager
 from server.app.errors import State, StrictRefused
 from server.app.main import app
 from server.app.fill import fill_ends

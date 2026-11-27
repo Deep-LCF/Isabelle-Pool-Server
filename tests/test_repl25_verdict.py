@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from server.app.api.v1.schemas.API_models import CommandRequest
+from server.app.api.v1.schemas.execution_models import CommandRequest
 from server.app.smallstep.success_checker import (
     get_error_message,
     get_warning_message,

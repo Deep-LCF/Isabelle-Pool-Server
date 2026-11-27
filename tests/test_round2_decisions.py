@@ -75,7 +75,7 @@ def test_r3_a_refused_create_reads_memory_once_and_never_waits(monkeypatch):
     import asyncio  # noqa: PLC0415
 
     from server.app.memory import memory_monitor as mm  # noqa: PLC0415
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
     from tests.test_memory_batch3 import _FakeGateway, _monitor, _snap  # noqa: PLC0415
 
     sm = SessionManager()
@@ -162,9 +162,9 @@ def _heap_client(check: Any) -> Any:
     ``check(kind)``; the heap pool must not start a build (it records the attempt)."""
     from fastapi.testclient import TestClient  # noqa: PLC0415
 
-    from server.app.dependencies import get_heap_pool, get_session_manager  # noqa: PLC0415
+    from server.app.api.v1.deps import get_heap_pool, get_session_manager  # noqa: PLC0415
     from server.app.main import app  # noqa: PLC0415
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
 
     sm = SessionManager()  # no gateway
     sm.memory_management_enabled = True

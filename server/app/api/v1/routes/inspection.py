@@ -16,7 +16,7 @@ from server.app.memory.memory_hooks import checked
 from server.app.memory.timeout_facts import timeout_facts
 
 from ..deps import EditingSession, LeasedSession, SessionManagerDep
-from ..schemas.API_models import (
+from ..schemas.inspection_models import (
     DiagnosticRequest,
     DiagnosticResponse,
     FactsResponse,

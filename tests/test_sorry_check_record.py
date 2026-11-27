@@ -437,7 +437,7 @@ class _RecordsRaw:
 def _records_session(reply: str):  # type: ignore[no-untyped-def]
     import concurrent.futures  # pylint: disable=import-outside-toplevel
     import uuid  # pylint: disable=import-outside-toplevel
-    from server.app.services.session_class import MemoryAwareSession  # pylint: disable=import-outside-toplevel
+    from server.app.sessions.session_class import MemoryAwareSession  # pylint: disable=import-outside-toplevel
 
     class _Backend:
         def __init__(self) -> None:
