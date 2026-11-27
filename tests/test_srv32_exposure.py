@@ -53,7 +53,7 @@ def test_compose_publishes_on_localhost_and_mounts_the_checkout_read_only() -> N
     ports = re.findall(r'^\s*- "([^"]+:\d+)"\s*$', compose, re.M)
     assert len(ports) == 4 and all(p.startswith("127.0.0.1:") for p in ports), ports
     assert re.search(r"^\s*- \.:/app:ro\s*$", compose, re.M)
-    for path in ("logs", "server/repl/lib", "server/repl/thys", "evaluation/training_metrics/results"):
+    for path in ("logs", "server/repl/lib", "server/repl/thys"):
         assert re.search(rf"^\s*- \./{re.escape(path)}:/app/{re.escape(path)}\s", compose, re.M), path
     assert "ISABELLE_SERVER_HOST=0.0.0.0" in compose
     env_example = (ROOT / ".env.example").read_text(encoding="utf-8")

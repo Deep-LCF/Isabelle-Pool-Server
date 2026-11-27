@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from evaluation.scripts.theory_splitter import extract_imports
 from server.app.api.v1.routes import sessions as session_routes
 from server.app.sessions.session_manager import SessionManager
 from server.app.gateway.thy_init import ThyInit
@@ -59,12 +58,3 @@ def test_heap_theories_follow_the_requested_ones(monkeypatch):
     )
     theories, *_ = session_routes._session_inputs(request, heap_pool=None)
     assert theories == ["Z.Z", "A.B", "P.Base", "P.Top"]
-
-
-def test_the_splitter_keeps_the_header_order():
-    header = (
-        'theory Cartesian_Space\n  imports\n    "HOL-Combinatorics.Transposition"\n'
-        '    "HOL-Analysis.Finite_Cartesian_Product"\n'
-        '    "HOL-Analysis.Linear_Algebra"\n    "HOL-Analysis.Linear_Algebra"\nbegin\nend\n'
-    )
-    assert extract_imports(header) == CART

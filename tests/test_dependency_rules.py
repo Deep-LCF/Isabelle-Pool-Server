@@ -3,11 +3,12 @@
     client       -> nothing in this repo (httpx only)
     mcp_*        -> client only
     server       -> nothing in client / mcp_* / evaluation / archive
-    evaluation   -> client only (never server / repl / archive)
 
 The client talks to the server through HTTP endpoints, so the two stay
 consistent by construction; archived code (archive/) is frozen and may not be
-imported by anything live. Tests are exempt (they may import anything).
+imported by anything live. Nothing here imports the evaluation, which has its
+own repository and checks its own rule there (evaluation -> client only).
+Tests are exempt (they may import anything).
 """
 from __future__ import annotations
 
@@ -24,7 +25,6 @@ FORBIDDEN = {
     "client": {"server", "repl", "evaluation", "archive"} | _MCP_PKGS,
     "mcp_servers": {"server", "repl", "evaluation", "archive"},
     "server": {"client", "evaluation", "archive"} | _MCP_PKGS,
-    "evaluation": {"server", "repl", "archive", "mcp_servers"},
 }
 
 
@@ -40,7 +40,7 @@ def _import_roots(path: Path):
 
 def _sources(pkg: str):
     for p in sorted((ROOT / pkg).rglob("*.py")):
-        if "__pycache__" in p.parts or "runs" in p.parts:
+        if "__pycache__" in p.parts:
             continue
         yield p
 
