@@ -184,11 +184,9 @@ async def _cancel_fill_job(session_manager: Any, session_id: str, session: Any =
     (G7, review CR-4): the job's last state and a note, or nothing when no job was running.
     ``cancel_job`` returns once the job's last step has left the session (bounded; audit F11),
     so release and both closes may go on at once. ``stopped_by``: which end (C1)."""
-    cancel = getattr(session_manager, "cancel_job", None)
-    if cancel is None or not await cancel(session_id, session, stopped_by=stopped_by):
+    if not await session_manager.fill.cancel_job(session_id, session, stopped_by=stopped_by):
         return {}
-    status = getattr(session_manager, "fill_status", None)
-    return {"fill_job": status(session_id) if status is not None else None, "note": FILL_CANCELLED_NOTE}
+    return {"fill_job": session_manager.fill.fill_status(session_id), "note": FILL_CANCELLED_NOTE}
 
 
 def closed_answer(told: Dict[str, Any]) -> Dict[str, Any]:

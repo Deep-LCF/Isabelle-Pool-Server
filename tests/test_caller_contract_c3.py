@@ -22,6 +22,8 @@ from tests.test_fill_stages import _job
 
 
 class _Mgr(SessionManagerHelpersMixin):  # type: ignore[misc]
+    fill = property(lambda self: self)  # the pool and its fill job registry, in one fake
+
     def __init__(self, job_body: Dict[str, Any]) -> None:  # pylint: disable=super-init-not-called
         self._lock, self._lru, self.body = threading.Lock(), {}, job_body
         self.cancelled: List[Any] = []

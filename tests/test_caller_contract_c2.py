@@ -20,12 +20,14 @@ from server.app.errors import (GatewayUnavailable, PoolExhausted, Retry, Session
                                SessionNotFound, SessionStartError, State)
 from server.app.gateway.backend_waits import java_error_line
 from server.app.smallstep.import_coverage import HEADER_FAILED_PREFIX, as_header_failed
+from server.app.fill.fill_sorries import FillJobs
 from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
 
 
 def _mgr() -> Any:
     m = SessionManagerHelpersMixin.__new__(SessionManagerHelpersMixin)
     m._lock, m._lru = threading.Lock(), {}  # pylint: disable=protected-access
+    m.fill = FillJobs(m)  # the pool's fill job registry (no job)
     return m
 
 

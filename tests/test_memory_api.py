@@ -167,6 +167,7 @@ def _session():
 
 class _Manager:
     gateway = None  # the pool's gateway JVM: none in this fake
+    fill = property(lambda self: self)  # the pool and its fill job registry, in one fake
 
     def __init__(self, session=None, admit=True):
         self.memory = _Monitor()
@@ -204,6 +205,12 @@ class _Manager:
     def discard_dead(self, session_id, reason="prover_died"):
         self.discarded.append(str(session_id))
         return True
+
+    async def cancel_job(self, *_a, **_k):  # no fill job on the session
+        return False
+
+    def fill_status(self, session_id):
+        return None
 
     def require_memory_for_build(self, kind):
         if not self.admit:

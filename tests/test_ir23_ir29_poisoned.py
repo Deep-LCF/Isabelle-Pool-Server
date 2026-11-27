@@ -23,6 +23,7 @@ from server.app.sessions import session_manager_helpers
 from server.app.fill import fill_sorries
 from server.app.gateway.backend_waits import POISONED_TEXT
 from server.app.errors import ERROR_KIND_SESSION_POISONED
+from server.app.fill.fill_sorries import FillJobs
 from server.app.sessions.session_manager import SessionManager
 from server.app.sessions.session_class import MemoryAwareSession
 
@@ -73,6 +74,7 @@ def _manager(*sessions: Any) -> Any:
     mgr.idle_timeout, mgr.max_lease_age = 3600.0, 3600.0
     mgr.memory_management_enabled = False
     mgr.gateway = None
+    mgr.fill = FillJobs(mgr)  # the pool's fill job registry (no job)
     return mgr
 
 

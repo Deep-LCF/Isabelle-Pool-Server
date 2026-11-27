@@ -37,7 +37,7 @@ def _reap_with_done_job(monkeypatch: Any, between: Any) -> Any:
         return real_close(sid, **kw)
 
     async def go() -> Any:
-        job = sm.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        job = sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                             max_total_s=60, provers="")
         await _until(lambda: job.status in TERMINAL)
         sm.max_lease_age = 0.0
@@ -113,7 +113,7 @@ def test_c1_a_later_session_of_the_sweep_is_judged_again_before_its_job_is_cance
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[one.session_id] = one  # pylint: disable=protected-access
         sm._lru[two.session_id] = two  # pylint: disable=protected-access
-    real_close, real_cancel = sm.close_session, sm.cancel_job
+    real_close, real_cancel = sm.close_session, sm.fill.cancel_job
     cancelled: List[Any] = []
 
     def queued_close(sid: Any, **kw: Any) -> Any:
@@ -130,7 +130,7 @@ def test_c1_a_later_session_of_the_sweep_is_judged_again_before_its_job_is_cance
         sm.max_lease_age = 0.0
         one.last_activity = two.last_activity = 0.0
         monkeypatch.setattr(sm, "close_session", queued_close)
-        monkeypatch.setattr(sm, "cancel_job", recording_cancel)
+        monkeypatch.setattr(sm.fill, "cancel_job", recording_cancel)
         return await sm.cleanup_once()
 
     assert asyncio.run(go()) == [one.session_id]
@@ -144,7 +144,7 @@ def test_c4_fillend6_5_t9_inverted_a_gateway_restarts_404_carries_the_job_for_it
     sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
 
     async def go() -> Any:
-        job = sm.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        job = sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                             max_total_s=60, provers="")
         await asyncio.sleep(0.05)
         sm.gateway = None

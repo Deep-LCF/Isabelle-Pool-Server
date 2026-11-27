@@ -78,7 +78,7 @@ def test_fill6_3_a_poisoned_jobs_own_discard_closes_the_job(monkeypatch: Any) ->
         raise SessionPoisoned("py4j network error")
 
     def discard(_exc: BaseException, session: Any, mgr: Any, _why: str) -> bool:
-        mgr.cancel_job_nowait(session.session_id)  # what discard_dead's note_ended does
+        mgr.fill.cancel_job_nowait(session.session_id)  # what discard_dead's note_ended does
         time.sleep(0.05)  # the close of the dead session
         return True
 
@@ -139,7 +139,7 @@ def test_fill6_4_a_reclosed_split_keeps_the_leaves_own_not_tried_cause() -> None
         cmd(8, "subgoal", 5), cmd(9, "sorry", 5, 9), cmd(10, "done", 6)]}
     again = {"success": True, "commands": [cmd(0, "lemma", 1), cmd(1, "by", 1, 14), cmd(2, "lemma", 2),
                                            cmd(3, "sorry", 2, 22)]}
-    asyncio.run(fill_final.run(tir._FMgr(), job, a3.Sess({}, [final, again])))  # pylint: disable=protected-access
+    asyncio.run(fill_final.run(tir._FMgr().fill, job, a3.Sess({}, [final, again])))  # pylint: disable=protected-access
     assert t1.outcome == "none" and t1.replacement is None
     assert "1 not tried (the job was cancelled)" in t1.reason
     assert "not tried (the final" not in t1.reason
@@ -170,7 +170,7 @@ def _released(by: StoppedBy, *, proofs: bool) -> Dict[str, Any]:
         mgr = tir._FMgr()  # pylint: disable=protected-access
         job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
         await _until(lambda: any(c[1] == 4 for c in sess.calls))
-        assert await mgr.cancel_job(sess.session_id, sess, final=False, stopped_by=by)
+        assert await mgr.fill.cancel_job(sess.session_id, sess, final=False, stopped_by=by)
         return job.to_dict()
 
     return asyncio.run(go())

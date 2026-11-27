@@ -308,7 +308,7 @@ def test_c4_a_late_leaf_proof_after_a_cancel_is_on_the_split_row_and_in_patched_
         while not (sess.calls and sess.calls[-1][1] == 4 and sess.calls[-1][3]):
             await asyncio.sleep(0.01)
         await asyncio.sleep(0.05)
-        await mgr.cancel_job(sess.session_id, sess)
+        await mgr.fill.cancel_job(sess.session_id, sess)
         return job.to_dict()
 
     body = asyncio.run(go())
@@ -334,7 +334,7 @@ def test_c4_a_cancelled_split_whose_leaves_failed_is_reverted_and_every_untried_
         job = _start(mgr, sess, ONE3, ONE_CMDS, try0_s=1, split=True)
         while not (sess.calls and sess.calls[-1][1] == 4 and sess.calls[-1][3]):
             await asyncio.sleep(0.01)
-        await mgr.cancel_job(sess.session_id, sess)
+        await mgr.fill.cancel_job(sess.session_id, sess)
         return job.to_dict()
 
     body = asyncio.run(go())
@@ -359,7 +359,7 @@ def test_c4_a_cancel_before_the_reload_leaves_no_unchecked_skeleton() -> None:
         job = _start(mgr, sess, TWO, TWO_CMDS, try0_s=1, split=True)
         while not (sess.calls and sess.calls[-1][1] == 2):
             await asyncio.sleep(0.01)
-        await mgr.cancel_job(sess.session_id, sess)
+        await mgr.fill.cancel_job(sess.session_id, sess)
         return job.to_dict(), sess
 
     body, sess = asyncio.run(go())
@@ -501,7 +501,7 @@ def test_c5_the_probe_check_answers_at_once_past_the_deadline() -> None:
                                     max_total_s=1.0)
         row = types.SimpleNamespace(target=types.SimpleNamespace(index=0, host_index=0))
         try:
-            return await asyncio.wait_for(fill_stages.probe_target(_FMgr(), job, row, sess), 0.5)
+            return await asyncio.wait_for(fill_stages.probe_target(_FMgr().fill, job, row, sess), 0.5)
         finally:
             lock.release()
 

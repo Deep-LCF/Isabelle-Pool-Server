@@ -17,7 +17,7 @@ from server.app.memory import memory_hooks, memory_plan, oom_ranking
 from server.app.memory.atp_attribution import AtpAttribution
 from server.app.smallstep import clean_start
 from server.app.memory.memory_monitor import MemoryMonitor
-from server.app.fill.fill_sorries import FillJobMixin
+from server.app.fill.fill_sorries import FillJobs
 from server.app.memory.memory_policy import MemoryPolicy
 from server.app.smallstep.session import SessionStatus, _Isabelle_Session
 from server.app.sessions.session_class import MemoryAwareSession
@@ -35,7 +35,7 @@ from server.app.sessions.session_manager_helpers import (
 logger = get_logger(__name__)
 
 
-class SessionManager(SessionManagerHelpersMixin, FillJobMixin):
+class SessionManager(SessionManagerHelpersMixin):
 
     def __init__(
         self,
@@ -76,6 +76,7 @@ class SessionManager(SessionManagerHelpersMixin, FillJobMixin):
         self.max_concurrent_sledgehammer = Server.MAX_CONCURRENT_SLEDGEHAMMER
         self.slots = SledgehammerSlots(self, Server.MAX_CONCURRENT_SLEDGEHAMMER)
         self.atp = AtpAttribution(self)  # the solvers' memory, attributed to their session
+        self.fill = FillJobs(self)  # the fill_sorries jobs, one per session
 
         # Big-step builds: bounded by their own knob (default 1) and gated by
         # memory in verify_big_step_build — not derived from the session pool.
@@ -459,7 +460,7 @@ class SessionManager(SessionManagerHelpersMixin, FillJobMixin):
                 continue  # history, or any call under a lease (audit F13)
             if not session.try_acquire_lease(lease_id):
                 continue
-            clean_start.new_lease(self, session)  # the previous holder's state goes
+            clean_start.new_lease(session, self.fill.forget_job)  # the previous holder's state goes
             oom_ranking.rank_session(session)  # leased: 500 (L10, F3)
             self._lru.move_to_end(sid, last=True)
             logger.info(
@@ -525,8 +526,8 @@ class SessionManager(SessionManagerHelpersMixin, FillJobMixin):
             session.require_lease(lease_id)
             if session.in_use:
                 raise SessionBusyError(f"Session {sid} is busy and cannot be released")
-            self.cancel_job_nowait(sid)  # after lease + busy checks (reviews B1, S1)
-            self.forget_job(sid)  # the job was this lease's: the next holder never reads it (J11)
+            self.fill.cancel_job_nowait(sid)  # after lease + busy checks (reviews B1, S1)
+            self.fill.forget_job(sid)  # the job was this lease's: the next holder never reads it (J11)
             session.release_lease()
             self._lru.move_to_end(sid, last=True)
             oom_ranking.rank_session(session)  # no lease: 800 (L10, F3)

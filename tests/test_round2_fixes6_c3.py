@@ -62,7 +62,7 @@ def test_fill7_2_a_split_closed_again_names_its_leaves_own_reasons_not_the_load(
     job, t, leaves = _split_job(BUSY)
     fill_splits.close_split(t, leaves, fill_splits.methods_of(t, leaves), None)  # the pass ended uncut
     assert t.reason == "split into 2 leaves, 1 proved" and t.cut_by is None
-    asyncio.run(fill_final.run(tir._FMgr(), job, a3.Sess({}, [REJECT_LEAF1, AGAIN])))  # pylint: disable=protected-access
+    asyncio.run(fill_final.run(tir._FMgr().fill, job, a3.Sess({}, [REJECT_LEAF1, AGAIN])))  # pylint: disable=protected-access
     assert "not tried (the final load" not in t.reason, t.reason
     assert "1 not tried (each untried leaf says why)" in t.reason, t.reason
     assert t.reason.endswith("; the final load rejected a leaf's proof"), t.reason
@@ -206,7 +206,7 @@ def test_c3_m17_the_final_load_s_reclose_keeps_the_split_s_cut_word() -> None:
     job, t, leaves = _split_job()
     fill_splits.close_split(t, leaves, fill_splits.methods_of(t, leaves), "the job was cancelled", StoppedBy.CANCEL)
     assert t.cut_by is StoppedBy.CANCEL
-    asyncio.run(fill_final.run(tir._FMgr(), job, a3.Sess({}, [REJECT_LEAF1, AGAIN])))  # pylint: disable=protected-access
+    asyncio.run(fill_final.run(tir._FMgr().fill, job, a3.Sess({}, [REJECT_LEAF1, AGAIN])))  # pylint: disable=protected-access
     assert t.cut_by is StoppedBy.CANCEL and "1 not tried (the job was cancelled)" in t.reason
 
 

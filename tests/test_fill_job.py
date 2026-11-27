@@ -282,7 +282,7 @@ class _Session(SessionMemoryMixin):
         return self.dead
 
 
-class _JobMgr(fs.FillJobMixin):
+class _JobMgr:
     gateway = None  # the pool's gateway JVM: none in this fake
 
     def __init__(self):
@@ -292,6 +292,7 @@ class _JobMgr(fs.FillJobMixin):
         self.atp = AtpAttribution(self)  # no gateway: no solver is sampled
         self.memory_policy = MemoryPolicy(self)  # the pool's memory policy, with these facts
         self.memory_policy.memory_facts = self.memory_facts
+        self.fill = fs.FillJobs(self)  # the pool's fill job registry over this fake
 
     def prover_pids(self):
         return []
@@ -307,7 +308,7 @@ def _run_job(session, commands, text, **kw):
     mgr = _JobMgr()
 
     async def go():
-        job = mgr.start_fill(
+        job = mgr.fill.start_fill(
             session,
             text=text,
             commands=commands,
@@ -404,7 +405,7 @@ def test_job_cancel_between_steps_and_max_total():
     mgr = _JobMgr()
 
     async def go():
-        job = mgr.start_fill(
+        job = mgr.fill.start_fill(
             s,
             text="lemma a: A sorry\nlemma b: B sorry\n",
             commands=cmds,
@@ -414,7 +415,7 @@ def test_job_cancel_between_steps_and_max_total():
         )
         await asyncio.sleep(0.05)
         with pytest.raises(ValueError):  # a second job cannot start while one runs
-            mgr.start_fill(
+            mgr.fill.start_fill(
                 s,
                 text="x",
                 commands=cmds,
@@ -423,16 +424,16 @@ def test_job_cancel_between_steps_and_max_total():
                 provers="",
             )
         t = time.time()
-        assert await mgr.cancel_job(s.session_id) is True
+        assert await mgr.fill.cancel_job(s.session_id) is True
         assert time.time() - t >= 0.2  # waited for the in-flight 0.3 s step (B2)
         assert job.inflight is None and len(s.calls) == 1
         assert (
             job.status == "cancelled"
-            and mgr.fill_status(s.session_id)["status"] == "cancelled"
+            and mgr.fill.fill_status(s.session_id)["status"] == "cancelled"
         )
-        assert await mgr.cancel_job(s.session_id) is False
+        assert await mgr.fill.cancel_job(s.session_id) is False
         assert mgr.slots.running == 0
-        j3 = mgr.start_fill(
+        j3 = mgr.fill.start_fill(
             s,
             text="lemma a: A sorry\nlemma b: B sorry\n",
             commands=cmds,
@@ -514,7 +515,7 @@ def test_parked_job_ends_when_max_total_s_runs_out(monkeypatch):
     mgr.memory.last_state = "critical"  # capacity 0: every step parks
 
     async def go():
-        job = mgr.start_fill(
+        job = mgr.fill.start_fill(
             s,
             text="lemma a: A sorry\nlemma b: B sorry\n",
             commands=cmds,
@@ -528,7 +529,7 @@ def test_parked_job_ends_when_max_total_s_runs_out(monkeypatch):
                 break
             await asyncio.sleep(0.05)
         assert job.status == "done" and time.time() - t < 1.5
-        body = mgr.fill_status(s.session_id)
+        body = mgr.fill.fill_status(s.session_id)
         assert [r["outcome"] for r in body["results"]] == ["skipped", "skipped"]
         assert body["results"][0]["reason"] == "max_total_s while parked (critical)"
         assert body["results"][1]["reason"] == "max_total_s"

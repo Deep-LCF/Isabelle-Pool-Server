@@ -91,7 +91,7 @@ def test_a1_the_old_holders_late_fill_post_starts_no_job_on_b() -> None:
             await fill_routes.fill_sorries(
                 FillSorriesRequest(text=tir.A_TEXT, try0_s=0, nitpick_s=0, split=False), a_sess, sm)
         b_sess = deps.leased_session(str(sess.session_id), lease_b, sm)
-        await _until_over(sm.fill_job(sess.session_id))
+        await _until_over(sm.fill.fill_job(sess.session_id))
         return (await fill_routes.fill_status(b_sess, sm),  # B's GET …/fill_sorries
                 session_ops.fill_owns_document(sess), [h["command"] for h in sess.command_history])
 
@@ -168,7 +168,7 @@ def test_a2_a_put_that_passed_its_check_before_the_fill_post_runs_nothing() -> N
         body = await fill
         with pytest.raises(Refused) as refused:
             await put
-        job = sm.fill_job(sess.session_id)
+        job = sm.fill.fill_job(sess.session_id)
         await _until_over(job)
         return events, body, refused.value, job
 
@@ -246,7 +246,7 @@ def test_a3_a_put_checked_during_the_fill_load_is_refused() -> None:
             refused = True
         gate.set()
         await fill
-        await _until_over(sm.fill_job(sess.session_id))
+        await _until_over(sm.fill.fill_job(sess.session_id))
         return refused
 
     assert asyncio.run(go()) is True

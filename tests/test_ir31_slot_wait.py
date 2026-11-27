@@ -127,7 +127,7 @@ def test_nit_a_slot_taken_for_a_step_that_never_started_is_released(monkeypatch:
     mgr = _JobMgr()
 
     async def go() -> None:
-        job = mgr.start_fill(_Session({}), text="lemma a: A sorry\n",
+        job = mgr.fill.start_fill(_Session({}), text="lemma a: A sorry\n",
                              commands=[_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=12)],
                              timeout_s=20, max_total_s=600, provers="")
         await asyncio.wait({job.task}, timeout=5.0)

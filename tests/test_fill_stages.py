@@ -29,7 +29,10 @@ def _job(**kw):
 
 
 class _Manager:
-    """``_run_step`` scripted per (subgoal, isar): returns StepResults in order."""
+    """The job registry for the stage functions: ``_run_step`` scripted per (subgoal, isar),
+    returning StepResults in order; the fake is its own pool."""
+
+    host = property(lambda self: self)
 
     def __init__(self, steps):
         self.steps, self.calls = list(steps), []

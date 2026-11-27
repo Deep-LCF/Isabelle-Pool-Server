@@ -4,9 +4,10 @@ An agent submits a proof that still contains ``sorry``s; the server locates ever
 ``sorry`` command in the chunk report, and a per-session asyncio task runs
 sledgehammer on the goal BEFORE each one — hosted by command index (stage 1a),
 sequentially, one subgoal at a time, under the server's fixed sledgehammer slots
-(parked, not refused, at ``critical``). The job state lives on the manager keyed
-by session id (one job per session), is polled through the routes, and is
-cancelled whenever the session is closed, released or discarded (review B2).
+(parked, not refused, at ``critical``). The job state lives in the pool's job registry
+(``FillJobs``, ``SessionManager.fill``) keyed by session id (one job per session), is polled
+through the routes, and is cancelled whenever the session is closed, released or discarded
+(review B2). The registry reads the pool through ``FillHost`` at call time.
 The result carries the submitted text with every fully solved ``sorry`` replaced
 by its method (D-C; patch rule per review B5/B6).
 
@@ -20,7 +21,7 @@ import asyncio
 import contextlib
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Protocol, Tuple, Union, runtime_checkable
 
 from server.app.core import metrics
 from server.app.core.logging import get_logger
@@ -35,7 +36,7 @@ from server.app.fill.fill_ends import CheckCause, StoppedBy
 from server.app.core.budgets import http_wait_at_s
 from server.app.memory.memory_hooks import run_with_memory_hooks, track_atps
 from server.app.memory.memory_host import HookHost
-from server.app.automation.sledgehammer_slots import SlotWaitExpired
+from server.app.automation.sledgehammer_slots import SledgehammerSlots, SlotWaitExpired
 from server.app.automation.sledgehammer_results import SH_ERROR, SH_PROVED
 from server.app.fill.fill_cuts import close_rows, past_deadline
 from server.app.fill.fill_model import OUTCOME_SKIPPED, StepResult, _classify_step
@@ -220,21 +221,34 @@ async def wait_ended(job: FillJob) -> None:
         await asyncio.wait_for(job.ended.wait(), bound)
 
 
-class FillJobMixin:
-    """Manager-side job registry: one ``FillJob`` per session id (a step's solvers are attributed
-    to its session by the pool's ATP attribution, ``memory_hooks.track_atps``, §1.6)."""
+@runtime_checkable
+class FillHost(HookHost, Protocol):
+    """What the job registry reads of the pool (``SessionManager``): the memory hooks' host, the
+    sledgehammer slots, and the lease operations of a parallel job's helper sessions."""
 
-    _fill_jobs: Dict[str, FillJob]
+    @property
+    def slots(self) -> SledgehammerSlots: ...
 
-    def _jobs(self) -> Dict[str, FillJob]:
-        """The registry (created lazily: the mixin has no __init__)."""
-        if not hasattr(self, "_fill_jobs"):
-            self._fill_jobs = {}
-        return self._fill_jobs
+    async def acquire_session(self, theories: Optional[List[str]] = None,
+                              field: Optional[str] = None, reuse_dirty: bool = True,
+                              task_group: Optional[str] = None,
+                              session_dirs: Optional[List[str]] = None,
+                              dependency_extra: Optional[str] = None) -> Tuple[Any, bool, str]: ...
+
+    def release_session(self, session_id: Any, lease_id: str) -> bool: ...
+
+
+class FillJobs:
+    """The pool's job registry: one ``FillJob`` per session id, and the jobs' runner (a step's
+    solvers are attributed to its session by the pool's ATP attribution, §1.6)."""
+
+    def __init__(self, host: FillHost) -> None:
+        self.host = host
+        self._jobs: Dict[str, FillJob] = {}
 
     def fill_job(self, session_id: Any) -> Optional[FillJob]:
         """The session's job (any status) or None."""
-        return self._jobs().get(str(session_id))
+        return self._jobs.get(str(session_id))
 
     def start_fill(  # pylint: disable=too-many-arguments
         self,
@@ -255,7 +269,7 @@ class FillJobMixin:
     ) -> FillJob:
         """Register and start the job (raises ValueError if one is in flight)."""
         sid = str(session.session_id)
-        old = self._jobs().get(sid)
+        old = self._jobs.get(sid)
         if old is not None and old.status in ("queued", "running"):
             raise ValueError("fill_in_flight")
         job = FillJob(
@@ -271,7 +285,7 @@ class FillJobMixin:
         )
         job.n_commands, job.document_text = len(commands or []), text
         job.ended = asyncio.Event()
-        self._jobs()[sid] = job
+        self._jobs[sid] = job
         job.task = asyncio.get_running_loop().create_task(self._run_fill(job, session))
         session_ops.mark_fill_job(session, job.task)  # a 409 on the session names it (IR-31)
         return job
@@ -288,7 +302,7 @@ class FillJobMixin:
         check) waits for that end as the first does, and answers then (owner Q7, C2). Returns True
         when the call cancelled the job, or waited for its end. ``stopped_by`` names this end
         (C1): a DELETE (``final``) is ``cancel``; any other caller names its own, else ``release``."""
-        job = self._jobs().get(str(session_id))
+        job = self._jobs.get(str(session_id))
         if job is None or job.status not in ("queued", "running"):
             return False
         if job.ending:  # someone closes it: wait as it does (FILL3-2)
@@ -325,13 +339,13 @@ class FillJobMixin:
     def forget_job(self, session_id: Any) -> None:
         """Drop the session's registry entry (the session is gone — review S4).
         A still-running task keeps its own reference and finishes on its own."""
-        self._jobs().pop(str(session_id), None)
+        self._jobs.pop(str(session_id), None)
 
     def mark_job_memory_error(self, session_id: Any, verdict: Verdict) -> None:
         """The session's prover died of memory, or its gateway ran out of memory
         (``prover_judge.Verdict``, the end the discard judged): its running fill job, if any, ends
         ``memory_error``."""
-        job = self._jobs().get(str(session_id))
+        job = self._jobs.get(str(session_id))
         if job is None or verdict is None or job.status not in ("queued", "running"):
             return
         fill_memory.job_died_of_memory(job, session_id, verdict)
@@ -339,7 +353,7 @@ class FillJobMixin:
     def cancel_job_nowait(self, session_id: Any) -> None:
         """Thread-safe flag + task cancel for sync close paths (discard_dead). The task then ends
         the job as ``_end_fill`` does, with no final check (third fix round A1)."""
-        job = self._jobs().get(str(session_id))
+        job = self._jobs.get(str(session_id))
         if job is None or job.status not in ("queued", "running"):
             return
         job.cancelled = True
@@ -352,10 +366,7 @@ class FillJobMixin:
 
     def queue_wait_s(self, job: FillJob) -> float:
         """Estimated wait behind the waiters ahead of the job's step."""
-        slots = getattr(self, "slots", None)
-        if slots is None:
-            return 0.0
-        cap = max(1, slots.max_slots)
+        cap = max(1, self.host.slots.max_slots)
         ahead = job.queue_position if job.queue_position > 0 else 0
         return float(round(ahead * (job.timeout_s + STEP_OVERHEAD_S) / cap, 1))
 
@@ -364,22 +375,19 @@ class FillJobMixin:
         job = self.fill_job(session_id)
         if job is None:
             return None
-        extra = getattr(self, "slots", None)
-        return job.to_dict(
-            self.queue_wait_s(job), extra.snapshot() if extra is not None else None
-        )
+        return job.to_dict(self.queue_wait_s(job), self.host.slots.snapshot())
     # --------------------------------------------------------------- runner
     async def _run_fill(self, job: FillJob, session: Any) -> None:
         session_ops.no_request()  # the job's operations are its own, helpers included (ISO-2)
         job.status, job.started_at = "running", time.time()
-        slots = getattr(self, "slots", None)
+        slots = self.host.slots
         siblings: List[Tuple[Any, str]] = []
         failed: Optional[str] = None
         mine = outside = False
         try:
             if job.parallel > 1:
                 siblings = await fill_stages.acquire_siblings(
-                    self, job, session, getattr(job, "n_commands", -1))
+                    self, job, session, job.n_commands)
             sessions = [session] + [s for s, _ in siblings]
             job.parallel = len(sessions)  # report the parallelism that actually ran (D5)
             await fill_stages.run_pass(self, job, job.results, sessions, slots, allow_split=True)
@@ -391,7 +399,8 @@ class FillJobMixin:
         except Exception as exc:  # pylint: disable=broad-exception-caught
             logger.exception("fill job failed session=%s", job.session_id)
             try:
-                await asyncio.to_thread(backend_waits.discard_if_poisoned, exc, session, self, "fill job")
+                await asyncio.to_thread(backend_waits.discard_if_poisoned, exc, session, self.host,
+                                        "fill job")
             except asyncio.CancelledError:  # its own discard cancelled it on this await (FILL6-3)
                 outside = _cancelled(job)
                 raise
@@ -450,7 +459,7 @@ class FillJobMixin:
         await fill_stages.run_split_pass(self, job, session, slots, TargetResult)
 
     async def _run_step(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
-        self: HookHost,  # the pool the step's memory hooks and ATP attribution read
+        self,
         job: FillJob,
         target: SorryTarget,
         subgoal: int,
@@ -490,7 +499,7 @@ class FillJobMixin:
         watch = fill_memory.Watch(session)
         try:  # the lock, then the slot; both held until the thread ends (SRV-26, FILL-4)
             fut: "asyncio.Future[Any]" = await session_ops.start_op(
-                session, watch.op(lambda: run_with_memory_hooks(call, session, self), living=True),
+                session, watch.op(lambda: run_with_memory_hooks(call, session, self.host), living=True),
                 http_wait_at_s(job.timeout_s), take_slot)
         except (SlotWaitExpired, SessionBusyError) as exc:
             # nothing ran and no slot is held (review ed2d751 B1): only this step is skipped
@@ -509,7 +518,7 @@ class FillJobMixin:
         lost: Optional[Union[ProverEnded, ProverDiedOfMemory]] = None
         try:
             job.inflight = fut
-            async with track_atps(self, session):
+            async with track_atps(self.host, session):
                 # shield: cancelling the job task must not cancel the executor
                 # future (the thread keeps running) — cancel_job waits on it and
                 # the slot is released only when it completes (reviews B2, S2)

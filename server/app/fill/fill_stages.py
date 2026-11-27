@@ -27,7 +27,8 @@ a hard one. The stages below answer each of these in turn, cheapest first:
           with some proved leaves is kept, so the model gets the finer
           skeleton and the verdict per leaf.
 
-Everything here is pure or takes the manager/session as parameters, so it is
+Everything here is pure or takes the pool's job registry (``FillJobs``) and the session as
+parameters, so it is
 unit-testable with the fakes of tests/test_fill_routes.py. The module exists
 because fill_sorries.py sits at the repository's 600-line cap; the split skeleton's helpers
 and the closing of a split row live in fill_splits.py (this module reached the cap too).
@@ -38,7 +39,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import (PROVER_ENDED, BackendRunningTimeout, Retry, SessionPoisoned,
@@ -64,6 +65,9 @@ from server.app.memory.memory_hooks import run_with_memory_hooks
 from server.app.core.budgets import fill_check_s, fill_probe_wait_s, http_wait_at_s
 from server.app.automation.sledgehammer_results import SH_ERROR, SH_PROVED
 from server.app.smallstep.unicode_normaliser import ascii_output
+
+if TYPE_CHECKING:
+    from server.app.fill.fill_sorries import FillJobs
 
 logger = get_logger(__name__)
 
@@ -103,7 +107,7 @@ OUTDATED_REASON = ("the document was still being updated (outdated snapshot); th
                    "not tried, retry the job")
 
 
-async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dict[str, Any]:
+async def probe_target(jobs: "FillJobs", job: Any, result: Any, session: Any) -> Dict[str, Any]:
     """Stage 1 on one target: the backend probe in the session's worker thread.
     Records goal / shape / split / nitpick on the result and returns the raw
     probe dict (``{}`` when probing is off or the backend declined)."""
@@ -118,7 +122,7 @@ async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dic
     watch = fill_memory.Watch(session)
     try:
         fut = await session_ops.start_op(  # one operation per session (SRV-26)
-            session, watch.op(lambda: run_with_memory_hooks(call, session, manager), living=True),
+            session, watch.op(lambda: run_with_memory_hooks(call, session, jobs.host), living=True),
             probe_wait_s() + job.try0_s + job.nitpick_s, check=deadline_check(job))  # FILL-4
         try:
             reply, override = await asyncio.shield(fut)
@@ -199,12 +203,12 @@ def apply_nitpick(result: Any) -> bool:
 # ------------------------------------------------------ the target runner
 
 
-async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: Any,
+async def run_target(jobs: "FillJobs", job: Any, result: Any, session: Any, slots: Any,
                      *, allow_split: bool = True) -> None:
     """All stages for one target, in order: probe (try0, nitpick) -> hammer
-    per subgoal (-> isar retry) -> split marking. ``manager._run_step`` is the
+    per subgoal (-> isar retry) -> split marking. ``jobs._run_step`` is the
     existing slot-bounded sledgehammer step."""
-    reply = await probe_target(manager, job, result, session)
+    reply = await probe_target(jobs, job, result, session)
     if job.cancelled:  # a try0 proof or a counterexample the probe found still counts (J1), whoever
         if reply and not reply.get("outdated") and not apply_try0(result, reply):  # stops
             apply_nitpick(result)  # the job (a cancel, or the server's stop seen by this loop)
@@ -225,14 +229,14 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
     while True:
         if job.cancelled:
             return
-        step = await manager._run_step(job, result.target, subgoal, session, slots)  # noqa: SLF001
+        step = await jobs._run_step(job, result.target, subgoal, session, slots)  # noqa: SLF001
         if result.subgoals < 0:
             result.subgoals = step.subgoals
         memory = step.cut_by is CheckCause.MEMORY_ERROR  # its prover ran out: no more work on it
         if step.outcome != SH_PROVED and job.isar and not memory and needs_isar_retry(step.lines):
             # a prover found a proof the one-liner could not reconstruct: ask
             # once for a structured Isar proof (sledgehammer isar_proofs = true)
-            retry = await manager._run_step(job, result.target, subgoal, session, slots, isar=True)  # noqa: SLF001
+            retry = await jobs._run_step(job, result.target, subgoal, session, slots, isar=True)  # noqa: SLF001
             if retry.outcome == SH_PROVED:
                 step = retry
                 result.stage = STAGE_ISAR
@@ -277,7 +281,7 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
         result.stage = STAGE_HAMMER
 
 
-async def run_pass(manager: Any, job: Any, results: List[Any], sessions: List[Any], slots: Any,
+async def run_pass(jobs: "FillJobs", job: Any, results: List[Any], sessions: List[Any], slots: Any,
                    *, allow_split: bool) -> None:
     """One pass over ``results`` with one worker per session (the primary and
     any siblings): targets are taken from a queue in document order, so a
@@ -294,7 +298,7 @@ async def run_pass(manager: Any, job: Any, results: List[Any], sessions: List[An
                 return
             if results is job.results:  # an index into the job's targets, never a leaf's (J4)
                 job.current = max(job.current, results.index(r))
-            await run_target(manager, job, r, sess, slots, allow_split=allow_split)
+            await run_target(jobs, job, r, sess, slots, allow_split=allow_split)
 
     tasks = [asyncio.ensure_future(worker(s)) for s in sessions]
     try:
@@ -309,7 +313,7 @@ async def run_pass(manager: Any, job: Any, results: List[Any], sessions: List[An
             raise exc
 
 
-async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int) -> List[Tuple[Any, str]]:
+async def acquire_siblings(jobs: "FillJobs", job: Any, session: Any, n_commands: int) -> List[Tuple[Any, str]]:
     """Up to ``job.parallel - 1`` extra sessions with the same imports, each
     holding the job's text so command indices agree with the primary; a
     sibling whose load does not reproduce the command count is dropped.
@@ -318,16 +322,14 @@ async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int
     and a helper's load gets only the time that is left (re-audit FILL-3): a helper acquired
     once the budget is spent goes back unloaded."""
     want = max(0, int(job.parallel) - 1)
-    slots = getattr(manager, "slots", None)
-    if slots is not None:
-        want = min(want, max(0, slots.max_slots - 1))
+    want = min(want, max(0, jobs.host.slots.max_slots - 1))
     out: List[Tuple[Any, str]] = []
     try:
         for _ in range(want):
             if past_deadline(job):
                 break
             try:
-                sib, _reused, lease = await manager.acquire_session(
+                sib, _reused, lease = await jobs.host.acquire_session(
                     theories=list(getattr(session, "theories", None) or []),
                     field=getattr(session, "field", None), reuse_dirty=False)
             except Exception as exc:  # pylint: disable=broad-exception-caught
@@ -338,7 +340,7 @@ async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int
 
             def load(s: Any = sib, t: float = budget) -> Any:
                 out, poisoned = run_with_memory_hooks(
-                    lambda: s.load_document(job.text, None, None, t, True), s, manager)
+                    lambda: s.load_document(job.text, None, None, t, True), s, jobs.host)
                 if poisoned:
                     raise SessionPoisoned(POISONED_TEXT)  # the hooks discarded it
                 return out
@@ -357,10 +359,10 @@ async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int
                 logger.info("fill: sibling %s unusable (%s)", getattr(sib, "session_id", "?"), exc)
                 out.pop()
                 # a poisoned sibling leaves the pool instead of returning to it (SRV-28)
-                if not await asyncio.to_thread(discard_if_poisoned, exc, sib, manager, "fill sibling"):
-                    await release_siblings(manager, [(sib, lease)], job_wait_s(job))
+                if not await asyncio.to_thread(discard_if_poisoned, exc, sib, jobs.host, "fill sibling"):
+                    await release_siblings(jobs, [(sib, lease)], job_wait_s(job))
     except asyncio.CancelledError:
-        await release_siblings(manager, out, job_wait_s(job))
+        await release_siblings(jobs, out, job_wait_s(job))
         raise
     return out
 
@@ -382,20 +384,20 @@ def job_wait_s(job: Any) -> float:
 _LATE_RELEASES: Set["asyncio.Task[None]"] = set()
 
 
-def _release_helper(manager: Any, sib: Any, lease: str) -> None:
+def _release_helper(jobs: "FillJobs", sib: Any, lease: str) -> None:
     try:
-        manager.release_session(sib.session_id, lease)
+        jobs.host.release_session(sib.session_id, lease)
     except Exception as exc:  # pylint: disable=broad-exception-caught
         logger.warning("fill: helper %s not released (%s)", getattr(sib, "session_id", "?"), exc)
 
 
-async def _release_when_free(manager: Any, sib: Any, lease: str) -> None:
+async def _release_when_free(jobs: "FillJobs", sib: Any, lease: str) -> None:
     async with session_ops.op_lock(sib):  # the operation's thread has ended
         pass
-    _release_helper(manager, sib, lease)  # no await in between: nothing else takes the session
+    _release_helper(jobs, sib, lease)  # no await in between: nothing else takes the session
 
 
-async def release_siblings(manager: Any, siblings: List[Tuple[Any, str]], wait_s: float) -> None:
+async def release_siblings(jobs: "FillJobs", siblings: List[Tuple[Any, str]], wait_s: float) -> None:
     """Hand a parallel job's helper sessions back once each one's operation has ended (at most
     ``wait_s`` each; audit F5: the release met a running step and its error was swallowed, so
     the helper stayed leased until ISABELLE_MAX_LEASE_AGE). A helper whose operation outlasts
@@ -403,9 +405,9 @@ async def release_siblings(manager: Any, siblings: List[Tuple[Any, str]], wait_s
     close refuses a busy session too (re-audit G3)."""
     for sib, lease in siblings:
         if await session_ops.wait_free(sib, wait_s):
-            _release_helper(manager, sib, lease)
+            _release_helper(jobs, sib, lease)
             continue
-        task = asyncio.ensure_future(_release_when_free(manager, sib, lease))
+        task = asyncio.ensure_future(_release_when_free(jobs, sib, lease))
         _LATE_RELEASES.add(task)
         task.add_done_callback(_LATE_RELEASES.discard)
 
@@ -427,7 +429,7 @@ def stage_counts(results: List[Any]) -> Dict[str, int]:
     return c
 
 
-async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, result_cls: Any) -> None:
+async def run_split_pass(jobs: "FillJobs", job: Any, session: Any, slots: Any, result_cls: Any) -> None:
     """Load the submitted text with only the split skeletons in (owner D2: every other target keeps
     its `sorry`, as in pass 1, so no leaf rests on another row's proof; LEMMA8-1), attack
     the skeletons' leaves with try0 and the hammer (no further split), then
@@ -438,7 +440,7 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
         return
     patched, bad = job.split_pass_text()
     watch = fill_memory.Watch(session)
-    reload = reload_call(manager, job, session, patched, watch)  # a memory error resets it
+    reload = reload_call(jobs, job, session, patched, watch)  # a memory error resets it
 
     job.split_started = True  # the status says pass 2 from here: the document changes (MCP-4)
     try:
@@ -473,7 +475,7 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
         why = f"{why}; {prover_records.UNREAD_STORE}" if watch.unread else why
         facts: Dict[str, Any] = {"memory_record": "unreadable"} if watch.unread else {}
         if report.get("timed_out") and watch.living is None and not override:
-            facts.update(await timeout_facts(manager, session, Retry.LARGER_TIMEOUT.value))
+            facts.update(await timeout_facts(jobs.host, session, Retry.LARGER_TIMEOUT.value))
         _end_split_pass(job, why, CheckCause.MEMORY_ERROR if watch.living is not None else
                         CheckCause.SESSION_LOST if override else CheckCause.LOAD_FAILED, facts)
         return
@@ -484,7 +486,7 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     job.pass2_text = patched  # leaf patches are located here; job.text stays the submitted (J3)
     splits = [r for r in job.results if r.stage == STAGE_SPLIT]
     job.leaves_by_split = group_leaves(splits, job.leaf_results, spans)  # reported per split (J4)
-    await run_pass(manager, job, job.leaf_results, [session], slots, allow_split=False)
+    await run_pass(jobs, job, job.leaf_results, [session], slots, allow_split=False)
     grouped, cut = leaf_methods_by_split(splits, job.leaf_results, spans), cut_why(job)
     for r in splits:  # not one leaf tried: the hammer's verdict (J12); some: says why (FILL-2)
         close_split(r, job.leaves_by_split.get(r.target.index, []), grouped.get(r.target.index, []), cut,
@@ -492,7 +494,7 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
     job.splits_closed = True
 
 
-def reload_call(manager: Any, job: Any, session: Any, text: str,
+def reload_call(jobs: "FillJobs", job: Any, session: Any, text: str,
                 watch: Optional[fill_memory.Watch] = None) -> Callable[[], Any]:
     """The operation that loads ``text`` in the job's own session: the split pass's reload and the
     final check's load. In the strict mode the load is checked as the fill input was (IR-47): a door
@@ -508,7 +510,7 @@ def reload_call(manager: Any, job: Any, session: Any, text: str,
         try:
             out = run_with_memory_hooks(
                 lambda: session.load_document(text, None, None, job.load_timeout, True),
-                session, manager)
+                session, jobs.host)
         except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
             strict_steps.ran_unchecked(session, exc)
         rep = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}

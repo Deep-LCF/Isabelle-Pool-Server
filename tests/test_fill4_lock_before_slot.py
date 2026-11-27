@@ -55,13 +55,12 @@ def _session() -> Any:
 
 
 def _mixin(monkeypatch: pytest.MonkeyPatch) -> Any:
-    m = fs.FillJobMixin.__new__(fs.FillJobMixin)
-
     @contextlib.asynccontextmanager
     async def _no_track(_s: Any) -> AsyncIterator[None]:
         yield
 
-    m.atp = SimpleNamespace(track_sledgehammer=_no_track)  # the pool's ATP attribution: none
+    # the registry over a pool whose ATP attribution tracks nothing
+    m = fs.FillJobs(SimpleNamespace(atp=SimpleNamespace(track_sledgehammer=_no_track)))
     monkeypatch.setattr(fs, "run_with_memory_hooks", lambda fn, s, mgr: (fn(), None))
     return m
 

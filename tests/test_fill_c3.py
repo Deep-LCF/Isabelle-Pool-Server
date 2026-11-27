@@ -43,7 +43,7 @@ def test_n7_a_stop_waits_for_a_probe_in_flight_its_try0_proof_is_in_the_first_te
                      try0_s=1)
         await _until(lambda: getattr(sess, "probing", False))
         await asyncio.sleep(0.05)
-        stop = asyncio.create_task(mgr.cancel_job(sess.session_id, sess))
+        stop = asyncio.create_task(mgr.fill.cancel_job(sess.session_id, sess))
         await _until(lambda: job.status in TERMINAL)
         await stop
         first, busy = job.to_dict(), session_ops.op_lock(sess).locked()
@@ -63,7 +63,7 @@ def test_n8_a_delete_before_the_job_s_task_first_runs_gives_every_row_a_reason()
     async def go() -> Any:
         mgr, sess = _FMgr(), _FSess()
         job = _start(mgr, sess, tir.THREE, tir.THREE_CMDS)
-        cancelled = await mgr.cancel_job(sess.session_id, sess, final=True)  # the task never ran
+        cancelled = await mgr.fill.cancel_job(sess.session_id, sess, final=True)  # the task never ran
         again = _start(mgr, sess, tir.THREE, tir.THREE_CMDS)
         await _until(lambda: again.status in TERMINAL)
         return cancelled, job, sess, again

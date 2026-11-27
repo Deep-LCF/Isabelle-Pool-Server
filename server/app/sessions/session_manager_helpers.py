@@ -40,6 +40,7 @@ from server.app.memory.session_memory import expiry_fields, memory_fields
 from server.app.memory.memory_host import HookHost, MemoryHost
 
 if TYPE_CHECKING:
+    from server.app.fill.fill_sorries import FillJobs
     from server.app.gateway.backend_reaper import BackendReaper
 
 # Single global lock guarding gateway (re)creation across all manager operations.
@@ -80,6 +81,7 @@ class _Pool(MemoryHost, HookHost, Protocol):
     gateway's recovery, the dead-prover discard and the pool's info read of the pool they run on
     (``SessionManager``): it is the host of the memory components too."""
 
+    ENDED_KEEP: int
     _lock: threading.Lock
     _lru: Any
     _cleanup_task: Optional["asyncio.Task[Any]"]
@@ -93,6 +95,9 @@ class _Pool(MemoryHost, HookHost, Protocol):
 
     @property
     def reaper(self) -> "BackendReaper": ...
+
+    @property
+    def fill(self) -> "FillJobs": ...
 
     def gateway_alive(self) -> bool: ...
 
@@ -136,17 +141,15 @@ class SessionManagerHelpersMixin:
     # not the 404 of an id that never existed. Bounded: the oldest records are forgotten.
     ENDED_KEEP = 2000
 
-    def note_ended(self, sid: uuid.UUID, reason: str, lease_id: Optional[str] = None, *,
+    def note_ended(self: _Pool, sid: uuid.UUID, reason: str, lease_id: Optional[str] = None, *,
                    facts: Optional[Dict[str, Any]] = None, **extra: Any) -> None:
         """Record why a session ended; every end passes here (close, sweep, LRU and memory
         eviction, discard, gateway restart), so its fill job stops and is forgotten here too
         (J-N2). ``extra`` (a fill job's last state, G18) rides on the 404 of the lease that held
         the session, ``lease_id``, of which only a hash is kept. ``facts`` (a prover end's
         fields, ``prover_judge.Verdict.fields``) ride on every caller's 404."""
-        for end_job in ("cancel_job_nowait", "forget_job"):  # every session end prunes the
-            fn = getattr(self, end_job, None)                # fill registry here (J-N2)
-            if fn is not None:
-                fn(sid)
+        self.fill.cancel_job_nowait(sid)  # every session end prunes the fill registry here (J-N2)
+        self.fill.forget_job(sid)
         ended = self.__dict__.setdefault("_ended", collections.OrderedDict())
         ended[sid] = (reason, time.time(), extra, _lease_hash(lease_id) if lease_id else None,
                       dict(facts or {}))
@@ -154,7 +157,7 @@ class SessionManagerHelpersMixin:
         while len(ended) > self.ENDED_KEEP:
             ended.popitem(last=False)
 
-    def pop_ended_locked(self, sid: uuid.UUID, reason: str, lease_id: Optional[str] = None,
+    def pop_ended_locked(self: _Pool, sid: uuid.UUID, reason: str, lease_id: Optional[str] = None,
                          **extra: Any) -> Any:
         """Take a session out of the pool and record why (``extra`` for ``lease_id``'s 404 only,
         as ``note_ended``). Caller holds ``_lock``."""
@@ -224,14 +227,11 @@ class SessionManagerHelpersMixin:
             # memory end marked on it first; no final check ran
             extra = reap.ended_job(self, session_id, why, verdict)
             session = self._lru.pop(session_id)
-            if hasattr(self, "note_ended"):  # its next caller learns why (G22); the job stops and
-                # is forgotten there (B2, J-N2); the job goes to the holder's lease only (J11b)
-                facts = {**verdict.fields(), "call_ran": False} if verdict is not None else None
-                self.note_ended(session_id, why, getattr(session, "lease_id", None), facts=facts,
-                                **extra)
-            else:  # a manager without the ended record still stops and forgets the job
-                for end_job in ("cancel_job_nowait", "forget_job"):
-                    getattr(self, end_job, lambda _sid: None)(session_id)
+            # its next caller learns why (G22); the job stops and is forgotten there (B2, J-N2);
+            # the job goes to the holder's lease only (J11b)
+            facts = {**verdict.fields(), "call_ran": False} if verdict is not None else None
+            self.note_ended(session_id, why, getattr(session, "lease_id", None), facts=facts,
+                            **extra)
         logger.error(
             "discarding dead session session_id=%s reason=%s pid=%s",
             session_id,
@@ -548,14 +548,12 @@ class SessionManagerHelpersMixin:
                 continue
             logger.info("closing idle session session_id=%s", sid)
             try:
-                cancel = getattr(self, "cancel_job", None)
-                extra: Dict[str, Any] = {}
-                if cancel is not None:  # a reaped lease takes its fill job with it (B2)
-                    if await cancel(sid, stopped_by=StoppedBy.REAP):  # its own end (C1)
-                        with self._lock:  # the stopped job's last step is no use by the holder
-                            seen = getattr(self._lru.get(sid), "last_activity", seen)
-                    extra = reap.ended_job(self, sid, why)  # its last state rides on the
-                    # holder's 404, as a discard's does (fourth fix round C1, FILLEND7-4)
+                # a reaped lease takes its fill job with it (B2)
+                if await self.fill.cancel_job(sid, stopped_by=StoppedBy.REAP):  # its own end (C1)
+                    with self._lock:  # the stopped job's last step is no use by the holder
+                        seen = getattr(self._lru.get(sid), "last_activity", seen)
+                extra = reap.ended_job(self, sid, why)  # its last state rides on the holder's
+                # 404, as a discard's does (fourth fix round C1, FILLEND7-4)
                 if not await asyncio.to_thread(  # re-judged under the pool's lock (C1)
                         self.close_session, sid, require_lease=False, reason=why,
                         still=functools.partial(reap.judged, lease=lease, bound=bound, seen=seen),

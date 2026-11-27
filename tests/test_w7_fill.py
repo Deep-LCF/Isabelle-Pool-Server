@@ -47,8 +47,8 @@ def test_ir53_an_outdated_step_is_skipped_not_an_error(monkeypatch: pytest.Monke
 
     monkeypatch.setattr(session_ops, "start_op", start_op)
     monkeypatch.setattr(fs, "run_with_memory_hooks", lambda call, sess, mgr: (call(), None))
-    mgr = fs.FillJobMixin.__new__(fs.FillJobMixin)  # type: ignore[call-arg]
-    mgr.atp = SimpleNamespace(track_sledgehammer=lambda sess: _Null())  # no ATP attribution
+    # the registry over a pool with no ATP attribution
+    mgr = fs.FillJobs(SimpleNamespace(atp=SimpleNamespace(track_sledgehammer=lambda sess: _Null())))
     job = _job(); r = job.results[0]
     step = run(mgr._run_step(job, r.target, 1, S(), None))  # pylint: disable=protected-access
     assert step.outcome == "skipped" and step.reason == st.OUTDATED_REASON and step.subgoals == -1

@@ -65,7 +65,7 @@ def test_fill9_1_a_late_proof_during_the_final_loads_lock_wait_says_why(monkeypa
         mgr = tir._FMgr()  # pylint: disable=protected-access
         job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
         await _until(lambda: any(c[1] == 4 for c in sess.calls))
-        await mgr.cancel_job(sess.session_id, sess, final=True)  # the DELETE
+        await mgr.fill.cancel_job(sess.session_id, sess, final=True)  # the DELETE
         await _until(lambda: job.results[2].replacement is not None)
         return job
 

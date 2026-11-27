@@ -108,7 +108,7 @@ def test_r1b_a_prover_death_in_the_final_load_confirms_nothing() -> None:
 
     def load(text: str, *a: Any, **k: Any) -> Any:
         out = plain(text, *a, **k)
-        mids.append(holder["mgr"].fill_status(sess.session_id))  # during the final load
+        mids.append(holder["mgr"].fill.fill_status(sess.session_id))  # during the final load
         holder["mgr"].discard_dead(sess.session_id, "prover_died")  # the hook's discard (dead prover)
         return out
 
@@ -154,7 +154,7 @@ def test_r10_a_delete_waiting_for_the_job_s_end_returns_once_a_discard_ended_it(
         job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
         await _until(lambda: job.final_phase)
         t0 = time.time()
-        cancelled = await mgr.cancel_job(sess.session_id, sess, final=True)
+        cancelled = await mgr.fill.cancel_job(sess.session_id, sess, final=True)
         return time.time() - t0, cancelled, job
 
     fill_stages.job_wait_s = lambda job: 0.5  # type: ignore[assignment]

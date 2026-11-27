@@ -183,9 +183,8 @@ def test_the_discard_without_a_call_reads_the_end_and_says_why():
     job = type("J", (), {"status": "running", "session_id": str(s.session_id), "stopped_by": None,
                          "error": None, "own_memory_error": None, "task": None,
                          "cancelled": False, "memory_scope": None})()
-    sm.__dict__["_fill_jobs"] = {str(s.session_id): job}
-    sm._jobs = lambda: sm.__dict__["_fill_jobs"]  # type: ignore[method-assign]
-    sm.fill_status = lambda sid: None  # type: ignore[method-assign]
+    sm.fill._jobs[str(s.session_id)] = job  # pylint: disable=protected-access
+    sm.fill.fill_status = lambda sid: None  # type: ignore[method-assign]
     assert sm.discard_dead(s.session_id, idle_only=True)
     why = str(sm.missing(s.session_id))
     assert "killed by signal 9" in why and HEDGED in why, why
@@ -337,7 +336,7 @@ def test_the_fill_post_whose_prover_is_killed_answers_the_death(monkeypatch):
     assert r.status_code == 404 and body["error"] == "session_gone", body
     assert body["state"] == "discarded" and "killed by signal 9" in body["detail"], body
     assert body["killed_by"] == "signal_9" and body["memory_cause"] == "unknown", body
-    assert mgr.fill_job(tfr.SID) is None
+    assert mgr.fill.fill_job(tfr.SID) is None
 
 
 def test_the_fill_post_whose_prover_died_otherwise_says_how(monkeypatch):

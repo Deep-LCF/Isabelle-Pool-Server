@@ -135,7 +135,7 @@ def test_a1_the_next_holder_never_reads_the_previous_holder_s_fill_job(world: An
         assert st["status"] == "done" and "A_private_fact" in st["patched_text"]
         assert client.post(f"/api/v1/sessions/{sid}/release",
                            headers={"X-Lease-Id": lease_a}).status_code == 200
-        assert sm.fill_job(sid) is None  # forgotten with the lease
+        assert sm.fill.fill_job(sid) is None  # forgotten with the lease
 
         b = _acquire(client)  # client B, the default reuse_dirty=True: the same session
         hb = {"X-Lease-Id": b["lease_id"]}
@@ -271,10 +271,10 @@ def test_a4_a_gateway_restart_prunes_the_fill_registry(world: Any) -> None:
         a = _acquire(client)
         sid = a["session_id"]
         _fill_and_wait(client, sid, a["lease_id"], A_TEXT)  # still leased: no release
-        assert sm.fill_job(sid) is not None
+        assert sm.fill.fill_job(sid) is not None
         sm._recover_gateway_locked()  # pylint: disable=protected-access
         assert sess.session_id not in sm._lru  # pylint: disable=protected-access
-        assert sm.fill_job(sid) is None
+        assert sm.fill.fill_job(sid) is None
 
 
 def test_a4_an_eviction_prunes_the_fill_registry(world: Any) -> None:
@@ -289,11 +289,11 @@ def test_a4_an_eviction_prunes_the_fill_registry(world: Any) -> None:
     from server.app.memory import memory_plan  # noqa: PLC0415
     memory_plan.close_one(sm, sess.session_id, "evicted (test)", "memory")  # the relief's close
     assert sess.session_id not in sm._lru  # pylint: disable=protected-access
-    assert sm.fill_job(sid) is None
+    assert sm.fill.fill_job(sid) is None
 
 
 # --- B5 (J1–J4): the fill status says what happened -------------------------------------------
-# The reviewer's minimal manager (FillJobMixin + the real tier-aware slots) and a fake session
+# The reviewer's minimal manager (a real FillJobs + the real tier-aware slots) and a fake session
 # whose probe, hammer and load answer from tables.
 
 import asyncio  # noqa: E402
@@ -380,7 +380,7 @@ class _Monitor:
         return "ok"
 
 
-class _FMgr(fs.FillJobMixin):
+class _FMgr:
     gateway = None  # the pool's gateway JVM: none in this fake
 
     def __init__(self, n_slots: int = 2) -> None:
@@ -390,6 +390,7 @@ class _FMgr(fs.FillJobMixin):
         self.atp = AtpAttribution(self)  # no gateway: no solver is sampled
         self.memory_policy = MemoryPolicy(self)  # the pool's memory policy, with these facts
         self.memory_policy.memory_facts = self.memory_facts
+        self.fill = fs.FillJobs(self)  # the pool's fill job registry over this fake
 
     def prover_pids(self) -> List[int]:
         return []
@@ -440,7 +441,7 @@ def _start(mgr: _FMgr, sess: _FSess, text: str, cmds: List[Dict[str, Any]], **kw
     args: Dict[str, Any] = dict(timeout_s=5, max_total_s=60, provers="", try0_s=0, nitpick_s=0,
                                 split=False)
     args.update(kw)
-    return mgr.start_fill(sess, text=text, commands=cmds, **args)
+    return mgr.fill.start_fill(sess, text=text, commands=cmds, **args)
 
 
 THREE = 'lemma a: "A" sorry\nlemma b: "B" sorry\nlemma c: "C" sorry\n'
@@ -458,7 +459,7 @@ def test_b5_j1_a_cancel_gives_every_untried_row_a_reason_and_keeps_the_step_s_pr
         job = _start(mgr, sess, THREE, THREE_CMDS)
         await asyncio.sleep(0.1)  # the first step runs now
         assert sess.in_use
-        cancelled = await mgr.cancel_job(sess.session_id, sess)  # returns once the step ended
+        cancelled = await mgr.fill.cancel_job(sess.session_id, sess)  # returns once the step ended
         return cancelled, job.to_dict(), sess
 
     cancelled, body, sess = asyncio.run(go())

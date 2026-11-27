@@ -82,7 +82,7 @@ def test_a_parked_fill_jobs_end_names_the_gateway(monkeypatch: Any) -> None:
     sm.slots.running = sm.slots.max_slots  # every slot is held: the job's step parks
 
     async def go() -> None:
-        sm.start_fill(s, text=TEXT, commands=COMMANDS, timeout_s=5, max_total_s=60, provers="")
+        sm.fill.start_fill(s, text=TEXT, commands=COMMANDS, timeout_s=5, max_total_s=60, provers="")
         for _ in range(100):
             await asyncio.sleep(0.02)
             if s.waiting_for_slot:
@@ -118,7 +118,7 @@ def test_a_running_fill_steps_end_names_the_gateway(monkeypatch: Any) -> None:
     s.fill_probe_at_command = lambda *a, **k: {}  # type: ignore[method-assign]
 
     async def go() -> None:
-        sm.start_fill(s, text=TEXT, commands=COMMANDS, timeout_s=5, max_total_s=60, provers="")
+        sm.fill.start_fill(s, text=TEXT, commands=COMMANDS, timeout_s=5, max_total_s=60, provers="")
         for _ in range(200):
             await asyncio.sleep(0.02)
             if uuid.UUID(W.SID) not in sm._lru:  # pylint: disable=protected-access
@@ -134,7 +134,7 @@ def _job_ended_by(monkeypatch: Any, gateway: _DeadGateway, sweep: bool) -> Any:
     sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
 
     async def go() -> None:
-        sm.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                       max_total_s=60, provers="")
         await asyncio.sleep(0.05)
         sm.gateway = gateway
@@ -264,7 +264,7 @@ def test_a_running_fill_step_at_a_gateway_kill_ends_by_the_kill_rule(monkeypatch
     s.fill_probe_at_command = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no probe"))  # type: ignore[method-assign]
 
     async def go() -> None:
-        job = sm.start_fill(s, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        job = sm.fill.start_fill(s, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                             max_total_s=60, provers="", isar=False, split=False)
         for _ in range(200):
             await asyncio.sleep(0.02)
@@ -449,7 +449,7 @@ def test_a_fill_step_in_flight_at_the_gateways_replacement(monkeypatch: Any) -> 
     s.fill_probe_at_command = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no probe"))  # type: ignore[method-assign]
 
     async def go() -> None:
-        job = sm.start_fill(s, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        job = sm.fill.start_fill(s, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                             max_total_s=60, provers="", isar=False, split=False)
         for _ in range(200):
             await asyncio.sleep(0.02)

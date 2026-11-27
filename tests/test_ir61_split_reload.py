@@ -78,8 +78,8 @@ def test_the_job_ends_in_error_and_keeps_its_results(monkeypatch: pytest.MonkeyP
         j.error = "split pass: the strict check could not run (x); the document was reset"
 
     monkeypatch.setattr(st, "run_pass", no_pass)
-    monkeypatch.setattr(fs.FillJobMixin, "_run_split_pass", failed_reload)
-    mgr = fs.FillJobMixin.__new__(fs.FillJobMixin)  # type: ignore[call-arg]
+    monkeypatch.setattr(fs.FillJobs, "_run_split_pass", failed_reload)
+    mgr = fs.FillJobs(SimpleNamespace(slots=None))  # a pool with no slots (no step runs)
     run(mgr._run_fill(job, SimpleNamespace()))  # pylint: disable=protected-access
     body = job.to_dict()
     assert body["status"] == "error" and "document was reset" in body["error"]

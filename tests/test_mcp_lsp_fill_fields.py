@@ -172,7 +172,7 @@ def test_every_field_of_a_server_built_fill_404_reaches_the_agent(api: Any,  # n
     s.fill_probe_at_command = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no probe"))  # type: ignore[method-assign]
 
     async def go() -> None:
-        job = sm.start_fill(s, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        job = sm.fill.start_fill(s, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                             max_total_s=60, provers="", isar=False, split=False)
         for _ in range(200):
             await asyncio.sleep(0.02)

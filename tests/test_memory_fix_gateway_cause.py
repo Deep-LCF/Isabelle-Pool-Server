@@ -129,7 +129,7 @@ def test_the_cause_reaches_a_fill_jobs_record():
     sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
 
     async def go() -> None:
-        sm.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                       max_total_s=60, provers="")
         await asyncio.sleep(0.05)
         sm.gateway = None

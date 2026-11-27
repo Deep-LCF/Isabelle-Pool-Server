@@ -33,7 +33,7 @@ def test_a_timed_out_load_starts_no_job(api):  # noqa: F811
         body = r.json()
         assert r.status_code == 200 and body["n"] == 0 and body["load_success"] is False
         assert "timed out" in body["load_error"]
-        assert mgr.fill_job(SID) is None
+        assert mgr.fill.fill_job(SID) is None
 
 
 def test_the_job_reports_the_parallelism_that_ran(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -44,12 +44,12 @@ def test_the_job_reports_the_parallelism_that_ran(monkeypatch: pytest.MonkeyPatc
     s, mgr = _Session({}, delay=0.0), _JobMgr()
 
     async def go() -> None:
-        job = mgr.start_fill(s, text="lemma a: A sorry\n", commands=[_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=12)],
+        job = mgr.fill.start_fill(s, text="lemma a: A sorry\n", commands=[_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=12)],
                              timeout_s=5, max_total_s=1.0, provers="", parallel=3)
         t = time.time()
         while job.status not in ("done", "cancelled", "error") and time.time() - t < 5:
             await asyncio.sleep(0.05)
-        assert mgr.fill_status(s.session_id)["parallel"] == 1  # asked for 3, ran with 1
+        assert mgr.fill.fill_status(s.session_id)["parallel"] == 1  # asked for 3, ran with 1
 
     asyncio.run(go())
 
@@ -69,5 +69,5 @@ def test_a_strict_timed_out_load_says_the_document_was_reset(api, monkeypatch): 
     with client:
         body = client.post(f"/api/v1/sessions/{SID}/fill_sorries", json={"text": TEXT},
                            headers=LEASE).json()
-        assert resets == [s] and body["n"] == 0 and mgr.fill_job(SID) is None
+        assert resets == [s] and body["n"] == 0 and mgr.fill.fill_job(SID) is None
         assert "reset" in body["load_error"] and "no fill job" in body["load_error"], body

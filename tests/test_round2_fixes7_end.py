@@ -58,7 +58,7 @@ def test_v2_a_new_job_started_before_the_reapers_cancel_is_not_cancelled(monkeyp
 
     async def _start_new() -> None:
         sess.update_activity()  # its POST's load (session.load_document) moves the activity time
-        box["new"] = sm.start_fill(sess, text=TEXT2, commands=tfr.REPORT["commands"], timeout_s=5,
+        box["new"] = sm.fill.start_fill(sess, text=TEXT2, commands=tfr.REPORT["commands"], timeout_s=5,
                                    max_total_s=60, provers="")
 
     async def go() -> Any:
@@ -93,6 +93,6 @@ def test_v9_a_final_load_that_raises_counts_its_load() -> None:
             raise RuntimeError("boom: the gateway failed mid-load")
 
     job, _t, _leaves = c3._split_job()  # pylint: disable=protected-access
-    asyncio.run(fill_final.run(tir._FMgr(), job, Boom({}, [])))  # pylint: disable=protected-access
+    asyncio.run(fill_final.run(tir._FMgr().fill, job, Boom({}, [])))  # pylint: disable=protected-access
     print("\nV9 final_check:", job.final_check, "| final_loads:", job.final_loads)
     assert job.final_check["loads"] == 1  # type: ignore[index]

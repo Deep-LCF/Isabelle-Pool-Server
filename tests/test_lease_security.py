@@ -108,8 +108,13 @@ def test_admin_endpoint_serves_with_token(monkeypatch):
 
 def _recording_manager():
     class M:
+        fill = property(lambda self: self)  # the pool and its fill job registry, in one fake
+
         def __init__(self):
             self.calls = []
+
+        async def cancel_job(self, *_a, **_k):  # no fill job on the session
+            return False
 
         def close_session(self, sid, **kwargs):
             self.calls.append((sid, kwargs))

@@ -36,7 +36,7 @@ def test_gap_a3_2_a_split_row_with_an_unproved_leaf_keeps_its_proved_leaf() -> N
     assert split.outcome == fill_splits.OUTCOME_SPLIT and "subgoal sorry" in job.patched_text()[0]
 
     sess = tir._FSess(reload_report=SPLIT_AGAIN)  # pylint: disable=protected-access
-    asyncio.run(fill_final.run(tir._FMgr(), job, sess))  # pylint: disable=protected-access
+    asyncio.run(fill_final.run(tir._FMgr().fill, job, sess))  # pylint: disable=protected-access
     assert split.outcome == fill_splits.OUTCOME_SPLIT and split.replacement is not None
     assert leaves[0].outcome == "proved" and "by simp" in job.patched_text()[0]
     assert job.final_check["status"] == "confirmed" and split.confirmed is True and leaves[0].confirmed is True

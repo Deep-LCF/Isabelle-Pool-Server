@@ -219,7 +219,7 @@ def test_cancelled_step_keeps_attribution_until_the_solvers_end(monkeypatch):
     mgr.atp.sample_sledgehammer_rss = lambda: 50 * 1024**2
 
     async def go():
-        job = mgr.start_fill(
+        job = mgr.fill.start_fill(
             s,
             text="lemma a: A sorry\n",
             commands=cmds,
@@ -229,7 +229,7 @@ def test_cancelled_step_keeps_attribution_until_the_solvers_end(monkeypatch):
         )
         await asyncio.sleep(0.08)
         assert s.memory_fields()["sledgehammer_mb"] == 50.0
-        mgr.cancel_job_nowait(s.session_id)
+        mgr.fill.cancel_job_nowait(s.session_id)
         await asyncio.sleep(0.05)  # task cancelled, the 0.3 s "solver" still runs
         assert job.task.done() or job.task.cancelled() or job.cancelled
         assert s.memory_fields()["sledgehammer_mb"] == 50.0  # still attributed

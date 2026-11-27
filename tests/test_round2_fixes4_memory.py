@@ -112,7 +112,7 @@ def test_c1_the_reapers_404_carries_the_jobs_last_state_for_its_lease():
     sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
 
     async def go() -> None:
-        sm.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                       max_total_s=60, provers="")
         await asyncio.sleep(0.01)
         sm.max_lease_age = 0.0

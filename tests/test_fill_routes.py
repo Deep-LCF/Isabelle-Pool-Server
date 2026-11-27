@@ -113,7 +113,7 @@ class _Monitor:
         return self.last_state
 
 
-class _Manager(fs.FillJobMixin):
+class _Manager:
     gateway = None  # the pool's gateway JVM: none in this fake
 
     def __init__(self, session):
@@ -124,6 +124,7 @@ class _Manager(fs.FillJobMixin):
         self.atp = AtpAttribution(self)  # no gateway: no solver is sampled
         self.memory_policy = MemoryPolicy(self)  # the pool's memory policy, with these facts
         self.memory_policy.memory_facts = self.memory_facts
+        self.fill = fs.FillJobs(self)  # the pool's fill job registry over this fake
 
     def prover_pids(self):
         return []
@@ -315,12 +316,12 @@ class _RecordingManager(_Manager):
         self.events = []
 
     def close_session(self, session_id, lease_id=None, require_lease=True):
-        job = self.fill_job(session_id)
+        job = self.fill.fill_job(session_id)
         self.events.append(("close", job.status if job else None))
         return True
 
     def release_session(self, session_id, lease_id):
-        job = self.fill_job(session_id)
+        job = self.fill.fill_job(session_id)
         self.events.append(("release", job.status if job else None))
         return True
 
@@ -367,7 +368,7 @@ def test_release_and_reaper_cancel_the_job():
     sm, sess = _real_manager_with_job()
 
     async def go():
-        job = sm.start_fill(
+        job = sm.fill.start_fill(
             sess,
             text=TEXT,
             commands=REPORT["commands"],
@@ -393,7 +394,7 @@ def test_release_and_reaper_cancel_the_job():
     async def go2():
         # SRV-26: a running step holds the session (in_use), so a release then is refused,
         # as it always was for a real session (its sledgehammer_at_command claims in_use).
-        job = sm2.start_fill(
+        job = sm2.fill.start_fill(
             sess2, text=TEXT, commands=REPORT["commands"], timeout_s=5, max_total_s=60,
             provers="")
         await asyncio.sleep(0.05)
@@ -410,7 +411,7 @@ def test_release_and_reaper_cancel_the_job():
         # its sync safety net sets the flag and cancels the task.
         lock = session_ops.op_lock(sess3)
         await lock.acquire()
-        job = sm3.start_fill(
+        job = sm3.fill.start_fill(
             sess3, text=TEXT, commands=REPORT["commands"], timeout_s=5, max_total_s=60,
             provers="")
         await asyncio.sleep(0.05)
@@ -496,7 +497,7 @@ def test_wrong_or_missing_lease_cannot_cancel_the_job():
                         r.status_code,
                         r.text,
                     )
-                    assert mgr.fill_job(SID).status in ("queued", "running"), (
+                    assert mgr.fill.fill_job(SID).status in ("queued", "running"), (
                         route,
                         headers,
                     )
@@ -511,7 +512,7 @@ def test_registry_pruned_when_the_session_closes():
     sm, sess = _real_manager_with_job()
 
     async def go():
-        job = sm.start_fill(
+        job = sm.fill.start_fill(
             sess,
             text=TEXT,
             commands=REPORT["commands"],
@@ -520,12 +521,12 @@ def test_registry_pruned_when_the_session_closes():
             provers="",
         )
         await asyncio.sleep(0.01)
-        await sm.cancel_job(sess.session_id)
+        await sm.fill.cancel_job(sess.session_id)
         sm.close_session(sess.session_id, lease_id="lease-1")
         assert (
             job.status == "cancelled"
-            and sm.fill_job(sess.session_id) is None
-            and sm.fill_status(sess.session_id) is None
+            and sm.fill.fill_job(sess.session_id) is None
+            and sm.fill.fill_status(sess.session_id) is None
         )
 
     asyncio.run(go())

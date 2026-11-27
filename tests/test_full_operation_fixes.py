@@ -54,12 +54,12 @@ def test_f11_cancel_job_returns_once_the_probe_left_the_session() -> None:
     async def go() -> Any:
         s = _ProbeSession({(2, 1): {"found": True, "subgoals": 1, "results": ["No proof found"]}}, 0.5)
         mgr = _JobMgr()
-        mgr.start_fill(s, text="lemma a: A sorry\n", commands=_CMDS, timeout_s=20, max_total_s=600,
+        mgr.fill.start_fill(s, text="lemma a: A sorry\n", commands=_CMDS, timeout_s=20, max_total_s=600,
                        provers="", try0_s=5, nitpick_s=0)
         await asyncio.sleep(0.1)  # the probe is in its thread now; it never sets ``inflight``
         assert s.in_use
-        cancelled = await mgr.cancel_job(s.session_id)
-        return cancelled, s.in_use, mgr.fill_status(s.session_id)["status"]
+        cancelled = await mgr.fill.cancel_job(s.session_id)
+        return cancelled, s.in_use, mgr.fill.fill_status(s.session_id)["status"]
 
     cancelled, in_use, status = asyncio.run(go())
     assert cancelled and status == "cancelled"
@@ -393,7 +393,7 @@ def _parallel_job(monkeypatch: Any, primary: Any, helper: Any) -> Any:
 
     monkeypatch.setattr(fill_stages, "acquire_siblings", one_helper)
     mgr = _ParMgr(helper)
-    job = mgr.start_fill(primary, text=_PAR_TEXT, commands=_PAR_CMDS, timeout_s=20, max_total_s=600,
+    job = mgr.fill.start_fill(primary, text=_PAR_TEXT, commands=_PAR_CMDS, timeout_s=20, max_total_s=600,
                          provers="", try0_s=0, nitpick_s=0, split=False, parallel=2)
     return mgr, job
 
@@ -420,7 +420,7 @@ def test_f5_a_cancel_releases_the_helper_once_its_step_has_ended(monkeypatch) ->
         mgr, job = _parallel_job(monkeypatch, primary, helper)
         await asyncio.sleep(0.2)  # both workers are in a step's thread now
         assert helper.in_use
-        await mgr.cancel_job(primary.session_id)
+        await mgr.fill.cancel_job(primary.session_id)
         return mgr, helper, job
 
     mgr, helper, job = asyncio.run(go())
@@ -446,7 +446,7 @@ def test_f5_a_cancel_while_helpers_are_acquired_releases_them() -> None:
         mgr = _Acq(helper)
         job = FillJob(session_id="p", text="x", timeout_s=5, max_total_s=60, provers="", targets=[],
                       parallel=2, load_timeout=5)
-        task = asyncio.ensure_future(fill_stages.acquire_siblings(mgr, job, _ProbeSession({}, 0.0), 1))
+        task = asyncio.ensure_future(fill_stages.acquire_siblings(mgr.fill, job, _ProbeSession({}, 0.0), 1))
         await asyncio.sleep(0.1)  # the helper is acquired and loading
         task.cancel()
         try:
@@ -714,7 +714,7 @@ def test_g5_f5_a_helper_whose_load_failed_is_released() -> None:
     mgr = _Acq(helper)
     job = FillJob(session_id="p", text="x", timeout_s=5, max_total_s=60, provers="", targets=[],
                   parallel=2, load_timeout=5)
-    got = asyncio.run(fill_stages.acquire_siblings(mgr, job, _ProbeSession({}, 0.0), 1))
+    got = asyncio.run(fill_stages.acquire_siblings(mgr.fill, job, _ProbeSession({}, 0.0), 1))
     assert got == [] and mgr.released == [helper.session_id], (got, mgr.released, mgr.closed)
 
 

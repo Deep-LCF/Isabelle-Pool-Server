@@ -66,7 +66,7 @@ def test_mcp6_3a_a_cancelled_job_tells_tried_rows_from_untried_ones() -> None:
         mgr = tir._FMgr()  # pylint: disable=protected-access
         job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1, isar=False, split=False)  # pylint: disable=protected-access
         await holder["cancel"].wait()
-        await mgr.cancel_job(job.session_id, sess, final=True, stopped_by=StoppedBy.CANCEL)
+        await mgr.fill.cancel_job(job.session_id, sess, final=True, stopped_by=StoppedBy.CANCEL)
         await _until(lambda: job.status in TERMINAL)
         return job.to_dict()
 

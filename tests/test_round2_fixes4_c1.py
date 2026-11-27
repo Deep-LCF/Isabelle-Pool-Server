@@ -230,7 +230,7 @@ def _stopped(final: bool, **kw: Any) -> Dict[str, Any]:
         mgr = tir._FMgr()  # pylint: disable=protected-access
         job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
         await _until(lambda: any(c[1] == 4 for c in sess.calls))
-        assert await mgr.cancel_job(sess.session_id, sess, final=final, **kw)
+        assert await mgr.fill.cancel_job(sess.session_id, sess, final=final, **kw)
         return job.to_dict()
 
     return asyncio.run(go())
@@ -334,7 +334,7 @@ def test_c1_the_reaper_says_reap() -> None:
     out: List[Any] = []
 
     async def go() -> None:
-        job = sm.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        job = sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                             max_total_s=60, provers="")
         await asyncio.sleep(0.01)
         sm.max_lease_age = 0.0

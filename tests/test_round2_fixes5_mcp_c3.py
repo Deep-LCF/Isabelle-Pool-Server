@@ -61,7 +61,7 @@ def test_c3_a_cancelled_job_lists_only_rows_never_tried():
         mgr = tir._FMgr()  # pylint: disable=protected-access
         job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1, isar=False, split=False)  # pylint: disable=protected-access
         await holder["cancel"].wait()
-        await mgr.cancel_job(job.session_id, sess, final=True)
+        await mgr.fill.cancel_job(job.session_id, sess, final=True)
         while job.status not in ("done", "cancelled", "error"):
             await asyncio.sleep(0.02)
         return job.to_dict()

@@ -51,7 +51,7 @@ class _Manager:
     fill job registry, the memory facts (``tier`` switches them) and a recorded cancel."""
 
     gateway = None  # the pool's gateway JVM: none in this fake
-
+    fill = property(lambda self: self)  # the pool and its fill job registry, in one fake
 
     def __init__(self, *sessions: Any) -> None:
         from tests.test_memory_api import _Monitor  # noqa: PLC0415

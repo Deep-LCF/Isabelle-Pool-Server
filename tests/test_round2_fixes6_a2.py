@@ -176,7 +176,7 @@ def test_no_final_load_no_lemmas(monkeypatch: Any) -> None:
         job = tir._start(mgr, sess, TWO, TWO_CMDS)  # pylint: disable=protected-access
         while not job.results[0].per_subgoal:
             await asyncio.sleep(0.01)
-        await mgr.cancel_job(sess.session_id, sess, stopped_by=StoppedBy.RELEASE)
+        await mgr.fill.cancel_job(sess.session_id, sess, stopped_by=StoppedBy.RELEASE)
         return job
 
     body = asyncio.run(go()).to_dict()

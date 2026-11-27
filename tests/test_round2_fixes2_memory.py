@@ -265,10 +265,10 @@ def test_b6_a1f_a_fill_steps_memory_error_below_critical_stops_no_other_job():
     sess = _Session({(2, 1): {"found": False, "error": "Out of memory", "results": []}})
 
     async def go() -> Any:
-        job = mgr.start_fill(sess, text='lemma a: "A" sorry\n',
+        job = mgr.fill.start_fill(sess, text='lemma a: "A" sorry\n',
                              commands=[_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=11)],
                              timeout_s=20, max_total_s=600, provers="", try0_s=0, nitpick_s=0)
-        mgr._jobs()["other"] = other_job
+        mgr.fill._jobs["other"] = other_job  # pylint: disable=protected-access
         with contextlib.suppress(asyncio.CancelledError):
             await asyncio.wait_for(job.task, 5.0)
         return job

@@ -231,7 +231,7 @@ def test_a_late_proof_after_a_cancel_is_judged_by_its_own_check():
         mgr = tir._FMgr()  # pylint: disable=protected-access
         job = tir._start(mgr, sess, text, cmds)  # pylint: disable=protected-access
         await asyncio.sleep(0.1)
-        await mgr.cancel_job(sess.session_id, sess)
+        await mgr.fill.cancel_job(sess.session_id, sess)
         await asyncio.sleep(0.05)
         return job
 

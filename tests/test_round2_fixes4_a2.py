@@ -52,7 +52,7 @@ def test_fill5_2_a_late_proof_during_the_final_load_s_lock_wait_is_not_confirmed
         mgr = tir._FMgr()  # pylint: disable=protected-access
         job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
         await _until(lambda: any(c[1] == 4 for c in sess.calls))
-        cancelled = await mgr.cancel_job(sess.session_id, sess, final=True)  # the DELETE
+        cancelled = await mgr.fill.cancel_job(sess.session_id, sess, final=True)  # the DELETE
         await _until(lambda: job.results[2].replacement is not None)
         return cancelled, job
 
@@ -92,7 +92,7 @@ def test_a2_the_final_load_loads_the_planned_text_and_places_the_planned_proofs(
 
     sess.load_document = load  # type: ignore[method-assign]
     watch = fill_memory.Watch(sess)
-    loaded = fill_final._load(tir._FMgr(), job, sess, planned, watch)  # pylint: disable=protected-access
+    loaded = fill_final._load(tir._FMgr().fill, job, sess, planned, watch)  # pylint: disable=protected-access
     assert texts == ['lemma a: "A" sorry\nlemma b: "B" by simp\n']
     assert fill_final.rejections(planned, loaded.commands) == ({id(b): "Failed"}, [])
     assert loaded.records is None  # a load that rejected a proof reads no record: the text changes

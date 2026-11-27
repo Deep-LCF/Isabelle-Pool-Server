@@ -270,4 +270,4 @@ def test_b1_the_fill_post_whose_prover_dies_after_the_store_line_answers_503(mon
     body = r.json()
     assert body["error"] == "memory_pressure" and body["state"] == "discarded"
     assert STORE in body["detail"]
-    assert mgr.fill_job(tfr.SID) is None
+    assert mgr.fill.fill_job(tfr.SID) is None

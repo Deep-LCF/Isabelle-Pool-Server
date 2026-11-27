@@ -91,7 +91,7 @@ def _delete_then(monkeypatch: Any, where: str) -> Any:
         _register(mgr, sess)
         job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
         await _until(lambda: any(c[1] == 4 for c in sess.calls))  # c's step runs
-        await mgr.cancel_job(sess.session_id, sess, final=True, stopped_by=StoppedBy.CANCEL)
+        await mgr.fill.cancel_job(sess.session_id, sess, final=True, stopped_by=StoppedBy.CANCEL)
         await asyncio.sleep(0.05)
         return mgr, job
 

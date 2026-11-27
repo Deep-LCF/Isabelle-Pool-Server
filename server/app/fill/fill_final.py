@@ -29,7 +29,7 @@ the strict mode or cannot run says why (``final_check.reason``, ``cause``: a wor
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, NamedTuple, Optional, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.errors import PROVER_ENDED, StrictRefused
@@ -43,6 +43,9 @@ from server.app.memory.memory_hooks import run_with_memory_hooks
 from server.app.memory.timeout_facts import tier_now
 from server.app.fill.fill_rows import kept
 from server.app.automation.sledgehammer_results import SH_PROVED
+
+if TYPE_CHECKING:
+    from server.app.fill.fill_sorries import FillJobs
 
 logger = get_logger(__name__)
 
@@ -152,7 +155,7 @@ def rejections(plan: Plan, commands: List[Dict[str, Any]]) -> Tuple[Dict[int, st
 # ----------------------------------------------------------------- the load
 
 
-def why_not(manager: Any, session: Any, job: Any = None) -> Optional[Tuple[str, CheckCause]]:
+def why_not(session: Any, job: Any = None) -> Optional[Tuple[str, CheckCause]]:
     """Why the final load must not run now, and its ``final_check.cause`` (C1), or None: the job's
     prover died of memory, its session is gone, or the job's ``max_total_s`` ran out (FILL4-4).
     Read before each load, with the session's lock held (``NotNow``; FILL4-2)."""
@@ -182,13 +185,13 @@ class Loaded(NamedTuple):
     records: Optional[fill_lemmas.Records]
 
 
-def _load(manager: Any, job: Any, session: Any, plan: Plan, watch: fill_memory.Watch) -> Loaded:
+def _load(jobs: "FillJobs", job: Any, session: Any, plan: Plan, watch: fill_memory.Watch) -> Loaded:
     """In the operation's thread: load the plan's text as the split pass's reload does; when the
     load rejects no planned proof, read the text's record (``fill_lemmas.lemma_records``) in the
     same operation, so a prover that dies there is judged by the hooks with the load
     (FILLEND6-4's rule). Raises ``Failed`` when the load gives no report to read. Reads nothing of
     the job that may change meanwhile: the plan holds it."""
-    result, override = fill_stages.reload_call(manager, job, session, plan.text, watch)()
+    result, override = fill_stages.reload_call(jobs, job, session, plan.text, watch)()
     unread = {"memory_record": "unreadable"} if watch.unread else {}  # said as a field
     if override:
         raise Failed(f"the load lost the session ({override})", cause=CheckCause.SESSION_LOST)
@@ -199,7 +202,7 @@ def _load(manager: Any, job: Any, session: Any, plan: Plan, watch: fill_memory.W
     if report.get("timed_out"):  # the memory facts every timed-out answer carries
         probe = probe_facts(session)
         raise Failed(f"the load timed out (load_timeout {job.load_timeout:g} s)", facts={
-            "memory_state": tier_now(manager), "heap_mb": probe.get("heap_mb"),
+            "memory_state": tier_now(jobs.host), "heap_mb": probe.get("heap_mb"),
             "probe_age_s": probe.get("probe_age_s"), **unread})
     if result is None:
         raise Failed("the load gave no answer", facts=unread)
@@ -207,7 +210,7 @@ def _load(manager: Any, job: Any, session: Any, plan: Plan, watch: fill_memory.W
     if rejections(plan, commands)[0]:
         return Loaded(commands, None)
     records, poisoned = run_with_memory_hooks(lambda: fill_lemmas.lemma_records(session), session,
-                                              manager)
+                                              jobs.host)
     if poisoned:
         raise Failed(f"its record read lost the session ({poisoned})", cause=CheckCause.SESSION_LOST)
     return Loaded(commands, records)
@@ -347,19 +350,19 @@ def skip(job: Any, why: str, cause: CheckCause) -> None:
     _set(job, "not_run", 0, why, cause)
 
 
-def _load_check(manager: Any, job: Any, session: Any) -> Any:
+def _load_check(job: Any, session: Any) -> Any:
     """``run_op``'s ``check`` for a final load: ``why_not`` again, with the session's lock held
     (FILL4-2: the job's prover may die of memory during the first load)."""
     def check() -> None:
-        why = why_not(manager, session, job)
+        why = why_not(session, job)
         if why is not None:
             raise NotNow(*why)
     return check
 
 
-async def run(manager: Any, job: Any, session: Any) -> None:
+async def run(jobs: "FillJobs", job: Any, session: Any) -> None:
     """The final load (module docstring). Never raises: a failure leaves the rows unconfirmed."""
-    refusal = why_not(manager, session, job)
+    refusal = why_not(session, job)
     if refusal is not None:
         skip(job, *refusal)
         return
@@ -375,11 +378,11 @@ async def run(manager: Any, job: Any, session: Any) -> None:
 
             def call(p: Plan = plan, w: fill_memory.Watch = watch) -> Loaded:
                 job.final_loads += 1  # final_check.loads on any path (MCP6-1)
-                return _load(manager, job, session, p, w)
+                return _load(jobs, job, session, p, w)
 
             try:
                 fut = await session_ops.start_op(session, call, wait_s(job),
-                                                  check=_load_check(manager, job, session))
+                                                  check=_load_check(job, session))
                 loaded = await asyncio.shield(fut)
             except NotNow as exc:  # nothing was loaded: the status says why (FILL4-2, -4, -8)
                 job.final_loaded = n == 2  # the document holds the text still, or the first load's
@@ -429,7 +432,7 @@ async def run(manager: Any, job: Any, session: Any) -> None:
                      CheckCause.SECOND_CHECK)
     except Exception as exc:  # pylint: disable=broad-exception-caught
         logger.warning("fill final load failed session=%s: %s", job.session_id, exc)
-        lost = await asyncio.to_thread(discard_if_poisoned, exc, session, manager, "fill final load")
+        lost = await asyncio.to_thread(discard_if_poisoned, exc, session, jobs.host, "fill final load")
         job.document_text = None
         _set(job, "not_confirmed", job.final_loads, str(exc).splitlines()[0] if str(exc) else type(exc).__name__,
              CheckCause.SESSION_LOST if lost else CheckCause.JOB_ERROR)

@@ -39,7 +39,7 @@ async def _until(pred: Any, limit: float = 5.0) -> None:
 def _server_stop(mgr: Any, job: Any) -> "asyncio.Task[bool]":
     """A server stop of a job (the job's error set at once, then ``cancel_job``)."""
     job.cancelled, job.error = True, WHY
-    return asyncio.get_running_loop().create_task(mgr.cancel_job(job.session_id))
+    return asyncio.get_running_loop().create_task(mgr.fill.cancel_job(job.session_id))
 
 
 def test_c2_a_delete_during_a_server_stop_waits_for_its_end_and_the_window_says_stopping() -> None:
@@ -55,11 +55,11 @@ def test_c2_a_delete_during_a_server_stop_waits_for_its_end_and_the_window_says_
         await _until(lambda: bool(sess.calls))
         stop = _server_stop(mgr, job)
         await asyncio.sleep(0.05)
-        window = mgr.fill_status(sess.session_id)
+        window = mgr.fill.fill_status(sess.session_id)
         t0 = time.time()
-        cancelled = await mgr.cancel_job(sess.session_id, sess, final=True)
+        cancelled = await mgr.fill.cancel_job(sess.session_id, sess, final=True)
         took = time.time() - t0
-        answer = mgr.fill_status(sess.session_id)
+        answer = mgr.fill.fill_status(sess.session_id)
         await stop
         return window, cancelled, took, answer
 
@@ -83,14 +83,14 @@ def test_c2_a_second_delete_and_a_release_wait_as_the_first_delete_does() -> Non
                                                                                   _cmd(1, "by", 1, 14)]})
         job = _start(mgr, sess, ONE, ONE_CMDS)
         await _until(lambda: bool(sess.calls))
-        first = asyncio.ensure_future(mgr.cancel_job(sess.session_id, sess, final=True))
+        first = asyncio.ensure_future(mgr.fill.cancel_job(sess.session_id, sess, final=True))
         await asyncio.sleep(0.05)
-        window = mgr.fill_status(sess.session_id)
-        second = asyncio.ensure_future(mgr.cancel_job(sess.session_id, sess, final=True))
-        release = asyncio.ensure_future(mgr.cancel_job(sess.session_id, sess))  # as the release route
+        window = mgr.fill.fill_status(sess.session_id)
+        second = asyncio.ensure_future(mgr.fill.cancel_job(sess.session_id, sess, final=True))
+        release = asyncio.ensure_future(mgr.fill.cancel_job(sess.session_id, sess))  # as the release route
         results = await asyncio.gather(first, second, release)
         ended = [job.status, job.ended.is_set()]
-        return window, results, ended, mgr.fill_status(sess.session_id)
+        return window, results, ended, mgr.fill.fill_status(sess.session_id)
 
     window, results, ended, body = asyncio.run(go())
     assert window["stopping"] is True and window["status"] == "running"
@@ -135,10 +135,10 @@ def test_c2_a_server_stop_the_job_s_own_loop_ends_first_waits_for_its_helper() -
         job.cancelled, job.error = True, WHY  # the loop sees it first: no cancel_job yet
         snapshots: List[Dict[str, Any]] = []
         while job.status not in TERMINAL:
-            snapshots.append(mgr.fill_status(sess.session_id))
+            snapshots.append(mgr.fill.fill_status(sess.session_id))
             await asyncio.sleep(0.02)
         first = job.to_dict()
-        stop = await mgr.cancel_job(sess.session_id)  # the stop's task, late: nothing left to do
+        stop = await mgr.fill.cancel_job(sess.session_id)  # the stop's task, late: nothing left to do
         await asyncio.sleep(0.6)
         return snapshots, first, stop, job.to_dict(), released
 

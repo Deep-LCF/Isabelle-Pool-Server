@@ -63,8 +63,8 @@ def _manager(sess: _Sess) -> Any:
     mgr = SessionManager()
     mgr._lru = OrderedDict({sess.session_id: sess})  # pylint: disable=protected-access
     mgr.cancelled: List[str] = []
-    mgr.cancel_job_nowait = mgr.cancelled.append
-    mgr.forget_job = lambda sid: None
+    mgr.fill.cancel_job_nowait = mgr.cancelled.append
+    mgr.fill.forget_job = lambda sid: None
     return mgr
 
 

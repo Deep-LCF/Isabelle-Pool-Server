@@ -49,7 +49,7 @@ def test_a_fill_helper_whose_prover_died_in_its_load_is_discarded_not_pooled() -
                          "max_total_s": 60.0, "text": "theory T imports Main begin\nend\n",
                          "cancelled": False, "session_id": SID, "stopped_by": None,
                          "error": None, "own_memory_error": None, "memory_scope": None})()
-    out = asyncio.run(st.acquire_siblings(sm, job, own, 1))
+    out = asyncio.run(st.acquire_siblings(sm.fill, job, own, 1))
     assert out == [] and released == [], released
     assert helper.session_id not in sm._lru  # pylint: disable=protected-access
     assert "killed by signal 9" in str(sm.missing(helper.session_id)), str(sm.missing(helper.session_id))
@@ -224,13 +224,13 @@ def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
     sm.slots.max_slots = 4
 
     async def go() -> Any:
-        job = sm.start_fill(own, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        job = sm.fill.start_fill(own, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                             max_total_s=60, provers="", parallel=2, isar=False, split=False)
         for _ in range(300):
             await asyncio.sleep(0.02)
             if job.status not in ("queued", "running"):
                 break
-        return sm.fill_status(own.session_id)
+        return sm.fill.fill_status(own.session_id)
 
     body = asyncio.run(go())
     assert helper.session_id not in sm._lru  # pylint: disable=protected-access  # dropped
@@ -278,7 +278,7 @@ def _on_step(s: Any, then: Any) -> None:
 
 def _until_over(sm: Any, own: Any, **kw: Any) -> Any:
     async def go() -> Any:
-        job = sm.start_fill(own, timeout_s=5, max_total_s=60, provers="", isar=False,
+        job = sm.fill.start_fill(own, timeout_s=5, max_total_s=60, provers="", isar=False,
                             split=False, **kw)
         for _ in range(300):
             await asyncio.sleep(0.02)
@@ -361,7 +361,7 @@ def test_a_helpers_memory_death_in_a_step_stops_the_job_memory_error(monkeypatch
     _on_step(own, lambda: time.sleep(0.3))  # the own session's step lives
     _on_step(helper, lambda: help_world.cur.die(1, (W.ROS, W.FTR)))  # the helper's dies of memory
     _until_over(sm, own, text=text, commands=commands, parallel=2)
-    body = sm.fill_status(own.session_id)
+    body = sm.fill.fill_status(own.session_id)
     assert body["stopped_by"] == "memory_error" and body.get("memory_scope") == "prover_cap", body
 
 
