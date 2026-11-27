@@ -10,8 +10,7 @@ Two fields, each word defined here once (a caller acts on the field, never on a 
   first end that stops a job names it (``mark_stopped``); a later one does not change it.
 - ``final_check.cause``: why the final check did not run or did not confirm (``CheckCause``);
   null when it confirmed or was not needed. The words of an end that stops the job are the same
-  words as in ``stopped_by``. Memory being critical is not a memory error: ``memory_critical``
-  says the tier alone kept the load from starting, ``memory_error`` that a memory error did.
+  words as in ``stopped_by``.
 
 A row's ``cut_by`` (fifth fix round C3; ``fill_results.row_facts``) is one of these words too: the
 ``StoppedBy`` word of the end that left some of the row's work untried (a cancel, a release, a
@@ -29,8 +28,7 @@ from typing import Any, Dict, Optional
 class StoppedBy(str, Enum):
     """Who stopped a fill job (``stopped_by``)."""
 
-    MEMORY_ERROR = "memory_error"  # a memory error: a suspension's stop (at critical), or the
-    #                                job's prover ran out of store and died
+    MEMORY_ERROR = "memory_error"  # the job's prover ran out of store and died
     CANCEL = "cancel"              # DELETE …/fill_sorries
     RELEASE = "release"            # POST …/release
     CLOSE = "close"                # DELETE …/sessions/{id} (its lease or the admin token)
@@ -43,9 +41,7 @@ class CheckCause(str, Enum):
     """Why the final check did not run or did not confirm (``final_check.cause``)."""
 
     MAX_TOTAL_S = "max_total_s"          # the job's wall budget ran out before a load or a check
-    MEMORY_CRITICAL = "memory_critical"  # the tier was critical (memory management on); no
-    #                                      memory error happened
-    MEMORY_ERROR = StoppedBy.MEMORY_ERROR.value  # a memory error: its own load's, or a suspension
+    MEMORY_ERROR = StoppedBy.MEMORY_ERROR.value  # a memory error of the job's own load or prover
     RELEASE = StoppedBy.RELEASE.value
     CLOSE = StoppedBy.CLOSE.value
     REAP = StoppedBy.REAP.value

@@ -107,6 +107,28 @@ class Refused(SessionError):
         return dict(self._extra)
 
 
+class HeaderTimedOut(SessionError):
+    """A theory header whose own step budget expired (``SessionError.timed_out``): the step was
+    undone (``state``: rolled back, or the load's reset), so no verdict on the imports; a larger
+    timeout may help. The route adds the memory facts every timed-out answer carries."""
+    status = 504
+    error_word = "header_timed_out"
+    state = State.ROLLED_BACK
+    retry = Retry.LARGER_TIMEOUT
+
+    def __init__(self, message: str, state: State = State.ROLLED_BACK,
+                 facts: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(error=message, state=state, retry=Retry.LARGER_TIMEOUT)
+        self._facts = dict(facts or {})
+
+    def extra(self) -> Dict[str, Any]:
+        return dict(self._facts)
+
+    def with_facts(self, facts: Dict[str, Any]) -> "HeaderTimedOut":
+        """The same answer with ``facts`` (``memory_state``, ``heap_mb``, ``probe_age_s``)."""
+        return HeaderTimedOut(str(self.error or self), self.state, {**self._facts, **facts})
+
+
 class SessionNotFound(SessionError):
     status = 404
     error_word = "session_not_found"
@@ -131,6 +153,25 @@ class SessionGone(SessionNotFound):
         return dict(self._extra)
 
 
+class ProverEnded(SessionGone):
+    """The session's prover was found ended by the memory hooks around a backend call
+    (``memory.memory_hooks``): the session was discarded, and ``verdict`` is the judge's answer
+    (``memory.prover_judge``). A 404 ``session_gone``; the three routes that report a failed run
+    in their result answer a 200 from the verdict instead."""
+    status = 404
+    error_word = "session_gone"
+    state = State.DISCARDED
+    retry = Retry.NEW_SESSION
+
+    def __init__(self, message: str, verdict: Any = None) -> None:
+        super().__init__(message)
+        self.verdict = verdict
+
+    def extra(self) -> Dict[str, Any]:
+        """The judge's fields (``killed_by``, ``memory_cause``, ``memory_record``, ``call_ran``)."""
+        return {**super().extra(), **(self.verdict.fields() if self.verdict is not None else {})}
+
+
 class SessionPoisoned(SessionNotFound):
     """A Py4J network error on a worker call: the JVM's state for this session is
     unknown, so the session is refused and discarded (REPL-23, decision D11)."""
@@ -141,6 +182,20 @@ class SessionPoisoned(SessionNotFound):
 
     def extra(self) -> Dict[str, Any]:
         return {"error_kind": "session_poisoned"}
+
+
+class ResetStartFailed(SessionPoisoned):
+    """A reset stopped the old prover and the JVM raised while it started the new one: no prover
+    runs. ``line`` is Isabelle's line of the failure. Inside the memory hooks it is judged as the
+    prover's death (``memory_hooks``); outside them it answers as ``SessionPoisoned``."""
+    status = 404
+    error_word = "session_poisoned"
+    state = State.DISCARDED
+    retry = Retry.NEW_SESSION
+
+    def __init__(self, message: str, line: str = "") -> None:
+        super().__init__(message)
+        self.line = line
 
 
 class BackendTimeout(SessionError, TimeoutError):
@@ -309,6 +364,24 @@ class MemoryPressure(PoolExhausted):
         facts.setdefault("memory_scope", "container")  # an admission refusal: no room (B1)
         facts.setdefault("check", MEMORY_CHECK)  # B2
         return facts
+
+
+class ProverDiedOfMemory(MemoryPressure):
+    """The session's prover was found dead of memory by the memory hooks (the judge's memory
+    death): 503 ``memory_pressure``, ``state: discarded``; ``verdict`` is the judge's answer."""
+    status = 503
+    error_word = "memory_pressure"
+    state = State.DISCARDED
+    retry = Retry.UNKNOWN
+
+    def __init__(self, message: str | None = None, *, verdict: Any = None,
+                 facts: dict[str, object] | None = None) -> None:
+        super().__init__(message, facts=facts)
+        self.verdict = verdict
+
+
+#: The two answers of a prover found ended (``memory.memory_hooks``).
+PROVER_ENDED = (ProverEnded, ProverDiedOfMemory)
 
 
 class SessionLeaseError(SessionError):

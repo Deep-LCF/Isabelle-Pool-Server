@@ -18,7 +18,7 @@ from server.app.api.v1.schemas.heap_models import (  # noqa: F401  pylint: disab
     HeapGroupsResponse, HeapListResponse, HeapManifestResponse, HeapTheoryFile,
 )
 from .answer_fields import (ANSWER_ERROR, ANSWER_NOTE, ANSWER_RETRY, ANSWER_STATE, BIGSTEP_TIMEOUT,
-                            NO_WALK)
+                            NO_WALK, TIMEOUT_HEAP_MB, TIMEOUT_MEMORY_STATE, TIMEOUT_PROBE_AGE)
 # The sledgehammer models live in automation_models.py (size gate); re-exported for older imports.
 from .automation_models import (  # noqa: F401  pylint: disable=unused-import
     SledgehammerAtRequest, SledgehammerAtResponse, SledgehammerRequest, SledgehammerResponse)
@@ -216,6 +216,26 @@ _ORACLES = ("The facts the text added that rest on an oracle, with the oracles' 
             "that failed is null too (used_sorry is then true).")
 
 
+#: The fields of a prover found ended (``memory.prover_judge``); null otherwise.
+PROVER_KILLED_BY = ("'signal_9' when the session's own prover was killed by signal 9 (its "
+                    "recorded return code 137, whatever the verdict); else null (a gateway's kill "
+                    "is gateway_killed_by).")
+PROVER_GATEWAY_KILLED_BY = ("'signal_9' when the gateway JVM, which holds every session, was "
+                            "killed by signal 9 and the session's prover ended with it; else null.")
+PROVER_MEMORY_CAUSE = ("Why the prover's end counts as memory: 'poly_ml_out_of_store' (Poly/ML's "
+                       "own out-of-store record), 'kernel_oom_kill' (a kill by signal 9 with the "
+                       "cgroup's OOM-kill count risen since the prover was last seen alive), "
+                       "'gateway_out_of_memory'; 'unknown' when the server cannot tell whether "
+                       "memory caused the end (a kill by signal 9 whose sender it cannot tell, or "
+                       "a reset's new prover that did not start; no memory error); null "
+                       "otherwise.")
+PROVER_MEMORY_RECORD = ("'unreadable' when the server could not read the prover's memory record "
+                        "(Poly/ML's out-of-store lines), so it cannot tell whether the end was "
+                        "memory; else null.")
+PROVER_CALL_RAN = ("false when the prover had already ended before this call ran (nothing of "
+                   "the call ran); true when it ended during the call; null otherwise.")
+
+
 class DocumentLoadResponse(BaseModel):
     success: bool
     theory: str
@@ -223,11 +243,11 @@ class DocumentLoadResponse(BaseModel):
     error: str | None = None
     error_kind: str | None = Field(
         default=None,
-        description="'memory' | 'prover_died' | 'probe_failed' (the report's proof_open / "
-        "pending_qed are null: a post-report probe failed) | None (see CommandResponse).",
+        description="'prover_died' | 'probe_failed' (the report's proof_open / pending_qed are "
+        "null: a post-report probe failed) | 'session_poisoned' | None (see CommandResponse).",
     )
     execution_time: float
-    used_sorry: bool = Field(default=False, description=_USED_SORRY)
+    used_sorry: Optional[bool] = Field(default=False, description=_USED_SORRY)
     oracles: Optional[List[OracleRow]] = Field(default_factory=list, description=_ORACLES)
     failed_proofs: Optional[List[FailedProofRow]] = Field(default_factory=list,
                                                           description=_FAILED_PROOFS)
@@ -235,6 +255,14 @@ class DocumentLoadResponse(BaseModel):
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)
     retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
     note: Optional[str] = Field(default=None, description=ANSWER_NOTE)
+    memory_state: Optional[str] = Field(default=None, description=TIMEOUT_MEMORY_STATE)
+    heap_mb: Optional[float] = Field(default=None, description=TIMEOUT_HEAP_MB)
+    probe_age_s: Optional[float] = Field(default=None, description=TIMEOUT_PROBE_AGE)
+    killed_by: Optional[str] = Field(default=None, description=PROVER_KILLED_BY)
+    memory_cause: Optional[str] = Field(default=None, description=PROVER_MEMORY_CAUSE)
+    memory_record: Optional[str] = Field(default=None, description=PROVER_MEMORY_RECORD)
+    call_ran: Optional[bool] = Field(default=None, description=PROVER_CALL_RAN)
+    gateway_killed_by: Optional[str] = Field(default=None, description=PROVER_GATEWAY_KILLED_BY)
 
 
 _ML_MODE = ("The server's mode (MD2): 'strict' (ISABELLE_ALLOW_ML_COMMANDS=false; training "
@@ -248,9 +276,13 @@ class CommandResponse(BaseModel):
     error: str | None = None
     error_kind: str | None = Field(
         default=None,
-        description="Why the command failed when it was not a proof error: 'memory' (the ML "
-        "runtime ran out of memory) or 'prover_died' (the session's ML process is "
-        "gone; the session was discarded — open a new one). None otherwise.",
+        description="Why the command failed when it was not a proof error: 'prover_died' (the "
+        "session's ML process is gone, and its records show no memory death: a bare kill by "
+        "signal 9 says killed_by and memory_cause 'unknown'; the session was discarded — open a "
+        "new one), 'probe_failed', 'session_poisoned'. None otherwise. A memory error (Poly/ML's "
+        "out-of-store line, or a prover killed by signal 9 while the cgroup's OOM-kill count rose) "
+        "is no 200: it answers 503 memory_pressure. A big-step build says 'memory' only for a "
+        "kernel kill, which the route answers as 503 too.",
     )
     subgoal_error: str | None = None
     subgoals: List[str]
@@ -267,6 +299,14 @@ class CommandResponse(BaseModel):
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)
     retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
     note: Optional[str] = Field(default=None, description=ANSWER_NOTE)
+    memory_state: Optional[str] = Field(default=None, description=TIMEOUT_MEMORY_STATE)
+    heap_mb: Optional[float] = Field(default=None, description=TIMEOUT_HEAP_MB)
+    probe_age_s: Optional[float] = Field(default=None, description=TIMEOUT_PROBE_AGE)
+    killed_by: Optional[str] = Field(default=None, description=PROVER_KILLED_BY)
+    memory_cause: Optional[str] = Field(default=None, description=PROVER_MEMORY_CAUSE)
+    memory_record: Optional[str] = Field(default=None, description=PROVER_MEMORY_RECORD)
+    call_ran: Optional[bool] = Field(default=None, description=PROVER_CALL_RAN)
+    gateway_killed_by: Optional[str] = Field(default=None, description=PROVER_GATEWAY_KILLED_BY)
 
 
 class ProofStateResponse(BaseModel):
@@ -344,6 +384,9 @@ class DiagnosticResponse(BaseModel):
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)  # a failure: unchanged
     retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
     execution_time: float
+    memory_state: Optional[str] = Field(default=None, description=TIMEOUT_MEMORY_STATE)
+    heap_mb: Optional[float] = Field(default=None, description=TIMEOUT_HEAP_MB)
+    probe_age_s: Optional[float] = Field(default=None, description=TIMEOUT_PROBE_AGE)
 
 
 class CommandMessage(BaseModel):
@@ -480,14 +523,15 @@ class ChunkVerifyResponse(BaseModel):
                     "discharged and only the closing `qed` is missing. Submit a bare `qed` "
                     "chunk to finish; do NOT start new proof work.",
     )
-    used_sorry: bool = Field(
+    used_sorry: Optional[bool] = Field(
         default=False,
         description="True if the chunk contains a `sorry` or `oops` command (detected on the "
                     "PARSED commands, so occurrences in comments/strings don't count), or a fact "
                     "it added rests on `sorry`, also one made in an earlier chunk (U16), or, in "
                     "the permissive mode, on a proof that failed (failed_proofs). Such a "
                     "theorem is NOT actually proved. A genuinely proved chunk has success=True, "
-                    "proof_open=False, and used_sorry=False.",
+                    "proof_open=False, and used_sorry=False. Null when no check ran (the chunk's "
+                    "prover ended: error_kind prover_died).",
     )
     timed_out: bool = Field(description="True if the overall wall budget elapsed.")
     stuck_line: int | None = Field(
@@ -507,15 +551,22 @@ class ChunkVerifyResponse(BaseModel):
     )
     error_kind: str | None = Field(
         default=None,
-        description="'memory' when a command failed because the ML runtime ran out of "
-        "memory, 'prover_died' when the session's ML process is gone (session "
-        "discarded), 'probe_failed' when a post-report probe failed and the chunk was "
+        description="'prover_died' when the session's ML process is gone (session "
+        "discarded; a memory error answers 503 memory_pressure instead), 'probe_failed' when a post-report probe failed and the chunk was "
         "rolled back (retry it), 'session_poisoned' when that rollback failed too (state "
         "unknown; session discarded), None for ordinary proof errors / success.",
     )
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)
     retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
     note: Optional[str] = Field(default=None, description=ANSWER_NOTE)
+    memory_state: Optional[str] = Field(default=None, description=TIMEOUT_MEMORY_STATE)
+    heap_mb: Optional[float] = Field(default=None, description=TIMEOUT_HEAP_MB)
+    probe_age_s: Optional[float] = Field(default=None, description=TIMEOUT_PROBE_AGE)
+    killed_by: Optional[str] = Field(default=None, description=PROVER_KILLED_BY)
+    memory_cause: Optional[str] = Field(default=None, description=PROVER_MEMORY_CAUSE)
+    memory_record: Optional[str] = Field(default=None, description=PROVER_MEMORY_RECORD)
+    call_ran: Optional[bool] = Field(default=None, description=PROVER_CALL_RAN)
+    gateway_killed_by: Optional[str] = Field(default=None, description=PROVER_GATEWAY_KILLED_BY)
 
 class ParseTheoryHeaderRequest(BaseModel):
     text: str

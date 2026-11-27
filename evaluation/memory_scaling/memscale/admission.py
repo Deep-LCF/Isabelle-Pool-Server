@@ -7,12 +7,13 @@ would admit the call, and then tries **once**. The read is a poll of the facts, 
 the call: it runs every ``ADMIT_POLL_S`` seconds for at most ``ADMIT_MAX_S`` seconds, and a bound
 reached is recorded as such (the call is then not tried). Users: memscale's E3 recovery (a new
 session: ``admission.sessions[<field>].admit``) and T6's larger-budget advance (a step on the
-file's own session: ``step_admits``, the session's own ``suspended`` and the tier).
+file's own session: ``step_admits``; a step is never refused for memory, so it admits whenever
+the server gives the facts).
 
 The facts (``GET /api/v1/memory``, main builder, rounds 4 and 5): ``admission: {enforced,
-sessions: {<field>: {admit, headroom_mb}}, build: {admit, headroom_mb}}``, ``suspension: {active,
-since, cause, sessions_marked}`` (server-wide, a summary: never a gate), and ``suspended`` in each
-session row (``sessions``, ``leased``, ``evictable``).
+sessions: {<field>: {admit, reason}}, build: {admit}}`` and the session rows (``sessions``,
+``leased``, ``evictable``). Since the memory round (2026-11-25) a memory error answers its own
+call only: no session is ever suspended, so no row says ``suspended``.
 
 No word, no try (owner, 2026-11-23, Q6 (ii) (a)): an IPS server whose ``GET /api/v1/memory``
 has no ``admission`` is older than these facts, a wrong setup. ``require_facts`` refuses it
@@ -33,9 +34,8 @@ ADMIT_POLL_S = 5.0
 #: The longest wait for the server's word (s); reached, the call is not tried.
 ADMIT_MAX_S = 600.0
 #: The server's default field (``ISABELLE_DEFAULT_FIELD``'s default). Its admission row stands
-#: for a heap that has no row of its own: the server lists a row per field with a memory
-#: estimate and the default field, and sizes any other heap by its default session estimate
-#: (2048 MB, the default field's own estimate by default; re-audit EVAL3-4).
+#: for a heap that has no row of its own: the server lists the default field's row and the
+#: field asked for (``?field=``), and every row reads the same reading (re-audit EVAL3-4).
 SERVER_DEFAULT_FIELD = "HOL"
 
 Facts = Dict[str, Any]
@@ -49,8 +49,9 @@ def _admit_row(rows: Any, key: str) -> Optional[bool]:
 def session_fact(facts: Facts, field: str) -> Tuple[Optional[bool], Optional[str]]:
     """Would the server admit a new session of ``field`` now, and which fact says so.
 
-    ``admission.sessions[field]`` is the create path's own plan run dry (round 5, B3; the
-    replacement round M3: the relief by closing idle unleased sessions, the pool size). A heap with no row
+    ``admission.sessions[field]`` is read from the server's reading alone (the memory round,
+    design (B)): the pool size and the reading, with no close counted, so at critical it says
+    ``False`` where a create, which runs the relief first, may then be admitted. A heap with no row
     is not "no facts" (re-audit EVAL3-4): the default field's row answers for it, else the
     build's row, and the fact's name says which. (None, None): no ``admission`` at all, a
     server older than these facts."""
@@ -78,38 +79,18 @@ def session_admits(facts: Facts, field: str) -> Optional[bool]:
     return session_fact(facts, field)[0]
 
 
-def _session_row(facts: Facts, session_id: str) -> Optional[Dict[str, Any]]:
-    """The session's own row: ``sessions`` (every pool session), else the capped ``leased`` /
-    ``evictable`` rows (which carry ``suspended`` too since round 5, B6)."""
-    for key in ("sessions", "leased", "evictable"):
-        for row in facts.get(key) or []:
-            if isinstance(row, dict) and row.get("session_id") == session_id:
-                return row
-    return None
-
-
 def step_admits(facts: Facts, session_id: str) -> Optional[bool]:
-    """Would the server run a step on ``session_id`` now? The server's own rule for that
-    session's next call (``memory_suspension.admit``; re-audit EVAL3-1): a session whose own row
-    says ``suspended`` refuses a call that adds text while the tier (``state``) is ``critical``,
-    and below critical the call runs (and ends the mark); a session not marked has no memory
-    check on a step. So False only for ``suspended`` at ``critical``. The server-wide
-    ``suspension.active`` is never read: another session's mark says nothing about this one.
-    With memory management off (``admission.enforced`` false) there is no suspension. A session
-    missing from the rows is not in the pool: no suspension holds it (its step answers 404).
-    None: a server without these facts (no ``admission``, no ``sessions`` list, or rows without
-    ``suspended``)."""
+    """Would the server run a step on ``session_id`` now? The server's rule for a step on a
+    session the caller holds: no memory check (the memory round, sub-decision ①: a memory error
+    answers its own call only, so no session is ever suspended; only a Sledgehammer call, which
+    T6 does not make, is refused at critical). True whenever the server gives
+    its memory facts (``admission`` and the ``sessions`` list); a session missing from the rows
+    is not in the pool (its step answers 404). None: a server without these facts."""
+    del session_id  # no per-session rule: kept for the callers' signature
     adm = facts.get("admission")
     if not isinstance(adm, dict) or not isinstance(facts.get("sessions"), list):
         return None
-    if adm.get("enforced") is False:
-        return True
-    row = _session_row(facts, session_id)
-    if row is None:
-        return True
-    if "suspended" not in row:
-        return None
-    return not (bool(row["suspended"]) and facts.get("state") == "critical")
+    return True
 
 
 class FactsRefused(Exception):
@@ -161,7 +142,7 @@ class Gate:
     read_errors: int
     poll_s: float
     max_s: float
-    last: Optional[Facts] = None  # the last facts read: tier, admission, suspension
+    last: Optional[Facts] = None  # the last facts read: tier and admission
     fact: Optional[str] = None  # which fact the last read was judged by (``which``)
 
     @property
@@ -175,7 +156,7 @@ class Gate:
 
 
 def _last(facts: Facts) -> Facts:
-    return {k: facts.get(k) for k in ("state", "admission", "suspension")}
+    return {k: facts.get(k) for k in ("state", "admission")}
 
 
 async def wait_until_admitted(

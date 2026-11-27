@@ -77,6 +77,8 @@ def test_the_tip_sledgehammer_names_the_poisoning(api, monkeypatch) -> None:  # 
 
 
 class _Discards:
+    gateway = None  # the pool's gateway JVM: none in this fake
+
     def __init__(self) -> None:
         self.discarded: List[str] = []
 

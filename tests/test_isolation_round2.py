@@ -127,10 +127,9 @@ def test_a1_the_claim_reaches_the_operation_through_fastapi(world: Any, monkeypa
 # --- A2 (ISO-1): fill_in_flight is checked under the same lock as the document change ----------
 
 
-@pytest.mark.parametrize("adding", [False, True], ids=["editing_claim", "adding_claim"])
-def test_a2_a_put_that_passed_its_check_before_the_fill_post_runs_nothing(adding: bool) -> None:
-    """``adding``: the claim a PUT has since round 2 decision 1 (``AddingSession``: edits, then
-    adds); ``claim_adds`` must keep ``edits`` (round 2 fixes E2, ISO2-2)."""
+def test_a2_a_put_that_passed_its_check_before_the_fill_post_runs_nothing() -> None:
+    """A PUT's claim (``EditingSession``) that passed its check before the fill POST runs nothing
+    once the POST holds the document."""
     async def go() -> Any:
         sm, sess = _manager()
         _s, _r, lease = await sm.acquire_session(theories=["Main"], field="HOL")
@@ -155,8 +154,6 @@ def test_a2_a_put_that_passed_its_check_before_the_fill_post_runs_nothing(adding
 
         # PUT …/document: its dependencies pass now (no job, no fill_loading); its own context
         put_sess = deps.editing_session(deps.leased_session(str(sess.session_id), lease, sm))
-        if adding:
-            session_ops.claim_adds()
         put_ctx = contextvars.copy_context()
         # the fill POST arrives in its own request: fill_loading, the lock, its load starts
         deps.leased_session(str(sess.session_id), lease, sm)
@@ -331,47 +328,3 @@ def test_iso2_2_the_old_holders_late_fill_post_marks_nothing_while_b_is_busy() -
     marked, b_put, a_answer = asyncio.run(go())
     print("ISO2-2 A's late fill POST: marked B", marked, "| B's PUT:", b_put, "| A:", a_answer)
     assert not marked and b_put == "passes" and a_answer == "SessionLeaseError"
-
-
-def test_iso2_2_a_memory_errors_kept_run_reset_is_not_judged_by_the_failing_request() -> None:
-    """``suspend_all`` starts each kept-run reset as a task, which copies the failing request's
-    context (lease A, edits, adds). The reset runs as no request (``no_request`` in
-    ``memory_suspension._reset_kept``): B's kept run is reset, not refused by A's claim (the
-    reviewer's probe P2). Memory is critical, so the server-wide part runs."""
-    from server.app.errors import State  # pylint: disable=import-outside-toplevel
-    from server.app.services import memory_suspension  # pylint: disable=import-outside-toplevel
-
-    async def go() -> Any:
-        sm, mine = _manager()
-        other = tir._session(sm)  # pylint: disable=protected-access
-        sm.memory_facts = lambda *a, **k: {"state": "critical"}  # type: ignore[method-assign]
-        sm.memory.last_state = "critical"
-        sm.memory_management_enabled = True  # a suspension needs it (second fix round B5, Q8)
-        got = [await sm.acquire_session(theories=["Main"], field="HOL") for _ in range(2)]
-        lease_of = {g[0].session_id: g[2] for g in got}
-        other.background_since = time.time() - 5.0  # B's kept run still runs
-        type(other.backend.raw).node_settled = lambda _self, _ms: False
-        a_ctx = contextvars.Context()
-
-        def a_claim() -> None:  # what AddingSession leaves in A's request: lease, edits, adds
-            deps.editing_session(
-                deps.leased_session(str(mine.session_id), lease_of[mine.session_id], sm))
-            session_ops.claim_adds()
-
-        a_ctx.run(a_claim)
-        before = other.backend.resets
-
-        async def a_request() -> Any:  # A's step route after its operation: the 503 path
-            return await memory_suspension.failed(sm, what="a step", state=State.UNCHANGED,
-                                                  error_text="*** Out of memory")
-
-        await asyncio.create_task(a_request(), context=a_ctx)
-        for _ in range(500):
-            if other.backend.resets != before and not session_ops.busy(other):
-                break
-            await asyncio.sleep(0.01)
-        return other.backend.resets - before, other.background_since
-
-    resets, since = asyncio.run(go())
-    print("ISO2-2 B's kept run reset by A's memory error:", resets, "| background_since:", since)
-    assert resets == 1 and since is None

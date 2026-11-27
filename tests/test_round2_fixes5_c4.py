@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 
 from server.app.dependencies import get_session_manager
 from server.app.main import app
-from server.app.services import memory_suspension
+from server.app.memory import memory_error
 from server.app.strict import strict_steps
 from tests import test_fill_routes as tfr
 from tests import test_isolation_round as tir
@@ -76,8 +76,8 @@ def test_fillend6_3_a_strict_split_reload_reads_its_memory_error_first(monkeypat
     body = job.to_dict()
     assert sess.since  # Poly/ML's line was read
     assert not walked  # no strict walk ran on the reset document
-    assert getattr(mgr, "memory_suspension", None) is not None  # at critical: the server-wide part
-    assert body["stopped_by"] == "memory_error"
+    assert getattr(mgr, "memory_suspension", None) is None  # at critical too: the job's own error
+    assert body["stopped_by"] is None
     assert "ran out of memory" in body["error"] and "strict check could not run" not in body["error"]
     assert sess.resets == 1  # the document reset once, by the memory error
 
@@ -126,7 +126,7 @@ def test_fillend6_6_the_post_load_failing_with_only_the_store_line_is_a_memory_5
         def store_lines_since(self, since: float) -> List[str]:
             return [STORE] if since and since > 0 else []
 
-    monkeypatch.setattr(memory_suspension, "reset_document", lambda s, why: None)
+    monkeypatch.setattr(memory_error, "reset_document", lambda s, why: None)
     saved = app.router.lifespan_context
     app.router.lifespan_context = tfr._no_lifespan  # pylint: disable=protected-access
     mgr = tfr._Manager(_Oom())  # pylint: disable=protected-access

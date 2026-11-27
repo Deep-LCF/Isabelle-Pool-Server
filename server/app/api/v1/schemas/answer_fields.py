@@ -11,7 +11,8 @@ ANSWER_STATE = ("What the call left when it failed or did nothing: unchanged | r
                 "reset | discarded | unknown; null on success.")
 NO_WALK = ("null: no walk ran, as in every big-step answer (a build runs none: in the strict mode "
            "its check theory refuses sorry and every oracle; in the permissive mode the build's "
-           "own verdict holds, which the text can relax with quick_and_dirty; isolation B4).")
+           "own verdict holds, which the text can relax with quick_and_dirty; isolation B4), and "
+           "in a step, chunk or load whose prover ended (error_kind prover_died: no check ran).")
 # big-step's request budget (isolation B9: it had no bound and did not cover the waits; round 2
 # B3, owner Q2 = (c): a build that timed out without its full time is the server's error)
 BIGSTEP_TIMEOUT = (
@@ -29,3 +30,16 @@ BIGSTEP_TIMEOUT = (
 ANSWER_RETRY =("Whether a retry can help: safe | after_seconds | larger_timeout | change_input | "
                 "new_session | check_state | never | unknown (the server cannot tell; the caller "
                 "decides from the facts); null on success.")
+
+# A timed-out answer's memory facts (``memory/timeout_facts.py``): the server cannot tell why a run
+# was slow, so it gives what it has and the caller decides.
+TIMEOUT_MEMORY_STATE = (
+    "Only when retry is larger_timeout: the server's memory tier (ok | warning | critical | "
+    "unknown) on a fresh reading when the call ended. Neither the server nor Isabelle records why "
+    "a run was slow; this and the heap reading are the facts the server has, and the caller "
+    "decides whether a larger timeout or less memory pressure comes first. null otherwise.")
+TIMEOUT_HEAP_MB = (
+    "Only when retry is larger_timeout: the session's prover's latest ML heap (Poly/ML "
+    "size_heap, MB) from Isabelle's statistics stream; null when none was read, and for a "
+    "big-step build (no session).")
+TIMEOUT_PROBE_AGE = "The age (s) of that heap reading; null with heap_mb."

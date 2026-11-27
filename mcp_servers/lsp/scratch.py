@@ -29,6 +29,7 @@ import httpx
 from ..common import KIND_SCRATCH, SessionRegistry, ToolNames, is_discarded, is_lost, is_not_found
 from ..common.connections import close_when_free
 from ..common.memory_advice import contract_answer, parse_http_error
+from ..common.memory_facts import scope_lines
 from .config import Config
 
 log = logging.getLogger(__name__)
@@ -36,6 +37,11 @@ log = logging.getLogger(__name__)
 SCRATCH_GONE = ("The warm scratch session this call took was gone (see detail): nothing ran on "
                 "it, and the MCP dropped it, so your next call takes a fresh one. The MCP does "
                 "not repeat the call for you: whether to call again is yours to decide.")
+# ... an end found while the call ran on it (``call_ran: true``)
+SCRATCH_ENDED = ("The warm scratch session this call took ended while the call ran (see detail "
+                 "and the lines above): the MCP dropped it, so your next call takes a fresh one. "
+                 "The MCP does not repeat the call for you: whether to call again is yours to "
+                 "decide.")
 # a scratch call whose answer says ``state: discarded`` (its prover died; MCP4-1)
 SCRATCH_DISCARDED = ("The scratch session's prover died, so the server discarded it: the MCP "
                      "dropped it, and your next isabelle_run_code or isabelle_multi_attempt call "
@@ -44,14 +50,16 @@ SCRATCH_DISCARDED = ("The scratch session's prover died, so the server discarded
 
 def scratch_gone(exc: BaseException, tools: ToolNames) -> Dict[str, Any]:
     """The answer of a scratch call whose warm session the server lost (a 404, M3): the
-    server's contract fields when it sent them, with the scratch advice."""
+    server's contract fields when it sent them, the end's fields in words, and the scratch
+    advice (an end found while the call ran is not "nothing ran")."""
     info = parse_http_error(exc)
     if isinstance(info["body"].get("retry"), str):
         out = contract_answer(info, tools)
     else:
         out = {"detail": info["detail"]}
     out["error"] = out.get("error") or "session_gone"
-    out["advice"] = [SCRATCH_GONE]
+    ran = info["body"].get("call_ran") is True
+    out["advice"] = scope_lines(info["body"], tools) + [SCRATCH_ENDED if ran else SCRATCH_GONE]
     return out
 
 

@@ -91,15 +91,19 @@ class ReplBackend(Protocol):
     def local_facts(self) -> py4j.java_collections.JavaList[str]: ...
     def global_facts(self, limit: int) -> py4j.java_collections.JavaList[str]: ...
     def sledgehammer(self, timeout_s: int) -> py4j.java_collections.JavaList[str]: ...
-    # Memory facts of the session's ML process: pid (Linux) + Poly/ML runtime
-    # statistics as key -> value; empty before the first theory command.
-    def mem_stats(self) -> py4j.java_collections.JavaMap[str, str]: ...
+    # The prover's memory as Isabelle reports it (Scala Heap_Watch): its latest runtime
+    # statistics, "key=value" per line with age_ms ("" before the first post), and its pid,
+    # asked once at its start ("" when unknown). Reads in the JVM, no prover worker.
+    def ml_heap(self) -> str: ...
+    def ml_pid(self) -> str: ...
     def session_phase(self) -> str: ...
+    # Isabelle's record of how the prover ended: the return code of its Terminated phase,
+    # waiting up to wait_ms for it (-1 while it runs), and Isabelle's words for a code.
+    def prover_return_code(self, wait_ms: int) -> int: ...
+    def return_code_text(self, rc: int) -> str: ...
     # Poly/ML's out-of-store lines on the prover's stderr since an epoch-ms time,
     # "<ms>\t<line>" per line (round 2 fixes F2); a list read in the JVM.
     def store_lines_since(self, since_ms: int) -> str: ...
-    # A full GC of the ML heap by the PIDE protocol command ML_Heap.full_gc (F1).
-    def full_gc(self) -> None: ...
     def uncovered_imports(self, session_theories: str, requested: str) -> str: ...
 
     def get_proof_state(self) -> ReplResult: ...
@@ -173,10 +177,24 @@ class ReplBackendGatewayEntry(Protocol):
 def gateway_jvm_options(log_dir: Path) -> "list[str]":
     """IPS's own launch options of the gateway JVM (``isabelle scala`` passes each ``-J`` option
     to the JVM): its GC log (``ISABELLE_TOOL_JAVA_OPTIONS``, where ``ensure_settings.sh`` puts the
-    other JVMs' GC logs, does not reach it) and the uncommit delay the JVM step relies on (M5)."""
+    other JVMs' GC logs, does not reach it) and ZGC's uncommit delay
+    (``ISABELLE_GATEWAY_UNCOMMIT_DELAY_S``), so the heap the JVM frees itself goes back to the OS
+    soon. IPS never asks the JVM to collect (``docs/MEMORY.md``, "No GC lever")."""
     return [f"-J-XX:ZUncommitDelay={max(1, int(Memory.GATEWAY_UNCOMMIT_DELAY_S))}",
             f"-J-Xlog:gc*:file={log_dir.resolve()}/gateway-jvm-gc.log:time,uptime,level,tags:"
             "filecount=3,filesize=10M"]
+
+
+def exit_cause(rc: Optional[int]) -> str:
+    """The words for a gateway JVM process that ended with ``rc`` (``Popen.returncode``: a
+    negative code is the signal that killed it; 137 is 128 + 9 from the launcher's shell). A kill
+    names no sender: the kill rule's OOM-kill count says whether the kernel recorded one
+    (``memory.prover_judge``)."""
+    if rc is not None and rc < 0:
+        return f"the gateway JVM was killed by signal {-rc}"
+    if rc == 137:
+        return "the gateway JVM exited with code 137 (killed by signal 9)"
+    return f"the gateway JVM exited with code {rc}"
 
 
 class ReplBackendGatewayProcess:
@@ -188,6 +206,12 @@ class ReplBackendGatewayProcess:
     POLL_INTERVAL: float = Repl.GATEWAY_POLL_INTERVAL
     POLL_TIMEOUT: float = Repl.GATEWAY_POLL_TIMEOUT
     TERMINATE_WAIT: float = Repl.GATEWAY_TERMINATE_WAIT
+
+    #: Why the last liveness check judged the gateway dead (``is_alive``), in the server's
+    #: words; None while it is alive. Every session the replacement ends is told this.
+    death_cause: Optional[str] = None
+    death_memory: bool = False  # the JVM's own record says it ran out of memory (fatal_error)
+    death_killed: bool = False  # its process was killed by signal 9
 
     def __init__(self, read_timeout: Optional[float] = None) -> None:
         """``read_timeout``: the Py4J read timeout (s); the server passes the value derived
@@ -284,6 +308,8 @@ class ReplBackendGatewayProcess:
                 "and gateway-jvm-gc.log for the cause)",
                 self.process.returncode,
             )
+            self.death_cause = exit_cause(self.process.returncode)
+            self.death_memory, self.death_killed = False, self.process.returncode in (-9, 137)
             return False
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         try:
@@ -301,11 +327,20 @@ class ReplBackendGatewayProcess:
                     "gateway liveness probe answered false: %s",
                     reason or "Event_Timer wedged (docs/ISSUES.md Bug 9)",
                 )
+                self.death_cause = (
+                    f"the gateway JVM ran out of memory ({str(reason)[:300]})" if reason else
+                    "the gateway answered its liveness probe false (its Event_Timer is wedged)")
+                self.death_memory, self.death_killed = bool(reason), False
+            else:
+                self.death_cause, self.death_memory, self.death_killed = None, False, False
             return alive
         except Exception as e:
             logger.warning(
                 "gateway liveness probe failed: %s: %s", type(e).__name__, e
             )
+            self.death_cause = (f"the gateway did not answer its liveness probe within "
+                                f"{self.PROBE_TIMEOUT:g} s ({type(e).__name__})")
+            self.death_memory, self.death_killed = False, False
             return False
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
@@ -370,14 +405,6 @@ class ReplBackendGatewayProcess:
 
     def reap_fence(self) -> int:
         return int(self.entry.reap_fence())
-
-    def jvm_memory(self) -> "dict[str, int]":
-        """The gateway JVM's measured memory (Scala ``Jvm_Memory.facts``; M5)."""
-        return {str(k): int(v) for k, v in self.gateway.jvm.repl.Jvm_Memory.facts().items()}
-
-    def jvm_release(self) -> "dict[str, int]":
-        """A full GC in the gateway JVM, then its memory (Scala ``Jvm_Memory.release``; M5)."""
-        return {str(k): int(v) for k, v in self.gateway.jvm.repl.Jvm_Memory.release().items()}
 
     def reap_backends(self, live: "list[str]", fence: int) -> "list[str]":
         """Stop every tagged backend registered at or before ``fence`` whose tag

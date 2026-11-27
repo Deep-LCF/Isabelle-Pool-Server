@@ -145,9 +145,9 @@ class Repl:
     SETTLE_TIMEOUT_S: Final = float(os.getenv("ISABELLE_REPL_SETTLE_TIMEOUT", "60"))
     LOCAL_FACTS_TIMEOUT_S: Final    = int(os.getenv("ISABELLE_REPL_LOCAL_FACTS_TIMEOUT", "20"))
     GLOBAL_FACTS_TIMEOUT_MIN: Final = int(os.getenv("ISABELLE_REPL_GLOBAL_FACTS_TIMEOUT_MINUTES", "5"))
-    # Memory probe (REPL.ML isabelle_pool_server_mem) budget; the Scala side
-    # reads the same variable (Backend_Probes.MEM_BUDGET_MS). Small on purpose:
-    # the probe runs in the request path after ordinary commands.
+    # The bound on a prover's memory reads: the JVM's wait for the pid at the prover's start
+    # (Scala Heap_Watch.PID_BUDGET_MS) and Python's off-worker reads of the pid and the heap
+    # (memory/session_memory.py). Small on purpose: they run in the request path.
     MEM_TIMEOUT_S: Final = int(os.getenv("ISABELLE_REPL_MEM_TIMEOUT", "5"))
 
     GATEWAY_POLL_INTERVAL: Final    = float(os.getenv("ISABELLE_REPL_GATEWAY_POLL_INTERVAL", "0.1"))
@@ -173,7 +173,7 @@ class Repl:
 class Memory:
     # Python/cgroup-based memory management (server-side). The pressure %, the
     # available-memory floor, and the host-memory fallback are read from the
-    # container cgroup by server.app.services.memory_monitor.MemoryMonitor.
+    # container cgroup by server.app.memory.memory_monitor.MemoryMonitor.
     PRESSURE_THRESHOLD: Final   = float(os.getenv("ISABELLE_MEMORY_PRESSURE_THRESHOLD", "85.0"))
     # 512 (was 256): matches .env.example and the documented deployments.
     MIN_AVAILABLE_MB: Final = int(os.getenv("ISABELLE_MEMORY_MIN_AVAILABLE_MB", "512"))
@@ -185,10 +185,6 @@ class Memory:
     WARNING_THRESHOLD: Final = float(
         os.getenv("ISABELLE_MEMORY_WARNING_THRESHOLD", "70.0")
     )
-    # The per-session memory probe runs at most once per session per interval.
-    PROBE_MIN_INTERVAL_S: Final = float(
-        os.getenv("ISABELLE_MEMORY_PROBE_MIN_INTERVAL_S", "15")
-    )
     # Cap on the evictable / leased session lists in 503 bodies and /memory.
     FACTS_LIST_CAP: Final = int(os.getenv("ISABELLE_MEMORY_FACTS_LIST_CAP", "50"))
     # fill_sorries (plan 2026-10-18): per-sorry sledgehammer budget, wall bound of
@@ -198,50 +194,20 @@ class Memory:
     FILL_MAX_TOTAL_S: Final = float(os.getenv("ISABELLE_FILL_MAX_TOTAL_S", "600"))
     FILL_PARK_POLL_S: Final = float(os.getenv("ISABELLE_FILL_PARK_POLL_S", "5"))
     FILL_SAMPLE_S: Final = float(os.getenv("ISABELLE_FILL_SAMPLE_S", "2"))
-    # Budget admission (batch 3): expected resident size of a NEW session by
-    # Isabelle session/field ("HOL=2048,HOL-Analysis=4096"; unknown fields use
-    # SESSION_ESTIMATE_MB), and of one `isabelle build` process. A create or
-    # build is admitted only if used + reserved (in-flight creates and builds)
-    # + estimate stays under the pressure threshold and the available floor.
-    SESSION_ESTIMATES: Final = os.getenv(
-        "ISABELLE_MEMORY_SESSION_ESTIMATES",
-        "HOL=2048,HOL-Library=3072,HOL-Analysis=4096",
-    )
-    BUILD_ESTIMATE_MB: Final = int(
-        os.getenv("ISABELLE_MEMORY_BUILD_ESTIMATE_MB", "4096")
-    )
     # Sweep interval while the tier is warning/critical (the normal interval is
     # ISABELLE_CLEANUP_INTERVAL).
     WARNING_SWEEP_INTERVAL_S: Final = float(
         os.getenv("ISABELLE_MEMORY_WARNING_SWEEP_INTERVAL_S", "10")
     )
-    # The heads ("|"-separated, case-sensitive) of an error message that mean the ML
-    # runtime ran out of memory: a message counts only when its own first line begins with
-    # one, never when a printed goal or term contains it (success_checker.classify_error_kind;
-    # round 2 fixes A1).
-    ERROR_PATTERNS: Final = tuple(
-        p
-        for p in os.getenv(
-            "ISABELLE_MEMORY_ERROR_PATTERNS",
-            "Out of memory|Run out of store|exception Size raised",
-        ).split("|")
-        if p
-    )
-    # Capacity sanity check at startup (server/app/services/memory_policy.py):
-    # expected resident size of one session, the hard per-process ML heap cap
-    # (the same ISABELLE_ML_MAXHEAP_MB the entrypoint writes into the Isabelle
-    # user settings — read here for the check only; Python never enforces it)
-    # and the gateway JVM's launcher-default heap (-Xmx4g, docs/ISSUES.md Bug 11).
-    SESSION_ESTIMATE_MB: Final = int(
-        os.getenv("ISABELLE_MEMORY_SESSION_ESTIMATE_MB", "2048")
-    )
+    # Capacity sanity check at startup (server/app/memory/memory_policy.py): the hard
+    # per-process ML heap cap (the same ISABELLE_ML_MAXHEAP_MB the entrypoint writes into the
+    # Isabelle user settings: read here for the check only; Poly/ML enforces it).
     ML_MAXHEAP_MB: Final = int(os.getenv("ISABELLE_ML_MAXHEAP_MB", "9216"))
-    JVM_HEAP_MB: Final = 4096
     SERVER_START_RETRIES: Final = int(os.getenv("ISABELLE_SERVER_START_RETRIES", "5"))
 
     # The gateway JVM's uncommit delay (ZGC's ZUncommitDelay), set in IPS's own gateway launch
-    # options: free heap pages go back to the OS this long after a GC frees them (the JDK's default
-    # is 300 s). The sweep's JVM step (L1, at warning and critical) runs that GC (M5).
+    # options: free heap pages go back to the OS this long after the JVM's own GC frees them (the
+    # JDK's default is 300 s). IPS never asks the JVM to collect.
     GATEWAY_UNCOMMIT_DELAY_S: Final = int(os.getenv("ISABELLE_GATEWAY_UNCOMMIT_DELAY_S", "30"))
 
 class Timeouts:

@@ -25,6 +25,7 @@ import isabelle._
 class ReplBackend(show_states: Boolean, enable_cache: Boolean = false, max_cache_size: Int = 10, protected val initial_thys: List[String] = List("$ISABELLE_REPL_HOME/thys/IsabelleREPL"), session_manager: Option[Session_Manager] = None, protected val field: String = "HOL", protected val session_dirs: List[String] = Nil)
     extends Backend_Lifecycle
     with Backend_Probes
+    with Backend_Memory
     with Backend_Chunk_Ops
     with Backend_File_Ops {
   // protected (not private) so the mixed-in traits can reach them via the

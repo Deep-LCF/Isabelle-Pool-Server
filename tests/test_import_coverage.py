@@ -19,6 +19,7 @@ from server.app.api.v1.routes import execution  # noqa: E402
 from server.app.dependencies import get_session_manager  # noqa: E402
 from server.app.errors import HeaderFailed, SessionError, SessionNotFound  # noqa: E402
 from server.app.main import app  # noqa: E402
+from server.app.memory.prover_records import ProverEndState  # noqa: E402
 from server.app.smallstep.import_coverage import (  # noqa: E402
     as_header_failed,
     uncovered_imports,
@@ -57,6 +58,7 @@ class _Session:
         self.backend = _Backend(answer)
         self.entered = []
         self.fail = fail
+        self.prover_end_state = ProverEndState()  # the prover's end state, as a session keeps it
 
     def enter_thy(self, name, timeout=None, imports=None):
         if self.fail is not None:
@@ -105,17 +107,22 @@ def test_a_rejected_header_is_header_failed_and_nothing_else_is():
     assert isinstance(out, HeaderFailed) and str(out).startswith(HEADER)
     assert "not begun" in str(out) and out.state.value == "unchanged"  # nothing was inserted (G10)
     for keep in (
-        SessionError(error="theory header failed: timed out (still running at line 1)"),
-        SessionError(error="theory header failed: Out of memory"),
         SessionError(error="TimeoutError: Backend call timed out after 30.0s"),
         SessionNotFound("theory header failed: session gone"),
     ):
         assert as_header_failed(keep) is keep
+    flagged = SessionError(error="theory header failed: timed out (still running at line 1)")
+    flagged.timed_out = True  # the header step's own flag decides, never its text
+    timed = as_header_failed(flagged)
+    assert timed.status == 504 and timed.state.value == "rolled_back"  # its own budget: rolled back
+    assert timed.retry.value == "larger_timeout"
+    worded = as_header_failed(SessionError(error="theory header failed: its ML timed out"))
+    assert isinstance(worded, HeaderFailed), worded  # a text that only says "timed out": 422
 
 
 @pytest.fixture()
 def route(monkeypatch):
-    def run_hooks(fn, session, manager):
+    def run_hooks(fn, session, manager, call=None):
         return fn(), None
 
     monkeypatch.setattr(execution, "run_with_memory_hooks", run_hooks)
@@ -170,12 +177,13 @@ def test_enter_theory_answers_422_for_a_header_isabelle_rejects(route):
         body["error"] == "header_failed"
         and "Cannot load theory file" in body["message"]
     )
-    timed = _Session(
-        ["Main"], "", fail=SessionError(error="theory header failed: timed out")
-    )
+    flagged = SessionError(error="theory header failed: timed out")
+    flagged.timed_out = True  # the header step's own budget expired
+    timed = _Session(["Main"], "", fail=flagged)
     r = route(timed).post(
         f"/api/v1/sessions/{SID}/enter_theory/T",
         json={"imports": ["Main"]},
         headers=LEASE,
     )
-    assert r.status_code == 500  # a timeout is not the client's input
+    assert r.status_code == 504  # a timeout is not the client's input: rolled back, larger timeout
+    assert r.json()["retry"] == "larger_timeout" and r.json()["state"] == "rolled_back"

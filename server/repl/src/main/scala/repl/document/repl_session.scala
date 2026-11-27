@@ -66,6 +66,9 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
 
   private def session: Headless.Session = session_data.session
 
+  /** This wrapper's PIDE session (its prover's statistics stream and pid: Heap_Watch). */
+  def pide_session: Session = session
+
   /* Poly/ML's out-of-store lines (round 2 fixes F2; EVAL_D8b L9). At its heap cap Poly/ML prints
    * "Run out of store - interrupting threads" (and, if it cannot recover, "Failed to recover")
    * on the prover's stderr, which the PIDE session posts to `syslog_messages`. A client's text
@@ -90,15 +93,27 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String] 
     store_lines.value.filter(_._1 >= since_ms).reverse
       .map { case (t, line) => t.toString + "\t" + line }.mkString("\n")
 
-  /** A full garbage collection of this session's ML heap, by the PIDE protocol command jEdit's
-   *  memory monitor sends (`ML_Heap.full_gc`, src/Pure/PIDE/protocol.ML): it edits no document.
-   *  The command is asynchronous; the caller measures the heap after it (round 2 fixes F1,
-   *  EVAL_D8b L1). */
-  def full_gc(): Unit = session.protocol_command("ML_Heap.full_gc")
-
   /** Isabelle session phase as text (`Ready`, `Terminated(...)`, ...): the
    *  prover-level sign, if any, that the ML process is gone. */
   def phase_string: String = session.phase.toString
+
+  /** The prover's return code as Isabelle records it: `Process_Result.rc` of the session's
+   *  `Terminated` phase (`Session.handle_exit`; `rc = process.join()`), waiting up to
+   *  `wait_ms` for that phase (the process can be gone a moment before Isabelle reads its
+   *  exit); `Process_Result.RC.undefined` (-1) while the prover runs. */
+  def prover_return_code(wait_ms: Long): Int = {
+    val deadline = System.currentTimeMillis() + (wait_ms max 0L)
+    @annotation.tailrec def loop(): Int = session.phase match {
+      case isabelle.Session.Terminated(result) => result.rc
+      case _ if System.currentTimeMillis() < deadline => Thread.sleep(50); loop()
+      case _ => Process_Result.RC.undefined
+    }
+    loop()
+  }
+
+  /** Isabelle's own words for a return code (`Process_Result.RC.print_long`, e.g.
+   *  "Return code: 137 (KILL SIGNAL)"). */
+  def return_code_text(rc: Int): String = Process_Result.RC.print_long(rc)
 
   def entered_some_thy: Boolean = current_thy_info.isDefined
 

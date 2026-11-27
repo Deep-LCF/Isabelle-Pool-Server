@@ -60,33 +60,9 @@ def test_join_a_memory_error_at_critical_reads_no_call_again():
         await c1._until(lambda: job.status in c1.TERMINAL)  # pylint: disable=protected-access
         return job.to_dict()
 
-    body = _ended(asyncio.run(go()), "memory_error", "memory_error")
+    body = _ended(asyncio.run(go()), None, "memory_error")  # the load's own error (①)
     text = _advice(body)
     assert CALL_AGAIN not in text and "unknown" in text and "isabelle_memory_status()" in text, text
-
-
-def test_join_memory_critical_alone_is_worded_apart():
-    sess = c1._chain()  # pylint: disable=protected-access
-    plain, holder = sess.hammer, {}
-
-    def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
-        out = plain(s, i, g, isar)
-        if i == 4:
-            holder["mgr"].memory.last_state = "critical"
-        return out
-
-    sess.hammer = hammer
-
-    async def go() -> Any:
-        mgr = tir._FMgr()  # pylint: disable=protected-access
-        holder["mgr"] = mgr
-        job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
-        await c1._until(lambda: job.status in c1.TERMINAL)  # pylint: disable=protected-access
-        return job.to_dict()
-
-    body = _ended(asyncio.run(go()), None, "memory_critical")
-    text = _advice(body)
-    assert "after a memory error" not in text and "no memory error happened" in text, text
 
 
 @pytest.mark.parametrize("by", [fill_ends.StoppedBy.RELEASE, fill_ends.StoppedBy.CLOSE,

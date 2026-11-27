@@ -694,30 +694,27 @@ MEMORY_FACTS = {
     "memory": {"used_mb": 9100.0, "limit_mb": 14336.0, "available_mb": 5236.0,
                "pressure_pct": 63.5, "source": "cgroup"},
     "sessions": [], "evictable": [], "leased": [], "builds_in_flight": {"bigstep": 0, "heap": 0},
-    "admission": {"sessions": {"HOL": {"admit": True, "headroom_mb": 3188.0},
-                               "HOL-Analysis": {"admit": False, "headroom_mb": -860.0}},
-                  "build": {"admit": True, "headroom_mb": 1140.0}},
-    "suspension": {"active": True, "since": 1795000000.0,
-                   "cause": "a step ran out of memory at the critical tier",
-                   "sessions_marked": 3},
+    "admission": {"sessions": {"HOL": {"admit": True, "reason": None},
+                               "HOL-Analysis": {"admit": False, "reason": "memory"}},
+                  "build": {"admit": True, "reason": None}},
 }
 
 
 def _memory_status_checks(out: dict) -> None:
     assert out["admission"] == MEMORY_FACTS["admission"]
-    assert out["suspension"] == MEMORY_FACTS["suspension"]
+    assert "suspension" not in out
     text = " ".join(out["advice"])
-    assert "would admit a new session for HOL (headroom 3188 MB)" in text
-    assert "would not admit a new session for HOL-Analysis (headroom -860 MB)" in text
-    assert "would admit a theory build (headroom 1140 MB)" in text
-    assert "suspension is active" in text and "3 session(s) are marked" in text
+    assert "would admit a new session for HOL" in text and "headroom" not in text
+    assert "would not admit a new session for HOL-Analysis (memory is short now" in text
+    assert "would admit a theory build" in text
+    assert "suspen" not in text
     assert not WAIT_TIME.search(text), text
 
 
-def test_b3_the_lsp_memory_status_names_admission_and_suspension_as_facts(tmp_path, doc):
-    """GET /api/v1/memory's ``admission`` and ``suspension``: passed through and said as facts
-    (also at tier ok, where there is no release advice), with no time to wait. A row's
-    ``suspended`` flag shows on the caller's own session."""
+def test_b3_the_lsp_memory_status_names_admission_as_facts(tmp_path, doc):
+    """GET /api/v1/memory's ``admission``: passed through and said as facts (also at tier ok,
+    where there is no release advice), with no time to wait. No ``suspension``, no row's
+    ``suspended`` (the memory round)."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import memory_tools  # pylint: disable=import-outside-toplevel
     pool, fake = doc
@@ -727,17 +724,16 @@ def test_b3_the_lsp_memory_status_names_admission_and_suspension_as_facts(tmp_pa
     sid = pool.peek_binding(marked).session_id
 
     async def facts():
-        return {**MEMORY_FACTS, "sessions": [{"session_id": sid, "suspended": True}]}
+        return {**MEMORY_FACTS, "sessions": [{"session_id": sid}]}
     fake.memory_status = facts
     out = _call(memory_tools.isabelle_memory_status())
     print("B3 lsp:", out["advice"], out["your_sessions"])
     _memory_status_checks(out)
     rows = {s["for"]: s for s in out["your_sessions"]}
-    assert rows["file Marked.thy"]["suspended"] is True
-    assert "suspended" not in rows["file Plain.thy"]  # the server said nothing of it
+    assert all("suspended" not in r for r in rows.values())
 
 
-def test_b3_the_stepwise_memory_status_names_admission_and_suspension_as_facts():
+def test_b3_the_stepwise_memory_status_names_admission_as_facts():
     """The same in stepwise's memory_status."""
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
     from test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel

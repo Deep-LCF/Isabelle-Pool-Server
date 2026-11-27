@@ -13,13 +13,14 @@ from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
 from server.app.errors import GatewayUnavailable, SessionBusyError, SessionStartError
 from server.app.gateway.backend_reaper import BackendReaperMixin
-from server.app.services import memory_gc, memory_plan, oom_ranking
+from server.app.memory import memory_hooks, memory_plan, oom_ranking
 from server.app.smallstep import clean_start
-from server.app.services.memory_monitor import MemoryMonitor
+from server.app.memory.memory_monitor import MemoryMonitor
 from server.app.fill.fill_sorries import FillJobMixin
-from server.app.services.memory_policy import MemoryPolicyMixin
+from server.app.memory.memory_policy import MemoryPolicyMixin
 from server.app.smallstep.session import SessionStatus, _Isabelle_Session
-from server.app.services.session_memory import MemoryAwareSession
+from server.app.services.session_class import MemoryAwareSession
+from server.app.memory.session_memory import refresh_memory
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.gateway.threaded_backend import ThreadedBackend
 
@@ -55,6 +56,9 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         self._lock = threading.Lock()
         # tags of the backend creations in flight (backend_reaper.py), under _lock
         self._creating_tags: Set[str] = set()
+        # one admission or relief at a time (memory_plan): held by the worker thread that runs
+        # it; taken before _lock, never after
+        self.relief_lock = threading.RLock()
         self._cleanup_task: Optional[asyncio.Task] = None
 
         # Container-aware memory management (replaces the old Scala JVM-heap
@@ -124,7 +128,6 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
             except Exception:
                 logger.exception("error awaiting cancelled cleanup task")
             self._cleanup_task = None
-        await memory_gc.stop_pass(self)  # no GC starts on a session being closed (MEM6-2)
 
         with self._lock:
             sessions = list(self._lru.values())
@@ -202,104 +205,127 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 logger.exception("failed to prepare initial theory file")
                 raise RuntimeError(f"{where}: failed to generate initial theory file: {e}") from e
 
-            # Admission, before any prover starts (the replacement round, M3): the plan on a
-            # fresh reading (the pool, the host floor, the budget), its closes, one read, the
-            # same function's decision; then reserve with no await in between.
-            await memory_plan.admit_create(self, where, normalized_field)
-            session_id = uuid.uuid4()
-            tag = str(session_id)  # the backend's tag in the JVM (backend_reaper.py)
-            self.begin_backend_create(tag)
-            # Reserved here, the line before the try whose finally releases it
-            # (structural: nothing can leak the reservation — review 0710afc S1).
-            self.creates_in_flight += 1
-            try:
-                logger.info("creating raw backend for session_id=%s", session_id)
+            # One create at a time (memory_plan.create_turn), from the admission until the new
+            # session's prover runs and is registered, so the next create's reading includes
+            # it; the admission on a fresh reading, before any prover starts; then reserve with
+            # no await in between.
+            async with memory_plan.create_turn(self):
+                return await self._admit_and_create(
+                    where, normalized_field, loaded_theories, dependency_theories,
+                    dependency_key, wrapper_theory, lease_id, session_dirs, task_group)
 
-                def _create_backend() -> ReplBackend:
-                    # ALL Py4J traffic (including building the ArrayList) stays
-                    # in this worker thread: a synchronous gateway call on the
-                    # event loop froze the whole server when the JVM was busy.
-                    return self.create_tracked_backend(
-                        tag, loaded_theories, session_dirs, normalized_field
-                    )
+    async def _admit_and_create(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self, where: str, normalized_field: str, loaded_theories: List[str],
+        dependency_theories: List[str], dependency_key: str, wrapper_theory: Optional[str],
+        lease_id: Optional[str], session_dirs: Optional[List[str]], task_group: Optional[str],
+    ) -> _Isabelle_Session:
+        """The admission and the prover's start of one create (the caller holds its turn)."""
+        await memory_plan.admit_create(self, where)
+        session_id = uuid.uuid4()
+        tag = str(session_id)  # the backend's tag in the JVM (backend_reaper.py)
+        self.begin_backend_create(tag)
+        # Reserved here, the line before the try whose finally releases it
+        # (structural: nothing can leak the reservation — review 0710afc S1).
+        self.creates_in_flight += 1
+        try:
+            logger.info("creating raw backend for session_id=%s", session_id)
 
-                try:
-                    raw_backend = await asyncio.wait_for(
-                        asyncio.to_thread(_create_backend),
-                        timeout=Timeouts.SESSION_CREATE,
-                    )
-                except BaseException:  # timeout, error, cancelled request: the JVM may
-                    self.abandon_backend_soon(tag)  # still be starting this prover
-                    raise
-                finally:
-                    # the backend exists (or creation failed): release the reservation
-                    self.creates_in_flight -= 1
-            except TimeoutError:
-                # asyncio.TimeoutError alias (3.11+): the request must not
-                # outlive a wedged gateway — fail fast with a clean error.
-                # The worker thread itself unblocks when the Py4J
-                # read_timeout (Repl.PY4J_READ_TIMEOUT) fires.
-                logger.error(
-                    "session backend creation timed out after %.0fs (gateway wedged?)",
-                    Timeouts.SESSION_CREATE,
+            def _create_backend() -> ReplBackend:
+                # ALL Py4J traffic (including building the ArrayList) stays
+                # in this worker thread: a synchronous gateway call on the
+                # event loop froze the whole server when the JVM was busy.
+                return self.create_tracked_backend(
+                    tag, loaded_theories, session_dirs, normalized_field
                 )
-                raise GatewayUnavailable(
-                    f"{where}: session creation timed out after "
-                    f"{Timeouts.SESSION_CREATE:.0f}s — gateway unresponsive"
-                ) from None
-            except Exception as e:
-                logger.exception("failed to create raw backend for session_id=%s", session_id)
-                raise RuntimeError(f"{where}: failed to create raw backend for session {session_id}: {e}") from e
 
             try:
-                backend = ThreadedBackend(raw_backend, name=f"isabelle-{session_id.hex[:8]}")
-            except Exception as e:
-                self.abandon_backend_soon(tag)
-                logger.exception("failed to create threaded backend for session_id=%s", session_id)
-                raise RuntimeError(f"{where}: failed to create threaded backend for session {session_id}: {e}") from e
-
-            try:
-                session = MemoryAwareSession(  # _Isabelle_Session + memory facts
-                    session_id=session_id,
-                    session_theories=dependency_theories,
-                    loaded_theories=loaded_theories,
-                    dependency_key=dependency_key,
-                    wrapper_theory=wrapper_theory,
-                    session_field=normalized_field,
-                    backend=backend,
-                    task_group=task_group,
+                raw_backend = await asyncio.wait_for(
+                    asyncio.to_thread(_create_backend),
+                    timeout=Timeouts.SESSION_CREATE,
                 )
-            except Exception as e:
-                try:
-                    await asyncio.to_thread(backend.close)
-                finally:  # also when the request is cancelled during the close
-                    self.end_backend_create(tag)
-                logger.exception("failed to create session object for session_id=%s", session_id)
-                raise RuntimeError(f"{where}: failed to create session object for session {session_id}: {e}") from e
-
-            try:
-                # The admission plan reserved this session's place in the pool before its prover
-                # started (memory_plan.admit_create), so it is registered with no second check of
-                # the pool's size (tests/test_create_pool_bound.py).
-                with self._lock:
-                    self._lru[session_id] = session
-                    self._creating_tags.discard(tag)  # owned by the registry from now on
-                    if lease_id is not None:
-                        session.acquire_lease(lease_id)
-                    self._lru.move_to_end(session_id, last=True)
-            except Exception as e:
-                await asyncio.to_thread(session.close)
-                logger.exception("failed to register session session_id=%s", session_id)
-                raise RuntimeError(f"{where}: failed to add session {session_id} to session manager: {e}") from e
-
-            logger.info(
-                "session created session_id=%s dependency_key=%s wrapper_theory=%s",
-                session_id,
-                dependency_key[:12],
-                wrapper_theory,
+            except BaseException:  # timeout, error, cancelled request: the JVM may
+                self.abandon_backend_soon(tag)  # still be starting this prover
+                raise
+            finally:
+                # the backend exists (or creation failed): release the reservation
+                self.creates_in_flight -= 1
+        except TimeoutError:
+            # asyncio.TimeoutError alias (3.11+): the request must not
+            # outlive a wedged gateway — fail fast with a clean error.
+            # The worker thread itself unblocks when the Py4J
+            # read_timeout (Repl.PY4J_READ_TIMEOUT) fires.
+            logger.error(
+                "session backend creation timed out after %.0fs (gateway wedged?)",
+                Timeouts.SESSION_CREATE,
             )
-            metrics.sessions_created.inc()
-            return session
+            raise GatewayUnavailable(
+                f"{where}: session creation timed out after "
+                f"{Timeouts.SESSION_CREATE:.0f}s — gateway unresponsive"
+            ) from None
+        except Exception as e:
+            logger.exception("failed to create raw backend for session_id=%s", session_id)
+            raise RuntimeError(f"{where}: failed to create raw backend for session {session_id}: {e}") from e
+
+        try:
+            backend = ThreadedBackend(raw_backend, name=f"isabelle-{session_id.hex[:8]}")
+        except Exception as e:
+            self.abandon_backend_soon(tag)
+            logger.exception("failed to create threaded backend for session_id=%s", session_id)
+            raise RuntimeError(f"{where}: failed to create threaded backend for session {session_id}: {e}") from e
+
+        try:
+            session = MemoryAwareSession(  # _Isabelle_Session + memory facts
+                session_id=session_id,
+                session_theories=dependency_theories,
+                loaded_theories=loaded_theories,
+                dependency_key=dependency_key,
+                wrapper_theory=wrapper_theory,
+                session_field=normalized_field,
+                backend=backend,
+                task_group=task_group,
+            )
+        except Exception as e:
+            try:
+                await asyncio.to_thread(backend.close)
+            finally:  # also when the request is cancelled during the close
+                self.end_backend_create(tag)
+            logger.exception("failed to create session object for session_id=%s", session_id)
+            raise RuntimeError(f"{where}: failed to create session object for session {session_id}: {e}") from e
+        # its prover's pid (asked at its start), heap and RSS from the start: never fails a
+        # create. The prover runs and no registry owns it yet: any exit here (a cancel) hands
+        # it to a closing thread with no await, so no prover is left running.
+        try:
+            await asyncio.to_thread(refresh_memory, session)
+            await asyncio.to_thread(session.read_rss)
+            await asyncio.to_thread(memory_hooks.seen_alive, session, self)  # the first sighting
+        except BaseException:
+            self.close_unregistered_soon(session, tag)
+            raise
+
+        try:
+            # The admission reserved this session's place in the pool before its prover
+            # started (memory_plan.admit_create), so it is registered with no second check of
+            # the pool's size (tests/test_create_pool_bound.py).
+            with self._lock:
+                self._lru[session_id] = session
+                self._creating_tags.discard(tag)  # owned by the registry from now on
+                if lease_id is not None:
+                    session.acquire_lease(lease_id)
+                self._lru.move_to_end(session_id, last=True)
+                oom_ranking.rank_session(session)  # its class now that its lease is attached (L10)
+        except Exception as e:
+            await asyncio.to_thread(session.close)
+            logger.exception("failed to register session session_id=%s", session_id)
+            raise RuntimeError(f"{where}: failed to add session {session_id} to session manager: {e}") from e
+
+        logger.info(
+            "session created session_id=%s dependency_key=%s wrapper_theory=%s",
+            session_id,
+            dependency_key[:12],
+            wrapper_theory,
+        )
+        metrics.sessions_created.inc()
+        return session
 
     async def verify_big_step_build(
         self,
@@ -363,7 +389,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 continue  # history, or any call under a lease (audit F13)
             if not session.try_acquire_lease(lease_id):
                 continue
-            clean_start.new_lease(self, session)  # the previous holder's state, a suspension's mark
+            clean_start.new_lease(self, session)  # the previous holder's state goes
             oom_ranking.rank_session(session)  # leased: 500 (L10, F3)
             self._lru.move_to_end(sid, last=True)
             logger.info(

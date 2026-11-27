@@ -27,9 +27,9 @@ from fastapi.testclient import TestClient
 
 from server.app.dependencies import get_session_manager
 from server.app.main import app
-from server.app.services import memory_hooks
+from server.app.memory import memory_hooks
 from server.app.fill.fill_ends import StoppedBy
-from server.app.services.memory_policy import MemoryPolicyMixin
+from server.app.memory.memory_policy import MemoryPolicyMixin
 from server.app.services.session_manager_helpers import SessionManagerHelpersMixin
 from tests import test_fill_routes as tfr
 from tests import test_isolation_round as tir
@@ -149,14 +149,18 @@ def test_a_helpers_memory_death_is_not_the_jobs_own(monkeypatch: Any) -> None:
     mgr = tir._FMgr()  # pylint: disable=protected-access
     fj = fs.FillJob(session_id=str(uuid.uuid4()), text=tir.THREE, timeout_s=5, max_total_s=60.0,
                     provers="", targets=fs.extract_targets(tir.THREE_CMDS))
+    from server.app.memory.prover_judge import Facts, Trigger, judge  # pylint: disable=import-outside-toplevel
+    from server.app.memory.prover_records import PolyLine, Record  # pylint: disable=import-outside-toplevel
+    verdict = judge(Record(rc=1, rc_text="Return code: 1 (ERROR)", lines=(PolyLine(STORE, None),)),
+                    Trigger("a step", since=1.0), Facts("ok"))
     helper = tir._FSess()  # pylint: disable=protected-access
-    fill_memory.Watch(mgr, fj, helper, "a fill job's sledgehammer step").noted(STORE, died=True)
+    fill_memory.job_died_of_memory(fj, helper.session_id, verdict)
     assert fj.stopped_by is StoppedBy.MEMORY_ERROR  # the job stopped (C1)
     assert fj.to_dict()["final_check"] is None  # its own session's check is still to run
     own = tir._FSess()  # pylint: disable=protected-access
     fj2 = fs.FillJob(session_id=str(own.session_id), text=tir.THREE, timeout_s=5, max_total_s=60.0,
                      provers="", targets=fs.extract_targets(tir.THREE_CMDS))
-    fill_memory.Watch(mgr, fj2, own, "a fill job's sledgehammer step").noted(STORE, died=True)
+    fill_memory.job_died_of_memory(fj2, own.session_id, verdict)
     assert fj2.to_dict()["final_check"]["cause"] == "memory_error"
 
 

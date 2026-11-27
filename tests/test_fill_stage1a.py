@@ -15,7 +15,9 @@ from fastapi.testclient import TestClient
 from server.app.dependencies import get_session_manager
 from server.app.main import app
 from server.app.automation import sledgehammer_results as sc
-from server.app.services.session_memory import MemoryAwareSession, SessionFillMixin
+from server.app.fill.fill_queries import SessionFillMixin
+from server.app.services.session_class import MemoryAwareSession
+from server.app.memory.prover_records import ProverEndState
 
 SID = "11111111-1111-1111-1111-111111111111"
 LEASE = {"X-Lease-Id": "lease-1"}
@@ -68,8 +70,11 @@ class _Raw:
         self.calls.append((index, subgoal, timeout_s, max_proofs, provers))
         return self.reply
 
-    def mem_stats(self):
-        return {}
+    def ml_heap(self):
+        return ""
+
+    def ml_pid(self):
+        return ""
 
     def exit(self):
         return None
@@ -154,6 +159,7 @@ class _Session:
     def __init__(self, lines, at=None):
         self.lines = lines
         self.at = at
+        self.prover_end_state = ProverEndState()  # the prover's end state, as a session keeps it
 
     def sledgehammer(self, timeout_s):
         return list(self.lines)
@@ -164,11 +170,16 @@ class _Session:
     def prover_alive(self):
         return None
 
+    def prover_running(self):
+        return None
+
     def check_prover_dead(self):
         return False
 
 
 class _Manager:
+    gateway = None  # the pool's gateway JVM: none in this fake
+
     def __init__(self, session):
         self.memory = _Monitor()
         self.session = session
@@ -176,9 +187,6 @@ class _Manager:
 
     def get_session(self, session_id, lease_id=None, require_lease=True):
         return self.session
-
-    def refuse_heavy_if_critical(self, kind):
-        return None
 
     def discard_dead(self, sid, reason="prover_died"):
         return True

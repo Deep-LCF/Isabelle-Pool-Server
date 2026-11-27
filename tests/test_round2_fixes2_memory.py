@@ -20,7 +20,7 @@ from server.app.core.config import Server
 from server.app.dependencies import get_session_manager
 from server.app.main import app
 from tests.test_isolation_round2_bigstep import fake_build  # noqa: F401  (fixture)
-from tests.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
+from tests.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
 from tests.test_round2_fixes_memory import _big_mgr, _two_clients, _untouched
 
 MB = 1024 * 1024
@@ -85,7 +85,7 @@ def _session_db(heaps: Path, session: str, rc: int) -> Path:
 
 
 def test_b1_the_sessions_own_return_code_in_isabelles_build_db_is_read(tmp_path, monkeypatch):
-    from server.app.services import build_memory  # noqa: PLC0415
+    from server.app.memory import build_memory  # noqa: PLC0415
     monkeypatch.setenv("ISABELLE_HEAPS", str(tmp_path / "heaps"))
     _session_db(tmp_path / "heaps", "Build_x", 137)
     since = time.time() - 5
@@ -100,7 +100,7 @@ def test_b1_the_sessions_own_return_code_in_isabelles_build_db_is_read(tmp_path,
 def test_b1_no_log_text_reader_is_left_on_the_big_step_path():
     import inspect  # noqa: PLC0415
 
-    from server.app.services import build_memory  # noqa: PLC0415
+    from server.app.memory import build_memory  # noqa: PLC0415
     from server.app.bigstep import build_verify  # noqa: PLC0415
     for mod in (build_memory, build_verify):
         src = inspect.getsource(mod)
@@ -150,27 +150,6 @@ def _create_manager(monkeypatch: Any, reading: dict) -> Any:
     return sm
 
 
-def test_b3_the_facts_admit_where_a_create_would_evict_an_idle_session(monkeypatch):
-    import asyncio  # noqa: PLC0415
-    reading = {"mb": 11468.0}  # 80 %: the budget rule (+2048 MB) refuses until an eviction
-    sm = _create_manager(monkeypatch, reading)
-    idle = _IdleSession(2500, lambda: reading.update(mb=reading["mb"] - 2500))
-    sm._lru[idle.session_id] = idle
-    said = sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]
-    assert idle.closed is False  # a dry run evicts nothing
-
-    async def create() -> Any:
-        try:
-            return await sm._create_session(["Main"], "HOL", lease_id="L1")
-        except Exception as exc:  # pylint: disable=broad-exception-caught
-            return exc
-
-    got = asyncio.run(create())
-    assert said["admit"] is True, said
-    assert type(got).__name__ == "MemoryAwareSession" and idle.closed
-    got.close()
-
-
 def test_b3_the_facts_follow_the_pool_size(monkeypatch):
     reading = {"mb": 2000.0}
     sm = _create_manager(monkeypatch, reading)
@@ -186,12 +165,12 @@ def test_b3_the_facts_follow_the_pool_size(monkeypatch):
 
 
 def test_b4_a_prover_that_died_after_the_line_answers_retry_unknown(api, tmp_path, monkeypatch):
-    from server.app.services import memory_monitor as mm  # noqa: PLC0415
+    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s, other, mgr = _two_clients("ok")
-    s.record_mem_stats({"pid": "999", "size_heap": "1"})
+    s.record_pid("999"); s.record_heap("size_heap=1")
     s.store_lines_since = lambda since: ["Failed to recover - exiting"]  # type: ignore[method-assign]
     body = _step(api(mgr)).json()
     assert body["error"] == "memory_pressure" and body["state"] == "discarded", body
@@ -199,37 +178,21 @@ def test_b4_a_prover_that_died_after_the_line_answers_retry_unknown(api, tmp_pat
     assert "retry_after_s" not in body
 
 
-# ---- B5 (Q8): memory management off turns the suspension off -------------------------------------
+# ---- B5 (Q8): memory management off (no suspension at any setting since the memory round) ---------
 
 
 def test_b5_with_management_off_a_memory_error_at_critical_suspends_nothing(api):
-    from server.app.services import memory_suspension  # noqa: PLC0415
     from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
     s, other, mgr = _two_clients("critical")
     mgr.memory_management_enabled = False
+    poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error="Out of memory", subgoals=[],
                                            execution_time=0.1)
     r = _step(api(mgr))
     body = r.json()
     assert r.status_code == 503 and "suspension" not in body, body  # the call's own answer stays
     _untouched(mgr, other)
-    assert memory_suspension.suspended(s) is None
-
-
-def test_b5_with_management_off_a_marked_session_is_not_refused(api):
-    from server.app.services import memory_suspension  # noqa: PLC0415
-    from server.app.smallstep import clean_start  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
-    s, other, mgr = _two_clients("critical")
-    mgr.memory_management_enabled = True
-    vars(s)[clean_start.SUSPENSION_MARK] = memory_suspension.Suspension(  # as suspend_all marks
-        time.time(), "a step ran out of memory (Out of memory)", lambda: mgr.memory_facts(),
-        lambda: mgr.memory_management_enabled)
-    mgr.memory_management_enabled = False  # turned off since
-    r = _step(api(mgr))
-    assert r.status_code == 200 and r.json()["success"] is True, r.json()
-    assert memory_suspension.suspended(s) is None
 
 
 # (The B5 test with management on runs the call: tests/test_round2_fixes3_memory.py B4, MEM4-8.)
@@ -238,22 +201,12 @@ def test_b5_with_management_off_a_marked_session_is_not_refused(api):
 # ---- B6 (MEM3-4, MEM3-5; mutants A1d, A1f, A1g, A2d, B1b) ----------------------------------------
 
 
-def test_b6_every_row_of_the_memory_facts_carries_suspended():
-    from server.app.services import memory_suspension  # noqa: PLC0415
-    from server.app.smallstep import clean_start  # noqa: PLC0415
-    from server.app.services.memory_policy import session_facts_row  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _undo_session  # noqa: PLC0415
-    s = _undo_session()
-    assert session_facts_row(s, time.time())["suspended"] is False
-    vars(s)[clean_start.SUSPENSION_MARK] = memory_suspension.Suspension(time.time(), "x", dict)
-    assert session_facts_row(s, time.time())["suspended"] is True
-
-
 def test_b6_a_load_memory_error_keeps_the_probe_facts_read_before_its_reset(api):
     s, other, mgr = _two_clients("ok")
-    s.record_mem_stats({"size_heap": str(1536 * MB)}, now=time.time() - 5)
+    s.record_heap(f"size_heap={1536 * MB}", now=time.time() - 5)
     s.set_rss(2048 * MB, now=time.time() - 5)
     from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
+    poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error="Out of memory", subgoals=[],
                                            execution_time=0.1, inserted=True)
     r = api(mgr).put(f"/api/v1/sessions/{SID}/document",
@@ -265,14 +218,14 @@ def test_b6_a_load_memory_error_keeps_the_probe_facts_read_before_its_reset(api)
     assert 4.0 <= body["probe_age_s"] <= 30.0, body
 
 
-def test_b6_a_failed_probe_keeps_the_old_readings_age():
-    from server.app.services import memory_suspension  # noqa: PLC0415
+def test_b6_a_read_with_no_post_keeps_the_old_readings_age():
+    from server.app.memory import memory_error  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _undo_session  # noqa: PLC0415
     s = _undo_session()
-    s.record_mem_stats({"size_heap": str(1536 * MB)}, now=time.time() - 600)
+    s.record_heap(f"size_heap={1536 * MB}", now=time.time() - 600)
     s.set_rss(2048 * MB, now=time.time() - 900)
-    s.record_mem_stats({"error": "probe timed out"})  # a probe after the step that read nothing
-    facts = memory_suspension.probe_facts(s)
+    s.record_heap("")  # a read after the step that found no post: the old figures stay
+    facts = memory_error.probe_facts(s)
     assert facts["heap_mb"] == 1536.0 and facts["probe_age_s"] >= 599, facts
     assert facts["rss_mb"] == 2048.0 and facts["rss_age_s"] >= 899, facts
 
@@ -289,30 +242,13 @@ def test_b6_a2d_a_timed_out_step_whose_error_is_interrupt_is_a_timeout_at_critic
     _untouched(mgr, other)
 
 
-def test_b6_a1d_an_indented_first_line_is_no_message_head():
-    from server.app.smallstep.success_checker import classify_error_kind  # noqa: PLC0415
-    assert classify_error_kind("Out of memory") == "memory"
-    assert classify_error_kind("   Out of memory") is None
-    assert classify_error_kind("***  Out of memory") is None
-
-
-def test_b6_a1g_a_memory_message_after_the_first_counts(api):
-    from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
-    s, other, mgr = _two_clients("ok")
-    s.canned_step = SmallStepExecuteResult(
-        success=False, error="Failed to finish proof", subgoals=[], execution_time=0.1,
-        messages=[{"sev": "error", "text": "Failed to finish proof"},
-                  {"sev": "error", "text": "Out of memory"}])
-    assert _step(api(mgr)).json().get("error") == "memory_pressure"
-
-
 def test_b6_b1b_a_rise_of_the_oom_kill_count_says_container(api):
     from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
     s, other, mgr = _two_clients("ok")
     mgr.memory.oom_kills = lambda: 5  # the kernel killed a process since the server last read 4
     mgr._oom_kills_seen = 4
+    poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error="Out of memory", subgoals=[],
                                            execution_time=0.1)
     assert _step(api(mgr)).json()["memory_scope"] == "container"

@@ -49,8 +49,6 @@ class Entry:  # pylint: disable=too-many-instance-attributes
         None  # solvers of a running sledgehammer/fill step
     )
     state: str = "active"  # active | gone (no longer listed by the server)
-    # the server marked it after a memory error (GET /api/v1/memory rows, decision 3 Part B)
-    suspended: Optional[bool] = None
 
     @property
     def ref(self) -> str:
@@ -82,8 +80,6 @@ class Entry:  # pylint: disable=too-many-instance-attributes
             "sledgehammer_mb": self.sledgehammer_mb,
             "state": self.state,
         }
-        if self.suspended is not None:  # only once the server said (an older one does not)
-            view["suspended"] = self.suspended
         return view
 
 
@@ -193,7 +189,6 @@ class SessionRegistry:
                 "rss_mb",
                 "heap_mb",
                 "sledgehammer_mb",
-                "suspended",
             ):
                 if key in row:
                     setattr(entry, key, row[key])

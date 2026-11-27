@@ -109,9 +109,6 @@ def test_fill7_4b_fillend7_3_the_record_of_a_discard_during_the_final_load_count
 class _Parked:
     """Slots whose wait always reaches the job's deadline while parked."""
 
-    def capacity_now(self) -> int:
-        return 1
-
     async def acquire(self, **_k: Any) -> None:
         raise SlotWaitExpired("memory is critical")
 

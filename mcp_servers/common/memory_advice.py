@@ -18,11 +18,11 @@ A time to call again is named only when the server names one (``retry: after_sec
 ``retry: unknown``: the server cannot tell whether a retry helps, so the advice gives the facts
 and leaves the choice to the caller; nothing here (or anywhere in the MCP) repeats a call.
 A step whose prover ran out of memory answers the memory 503 with ``state`` ``rolled_back``
-(a document load: ``reset``) and a ``suspension``: the advice says what the call left and that
-a memory error suspended the server's sessions. The first line follows ``state`` (re-audit
-MCP3-2): ``discarded`` (the prover died after Poly/ML's out-of-store line: the session is gone;
-the MCP drops it, so the next call starts a new one), ``kept`` (a fill POST's text stays
-loaded; no job started), ``unknown``, and ``unchanged`` (nothing ran).
+(a document load: ``reset``): the advice says what the call left; the error is that call's own
+(no other session's work stops). The first line follows ``state`` (re-audit MCP3-2):
+``discarded`` (the prover died of memory by its records, Poly/ML's own out-of-store exit or a kill
+by signal 9 while the kernel's OOM-kill count rose: the session is gone; the MCP drops it, so the
+next call starts a new one), ``unknown``, and ``unchanged`` (nothing ran).
 
 Which memory ran out (owner decision 3, Part B, 2026-11-21): the server's memory answers (the
 503 ``memory_pressure`` of a step, chunk, load, ``enter_theory``, fill POST or big-step; 409
@@ -33,8 +33,8 @@ memory frees; ``unknown``), the failing prover's last probe (``heap_mb``, ``rss_
 ``probe_age_s``) and ``check`` (the server's memory endpoint). The MCP passes them through,
 words the advice by scope, and names its own memory tool as ``check`` (never a server path).
 ``GET /api/v1/memory`` adds ``admission`` (would the server admit a new session per field, or a
-build, now; with the headroom) and ``suspension``: the memory status tool shows them and names
-them in its advice as facts. Nothing names a time to wait (no timer: the caller checks first).
+build, on its reading now, and why not): the memory status tool shows it and names it in its
+advice as facts. Nothing names a time to wait (no timer: the caller checks first).
 """
 
 from __future__ import annotations
@@ -44,12 +44,13 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from .memory_facts import (  # noqa: F401  (SCOPE_TEXT, probe_line re-exported)
+    PROVER_END_FIELDS,
     SCOPE_FIELDS,
     SCOPE_TEXT,
-    _when,
     admission_lines,
     probe_line,
     scope_lines,
+    timeout_line,
 )
 from .registry import KIND_SCRATCH, KIND_THEORY, Entry, SessionRegistry
 
@@ -147,30 +148,20 @@ def contract_answer(info: Dict[str, Any], tools: "ToolNames") -> Dict[str, Any]:
     """The agent-facing form of a failure that carries the server's contract fields: the word,
     why, the state left, the retry and its advice; other fields of the body (findings, uncovered
     imports, a lost session's fill job, a memory answer's scope and probe) pass through
-    (caller-reporting M1-M3); ``check`` names the MCP's own memory tool."""
+    (caller-reporting M1-M3); ``check`` names the MCP's own memory tool; a timed-out answer at
+    critical memory gets the critical line (``timeout_line``)."""
     body = info["body"]
     out = {k: body.get(k) for k in CONTRACT_FIELDS if body.get(k) is not None}
     out.update({k: v for k, v in body.items() if k not in out and k != "detail"})
     out["detail"] = info["detail"]
     if "check" in body:
         out["check"] = tools.memory_status
-    lines = [ln for ln in (retry_line(body, info["retry_after_s"], tools),) if ln]
+    lines = [ln for ln in (retry_line(body, info["retry_after_s"], tools),
+                           timeout_line(body, tools.memory_status)) if ln]
     lines += scope_lines(body, tools)
     if lines:
         out["advice"] = lines
     return out
-
-
-def suspension_line(suspension: Any) -> Optional[str]:
-    """What a memory error's suspension means for the caller (owner decision M3)."""
-    if not isinstance(suspension, dict):
-        return None
-    cause = f" Its cause: {suspension['cause']}." if suspension.get("cause") else ""
-    return (f"A memory error suspended every session of the prover server at "
-            f"{_when(suspension.get('since'))}.{cause} Their fill jobs were cancelled and runs "
-            f"kept in the background were reset. While the memory stays critical, a call that "
-            f"adds text is refused; the first such call after it drops below critical runs and "
-            f"ends that session's suspension.")
 
 
 CALL_STATE_LINES = {
@@ -178,11 +169,12 @@ CALL_STATE_LINES = {
                     "session is as before the call."),
     "reset": ("Isabelle ran out of memory on this call: the session's document was reset, so "
               "it is empty now (the next load starts from nothing)."),
-    "discarded": ("Isabelle ran out of memory on this call and its prover died: the session is "
-                  "gone, with everything it held, and the MCP dropped it, so your next call "
-                  "starts on a new session ({reopen})."),
-    "kept": ("This call's text stays loaded in the session, and nothing more ran on it (a fill "
-             "call started no job)."),
+    "discarded": ("The session's prover died, and the server's records count it as memory "
+                  "(memory_cause: Poly/ML's own out-of-store exit, or a kill by signal 9 while "
+                  "the kernel's OOM-kill count rose): the session is gone, with everything it "
+                  "held, and the MCP dropped it, so your next call starts on a new session "
+                  "({reopen})."),
+    "kept": "This call's text stays loaded in the session, and nothing more ran on it.",
     "unknown": ("What this call left in the session is unknown: read the session's state (its "
                 "source or proof state) before you repeat anything that changes the document."),
 }
@@ -195,9 +187,7 @@ def call_state_line(facts: Dict[str, Any], state: str, tools: "ToolNames") -> st
     if line:
         return line.format(reopen=tools.reopen)
     if state == "unchanged":
-        return ("Nothing ran: this session is suspended after a memory error."
-                if facts.get("suspension") else
-                "Nothing ran: the server admitted nothing under this memory pressure.")
+        return "Nothing ran: the server admitted nothing under this memory pressure."
     return STATE_TEXT.get(state) or f"The call left the session in state {state!r}."
 
 
@@ -405,7 +395,7 @@ def memory_answer(  # pylint: disable=too-many-arguments
     now: Optional[float] = None,
 ) -> Dict[str, Any]:
     """The agent-facing form of a memory 503: the server's contract fields (``state`` is what
-    the call left, ``memory_state`` the tier), its ``suspension``, the facts, the caller's own
+    the call left, ``memory_state`` the tier), the facts, the caller's own
     sessions and what others hold, and the advice; the streak of memory failures in a row. A
     body of an older server, whose ``state`` was the tier, says ``unchanged`` (it admitted
     nothing)."""
@@ -421,7 +411,6 @@ def memory_answer(  # pylint: disable=too-many-arguments
     seconds = info["retry_after_s"] if retry in (None, "after_seconds") else None
     memory = facts.get("memory") or {}
     lines = [call_state_line(facts, state, tools)]
-    lines += [ln for ln in (suspension_line(facts.get("suspension")),) if ln]
     lines += scope_lines(facts, tools)
     if facts.get("memory_scope") != "prover_cap":  # releasing sessions frees no prover's own cap
         lines += advise({**facts, "retry_after_s": seconds}, owned, tools=tools,
@@ -439,10 +428,10 @@ def memory_answer(  # pylint: disable=too-many-arguments
         "advice": lines,
         "failures_in_a_row": failures,
     }
-    for key in ("suspension", "note"):
-        if facts.get(key) is not None:
-            out[key] = facts[key]
+    if facts.get("note") is not None:
+        out["note"] = facts["note"]
     out.update({k: facts[k] for k in SCOPE_FIELDS if k in facts})  # a null probe passes too
+    out.update({k: facts[k] for k in PROVER_END_FIELDS if k in facts})  # a dead prover's fields
     if "check" in facts:  # the server's memory endpoint: the agent calls the MCP's own tool
         out["check"] = tools.memory_status
     if seconds:
@@ -460,8 +449,8 @@ def memory_status_answer(  # pylint: disable=too-many-arguments
 ) -> Dict[str, Any]:
     """The memory status tool's answer from ``GET /api/v1/memory`` (both MCP servers): the
     tier, the numbers, the caller's sessions and what others hold, the server's ``admission``
-    and ``suspension`` facts, and the advice: the release advice while memory is tight, and
-    the admission and suspension facts in words whenever the server gives them."""
+    facts, and the advice: the release advice while memory is tight, and the admission facts in
+    words whenever the server gives them."""
     state = facts.get("state")
     memory = facts.get("memory") or {}
     advice = (advise(facts, owned, tools=tools, idle_s=idle_s, now=now)
@@ -474,9 +463,8 @@ def memory_status_answer(  # pylint: disable=too-many-arguments
         "others": others_summary(facts, {e.session_id for e in owned}),
         "advice": advice + admission_lines(facts),
     }
-    for key in ("admission", "suspension"):
-        if facts.get(key) is not None:
-            out[key] = facts[key]
+    if facts.get("admission") is not None:
+        out["admission"] = facts["admission"]
     return out
 
 
@@ -526,3 +514,15 @@ def with_reminder(out: Any, note: str) -> Any:
         obj["memory_reminder"] = note
         return json.dumps(obj, default=str)
     return out + "\n\n" + note
+
+
+def timeout_advice(body: Any, memory_status: str) -> Any:
+    """A JSON answer as it is, with one ``advice`` line when it timed out while the server's
+    memory was critical (``memory_facts.timeout_line``); never a repeated call."""
+    if not isinstance(body, dict):
+        return body
+    line = timeout_line(body, memory_status)
+    if line is None:
+        return body
+    advice = list(body["advice"]) if isinstance(body.get("advice"), list) else []
+    return {**body, "advice": advice + [line]}

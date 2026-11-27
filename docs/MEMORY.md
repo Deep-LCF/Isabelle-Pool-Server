@@ -1,316 +1,615 @@
 # Memory management
 
-The server runs one Poly/ML prover for each session, inside one container with a memory limit.
-A prover holds 1–4 GB, so a few sessions too many can exhaust the container. The server
-therefore measures its real memory, admits new work only when the measurement allows it, and
-frees memory in steps when it runs short. It never repeats a refused call on its own: every
-refusal says why, what state it left, and `retry: unknown`; the caller decides.
+The server runs one Poly/ML prover for each session, inside one container (or host) with a memory
+limit. A prover holds about 0.5–10 GB, so a few sessions too many can exhaust the container. The
+server measures its real memory, admits new work only when a fresh reading allows it, and closes
+idle sessions one at a time when memory runs short. It never repeats a refused call on its own:
+every refusal says why, what state it left, and `retry: unknown`; the caller decides.
 
-The steps, from the mildest to the strongest:
+This is design (B) of the memory round (owner, 2026-11-25: "Keep the 12 core design recorded"): a
+small core of mechanisms, the common design of pools of heavy worker processes, on the platform's
+own per-prover cap. The research behind it is in the round's records (the memory simplification
+study, 2026-11-25); this page states each mechanism, its rule and its reason.
 
-| Step | What happens | When |
-|---|---|---|
-| Admission | A new session or build starts only if the memory allows it | each create, each build |
-| L1, idle GC | A full garbage collection in sessions with no operation, one at a time | each sweep |
-| L1, JVM step | The gateway JVM gives back its free heap | each sweep at warning or critical |
-| L2, relief | Idle sessions with no lease are closed, largest first | a create's plan; a sweep at the critical tier |
-| Slots | Fewer Sledgehammer runs at once (fill steps wait; interactive calls are refused at critical) | the tier |
-| Memory error | The failing call is undone and answers 503; at critical every session's new work stops until the tier drops | Poly/ML's out-of-store line, a memory error message |
-| L10, OS | The kernel's OOM killer is told which processes to kill first | always, on Linux |
+| Mechanism | Rule, in short |
+|---|---|
+| Measurement | the cgroup's reading minus reclaimable file cache, else the host's; critical when the admission rule refuses |
+| Per-prover readings | heap and GC figures from Isabelle's statistics stream; the pid asked once at the prover's start; RSS from `/proc` by that pid |
+| The Poly/ML cap | `--maxheap` per prover (`ISABELLE_ML_MAXHEAP_MB`), set by Isabelle's own settings |
+| Admission | a create or a build starts only on a fresh reading that admits it; no size estimated; creates one at a time; the pool by count |
+| Relief | one procedure for a create that is refused and for the sweep at critical: idle unleased sessions closed one at a time, largest first, a reading after each |
+| Solvers | a fixed Sledgehammer slot count; no new solver while critical |
+| A memory error | decided by the prover's own records only (Poly/ML's out-of-store line since the call began); the failing call undone; 503 `memory_pressure` to that call only |
+| Dead prover | found by the hooks around every backend call and by the sweep; one record read once, one judge, three answer shapes; a kill by signal 9 is memory only when the kernel's OOM-kill count rose since the prover was last seen alive (§8) |
+| A timed-out answer | keeps "timed out", adds the tier when the call ended and the prover's latest heap |
+| Kernel ranking | `oom_score_adj` on the server's children (Linux, optional) |
+| Gateway out of memory | the gateway JVM replaced |
+| Kept-run bound | a run kept by an incremental load is reset after `ISABELLE_KEEP_MAX_S` |
+| Facts | `GET /api/v1/memory`, the `X-Memory-State` header, `GET /`, `/metrics` |
+| The MCP servers | pass the facts through, word the advice, free their own idle sessions first (§14) |
 
 `ISABELLE_ENABLE_MEMORY_MANAGEMENT=false` turns off admission's memory rule (the pool size still
-applies), the relief, the suspension and the slots' tier (a slot wait is then a queue, never a
-park); the measurement and L1 keep reading the tier.
+applies), the relief and the solvers' critical rule (a wait for a slot is then a queue only); the
+measurement, the facts and the kernel ranking stay.
 
 ## 1. Measurement
 
-**One reading** (`MemoryMonitor.read`, `services/memory_monitor.py`):
+**One reading** (`MemoryMonitor.read`, `server/app/memory/memory_monitor.py`):
 - **used:** the cgroup's `memory.current` (v2; v1 `memory.usage_in_bytes`) minus the reclaimable
   file cache (`inactive_file`). Without a cgroup: the host's `MemTotal − MemAvailable`. With
-  nothing readable: 0 (source `fallback`; the admission gate is then inert, and the start logs a
+  nothing readable: 0 (source `fallback`; the admission rule is then inert, and the start logs a
   warning).
 - **limit:** `memory.max`, else the host's `MemTotal`, else `ISABELLE_MEMORY_FALLBACK_SYSTEM_MB`.
-- With a cgroup, also the host's available memory and whether other processes on the host press
-  on it (`external_pressure`).
+- With a cgroup, also the host's available memory and whether other processes on the host press on
+  it (`external_pressure`).
 
-There is no timer of its own. A create, a build admission, each sweep, `GET /`, `/metrics`, the
-memory facts and a memory refusal's facts take a fresh reading; the `X-Memory-State` header, the
-slots' capacity and the GC's order read the last one.
+**The rule** (`can_admit`): the used memory is under `ISABELLE_MEMORY_PRESSURE_THRESHOLD` (85 %) of
+the limit **and** more than `ISABELLE_MEMORY_MIN_AVAILABLE_MB` (512 MB) is free; with a cgroup, the
+host's available memory must also stay above that floor. Nothing is added for the work being
+admitted.
+
+**The tier**, shown in every answer's `X-Memory-State`: `critical` when the rule refuses (so a
+create or a build is admitted exactly when the tier is not critical); `warning` at or above
+`ISABELLE_MEMORY_WARNING_THRESHOLD` (70 %); else `ok`; `unknown` before the first reading.
+`critical` drives the server's mechanisms (admission, the relief, the solvers' rule). `warning`
+drives three things: the sweep's shorter interval (§11), the MCP servers' memory reminders, and the
+LSP MCP's closing of its own warm scratch sessions idle for `ISABELLE_MCP_LSP_ADVICE_IDLE_S` (at
+critical, every idle one; §14).
+
+A create, a build's admission, each sweep, the solvers' slot check, `GET /`, `/metrics` and the
+memory facts take a fresh reading; the `X-Memory-State` header reads the last one.
 
 *Why the cgroup, minus `inactive_file`:* the container's limit is what the kernel enforces, and
-reclaimable file cache would otherwise read as used (the kubelet measures the same way, §8).
-
-**The rule.** Work is admitted when, with the new work added, the used memory stays under
-`ISABELLE_MEMORY_PRESSURE_THRESHOLD` (85 %) of the limit **and** more than
-`ISABELLE_MEMORY_MIN_AVAILABLE_MB` (512 MB) stays free; with a cgroup, the host's available memory
-must also stay above that floor.
-
-**The tier**, shown in every answer's `X-Memory-State`:
-
-| Tier | Meaning |
-|---|---|
-| `ok` | under `ISABELLE_MEMORY_WARNING_THRESHOLD` (70 %) |
-| `warning` | at or above 70 %, and the rule still admits with nothing added |
-| `critical` | the rule refuses even with nothing added |
-| `unknown` | no reading yet |
-
-A create can be refused at `ok` or `warning` too: the rule adds the new session's size.
-
+reclaimable file cache would otherwise read as used (the kubelet measures the same way, §12).
 *Why a threshold and a floor:* the threshold keeps room for what a running prover still grows; the
 floor keeps the host itself from swapping or killing.
 
-**Per session:** the sweep reads each prover's RSS (its `poly` process and children) from `/proc`;
-a probe after a request reads the Poly/ML heap (`size_heap`) at most every
-`ISABELLE_MEMORY_PROBE_MIN_INTERVAL_S` (15 s). Solver processes (ATPs) are sampled while a
+## 2. Per-prover readings
+
+**Rule** (owner, 2026-11-25, sub-decision ④: "a"; the ZhichengHui fork's `Heap_Watch`, fork
+`92c15b0`, ported to `server/repl/src/main/scala/repl/memory/heap_watch.scala`):
+- **Heap and GC figures** come from Isabelle's own statistics stream. Every PIDE session starts a
+  monitor process (Isabelle's `ML_Statistics` handler) that reads the prover's statistics every
+  0.5 s and posts them on `Session.runtime_statistics`; `Heap_Watch` keeps the latest post of each
+  session. `heap_mb` is `size_heap`, the dynamic heap Poly/ML has reserved.
+- **The pid** is asked once, when the prover has started and loaded IPS's wrapper theory: an IPS
+  protocol handler sends the protocol command `REPL.ML` defines and keeps the pid the prover runs
+  as (the pattern of Isabelle's own `print_operations` handler). A reset starts a new prover,
+  which is asked again. Where `/proc` is absent the pid is unknown.
+- **RSS** (the prover's `poly` process and its children) is read from `/proc` by that pid: at the
+  create, in each sweep, and fresh before a relief.
+
+The server reads both in the JVM, off the session's worker and bounded by
+`ISABELLE_REPL_MEM_TIMEOUT` (5 s): at a create, after each backend call, in each sweep and in a
+memory 503. Solver processes (ATPs) are sampled every `ISABELLE_FILL_SAMPLE_S` (2 s) while a
 Sledgehammer runs and shown per session; admission does not use them.
 
-## 2. Admission
+*Why:* the stream needs no prover worker and no begun theory, so every session has a heap reading
+from its start and while its commands run (the earlier overlay probe needed both, and left sessions
+without a theory of unknown size). The stream carries no pid, and Isabelle sends the pid only to
+its own handler, so IPS asks it once (reuse before rebuild: Isabelle's stream, the fork's reader).
 
-### 2.1 A new session
+## 3. The Poly/ML cap
 
-1. **Its size:** the field's estimate (`ISABELLE_MEMORY_SESSION_ESTIMATES`, default
-   `HOL=2048,HOL-Library=3072,HOL-Analysis=4096` MB; other fields
-   `ISABELLE_MEMORY_SESSION_ESTIMATE_MB`, 2048), plus what is already reserved: creates in flight
-   and running builds (`ISABELLE_MEMORY_BUILD_ESTIMATE_MB`, 4096 each).
-2. **The plan** (`services/memory_plan.py`; the replacement round, M3), on a fresh reading, before
-   any prover starts:
-   - **the pool:** the sessions, the creates in flight and this one must fit `ISABELLE_POOL_SIZE`
-     once the planned sessions are closed;
-   - **the host floor:** when the host itself is under the available floor (other users'
-     memory), idle sessions are closed only if their counted memory would lift it; otherwise the
-     create is refused at once, and no session of IPS is closed for memory others hold;
-   - **the budget rule** (1): idle sessions with no lease are counted as closed, the largest RSS
-     first (unsized ones after, oldest first), while the rule refuses.
+**Rule.** Every prover and every build runs with Poly/ML's own heap cap, `--maxheap
+ISABELLE_ML_MAXHEAP_MB` (9216 MB), which `server/repl/Admin/ensure_settings.sh` writes once into the
+Isabelle user settings (`ML_OPTIONS`, with `--minheap 500 --enablegcsharing`). It is fixed at the
+prover's start and the same for all provers. The start-up check logs a warning when it is more than
+half the memory limit.
 
-   A plan refused even with every idle session closed closes nothing, with one exception: an idle
-   session with no RSS reading (no theory begun yet, so no prover pid to read) is **unknown**, not
-   0 MB. When such sessions are among the closes, the facts say `unknown: true` and a create
-   closes the planned sessions one at a time, in the plan's order, with a reading and a decision
-   after each, and stops as soon as it is admitted, as the relief does (owner, 2026-11-25,
-   decision 3 (b): one close made room where all four were closed before). *Why:* pre-warmed sessions and
-   sessions released before their first theory have no reading, and counting them 0 refused
-   creates that closing them would admit (owner D1, seventh round, MEM8-2). *Cost:* such a create
-   may close idle sessions and still be refused. The host floor's rule counts only measured
-   memory.
-3. **The closes:** the planned sessions are closed one at a time. A close returns after its
-   prover's exit (§2.4), so there is no separate wait. A close that fails to stop its prover (the
-   JVM's stop failed or timed out) closes no second session, and the facts say so
-   (`relief_stopped`). A leased session is never closed for memory.
-4. **Decide** on one fresh reading, with the same plan, closing nothing more: no second round, no
-   retry (owner, round 2 decision 3).
-5. **Refused:** 503 `memory_pressure` (`state: unchanged`, `retry: unknown`, the memory facts and
-   `check: /api/v1/memory`), or 503 `pool_full` when the pool cannot take one more session.
+**What it covers.** The prover's ML heap only: not the loaded heap image, the code, the thread
+stacks, the statistics monitor, Sledgehammer's solvers, Nitpick's Kodkod or the gateway JVM. At the
+cap, Poly/ML prints "Run out of store - interrupting threads" and Isabelle's scheduler cancels the
+prover's running work; if the next allocation fails again it prints "Failed to recover - exiting"
+and exits (by reading Poly/ML's sources; §6 reads that line).
 
-Two differences between the plan and what a create then sees are inherent: the plan counts a
-session's last RSS reading, while a close frees what the kernel measures; and other calls can run
-between a plan and the create's decision. The reserved work (creates in flight, running builds) is
-read in each of the create's two plans, so a create or a build that starts between them makes the
-decision ask for more than the first plan closed for (MEM8-7).
+*Why:* it is the one platform-owned, per-prover limit; IPS adds no rule of its own on it.
 
-*Why one plan function:* the facts' dry run and the create used to compute the same decision in two
-code paths, differently in 11 places, and they disagreed in three rounds (the replacement round,
-M3; owner, 2026-11-24: "ok plan function looks good"). *Why largest first, never a lease:* the
-largest idle prover frees the most per close; a leased session belongs to a client (owner).
+## 4. Admission
 
-Reusing a pooled session (`acquire`) needs no memory check: its prover already runs.
+**Rule** (owner, 2026-11-25, sub-decision ③: "a": the size estimates go; `server/app/memory/memory_plan.py`):
+- **A create** starts only if a fresh reading admits it (§1's rule, nothing estimated, nothing
+  reserved). Creates run **one at a time**: a create holds its turn from its admission until its
+  prover runs and is registered, so each reading includes the previous create's prover. A create
+  cancelled after its prover started (a fill job's helper session while the job is cancelled)
+  hands the unregistered session to a closing thread, with no await: the cancel returns at once,
+  the prover is closed, and its backend counts as a creation in flight until that close returns,
+  so the orphan reaper leaves it to the close. *Why:* a prover outside the pool runs outside every
+  count and every relief until the server stops; an awaited close would hold the cancel (up to
+  about 125 s on a wedged JVM), and a close that raised would replace the cancel.
+- **The pool**, by count, before any prover starts: the sessions, the create in flight and this
+  one must fit `ISABELLE_POOL_SIZE`. Idle sessions with no lease are closed for it, the largest
+  first; with too few, 503 `pool_full` and nothing is closed.
+- A create the reading refuses runs **the relief** (§5) first; still refused, 503
+  `memory_pressure` (`state: unchanged`, `retry: unknown`, the facts, `check: /api/v1/memory`).
+- **The host floor** (owner, as stated for the replacement round): when the host itself is under
+  the floor and the idle sessions' memory cannot lift it, no IPS session is closed for memory other
+  processes hold; the create is refused.
+- **A build** (big-step, heap pool) starts only if a fresh reading admits it, and its slots bound
+  how many run (`ISABELLE_MAX_CONCURRENT_BIGSTEP_BUILDS`, `ISABELLE_MAX_CONCURRENT_BUILDS`). A build
+  never closes a session. Its check runs on two threads of its own, within the request's deadline
+  (409 `bigstep_busy` / `heap_busy` when it cannot finish in time), once before the slot and once
+  more when the slot is held.
+- Reusing a pooled session (`acquire`) needs no memory check: its prover already runs. A call on a
+  session the caller holds is never refused for memory, except a Sledgehammer call, which starts
+  no solver while memory is critical (503 `memory_pressure`, §6).
 
-### 2.2 A build
+*Why:* a measured size per session varies about 0.5–10 GB, and the estimates were 2.3–3.2 times
+the measured cost, so they refused early; the owner: "I dont think it is necessary to estimate the
+usage". Serialising creates lets the reading itself see the last create's prover, which is what
+the estimates and the reservations stood in for. *Cost:* two creates never start provers at the
+same time; a create waits for the one before it. The reading cannot see what the create it admits
+is about to add, so the threshold must leave room for one session's start: measured on
+Isabelle2026 with a HOL session, about 650 MB for its prover and up to about 360 MB of growth in
+the gateway JVM while it starts (the pressure test, 2026-11-25). At the default 85 % that room is
+there from a limit of about 7 GB; on a smaller container lower `ISABELLE_MEMORY_PRESSURE_THRESHOLD`
+(at 85 % of 5 GB a create admitted just under the threshold took the container to its limit and the
+kernel killed a prover).
 
-Big-step and heap builds are admitted by the same rule with `ISABELLE_MEMORY_BUILD_ESTIMATE_MB`
-added; a build never evicts. The check runs on two threads of its own, within the request's
-deadline (409 `bigstep_busy` / `heap_busy` when it cannot finish in time).
+## 5. Relief
 
-### 2.3 The admission facts
+**Rule** (`memory_plan.relieve`): one procedure for a create the reading refuses and for the sweep
+when a fresh reading says critical (memory management on). The idle sessions with no lease are
+closed one at a time, the largest first (RSS read fresh; the heap where no RSS can be read), with a
+fresh reading after each, until the reading admits. A close returns only after its prover has
+exited (Isabelle's `Session.stop` waits for the prover's process), so the reading after it shows
+the freed memory. A close that failed to stop its prover stops the relief (`relief_stopped` in the
+facts). The host-floor rule holds (§4). A leased session is never closed for memory. Each close is
+recorded in the facts' `safety_net` (kind `relief`: the session, its size, the pressure before and
+after).
 
-`GET /api/v1/memory` → `admission` reports the plan (§2.1) for each field of the estimate table,
-the default field and any field asked for (`?field=`): `admit`, `headroom_mb`, `closes` (how many
-idle sessions the create would close first), `reason` when refused (`pool_full`, `host_floor`,
-`memory`) and `unknown` (refused on the measured memory, but the create would close the planned
-idle sessions, some of unknown size, one at a time and stop when admitted, §2.1; `closes` is then
-the most it would close); and for a build, `admit` and
-`headroom_mb`. It decides nothing: a create runs the same
-plan on its own fresh reading. The evaluation harnesses wait for `admit: true` before they try
-once.
+**One admission or relief at a time.** A create's admission (its whole run) and the relief hold
+one lock (`relief_lock`, held by the worker thread that runs them), so each reads after the
+other's closes, and a cancelled create's admission keeps it until its closes end. The sweep does
+not wait for it: while another admission or relief runs, the sweep skips its relief this pass (that
+one reads after each close and stops at the same reading). After a candidate that was skipped
+(another path closed it, or it was leased or busy meanwhile) the relief reads again and stops if
+the reading admits. A create cancelled while its admission waits for the lock does nothing once it
+holds it. A session leased between the relief's choice and its close is kept: the close checks the
+lease again under the pool's lock, where a lease is attached.
 
-### 2.4 No release ledger
+*Why:* this is what the field does under pressure (the kubelet evicts one pod per pass and waits;
+Ray kills idle workers first, largest first, one at a time), and one procedure for both paths has
+one set of rules; two reliefs at once each read before the other's close had freed its memory and
+closed a second session where one was enough. *Cost:* idle sessions can be closed while the
+pressure stays (leased work holds it), which a later create then has to start again; a sweep that
+skips while a create is refused for the pool count waits for the next sweep (at most
+`ISABELLE_MEMORY_WARNING_SWEEP_INTERVAL_S`, 10 s). *Residual:* a close by another path (the idle
+reaper, a client's close) whose prover has not exited yet is still in the reading, so the relief
+may close one session more; fixing it needs a record of memory about to be freed, which design (B)
+does not keep.
 
-**Rule.** Admission decides on the fresh reading alone; no close is credited.
+## 6. Solvers
 
-**Why.** A close returns only after its prover has exited and the kernel has freed its memory:
-Isabelle's `Session.stop` waits for the prover's reset, which follows the JVM's wait on
-`bash_process`, which exits after `poly` (since 2026-11-15). Measured live: 4 of 4 client closes
-returned in 0.6–0.7 s with the prover gone and the reading already lower by its RSS. A ledger that
-credited recent closes (2026-11-21 to 2026-11-24) answered a lag that no longer existed; its five
-credit rules each inferred "freed" from the container's total reading, and each failed on a
-sequence a test showed (the replacement round, M1; owner, 2026-11-24: "remove it").
+**Rule** (`server/app/automation/sledgehammer_slots.py`): one counter bounds every Sledgehammer run
+(the interactive `/sledgehammer` and `/sledgehammer_at`, and the fill job's steps) at
+`ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER` (about cores/8, 1 to 8), whatever the tier. No new solver
+starts while a fresh reading says critical, decided in this one place:
+- **an interactive call** (`/sledgehammer`, `/sledgehammer_at`) reads on arrival, before it joins
+  the queue: at critical it is refused at once (503 `memory_pressure`, nothing ran, the facts of the
+  reading that refused), wherever it would have waited (behind a parked fill step, or with every
+  slot running). It reads again at the head of the queue with a free slot, and once more when its
+  wait ends with no slot: at critical it then gets the memory answer, else 409
+  `sledgehammer_slots_busy`. With memory management off no reading runs (a wait is a queue);
+- **a fill step** waits (`parked`) and reads again every `ISABELLE_FILL_PARK_POLL_S` (5 s) until its
+  `max_total_s`. The parked reason is a fact about the queue: `critical` while a step is parked
+  because its own reading said so (`parked_reason` in the job, `sledgehammer_parked_reason` in the
+  facts), else null; a step only queued behind a running one is never shown as parked.
+A running step is never interrupted.
 
-**Cost.** A create that runs while another close is still in progress sees the old reading and may
-be refused (`retry: unknown`; the caller decides).
+*Why:* the solvers run outside every prover's cap and were the largest short-lived users (16 at
+once ran the gateway out of memory; with the bound, 32 of 32 completed with memory flat). The
+earlier slot count that shrank with the tier, and a second critical refusal, had no record of
+acting and duplicated this rule. *Why on arrival:* a call that would not run at critical gains
+nothing by waiting, and its answer must say why (memory, `retry: unknown`), not "slots busy, retry
+later" (Envoy's overload manager answers new requests with 503 at once in the same state). *Why
+three readings, not one per wake:* a reading per wake held the queue's lock while a thread read
+the cgroup, so a finished step's `release()` waited for it.
 
-## 3. The sweep
+## 7. A memory error
 
-Every `ISABELLE_CLEANUP_INTERVAL` (60 s), or every `ISABELLE_MEMORY_WARNING_SWEEP_INTERVAL_S`
-(10 s) at `warning` or `critical`, in this order:
+**What counts** (owner, 2026-11-26, decision 4: "a"): the prover's own records only. For a prover
+that lives: Poly/ML's own "Run out of store" / "Failed to recover" line on the prover's stderr
+since the call began (read in the JVM). For a prover found dead, the judge of §8 decides, from the
+prover's whole life and Isabelle's record of its end. No message text decides it: an error whose text says "Out of memory", an
+`Interrupt`, or `exception Size raised` is an ordinary failed call with Isabelle's error (`retry:
+change_input`). The read of Poly/ML's record has three outcomes: a line, no line, or unreadable
+(the read failed or reached its bound, or every read worker was held); unreadable is said so in the
+answer's `note` (no memory word, and no "not memory" either). For a build: only an exit by signal 9
+(137) or Isabelle's build log recording 137. A build that reaches its own heap cap is a failed
+build (200, `retry: change_input`), not a memory error.
 
-1. Close sessions idle past `ISABELLE_IDLE_TIMEOUT` (1800 s, no lease) or leased but unused past
-   `ISABELLE_MAX_LEASE_AGE` (7200 s); a fill job on such a session ends with it (`stopped_by:
-   reap`).
-2. Discard poisoned sessions; reset runs kept past `ISABELLE_KEEP_MAX_S`.
-3. Read every prover's RSS; discard a session whose prover died.
-4. Rank the processes for the OS (§6).
-5. Read the tier, whatever the memory-management setting (so L1 and the interval follow it).
-6. **L1, idle GC** (`services/memory_gc.py`), only with a live gateway: a full GC
-   (`ML_Heap.full_gc`, the command Isabelle/jEdit's memory monitor sends) in each session with no
-   operation and no GC since its last activity: at `ok` only sessions idle for 60 s, at `warning`
-   and `critical` every such session, largest heap first, leased ones included; never a session
-   whose document still runs (a kept run, `background_since`), until that run ends. A GC runs as the
-   session's operation, so it never runs during a step; a call that arrives waits for it, and a
-   release or a close waits too, bounded. **One GC at a time** (the replacement round, M4): a GC
-   ends when the prover's GC ends, seen by a fresh heap probe after it (a probe that hits its
-   budget means the GC still runs), at most two probes' budget; then the session's RSS is read
-   again. A GC whose end was not seen (that bound reached, or no probe can see it: a session with
-   no theory begun) ends the pass, so no second prover collects meanwhile. The next pass waits for
-   it first, once more at most that bound, as the GC's own operation (a release or a close waits
-   for it, and it never runs a new lease's owed reset); its end still not seen, or the mark older
-   than the bound, the pass goes on. Any fresh heap sample of the session clears the mark (the
-   probe ran after the GC in the prover's protocol loop). *Why:* a probe that cannot answer (a
-   kept run whose last command still runs) used to stop L1 for every session for up to an hour,
-   and its re-settle answered a release with 409 (seventh round, MEM8-3); and a kept-run session
-   whose holder kept calling got a new GC every pass, which ended every pass, so the sessions
-   after it got none (owner, 2026-11-25, decision 2 (a); MEM9-1). *Cost:* the GC of a session
-   with no theory begun ends its pass; a kept-run session gets no GC until its run ends, the next
-   load clears its mark, or the sweep finds it settled past `ISABELLE_KEEP_MAX_S`; a session whose
-   probe fails for another reason, while its holder keeps calling, can still end each pass it is
-   first in. One pass at a time: a sweep whose earlier pass still runs starts none.
-   A pass starts no GC after half the sweep interval, and the sweep waits for it at most that long
-   (owner Q3 (a)); the relief then skips the session of the GC in progress, which is in use.
-   Shutdown stops the pass. *Why:* a GC operation used to end at its probe's budget while the
-   prover's GC went on, so the earlier limit of two passes let four GCs run at once (MEM7-2).
+*Why the records only:* a message's text is what the client's own text can print (a goal, a
+`writeln`, an `error` in ML), and an `Interrupt` has many causes; Poly/ML's out-of-store line and
+Isabelle's return code are written by the runtime and the prover's host, never by the text.
 
-   **The JVM step** (M5; owner, 2026-11-24): after the pass, the sweep reads the gateway JVM's
-   memory (the JDK's `MemoryMXBean`, through IPS's Scala `Jvm_Memory`) and, at `warning` or
-   `critical`, asks it for a full GC (`System.gc()`). The gateway starts with IPS's own launch
-   options: ZGC's uncommit delay `ISABELLE_GATEWAY_UNCOMMIT_DELAY_S` (30 s; the JDK's default is
-   300 s), so the freed heap goes back to the OS within it, and its own GC log
-   (`logs/gateway-jvm-gc.log`): the GC-log option `Admin/ensure_settings.sh` puts in Isabelle's
-   tool JVM options never reached the gateway. A failure is
-   logged once and never fails the sweep. The facts show the JVM's share (`jvm`: heap used,
-   committed, maximum, non-heap committed, the last release). *Why:* measured live, about 3 GB of
-   free JVM heap stayed committed for over 6 minutes after two sessions closed, against a 14 GB
-   container. *Cost:* a short delay makes the JVM commit and uncommit again as sessions come and
-   go; and at `warning` the sweep runs every 10 s, so the gateway JVM does a full GC that often
-   while the tier stays there (a ZGC full collection runs mostly concurrently, seconds of CPU on
-   a large heap). Each JVM call is bounded (30 s); at `critical` the step runs before L2, so it
-   can delay the relief by that bound (whether to bound it inside the pass budget, or run it after
-   L2, is an open question).
-7. **L2, relief** with memory management on, when a new reading says `critical`: the idle
-   sessions with no lease, in the plan's order (the largest RSS first, unsized ones after), closed
-   one at a time with a reading after each, while the tier stays critical; whatever a plan would
-   say, but never against the host floor's rule (§2.1). *Why:* at critical the server must give
-   memory back even when one round cannot end the pressure, as the kubelet's eviction does; the
-   earlier rule ("a refused plan closes nothing") closed nothing exactly then (owner D1, seventh
-   round, MEM8-1). *Cost:* idle sessions can be closed while the pressure stays, which a later
-   create then has to start again.
-8. If the gateway JVM is dead: replace it, ending every session; else stop any prover no session
-   owns.
+**Rule** (owner, 2026-11-25, sub-decision ①: "a", which revises round 2 decision 1's server-wide
+part; `server/app/memory/memory_error.py`): the failing call is undone in its own operation (a
+step rolled back, a load's document reset; a dead prover's session is discarded, §8) and answers 503
+`memory_pressure` with `state`, `retry: unknown`, `memory_scope` (`prover_cap`: this prover reached
+its own limit while the server had room, the same text fails again; `container`: the server was
+short, at critical or after the kernel's OOM killer acted; `unknown`), the prover's last heap and
+RSS readings with their ages, and `check`. A gateway's end is a 404 on every route (§8); a fill
+job's body also carries `memory_scope`, and there it can be `gateway` (the job's gateway ran out of
+memory). **That call only:** no other session is marked, no fill
+job is stopped, no kept run is reset, and the same session's next call runs as any call does. In a
+fill job: a sledgehammer step or the try0 and nitpick probe whose prover lives but printed Poly/ML's
+line since it began is that row's memory error (`outcome: error`, `cut_by: memory_error`; a proof
+Isabelle checked stands), and the job goes on with the next `sorry`; a load (the split pass's
+reload, the final load) that does is that load's error (`final_check.cause: memory_error`); a prover
+of the job that died of memory stops the job (`stopped_by: memory_error`).
 
-## 4. Sledgehammer slots
+*Why:* the call that ran out of memory must leave nothing half done; at critical the protection is
+admission, no new solver, the relief one session at a time, the kernel ranking and each prover's
+cap. No other system found stops every worker's new work because one worker failed.
 
-| Tier | Slots |
-|---|---|
-| `ok` | `ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER` (default about cores/8, 1 to 8) |
-| `warning` | 1 |
-| `critical`, or `external_pressure` | 0 |
+## 8. A prover's death, the gateway, timeouts, kept runs
 
-A fill job's step waits (parks) for a slot until its `max_total_s`; an interactive `/sledgehammer`
-is refused with 503 at 0 slots. With memory management off, a wait for a slot is a queue, never a
-park.
+Owner, 2026-11-26 (decision 2b): "must inform the caller, you cannot let the caller guess what is
+the reason of a failure." (Its rule that a prover killed by signal 9 is a memory error is replaced
+by decision 1, the kill rule below.)
 
-*Why:* the solvers Sledgehammer starts are the largest short-lived memory users, and too many at
-once ran the gateway out of memory; the slots shrink as the tier rises.
+- **A prover's death** (the prover-death round, owner, 2026-11-26, decisions 0–5;
+  `server/app/memory/`: `memory_hooks.py` detects, `prover_records.py` reads, `prover_judge.py`
+  decides). The common procedure of supervisors and worker pools: one record per worker, decided
+  once, and every path answers from it.
+  - **Detection** stays right around each backend call, in the operation's thread
+    (`run_with_memory_hooks`), so a death is found before any undo or reset in the route: before
+    the call (the pid known and its process gone: the call is skipped), when the call raised, and
+    after it (`/proc` by pid and start time; while the pid is unknown, Isabelle's session phase).
+    Every route that reaches the prover is hooked, the 13 read routes included (owner, decision 5,
+    "all 13": state, subgoals, local and global facts, diagnostic, command at line, goals, hover,
+    definition, `sledgehammer_at`, checkpoint save, restore, rollback): on them the check reads
+    `/proc` only, with no heap read and no Py4J call while the prover lives. The sweep finds the
+    deaths of sessions with no call (§11). The gateway is asked first: when its JVM process has
+    exited, every session on it ended with it, and the record is the gateway's end, not the
+    prover's own.
+  - **The record**, read once per death and kept on the session (`ProverEndState.record`; the
+    first read wins): Isabelle's record of how the prover ended first, the return code of its
+    `Terminated` phase and Isabelle's words for it (the JVM waits up to 3 s for that phase); then
+    Poly/ML's out-of-store lines since the prover started (a time the server stamps at its start
+    and at each reset). When the code is 1, Poly/ML's own exit code, and no exit line is there
+    yet, the lines are read once more after 0.5 s: Isabelle delivers the last stderr lines on its
+    dispatcher thread after the phase is set (as containerd reads its OOM record again after the
+    exit). And the cgroup's OOM-kill count now, against its count when the prover was last seen
+    alive (at the session's start, each hooked call's start and end, each sweep). A sighting
+    reads the count first, then `/proc`, and counts only a prover the kernel does not record as
+    dying (`memory_monitor.proc_running`: not state `Z` or `X`, no `PF_EXITING`, no SIGKILL
+    pending in `SigPnd` or `ShdPnd`); only a sighting sets that baseline, so a call's start with
+    the pid unknown sets none (the kernel raises the count before it queues its SIGKILL, and a
+    killed prover stays listed while it exits). The judge's
+    verdict for the call that found the end is kept beside the record
+    (`ProverEndState.verdict`), and the discard tells the next call that verdict: one judgment
+    per death.
+  - **The judge** (one pure function): (1) the gateway's end: a 404 that names it (below); (2)
+    Poly/ML's memory exit "Failed to recover - exiting" anywhere in the prover's life, as Poly/ML
+    records it, followed by its own exit code 1 (or by an end Isabelle could not read), or an
+    out-of-store line printed during the call: a memory death; (3) return code 137 (killed by
+    signal 9): a memory death only when the OOM-kill count rose since the prover was last seen
+    alive (scope `container`, `memory_cause: kernel_oom_kill`); else a death with
+    `killed_by: signal_9`, `memory_cause: unknown` and the words "the prover was killed by signal
+    9; the kernel recorded no OOM kill in this container since it was last seen alive, so the
+    server cannot tell who sent it (the kernel's OOM killer, an operator, another program)" (or,
+    where no count can be compared, that the server has no reading to compare); (4) the record
+    unreadable: a death, and the answer says the server cannot tell whether it was memory
+    (`memory_record: unreadable`); (5) any other code: a death, with Isabelle's words for it
+    (`Process_Result.RC`: 1 error, 2 failure, 130 interrupt, …).
+  - **The kill rule** (owner, decision 1: "Take the common procedure"). *Why:* Kubernetes, Docker
+    and systemd keep the exit code and the memory cause as two fields, and set the memory cause
+    only from a memory record (the cgroup's counter, the supervisor's own kill); exit code 137
+    alone never sets it. The kernel's `oom_kill` count is the one such record the server can read
+    (the kernel log is closed in a container). It replaces decision 2b's "a prover killed by
+    signal 9 is a memory error". The count is compared with the prover's last sighting alive, not
+    the call's start, since the kernel's usual victim (the `oom_score_adj` ranking, §9) is an idle
+    session, killed between calls.
+  - **The life window and its switch-back** (owner, decision 2: "Lets try over the prover's
+    life, but if it continues to produce holes, then we have to switch back to safer approach";
+    and Q1 of the fixes round, 2026-11-26: "keep stricter life window"). Poly/ML's memory exit
+    "Failed to recover - exiting" anywhere in a dead prover's life makes its death a memory death
+    only when it is followed by Poly/ML's own exit code 1, or by an end Isabelle could not read;
+    so a kept run that died between calls is told as memory, and exit words followed by a kill
+    are not. The living memory error keeps "since the call began" (§7). The life window's first
+    hole, found and closed by the code-1 rule: forged Poly/ML words (permissive ML), then a kill.
+    *Switch-back rule:* if a review, attack or live check finds another wrong verdict from the
+    life window (a memory death the prover did not have, or a death it hides or misnames), set
+    `prover_judge.DEAD_PROVER_WINDOW = "call"` (only lines since the call began), record the
+    finding and tell the owner.
+  - **Three answer shapes**, by kind, never by path: a memory death is 503 `memory_pressure`
+    (`state: discarded`, `retry: unknown`, `memory_scope`, the facts); another death is a 200
+    with `error_kind: prover_died` on the three routes that report a failed run in their result
+    (step, chunk, document load), else 404 `session_gone`; both `state: discarded`,
+    `retry: new_session`. Every answer of a death and the next call's 404 carry the judge's
+    fields: `killed_by` (the session's own prover, from its record's return code: 137 is
+    `signal_9`, also when Poly/ML's line of the call makes the death a memory death),
+    `gateway_killed_by` (the gateway JVM),
+    `memory_cause` (`poly_ml_out_of_store`, `kernel_oom_kill`, `gateway_out_of_memory`, or
+    `unknown`: the server cannot tell whether memory caused the end, as for a kill whose sender it
+    cannot tell or a reset's new prover that did not start), `memory_record` and `call_ran`
+    (false when the prover had ended before the call ran: the answer says so and names no text
+    of the call). A death 200 says no check of the text ran: its `used_sorry`, `oracles` and
+    `failed_proofs` are null. The theory entry, the fill POST and the tip Sledgehammer answer the
+    same shapes.
+  - **The gateway** (owner, decision 3: "scope gateway"). A gateway JVM thread that dies of
+    `OutOfMemoryError` marks the gateway dead (`ISABELLE_GATEWAY_FATAL_ON_OOM`, on by default);
+    the server replaces a dead gateway and every session on it ends, leased ones included (owner,
+    decision B-22). Each session's end is judged as the gateway's: its 404 says the cause the
+    server saw (the JVM ran out of memory, with its own line; it did not answer the liveness
+    probe; it answered false; its process exited with code N; a kill by signal 9 worded by the
+    kill rule) and carries `gateway_killed_by: signal_9` for a kill. After the gateway's memory
+    end (the JVM's own out-of-memory record, or its kill with the OOM-kill count risen since the
+    session's last sighting) a fill job on it ends `stopped_by: memory_error`,
+    `memory_scope: gateway`; any other gateway end ends it `session_lost`. A call or a fill step
+    that meets the exited gateway before the sweep (its Py4J call fails) is told the gateway's end
+    too. A call whose session the server had already ended while it ran (the gateway's
+    replacement, or a discard by another path) answers that end, the 404 every later call gets,
+    whatever branch of the hooks found it (`memory_hooks.ended`), with its own `call_ran`: a call
+    that ran says `call_ran: true` and that its result was lost with the session, never "nothing
+    was done" (its text may be what used the memory).
+  - **A reset whose new prover did not start** (a whole-document load, the fill POST's load and
+    the fill job's reloads reset first, inside the hooks): the reset stopped the old prover and
+    the JVM failed to start the new one, so no prover runs. It is that prover's death, judged by
+    the one judge: `prover_died` (200 on a document load, else 404), "the reset's new prover did
+    not start", with Isabelle's line, `memory_cause: unknown`, `state: discarded`,
+    `retry: new_session`. Isabelle records return code 127 for a prover that ends before its
+    start completes, not its exit, so the server cannot tell why; when the cgroup's OOM-kill count
+    rose during the call the words say so, as a fact, never as a memory error. The record is built
+    with no wire call (the wire still names the old, stopped prover); the gateway is asked first.
+  - **The fill job.** Its own prover's death stops it (`stopped_by: memory_error` for a memory
+    death, else `session_lost`), marked where the discard reads the job's record
+    (`services/reap.py`); a helper whose prover dies in a step stops it too; a helper that dies in
+    its own load is dropped, and the job goes on (`stopped_by` stays null when it ends by itself).
+  The next call's 404 `session_gone` gives the same cause and fields.
+- **The fill loads' facts** (owner, decision 4: "fields"). A fill load that timed out carries
+  `memory_state`, `heap_mb` and `probe_age_s` as fields: the fill POST's answer (with `state` and
+  `retry: larger_timeout`), `final_check`, and `split_end` (the split pass's end: its cause, its
+  reason, the facts); `memory_record: "unreadable"` when Poly/ML's record could not be read.
+- **A server-built theory header that failed** (the theory entry with `imports`, and a document
+  load with `imports`): one answer for both (`routes/execution.header_answer`). Poly/ML's
+  out-of-store line since the call began: 503 `memory_pressure` (§7); the header step's own
+  timeout: 504 `header_timed_out`, `retry: larger_timeout`, with the memory facts (the step's
+  `timed_out` flag decides it, never its text); else Isabelle's refusal, 422 `header_failed`,
+  `retry: change_input`, and an unreadable Poly/ML record is said so. `state` is `rolled_back`
+  for the entry (`unchanged` for a refusal) and `reset` for the load, which reset the document
+  before its header.
+- **A timed-out answer** (owner, 2026-11-26, decision 3: "a"; `server/app/memory/timeout_facts.py`).
+  Neither the server nor Isabelle records why a run was slow. Every answer whose `retry` is
+  `larger_timeout` (a step, a chunk, a document load, a diagnostic, a tip sledgehammer, a big-step
+  build) keeps "timed out" and `retry: larger_timeout` and adds the facts the server has:
+  `memory_state`, the tier on a fresh reading when the call ended, and the session's prover's
+  latest heap from Isabelle's statistics stream with its age (`heap_mb`, `probe_age_s`; null for a
+  big-step build, which has no session). Every other answer has them null. No word of the caller
+  contract changes; the caller decides whether a larger timeout or less memory pressure comes first.
+- **The fill job's final load at critical** (owner, 2026-11-26, decision 2: "a", with the
+  condition "will, if its failure cause my memory drain will be informed to the caller, then it is
+  acceptable"). The final load of `patched_text` runs at any tier, like any load on a held session:
+  no memory guard stops it. The condition holds by the rules above: a load that reaches its
+  prover's cap reads Poly/ML's line (`final_check.cause: memory_error`); a prover the kernel kills
+  while its OOM-kill count rises is a memory death too (`memory_error`); a gateway that runs out
+  of memory names it in the job's record; a load slowed until its budget runs out says the tier
+  and the heap as fields.
+- **Kept-run bound.** A run kept by an incremental `PUT …/document` that outlives
+  `ISABELLE_KEEP_MAX_S` is stopped by a reset of that session's document, leased or not (owner,
+  decision B-23).
+- **Known limits.** This is the one list (CLAUDE.md points here). The stopping rule: a rare or
+  platform-hidden case is written down here, and nothing is built for it.
+  - **The wait of a reset or create whose new prover dies while it loads its theories.** Isabelle's
+    `use_theories` watches no phase: it ends the wait only by its own watchdog, 600 s after the
+    last status change (`headless_watchdog_timeout`). The reset then reports success with a dead
+    prover, and the load's own check tells the judged death, after about 609 s. This races the
+    server's budget for the reset (`ISABELLE_TIMEOUT_SESSION_CREATE` + grace, 610 s): when that
+    runs out first, the call answers `session_poisoned` (`discarded`, `new_session`). A create
+    waits the same way and holds the create turn meanwhile. The owner, 2026-11-26: "if it turn
+    out to be not rare we can still fix it later". To see whether it is rare, look in the server
+    log for `load_document finished … execution_time=6xx` followed by "prover died", or a reset or
+    create that waits about 600 s. The fix would tie Isabelle's own `progress.stopped` to the
+    session's end in IPS's Scala.
+  - **A prover killed before its start-up handshake** (the usual case of a reset's new prover
+    killed while it starts): Isabelle records "Session startup failed" with return code 127, not
+    the prover's exit, and does not expose the real code. The answer is the reset's start failure
+    above, `memory_cause: unknown`, with the OOM-kill count's rise said as a fact.
+  - **The resets outside the memory hooks** answer their start failure as `session_poisoned`
+    ("state unknown"; `state` and `retry` are right): the new lease's owed reset (before the
+    hooked call), and the fill split pass's undo and strict resets. The sweep's kept-run reset
+    gets the JVM's error, logs it and keeps the session (by reading, its next death scan reads
+    the old prover's record).
+  - **A sighting inside the kernel's kill.** A sighting whose count read falls after the kernel
+    raised the OOM-kill count and whose `/proc` reads fall before the kernel queued its SIGKILL
+    (two adjacent statements of the kernel's kill, microseconds) takes the risen count, and that
+    death is told as a kill the kernel did not count. A prover whose leader thread is a zombie
+    while its other threads run, or a `/proc` with no `SigPnd`/`ShdPnd`, gives no sighting: the
+    window stays at the last sighting (wider, never narrower). A call that ends while its prover
+    is dying answers as a living call, and the next call tells the death.
+  - **A read-only route during the gateway's replacement.** A read in flight while the server
+    replaces the gateway (its JVM still running) answers `session_poisoned` (state unknown); the
+    next call's 404 names the gateway.
+  - **The pid not known yet.** A session whose pid is not known (after every reset, until the
+    next hooked call that is not a read, or the sweep, reads it): the snapshot reads (command at
+    line, goals, hover, definition, the checkpoints, rollback) answer the dead prover's last
+    snapshot (200) until the sweep finds the death through the pid Scala kept (at most one sweep
+    interval); until then the state and subgoal reads answer 502 `backend_error` with Scala's
+    timeout text, and the diagnostic a timed-out 200 whose `retry: larger_timeout` is false in
+    that window.
+  - **Poly/ML's exit cut short by a kill.** Poly/ML's memory exit words followed by a kill by
+    signal 9 with no OOM-kill count rise (an operator, or a kernel whose count cannot be read) is
+    no memory exit (Poly/ML's own ends with code 1): a death, `memory_cause: unknown`. The "since
+    the call began" window would miss it too.
+  - **Two sessions, one gateway kill.** Each session's end is judged against its own last
+    sighting, so two sessions on one killed gateway can read the kill differently (one sighted
+    after the count rose, one before).
+  - **A create killed while it starts** holds the create turn until its wait ends (above), and the
+    sweep's own kept-run reset of a dead prover stalls that sweep the same way.
+  - a kept run whose prover dies between calls is answered from the lines since that prover
+    started, but cannot be checked live: Isabelle hides process exit from Isabelle/ML;
+  - the routes that read only the server's own records or the JVM's document model (`GET` the
+    session, `source`, `history`, `stats`, `last_report`) answer them until the next call that
+    reaches the prover, or the sweep (so a dead session's `source` text is not lost);
+  - a gateway JVM out of memory but still running, with a call in flight: that call answers
+    `session_poisoned` (state unknown) until the gateway is replaced;
+  - a chunk whose prover printed Poly/ML's line, lived, and whose rollback then failed answers
+    `session_poisoned`; the memory line is not named; a memory error whose undoing reset does not
+    start its new prover loses Poly/ML's line the same way;
+  - a step that returns between Poly/ML's "Run out of store" and its exit gets the living memory
+    error (503 `rolled_back`: the prover lived when it answered), and the next call is told the
+    death; both answers are true at their time;
+  - who sent a signal 9 the kernel did not count: the container cannot tell, and the answer says
+    so; the OOM-kill count is container-wide, so a rise names the container, not the prover;
+  - the prover's start is the server's stamp, a little after the real start: a line printed in
+    that gap is not part of its life (a prover is not out of store while it starts);
+  - two OOM-count windows: the living memory error and big-step compare with the last facts the
+    server read, a death with the prover's last sighting alive (above);
+  - **the permissive mode's forged Poly/ML words**: a theory's own ML can print Poly/ML's words on
+    its prover's stderr (where a theory can forge its verdict anyway): a line printed in the call
+    reads as that call's memory error, and printed exit words read as a memory death when the
+    prover then exits with code 1; followed by a kill they are no memory exit (Poly/ML's own ends
+    with code 1). The strict mode refuses ML.
+  A big-step build keeps its own rule: a build the kernel killed (exit 137 or −9, or Isabelle's
+  build log recording 137) is 503 `memory_pressure` (§7).
 
-## 5. A memory error
-
-**What counts:** Poly/ML's own "Run out of store" / "Failed to recover" line on the prover's stderr
-since the call began; else an error whose first line begins with one of
-`ISABELLE_MEMORY_ERROR_PATTERNS`, or is `Interrupt` at `critical`; never a call that timed out. For
-a build: only an exit by signal 9 (137) or Isabelle's build log recording 137. A build that reaches
-its own heap cap is a failed build (200, `retry: change_input`), not a memory error.
-
-**The call:** undone in its own operation (a step rolled back, a load's document reset, a dead
-prover's session discarded), then 503 `memory_pressure` with `state`, `retry: unknown`,
-`memory_scope` (`prover_cap`: this prover reached its own limit and the same text fails again;
-`container`: the server was short; `unknown`), the prover's last heap and RSS readings with their
-ages, and `check`.
-
-**At `critical` only** (memory management on): every session is marked suspended, every fill job
-stops (`stopped_by: memory_error`), every kept background run is reset. A suspended session
-refuses calls that add text (503, nothing ran) while the tier stays critical; its next such call
-below critical runs and ends the mark. No timer ends it; reads, rollback, release and close always
-work; a new lease starts clean.
-
-*Why:* the call that ran out of memory must leave nothing half done, and at the critical tier any
-session's next text could fail the same way (owner, round 2 decision 1); reading the prover's own
-line is what Isabelle shows, not a guess from the container's total.
-
-## 6. The OS layer
+## 9. Kernel ranking
 
 On Linux the server writes `oom_score_adj` on its own child processes, so the kernel's OOM killer
-follows the same order: solvers 1000, builds 900, sessions with no lease 800, leased idle 500,
-leased with a running operation 300. It never writes the server or the gateway JVM. Where the
-kernel refuses a lowering it only raises; another OS logs once and goes on. A gateway JVM that runs
-out of memory marks itself dead and is replaced (`ISABELLE_GATEWAY_FATAL_ON_OOM`, on by default);
-every session on it ends.
+follows the same order as the relief: solvers 1000, builds 900, sessions with no lease 800, leased
+idle 500, leased with a running operation 300. It never writes the server or the gateway JVM. Where
+the kernel refuses a lowering it only raises; another OS logs once and goes on. *Why:* when the
+kernel must kill, it should kill what the server would close first; the scores are an optional OS
+signal (the design is universal).
 
-Each action (GC, JVM release, a relief that stopped, out-of-store line, score change) is recorded
-and shown in `GET /api/v1/memory` → `safety_net`, never with a process id.
+## 10. No GC lever
 
-*Why:* when the kernel must kill, it should kill what the server would close first; the scores are
-an optional OS signal, so another OS loses nothing but that hint (the safety net is universal).
+**Rule** (owner, 2026-11-25, sub-decision ②: "accept a, remove it"): the server never asks a prover
+or the gateway JVM to collect garbage. Poly/ML collects on its own schedule; Isabelle prunes old
+document versions (`headless_prune_delay`, 30 s by default), which makes them garbage for Poly/ML's
+next collection; the gateway JVM starts with IPS's own launch options, ZGC's uncommit delay
+`ISABELLE_GATEWAY_UNCOMMIT_DELAY_S` (30 s; the JDK's default is 300 s), so the heap the JVM frees
+by itself goes back to the OS soon, and its own GC log (`logs/gateway-jvm-gc.log`).
 
-## 7. What a client sees
+*Why:* no counterpart asks its provers to collect (Isabelle/jEdit only on a click; isabelle-pide-ai
+and the ZhichengHui fork never); a full GC may leave most memory in use in some PIDE cases, and with
+the sharing pass it can stall a prover about 37 s. *Cost:* a held idle session keeps its grown heap
+until its own work makes Poly/ML collect (the memory round's pressure test measures how much).
 
+## 11. The sweep and the facts
+
+**The sweep**, every `ISABELLE_CLEANUP_INTERVAL` (60 s), or every
+`ISABELLE_MEMORY_WARNING_SWEEP_INTERVAL_S` (10 s) at `warning` or `critical`, in this order: a
+dead gateway first (it is replaced, every session on it told the gateway's end, and the sweep
+stops there); read every session's pid, heap and RSS and discard a session whose prover died (a
+sighting of each living one, §8), so a dead prover is never reaped as idle nor reset as a kept
+run; close sessions idle past `ISABELLE_IDLE_TIMEOUT` (no lease) or leased but unused past
+`ISABELLE_MAX_LEASE_AGE` (a fill job on such a session ends with it, `stopped_by: reap`); discard
+poisoned sessions; reset runs kept past `ISABELLE_KEEP_MAX_S`; rank the processes for the kernel
+(§9); read the tier; at critical, the relief (§5); stop any prover no session owns.
+
+**What a client sees:**
 - `X-Memory-State` on every answer (the last tier; no new reading).
-- `GET /api/v1/memory` (`?field=` adds that field's plan): the tier and reading, reserved memory,
-  evictable and leased sessions with their RSS, heap, expiry and last GC, `admission` (the plan per
-  field), `jvm` (the gateway JVM's share), `relief_stopped`, `suspension`, `safety_net`.
-- `GET /` and `/metrics`: the reading, the tier, session counts; counters of evictions by reason,
-  refusals, memory failures and gateway restarts.
+- `GET /api/v1/memory` (`?field=` adds that field's row): the tier and the reading, builds in
+  flight, evictable and leased sessions and every pool session with `rss_mb`, `heap_mb` (from its
+  start), `mem_sampled_at`, the solvers' share and the expiry; `admission`: `enforced`,
+  `sessions.<field>.{admit, reason}` for the default field and the field asked for, and
+  `build.{admit, reason}`, read from this reading alone (`reason`: `pool_full`, `host_floor` or
+  `memory`; at `memory` a create would run the relief first, so the facts can say `false` where a
+  create then succeeds); `relief_stopped`; `safety_net` (the recent relief closes, out-of-store
+  lines and score changes, `ISABELLE_MEMORY_FACTS_LIST_CAP` (50) per kind, never a process id);
+  `sledgehammer_parked_reason`, `critical` while a fill step is parked because its own reading said
+  so (§6), else null. Facts only, never advice.
+- `GET /` and `/metrics`: the reading, the tier, session counts and RSS; counters of evictions by
+  reason, refusals, memory failures and gateway restarts.
 - Every memory refusal: `error: memory_pressure`, `state`, `retry: unknown`, the facts.
-- The MCP servers pass these fields through and word the advice by `memory_scope`.
+- Every timed-out answer: `memory_state`, `heap_mb`, `probe_age_s` (§8).
+- The MCP servers pass these fields through and word the advice (§14).
 
-## 8. How other systems handle the same problems
+The start-up check logs (never stops the server): a Poly/ML cap above half the limit, a warning
+threshold not below the pressure threshold, and a monitor that cannot measure anything.
 
-Primary sources, checked 2026-11-24.
+## 12. How other systems handle the same problems
 
-| System | Admits by | Freed-but-not-yet-measured memory | Graded steps |
+| System | Admits by | Under pressure | Notes |
 |---|---|---|---|
-| Kubernetes scheduler | declared requests; an "assumed" pod counts until its binding is confirmed | not measured, so no lag; an expiry on assumed pods (15 min, later 0, now removed) caused double booking when it fired before the confirming event ([PR 110925](https://github.com/kubernetes/kubernetes/pull/110925)) | — |
-| Kubernetes kubelet | measured `memory.available` (working set, minus `inactive_file`) | evicts **one pod per interval**, waits up to 30 s until the pod is finished, then acts only on a reading taken after that ([eviction_manager.go](https://github.com/kubernetes/kubernetes/blob/master/pkg/kubelet/eviction/eviction_manager.go)) | thresholds; pressure held 5 min; order by usage over request, then priority; `oom_score_adj` −997 / formula / 1000 ([docs](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/)) |
-| Borg (EuroSys 2015) | declared limits for prod; reservations decay from declared to measured after 300 s | handled per task, not from a total ([paper §5.5](https://research.google/pubs/large-scale-cluster-management-at-google-with-borg/)) | over-limit tasks preempted first |
-| systemd-oomd | — (kills only) | waits 15 s after a kill, since "pressure counters are lagging" ([man page](https://www.freedesktop.org/software/systemd/man/latest/systemd-oomd.service.html), `oomd-manager.c`) | one cgroup per pass |
-| earlyoom | — (kills only) | waits up to 10 s for the victim to exit; added after it "sometimes kills more than one process when one would be enough" ([repo](https://github.com/rfjakob/earlyoom)) | SIGTERM, then SIGKILL |
-| Android lmkd | — (kills only) | waits on the victim's pidfd; `kill_timeout_ms`; `process_mrelease` to free faster ([docs](https://source.android.com/docs/core/perf/lmkd)) | by `oom_adj` level; a hook may free memory first |
-| Ray | — (kills after the fact; retries the task, unlike IPS) | waits until the killed worker is gone before choosing another ([docs](https://docs.ray.io/en/latest/ray-core/scheduling/ray-oom-prevention.html)) | idle workers first, largest first |
-| Hadoop YARN | declared container sizes | kills one at a time and re-reads; its own comment: "If the kernel has a delay this may kill more than necessary" | per-container RSS checks |
-| SQL Server | declared memory grants (a semaphore queue) | internal accounting, no lag | waits in queue, then error 8645 ([docs](https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/troubleshoot-memory-grant-issues)) |
-| Jupyter servers | count of kernels | not measured | idle culling by time |
-| Kimina Lean Server | count of REPLs (CPUs − 1) | not measured; an old REPL is closed in the background | per-REPL address-space cap (8 GB) |
+| Kubernetes kubelet | measured `memory.available` (working set, minus `inactive_file`) | evicts one pod per interval, waits until it is gone, reads again | thresholds; `oom_score_adj` by QoS ([docs](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/)) |
+| Ray | — | kills idle workers first, largest first, one at a time, after the last is gone | retries the task, unlike IPS ([docs](https://docs.ray.io/en/latest/ray-core/scheduling/ray-oom-prevention.html)) |
+| uWSGI | a soft RSS limit (no new workers) | `reload-on-rss` after the request | per-worker RSS |
+| systemd-oomd, earlyoom, Android lmkd | — | kill one, wait for its exit, read again | one per pass |
+| Jupyter servers | count of kernels | idle culling by time | — |
+| Kimina Lean Server | count of REPLs | — | a per-REPL address-space cap |
 
-Why a reading lags a free: the prover has to exit and the kernel has to uncharge its pages; a
-runtime may hand memory back lazily (Go 1.12 `MADV_FREE` raised reported RSS until Go 1.16 went
-back to `MADV_DONTNEED`; the JVM returns heap only at a full or concurrent GC, [JEP
-346](https://openjdk.org/jeps/346)); and page cache stays charged to the cgroup after the process
-ends ([cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)). Poly/ML returns heap
-memory at a full GC: it compacts the heap, deletes the 1 MB segments it emptied and unmaps them
-(`gc.cpp`, `memmgr.cpp` of its sources), which is what L1 relies on; an idle prover never collects
-by itself.
+**What IPS shares and where it differs.** Like the kubelet, Ray and the OS killers, IPS measures
+real memory, frees idle work first, one at a time with a reading after each, and ranks processes
+for the kernel; like Kimina it relies on a per-worker cap (Poly/ML's). Unlike most of them it
+admits new work by measurement and must answer at once without a retry. No system found estimates
+a newcomer's size per kind, asks its workers to collect garbage, shrinks a helper budget by tier or
+stops every worker's new work after one worker's memory error; IPS's earlier mechanisms that did
+are gone.
 
-**What IPS shares and where it differs.** Like the kubelet, Ray and YARN, IPS measures real memory
-instead of trusting declared sizes, frees idle work first and ranks processes for the kernel. Unlike
-all of them it admits by measurement **and** must answer at once without a retry. Its close waits
-for the prover's exit, as earlyoom and lmkd wait for their victim's, so the reading after a close
-already shows the free, and a create decides on one fresh reading (§2.4). No system found splits
-one measured drop among several releases: they free one thing at a time, measure each item apart,
-or wait for the released process to exit and then take one fresh reading. IPS's earlier release
-ledger tried to split such a drop and failed in five rules; it is gone.
+## 13. Not in scope (recorded for the owner)
+
+- **The gateway JVM's heap size.** The gateway runs on the `isabelle scala` launcher's default
+  heap (4 GB); the ZhichengHui fork saw it run out at 34–64 sessions and raised it to 32 GB (its
+  PR #15). A setting for the owner to decide. The other side, measured in the pressure test
+  (2026-11-25): in a 4.5–5 GB container the JVM's resident memory grew from about 1.2 GB to 2.7 GB
+  during a few session starts, under its 4 GB maximum, and the kernel killed it at the container's
+  limit; the admission reading saw none of that growth before it happened.
+- **The fork's soft cancel** of a session's running work at 75 % of its prover's cap (its PR #22),
+  read from the same statistics stream.
+
+## 14. The MCP servers' memory mechanisms
+
+The two MCP servers (`mcp_servers/stepwise`, `mcp_servers/lsp`) stand between the agent and the
+server. Their memory mechanisms (`mcp_servers/common/guard.py`, `memory_advice.py`,
+`memory_facts.py`, `lsp/server.py`, `lsp/scratch.py`):
+
+- **The server reports facts; the MCP words the advice** (owner, decisions D3 and D4). The server
+  never words advice; each MCP keeps a list of the sessions it holds (kind, what for, idle time,
+  expiry, memory; never an id or a lease to the agent) and turns every memory answer into its own
+  tools' names. *Why:* only the MCP knows its tools and what the agent does with each session.
+- **The advice order.** Release what the agent holds and does not use (scratch sessions always,
+  bindings and batch items idle for `ISABELLE_MCP_LSP_ADVICE_IDLE_S` (120 s); never the stepwise
+  theory); else say that the server closes others' idle sessions itself; on repeated failures,
+  builds in flight, other task groups holding the memory or external pressure, stop and tell the
+  user. The advice is worded by `memory_scope` (`prover_cap`: change or split the text, no release
+  advice; `container`: it may work once memory frees, read the memory tool first; `gateway`: every
+  session on the gateway ended; `unknown`) and passes `heap_mb`, `rss_mb`, `probe_age_s` and
+  `check` (the MCP's own memory tool) through.
+- **A prover's death** (§8), on all three shapes (the memory 503, the 200 `prover_died`, the 404
+  `session_gone`): the MCP passes the judge's fields through and words them, never the text. A
+  bare kill by signal 9 gets no line that claims memory ("the server cannot tell who sent the
+  signal, nor whether memory was the cause"); `kernel_oom_kill` says the count is container-wide;
+  a kill after Poly/ML's line (`killed_by: signal_9`, `memory_cause: poly_ml_out_of_store`) says
+  the prover printed its out-of-store record during the call that found its end;
+  `call_ran: false` says the call's own text never ran, and a memory death found before the call
+  ran keeps its scope's advice, said of the text the prover ran then (`prover_cap`: that text
+  fails again the same way, change or split it; the usual case is a kept run of the same file).
+  `memory_cause: unknown` with no kill (a reset's new prover that did not start) says the server
+  cannot tell whether memory caused the end, and claims no kill and no sender. A scratch call's
+  404 words the end's fields; it says "nothing ran" only when the call did not run.
+- **The fill tools' fields** (LSP). The tool result passes every field the server sends, except a
+  named set it leaves out or reshapes (`fill_advice.HIDDEN`: `current`, an index; `results`,
+  whose rows lose their command index), as an HTTP intermediary forwards what it does not
+  recognise (RFC 9110 §5.1); the contract test reads bodies the server builds (a finished job, a
+  404, a timed-out POST). The new fields are worded: a job ended by the gateway's memory end
+  (`memory_scope: gateway`), a split pass whose reload timed out at critical memory
+  (`split_end`), a fill POST whose load timed out (`state`, `retry: larger_timeout`, the memory
+  facts): the load timed out after the tool's fixed budget (`ISABELLE_MCP_LSP_LOAD_TIMEOUT`,
+  120 s), which the tool cannot raise, so the agent can shorten or split the file or ask whoever
+  runs the MCP server to raise the setting (owner, 2026-11-26, D4: wording only). A status poll's
+  or a cancel's 404 `session_gone` passes the 404's own fields (`contract_answer`) with one advice
+  source: the job's lines, the end's fields in words with no `call_ran` words (a poll is not the
+  call that ran), then one line that the session ended. The stepwise batch item passes the
+  chunk's fields the same way and words a dead prover's fields.
+- **Reminders.** After a successful call, while the client's last `X-Memory-State` is `warning`
+  or `critical`, a `memory_reminder` is attached to the answer. *Why:* the agent learns of the
+  pressure before a refusal.
+- **Its own sessions first.** At the same moment the LSP MCP closes its own warm scratch sessions:
+  at `warning` those idle for `ISABELLE_MCP_LSP_ADVICE_IDLE_S`, at `critical` every idle one; the
+  agent's `isabelle_release_idle` (LSP) and `close_theory` (stepwise) close what it names. *Why:* the
+  MCP frees what it holds before it asks the agent for anything.
+- **No repeat.** Neither MCP server repeats a caller's call (owner, round 2 decision 3: "it is up to
+  the caller whether to retry, so no automatic retry should be allowed"). A memory answer says
+  `retry: unknown` with no time; `state` says what the call left (`discarded`: the session is gone
+  and the MCP drops it, so the next call starts a new one).
+- **Timed-out answers.** They pass `memory_state`, `heap_mb` and `probe_age_s` through (§8) and add
+  one line when `memory_state` is critical (a slow run can be memory pressure, not the text), also
+  on an error answer such as the 504 `header_timed_out` (`contract_answer`); the call is not
+  repeated. The fill tools' critical line offers no larger timeout: the tool cannot raise it.
+- **The idle release** (`ISABELLE_MCP_IDLE_RELEASE_S`, `ISABELLE_MCP_LSP_IDLE_RELEASE_S`) is off by
+  default; set, it releases a connection with no tool call for that long, as when its MCP session
+  ends.

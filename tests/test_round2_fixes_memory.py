@@ -3,9 +3,9 @@ revised. The reviewer's scratch tests (``r2audit_MEM/snap/tests/test_mem2_scratc
 S9, S9c; ``r2audit_FILL``; ``r2audit_BIG``) assert the behaviour found on ``d727f23``; here each is
 copied with its assertion inverted.
 
-A1 (H1): the server-wide part of a suspension runs only when the memory tier is critical at that
-moment, and a pattern counts only at the head of an error message, never inside a printed goal;
-``Interrupt`` only as the whole message.
+A1 (H1): a pattern counts only at the head of an error message, never inside a printed goal;
+``Interrupt`` only as the whole message. (The server-wide part of a memory error, the suspension,
+was removed by the memory round, sub-decision ①; its tests went with it.)
 """
 from __future__ import annotations
 
@@ -13,12 +13,11 @@ import asyncio
 import time
 from typing import Any
 
-from server.app.services import memory_suspension
+from server.app.memory import memory_error
 from server.app.smallstep.internal_models import SmallStepExecuteResult
 from server.app.smallstep import success_checker
-from server.app.smallstep.success_checker import classify_error_kind
 from tests.test_isolation_round2_bigstep import _BigStepManager, fake_build  # noqa: F401
-from tests.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
+from tests.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
 from tests.test_round2_decisions_memory import _Job, _Manager, _other, _step, _undo_session
 
 # An ordinary failed proof: Isabelle prints the goal in the error, and this goal quotes a string.
@@ -41,27 +40,9 @@ def _two_clients(tier: str = "ok"):
 def _untouched(mgr: Any, other: Any) -> None:
     job = mgr.jobs[str(other.session_id)]
     assert job.cancelled is False and job.error is None, job.error
-    assert memory_suspension.suspended(other) is None
 
 
 # ---- A1: the matching rule -------------------------------------------------------------------
-
-
-def test_a1_a_pattern_counts_only_at_the_head_of_a_message():
-    assert classify_error_kind("Out of memory") == "memory"
-    assert classify_error_kind("*** Run out of store - interrupting threads") == "memory"
-    assert classify_error_kind('exception Size raised (line 12 of "x.ML")') == "memory"
-    assert classify_error_kind('Foo.thy:3:5: Out of memory') == "memory"
-    assert classify_error_kind(HONEST_FAIL) is None
-    assert classify_error_kind("Failed: ''Out of memory'' is not a fact") is None
-    assert classify_error_kind("out of memory") is None  # Poly/ML's own spelling only
-
-
-def test_a1_interrupt_counts_only_as_the_whole_message_at_critical():
-    assert classify_error_kind("Interrupt", memory_state="critical") == "memory"
-    assert classify_error_kind("Interrupt", memory_state="ok") is None
-    assert classify_error_kind(INTERRUPT_GOAL, memory_state="critical") is None
-    assert classify_error_kind("Undefined fact: interrupt_handler", memory_state="critical") is None
 
 
 def test_a1_no_log_text_reader_remains():
@@ -102,15 +83,15 @@ def test_a1_s1c_a_memory_error_below_critical_resets_no_other_kept_run():
     other.background_since = time.time() - 5
 
     async def run() -> Any:
-        exc = await memory_suspension.failed(mgr, what="a step",
-                                             state=memory_suspension.State.UNCHANGED,
+        exc = await memory_error.failed(mgr, what="a step",
+                                             state=memory_error.State.UNCHANGED,
                                              error_text=OOM)
         await asyncio.sleep(0.2)
         return exc
 
     exc = asyncio.run(run())
     assert exc.status == 503 and "suspension" not in exc.extra()
-    assert "not critical" in str(exc) and "only this call" in str(exc)
+    assert "Only this call" in str(exc)
     assert other.backend.raw.calls == [] and other.background_since is not None
     _untouched(mgr, other)
 
@@ -150,25 +131,15 @@ def test_a1_s3_a_bigstep_whose_proof_fails_on_such_a_goal_is_unsolved(api, fake_
 
 def test_a1_a_real_memory_error_at_ok_affects_only_the_failing_call(api):
     s, other, mgr = _two_clients("ok")
+    poly_line(s)  # Poly/ML's own line decides it
     s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
                                            execution_time=0.1, in_node=True, inserted=True)
     r = _step(api(mgr))
     body = r.json()
     assert r.status_code == 503 and body["error"] == "memory_pressure", body
     assert body["state"] == "rolled_back" and s.backend.raw.calls == ["rollback"]
-    assert "suspension" not in body and memory_suspension.suspended(s) is None
+    assert "suspension" not in body
     _untouched(mgr, other)
-
-
-def test_a1_a_real_memory_error_at_critical_suspends_every_session(api):
-    s, other, mgr = _two_clients("critical")
-    s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
-                                           execution_time=0.1)
-    r = _step(api(mgr))
-    body = r.json()
-    assert r.status_code == 503 and body["suspension"]["cause"].startswith("a step"), body
-    assert "memory error" in (mgr.jobs[str(other.session_id)].error or "")
-    assert memory_suspension.suspended(other) is not None
 
 
 # ---- A2 (MEM2-2): the timeout exclusion on every classifier call ----------------------------
@@ -224,40 +195,6 @@ def test_a2_the_header_step_carries_its_timeout_flag(monkeypatch):
         raise AssertionError("the header did not fail")
 
 
-# ---- A3 (1-ii (a), MEM2-3): a new lease clears the session's suspension mark ------------------
-
-
-def test_a3_s5_a_clean_start_for_a_new_lease_clears_the_suspension():
-    from server.app.smallstep import clean_start  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _suspended  # noqa: PLC0415
-    s = _undo_session()
-    mgr = _Manager(s)
-    _suspended(mgr, s)
-    new_lease = getattr(clean_start, "new_lease", None)
-    assert new_lease is not None, "clean_start has no new-lease step"
-    new_lease(mgr, s)
-    assert memory_suspension.suspended(s) is None
-
-
-def test_a3_a_marked_session_acquired_by_another_lease_runs_its_first_call_at_critical(api):
-    """Released and acquired by another lease (the manager's own acquire path): the new
-    holder's first adding call at critical runs the normal path, not the suspension's 503."""
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _suspended  # noqa: PLC0415
-    s = _undo_session()
-    mgr = _Manager(s)
-    mgr.tier = "critical"
-    _suspended(mgr, s)
-    s.release_lease(s.lease_id) if s.leased else None
-    real = SessionManager.__new__(SessionManager)
-    real._lru = mgr._lru  # type: ignore[attr-defined]
-    real.build_dependency_key = lambda *a, **k: s.dependency_key  # type: ignore[method-assign]
-    got = SessionManager._find_and_lease_session_locked(real, lease_id="lease-1")
-    assert got is s and memory_suspension.suspended(s) is None
-    r = _step(api(mgr))
-    assert r.status_code == 200 and r.json()["success"] is True, r.json()
-
-
 # ---- A7 (BIG2-2): a build killed by signal 9 is no verdict; the whole log is read -------------
 
 
@@ -310,6 +247,7 @@ def _scope_of_step(api: Any, tier: str, **mgr_attrs: Any) -> dict:
     s, other, mgr = _two_clients(tier)
     for k, v in mgr_attrs.items():
         setattr(mgr, k, v)
+    poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
                                            execution_time=0.1)
     r = _step(api(mgr))
@@ -347,10 +285,10 @@ def test_b1_an_admission_refusal_is_container():
 
 
 def test_b1_the_scope_is_documented_for_callers():
-    from server.app.services import memory_suspension as ms  # noqa: PLC0415
-    doc = getattr(ms, "SCOPES", {})
-    assert set(doc) == {"prover_cap", "container", "unknown"}, doc
-    assert "fails again" in doc["prover_cap"] and "frees" in doc["container"]
+    """Each scope is worded for the agent by the MCP's one source of scope words."""
+    from mcp_servers.common.memory_facts import SCOPE_TEXT  # noqa: PLC0415
+    assert set(SCOPE_TEXT) == {"prover_cap", "container", "gateway", "unknown"}, SCOPE_TEXT
+    assert "fail again" in SCOPE_TEXT["prover_cap"] and "frees" in SCOPE_TEXT["container"]
 
 
 def test_b1_heap_busy_says_unknown(monkeypatch):
@@ -375,6 +313,7 @@ def test_b2_a_memory_answer_carries_the_provers_last_probe_and_its_age(api):
     s.ml_heap = {"size_heap": 1536 * 1024 * 1024}
     s.rss_bytes = 2048 * 1024 * 1024
     s.mem_sampled_at = s.heap_sampled_at = s.rss_sampled_at = time.time() - 12.0  # each reading's time (B6)
+    poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
                                            execution_time=0.1)
     body = _step(api(mgr)).json()
@@ -386,6 +325,7 @@ def test_b2_a_memory_answer_carries_the_provers_last_probe_and_its_age(api):
 def test_b2_a_probe_without_readings_says_null_and_every_memory_answer_names_the_check(api):
     from server.app.errors import MemoryPressure  # noqa: PLC0415
     s, other, mgr = _two_clients("ok")
+    poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
                                            execution_time=0.1)
     s.mem_sampled_at = 0.0
@@ -454,16 +394,15 @@ def _memory_get(sm: Any) -> dict:
         app.dependency_overrides.pop(get_session_manager, None)
 
 
-def test_b3_with_room_the_endpoint_says_admit_with_its_headroom():
+def test_b3_with_room_the_endpoint_says_admit():
     sm = _memory_manager(2000)
     body = _memory_get(sm)
     adm = body["admission"]
     snap = sm.memory.read()
     for field, fact in adm["sessions"].items():
-        assert fact["admit"] is sm.admits_session(snap, field), field
-        assert fact["headroom_mb"] > 0, (field, fact)
+        assert fact == {"admit": True, "reason": None}, (field, fact)
     assert adm["build"]["admit"] is sm.admits_build(snap) is True
-    assert {"HOL", "HOL-Library", "HOL-Analysis"} <= set(adm["sessions"]), adm
+    assert "HOL" in adm["sessions"], adm
 
 
 def test_b3_with_no_room_the_endpoint_says_refuse_as_admission_would():
@@ -471,23 +410,8 @@ def test_b3_with_no_room_the_endpoint_says_refuse_as_admission_would():
     body = _memory_get(sm)
     snap = sm.memory.read()
     for field, fact in body["admission"]["sessions"].items():
-        assert fact["admit"] is False and sm.admits_session(snap, field) is False, field
-        assert fact["headroom_mb"] <= 0
-    assert body["admission"]["build"]["admit"] is False
-
-
-def test_b3_a_suspension_shows_with_its_marked_sessions():
-    sm = _memory_manager(2000)
-    s = _undo_session()
-    sm._lru[s.session_id] = s
-    from tests.test_round2_decisions_memory import _suspended  # noqa: PLC0415
-    _suspended(sm, s)
-    sm.list_sessions = lambda **k: [{"session_id": str(s.session_id)}]  # type: ignore[method-assign]
-    body = _memory_get(sm)
-    sus = body["suspension"]
-    assert sus["active"] is True and sus["sessions_marked"] == 1 and sus["cause"], sus
-    assert body["sessions"][0]["suspended"] is True
-    assert "marked" not in sus  # the ids live on the rows, not in the summary
+        assert fact == {"admit": False, "reason": "memory"}, field
+    assert sm.memory.can_admit(snap) is False and body["admission"]["build"]["admit"] is False
 
 
 # ---- F2 (L9): Poly/ML's out-of-store line, read from the prover's stderr ---------------------
@@ -513,11 +437,11 @@ def test_f2_a_failed_step_whose_prover_printed_the_line_is_a_memory_error(api):
 
 
 def test_f2_a_prover_that_died_after_the_line_answers_as_a_memory_error(api, tmp_path, monkeypatch):
-    from server.app.services import memory_monitor as mm  # noqa: PLC0415
+    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s, other, mgr = _two_clients("ok")
-    s.record_mem_stats({"pid": "999", "size_heap": "1"})  # pid known, process gone
+    s.record_pid("999"); s.record_heap("size_heap=1")  # pid known, process gone
     _with_store_line(s, "Failed to recover - exiting")
     r = _step(api(mgr))
     body = r.json()
@@ -528,11 +452,11 @@ def test_f2_a_prover_that_died_after_the_line_answers_as_a_memory_error(api, tmp
 
 
 def test_f2_a_dead_prover_without_the_line_keeps_its_answer(api, tmp_path, monkeypatch):
-    from server.app.services import memory_monitor as mm  # noqa: PLC0415
+    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s, other, mgr = _two_clients("ok")
-    s.record_mem_stats({"pid": "999", "size_heap": "1"})
+    s.record_pid("999"); s.record_heap("size_heap=1")
     s.store_lines_since = lambda since: []  # type: ignore[method-assign]
     body = _step(api(mgr)).json()
     assert body.get("error_kind") == "prover_died", body

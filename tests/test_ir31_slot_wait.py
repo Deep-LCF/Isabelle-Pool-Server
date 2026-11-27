@@ -21,7 +21,7 @@ import pytest
 
 from server.app.api.v1 import deps
 from server.app.errors import SessionBusyError
-from server.app.services import memory_policy
+from server.app.memory import memory_policy
 from server.app.smallstep import session_ops
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 
@@ -93,6 +93,9 @@ def test_srv34_nit_a_pid_that_changed_during_the_scan_is_not_judged(monkeypatch:
         ml_pid: Any = 111
 
         def prover_alive(self) -> bool:
+            return True
+
+        def prover_running(self) -> bool:
             return True
 
     sess = _S()

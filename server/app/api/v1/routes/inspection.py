@@ -12,7 +12,10 @@ from server.app.smallstep.session_ops import (
     global_facts_wait_s, op_wait_s, read_wait_s, run_op)
 
 from ..answers import failure_response
-from ..deps import AddingSession, LeasedSession
+from server.app.memory.memory_hooks import checked
+from server.app.memory.timeout_facts import timeout_facts
+
+from ..deps import EditingSession, LeasedSession, SessionManagerDep
 from ..schemas.API_models import (
     DiagnosticRequest,
     DiagnosticResponse,
@@ -26,7 +29,8 @@ logger = get_logger(__name__)
 
 
 @router.post("/api/v1/sessions/{session_id}/diagnostic", response_model=DiagnosticResponse)
-async def run_diagnostic(request: DiagnosticRequest, session: AddingSession):
+async def run_diagnostic(request: DiagnosticRequest, session: EditingSession,
+                         session_manager: SessionManagerDep):
     """Run a single READ-ONLY diagnostic command (thm, term, find_theorems, print_*, ...)
     and return its output. The command runs transiently and does not alter the proof. Input
     is gatekept by the DiagnosticRequest validator (allowlist of diagnostic keywords + denylist
@@ -35,9 +39,9 @@ async def run_diagnostic(request: DiagnosticRequest, session: AddingSession):
         "diagnostic requested preview=%s",
         preview(request.command, Logging.COMMAND_PREVIEW_CHARS),
     )
-    result = await run_op(
-        session, lambda: session.run_diagnostic(request.command, request.timeout),
-        op_wait_s(request.timeout))
+    result = await run_op(session, checked(
+        lambda: session.run_diagnostic(request.command, request.timeout), session,
+        session_manager, "a diagnostic"), op_wait_s(request.timeout))
     logger.info(
         "diagnostic finished success=%s execution_time=%s",
         getattr(result, "success", False),
@@ -52,6 +56,7 @@ async def run_diagnostic(request: DiagnosticRequest, session: AddingSession):
         state=None if ok else State.UNCHANGED.value,
         retry=None if ok else retry.value,
         execution_time=float(getattr(result, "execution_time", 0.0) or 0.0),
+        **await timeout_facts(session_manager, session, None if ok else retry.value),
     )
 
 
@@ -63,9 +68,10 @@ def _read_failed(state: SessionExecutionError) -> JSONResponse:
 
 
 @router.get("/api/v1/sessions/{session_id}/state")
-async def get_proof_state(session: LeasedSession):
+async def get_proof_state(session: LeasedSession, session_manager: SessionManagerDep):
     logger.debug("fetching proof state")
-    state = await run_op(session, session.get_proof_state, Timeouts.PROOF_STATE)
+    state = await run_op(session, checked(session.get_proof_state, session, session_manager,
+                                          "a proof-state read"), Timeouts.PROOF_STATE)
     if isinstance(state, SessionExecutionError):
         logger.warning("proof state fetch failed: %s", state.error)
         return _read_failed(state)
@@ -78,8 +84,9 @@ async def get_proof_state(session: LeasedSession):
 
 
 @router.get("/api/v1/sessions/{session_id}/subgoals")
-async def get_subgoals(session: LeasedSession):
-    state = await run_op(session, session.get_proof_state, Timeouts.PROOF_STATE)
+async def get_subgoals(session: LeasedSession, session_manager: SessionManagerDep):
+    state = await run_op(session, checked(session.get_proof_state, session, session_manager,
+                                          "a subgoals read"), Timeouts.PROOF_STATE)
     if isinstance(state, SessionExecutionError):
         logger.warning("subgoals fetch failed: %s", state.error)
         return _read_failed(state)
@@ -93,20 +100,23 @@ async def get_subgoals(session: LeasedSession):
 
 
 @router.get("/api/v1/sessions/{session_id}/facts/local", response_model=FactsResponse)
-async def get_local_facts(session: LeasedSession):
+async def get_local_facts(session: LeasedSession, session_manager: SessionManagerDep):
     """Read-only probe: facts in the current local proof context. Transient —
     the proof script, rollback chain, and command history are untouched."""
-    facts = [to_ascii(f) for f in await run_op(session, session.local_facts, read_wait_s())]
+    facts = [to_ascii(f) for f in await run_op(session, checked(
+        session.local_facts, session, session_manager, "a facts read"), read_wait_s())]
     logger.debug("returning %s local facts", len(facts))
     return FactsResponse(facts=facts, count=len(facts))
 
 
 @router.get("/api/v1/sessions/{session_id}/facts/global", response_model=FactsResponse)
-async def get_global_facts(session: LeasedSession, limit: int = Query(100, ge=1, le=1000)):
+async def get_global_facts(session: LeasedSession, session_manager: SessionManagerDep,
+                           limit: int = Query(100, ge=1, le=1000)):
     """Read-only probe: theory-level facts, sorted by name, capped at ``limit``.
     Transient — the proof script, rollback chain, and command history are untouched."""
-    facts = [to_ascii(f) for f in await run_op(
-        session, lambda: session.global_facts(limit), global_facts_wait_s())]
+    facts = [to_ascii(f) for f in await run_op(session, checked(
+        lambda: session.global_facts(limit), session, session_manager, "a facts read"),
+        global_facts_wait_s())]
     logger.debug("returning %s global facts (limit=%s)", len(facts), limit)
     return FactsResponse(facts=facts, count=len(facts))
 

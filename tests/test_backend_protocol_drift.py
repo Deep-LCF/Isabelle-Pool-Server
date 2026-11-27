@@ -8,7 +8,7 @@ Protocol; this test checks the Protocol against Scala. No Isabelle needed: it
 reads the sources.
 
 Compared, in both directions: the public method names of ``class ReplBackend``
-and its four ``Backend_*`` traits; per method the parameter count, each
+and its five ``Backend_*`` traits; per method the parameter count, each
 parameter's name and type, and the return type, through ``_BASE`` / ``_GENERIC``
 below. A Scala type with no mapping is reported by name, so the table grows on
 purpose. The Protocol may not declare what Py4J cannot honour: a default, a
@@ -35,6 +35,7 @@ SCALA_SOURCES = [
     ("queries/backend_probes.scala", "trait", "Backend_Probes"),
     ("document/backend_chunk_ops.scala", "trait", "Backend_Chunk_Ops"),
     ("document/backend_file_ops.scala", "trait", "Backend_File_Ops"),
+    ("memory/heap_watch.scala", "trait", "Backend_Memory"),
 ]
 # public but not a wire method: the generic result wrapper of the class
 EXCLUDED = {"build_result"}

@@ -30,7 +30,7 @@ from server.app.heaps.heap_pool import HeapPool
 from server.app.smallstep.session import _Isabelle_Session
 from server.app.services.session_manager import SessionManager
 from server.app.smallstep.session_ops import (
-    claim_adds, claim_edits, claim_request, fill_in_flight, fill_owns_document)
+    claim_edits, claim_request, fill_in_flight, fill_owns_document)
 from server.app.automation.sledgehammer_slots import SlotWaitExpired
 
 logger = get_logger(__name__)
@@ -150,18 +150,6 @@ async def editing_in_request(session: _Isabelle_Session = Depends(leased_in_requ
 EditingSession = Annotated[_Isabelle_Session, Depends(editing_in_request)]
 
 
-async def adding_in_request(session: _Isabelle_Session = Depends(editing_in_request)
-                            ) -> _Isabelle_Session:
-    """A call that adds text to the document (step, chunk, load, theory entry, diagnostic): on a
-    session a memory error suspended, its operation runs only when memory is no longer critical,
-    read once it holds the lock (``memory_suspension.admit``; owner, round 2 decision 1)."""
-    claim_adds()
-    return session
-
-
-AddingSession = Annotated[_Isabelle_Session, Depends(adding_in_request)]
-
-
 @asynccontextmanager
 async def sledgehammer_slot(session_manager: SessionManager, wait_s: Optional[float] = None
                             ) -> AsyncIterator[Callable[[], Awaitable[None]]]:
@@ -174,19 +162,14 @@ async def sledgehammer_slot(session_manager: SessionManager, wait_s: Optional[fl
     ``wait_s`` bounds the wait for a slot, which now holds the session's lock (round 3 review
     IR-31): when every slot stays busy that long, 409 and nothing ran. The deadline is set on
     entry, so the lock wait and the slot wait share one budget (IR-55)."""
-    # Batch 3: at the critical tier heavy work is refused (503 with the facts);
-    # light calls still proceed. Never at warning (plan-review answer 4).
-    refuse = getattr(session_manager, "refuse_heavy_if_critical", None)
-    if refuse is not None:
-        await asyncio.to_thread(refuse, "sledgehammer")
     slots = getattr(session_manager, "slots", None)
     taken: List[str] = []
     deadline = None if wait_s is None else time.time() + wait_s  # with the lock wait (IR-55)
 
     async def take() -> None:
         if slots is not None:
-            # fill_sorries §1.4: the tier-aware counter shared with fill steps;
-            # parkable=False keeps the synchronous call refused at capacity 0.
+            # the one counter shared with fill steps; parkable=False refuses the
+            # synchronous call when a fresh reading says critical (nothing ran).
             try:
                 await slots.acquire(parkable=False, deadline=deadline)
             except SlotWaitExpired:

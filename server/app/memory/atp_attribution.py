@@ -16,14 +16,13 @@ import contextlib
 from typing import Any, Optional
 
 from server.app.core.config import Memory
-from server.app.services import oom_ranking
-from server.app.services.memory_monitor import atp_rss, gateway_descendants
+from server.app.memory import oom_ranking
+from server.app.memory.memory_monitor import atp_rss, gateway_descendants
 
 
 class AtpAttributionMixin:
     """Mixed into the manager through ``FillJobMixin``."""
 
-    gateway: Any
     _lru: Any
     _lock: Any
 

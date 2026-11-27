@@ -14,7 +14,6 @@ import threading
 import time
 from typing import Any, Dict, List
 
-from server.app.services import memory_suspension
 from server.app.fill import fill_final
 from server.app.fill import fill_sorries as fs
 from tests import test_isolation_round as tir
@@ -46,68 +45,6 @@ def _slow_loads(sess: Any, starts: List[float], delay: float = 0.3) -> None:
 
 
 # --- FILL4-2: a suspension that begins during the first final load --------------------------------
-
-
-def _suspended_in_the_first_load(tier: str) -> Any:
-    """_chain: three proved rows; the first final load rejects b's proof, so a second load would
-    follow. While the first load runs, another session's memory error suspends every session
-    (the job's session is in the pool, so it is marked); the tier is ``tier`` then."""
-    sess = _chain(report=_failed(THREE_PATCHED, 4))
-    starts: List[float] = []
-    _slow_loads(sess, starts)
-
-    async def go() -> Any:
-        mgr = tir._FMgr()  # pylint: disable=protected-access
-        mgr._lock, mgr._lru = threading.Lock(), {sess.session_id: sess}  # pylint: disable=protected-access
-        job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
-        await _until(lambda: len(starts) >= 1)
-        mgr.memory.last_state = "critical"
-        s = memory_suspension.suspend_all(mgr, "a step of another session ran out of memory (Out of memory)")
-        mgr.memory.last_state = tier
-        await _until(lambda: job.status in TERMINAL)
-        return s, job
-
-    s, job = asyncio.run(go())
-    return s, job, starts
-
-
-def test_r2_no_second_final_load_starts_after_a_suspension_began() -> None:
-    """The mark alone stops the second load (the tier is back below critical): kills F1."""
-    s, job, starts = _suspended_in_the_first_load("ok")
-    body = job.to_dict()
-    assert len(starts) == 1 and not [t for t in starts if t > s.since]  # no load after it
-    fc = body["final_check"]
-    assert fc["status"] == "not_confirmed" and fc["loads"] == 1 and "suspended" in fc["reason"]
-    a, b, c = body["results"]
-    assert (b["outcome"], b["confirmed"]) == ("error", False)
-    assert (a["outcome"], a["confirmed"]) == (c["outcome"], c["confirmed"]) == ("proved", True)
-
-
-def test_a4_the_critical_tier_alone_stops_the_final_load() -> None:
-    """No mark; the tier turns critical as the last step ends, memory management on: no final load
-    (kills F2)."""
-    sess = _chain()
-    plain = sess.hammer
-    holder: Dict[str, Any] = {}
-
-    def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
-        out = plain(s, i, g, isar)
-        if i == 4:
-            holder["mgr"].memory.last_state = "critical"
-        return out
-
-    sess.hammer = hammer
-
-    async def go() -> Any:
-        mgr = tir._FMgr()  # pylint: disable=protected-access
-        holder["mgr"] = mgr
-        job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
-        await _until(lambda: job.status in TERMINAL)
-        return job
-
-    body = asyncio.run(go()).to_dict()
-    assert body["final_check"]["status"] == "not_run" and body["final_check"]["reason"] == "memory is critical"
-    assert sess.loads == [] and (body["results"][1]["outcome"], body["results"][1]["confirmed"]) == ("proved", None)
 
 
 # --- FILL4-3: the final load's own memory error ---------------------------------------------------
@@ -150,10 +87,10 @@ class _CriticalMgr(tir._FMgr):  # pylint: disable=protected-access
         return {"state": "critical", "retry_after_s": 5}
 
 
-def test_r3_a_memory_error_of_the_final_load_at_critical_suspends_every_session() -> None:
-    """The tier was below critical when the check began and is critical when its load runs out
-    of memory: the load's own out-of-store line (read since the load began) counts, the document
-    is reset, and the server-wide part runs as for a fill step's memory error (kills F8)."""
+def test_r3_a_memory_error_of_the_final_load_at_critical_is_the_loads_own() -> None:
+    """The load runs out of memory at critical: the load's own out-of-store line (read since the
+    load began) counts, the document is reset, and nothing else stops (kills F8; the memory round,
+    sub-decision ①: no suspension)."""
     sess = _OomSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans(), (4, "using b by simp"): _ans()},
                     probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
                     hammer=_hammer({2: "using a by simp", 4: "using b by simp"}))
@@ -170,8 +107,8 @@ def test_r3_a_memory_error_of_the_final_load_at_critical_suspends_every_session(
     assert fc["status"] == "not_confirmed" and "out of memory" in fc["reason"] and "Run out of store" in fc["reason"]
     assert sess.resets == 1
     assert sess.since and sess.since[-1] >= sess.loads[-1] - 1.0  # read since the load began
-    assert getattr(mgr, "memory_suspension", None) is not None  # the server-wide part ran
-    assert body["results"][1]["confirmed"] is None and body["status"] == "error"
+    assert getattr(mgr, "memory_suspension", None) is None  # no server-wide part
+    assert body["results"][1]["confirmed"] is None and fc["cause"] == "memory_error"
 
 
 # --- FILL4-4: max_total_s bounds the final check --------------------------------------------------

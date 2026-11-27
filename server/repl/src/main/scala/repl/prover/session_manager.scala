@@ -228,6 +228,7 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
       error(s"Session manager was shut down while session $session_id started; session stopped")
     }
     val session = server.the_session(session_id)
+    Heap_Watch.attach(session)  // the prover's heap and GC figures, from its start
     // A failed initial load (theory error, interrupt, shutdown) must not leave the
     // started prover behind: the caller never receives a handle to it.
     try {
@@ -237,6 +238,7 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
         // a session whose import silently lacks the theory.
         val loaded = session.use_theories(initial_thys)
         if (!loaded.ok) error(Session_Manager.failed_load_message(loaded))
+        Heap_Watch.ask_pid(session, Heap_Watch.PID_BUDGET_MS)  // once: REPL.ML is loaded now
       }
     } catch {
       case exn: Throwable =>

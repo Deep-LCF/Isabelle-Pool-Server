@@ -58,8 +58,8 @@ UNSOLVED = answer(200, {"success": False, "theory_verified": False, "error": "Fa
 #: without ``admission``, owner 2026-11-23, Q6 (ii) (a)).
 MEMORY_FACTS = {"state": "ok", "memory": {"used_mb": 1.0, "limit_mb": 14336.0},
                 "admission": {"enforced": True,
-                              "sessions": {"HOL": {"admit": True, "headroom_mb": 9000.0}},
-                              "build": {"admit": True, "headroom_mb": 7000.0}},
+                              "sessions": {"HOL": {"admit": True, "reason": None}},
+                              "build": {"admit": True, "reason": None}},
                 "suspension": {"active": False, "since": None, "cause": None,
                                "sessions_marked": 0},
                 "sessions": [], "leased": [], "evictable": []}

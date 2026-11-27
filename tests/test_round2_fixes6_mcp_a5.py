@@ -207,7 +207,6 @@ def test_a5_proved_lemmas_are_named_as_proved():
 
 @pytest.mark.parametrize("cause,words,absent", [
     ("memory_error", ["unknown", "isabelle_memory_status()"], [CALL_AGAIN]),
-    ("memory_critical", ["critical", "no memory error happened", "isabelle_memory_status()"], []),
     ("max_total_s", ["max_total_s"], []),
     ("release", ["isabelle_diagnostic_messages(file_path)"], ["unknown", "critical"]),
 ])

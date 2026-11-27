@@ -171,16 +171,20 @@ the cgroup stays the truth for the total; on top of it:
   request cap) is stopped by a reset of that session's document, leased or not; the session
   stays, shows the run as `background_since` until then, and its next load says why it
   starts fresh (SRV-23).
-- *Budget admission:* a create or build is admitted only if used + reserved in-flight work + a
-  static per-field estimate stays under the threshold; the reservation is taken at the admission
-  decision (atomic on the event loop) — the live runs showed concurrent creates all passing a
-  gate that reserved later. Builds no longer bypass the gate; native hosts fall back to
-  `/proc/meminfo` (the gate used to read 0 there); `external_pressure` names memory held outside
-  the container (host short AND others over the container's promised headroom).
+- *Admission on the reading (the memory round, design (B), 2026-11-25; superseding the budget
+  admission with per-field estimates and reservations):* a create or build is admitted only on a
+  fresh reading under the threshold and the floor, nothing estimated; creates run one at a time,
+  so each reading includes the previous create's prover (the live runs had shown concurrent
+  creates all passing a gate read before their provers existed). Builds keep their slot count and
+  do not bypass the gate; native hosts fall back to `/proc/meminfo` (the gate used to read 0
+  there); `external_pressure` names memory held outside the container. The rules now in force:
+  `docs/MEMORY.md`.
 
 ### 1.7 Heavy-operation gating: server-wide sledgehammer semaphore
 
-**Chosen:** a global semaphore (`MAX_CONCURRENT_SLEDGEHAMMER`) queues sledgehammer requests.
+**Chosen:** a global semaphore (`MAX_CONCURRENT_SLEDGEHAMMER`) queues sledgehammer requests; since
+the memory round (2026-11-25) its count is fixed and no new solver starts while a fresh reading
+says critical (`docs/MEMORY.md` §6).
 **Alternatives:** unbounded (Bug 6: W=16 concurrent sledgehammers OOM-killed the gateway);
 per-session limits (useless — the burst comes from *many* sessions at once).
 
@@ -621,6 +625,9 @@ per path, so concurrent first calls share one session.
 
 ### 2.10 Memory protocol: the server reports facts, the MCP words the advice (2026-10-17)
 
+*The mechanisms as they are now, each with its rule and reason, are stated in `docs/MEMORY.md`
+§14 (the one source for memory designs); this section keeps the choice's history.*
+
 **Chosen:** the server never words advice and never evicts a leased session (owner decisions
 D3/D4): it publishes structured facts (503 `error` keys, `X-Memory-State`, `/api/v1/memory`,
 `error_kind`). Each MCP server keeps a **registration list** of the sessions it holds (kind, what
@@ -646,6 +653,66 @@ warm scratch sessions and the retried single candidate is admitted — the agent
 That the release is *necessary* is shown by the unit test on budget-driven relief, not by the live
 run (the live threshold is a lever); the gateway JVMs' own memory is in the cgroup figure but
 attributed to no session (open item).
+
+### 2.11 A dead prover: one record, one judge (2026-11-26)
+
+*The rules as they are now, with their reasons, are stated in `docs/MEMORY.md` §8 (the one source
+for memory designs); this section keeps the choice's history.*
+
+**The problem:** the answer for a dead prover was built in 19 places (5 detectors, 4 line windows,
+5 answer shapes) and grew from 122 to 710 lines in 40 days; each fix round fixed the builders its
+brief named and left the others (the round's research: `claude-work/2026-11-26-plan-prover-death-answer/`).
+**Chosen (owner, 2026-11-26, "a", the compromise):** detection stays where it worked, right around
+each backend call (the memory hooks), and only the part that looped is replaced: one record of the
+dead prover, read once and kept on the session, and one pure judge that every path calls; the 13
+routes with no check get the hooks' death check (decision 5: "all 13"); rare or platform-hidden
+cases are known limits, and a stopping rule bounds the reviews. **Alternatives:** a check point
+around the whole operation with per-prover ids and marks (versions 1 and 2: moving the detection
+point caused three Highs, and version 2 needed new machinery only to repair the move); a patch per
+path; the two Highs alone. **Why:** the supervisors and prover servers surveyed decide once, from
+one record per worker, and every call answers from it; where a second path rebuilds the answer,
+the answers differ.
+
+**The decisions inside it (owner, 2026-11-26):**
+- *Decision 1, "Take the common procedure":* a kill by signal 9 is a memory death only when the
+  cgroup's OOM-kill count rose since the prover was last seen alive; otherwise a death with
+  `killed_by: signal_9`, `memory_cause: unknown` and words that say the sender is unknown. It
+  replaces decision 2b's "a prover killed by signal 9 is a memory error". *Alternative:* decision
+  2b as built (a bare 137 is memory, scope unknown). *Why:* Kubernetes, Docker and systemd never
+  set a memory cause from exit code 137 alone; the count is the one kernel record the server can
+  read.
+- *Decision 2:* Poly/ML's memory exit over the dead prover's life ("Lets try over the prover's
+  life, but if it continues to produce holes, then we have to switch back to safer approach"),
+  with a switch-back rule to "only since the call began" (`prover_judge.DEAD_PROVER_WINDOW`).
+- *Decision 3, "scope gateway":* a fill job ended by a gateway that ran out of memory says
+  `stopped_by: memory_error`, `memory_scope: gateway` (replacing the fix round's builder choice
+  `session_lost`).
+- *Decision 4, "fields":* a timed-out fill load's memory facts as fields (`final_check`, the fill
+  POST's answer, `split_end`), an unreadable record as `memory_record: "unreadable"`.
+- *Decision 5, "all 13":* the death check on state, subgoals, the facts, diagnostic, command at
+  line, goals, hover, definition, `sledgehammer_at`, checkpoint save, restore and rollback.
+
+**The fixes round's decisions (owner, 2026-11-26; `claude-work/2026-11-26-plan-prover-death-fixes/`):**
+- *The compromise set:* "This is too rare, if it turn out to be not rare we can still fix it
+  later. So teh comprimise is good to go". Each fix removes a second decision path or stays in the
+  one judge; the Scala fix of the 609 s wait (Isabelle's `progress.stopped`) and the resets outside
+  the memory hooks are known limits (`docs/MEMORY.md` §8). *Alternative:* the full set now (the
+  forecast: a new loop on the reset path is likely). *Why:* the stopping rule.
+- *Q1, "keep stricter life window":* Poly/ML's exit line counts over the prover's life only when
+  the prover then exits with Poly/ML's own code 1, or with an end Isabelle could not read; the
+  forged message (permissive ML, then a kill) is the life window's first hole, and the
+  switch-back stays as the owner left it. *Alternative:* switch back to "since the call began".
+  *Why:* code 1 is how Poly/ML and Isabelle record a memory exit; the switch-back would bring back
+  a kept run's memory death told as "Return code: 1".
+- *D3, "a":* a reset whose new prover did not start is `prover_died`, "the reset's new prover did
+  not start", with `memory_cause: "unknown"`; the field's meaning widens to "the server cannot
+  tell whether memory caused the end", and a rise of the OOM-kill count during the call is said
+  as a fact, never as a memory error. *Alternative:* `memory_cause: null`. *Why:* null reads as
+  "not memory", which the server cannot know (Isabelle records 127 there, not the exit).
+- *D4, "a":* the LSP fill tool's timed-out load is worded only: the load timed out after the
+  tool's fixed budget (`ISABELLE_MCP_LSP_LOAD_TIMEOUT`), which the tool cannot raise, and the agent
+  can shorten or split the file or ask the operator. *Alternative:* a `load_timeout` parameter on
+  the tool (a feature). *Why:* no new tool surface in a closed fix round.
 
 ## 3. How the server works (report v2, Appendix E; moved here 2026-10-27)
 

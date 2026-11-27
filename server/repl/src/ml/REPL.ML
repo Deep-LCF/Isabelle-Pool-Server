@@ -30,9 +30,6 @@
                                                    holds no sorry; each other is a
                                                    "rests_on_sorry=<names>\t<method>"
                                                    or "unchecked=<line>\t<method>" line
-     isabelle_pool_server_mem           []                  "pid=N" (where /proc exists) and
-                                                   the Poly/ML statistics, one
-                                                   "key=value" line each
      isabelle_pool_server_sledgehammer_fill
                                         [timeout_s, subgoal, max_proofs, provers, isar]
                                                    "subgoals=N", then every line
@@ -79,7 +76,7 @@ sig
   val fact_records: Toplevel.state -> string list
   val goal_names: Toplevel.state -> string list -> string list
   val sorry_fact_override: Proof.state -> Sledgehammer_Fact.fact_override
-  val mem_stats: unit -> string list
+  val ml_pid: unit -> string
 end;
 
 structure Repl : REPL =
@@ -670,28 +667,22 @@ fun fill_probe try0_s i nitpick_s state =
           end
       end);
 
-(* === Memory facts of THIS ML process, one "key=value" line each: its OS pid
-   and the Poly/ML runtime statistics (size_heap, size_heap_free_last_GC,
-   size_heap_free_last_full_GC, ...; the same source Isabelle's own
-   ML_Statistics monitor reads). The server maps the pid to the process's
-   resident size in /proc; the heap figures come straight from the runtime.
-   The pid is read from /proc/self: PolyML.ml_pid and Posix are hidden from
-   user-level ML by the sanitized name space (only Pure's bootstrap sees
-   them), while readLink on /proc/self is not. Where /proc is absent (a
-   non-Linux host) the pid line is simply omitted. === *)
+(* === The OS pid of THIS ML process, asked once at the prover's start (the protocol command
+   below; Scala Heap_Watch.ask_pid): the server maps it to the process's resident size in /proc.
+   The heap figures come from Isabelle's own statistics stream (Session.runtime_statistics), not
+   from here. The pid is read from /proc/self: PolyML.ml_pid and Posix are hidden from user-level
+   ML by the sanitized name space (only Pure's bootstrap sees them), while readLink on /proc/self
+   is not. Where /proc is absent (a non-Linux host) the answer is "". === *)
 
-fun mem_stats () =
+fun ml_pid () =
   let
     fun proc_stat_pid () =
       hd (String.tokens Char.isSpace (File.read (Path.explode "/proc/self/stat")));
-    val pid_lines =
-      (case try OS.FileSys.readLink "/proc/self" of
-        SOME pid => ["pid=" ^ pid]
-      | NONE =>
-          (case try proc_stat_pid () of
-            SOME pid => ["pid=" ^ pid]
-          | NONE => []));
-  in pid_lines @ map (fn (k, v) => k ^ "=" ^ v) (ML_Statistics.get ()) end;
+  in
+    (case try OS.FileSys.readLink "/proc/self" of
+      SOME pid => pid
+    | NONE => the_default "" (try proc_stat_pid ()))
+  end;
 
 end;
 
@@ -743,9 +734,13 @@ val _ =
         val i = the_default 1 (Int.fromString (nth args 1));
       in List.app writeln_result (Repl.sledgehammer_results timeout_s i st) end);
 
+(* The prover's pid, asked once at its start (Scala Heap_Watch.Pid_Handler): a protocol command,
+   answered with a protocol message of IPS's own function name, as Isabelle's print_operations
+   command is (src/Pure/Tools/print_operation.ML). *)
 val _ =
-  Query_Operation.register {name = "isabelle_pool_server_mem", pri = 0}
-    (fn {writeln_result, ...} => List.app writeln_result (Repl.mem_stats ()));
+  Protocol_Command.define "isabelle_pool_server.ml_pid"
+    (fn _ => Output.protocol_message
+      [Markup.function "isabelle_pool_server_ml_pid", ("pid", Repl.ml_pid ())] []);
 
 val _ =
   Query_Operation.register {name = "isabelle_pool_server_sledgehammer_fill", pri = 0}

@@ -104,8 +104,7 @@ def test_the_mcps_words_are_the_servers_words() -> None:
     assert (fa.FAILED_PROOF, fa.UNNAMED, fa.READ_FAILED) == (
         fill_lemmas.FAILED_PROOF, fill_lemmas.UNNAMED, fill_lemmas.READ_FAILED)
     assert (fa.PROVED, fa.RESTS_ON_SORRY) == (SH_PROVED, fill_checks.OUTCOME_RESTS_ON_SORRY)
-    assert (fa.MEMORY_ERROR, fa.MEMORY_CRITICAL, fa.BUDGET) == (
-        CheckCause.MEMORY_ERROR.value, CheckCause.MEMORY_CRITICAL.value, CheckCause.MAX_TOTAL_S.value)
+    assert (fa.MEMORY_ERROR, fa.BUDGET) == (CheckCause.MEMORY_ERROR.value, CheckCause.MAX_TOTAL_S.value)
 
 
 def test_a_lemma_verdict_the_mcp_does_not_know_gets_a_plain_line() -> None:

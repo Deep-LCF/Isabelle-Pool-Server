@@ -21,10 +21,13 @@ from server.app.core import metrics
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
-from server.app.services import memory_gc, memory_plan, reap, safety_net
-from server.app.smallstep import clean_start
+from server.app.services import reap
+from server.app.memory import memory_hooks, memory_plan, prover_records, safety_net
+from server.app.memory.memory_error import facts_now
+from server.app.memory.prover_judge import Facts, Trigger, judge
 from server.app.smallstep.session_ops import mid_operation
-from server.app.services.memory_monitor import (
+from server.app.memory.session_memory import refresh_memory
+from server.app.memory.memory_monitor import (
     SOURCE_FALLBACK,
     MemoryMonitor,
     MemorySnapshot,
@@ -57,39 +60,7 @@ def session_facts_row(session: Any, now: float) -> Dict[str, Any]:
             getattr(session, "sledgehammer_shared_with", 0) or 0
         ),
         "background_since": getattr(session, "background_since", None),  # SRV-23 (C4)
-        # a memory suspension's mark, on every row the facts carry (second fix round B6)
-        "suspended": (vars(session).get(clean_start.SUSPENSION_MARK) is not None
-                      if hasattr(session, "__dict__") else False),
     }
-
-
-def _parse_estimates(spec: str) -> Dict[str, int]:
-    """``"HOL=2048,HOL-Analysis=4096"`` -> {field: MB}; bad entries are skipped."""
-    out: Dict[str, int] = {}
-    spec = spec.strip().strip(
-        "\"'"
-    )  # a loader may keep the .env quotes (review aa860ea S3)
-    for item in spec.split(","):
-        name, _, value = item.partition("=")
-        name, value = name.strip(), value.strip()
-        if not name or not value:
-            continue
-        try:
-            out[name] = int(value)
-        except ValueError:
-            continue
-    return out
-
-
-SESSION_ESTIMATES_MB: Dict[str, int] = _parse_estimates(Memory.SESSION_ESTIMATES)
-
-
-def estimate_session_mb(field: Optional[str]) -> int:
-    """Expected resident size of a new session on ``field`` (static table,
-    plan-review answer 5; SESSION_ESTIMATE_MB for unknown fields)."""
-    if field and field in SESSION_ESTIMATES_MB:
-        return SESSION_ESTIMATES_MB[field]
-    return Memory.SESSION_ESTIMATE_MB
 
 
 def _capped(rows: List[Dict[str, Any]], cap: int) -> Tuple[List[Dict[str, Any]], bool]:
@@ -112,103 +83,35 @@ class MemoryPolicyMixin:
 
     memory: MemoryMonitor
     memory_management_enabled: bool
-    pool_size: int
     _lru: Any
     _lock: threading.Lock
     build_verifier: Any
     heap_pool: Any = None  # set by the app lifespan (builds-in-flight facts)
-    creates_in_flight: int = 0  # backends being created right now (budget reservation)
+    creates_in_flight: int = 0  # backends being created right now (the pool's count)
     # build_admit's lock, with the event loop it belongs to (isolation B9)
     _build_admission: Optional[Tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = None
     # the threads build_admit's checks run on, made at the first check (round 2 E1)
     _admission_pool: Optional[concurrent.futures.ThreadPoolExecutor] = None
 
-    # ----- budget admission (batch 3) ---------------------------------------
-    def reserved_bytes(self) -> int:
-        """Memory the work already admitted but not yet resident will take:
-        in-flight session creates (by field estimate... one generic estimate,
-        the field is not tracked per create) and running builds."""
-        builds = self.builds_in_flight()
-        creates = max(0, int(getattr(self, "creates_in_flight", 0)))
-        mb = (
-            creates * Memory.SESSION_ESTIMATE_MB
-            + sum(builds.values()) * Memory.BUILD_ESTIMATE_MB
-        )
-        return mb * 1024 * 1024
-
-    def session_budget_bytes(self, field: Optional[str]) -> int:
-        """Bytes a new session on ``field`` must fit on top of current usage:
-        reserved in-flight work + the field's estimate (relief + admission)."""
-        return self.reserved_bytes() + estimate_session_mb(field) * 1024 * 1024
-
-    def admits_session(
-        self,
-        snapshot: MemorySnapshot,
-        field: Optional[str],
-        extra_bytes: Optional[int] = None,
-    ) -> bool:
-        """THE budget rule for a new session (single definition, review 4815c37 S2): the plain
-        rule, then used + ``extra_bytes`` (reserved in-flight work + the field's estimate;
-        computed here unless the caller already has it) under the threshold and the floor, on
-        the reading as it is: a completed close is already in it (the replacement round, M1)."""
-        if not self.memory.can_admit(snapshot):
-            return False
-        extra = self.session_budget_bytes(field) if extra_bytes is None else extra_bytes
-        return self.memory.can_admit(snapshot, extra_bytes=extra)
-
     def admission_facts(self, snapshot: MemorySnapshot, field: Optional[str] = None) -> Dict[str, Any]:
-        """Whether a new session would be admitted now, per field of the estimate table, the
-        default field and ``field`` if asked, by the create path's own plan (``memory_plan.plan``:
-        ``admit``, ``headroom_mb``, ``closes``, the idle sessions it would close first,
-        ``reason`` when refused, and ``unknown`` when a create would close idle sessions of
-        unknown size and decide on its reading after them, owner D1), and whether a build would
-        (no eviction): facts, no advice; a
-        create runs the same plan on its own fresh reading (the replacement round, M3)."""
-        room_of = getattr(self.memory, "headroom_bytes", None)  # a monitor without it: null
-
-        def mb(room: Optional[int]) -> Optional[float]:
-            return None if room is None else round(room / (1024.0 * 1024.0), 1)
-
+        """Whether a new session would be admitted now, for the default field and ``field`` if
+        asked, and whether a build would: ``admit`` and ``reason`` (``pool_full``, ``host_floor``
+        or ``memory``; None when admitted), read from this reading alone, closing nothing
+        (``memory_plan.refusal_reason``). Facts, no advice: a create decides on its own fresh
+        reading, and when that refuses it runs the relief first (``memory_plan.relieve``)."""
         on = self.memory_management_enabled
-        fields = sorted({*SESSION_ESTIMATES_MB, Server.DEFAULT_FIELD, *([field] if field else [])})
-        build_extra = self.reserved_bytes() + Memory.BUILD_ESTIMATE_MB * 1024 * 1024
-        sessions: Dict[str, Any] = {}
-        for f in fields:
-            p = memory_plan.plan(self, f, snapshot)
-            sessions[f] = {"admit": p.admit, "headroom_mb": mb(p.headroom_bytes),
-                           "closes": len(p.closes), "reason": p.reason, "unknown": p.unknown}
+        reason = memory_plan.refusal_reason(self, snapshot)
+        fields = sorted({Server.DEFAULT_FIELD, *([field] if field else [])})
+        build_ok = (not on) or self.admits_build(snapshot)
         return {
             "enforced": on,
-            "sessions": sessions,
-            "build": {"admit": (not on) or self.admits_build(snapshot),
-                      "headroom_mb": mb(room_of(snapshot, build_extra) if callable(room_of) else None)},
+            "sessions": {f: {"admit": reason is None, "reason": reason} for f in fields},
+            "build": {"admit": build_ok, "reason": None if build_ok else memory_plan.REFUSED_MEMORY},
         }
 
     def admits_build(self, snapshot: MemorySnapshot) -> bool:
-        """Budget rule for one more `isabelle build` process."""
-        if not self.memory.can_admit(snapshot):
-            return False
-        extra = self.reserved_bytes() + Memory.BUILD_ESTIMATE_MB * 1024 * 1024
-        return self.memory.can_admit(snapshot, extra_bytes=extra)
-
-    def refuse_heavy_if_critical(self, kind: str) -> None:
-        """Refuse heavy work (sledgehammer) while the tier is critical
-        (plan-review answer 4: critical only, never warning). Light calls
-        proceed. Raises MemoryPressure -> 503 with the facts."""
-        if not self.memory_management_enabled:
-            return
-        snap = self.memory.read()
-        if self.memory.state_for(snap) != "critical":
-            return
-        metrics.pool_exhausted.labels("memory_heavy").inc()
-        facts = self.memory_facts(snap)
-        raise MemoryPressure(
-            f"cannot start {kind}: memory is critical "
-            f"({snap.pressure_pct:.0f}%, {snap.available_mb:.0f}MB available); nothing ran. "
-            f"Whether a retry helps is unknown: the facts here (GET /api/v1/memory) are for "
-            f"the caller to decide; releasing idle sessions frees memory.",
-            facts=facts,
-        )
+        """The admission rule for one more `isabelle build` process: the fresh reading alone."""
+        return self.memory.can_admit(snapshot)
 
     # ----- size-aware eviction (batch 3) -------------------------------------
     def discard_dead(self, session_id: Any, reason: str = "prover_died",
@@ -220,18 +123,44 @@ class MemoryPolicyMixin:
         pool slot. Pops under the lock, closes outside it (best effort — the
         backend has nothing to talk to), counts the eviction. Returns False
         when the id is unknown (already gone), or with ``idle_only`` (the sweep) when an
-        operation runs on it: its request's own dead-prover check judges it (SRV-34)."""
+        operation runs on it: its request's own dead-prover check judges it (SRV-34).
+
+        A dead prover's ``why`` is the judge's: the verdict of the call whose hooks found the end
+        (``ProverEndState.verdict``), else judged here from its records (``memory_hooks.record_of``,
+        read before the close: the sweep's own finding); a prover that died of memory marks its
+        fill job's end ``memory_error`` (``mark_job_memory_error``), and every caller's next 404
+        carries the judge's fields. A session whose state became unknown while its gateway's
+        process had ended is the gateway's end."""
         why = ENDED_WHY.get(reason, f"the server discarded it ({reason})")
+        verdict = None
+        if reason in ("prover_died", "session_poisoned"):
+            with self._lock:
+                held = self._lru.get(session_id)
+            verdict = held.prover_end_state.verdict if held is not None else None
+            if verdict is not None:  # a call judged this end: the next 404 says the same
+                why = verdict.why
+            elif held is not None and not (idle_only and mid_operation(held)):
+                record = (memory_hooks.record_of(held, self) if reason == "prover_died" else
+                          memory_hooks.gateway_ended(held, self))  # unknown, unless the gateway ended
+                if record is not None:
+                    memory = facts_now(self)
+                    verdict = judge(record, Trigger(what="the server's sweep",
+                                                    ran=record.window is not None),
+                                    Facts(tier=memory.get("state"), memory=memory))
+                    why = verdict.why
         with self._lock:
             held = self._lru.get(session_id)
             if held is None or (idle_only and mid_operation(held)):
                 return False
-            # its fill job's last state outlives it (G18), read before the end forgets the job;
-            extra = reap.ended_job(self, session_id, why)  # no final check ran (A1, FILL4-1)
+            # its fill job's last state outlives it, read before the end forgets the job, a
+            # memory end marked on it first; no final check ran
+            extra = reap.ended_job(self, session_id, why, verdict)
             session = self._lru.pop(session_id)
             if hasattr(self, "note_ended"):  # its next caller learns why (G22); the job stops and
                 # is forgotten there (B2, J-N2); the job goes to the holder's lease only (J11b)
-                self.note_ended(session_id, why, getattr(session, "lease_id", None), **extra)
+                facts = {**verdict.fields(), "call_ran": False} if verdict is not None else None
+                self.note_ended(session_id, why, getattr(session, "lease_id", None), facts=facts,
+                                **extra)
             else:  # a manager without the ended record still stops and forgets the job
                 for end_job in ("cancel_job_nowait", "forget_job"):
                     getattr(self, end_job, lambda _sid: None)(session_id)
@@ -250,15 +179,26 @@ class MemoryPolicyMixin:
         return True
 
     def sample_sessions_rss(self, now: Optional[float] = None) -> Dict[str, int]:
-        """Sweep-side attribution: one /proc scan for every session with a known
+        """Sweep-side attribution: every session's pid (while unknown) and heap figures read
+        from the JVM (``refresh_memory``), then one /proc scan for every session with a known
         pid; a pid that vanished means the prover died -> discard_dead."""
         now = time.time() if now is None else now
+        with self._lock:
+            every = list(self._lru.values())
+        for session in every:
+            if mid_operation(session):  # a reset may be replacing its prover: its request reads
+                continue                # the new prover's pid and heap after the operation
+            try:
+                refresh_memory(session, now)
+            except Exception:  # pylint: disable=broad-exception-caught  # never fails the sweep
+                logger.exception("memory read failed session_id=%s", getattr(session, "session_id", "?"))
         with self._lock:
             pairs = [
                 (sid, s) for sid, s in self._lru.items() if getattr(s, "ml_pid", None)
             ]
         scanned = {sid: s.ml_pid for sid, s in pairs}  # the pids the /proc scan looks at
         tree = rss_tree(set(scanned.values()))
+        oom = prover_records.oom_count(self)  # the count of this sweep's sightings
         dead = []
         for sid, session in pairs:
             if mid_operation(session):  # a reset replaces the prover (a parked step runs none),
@@ -271,6 +211,7 @@ class MemoryPolicyMixin:
                 dead.append(sid)
             else:
                 session.set_rss(rss, now)
+                memory_hooks.seen_alive(session, self, oom)
         dead = [sid for sid in dead if self.discard_dead(sid, idle_only=True)]
         return {"sampled": len(pairs) - len(dead), "dead": len(dead)}
 
@@ -332,7 +273,6 @@ class MemoryPolicyMixin:
             "external_pressure": snap.external_pressure,
             "host_available_mb": _mb(snap.host_available_bytes),
             "host_others_used_mb": _mb(snap.host_others_used_bytes),
-            "reserved_mb": round(self.reserved_bytes() / (1024.0 * 1024.0), 1),
         }
         if include_sessions:
             with self._lock:
@@ -351,14 +291,13 @@ class MemoryPolicyMixin:
                 leased=leased,
                 leased_truncated=le_cut,
             )
-        facts["admission"] = self.admission_facts(snap, field)  # the plan (M3)
-        facts["jvm"] = memory_gc.jvm_facts(self)  # the gateway JVM's measured share (M5)
+        facts["admission"] = self.admission_facts(snap, field)
         # the last relief that stopped because a close failed to stop its prover (M2)
         facts["relief_stopped"] = safety_net.latest("relief_stopped")
         oom = getattr(self.memory, "oom_kills", None)  # the OOM-kill baseline, where readable
         seen = oom() if callable(oom) else None
         if seen is not None:
-            self._oom_kills_seen = seen  # memory_suspension._oom_rose compares with it (B1)
+            self._oom_kills_seen = seen  # memory_error._oom_rose compares with it
         return facts
 
     def create_refused(self, where: str, snap: MemorySnapshot) -> MemoryPressure:
@@ -368,7 +307,7 @@ class MemoryPolicyMixin:
         return MemoryPressure(
             f"{where}: cannot create session: memory pressure too high "
             f"({snap.pressure_pct:.0f}%, {snap.available_mb:.0f}MB available) "
-            f"and no idle sessions to evict; nothing was created. Whether a retry helps is "
+            f"after closing the idle sessions it could; nothing was created. Whether a retry helps is "
             f"unknown: the caller decides from these facts (or raises the container memory "
             f"limit / ISABELLE_MEMORY_PRESSURE_THRESHOLD).",
             facts=facts,
@@ -379,9 +318,10 @@ class MemoryPolicyMixin:
     ) -> List[str]:
         """Log (and return) configuration warnings against the memory limit.
 
-        Checked once at startup: a pool that cannot fit under the limit, an ML
-        heap cap that lets two processes exceed the limit together, and a
-        monitor that cannot measure anything (the gate would be inert).
+        Checked once at startup: an ML heap cap that lets two processes exceed the
+        limit together, a warning threshold not below the pressure threshold, and a
+        monitor that cannot measure anything (the gate would be inert). No session
+        size is estimated: admission reads the memory.
         Never raises — a warning must not stop the server.
         """
         warnings: List[str] = []
@@ -392,13 +332,6 @@ class MemoryPolicyMixin:
             logger.exception("capacity check could not read memory")
             return warnings
         limit_mb = snap.limit_mb
-        need_mb = self.pool_size * Memory.SESSION_ESTIMATE_MB + Memory.JVM_HEAP_MB
-        if need_mb > limit_mb:
-            warnings.append(
-                f"pool_size={self.pool_size} x {Memory.SESSION_ESTIMATE_MB}MB per session "
-                f"+ {Memory.JVM_HEAP_MB}MB gateway JVM = {need_mb}MB exceeds the memory "
-                f"limit of {limit_mb:.0f}MB; lower ISABELLE_POOL_SIZE or raise the limit"
-            )
         if Memory.ML_MAXHEAP_MB > limit_mb / 2:
             warnings.append(
                 f"ISABELLE_ML_MAXHEAP_MB={Memory.ML_MAXHEAP_MB} is more than half the "
@@ -422,13 +355,10 @@ class MemoryPolicyMixin:
         return warnings
 
     def require_memory_for_build(self, kind: str) -> None:
-        """Refuse a new `isabelle build` (big-step verification or heap build)
-        while the container has no room for another session-sized process.
-
-        Builds used to bypass the admission gate entirely. Idle sessions are
-        NOT evicted for a build (a build is transient; the create path owns
-        eviction). Raises ``MemoryPressure`` -> HTTP 503 with the facts.
-        """
+        """Refuse a new `isabelle build` (big-step verification or heap build) when a fresh
+        reading refuses (the admission rule, nothing estimated; the builds' own slots bound how
+        many run). Idle sessions are NOT closed for a build (a build is transient). Raises
+        ``MemoryPressure`` -> HTTP 503 with the facts."""
         if not self.memory_management_enabled:
             return
         snap = self.memory.read()

@@ -11,9 +11,9 @@ live call):
   fresh. A fake clock stands in for the time.
 - M3, MCP side (no automatic retry; the retry word ``unknown``): the server's memory answers say
   ``retry: unknown`` with no time; a step whose prover ran out of memory answers the memory 503
-  with ``state`` ``rolled_back`` (a load: ``reset``) and a ``suspension``. The MCP names no time
-  of its own, says what the call left and that the server's sessions were suspended, passes
-  the fields through every tool that adds text, keeps the memory-failure streak, and never
+  with ``state`` ``rolled_back`` (a load: ``reset``; no ``suspension`` since the memory round).
+  The MCP names no time of its own, says what the call left, passes the fields through every
+  tool that adds text, keeps the memory-failure streak, and never
   repeats a caller's call (a lost scratch or file session, a read during which a fill job
   ended): the caller decides. The fakes give the server's new shapes.
 """
@@ -264,7 +264,6 @@ def test_m8_a_call_in_flight_is_never_idle_and_zero_disables(tmp_path, lsp, monk
 
 
 # ---------------------------------------------------------------------------------- M3
-SUSPENSION = {"since": 1795000000.0, "cause": "a step ran out of memory (Out of memory)"}
 FACTS = {"memory_state": "critical",
          "memory": {"used_mb": 13900.0, "limit_mb": 14336.0, "available_mb": 436.0,
                     "pressure_pct": 97.0, "source": "cgroup"},
@@ -276,13 +275,11 @@ def _oom(state: str) -> dict:
     """The server's answer to a step (``rolled_back``) or a document load (``reset``) whose
     prover ran out of memory (owner decision M3)."""
     return {"error": "memory_pressure", "state": state, "retry": "unknown",
-            "detail": "Isabelle: Out of memory (the call was undone)",
-            "suspension": SUSPENSION, **FACTS}
+            "detail": "Isabelle: Out of memory (the call was undone)", **FACTS}
 
 
-SUSPENDED = {"error": "memory_pressure", "state": "unchanged", "retry": "unknown",
-             "detail": "the session is suspended after a memory error; nothing ran",
-             "suspension": SUSPENSION, **FACTS}
+REFUSED = {"error": "memory_pressure", "state": "unchanged", "retry": "unknown",
+           "detail": "cannot start sledgehammer: memory is critical; nothing ran", **FACTS}
 ADMISSION = {"error": "memory_pressure", "state": "unchanged", "retry": "unknown",
              "detail": "cannot create session: memory pressure too high", **FACTS}
 POOL_FULL = {"error": "pool_full", "state": "unchanged", "retry": "unknown",
@@ -313,8 +310,8 @@ def _translate(status: int, body: dict, headers=None) -> dict:
                                 tools=_tools())
 
 
-@pytest.mark.parametrize("body", [ADMISSION, SUSPENDED, POOL_FULL, TIME_CUT],
-                         ids=["admission", "suspended", "pool_full", "bigstep_time_cut"])
+@pytest.mark.parametrize("body", [ADMISSION, REFUSED, POOL_FULL, TIME_CUT],
+                         ids=["admission", "refused", "pool_full", "bigstep_time_cut"])
 def test_m3_retry_unknown_names_no_time_and_leaves_the_choice_to_the_caller(body):
     """A 503 that says ``retry: unknown`` (no Retry-After) gets no "retry in N s" and no
     invented number: the facts and "you decide". bigstep_time_cut keeps its own word."""
@@ -329,15 +326,15 @@ def test_m3_retry_unknown_names_no_time_and_leaves_the_choice_to_the_caller(body
 
 @pytest.mark.parametrize("state, said", [("rolled_back", "rolled back"), ("reset", "reset")])
 def test_m3_a_step_that_ran_out_of_memory_is_said_to_be_undone(state, said):
-    """The step 503 says what the call left (never "nothing ran"), passes Isabelle's line, the
-    suspension and the memory facts through, and says the server's sessions are suspended."""
+    """The step 503 says what the call left (never "nothing ran"), passes Isabelle's line and the
+    memory facts through, and names no suspension (the memory round: there is none)."""
     out = _translate(503, _oom(state))
     text = " ".join(out["advice"])
     print("M3 oom:", out)
     assert out["state"] == state and out["memory_state"] == "critical"
-    assert out["suspension"] == SUSPENSION and out["detail"].startswith("Isabelle: Out of memory")
+    assert "suspension" not in out and out["detail"].startswith("Isabelle: Out of memory")
     assert out["memory"]["used_mb"] == 13900.0 and out["memory"]["limit_mb"] == 14336.0
-    assert said in text and "suspended every session" in text and "Out of memory" in text
+    assert said in text and "suspend" not in text
     assert "nothing ran" not in text.lower() and "nothing was admitted" not in text.lower()
     assert out.get("retry_after_s") is None and not WAIT_TIME.search(text)
 
@@ -392,9 +389,8 @@ def _is_passed_through(out: dict, state: str) -> bool:
 
 
 def test_m3_stepwise_tools_that_add_text_pass_the_memory_503_through():
-    """verify_chunk (a step that ran out of memory), diagnostic and enter_theory (a suspended
-    session), and a verify_batch item: each answer carries the server's state, retry,
-    suspension and facts."""
+    """verify_chunk (a step that ran out of memory), diagnostic and enter_theory (a refused
+    call), and a verify_batch item: each answer carries the server's state, retry and facts."""
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
     fake, saved = _M3Step(), sw.pool._client  # pylint: disable=protected-access
     sw.pool._client = fake  # pylint: disable=protected-access
@@ -403,17 +399,17 @@ def test_m3_stepwise_tools_that_add_text_pass_the_memory_503_through():
         assert "entered theory" in asyncio.run(sw.enter_theory(name="T", ctx=ctx))
         fake.errors["verify_chunk"] = _err(503, _oom("rolled_back"))
         chunk = json.loads(asyncio.run(sw.verify_chunk(text="by auto", ctx=ctx)))
-        fake.errors["diagnostic"] = _err(503, SUSPENDED)
+        fake.errors["diagnostic"] = _err(503, REFUSED)
         diag = json.loads(asyncio.run(sw.diagnostic(command="thm conjI", ctx=ctx)))
-        fake.errors["enter_theory"] = _err(503, SUSPENDED)
+        fake.errors["enter_theory"] = _err(503, REFUSED)
         enter = json.loads(asyncio.run(sw.enter_theory(name="U", ctx=_Ctx(_Sess()))))
         fake.errors["verify_chunk"] = _err(503, _oom("rolled_back"))
         (item,) = json.loads(asyncio.run(sw.verify_batch(
             items=[{"name": "B", "chunk": "lemma b: True by simp"}], ctx=_Ctx(_Sess()))))
         print("M3 stepwise:", chunk, diag, enter, item, sep="\n")
-        assert _is_passed_through(chunk, "rolled_back") and chunk["suspension"] == SUSPENSION
-        assert _is_passed_through(diag, "unchanged") and diag["suspension"] == SUSPENSION
-        assert _is_passed_through(enter, "unchanged") and enter["suspension"] == SUSPENSION
+        assert _is_passed_through(chunk, "rolled_back") and "suspension" not in chunk
+        assert _is_passed_through(diag, "unchanged") and "suspension" not in diag
+        assert _is_passed_through(enter, "unchanged") and "suspension" not in enter
         assert _is_passed_through(item, "rolled_back") and item["name"] == "B"
     finally:
         sw.pool._client = saved  # pylint: disable=protected-access
@@ -470,8 +466,8 @@ def _m3lsp():
 
 
 def test_m3_lsp_tools_that_add_text_pass_the_memory_503_through(tmp_path, m3lsp):
-    """A file load that ran out of memory (reset), a suspended session's query and fill job
-    start, a scratch load of multi_attempt and a heap build's admission: each answer carries
+    """A file load that ran out of memory (reset), a refused query and fill job start, a
+    scratch load of multi_attempt and a heap build's admission: each answer carries
     the server's state, retry and facts, with no time of the MCP's own."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
@@ -479,9 +475,9 @@ def test_m3_lsp_tools_that_add_text_pass_the_memory_503_through(tmp_path, m3lsp)
     path = _thy(tmp_path, "Oom")
     fake.errors["load"] = _err(503, _oom("reset"))
     sync = _call(lsp_app.isabelle_sync(file_path=path))
-    fake.errors["query"] = _err(503, SUSPENDED)
+    fake.errors["query"] = _err(503, REFUSED)
     query = _call(lsp_app.isabelle_query(file_path=path, command="thm conjI"))
-    fake.errors["fill"] = _err(503, SUSPENDED)
+    fake.errors["fill"] = _err(503, REFUSED)
     fill = _call(fill_tools.isabelle_fill_sorries(file_path=path, patience_s=0.0))
     _call(lsp_app.isabelle_sync(file_path=path))  # the file's own load, before the scratch one
     fake.errors["load"] = _err(503, _oom("reset"))
@@ -490,9 +486,9 @@ def test_m3_lsp_tools_that_add_text_pass_the_memory_503_through(tmp_path, m3lsp)
     fake.errors["heap"] = _err(503, ADMISSION)
     heap = _call(lsp_app.isabelle_build_heap(task_group="g", project="/p"))
     print("M3 lsp:", sync, query, fill, cand, heap, sep="\n")
-    assert _is_passed_through(sync, "reset") and sync["suspension"] == SUSPENSION
+    assert _is_passed_through(sync, "reset") and "suspension" not in sync
     assert "reset" in " ".join(sync["advice"])
-    assert _is_passed_through(query, "unchanged") and query["suspension"] == SUSPENSION
+    assert _is_passed_through(query, "unchanged") and "suspension" not in query
     assert _is_passed_through(fill, "unchanged")
     assert _is_passed_through(cand, "reset")
     assert _is_passed_through(heap, "unchanged")
@@ -595,9 +591,8 @@ def test_m3_a_read_during_which_the_fill_job_ends_is_not_repeated(tmp_path, doc)
     assert out.get("error") == "fill_ended_during_call" and "subgoal sorry" not in json.dumps(out)
 
 
-STOPPED = ("stopped by a memory error (a step ran out of memory (Out of memory), at 2026-11-20 "
-           "10:00:00 UTC): a memory error suspends every session's work; the results so far "
-           "are kept")
+STOPPED = ("a memory error stopped the job (Run out of store - interrupting threads); the "
+           "results so far are kept")
 
 
 @pytest.mark.parametrize("filled", [1, 0])

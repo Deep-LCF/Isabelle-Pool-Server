@@ -122,18 +122,13 @@ layers = [
     "server.app.api : server.app.dependencies",
     # sessions
     """server.app.services.session_manager : server.app.services.session_manager_helpers : \
-       server.app.services.reap""",
+       server.app.services.reap : server.app.services.session_class""",
     # fill
     "server.app.fill",
     # bigstep, heaps
     "server.app.bigstep : server.app.heaps",
     # memory
-    """server.app.services.memory_monitor : server.app.services.memory_plan : \
-       server.app.services.memory_policy : server.app.services.memory_suspension : \
-       server.app.services.memory_gc : server.app.services.memory_hooks : \
-       server.app.services.oom_ranking : server.app.services.safety_net : \
-       server.app.services.build_memory : server.app.services.atp_attribution : \
-       server.app.services.session_memory""",
+    "server.app.memory",
     # sorry_check
     "server.app.sorry_check",
     # automation (below sorry_check: the sorry check reads its outcome words; it imports only
@@ -159,14 +154,9 @@ ignore_imports = [
     # a strict step settles a new lease's owed reset (clean_start.settled): a method on the
     # session object
     "server.app.strict.strict_steps -> server.app.smallstep.clean_start",
-    # the per-session lock reads the memory suspension and ranks the session for the OOM killer:
-    # the suspension goes with the memory design (B); the ranking becomes a callback the pool
-    # passes in
-    "server.app.smallstep.session_ops -> server.app.services.memory_suspension",
-    "server.app.smallstep.session_ops -> server.app.services.oom_ranking",
-    # the suspension stops every fill job (fill_ends): removed with the memory design (B)
-    "server.app.services.memory_suspension -> server.app.fill.fill_ends",
+    # the per-session lock ranks the session for the OOM killer: a callback the pool passes in
+    "server.app.smallstep.session_ops -> server.app.memory.oom_ranking",
     # memory's discard of a dead session records the fill job's end (reap.ended_job): the
     # discard moves into the pool (sessions/)
-    "server.app.services.memory_policy -> server.app.services.reap",
+    "server.app.memory.memory_policy -> server.app.services.reap",
 ]

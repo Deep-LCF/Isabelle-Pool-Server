@@ -9,16 +9,17 @@ from fastapi import APIRouter, concurrency
 from fastapi.responses import JSONResponse
 
 from server.app.core.logging import get_logger
-from server.app.errors import (BackendRunningTimeout, Refused, Retry, SessionGone, SessionNotFound,
+from server.app.errors import (BackendRunningTimeout, Retry, SessionGone, SessionNotFound,
                                SessionPoisoned, State)
 from server.app.gateway.backend_waits import POISONED_TEXT
 from server.app.errors import ERROR_KIND_SESSION_POISONED
-from server.app.services.memory_hooks import PROVER_DIED_TEXT, first_error_text, run_with_memory_hooks
-from server.app.services import memory_suspension
-from server.app.fill import fill_memory, fill_rows
+from server.app.memory.memory_hooks import Call, first_error_text, run_with_memory_hooks, window
+from server.app.memory import memory_error
+from server.app.memory.timeout_facts import timeout_facts
+from server.app.fill import fill_rows
 from server.app.strict import strict_steps
 from server.app.fill.fill_ends import StoppedBy
-from server.app.smallstep.session_ops import (check_request, claim_adds, current_claim, op_lock, op_wait_s,
+from server.app.smallstep.session_ops import (check_request, current_claim, op_lock, op_wait_s,
                                              run_op)
 
 from ..answers import failure_response
@@ -52,7 +53,6 @@ async def fill_sorries(
     """Load/verify ``text``, locate its ``sorry`` commands, start the job. 202 with
     the initial state; 409 ``fill_in_flight`` while a job runs on this session."""
     sid = str(session.session_id)
-    claim_adds()  # it loads a text: refused on a suspended session (round 2 decision 1)
     check_request(session)  # a late POST of the previous holder marks nothing (ISO-2)
     old = session_manager.fill_job(session.session_id)
     if sid in _LOADING or (old is not None and old.status in ("queued", "running")):
@@ -72,22 +72,17 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
     def call() -> Any:
         return session.load_document(request.text, None, None, request.load_timeout, True)
 
-    # a prover that dies after Poly/ML's out-of-store line ran out of memory: the line is read
-    # before the hooks discard the session (fill_memory.Watch; B1, NET3-7's fill POST)
-    watch = fill_memory.Watch(session_manager, None, session, "a fill_sorries load")
-
+    # a prover found dead is the hooks' (memory_hooks): their judged answer is raised from run_op
     def load_and_report() -> Any:  # the report is read inside the operation (SRV-31)
-        watch.begin()
         try:
-            out = run_with_memory_hooks(call, session, watch)
+            out = run_with_memory_hooks(call, session, session_manager, Call("a fill_sorries load"))
         except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
             strict_steps.ran_unchecked(session, exc)
-        watch.after(out)
         rep = (session.last_chunk_report or {}).get("report")
-        memory = memory_suspension.load_undone(session, session_manager, out, rep,  # reset
-                                               since=watch.since)  # Poly/ML's own line too (F2)
-        if memory is not None:  # (owner, round 2 decision 1)
-            return out, (rep, memory)
+        memory = memory_error.load_undone(session, session_manager, out, rep,  # reset
+                                          since=window(session))  # Poly/ML's own line
+        if memory.line is not None:
+            return out, (rep, memory.line, False)
         verdict = None
         if out[1] is None:
             # U16: the strict door and the walk; in the strict mode a cheat word, an unnamed
@@ -96,35 +91,36 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
             verdict = strict_steps.check_document(session, refuse_oracles=True,
                                                   ok=bool(getattr(out[0], "success", False)),
                                                   timed_out=bool((rep or {}).get("timed_out")))
-        return out, (rep, verdict)
+        return out, (rep, verdict, memory.unread)
 
     t0 = time.time()
-    (_result, override), (loaded, verdict) = await run_op(  # one operation per session (SRV-26)
+    (_result, override), (loaded, verdict, unread) = await run_op(  # one operation per session (SRV-26)
         session, load_and_report, op_wait_s(request.load_timeout), resets=True)  # A3
     load_s = time.time() - t0  # the final check's typical load, for the job's ETA (FILL4-4)
-    if isinstance(verdict, str):  # out of memory: reset, no job, 503 (round 2 decision 1)
-        raise await memory_suspension.failed(session_manager, what="a fill_sorries load",
+    if isinstance(verdict, str):  # out of memory: reset, no job, 503
+        raise await memory_error.failed(session_manager, what="a fill_sorries load",
                                              state=State.RESET, error_text=verdict, session=session)
     if override == ERROR_KIND_SESSION_POISONED:  # discarded by the hook: 404 saying why (SRV-28)
         raise SessionPoisoned(POISONED_TEXT)
-    if override and watch.died and watch.line is not None:  # its prover died of memory (B1, F2)
-        raise await memory_suspension.failed(session_manager, what="a fill_sorries load",
-                                             state=State.DISCARDED, error_text=watch.line,
-                                             session=session)
-    if override:
-        raise Refused(404, "prover_died", PROVER_DIED_TEXT, State.DISCARDED, Retry.NEW_SESSION,
-                      error_kind="prover_died")
     report = loaded or {}
     commands = report.get("commands") or []
+    timed: Dict[str, Any] = {}
     if report.get("timed_out"):  # a timed-out load starts no job (D5; B-23 C3)
+        # what it left and the memory facts, as every timed-out answer carries
+        kept = session.background_since is not None and not (
+            verdict is not None and verdict.error)  # a sync keeps its run; else the load reset
+        state = State.KEPT if kept else State.RESET
+        timed = {"state": state.value, "retry": Retry.LARGER_TIMEOUT.value,
+                 **await timeout_facts(session_manager, session, Retry.LARGER_TIMEOUT.value)}
         report = {**report, "success": False, "error": (  # strict: it says "reset" (IR-51)
             f"{verdict.error}; no fill job was started" if verdict is not None and verdict.error
             else report.get("error")
             or "the document load timed out; no fill job was started (raise load_timeout)")}
         commands = []
     # a failed load says why: the report's own error, else its first failing command (H13, S22)
-    load_error = None if report.get("success") else (
-        report.get("error") or first_error_text(report.get("commands")) or "the text did not load")
+    load_error = None if report.get("success") else memory_error.with_unread(
+        report.get("error") or first_error_text(report.get("commands")) or "the text did not load",
+        unread)
     if not any(c.get("kind") == "sorry" for c in commands):
         session_manager.forget_job(session.session_id)  # a GET never shows an older job (J11)
         return JSONResponse(
@@ -139,12 +135,9 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
                 "eta_s": {"worst": 0.0, "typical": 0.0},
                 "load_success": bool(report.get("success")),
                 "load_error": load_error,
+                **timed,
             },
         )
-    started = memory_suspension.suspended(session)  # admitted unmarked: a suspension began
-    if started is not None:  # while the text loaded: no job starts (round 2 fixes A5); a load
-        session_manager.forget_job(session.session_id)  # that would start none keeps its own
-        raise await memory_suspension.post_stopped(session_manager, started)  # answer (FILL3-3)
     try:
         job = session_manager.start_fill(
             session,

@@ -14,6 +14,7 @@ import pytest
 from server.app.fill import fill_sorries as fs
 from server.app.fill import fill_stages as st
 from server.app.fill import fill_splits
+from server.app.memory.prover_records import ProverEndState
 
 
 def _target(index=3, host=2, line=2, host_kind="have"):
@@ -44,6 +45,7 @@ class _Manager:
 class _Session:
     def __init__(self, probe):
         self.probe, self.probes = probe, []
+        self.prover_end_state = ProverEndState()  # the prover's end state, as a session keeps it
 
     def fill_probe_at_command(self, host_index, subgoal, try0_s, nitpick_s):
         self.probes.append((host_index, subgoal, try0_s, nitpick_s))

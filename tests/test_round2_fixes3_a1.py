@@ -18,10 +18,9 @@ import threading
 import time
 from typing import Any, Dict, List
 
-from server.app.services import memory_suspension
 from server.app.fill import fill_final, fill_results, fill_stages
 from server.app.fill import fill_sorries as fs
-from server.app.services.memory_policy import MemoryPolicyMixin
+from server.app.memory.memory_policy import MemoryPolicyMixin
 from server.app.services.session_manager_helpers import SessionManagerHelpersMixin
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job
@@ -51,6 +50,7 @@ class _GoneMgr(tir._FMgr):  # pylint: disable=protected-access
         super().__init__()
         self._lock = threading.Lock()
         self._lru: Dict[Any, Any] = {}
+        self.gateway = None  # the pool's gateway (the poisoned discard reads its end)
 
 
 def _register(mgr: _GoneMgr, sess: Any) -> None:
@@ -185,36 +185,6 @@ def test_a1_the_job_s_own_exception_runs_no_load_and_says_so() -> None:
     assert body["final_check"]["cause"] == "job_error"
     assert (a["outcome"], a["confirmed"]) == (b["outcome"], b["confirmed"]) == ("proved", None)
     assert c["outcome"] == "skipped" and "the job failed" in c["reason"] and sess.loads == []
-
-
-def test_a1_a_memory_stop_runs_no_load() -> None:
-    """The reviewer's R7 (open decision 1 = (a)): a memory stop runs no final load; the found
-    proofs keep ``proved`` with ``confirmed: null``."""
-
-    def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
-        if i == 6:
-            time.sleep(0.4)
-            return {"found": True, "subgoals": 1, "results": ["No proof found"]}
-        return _hammer({2: "using a by simp"})(s, i, g, isar)
-
-    sess = _CheckSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans(), (4, "by auto"): _ans()},
-                      probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: dict(tir.ATOM, try0="by auto"),
-                              6: tir.ATOM},
-                      hammer=hammer)
-
-    async def go() -> Any:
-        mgr = tir._FMgr()  # pylint: disable=protected-access
-        job = tir._start(mgr, sess, FOUR, FOUR_CMDS, try0_s=1)  # pylint: disable=protected-access
-        await _until(lambda: any(c[1] == 6 for c in sess.calls))
-        mgr.memory.last_state = "critical"
-        memory_suspension.suspend_all(mgr, "another session ran out of memory (Out of memory)")
-        await _until(lambda: job.status in TERMINAL)
-        return job
-
-    body = asyncio.run(go()).to_dict()
-    assert _rows(body)[:3] == [("proved", None)] * 3
-    assert sess.loads == [] and body["final_check"]["status"] == "not_run"
-    assert body["final_check"]["cause"] == "memory_error"
 
 
 def test_a1_a_proof_that_lands_after_the_end_rule_is_not_confirmed() -> None:

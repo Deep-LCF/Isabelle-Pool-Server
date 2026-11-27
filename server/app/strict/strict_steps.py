@@ -48,7 +48,8 @@ from typing import Any, Callable, Dict, List, NoReturn, Optional, Tuple
 
 from server.app.core.config import Server
 from server.app.core.logging import get_logger
-from server.app.errors import BackendRunningTimeout, BackendTimeout, SessionPoisoned, State, StrictRefused
+from server.app.errors import (BackendError, BackendRunningTimeout, BackendTimeout, ResetStartFailed,
+                               SessionPoisoned, State, StrictRefused)
 from server.app.smallstep import clean_start
 from server.app.gateway.backend_waits import (
     POISONED_TEXT,
@@ -295,6 +296,9 @@ def _reset_document(sess: Any, what: str = "the strict reset", unrun_safe: bool 
             raise
         logger.error("strict reset failed: %s; the session is discarded", exc)
         sess.poisoned = True
+        if isinstance(exc, BackendError):  # the JVM answered: its new prover did not start
+            raise ResetStartFailed(f"{POISONED_TEXT} ({what} failed: {_first_line(exc)})",
+                                   _first_line(exc)) from None
         raise SessionPoisoned(f"{POISONED_TEXT} ({what} failed: {_first_line(exc)})") from None
     sess._reset_bookkeeping()  # pylint: disable=protected-access
     clean_start.settled(sess)  # a new lease's owed reset (A3)

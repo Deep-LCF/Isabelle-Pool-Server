@@ -16,7 +16,6 @@ import time
 from typing import Any, Dict
 
 from server.app.errors import SessionPoisoned
-from server.app.services import memory_suspension
 from server.app.fill import fill_final, fill_splits
 from server.app.fill import fill_sorries as fs
 from tests import test_isolation_round as tir
@@ -107,33 +106,6 @@ def test_f13_a_load_that_poisons_the_session_discards_it_and_confirms_nothing() 
 # --- the words the LSP MCP reads (the main builder's contract note) ---------------------------------
 
 
-def test_a_memory_stop_says_memory_error_in_error_and_final_check_reason() -> None:
-    sess = _CheckSess({(0, "by simp"): _ans(), (2, "using a by simp"): _ans(rests=["a"])},
-                      probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
-                      hammer=_hammer({2: "using a by simp"}))
-    slow = sess.hammer
-
-    def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
-        if i == 4:
-            time.sleep(0.3)
-        return slow(s, i, g, isar)
-
-    sess.hammer = hammer
-
-    async def go() -> Any:
-        mgr = tir._FMgr()  # pylint: disable=protected-access
-        job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
-        await _until(lambda: any(c[1] == 4 for c in sess.calls))
-        mgr.memory.last_state = "critical"
-        memory_suspension.suspend_all(mgr, "another session ran out of memory (Out of memory)")
-        await _until(lambda: job.status in TERMINAL)
-        return job
-
-    body = asyncio.run(go()).to_dict()
-    assert "memory error" in body["error"] and "memory error" in body["final_check"]["reason"]
-    assert body["final_check"]["status"] == "not_run"
-
-
 def test_a_final_load_out_of_memory_says_ran_out_of_memory() -> None:
     from tests.test_round2_fixes3_a4 import _CriticalMgr, _OomSess  # pylint: disable=import-outside-toplevel
     sess = _OomSess({(0, "by simp"): _ans()}, probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
@@ -146,4 +118,4 @@ def test_a_final_load_out_of_memory_says_ran_out_of_memory() -> None:
 
     body: Dict[str, Any] = asyncio.run(go()).to_dict()
     assert "ran out of memory" in body["final_check"]["reason"]
-    assert "memory error" in body["error"]  # at critical the server-wide stop names it too
+    assert body["final_check"]["cause"] == "memory_error"

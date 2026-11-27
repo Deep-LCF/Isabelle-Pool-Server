@@ -9,7 +9,9 @@ from server.app.smallstep.success_checker import get_error_message
 from server.app.smallstep.session_ops import op_wait_s, run_op
 
 from ..answers import failure_response
-from ..deps import EditingSession, LeasedSession
+from server.app.memory.memory_hooks import checked
+
+from ..deps import EditingSession, LeasedSession, SessionManagerDep
 from ..schemas.API_models import StateCheckpoint
 
 router = APIRouter(tags=["checkpoints"])
@@ -17,10 +19,11 @@ logger = get_logger(__name__)
 
 
 @router.post("/api/v1/sessions/{session_id}/checkpoints", response_model=StateCheckpoint)
-async def save_checkpoint(session: LeasedSession):
+async def save_checkpoint(session: LeasedSession, session_manager: SessionManagerDep):
     logger.info("saving checkpoint")
     cp = await run_op(
-        session, session.save_checkpoint, Timeouts.CHECKPOINT_SAVE + Timeouts.BACKEND_GRACE_S)
+        session, checked(session.save_checkpoint, session, session_manager, "a checkpoint save"),
+        Timeouts.CHECKPOINT_SAVE + Timeouts.BACKEND_GRACE_S)
     if isinstance(cp, SessionExecutionError):  # it was a 500 from an AttributeError (G26)
         return failure_response(502, "checkpoint_not_saved", f"{cp.error}; no checkpoint was saved",
                                 State.UNCHANGED, Retry.SAFE)
@@ -32,10 +35,12 @@ async def save_checkpoint(session: LeasedSession):
 
 
 @router.post("/api/v1/sessions/{session_id}/checkpoints/{checkpoint_id}/restore")
-async def restore_checkpoint(checkpoint_id: int, session: EditingSession):
+async def restore_checkpoint(checkpoint_id: int, session: EditingSession,
+                             session_manager: SessionManagerDep):
     logger.info("restoring checkpoint checkpoint_id=%s", checkpoint_id)
     success = await run_op(
-        session, lambda: session.restore_checkpoint(checkpoint_id),
+        session, checked(lambda: session.restore_checkpoint(checkpoint_id), session,
+                         session_manager, "a checkpoint restore"),
         Timeouts.CHECKPOINT_RESTORE + Timeouts.BACKEND_GRACE_S)
     ok = success is True
     logger.info("checkpoint restore finished success=%s checkpoint_id=%s", ok, checkpoint_id)
@@ -50,9 +55,10 @@ async def restore_checkpoint(checkpoint_id: int, session: EditingSession):
 
 
 @router.post("/api/v1/sessions/{session_id}/rollback")
-async def rollback(session: EditingSession):
+async def rollback(session: EditingSession, session_manager: SessionManagerDep):
     logger.info("rolling back latest command")
-    result = await run_op(session, session.rollback, op_wait_s())
+    result = await run_op(session, checked(session.rollback, session, session_manager,
+                                           "a rollback"), op_wait_s())
     output = result.total_output() if hasattr(result, "total_output") else ""
     why = get_error_message(result)  # the backend rolled nothing back (G1, G5; owner: refuse)
     if why:

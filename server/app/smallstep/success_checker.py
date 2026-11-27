@@ -4,63 +4,9 @@ the server package 2026-09-27 so the server has no dependency outside itself).
 The sledgehammer answers' classifier is ``server/app/automation/sledgehammer_results.py``.
 """
 import json
-import re
 from typing import Dict, List, Optional, Tuple
 
-from server.app.core.config import Memory
-from server.app.errors import ERROR_KIND_MEMORY
 from server.app.gateway.repl_backend_gateway import ReplResult
-
-
-#: A message's marker in a console or build log, and an optional position prefix before its text
-#: (``Foo.thy:3:5:`` or ``(line 3 of "Foo.thy")``).
-_MARKER = re.compile(r"^(?:\*\*\*|###) ?")
-_POSITION = re.compile(r'^(?:[\w./~-]+:\d+(?::\d+)?:\s*|\(line \d+ of "[^"]*"\):?\s*)')
-
-
-def message_head(line: str) -> Optional[str]:
-    """The text of ``line`` as the start of a message, or None when the line continues a message:
-    after an optional log marker (``*** ``), a line that begins with white space is a printed
-    goal, term or other continuation, never a message's head. An optional position prefix is
-    dropped."""
-    rest = _MARKER.sub("", line, count=1)
-    if not rest or rest[0].isspace():
-        return None
-    return _POSITION.sub("", rest, count=1)
-
-
-def is_memory_head(head: str, memory_state: str = "unknown") -> bool:
-    """A message head that the ML runtime prints when it runs out of memory: it begins with one
-    of ``Memory.ERROR_PATTERNS`` exactly as Poly/ML or Isabelle prints it (case-sensitive), or
-    it is ``Interrupt`` as the whole message while the server is at ``critical``."""
-    if any(head.startswith(p) for p in Memory.ERROR_PATTERNS):
-        return True
-    return memory_state == "critical" and head.strip() == "Interrupt"
-
-
-def classify_error_kind(
-    error_text: Optional[str], *, memory_state: str = "unknown", timed_out: bool = False
-) -> Optional[str]:
-    """Label an error message as ``"memory"`` when the ML runtime ran out of memory.
-
-    The matching rule (round 2 fixes A1, re-audit H1): only the message's own head counts, its
-    first line after an optional log marker and position prefix (``message_head``), and only
-    when it begins with one of the configured patterns as Poly/ML or Isabelle prints them
-    (``Memory.ERROR_PATTERNS``, case-sensitive), or is ``Interrupt`` as the whole message while
-    the server is at ``critical``. A pattern inside a printed goal or term (Isabelle prints the
-    goal after a failed proof, indented, on the following lines), or a word such as
-    ``interrupt_handler``, never counts: a client's text cannot make its failure a memory error
-    this way. A result that already timed out keeps its own classification (a JVM wall-budget
-    expiry, Bug 15, also ends in an interrupted, rolled-back command). Returns None for
-    anything else (plain proof errors).
-    """
-    if not error_text or timed_out:
-        return None
-    first = next((ln for ln in error_text.splitlines() if ln.strip()), "")
-    head = message_head(first)
-    if head is not None and is_memory_head(head, memory_state):
-        return ERROR_KIND_MEMORY
-    return None
 
 
 def get_raw_error_output(result: ReplResult) -> str:

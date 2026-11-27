@@ -17,8 +17,8 @@ from server.app.core.config import Memory
 from server.app.dependencies import get_session_manager
 from server.app.errors import MemoryPressure
 from server.app.main import app
-from server.app.services import memory_monitor as mm
-from server.app.services import memory_policy as mp
+from server.app.memory import memory_monitor as mm
+from server.app.memory import memory_policy as mp
 from server.app.services.session_manager import SessionManager
 
 MB = 1024**2
@@ -43,23 +43,11 @@ def _monitor():
 # ------------------------------------------------------------- estimates
 
 
-def test_estimate_table_and_fallback(monkeypatch):
-    assert mp._parse_estimates("HOL=2048, HOL-Analysis=4096,bad,=1,X=notanumber") == {
-        "HOL": 2048,
-        "HOL-Analysis": 4096,
-    }
-    monkeypatch.setattr(mp, "SESSION_ESTIMATES_MB", {"HOL": 2048, "HOL-Analysis": 4096})
-    assert mp.estimate_session_mb("HOL-Analysis") == 4096
-    assert mp.estimate_session_mb("Unknown-Session") == Memory.SESSION_ESTIMATE_MB
-    assert mp.estimate_session_mb(None) == Memory.SESSION_ESTIMATE_MB
-
-
-def test_can_admit_with_extra_bytes_and_external_pressure():
+def test_can_admit_on_the_reading_and_external_pressure():
     m = _monitor()
-    snap = _snap(10000, 14336)  # 69.8 %
-    assert m.can_admit(snap) is True
-    assert m.can_admit(snap, extra_bytes=2048 * MB) is True  # 84 %
-    assert m.can_admit(snap, extra_bytes=4096 * MB) is False  # 98 %
+    assert m.can_admit(_snap(10000, 14336)) is True  # 69.8 %
+    assert m.can_admit(_snap(12000, 14336)) is True  # 83.7 %
+    assert m.can_admit(_snap(12300, 14336)) is False  # 85.8 %
     assert (
         m.can_admit(_snap(1000, 14336, host_available_bytes=100 * MB)) is False
     )  # host short
@@ -75,29 +63,6 @@ def _manager(snap, enabled=True):
     sm.memory.read = lambda: snap  # type: ignore[method-assign]
     sm.memory_management_enabled = enabled
     return sm
-
-
-def test_admits_session_by_field_estimate(monkeypatch):
-    monkeypatch.setattr(mp, "SESSION_ESTIMATES_MB", {"HOL": 2048, "HOL-Analysis": 4096})
-    sm = _manager(_snap(10000, 14336))
-    assert sm.admits_session(sm.memory.read(), "HOL") is True
-    assert sm.admits_session(sm.memory.read(), "HOL-Analysis") is False
-    sm.creates_in_flight = 1  # another HOL-sized create is already reserved
-    assert sm.admits_session(sm.memory.read(), "HOL") is False
-    sm.creates_in_flight = 0
-    sm.build_verifier.inflight = 1  # a build reserves BUILD_ESTIMATE_MB
-    assert sm.admits_session(sm.memory.read(), "HOL") is False
-    assert sm.reserved_bytes() == Memory.BUILD_ESTIMATE_MB * MB
-
-
-def test_build_admission_uses_build_estimate(monkeypatch):
-    monkeypatch.setattr(Memory, "BUILD_ESTIMATE_MB", 4096)
-    sm = _manager(_snap(9000, 14336))  # 62.8 %; + 4096 -> 91 %
-    with pytest.raises(MemoryPressure) as exc:
-        sm.require_memory_for_build("bigstep")
-    assert exc.value.facts["reserved_mb"] == 0.0
-    sm2 = _manager(_snap(5000, 14336))  # + 4096 -> 63 %
-    sm2.require_memory_for_build("bigstep")  # admitted
 
 
 # ------------------------------------------------------ size-aware eviction
@@ -122,7 +87,7 @@ class _S:
         self.on_close()
 
 
-def test_the_plan_closes_the_largest_unleased_first_then_the_unsized_oldest():  # once pick_evictable
+def test_the_relief_closes_the_largest_unleased_first():
     sm = SessionManager()
     small, big, leased_big, busy, unknown = (
         _S(100),
@@ -133,8 +98,8 @@ def test_the_plan_closes_the_largest_unleased_first_then_the_unsized_oldest():  
     )
     for s in (small, big, leased_big, busy, unknown):
         sm._lru[s.session_id] = s
-    from server.app.services import memory_plan  # noqa: PLC0415  (the plan's order, M3)
-    with sm._lock:  # the largest first, unsized ones after; leased / busy are never candidates
+    from server.app.memory import memory_plan  # noqa: PLC0415  (the relief's order)
+    with sm._lock:  # the largest first (no size reads 0); leased / busy are never candidates
         order = [sid for sid, _m in memory_plan._idle_in_order(sm)]  # pylint: disable=protected-access
     assert order == [big.session_id, small.session_id, unknown.session_id]
 
@@ -172,20 +137,7 @@ def test_sweep_interval_tiers():
     assert sm2.sweep_interval() == 5.0  # never slower than the configured interval
 
 
-# -------------------------------------------- heavy work refused at critical
-
-
-def test_refuse_heavy_only_at_critical():
-    sm = _manager(_snap(13500, 14336))  # critical
-    with pytest.raises(MemoryPressure) as exc:
-        sm.refuse_heavy_if_critical("sledgehammer")
-    assert exc.value.facts["state"] == "critical"
-    _manager(_snap(11000, 14336)).refuse_heavy_if_critical(
-        "sledgehammer"
-    )  # warning: allowed
-    _manager(_snap(13500, 14336), enabled=False).refuse_heavy_if_critical(
-        "sledgehammer"
-    )
+# -------------------------------------------- heavy work refused at critical (in the slots)
 
 
 def test_sledgehammer_route_refused_at_critical():
@@ -197,17 +149,21 @@ def test_sledgehammer_route_refused_at_critical():
         def sledgehammer(self, timeout_s):
             raise AssertionError("must not run at critical")
 
+    from server.app.automation.sledgehammer_slots import SledgehammerSlots  # noqa: PLC0415
+
     class _Manager:
-        memory = type("M", (), {"last_state": "critical"})()
+        memory = type("M", (), {"read": lambda self: None,
+                                "state_for": lambda self, snap: "critical"})()
         memory_management_enabled = True
+
+        def __init__(self):
+            self.slots = SledgehammerSlots(self, 2)
 
         def get_session(self, sid, lease_id=None, require_lease=True):
             return _Session()
 
-        def refuse_heavy_if_critical(self, kind):
-            raise MemoryPressure(
-                "critical", facts={"state": "critical", "retry_after_s": 5}
-            )
+        def memory_facts(self, snap=None):
+            return {"state": "critical"}
 
     app.dependency_overrides[get_session_manager] = lambda: _Manager()
     try:
@@ -261,14 +217,14 @@ def test_own_pressure_is_not_external(tmp_path, monkeypatch):
     assert snap.external_pressure is False  # we ARE the pressure
 
 
-def test_facts_carry_external_pressure_and_reservation(tmp_path, monkeypatch):
+def test_facts_carry_external_pressure_and_no_reservation(tmp_path, monkeypatch):
     _cgroup(tmp_path, monkeypatch, used_mb=4000, limit_mb=14336, host_available_mb=100)
     sm = SessionManager()
     sm.memory = _monitor()
     sm.creates_in_flight = 2
     facts = sm.memory_facts()
     assert facts["external_pressure"] is True and facts["host_available_mb"] == 100.0
-    assert facts["reserved_mb"] == 2 * Memory.SESSION_ESTIMATE_MB
+    assert "reserved_mb" not in facts  # no estimate is reserved (the memory round, ③)
 
 
 # -------------------------------------- review aa860ea B1 / S1 / S3: real monitor
@@ -313,35 +269,6 @@ class _Evictable(_S):
         self.cg.release(self.rss_bytes or 0)
 
 
-def test_budget_refusal_evicts_largest_idle_then_admits(tmp_path, monkeypatch):
-    """Plain rule admits (70 %), the HOL-Analysis budget (4096 MB) refuses, two
-    sized idle unleased sessions exist: relief must evict the larger one and the
-    create must then be admitted (B1)."""
-    monkeypatch.setattr(mp, "SESSION_ESTIMATES_MB", {"HOL-Analysis": 4096})
-    cg = _FakeCgroup(tmp_path, monkeypatch, used_mb=10000, limit_mb=14336)
-    sm = SessionManager()
-    sm.memory = _monitor()
-    small, big, leased = (
-        _Evictable(cg, 2000),
-        _Evictable(cg, 2000 + 1),
-        _Evictable(cg, 3000, leased=True),
-    )
-    for s in (small, big, leased):
-        sm._lru[s.session_id] = s
-    snap = sm.memory.read()
-    assert sm.memory.can_admit(snap) is True  # plain rule: fine at 70 %
-    extra = sm.session_budget_bytes("HOL-Analysis")
-    assert sm.memory.can_admit(snap, extra_bytes=extra) is False  # budget: 98 %
-    from server.app.services import memory_plan  # noqa: PLC0415  (the create's plan, M3)
-    planned = memory_plan.plan(sm, "HOL-Analysis", snap)
-    assert planned.admit and planned.closes == (big.session_id,)
-    memory_plan.close_planned(sm, planned.closes, "evicted (test)")
-    assert big.closed and not small.closed and not leased.closed
-    snap = sm.memory.read()
-    assert memory_plan.plan(sm, "HOL-Analysis", snap, may_close=False).admit  # 10000 - 2001 + 4096
-    assert set(sm._lru) == {small.session_id, leased.session_id}
-
-
 def test_plain_relief_still_stops_at_plain_rule(tmp_path, monkeypatch):
     cg = _FakeCgroup(
         tmp_path, monkeypatch, used_mb=13000, limit_mb=14336
@@ -351,16 +278,8 @@ def test_plain_relief_still_stops_at_plain_rule(tmp_path, monkeypatch):
     a, b = _Evictable(cg, 300), _Evictable(cg, 2000)
     for s in (a, b):
         sm._lru[s.session_id] = s
-    sm._relieve_memory_pressure("sweep")  # extra_bytes=0: the sweep's plain rule
+    sm._relieve_memory_pressure("sweep")  # the plain rule
     assert b.closed and not a.closed  # largest first; 11000/14336 = 76.7 % admits again
-
-
-def test_parse_estimates_strips_env_quotes():
-    assert mp._parse_estimates('"HOL=2048,HOL-Analysis=4096"') == {
-        "HOL": 2048,
-        "HOL-Analysis": 4096,
-    }
-    assert mp._parse_estimates("'HOL=1'") == {"HOL": 1}
 
 
 def test_external_pressure_requires_others_to_exceed_headroom(tmp_path, monkeypatch):
@@ -389,8 +308,11 @@ class _FakeRaw:
     def exit(self):
         return None
 
-    def mem_stats(self):
-        return {}
+    def ml_heap(self):
+        return ""
+
+    def ml_pid(self):
+        return ""
 
 
 class _FakeGateway:
@@ -427,43 +349,6 @@ class _FakeGateway:
 
     def is_alive(self):
         return True
-
-
-def test_concurrent_creates_reserve_before_the_backend_exists(monkeypatch):
-    """Two creates arrive together; the budget allows ONE estimate on top of
-    usage. The first must reserve at its admission decision so the second is
-    refused — before this fix both passed (the reservation came after awaits)."""
-    monkeypatch.setattr(mp, "SESSION_ESTIMATES_MB", {"HOL": 2048})
-    sm = SessionManager()
-    sm.memory = _monitor()
-    sm.memory.read = lambda: _snap(10000, 14336)  # type: ignore[method-assign]  # 70 %: one 2048 fits, two do not
-    sm.gateway = _FakeGateway()
-    sm._ensure_gateway = lambda: None  # type: ignore[method-assign]
-
-    class _Thy:
-        created_files = []
-
-        def gen_file(self, name, deps):
-            return type("R", (), {"data": f"{name}.thy", "err": None})()
-
-    sm.thy_init = _Thy()
-
-    async def both():
-        results = await asyncio.gather(
-            sm._create_session(["Main"], "HOL", lease_id="L1"),
-            sm._create_session(["Main"], "HOL", lease_id="L2"),
-            return_exceptions=True,
-        )
-        return results
-
-    results = asyncio.run(both())
-    kinds = sorted(type(r).__name__ for r in results)
-    assert kinds == ["MemoryAwareSession", "MemoryPressure"], kinds
-    assert sm.gateway.created == 1
-    assert sm.creates_in_flight == 0
-    for r in results:
-        if not isinstance(r, Exception):
-            r.close()
 
 
 def test_monitor_reads_its_own_cgroup_when_not_root(tmp_path, monkeypatch):

@@ -90,6 +90,22 @@ class BackendReaperMixin:
             target=self.abandon_backend, args=(tag,), name=f"abandon-{tag[:8]}", daemon=True
         ).start()
 
+    def close_unregistered_soon(self, session: Any, tag: str) -> None:
+        """Close a session whose prover runs but which no registry owns yet (a create cancelled
+        after its prover started), without blocking the caller: the close runs on a daemon
+        thread, so the cancel is neither delayed nor replaced by the close's own error. The tag
+        stays a creation in flight until the close returns, so the orphan reaper leaves the
+        backend to this close."""
+        def run() -> None:
+            try:
+                session.close()
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("closing an unregistered session failed tag=%s", tag)
+            finally:
+                self.end_backend_create(tag)
+
+        threading.Thread(target=run, name=f"close-{tag[:8]}", daemon=True).start()
+
     def reap_orphan_backends(self) -> List[str]:
         """Stop every JVM backend that no registered session and no creation in
         flight owns. Blocking (Py4J); the sweep runs it in a worker thread."""

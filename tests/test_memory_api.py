@@ -24,9 +24,9 @@ from fastapi.testclient import TestClient
 from client.async_client import PoolAsyncClient
 from server.app.dependencies import get_heap_pool, get_session_manager
 from server.app.main import app
-from server.app.services import memory_monitor as mm
+from server.app.memory import memory_monitor as mm
 from server.app.smallstep.internal_models import SmallStepExecuteResult
-from server.app.services.session_memory import MemoryAwareSession
+from server.app.services.session_class import MemoryAwareSession
 
 SID = "11111111-1111-1111-1111-111111111111"
 LEASE = {"X-Lease-Id": "lease-1"}
@@ -65,7 +65,6 @@ LISTING = [
         "rss_mb": 850.0,
         "heap_mb": 497.0,
         "mem_sampled_at": 9.0,
-        "mem_probe_error": None,
         "lease_id": "MUST-NOT-APPEAR",
         "ml_pid": 4242,
         "dependency_key": "k",
@@ -94,8 +93,21 @@ class _Backend:
         return None
 
 
+#: Poly/ML's own out-of-store line: a memory error is read from it, never from a message's text.
+POLY_LINE = "Run out of store - interrupting threads"
+
+
+def poly_line(session, line=POLY_LINE):
+    """The fake prover printed Poly/ML's out-of-store line (on its stderr, read in the JVM)."""
+    session.backend.raw.store = f"1\t{line}"
+
+
 class _Raw:
     phase = "Ready"
+    store = ""  # Poly/ML's out-of-store lines as the JVM gives them ("<ms>\t<line>" per line)
+
+    def store_lines_since(self, since_ms):
+        return self.store
 
     def rollback(self):  # the undo after a memory error (round 2 decision 1)
         return None
@@ -103,8 +115,11 @@ class _Raw:
     def reset(self):
         return None
 
-    def mem_stats(self):
-        return {}
+    def ml_heap(self):
+        return ""
+
+    def ml_pid(self):
+        return ""
 
     def session_phase(self):
         return self.phase
@@ -148,6 +163,8 @@ def _session():
 
 
 class _Manager:
+    gateway = None  # the pool's gateway JVM: none in this fake
+
     def __init__(self, session=None, admit=True):
         self.memory = _Monitor()
         self.session = session
@@ -244,15 +261,16 @@ def test_root_health_carries_memory_tier(api):
 def test_command_out_of_memory_is_labelled(api):
     s = _session()
     s.canned_step = SmallStepExecuteResult(
-        success=False, error="*** Out of memory", subgoals=[], execution_time=0.1
+        success=False, error="Interrupt", subgoals=[], execution_time=0.1
     )
+    poly_line(s)
     client = api(_Manager(s))
     r = client.post(
         f"/api/v1/sessions/{SID}/commands", json={"command": "by auto"}, headers=LEASE
     )
     body = r.json()  # no verdict: 503 memory_pressure (owner, round 2 decision 1)
     assert r.status_code == 503 and body["error"] == "memory_pressure", body
-    assert body["retry"] == "unknown" and "Out of memory" in body["detail"]
+    assert body["retry"] == "unknown" and POLY_LINE in body["detail"]
 
 
 def test_command_ordinary_error_has_no_kind(api):
@@ -279,7 +297,7 @@ def test_dead_prover_overrides_stale_success_and_discards(api, tmp_path, monkeyp
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s = _session()
-    s.record_mem_stats({"pid": "999", "size_heap": "1"})  # pid known, process absent
+    s.record_pid("999"); s.record_heap("size_heap=1")  # pid known, process absent
     mgr = _Manager(s)
     body = (
         api(mgr)
@@ -332,7 +350,7 @@ def test_known_dead_pid_skips_the_backend_call(api, tmp_path, monkeypatch):
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s = _session()
-    s.record_mem_stats({"pid": "999", "size_heap": "1"})
+    s.record_pid("999"); s.record_heap("size_heap=1")
     calls = []
     s.execute_command = lambda *a, **kw: calls.append(1) or s.canned_step  # type: ignore[method-assign]
     s.verify_chunk = lambda *a, **kw: calls.append(1) or s.canned_chunk  # type: ignore[method-assign]
@@ -351,8 +369,10 @@ def test_known_dead_pid_skips_the_backend_call(api, tmp_path, monkeypatch):
     assert b2["success"] is False and b2["commands"] == []
 
 
-def test_exception_on_dead_prover_becomes_404(api):
-    """review bb1ec6b S2: a call that raises on a corpse discards it and answers 404."""
+def test_exception_on_dead_prover_answers_as_the_return_path(api):
+    """review bb1ec6b S2: a call that raises on a corpse discards it; the answer is the judged
+    one, as when the call returns (this fake JVM gives no return code: a step's 200
+    ``prover_died`` that says the end could not be read)."""
     s = _session()
 
     def boom(*a, **kw):
@@ -366,7 +386,9 @@ def test_exception_on_dead_prover_becomes_404(api):
     resp = api(mgr).post(
         f"/api/v1/sessions/{SID}/commands", json={"command": "by simp"}, headers=LEASE
     )
-    assert resp.status_code == 404
+    body = resp.json()
+    assert resp.status_code == 200 and body["error_kind"] == "prover_died", body
+    assert body["state"] == "discarded" and "could not read how the prover ended" in body["error"]
     assert mgr.discarded == [SID]
 
 
@@ -405,6 +427,7 @@ def test_chunk_error_message_is_classified(api):
         },
         "execution_time": 0.2,
     }
+    poly_line(s)
     body = (
         api(_Manager(s))
         .post(
@@ -453,7 +476,7 @@ def test_chunk_dead_prover(api, tmp_path, monkeypatch):
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s = _session()
-    s.record_mem_stats({"pid": "999", "size_heap": "1"})
+    s.record_pid("999"); s.record_heap("size_heap=1")
     mgr = _Manager(s)
     body = (
         api(mgr)
@@ -473,6 +496,7 @@ def test_document_load_carries_error_kind(api):
     s.canned_step = SmallStepExecuteResult(
         success=False, error="Run out of store", subgoals=[], execution_time=0.1
     )
+    poly_line(s)
     body = (
         api(_Manager(s))
         .put(

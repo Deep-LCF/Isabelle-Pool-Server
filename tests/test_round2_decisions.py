@@ -60,7 +60,7 @@ def test_r3_no_memory_answer_text_prescribes_a_wait():
     """The words a memory refusal carries leave the choice to the caller."""
     import inspect  # noqa: PLC0415
 
-    from server.app.services import memory_policy  # noqa: PLC0415
+    from server.app.memory import memory_policy  # noqa: PLC0415
     from server.app.automation import sledgehammer_slots  # noqa: PLC0415
     from server.app.bigstep import build_verify  # noqa: PLC0415
     for mod in (memory_policy, sledgehammer_slots, build_verify):
@@ -74,7 +74,7 @@ def test_r3_a_refused_create_reads_memory_once_and_never_waits(monkeypatch):
     (evict idle sessions, read again) decides; a refusal comes at once, with no sleep."""
     import asyncio  # noqa: PLC0415
 
-    from server.app.services import memory_monitor as mm  # noqa: PLC0415
+    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
     from server.app.services.session_manager import SessionManager  # noqa: PLC0415
     from tests.test_memory_batch3 import _FakeGateway, _monitor, _snap  # noqa: PLC0415
 

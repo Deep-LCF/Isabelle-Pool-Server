@@ -24,7 +24,7 @@ from server.app.core.config import Memory, Server
 from server.app.dependencies import get_heap_pool, get_session_manager
 from server.app.errors import PoolExhausted
 from server.app.main import app
-from server.app.services import memory_monitor as mm
+from server.app.memory import memory_monitor as mm
 from server.app.services.session_manager import SessionManager
 
 
@@ -166,15 +166,6 @@ def test_heap_build_route_refused_under_pressure(pressured_client):
 # ---------------------------------------------------- startup capacity check
 
 
-def test_capacity_warning_when_pool_does_not_fit(caplog):
-    sm = _manager(admit=True, limit_mb=8000.0)
-    sm.pool_size = 6  # 6 x 2048 + 4096 = 16384 > 8000
-    with caplog.at_level(logging.WARNING):
-        warnings = sm.log_capacity_warnings()
-    assert any("exceeds the memory limit" in w for w in warnings)
-    assert any("capacity check" in r.message for r in caplog.records)
-
-
 def test_capacity_warning_when_ml_heap_cap_over_half_limit():
     sm = _manager(admit=True, limit_mb=float(Memory.ML_MAXHEAP_MB))  # cap == limit
     sm.pool_size = 1
@@ -198,7 +189,6 @@ def test_no_capacity_warnings_for_a_sane_setup():
 # ------------------------------------------------ batch 2: facts + build hook
 
 from server.app.errors import MemoryPressure  # noqa: E402
-from server.app.smallstep.success_checker import classify_error_kind  # noqa: E402
 
 
 class _Row:
@@ -344,22 +334,3 @@ def test_real_verifier_cache_hit_skips_admit_and_miss_calls_it():
     assert bv.inflight == 0
 
 
-@pytest.mark.parametrize(
-    "text,state,timed_out,expected",
-    [
-        ("*** Out of memory", "ok", False, "memory"),
-        ("exception Size raised (line 3)", "ok", False, "memory"),
-        ("Run out of store - interrupting threads", "warning", False, "memory"),
-        ("Interrupt", "critical", False, "memory"),
-        ("Interrupt", "warning", False, None),
-        ("Interrupt", "critical", True, None),  # timeout classification wins
-        ("Out of memory", "critical", True, None),  # never override timed_out
-        ("Failed to apply initial proof method", "critical", False, None),
-        ("", "critical", False, None),
-        (None, "critical", False, None),
-    ],
-)
-def test_classify_error_kind(text, state, timed_out, expected):
-    assert (
-        classify_error_kind(text, memory_state=state, timed_out=timed_out) == expected
-    )

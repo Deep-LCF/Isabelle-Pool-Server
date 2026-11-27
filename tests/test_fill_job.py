@@ -12,7 +12,7 @@ import pytest
 
 from server.app.errors import MemoryPressure
 from server.app.fill import fill_sorries as fs
-from server.app.services.session_memory import SessionMemoryMixin
+from server.app.memory.session_memory import SessionMemoryMixin
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 
 
@@ -169,27 +169,34 @@ def test_eta_and_remaining_steps():
 
 
 class _Mon:
-    def __init__(self, state="ok", external=False):
+    """A memory monitor whose every reading says ``last_state`` (the slots read it fresh)."""
+
+    def __init__(self, state="ok"):
         self.last_state = state
-        self.last_snapshot = type("S", (), {"external_pressure": external})()
+        self.last_snapshot = None
+        self.reads = 0
+
+    def read(self):
+        self.reads += 1
+        return self.last_snapshot
+
+    def state_for(self, snap):
+        return self.last_state
 
 
 class _Mgr:
-    def __init__(self, state="ok", external=False, enabled=True):
-        self.memory = _Mon(state, external)
+    def __init__(self, state="ok", enabled=True):
+        self.memory = _Mon(state)
         self.memory_management_enabled = enabled
 
     def memory_facts(self, snap=None):
         return {"state": self.memory.last_state, "retry_after_s": 5}
 
 
-def test_slots_capacity_table():
-    assert SledgehammerSlots(_Mgr("ok"), 2).capacity_now() == 2
-    assert SledgehammerSlots(_Mgr("unknown"), 2).capacity_now() == 2
-    assert SledgehammerSlots(_Mgr("warning"), 2).capacity_now() == 1
-    assert SledgehammerSlots(_Mgr("critical"), 2).capacity_now() == 0
-    assert SledgehammerSlots(_Mgr("ok", external=True), 2).capacity_now() == 0
-    assert SledgehammerSlots(_Mgr("critical", enabled=False), 2).capacity_now() == 2
+def test_slots_count_is_fixed_whatever_the_tier():
+    for tier in ("ok", "unknown", "warning", "critical"):
+        assert SledgehammerSlots(_Mgr(tier), 2).max_slots == 2
+        assert SledgehammerSlots(_Mgr(tier), 2).snapshot()["sledgehammer_slots"] == 2
 
 
 def test_slots_interactive_refused_at_critical_and_parked_job_resumes(monkeypatch):
@@ -213,13 +220,10 @@ def test_slots_interactive_refused_at_critical_and_parked_job_resumes(monkeypatc
         mgr.memory.last_state = "warning"  # tier drops: the parked waiter resumes
         tok = await asyncio.wait_for(task, 1.0)
         assert slots.running == 1 and slots.queue_position(tok) == -1
-        # warning = 1 slot: a second fill waits (position 0), an interactive call also waits (not refused)
-        t2 = asyncio.create_task(slots.acquire(parkable=True))
-        await asyncio.sleep(0.12)
-        assert not t2.done() and slots.waiters() == 1
+        # warning: the full count (2), no shrinking: a second step runs at once
+        await asyncio.wait_for(slots.acquire(parkable=True), 1.0)
+        assert slots.running == 2
         await slots.release()
-        await asyncio.wait_for(t2, 1.0)
-        assert slots.running == 1
         await slots.release()
         assert slots.running == 0
 
@@ -258,11 +262,16 @@ class _Session(SessionMemoryMixin):
     def prover_alive(self):
         return None
 
+    def prover_running(self):
+        return None
+
     def check_prover_dead(self, timeout=5.0):
         return self.dead
 
 
 class _JobMgr(fs.FillJobMixin):
+    gateway = None  # the pool's gateway JVM: none in this fake
+
     def __init__(self):
         self.memory = _Mon("ok")
         self.memory_management_enabled = True

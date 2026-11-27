@@ -29,9 +29,12 @@ reaped, its prover died) answers `session_gone`; the file's next call opens it o
 session (with the task group and heap it had) and loads it. A scratch call whose warm session
 was gone answers `session_gone` (nothing ran; the MCP dropped it, so the next call takes a
 fresh one). A call whose answer says `state: discarded` (its prover died: a 200 with
-`error_kind: prover_died` when no out-of-store line came, as after a kernel OOM kill, or a
-memory 503 when one came) shows that answer, and the MCP drops the session at once: the file's
-next call opens it on a fresh session, and the scratch pool never hands that session out again.
+`error_kind: prover_died` when its records show no memory death, as after a kill by signal 9
+that the kernel's OOM-kill count does not show, or a memory 503 when they show one) shows that
+answer with the dead prover's fields in words (`killed_by`, `gateway_killed_by`,
+`memory_cause`, `memory_record`, `call_ran`), and the MCP drops the session at once: the
+file's next call opens it on a fresh session, and the scratch pool never hands that session
+out again.
 A fill status or cancel that answers 404 `session_gone` drops the file's session the same way
 (re-audit MCP4-1), and shows the job's record the 404 carries (`fill_job`: its results,
 `patched_text`, `stopped_by`, `final_check`); after the job's own memory error
@@ -100,7 +103,7 @@ Memory (see "Memory protocol" below):
 | Tool | What it does |
 |---|---|
 | `isabelle_list_sessions()` | What this MCP holds for you (your open files + its warm scratch sessions, which every connection shares): idle time, expiry, memory per session (`ref` is display-only) |
-| `isabelle_memory_status()` | Server memory state, used/limit, what you hold vs. what others hold (other connections' files included), whether the server would admit a new session (per field) or a build now (`admission`), an active `suspension`, advice |
+| `isabelle_memory_status()` | Server memory state, used/limit, what you hold vs. what others hold (other connections' files included), whether the server would admit a new session (per field) or a build now (`admission`), advice |
 | `isabelle_release_idle(max_idle_s?)` | Close idle warm scratch sessions; with `max_idle_s > 0` also release your idle open files, never another connection's (opt-in: next query reloads) |
 
 Read-only (each syncs first):
@@ -116,7 +119,7 @@ Read-only (each syncs first):
 | `isabelle_hover_info(file_path, line, column)` | Entity kind + type/statement |
 | `isabelle_definition(file_path, line, column)` | Def positions: file targets (heap/distribution sources) or in-node line ranges (entities defined in the file itself) |
 | `isabelle_sledgehammer(file_path, line?, subgoal?, timeout_s?)` | Tip goal (no `line`) or positioned at `line` (+subgoal); paste only from `suggestions` / `results`: a proof in `rests_on_sorry` (`{method, lemmas, reason}`) has an own theorem that, in Isabelle's record, rests on a theorem still containing `sorry` (`lemmas`), or that could not be checked (`reason` says why: a fact the proof uses failed, or its replay did not close its subgoal), and is never offered |
-| `isabelle_fill_sorries(file_path, timeout_s?, max_total_s?, patience_s?, try0_s?, nitpick_s?, isar?, split?, parallel?)` | The server attacks every `sorry` of the file in stages (one job per file): try0 (`try0_s`, 5) -> nitpick on failure (`nitpick_s`, 10; outcome `false` with the counterexample) -> sledgehammer (`timeout_s` per sorry) -> isar retry (`isar`) -> intro-split with a second pass on the leaves (`split`); `parallel` siblings share the work; `max_total_s` per job. Returns `patched_text` + per-sorry rows (`stage`, `goal`, `shape`, `split {k, proved}`, `nitpick`, `method`), `stages`, ETA and queue position, all text in `\<name>` notation when the server's `ISABELLE_ASCII_OUTPUT` is on (the default; the agent writes that notation, so filler lines compare byte-for-byte); after `patience_s` (default 240) it returns the partial state with `continuing: true` while the job keeps running server-side, its unreached sorries `pending` (`skipped` is final and carries its reason); `stopping: true` (ETA 0) while a cancel or a memory error stops the job and its last step still runs: it is ending, so do not resubmit or cancel again, poll `isabelle_fill_status` until it is over; each proof found is checked at its place by Isabelle's record of its own closed theorem: one that rests on a theorem still containing `sorry` is never used (`rests_on_sorry`, `rests_on` names those theorems), nor one whose record cannot be read (`error`, "could not be read"); no row waits on another. When the job ends the server loads `patched_text` once (`final_check: {status, cause, loads, reason, document_holds_patched_text, note}`): a row that load accepted reads `confirmed: true`, one it rejected `confirmed: false` (dropped from `patched_text`, Isabelle's error in its reason), and `confirmed: null` means no final load ran. That load gives each lemma Isabelle's verdict (`lemmas: [{name, line, verdict, cause, rests_on, sorry_lines, oracles, error}]`: `proved`, `rests_on_sorry` with the sorried theorems and the lines of a `sorry` left in its text, or `cannot_be_read` with its `cause`: `failed_proof` with Isabelle's error, `unnamed`, or `read_failed`; rows and lemmas name any other oracle, e.g. `eval`, in `oracles`); `lemmas` is null when no final load ran. `stopped_by` says who stopped the job and `final_check.cause` why the final load did not run or confirm; each row and leaf says whether it was `tried` and what cut its work (`cut_by`). The advice reads only these fields (see below): it names each lemma's verdict and what it still rests on, after `memory_error` it does not advise a new job (whether one helps is unknown), `memory_critical` is the tier alone, `max_total_s` the budget (call again, or a larger `max_total_s`), and a server older than the row fields gets a neutral line |
+| `isabelle_fill_sorries(file_path, timeout_s?, max_total_s?, patience_s?, try0_s?, nitpick_s?, isar?, split?, parallel?)` | The server attacks every `sorry` of the file in stages (one job per file): try0 (`try0_s`, 5) -> nitpick on failure (`nitpick_s`, 10; outcome `false` with the counterexample) -> sledgehammer (`timeout_s` per sorry) -> isar retry (`isar`) -> intro-split with a second pass on the leaves (`split`); `parallel` siblings share the work; `max_total_s` per job. Returns `patched_text` + per-sorry rows (`stage`, `goal`, `shape`, `split {k, proved}`, `nitpick`, `method`), `stages`, ETA and queue position, all text in `\<name>` notation when the server's `ISABELLE_ASCII_OUTPUT` is on (the default; the agent writes that notation, so filler lines compare byte-for-byte); after `patience_s` (default 240) it returns the partial state with `continuing: true` while the job keeps running server-side, its unreached sorries `pending` (`skipped` is final and carries its reason); `stopping: true` (ETA 0) while a cancel, a release or a close stops the job and its last step still runs: it is ending, so do not resubmit or cancel again, poll `isabelle_fill_status` until it is over; each proof found is checked at its place by Isabelle's record of its own closed theorem: one that rests on a theorem still containing `sorry` is never used (`rests_on_sorry`, `rests_on` names those theorems), nor one whose record cannot be read (`error`, "could not be read"); no row waits on another. When the job ends the server loads `patched_text` once (`final_check: {status, cause, loads, reason, document_holds_patched_text, note}`): a row that load accepted reads `confirmed: true`, one it rejected `confirmed: false` (dropped from `patched_text`, Isabelle's error in its reason), and `confirmed: null` means no final load ran. That load gives each lemma Isabelle's verdict (`lemmas: [{name, line, verdict, cause, rests_on, sorry_lines, oracles, error}]`: `proved`, `rests_on_sorry` with the sorried theorems and the lines of a `sorry` left in its text, or `cannot_be_read` with its `cause`: `failed_proof` with Isabelle's error, `unnamed`, or `read_failed`; rows and lemmas name any other oracle, e.g. `eval`, in `oracles`); `lemmas` is null when no final load ran. `stopped_by` says who stopped the job and `final_check.cause` why the final load did not run or confirm; each row and leaf says whether it was `tried` and what cut its work (`cut_by`). The advice reads only these fields (see below): it names each lemma's verdict and what it still rests on, after `memory_error` it does not advise a new job (whether one helps is unknown), `max_total_s` the budget (call again, or a larger `max_total_s`), and a server older than the row fields gets a neutral line |
 | `isabelle_fill_status(file_path)` / `isabelle_fill_cancel(file_path)` | Collect a continuing job (same result shape; polling keeps the session alive) / stop it (the step in flight ends within its own budget; proofs found so far stay in `patched_text`) |
 | `isabelle_checkpoint(file_path)` / `isabelle_restore(file_path, checkpoint_id)` / `isabelle_rollback(file_path)` | Snapshot machinery on the file session |
 | `isabelle_history(file_path)` / `isabelle_last_report(file_path)` | Command history / retained last report |
@@ -200,17 +203,14 @@ this MCP's to release) and never words advice; it reports **facts**: every 503 b
 **registry** of what it holds (session id and lease stay private; the agent sees a display-only
 `ref`), turns a memory 503 into `{"error": "memory_pressure", "your_sessions": [...],
 "others": {...}, "advice": [...]}`, and while the server is at warning/critical attaches a
-`memory_reminder` to results and closes its idle warm scratch sessions first. Advice, in order:
+`memory_reminder` to results and closes its idle warm scratch sessions first. Each of these mechanisms, with its rule and its reason, is stated in [docs/MEMORY.md](../../docs/MEMORY.md) §14, the one source for memory designs. Advice, in order:
 release what you hold but do not use (`isabelle_release_idle()`, `isabelle_close(file,
 destroy=true)`), and — when the memory is held by other clients, builds, or external pressure —
 stop and tell the user. The memory answers say `retry: unknown` (owner decision M3): the server
 cannot tell whether a retry helps, gives no `retry_after_s`, and the MCP names no time of its
 own; decide from the facts. A call whose prover ran out of memory answers `memory_pressure` with
-`state: rolled_back` (a file load: `reset`) and, when the server suspended its sessions (at
-the critical tier only), its `suspension` (`since`, `cause`): every session of the server is
-suspended, fill jobs cancelled and background runs reset; while
-the memory is critical a call that adds text is refused (`state: unchanged`), and the first such
-call after it drops below critical runs. `state` is what the call left, `memory_state` the tier; the first advice line follows it: `discarded` (the prover died after Poly/ML's out-of-store line: the session is gone, the MCP drops it, and the next call opens the file, or takes a scratch session, anew), `kept` (a fill call's text stays loaded; no job started), `unknown`, and `unchanged` (nothing ran). Each memory answer (the 503 `memory_pressure`; 409 `bigstep_busy` for its memory check; 409 `heap_busy`) also says which memory ran out, `memory_scope`: `prover_cap` (this call's own prover reached its ML heap cap while the server had room: the same text fails again, so change it or split it; the advice then names no release), `container` (the server as a whole ran out: the call may work once memory frees; read `isabelle_memory_status()` first), or `unknown`. It carries the prover's last probe (`heap_mb`, `rss_mb`, `probe_age_s`, each may be null) and `check`, which names `isabelle_memory_status()`. That tool shows the server's `admission` (would it admit a new session for each field, or a build, right now, with the headroom in MB) and an active `suspension`, as facts. `admission` is about a new session or a build only: for a call on a session you hold, the tier (`state`) and that session's `suspended` (`your_sessions`) decide whether it is admitted, and no fact says that the call's text fits in memory. Nothing names a time to wait.
+`state: rolled_back` (a file load: `reset`); the error is that call's own, no other session's
+work stops. `state` is what the call left, `memory_state` the tier; the first advice line follows it: `discarded` (the prover died of memory by its records, Poly/ML's own out-of-store exit or a kill by signal 9 while the kernel's OOM-kill count rose: the session is gone, the MCP drops it, and the next call opens the file, or takes a scratch session, anew), `unknown`, and `unchanged` (nothing ran). Each memory answer (the 503 `memory_pressure`; 409 `bigstep_busy` for its memory check; 409 `heap_busy`) also says which memory ran out, `memory_scope`: `prover_cap` (this call's own prover reached its ML heap cap while the server had room: the same text fails again, so change it or split it; the advice then names no release), `container` (the server as a whole ran out: the call may work once memory frees; read `isabelle_memory_status()` first), or `unknown`. It carries the prover's last probe (`heap_mb`, `rss_mb`, `probe_age_s`, each may be null) and `check`, which names `isabelle_memory_status()`. That tool shows the server's `admission` (would it admit a new session for each field, or a build, on its reading now, and why not: `pool_full`, `host_floor` or `memory`), as facts. `admission` is about a new session or a build only: a call on a session you hold is never refused for memory, except a Sledgehammer call, which starts no solver while memory is critical (503 `memory_pressure`), and no fact says that the call's text fits in memory. Nothing names a time to wait.
 `failures_in_a_row` counts the refusals in a row (also those a tool answers itself, such as a
 `multi_attempt` candidate's), and from the second the advice says to stop and tell the user. Knobs: `ISABELLE_MCP_LSP_SCRATCH_IDLE_S`
 (default 300 s, warm scratch TTL) and `ISABELLE_MCP_LSP_ADVICE_IDLE_S` (default 120 s).
@@ -224,8 +224,10 @@ per file) and the tool returns `patched_text` with every proved `sorry` replaced
 answer verbatim; several single-method answers for a multi-subgoal `sorry` as an `apply` chain
 + `done`), the per-sorry outcomes and the lines still `sorry`. The agent writes the text to the
 file and verifies with `isabelle_diagnostic_messages`. The server caps the sledgehammers it runs
-by memory tier — 2 at `ok`, 1 at `warning`, none at `critical`, where a job is **parked**
-(`parked: true`, `parked_reason`) until the tier drops — and reports a deterministic ETA
+at a fixed count (`ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER`), whatever the memory tier; no new
+solver starts while memory is critical: a job's step is then **parked** (`parked: true`,
+`parked_reason: critical`) until a fresh reading is below critical, and an interactive
+sledgehammer is refused (503 `memory_pressure`) — and reports a deterministic ETA
 (`eta_s.typical` = remaining × 6 s, `eta_s.worst` = remaining × (`timeout_s` + 30) + queue wait)
 and the job's `queue_position` (−1 = not queued). The tool waits `ISABELLE_MCP_LSP_FILL_PATIENCE_S`
 (240 s; keep it ≤ the MCP client's tool timeout − 60) and then returns the partial state with
@@ -253,14 +255,12 @@ of its work (`cut_by`: the row untried, an untried leaf or a skipped isar retry;
 the rows `max_total_s` cut ("call again", a larger `max_total_s`). The advice reads all this from
 the server's fields only, never from the words of `error` or `reason`: `stopped_by` (null when the job ended by itself, else
 `memory_error`, `cancel`, `release`, `close`, `reap`, `session_lost`) and `final_check.cause`
-(null when the final load ran, else a word such as `max_total_s`, `memory_critical`,
+(null when the final load ran, else a word such as `max_total_s`,
 `memory_error`, `release`, `close`, `reap` or `session_lost`). After a memory error
 (`stopped_by`, `final_check.cause`, or a row's or leaf's `cut_by` says `memory_error`) it does
 not tell you to resubmit, also on the budget's line: whether a new job helps is unknown, so you
 decide from the memory facts; the same holds for the lemmas the final load did not check after a
-memory error. `memory_critical` is worded
-apart (the tier was critical, no memory error happened: read the memory facts before a new job),
-and `max_total_s` as the job's budget. A server older than the row fields gets a neutral line
+memory error. `max_total_s` is worded as the job's budget. A server older than the row fields gets a neutral line
 (read the reason and the error, and decide). A row whose proof rests on a sorried theorem
 (`rests_on_sorry`) gets "prove those first", naming its `rests_on`; a row the final load rejected
 (`confirmed: false`) is "prove by hand". Each lemma's verdict gets its own line: `rests_on_sorry`

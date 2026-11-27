@@ -3,7 +3,7 @@
 An agent submits a proof that still contains ``sorry``s; the server locates every
 ``sorry`` command in the chunk report, and a per-session asyncio task runs
 sledgehammer on the goal BEFORE each one — hosted by command index (stage 1a),
-sequentially, one subgoal at a time, under the tier-aware sledgehammer slots
+sequentially, one subgoal at a time, under the server's fixed sledgehammer slots
 (parked, not refused, at ``critical``). The job state lives on the manager keyed
 by session id (one job per session), is polled through the routes, and is
 cancelled whenever the session is closed, released or discarded (review B2).
@@ -20,22 +20,23 @@ import asyncio
 import contextlib
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from server.app.core import metrics
 from server.app.core.logging import get_logger
-from server.app.errors import ERROR_KIND_SESSION_POISONED, SessionBusyError
-from server.app.services.atp_attribution import AtpAttributionMixin
-from server.app.services import (memory_suspension)
+from server.app.errors import (ERROR_KIND_SESSION_POISONED, PROVER_ENDED, ProverDiedOfMemory,
+                               ProverEnded, SessionBusyError)
+from server.app.memory.atp_attribution import AtpAttributionMixin
+from server.app.memory.prover_judge import Verdict
 from server.app.smallstep import session_ops
 from server.app.gateway import backend_waits
 from server.app.fill import fill_ends, fill_final, fill_memory, fill_results, fill_splits, fill_stages
 from server.app.sorry_check import fill_checks
 from server.app.fill.fill_ends import CheckCause, StoppedBy
 from server.app.core.budgets import http_wait_at_s
-from server.app.services.memory_hooks import run_with_memory_hooks
+from server.app.memory.memory_hooks import run_with_memory_hooks
 from server.app.automation.sledgehammer_slots import SlotWaitExpired
-from server.app.automation.sledgehammer_results import SH_ERROR
+from server.app.automation.sledgehammer_results import SH_ERROR, SH_PROVED
 from server.app.fill.fill_cuts import close_rows, past_deadline
 from server.app.fill.fill_model import OUTCOME_SKIPPED, StepResult, _classify_step
 from server.app.fill.fill_patch import SorryTarget, build_patch, extract_targets, replacement_for
@@ -72,6 +73,7 @@ class TargetResult:
     confirmed: Optional[bool] = None  # the final load accepted its proof (fill_final; null: no load)
     untried_why: Optional[str] = None  # a split: why some of its leaves were not tried (FILL6-4)
     cut_by: Any = None  # the end that cut some of its work (fill_ends word; fifth fix round C3)
+    probe_store_line: Optional[str] = None  # Poly/ML's line in its probe, its prover alive
 
     def to_dict(self, running: bool = False) -> Dict[str, Any]:
         """The §3.2 row for this target (``fill_results.row_body``)."""
@@ -128,6 +130,8 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     first_load_s: float = 0.0  # the POST's load of the text: the final check's typical load (A4)
     stopped_by: Optional[StoppedBy] = None  # who stopped it (fill_ends, C1); None: it ended by itself
     own_memory_error: Optional[str] = None  # its own prover died of memory (fill_memory; C2, FILLEND6-1)
+    memory_scope: Optional[str] = None  # which memory ran out when a memory end stopped it
+    split_end: Optional[Dict[str, Any]] = None  # the split pass's end, when its reload ended it
 
     def __post_init__(self) -> None:
         self.results = [TargetResult(target=t) for t in self.targets]
@@ -272,8 +276,8 @@ class FillJobMixin(AtpAttributionMixin):
         session_ops.mark_fill_job(session, job.task)  # a 409 on the session names it (IR-31)
         return job
 
-    async def cancel_job(self, session_id: Any, session: Any = None, why: Optional[str] = None,
-                         final: bool = False, stopped_by: Optional[StoppedBy] = None) -> bool:
+    async def cancel_job(self, session_id: Any, session: Any = None, final: bool = False,
+                         stopped_by: Optional[StoppedBy] = None) -> bool:
         """Cancel (and await) the session's job, if any (review B2: before the backend is
         stopped), then wait until its last step has left the session, so every caller (the
         cancel, release and both closes) may release or close it at once. A step runs in a
@@ -293,7 +297,6 @@ class FillJobMixin(AtpAttributionMixin):
         job.ending = True  # this call closes it (set before any await)
         fill_ends.mark_stopped(job, stopped_by or (StoppedBy.CANCEL if final else StoppedBy.RELEASE))
         job.cancelled, job.stopping = True, True  # terminal only once its steps left (A4)
-        job.error = why or job.error  # a stop by the server, not the caller, ends "error" (G19)
         if job.task is not None and not job.task.done():
             job.task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -311,8 +314,8 @@ class FillJobMixin(AtpAttributionMixin):
         if final and (by is StoppedBy.CANCEL or job.helper_lost):  # a DELETE: the final check (A2)
             await fill_final.run(self, job, sess)  # of patched_text, as the job's own end runs it
         else:  # the server's stop, a release, a close, the reap: no load now (fill_final's docstring)
-            fill_final.skip(job, why or (f"the job stopped ({job.error})" if job.error
-                                         else fill_ends.STOP_REASONS[by]),
+            fill_final.skip(job, (f"the job stopped ({job.error})" if job.error
+                                  else fill_ends.STOP_REASONS[by]),
                             fill_ends.check_cause(by) or CheckCause.SESSION_LOST)
         job.stopping = False  # every row's reason, then the status: one that never ran too (A6)
         close_rows(job)
@@ -323,6 +326,15 @@ class FillJobMixin(AtpAttributionMixin):
         """Drop the session's registry entry (the session is gone — review S4).
         A still-running task keeps its own reference and finishes on its own."""
         self._jobs().pop(str(session_id), None)
+
+    def mark_job_memory_error(self, session_id: Any, verdict: Verdict) -> None:
+        """The session's prover died of memory, or its gateway ran out of memory
+        (``prover_judge.Verdict``, the end the discard judged): its running fill job, if any, ends
+        ``memory_error``."""
+        job = self._jobs().get(str(session_id))
+        if job is None or verdict is None or job.status not in ("queued", "running"):
+            return
+        fill_memory.job_died_of_memory(job, session_id, verdict)
 
     def cancel_job_nowait(self, session_id: Any) -> None:
         """Thread-safe flag + task cancel for sync close paths (discard_dead). The task then ends
@@ -343,7 +355,7 @@ class FillJobMixin(AtpAttributionMixin):
         slots = getattr(self, "slots", None)
         if slots is None:
             return 0.0
-        cap = max(1, slots.capacity_now())
+        cap = max(1, slots.max_slots)
         ahead = job.queue_position if job.queue_position > 0 else 0
         return float(round(ahead * (job.timeout_s + STEP_OVERHEAD_S) / cap, 1))
 
@@ -475,12 +487,11 @@ class FillJobMixin(AtpAttributionMixin):
             return fill_checks.with_step_check(session, job, target, subgoal, reply, replacement_for, _classify_step)
 
         t0 = time.time()
-        watch = fill_memory.Watch(self, job, session, "a fill job's sledgehammer step")  # B1
+        watch = fill_memory.Watch(session)
         try:  # the lock, then the slot; both held until the thread ends (SRV-26, FILL-4)
             fut: "asyncio.Future[Any]" = await session_ops.start_op(
-                session, watch.op(lambda: run_with_memory_hooks(call, session, watch)),
+                session, watch.op(lambda: run_with_memory_hooks(call, session, self), living=True),
                 http_wait_at_s(job.timeout_s), take_slot)
-            watch.attach(fut)  # a dead prover's memory error: the server-wide part runs (B1)
         except (SlotWaitExpired, SessionBusyError) as exc:
             # nothing ran and no slot is held (review ed2d751 B1): only this step is skipped
             job.parked_reason, job.queue_position = None, -1
@@ -495,14 +506,18 @@ class FillJobMixin(AtpAttributionMixin):
                 await slots.release()
             raise
         job.parked_reason, job.queue_position = None, -1
+        lost: Optional[Union[ProverEnded, ProverDiedOfMemory]] = None
         try:
             job.inflight = fut
             async with self.track_sledgehammer(session):
                 # shield: cancelling the job task must not cancel the executor
                 # future (the thread keeps running) — cancel_job waits on it and
                 # the slot is released only when it completes (reviews B2, S2)
-                await asyncio.shield(fut)
-            reply, override = fut.result()
+                try:
+                    await asyncio.shield(fut)
+                except PROVER_ENDED as exc:  # judged by the hooks: the session is gone
+                    lost = exc
+            reply, override = fut.result() if lost is None else (None, None)
             job.peak_rss_bytes = max(job.peak_rss_bytes,
                                      int(getattr(session, "sledgehammer_peak_bytes", 0) or 0))
         finally:
@@ -523,24 +538,26 @@ class FillJobMixin(AtpAttributionMixin):
                 await slots.release()
         job.inflight = None  # cleared only after a normal completion: cancel_job waits on it
         ms = int((time.time() - t0) * 1000)
-        if override:  # the job stops with an error, not as cancelled: nobody cancelled it (G19)
+        if override or lost is not None:  # the job stops with an error, not as cancelled
             own = str(getattr(session, "session_id", "")) == str(job.session_id)
             job.helper_lost = not own and (not job.cancelled or job.helper_lost)  # only a helper (A4)
-            job.cancelled, job.error = True, fill_stages.lost_session_text(job, session, override) + (
-                f"; it ran out of memory first ({watch.line.splitlines()[0][:300]})"
-                if watch.died and watch.line else "")
-            fill_ends.mark_stopped(job, StoppedBy.MEMORY_ERROR if watch.died else StoppedBy.SESSION_LOST)
-            what = ("session poisoned (state unknown; discarded)"
-                    if override == ERROR_KIND_SESSION_POISONED else "prover died")
-            return StepResult(subgoal, SH_ERROR, lines=[f"{what} ({override})"], ms=ms)
+            memory = lost is not None and fill_memory.met_end(job, session, lost)
+            verdict = lost.verdict if lost is not None else None
+            what = (verdict.why if verdict is not None
+                    else "its state became unknown (session_poisoned)")
+            job.cancelled = True
+            job.error = job.error if memory and own else fill_stages.lost_session_text(
+                job, session, what, gateway_end=verdict is not None and verdict.gateway_end)
+            fill_ends.mark_stopped(job, StoppedBy.MEMORY_ERROR if memory else StoppedBy.SESSION_LOST)
+            said = ("session poisoned (state unknown; discarded)"
+                    if override == ERROR_KIND_SESSION_POISONED else f"the session ended: {what}")
+            return StepResult(subgoal, SH_ERROR, lines=[said], ms=ms)
         if (reply or {}).get("outdated"):  # not tried: no verdict, no goal count (IR-53)
             return StepResult(subgoal, OUTCOME_SKIPPED, ms=ms, reason=fill_stages.OUTDATED_REASON)
         step = fill_checks.judge_step(job, target, _classify_step(reply or {}), reply, isar)
-        said = memory_suspension.memory_line([step.reason, *step.lines], self)
-        if step.outcome == SH_ERROR and said is not None:  # suspends only at critical (A1)
-            await memory_suspension.on_memory_error(self, "a fill job's sledgehammer step ran out "
-                                                    f"of memory ({memory_suspension.matched(said)})")
         step.subgoal, step.ms = subgoal, ms
+        if step.outcome != SH_PROVED:  # a proof Isabelle checked stands; else Poly/ML's record
+            fill_memory.living_step(step, watch)
         step.subgoals = int((reply or {}).get("subgoals", -1))
         metrics.fill_steps_total.labels(step.outcome).inc()
         return step

@@ -35,7 +35,7 @@ from server.app.smallstep.internal_models import (
 )
 from server.app.smallstep.theory_chunks import preview_text
 from server.app.strict import strict_steps
-from server.app.smallstep.import_coverage import as_header_failed, begun_with, header_failure
+from server.app.smallstep.import_coverage import begun_with, header_failure
 from server.app.smallstep.theory_parsing import build_theory_header, parse_theory_header
 
 logger = get_logger(__name__)
@@ -562,8 +562,8 @@ class _Isabelle_Session:
                         self._loaded_text = text
                         self._call_backend(lambda: self.backend.raw.seal_document_load(),  # G5
                                            timeout=read_wait_s(timeout, "enter_thy"))
-                except SessionError as e:  # typed; a rejected header came after the reset (G13)
-                    raise as_header_failed(e, reset=not sync_used) from None
+                except SessionError:  # typed, or the header's own: the route answers it (G13)
+                    raise
                 except Exception as e:
                     execution_time = time.time() - start_time
                     msg = f"{type(e).__name__}"

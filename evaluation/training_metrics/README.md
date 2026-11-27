@@ -121,11 +121,11 @@ Ubuntu server; if the two differ, this README is right.
 - **T6's larger-budget try, gated by the server's facts (owner, 2026-11-21, decision 3, M6)**: a corpus block the
   census proved that does not prove is tried once more at the maximum budget (600 s; its `advance` event `retried`),
   but only after `GET /api/v1/memory` says the server would run a step on the file's session (the server's rule for
-  that session's next call, read from the session's own row: refused only while the row says `suspended` and the tier
-  is critical; below critical a suspended session's step runs and ends its mark; the server-wide `suspension.active`
-  is not read, re-audit EVAL3-1, 2026-11-23: `memscale.admission.step_admits`; a read every `ADMIT_POLL_S` = 5 s for at
-  most `ADMIT_MAX_S` = 600 s). T6 cells run between 2026-11-21 and this change waited on the server-wide flag (and on
-  any critical tier), so after a critical memory error their gated tries waited out the bound. The wait is an
+  a call on a session the caller holds: since the memory round, 2026-11-25, sub-decision ①, no memory check, so
+  `memscale.admission.step_admits` admits whenever the server gives its facts; a read every `ADMIT_POLL_S` = 5 s for
+  at most `ADMIT_MAX_S` = 600 s). T6 cells run between 2026-11-21 and 2026-11-23 waited on the server-wide
+  suspension flag (and on any critical tier), so after a critical memory error their gated tries waited out the
+  bound; cells run from 2026-11-23 to the memory round waited only for a suspended session at critical. The wait is an
   `admit_wait` event (outside the loop time) with its `decision` (`admitted`; `bound_reached`: not tried, the file
   stops with `advance_failed`; `no_admission_facts`: an IPS server with no word, not tried; `ungated`: a client with
   no memory endpoint, tried once), `polls` and `read_errors`; `summary.advances.admit_waits` counts them. A T6 cell

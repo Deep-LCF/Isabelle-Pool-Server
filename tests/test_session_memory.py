@@ -1,15 +1,14 @@
 """Per-session memory attribution + prover death (plan §2.B part 2, review B2).
 
-No Isabelle: a fake threaded backend answers ``mem_stats``; /proc is a fake
-tree. Covers: fresh-sample rule (size_heap, not non-empty), pid-only answers,
-error answers, interval gating, failed probes logged without traceback,
-prover_alive, expiry fields, discard_dead + sweep sampling, listing fields.
+No Isabelle: a fake threaded backend answers the JVM reads (``ml_pid``, ``ml_heap``); /proc is a
+fake tree. Covers: prover_alive, expiry fields, discard_dead + sweep sampling, listing fields. (The
+overlay probe's tests went with the probe: the memory round, sub-decision ④;
+``tests/test_memory_round_heap.py`` covers the reads.)
 """
 
 from __future__ import annotations
 
 import concurrent.futures
-import logging
 import threading
 import time
 import uuid
@@ -17,26 +16,26 @@ import uuid
 import pytest
 
 from server.app.core import metrics
-from server.app.services import memory_monitor as mm
+from server.app.memory import memory_monitor as mm
 from server.app.smallstep.session import SessionStatus
 from server.app.services.session_manager import SessionManager
-from server.app.services.session_memory import (
-    MemoryAwareSession,
+from server.app.services.session_class import MemoryAwareSession
+from server.app.memory.session_memory import (
     SessionMemoryMixin,
     expiry_fields,
     memory_fields,
-    probe_memory,
+    refresh_memory,
     prover_dead,
 )
 
-STATS = {
-    "pid": "4242",
-    "now": "1792195609.03",
-    "size_heap": "521142272",
-    "size_heap_free_last_GC": "519615088",
-    "size_heap_free_last_full_GC": "0",
-    "full_GCs": "0",
-}
+HEAP = ("age_ms=0\nsize_heap=521142272\nsize_heap_free_last_GC=519615088\n"
+        "size_heap_free_last_full_GC=0\nfull_GCs=0")
+
+
+def _stats(s, pid="4242"):
+    """The session's prover pid and heap figures, as Heap_Watch gives them."""
+    s.record_pid(pid)
+    s.record_heap(HEAP)
 
 
 class _Raw:
@@ -44,12 +43,11 @@ class _Raw:
         self.answers = list(answers)
         self.calls = 0
 
-    def mem_stats(self):
-        self.calls += 1
-        answer = self.answers.pop(0) if self.answers else {}
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
+    def ml_heap(self):
+        return ""
+
+    def ml_pid(self):
+        return ""
 
     def exit(self):
         return None
@@ -86,74 +84,7 @@ def _session(answers=()):
     )
 
 
-# ------------------------------------------------------------ probe + records
-
-
-def test_defaults_and_fresh_sample():
-    s = _session()
-    assert (s.ml_pid, s.heap_bytes, s.rss_mb, s.mem_sampled_at) == (
-        None,
-        None,
-        None,
-        0.0,
-    )
-    assert s.record_mem_stats(STATS, now=100.0) is True
-    assert s.ml_pid == 4242
-    assert s.heap_bytes == 521142272
-    assert s.heap_mb == 497.0
-    assert s.ml_heap["now"] == 1792195609  # float strings are accepted
-    assert s.mem_sampled_at == 100.0
-
-
-def test_pid_only_and_empty_are_not_samples_but_count_as_probed():
-    s = _session()
-    assert s.record_mem_stats({}, now=1.0) is False
-    assert s.mem_sampled_at == 1.0 and s.ml_pid is None
-    assert s.record_mem_stats({"pid": "77"}, now=2.0) is False
-    assert s.ml_pid == 77 and s.heap_bytes is None
-
-
-def test_error_answer_keeps_pid_and_records_error():
-    s = _session()
-    s.record_mem_stats(STATS, now=1.0)
-    assert (
-        s.record_mem_stats({"pid": "4242", "error": "Timeout waiting ..."}, now=2.0)
-        is False
-    )
-    assert s.mem_probe_error.startswith("Timeout")
-    assert s.heap_bytes == 521142272  # last good sample kept
-    assert s.record_mem_stats(STATS, now=3.0) is True
-    assert s.mem_probe_error is None
-
-
-def test_probe_interval_gating():
-    s = _session(answers=[STATS, STATS, STATS])
-    assert s.maybe_probe_mem(now=100.0, min_interval=15) is True
-    assert s.maybe_probe_mem(now=110.0, min_interval=15) is False  # too soon: no call
-    assert s.backend.raw.calls == 1
-    assert s.maybe_probe_mem(now=116.0, min_interval=15) is True
-    assert s.backend.raw.calls == 2
-
-
-def test_failed_probe_is_a_sample_and_logs_without_traceback(caplog):
-    s = _session(answers=[RuntimeError("Py4JJavaError: boom")])
-    with caplog.at_level(logging.WARNING):
-        assert s.maybe_probe_mem(now=50.0, min_interval=15) is False
-    assert s.mem_sampled_at == 50.0
-    assert "boom" in (s.mem_probe_error or "")
-    recs = [r for r in caplog.records if "memory probe failed" in r.message]
-    assert recs and recs[0].exc_info is None
-    assert (
-        s.maybe_probe_mem(now=55.0, min_interval=15) is False
-    )  # back-off: not retried
-    assert s.backend.raw.calls == 1
-
-
-def test_probe_skips_closed_sessions():
-    s = _session(answers=[STATS])
-    s.status = SessionStatus.CLOSED
-    assert s.maybe_probe_mem(now=1.0, min_interval=0) is False
-    assert s.backend.raw.calls == 0
+# ------------------------------------------------------------ records
 
 
 def test_helpers_are_noops_for_plain_objects():
@@ -161,7 +92,7 @@ def test_helpers_are_noops_for_plain_objects():
         last_activity = 0.0
         leased = False
 
-    assert probe_memory(_Plain()) is False
+    assert refresh_memory(_Plain()) is False
     assert prover_dead(_Plain()) is False
     assert memory_fields(_Plain())["rss_mb"] is None
 
@@ -172,7 +103,7 @@ def test_prover_alive_uses_proc(tmp_path, monkeypatch):
     monkeypatch.setattr(mm, "_PROC_ROOT", str(root))
     s = _session()
     assert s.prover_alive() is None and prover_dead(s) is False  # pid unknown
-    s.record_mem_stats(STATS)
+    _stats(s)
     assert s.prover_alive() is True and prover_dead(s) is False
     (root / "4242").rmdir()
     assert s.prover_alive() is False and prover_dead(s) is True
@@ -212,7 +143,7 @@ def test_start_time_guard_detects_pid_reuse(tmp_path, monkeypatch):
     (d / "status").write_text("Name:\tpoly\nVmRSS:\t100 kB\n")
     monkeypatch.setattr(mm, "_PROC_ROOT", str(root))
     s = _session()
-    s.record_mem_stats(STATS)  # pid 4242, start time 1000 recorded
+    _stats(s)  # pid 4242, start time 1000 recorded
     assert s.ml_starttime == 1000 and s.prover_alive() is True
     (d / "stat").write_text(_full_stat(4242, 5000))  # same pid, a NEW process
     assert s.prover_alive() is False and prover_dead(s) is True
@@ -234,7 +165,7 @@ def test_check_prover_dead_uses_phase_when_pid_unknown():
 
 def test_memory_fields_never_expose_pid():
     s = _session()
-    s.record_mem_stats(STATS)
+    _stats(s)
     s.set_rss(850 * 1024**2, now=5.0)
     fields = s.memory_fields()
     assert fields["rss_mb"] == 850.0 and fields["heap_mb"] == 497.0
@@ -286,10 +217,10 @@ def test_sweep_sampling_sets_rss_and_discards_dead(tmp_path, monkeypatch):
         (d / "status").write_text(f"Name:\tpoly\nVmRSS:\t{rss} kB\n")
     monkeypatch.setattr(mm, "_PROC_ROOT", str(root))
     a, b, gone, unknown = _session(), _session(), _session(), _session()
-    a.record_mem_stats({**STATS, "pid": "100"})
-    b.record_mem_stats({**STATS, "pid": "200"})
+    _stats(a, "100")
+    _stats(b, "200")
     b.acquire_lease("L")
-    gone.record_mem_stats({**STATS, "pid": "300"})  # not in /proc: died
+    _stats(gone, "300")  # not in /proc: died
     sm = _manager_with([a, b, gone, unknown])
     out = sm.sample_sessions_rss(now=9.0)
     assert out == {"sampled": 2, "dead": 1}
@@ -303,7 +234,7 @@ def test_sweep_sampling_sets_rss_and_discards_dead(tmp_path, monkeypatch):
 
 def test_listing_carries_expiry_and_memory_fields():
     s = _session()
-    s.record_mem_stats(STATS)
+    _stats(s)
     s.set_rss(10 * 1024**2)
     sm = _manager_with([s])
     sm.idle_timeout, sm.max_lease_age = 100.0, 200.0

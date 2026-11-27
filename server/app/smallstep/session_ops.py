@@ -28,9 +28,8 @@ from typing import Any, Awaitable, Callable, Optional
 
 from server.app.core.config import Repl, Timeouts
 from server.app.errors import Refused, Retry, SessionBusyError, State
-from server.app.services import memory_suspension
 from server.app.smallstep import clean_start
-from server.app.services import oom_ranking
+from server.app.memory import oom_ranking
 from server.app.gateway.backend_waits import probe_wait_s, report_call_wait_s
 from server.app.gateway.threaded_backend import T
 
@@ -109,7 +108,6 @@ class RequestClaim:
     lease_id: str
     recheck: Callable[[], Any]  # the dependency's own lease check: raises its answer
     edits: bool = False  # the request changes the document (``deps.editing_session``)
-    adds: bool = False  # it adds text: refused on a suspended session (``memory_suspension``)
 
 
 _REQUEST: "contextvars.ContextVar[Optional[RequestClaim]]" = contextvars.ContextVar(
@@ -127,17 +125,7 @@ def claim_edits() -> None:
     owns the document, checked once they hold the lock (re-audit ISO-1)."""
     claim = _REQUEST.get()
     if claim is not None:
-        _REQUEST.set(RequestClaim(claim.lease_id, claim.recheck, edits=True, adds=claim.adds))
-
-
-def claim_adds() -> None:
-    """The request adds text to the document (a step, a chunk, a load, a theory entry, a fill
-    POST, a diagnostic): on a session a memory error suspended, its operation reads the memory
-    tier once it holds the lock (``memory_suspension.admit``; owner, round 2 decision 1). Apart
-    from ``edits``: a fill POST adds its text but owns the document it loads."""
-    claim = _REQUEST.get()
-    if claim is not None:
-        _REQUEST.set(RequestClaim(claim.lease_id, claim.recheck, edits=claim.edits, adds=True))
+        _REQUEST.set(RequestClaim(claim.lease_id, claim.recheck, edits=True))
 
 
 def current_claim() -> Optional[RequestClaim]:
@@ -196,8 +184,6 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
 
     A request's operation checks its lease again here, with the lock held (``check_request``,
     re-audit ISO-2): the old holder's late request never runs on the next holder's session.
-    A request that adds text to a session a memory error suspended runs only when memory is no
-    longer critical (``memory_suspension.admit``, round 2 decision 1).
     ``check`` is the caller's own condition, also run once the lock is held: when it raises,
     nothing runs (a fill job's probe or reload after ``max_total_s``, re-audit FILL-4)."""
     lock = op_lock(session)
@@ -208,9 +194,6 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
     _claim(session, True)
     try:
         check_request(session)  # in_use from here: a release (on the loop) now refuses
-        claim = _REQUEST.get()
-        if claim is not None and claim.adds:  # a memory error's suspension (round 2 decision 1)
-            await memory_suspension.admit(session)
         if check is not None:
             check()
         if take_slot is not None:

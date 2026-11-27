@@ -15,7 +15,13 @@ def _code_names() -> set:
     texts = [ROOT / "server/app/core/config.py",
              ROOT / "server/repl/src/main/scala/repl/gateway/repl_settings.scala",
              ROOT / "server/repl/src/main/scala/repl/gateway/repl_backend_gateway.scala"]
-    return {n for t in texts for n in re.findall(r"ISABELLE_[A-Z0-9_]+", t.read_text())}
+    names = {n for t in texts for n in re.findall(r"ISABELLE_[A-Z0-9_]+", t.read_text())}
+    for cfg in ("mcp_servers/lsp/config.py", "mcp_servers/stepwise/config.py"):  # §14's settings
+        text = (ROOT / cfg).read_text()
+        prefix = re.search(r'^_P = "(ISABELLE_[A-Z0-9_]+)"', text, re.M)
+        assert prefix, cfg
+        names |= {prefix.group(1) + n for n in re.findall(r'env_\w+\(_P, "([A-Z0-9_]+)"', text)}
+    return names
 
 
 def test_every_setting_named_in_docs_memory_exists_in_the_code():

@@ -17,6 +17,7 @@ from server.app.main import app
 from server.app.errors import SessionBusyError
 from server.app.fill import fill_sorries as fs
 from server.app.smallstep import session_ops
+from server.app.memory.prover_records import ProverEndState
 from server.app.services.session_manager import SessionManager
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 
@@ -55,6 +56,8 @@ class _Session:
         self.field, self.leased, self.in_use, self.ml_pid = "HOL", True, False, None
         self.activity, self.delay, self.calls = 0, delay, 0
         self.last_chunk_report = None
+        self.prover_end_state = ProverEndState()  # the prover's end state, as a session keeps it
+        self.background_since = None  # no kept sync run, as a session starts
 
     def update_activity(self):
         self.activity += 1
@@ -79,16 +82,29 @@ class _Session:
     def prover_alive(self):
         return None
 
+    def prover_running(self):
+        return None
+
     def check_prover_dead(self):
         return False
 
 
 class _Monitor:
+    """Every reading says ``last_state`` (the slots read it fresh)."""
+
     last_state = "ok"
     last_snapshot = None
 
+    def read(self):
+        return self.last_snapshot
+
+    def state_for(self, snap):
+        return self.last_state
+
 
 class _Manager(fs.FillJobMixin):
+    gateway = None  # the pool's gateway JVM: none in this fake
+
     def __init__(self, session):
         self.memory = _Monitor()
         self.memory_management_enabled = True
@@ -100,9 +116,6 @@ class _Manager(fs.FillJobMixin):
 
     def memory_facts(self, snap=None):
         return {"state": "ok", "retry_after_s": 5}
-
-    def refuse_heavy_if_critical(self, kind):
-        return None
 
     def discard_dead(self, sid, reason="prover_died"):
         return True
@@ -256,7 +269,7 @@ class _Backend:
 def _real_manager_with_job():
     """A real SessionManager (no gateway) holding one leased MemoryAwareSession
     with a slow fill job in flight."""
-    from server.app.services.session_memory import MemoryAwareSession
+    from server.app.services.session_class import MemoryAwareSession
 
     sm = SessionManager()
     sm.memory_management_enabled = False
@@ -392,7 +405,7 @@ def test_release_and_reaper_cancel_the_job():
     asyncio.run(go3())
 
 
-def test_interactive_slot_uses_tier_aware_slots(api):
+def test_interactive_slot_is_refused_at_critical_in_the_slots(api):
     s = _Session()
     client, mgr = api(s)
     mgr.memory.last_state = "critical"

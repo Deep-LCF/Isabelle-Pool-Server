@@ -15,15 +15,17 @@ from typing import Any, List
 
 import pytest
 
-from server.app.services import memory_policy
+from server.app.memory import memory_policy
 from server.app.smallstep import session_ops
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
+from server.app.memory.prover_records import ProverEndState
 
 
 class _Sess:
     def __init__(self) -> None:
         self.session_id, self.ml_pid, self.n = "s1", 4242, 0
         self._l = threading.Lock()
+        self.prover_end_state = ProverEndState()  # the prover's end state, as a session keeps it
 
     @property
     def in_use(self) -> bool:
@@ -39,6 +41,9 @@ class _Sess:
             self.n -= 1
 
     def prover_alive(self) -> bool:
+        return False
+
+    def prover_running(self) -> bool:
         return False
 
     def close(self) -> None:
@@ -68,8 +73,9 @@ def test_a_dead_prover_under_a_parked_step_is_discarded() -> None:
         sess = _Sess()
         mgr = _manager(sess)
         critical = SimpleNamespace(memory_management_enabled=True,
-                                   memory=SimpleNamespace(last_state="critical", last_snapshot=None))
-        slots = SledgehammerSlots(critical, max_slots=2)  # capacity 0: the step parks
+                                   memory=SimpleNamespace(read=lambda: None,
+                                                          state_for=lambda _s: "critical"))
+        slots = SledgehammerSlots(critical, max_slots=2)  # critical: the step parks
 
         async def take_slot() -> None:
             await slots.acquire(parkable=True, deadline=time.time() + 1.0)

@@ -1,12 +1,13 @@
 """A fill job that is being stopped (second fix round C2; owner Q7, re-audit FILL3-2, FILL3-4).
 
-While a DELETE, a release, a close or the server (a memory error's suspension) stops a job, the
-status body says ``stopping: true`` with an ETA of 0, and the status turns terminal only once the
-job's last step has left, its helpers' too; a second cancel, a release or a close in that window
-waits for the same end and answers then. The main builder's C1 makes ``suspend_all`` set
-``job.cancelled`` and ``job.error`` at once and spawn ``cancel_job(sid, why=…)`` (``_server_stop``
-below does the same, so these tests do not depend on that commit): the job's own loop may then end
-first, and its end must wait for its helpers before the status turns. The fakes are the isolation
+While a DELETE, a release, a close or the server stops a job, the status body says
+``stopping: true`` with an ETA of 0, and the status turns terminal only once the job's last step
+has left, its helpers' too; a second cancel, a release or a close in that window waits for the
+same end and answers then. ``_server_stop`` below sets ``job.cancelled`` and ``job.error`` at once
+(as a memory error that killed a prover of the job sets its error) and then runs ``cancel_job``:
+the job's own loop may end first, and its end must wait for its helpers before the status turns.
+(The suspension that stopped every job this way, and ``cancel_job``'s ``why`` it passed, were
+removed by the memory round, 2026-11-25.) The fakes are the isolation
 round's (``tests/test_isolation_round.py``); the reviewer's scratch tests N2, N3, N6 are inverted.
 """
 from __future__ import annotations
@@ -24,7 +25,7 @@ ONE, ONE_CMDS = 'lemma a: "A" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1
 PROVED = {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
 NONE = {"found": True, "subgoals": 1, "results": ["No proof found"]}
 TERMINAL = ("done", "cancelled", "error")
-WHY = "stopped by a memory error (Out of memory, at now): every session is suspended"
+WHY = "stopped by a memory error (Out of memory, at now)"
 
 
 async def _until(pred: Any, limit: float = 5.0) -> None:
@@ -36,9 +37,9 @@ async def _until(pred: Any, limit: float = 5.0) -> None:
 
 
 def _server_stop(mgr: Any, job: Any) -> "asyncio.Task[bool]":
-    """What ``memory_suspension.suspend_all`` does to a job since the main builder's C1."""
+    """A server stop of a job (the job's error set at once, then ``cancel_job``)."""
     job.cancelled, job.error = True, WHY
-    return asyncio.get_running_loop().create_task(mgr.cancel_job(job.session_id, why=WHY))
+    return asyncio.get_running_loop().create_task(mgr.cancel_job(job.session_id))
 
 
 def test_c2_a_delete_during_a_server_stop_waits_for_its_end_and_the_window_says_stopping() -> None:
@@ -137,7 +138,7 @@ def test_c2_a_server_stop_the_job_s_own_loop_ends_first_waits_for_its_helper() -
             snapshots.append(mgr.fill_status(sess.session_id))
             await asyncio.sleep(0.02)
         first = job.to_dict()
-        stop = await mgr.cancel_job(sess.session_id, why=WHY)  # the stop's task, late: nothing left to do
+        stop = await mgr.cancel_job(sess.session_id)  # the stop's task, late: nothing left to do
         await asyncio.sleep(0.6)
         return snapshots, first, stop, job.to_dict(), released
 

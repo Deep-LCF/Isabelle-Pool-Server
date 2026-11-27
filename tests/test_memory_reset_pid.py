@@ -6,16 +6,22 @@ from __future__ import annotations
 
 import uuid
 
-from server.app.services.memory_hooks import run_with_memory_hooks
-from server.app.services.session_memory import MemoryAwareSession
+import pytest
+
+from server.app.errors import ProverEnded
+from server.app.memory.memory_hooks import run_with_memory_hooks
+from server.app.services.session_class import MemoryAwareSession
 
 
 class _Raw:
     def session_phase(self):
         return "Ready"
 
-    def mem_stats(self):
-        return {"pid": "4242", "size_heap": "1000"}
+    def ml_heap(self):
+        return "age_ms=0\nsize_heap=1000"
+
+    def ml_pid(self):
+        return "4242"
 
     def exit(self):
         return None
@@ -40,6 +46,8 @@ class _Backend:
 
 
 class _Mgr:
+    gateway = None  # the pool's gateway JVM: none in this fake
+
     def __init__(self):
         self.discarded = []
 
@@ -68,10 +76,9 @@ def test_reset_forgets_the_old_pid_and_the_hook_keeps_the_session():
         1,
     )  # a pid that does not exist: "dead" by /proc
     mgr = _Mgr()
-    _, override = run_with_memory_hooks(lambda: "x", s, mgr)
-    assert override == "prover_died" and mgr.discarded == [
-        s.session_id
-    ]  # the stale pid rule, unchanged
+    with pytest.raises(ProverEnded):  # "dead" by /proc: judged (its end unreadable) and discarded
+        run_with_memory_hooks(lambda: "x", s, mgr)
+    assert mgr.discarded == [s.session_id]  # the stale pid rule, unchanged
     s2 = _session()
     s2.ml_pid, s2.ml_starttime = 999_999_999, 1
     s2._reset_bookkeeping()  # what load_document's reset path calls

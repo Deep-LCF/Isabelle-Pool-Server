@@ -23,10 +23,10 @@ rates and time shares are computed from the timestamps
   ``retried``), gated by the server's facts, not by a timer (owner,
   2026-11-21, decision 3 M6): ``GET /api/v1/memory`` is read until the server
   says it would run a step on the file's session (``memscale.admission.
-  step_admits``: the server's rule for that session's next call, read from
-  its own row: refused only while it is ``suspended`` and the tier is
-  critical; the server-wide suspension flag is not read, re-audit EVAL3-1;
-  a poll every ``ADMIT_POLL_S`` for at most ``ADMIT_MAX_S``), as an
+  step_admits``: the server's rule for a call on that session; since the
+  memory round, 2026-11-25, no session is ever suspended, so it admits
+  whenever the server gives its facts; a poll every ``ADMIT_POLL_S`` for at
+  most ``ADMIT_MAX_S``), as an
   ``admit_wait`` event. If the bound is reached, or the try does not prove,
   the file stops with ``advance_failed``. Cells run between f74d582
   (2026-11-20, E3) and this change stopped the file at the first failed

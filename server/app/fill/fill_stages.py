@@ -41,15 +41,17 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from server.app.core.logging import get_logger
-from server.app.errors import BackendRunningTimeout, State, StrictRefused
-from server.app.services import memory_suspension
+from server.app.errors import (PROVER_ENDED, BackendRunningTimeout, Retry, SessionPoisoned,
+                               State, StrictRefused)
+from server.app.memory.timeout_facts import timeout_facts
+from server.app.memory import memory_error, prover_records
 from server.app.smallstep import session_ops
 from server.app.fill import fill_memory
 from server.app.sorry_check import fill_checks
 from server.app.strict import strict_steps
 from server.app.gateway.backend_waits import (
-    discard_if_poisoned, fill_check_wait_s, probe_wait_s, read_wait_s, report_call_wait_s, reraise_poisoned,
-    reset_wait_s)
+    POISONED_TEXT, discard_if_poisoned, fill_check_wait_s, probe_wait_s, read_wait_s,
+    report_call_wait_s, reraise_poisoned, reset_wait_s)
 from server.app.fill.fill_splits import (
     OUTCOME_FALSE, OUTCOME_SPLIT, STAGE_HAMMER, STAGE_ISAR, STAGE_SPLIT, STAGE_TRY0, close_split,
     finish_split, group_leaves, leaf_methods_by_split, mark_split, skeleton_spans, split_leaves,
@@ -58,9 +60,9 @@ from server.app.fill.fill_cuts import cut_by, cut_why, past_deadline
 from server.app.fill.fill_model import OUTCOME_PARTIAL, OUTCOME_SKIPPED, StepResult
 from server.app.fill.fill_patch import build_patch, extract_targets, replacement_for
 from server.app.fill.fill_ends import CheckCause
-from server.app.services.memory_hooks import run_with_memory_hooks
+from server.app.memory.memory_hooks import run_with_memory_hooks
 from server.app.core.budgets import fill_check_s, fill_probe_wait_s, http_wait_at_s
-from server.app.automation.sledgehammer_results import SH_PROVED
+from server.app.automation.sledgehammer_results import SH_ERROR, SH_PROVED
 from server.app.smallstep.unicode_normaliser import ascii_output
 
 logger = get_logger(__name__)
@@ -113,12 +115,11 @@ async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dic
         return fill_checks.with_try0_check(session, result.target.host_index, session.fill_probe_at_command(
             result.target.host_index, 1, job.try0_s, job.nitpick_s), job.timeout_s, try0_text)
 
-    watch = fill_memory.Watch(manager, job, session, "a fill job's try0 and nitpick probe")  # B1
+    watch = fill_memory.Watch(session)
     try:
         fut = await session_ops.start_op(  # one operation per session (SRV-26)
-            session, watch.op(lambda: run_with_memory_hooks(call, session, watch)),
+            session, watch.op(lambda: run_with_memory_hooks(call, session, manager), living=True),
             probe_wait_s() + job.try0_s + job.nitpick_s, check=deadline_check(job))  # FILL-4
-        watch.attach(fut)  # a dead prover's memory error: the server-wide part runs (B1)
         try:
             reply, override = await asyncio.shield(fut)
         except asyncio.CancelledError:  # the job was cancelled: a try0 proof still counts (J1)
@@ -127,14 +128,22 @@ async def probe_target(manager: Any, job: Any, result: Any, session: Any) -> Dic
             raise
     except PastDeadline:  # the lock wait used the rest: the hammer step says why it did not run
         return {}
+    except PROVER_ENDED as exc:  # judged by the hooks; the discard ended the job
+        fill_memory.met_end(job, session, exc)
+        return _probe_not_run(result, fill_memory.ended_text(exc, "the probe"))
     except Exception as exc:  # pylint: disable=broad-exception-caught
         logger.warning("fill probe failed index=%s: %s", result.target.index, exc)
         return _probe_not_run(result, str(exc))
     result.probe_ms = int((time.time() - t0) * 1000)
+    if not override and watch.living is not None:  # Poly/ML's line: the row's memory error
+        result.probe_store_line = watch.living.splitlines()[0][:300]
+        _probe_not_run(result, f"its prover ran out of memory (Poly/ML: {result.probe_store_line})")
+        return reply if isinstance(reply, dict) else {}  # a try0 proof Isabelle checked stands
     if not override and isinstance(reply, dict) and reply.get("outdated"):
         return reply  # run_target skips the target with OUTDATED_REASON (IR-53)
     if override or not isinstance(reply, dict) or not reply.get("ok"):
-        return _probe_not_run(result, override or str((reply or {}).get("error") or "no answer"))
+        why = override or str((reply or {}).get("error") or "no answer")
+        return _probe_not_run(result, f"{why}; {prover_records.UNREAD_STORE}" if watch.unread else why)
     return read_probe(result, reply)
 
 
@@ -205,6 +214,11 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
         return
     if reply and apply_try0(result, reply):
         return
+    if result.probe_store_line:  # the probe's prover ran out of memory: this row's
+        result.outcome, result.cut_by = SH_ERROR, CheckCause.MEMORY_ERROR  # error (it lives)
+        result.reason = (f"the try0 and nitpick probe ran out of memory (Poly/ML: "
+                         f"{result.probe_store_line}); only this sorry was affected")
+        return
     if reply and apply_nitpick(result):
         return
     subgoal, methods, cut, cut_word = 1, [], None, None
@@ -214,13 +228,16 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
         step = await manager._run_step(job, result.target, subgoal, session, slots)  # noqa: SLF001
         if result.subgoals < 0:
             result.subgoals = step.subgoals
-        if step.outcome != SH_PROVED and job.isar and needs_isar_retry(step.lines):
+        memory = step.cut_by is CheckCause.MEMORY_ERROR  # its prover ran out: no more work on it
+        if step.outcome != SH_PROVED and job.isar and not memory and needs_isar_retry(step.lines):
             # a prover found a proof the one-liner could not reconstruct: ask
             # once for a structured Isar proof (sledgehammer isar_proofs = true)
             retry = await manager._run_step(job, result.target, subgoal, session, slots, isar=True)  # noqa: SLF001
             if retry.outcome == SH_PROVED:
                 step = retry
                 result.stage = STAGE_ISAR
+            elif retry.cut_by is CheckCause.MEMORY_ERROR:  # the retry's own memory error
+                step, memory = retry, True  # the row says it, and is not split
             elif retry.outcome == OUTCOME_SKIPPED and retry.reason:  # it never ran (FILL-2)
                 cut, cut_word = ("a prover found a proof that did not reconstruct; the isar retry was not "
                                  f"tried ({retry.reason})"), retry.cut_by
@@ -234,8 +251,9 @@ async def run_target(manager: Any, job: Any, result: Any, session: Any, slots: A
             result.cut_by = cut_word if cut else step.cut_by  # the end that cut its work (C3)
             fill_checks.keep_rests_note(result)  # a refused proof stays named (FILL2-10)
             if (result.outcome not in (OUTCOME_PARTIAL, OUTCOME_SKIPPED) and allow_split  # never a
-                    and job.split and result.stage != STAGE_ISAR and cut is None):  # skipped target
-                mark_split(result)  # (J2), nor one whose isar retry was cut (FILL-2)
+                    and job.split and result.stage != STAGE_ISAR and cut is None  # skipped target
+                    and not memory):  # (J2), one whose isar retry was cut (FILL-2), nor a memory error
+                mark_split(result)
             if result.stage is None:
                 result.stage = STAGE_HAMMER
             return
@@ -302,7 +320,7 @@ async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int
     want = max(0, int(job.parallel) - 1)
     slots = getattr(manager, "slots", None)
     if slots is not None:
-        want = min(want, max(0, slots.capacity_now() - 1))
+        want = min(want, max(0, slots.max_slots - 1))
     out: List[Tuple[Any, str]] = []
     try:
         for _ in range(want):
@@ -319,7 +337,11 @@ async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int
             budget = min(job.load_timeout, job.created_at + job.max_total_s - time.time())
 
             def load(s: Any = sib, t: float = budget) -> Any:
-                return s.load_document(job.text, None, None, t, True)
+                out, poisoned = run_with_memory_hooks(
+                    lambda: s.load_document(job.text, None, None, t, True), s, manager)
+                if poisoned:
+                    raise SessionPoisoned(POISONED_TEXT)  # the hooks discarded it
+                return out
 
             try:
                 if budget <= 0:
@@ -328,6 +350,9 @@ async def acquire_siblings(manager: Any, job: Any, session: Any, n_commands: int
                 report = (getattr(sib, "last_chunk_report", None) or {}).get("report") or {}
                 if len(report.get("commands") or []) != n_commands:
                     raise RuntimeError("sibling command count differs")
+            except PROVER_ENDED as exc:  # its prover ended: the hooks discarded it; the job
+                logger.info("fill: sibling %s lost (%s)", sib.session_id, exc)  # goes on without
+                out.pop()  # it, and its end words stay the job's own
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 logger.info("fill: sibling %s unusable (%s)", getattr(sib, "session_id", "?"), exc)
                 out.pop()
@@ -412,18 +437,22 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
         _unsplit_all(job)
         return
     patched, bad = job.split_pass_text()
-    watch = fill_memory.Watch(manager, job, session, "a fill job's split-pass reload")
-    reload = reload_call(manager, job, session, patched, watch)  # a memory error resets it (FILL5-3)
+    watch = fill_memory.Watch(session)
+    reload = reload_call(manager, job, session, patched, watch)  # a memory error resets it
 
     job.split_started = True  # the status says pass 2 from here: the document changes (MCP-4)
     try:
         fut = await session_ops.start_op(session, reload, report_call_wait_s(job.load_timeout),
                                          check=deadline_check(job))  # once the session is ours (FILL-4)
-        watch.attach(fut)
         _result, override = await asyncio.shield(fut)
     except PastDeadline:
         job.split_started = False  # nothing was loaded
         _unsplit_all(job)
+        return
+    except PROVER_ENDED as exc:  # judged by the hooks; the discard ended the job
+        memory = fill_memory.met_end(job, session, exc)
+        _end_split_pass(job, fill_memory.ended_text(exc, "the reload"),
+                        CheckCause.MEMORY_ERROR if memory else CheckCause.SESSION_LOST)
         return
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)  # the job's handler discards the session
@@ -432,15 +461,23 @@ async def run_split_pass(manager: Any, job: Any, session: Any, slots: Any, resul
         logger.warning("fill split pass: %s; splits reverted", why)
         _end_split_pass(job, why, CheckCause.LOAD_FAILED)
         return
-    if override or watch.line is not None:  # lost, or out of memory: the pass ends (B1)
-        why = (f"the reload ran out of memory ({watch.line.splitlines()[0][:300]}); the document was "
-               "reset" if watch.line is not None and not override else fill_memory.text(watch, str(override)))
-        _end_split_pass(job, why, CheckCause.MEMORY_ERROR if watch.line is not None and (watch.died or not override)
-                        else CheckCause.SESSION_LOST)
-        await watch.settled()  # at critical: every session suspended, this job stopped (decision 1)
+    report = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
+    if override or watch.living is not None or report.get("timed_out"):  # the pass ends
+        if watch.living is not None:
+            why = (f"the reload ran out of memory ({watch.living.splitlines()[0][:300]}); the "
+                   "document was reset")
+        elif override:
+            why = f"the reload lost the session ({override})"
+        else:  # its leaves would come from a report whose edit the backend discarded
+            why = f"the reload timed out (load_timeout {job.load_timeout:g} s)"
+        why = f"{why}; {prover_records.UNREAD_STORE}" if watch.unread else why
+        facts: Dict[str, Any] = {"memory_record": "unreadable"} if watch.unread else {}
+        if report.get("timed_out") and watch.living is None and not override:
+            facts.update(await timeout_facts(manager, session, Retry.LARGER_TIMEOUT.value))
+        _end_split_pass(job, why, CheckCause.MEMORY_ERROR if watch.living is not None else
+                        CheckCause.SESSION_LOST if override else CheckCause.LOAD_FAILED, facts)
         return
     job.document_text = patched
-    report = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
     spans = skeleton_spans(job, bad)  # each split's own leaves, by line (audit F4)
     leaves = split_leaves(new_leaf_targets(report.get("commands") or []), spans)
     job.leaf_results = [result_cls(target=t) for t in leaves]
@@ -461,26 +498,25 @@ def reload_call(manager: Any, job: Any, session: Any, text: str,
     final check's load. In the strict mode the load is checked as the fill input was (IR-47): a door
     finding, an oracle, a failed proof, a check that could not run or a timeout resets the document
     and raises ``StrictRefused`` saying so; a timed-out load is discarded, never kept (IR-48).
-    ``watch``: a prover that dies there is read for Poly/ML's out-of-store line (B1), and a load
-    that ran out of memory resets the document and says so in ``watch.line`` (``load_undone``),
-    read before the strict check (fifth fix round C4, FILLEND6-3: a starved load's walk could
-    not run, and the memory error was refused as a strict finding)."""
+    ``watch``: a load that ran out of memory (its prover alive) resets the document and says so in
+    ``watch.living`` (``load_undone``), read before the strict check (a starved load's walk
+    could not run, and the memory error was refused as a strict
+    finding). A prover found dead is the hooks' (their judged answer)."""
 
     def load() -> Any:
-        if watch is not None:
-            watch.begin()
+        began = time.time()
         try:
             out = run_with_memory_hooks(
                 lambda: session.load_document(text, None, None, job.load_timeout, True),
-                session, watch if watch is not None else manager)
+                session, manager)
         except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
             strict_steps.ran_unchecked(session, exc)
         rep = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
         if watch is not None:
-            watch.after(out)
-            line = memory_suspension.load_undone(session, manager, out, rep, since=watch.since)
-            if line is not None:  # reset: no strict walk on it (FILLEND6-3); the caller reads it
-                watch.noted(line)
+            got = memory_error.load_undone(session, manager, out, rep, since=began)
+            watch.unread = watch.unread or got.unread
+            if got.line is not None:  # reset: no strict walk on it (FILLEND6-3); the caller reads it
+                watch.living = got.line
                 return out
         if out[1] is None and strict_steps.strict():  # checked as the fill input was (IR-47)
             try:
@@ -496,10 +532,13 @@ def reload_call(manager: Any, job: Any, session: Any, text: str,
     return load
 
 
-def _end_split_pass(job: Any, why: str, by: CheckCause) -> None:
+def _end_split_pass(job: Any, why: str, by: CheckCause,
+                    facts: Optional[Dict[str, Any]] = None) -> None:
     """The split reload failed or lost its session: the document is reset or not known, every
     split reverts with its leaves never tried (``by`` cut them: the rows' ``cut_by``, C3), and the
-    job ends ``error`` saying why (IR-61)."""
+    job ends ``error`` saying why. ``split_end`` says the same as fields, with ``facts``
+    (a timed-out reload's memory facts, an unread memory record)."""
+    job.split_end = {"cause": by.value, "reason": why, **(facts or {})}
     job.document_text = None
     for r in job.results:
         if r.stage == STAGE_SPLIT:
@@ -535,12 +574,15 @@ def _probe_not_run(result: Any, why: str) -> Dict[str, Any]:
     return {}
 
 
-def lost_session_text(job: Any, session: Any, override: str) -> str:
-    """Why a fill job stopped when a session under it was discarded (caller-reporting G19)."""
-    what = ("its state became unknown (session_poisoned)" if override == "session_poisoned"
-            else "its prover died (prover_died)")
+def lost_session_text(job: Any, session: Any, what: str, gateway_end: bool = False) -> str:
+    """Why a fill job stopped when a session under it was discarded:
+    ``what`` ended it (the judge's why, or the state that became unknown); ``gateway_end``: the
+    gateway's end, which ended every session on it, the job's own one too."""
     if str(getattr(session, "session_id", "")) == str(job.session_id):
         return (f"the job's session was discarded: {what}; the results so far are kept, the rest "
                 "was not tried: open a new session to fill the rest")
+    if gateway_end:
+        return (f"a helper session (parallel > 1) was discarded: {what}; the rest was not tried: "
+                "open a new session to fill the rest")
     return (f"a helper session (parallel > 1) was discarded: {what}; your own session is intact; "
             "the rest was not tried: submit again (parallel=1 uses no helpers)")

@@ -24,7 +24,7 @@ from server.app.dependencies import get_session_manager
 from server.app.errors import BigStepBusy, MemoryPressure, Retry, SessionError, State
 from server.app.main import app
 from server.app.bigstep import build_verify
-from server.app.services import memory_monitor as mm
+from server.app.memory import memory_monitor as mm
 from server.app.bigstep.build_verify import BuildVerifier
 from server.app.heaps.heap_pool import HeapPool
 from server.app.services.session_manager import SessionManager
@@ -393,7 +393,6 @@ def test_e2_no_memory_room_is_refused_before_it_queues(fake_build, tmp_path, mon
     admission check refuses B at once (503 memory_pressure) while A still builds: B never
     waits in the slot queue. Without the first check B waits for A's slot and is refused only
     by the second check, after A ended (the "first admission removed" mutant, BIG.md)."""
-    monkeypatch.setattr(Memory, "BUILD_ESTIMATE_MB", 4096)
     critical = mm.MemorySnapshot(used_bytes=15000 * MB, limit_bytes=16384 * MB,
                                  source="cgroup_v2")
     snaps = [OK_MEMORY]

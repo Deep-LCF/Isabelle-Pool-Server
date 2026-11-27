@@ -17,7 +17,9 @@ from client.async_client import PoolAsyncClient
 
 from ..common import is_discarded, is_lost, make_guard
 from ..common.connections import release_on_end, run_stdio
-from ..common.memory_advice import memory_status_answer, translate_http_error
+from ..common.memory_advice import (memory_status_answer, timeout_advice, timeout_line,
+                                    translate_http_error)
+from ..common.memory_facts import PROVER_END_FIELDS, prover_end_lines
 from ..common.proof_search import sledgehammer_answer
 from .config import TOOLS, Config
 from .pool import SessionPool
@@ -63,8 +65,9 @@ def tool(**kw: Any) -> Callable[[_F], _F]:
 
 
 def _seen(ctx: Optional[Context], cur: Any, body: Any) -> Any:
-    """An answer that says ``state: discarded`` (a 200 whose prover was found dead, as a kernel
-    OOM kill leaves it; re-audit MCP4-1): the session ``cur`` the call used is gone, so the pool
+    """An answer that says ``state: discarded`` (a 200 whose prover was found dead with no memory
+    record, as a bare kill by signal 9 leaves it): the session ``cur`` the call
+    used is gone, so the pool
     forgets it, and drops the connection's theory when it is still that session (a theory
     entered meanwhile stays, re-audit MCP5-1); the next call asks for enter_theory instead of
     answering ``session_gone``."""
@@ -84,9 +87,15 @@ def _failure_lines(report: Dict[str, Any]) -> List[str]:
     lines = []
     if report.get("error"):
         lines.append(f"  ERROR: {report['error']}")
-    meta = [f"{k}={report[k]}" for k in ("error_kind", "state", "retry") if report.get(k)]
+    meta = [f"{k}={report[k]}" for k in ("error_kind", "state", "retry", "memory_state", "heap_mb",
+                                         "probe_age_s", *PROVER_END_FIELDS)
+            if report.get(k) is not None]
     if meta:
         lines.append("  " + " ".join(meta))
+    lines += [f"  NOTE: {line}" for line in prover_end_lines(report)]  # a dead prover's fields
+    critical = timeout_line(report, TOOLS.memory_status)  # a timeout at critical memory
+    if critical:
+        lines.append(f"  NOTE: {critical}")
     if report.get("note"):
         lines.append(f"  NOTE: {report['note']}")
     if report.get("state") == "discarded":
@@ -246,8 +255,8 @@ async def diagnostic(command: str, ctx: Context) -> str:
     """
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(_seen(ctx, cur, await c.diagnostic(cur.session_id, command, lease_id=cur.lease_id)),
-                      default=str)
+    return json.dumps(timeout_advice(_seen(ctx, cur, await c.diagnostic(
+        cur.session_id, command, lease_id=cur.lease_id)), TOOLS.memory_status), default=str)
 
 
 @tool()
@@ -269,8 +278,9 @@ async def sledgehammer(ctx: Context, timeout_s: int = 30) -> str:
     names first."""
     c = await pool.client()
     cur = pool.require_current(ctx)
-    return json.dumps(sledgehammer_answer(_seen(ctx, cur, await c.sledgehammer(
-        cur.session_id, timeout_s=timeout_s, lease_id=cur.lease_id))), default=str)
+    return json.dumps(timeout_advice(sledgehammer_answer(_seen(ctx, cur, await c.sledgehammer(
+        cur.session_id, timeout_s=timeout_s, lease_id=cur.lease_id))), TOOLS.memory_status),
+        default=str)
 
 
 @tool()
@@ -367,9 +377,9 @@ async def memory_status(ctx: Context) -> str:
     """Prover-server memory: state (ok / warning / critical), used vs limit,
     what this connection holds, what others hold (sessions, task groups,
     builds, external pressure), whether the server would admit a new session
-    (per field) or a build right now (`admission`; for a call on your own session the
-    tier and its `suspended` decide, and no fact says that the text fits), an active memory
-    suspension, and advice when memory is tight. Call it after a
+    (per field) or a build right now (`admission`; a call on your own session is never
+    refused for memory, except a sledgehammer, which starts no solver while memory is critical,
+    and no fact says that the text fits), and advice when memory is tight. Call it after a
     memory_pressure error or a MEMORY REMINDER, before you call again; if the
     advice says the memory is held by others, stop and tell the user."""
     c = await pool.client()

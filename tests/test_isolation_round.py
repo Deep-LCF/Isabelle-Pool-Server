@@ -15,8 +15,9 @@ from fastapi.testclient import TestClient
 
 from server.app.dependencies import get_heap_pool, get_session_manager
 from server.app.main import app
+from server.app.memory.prover_records import ProverEndState
 from server.app.services.session_manager import SessionManager
-from server.app.services.session_memory import MemoryAwareSession
+from server.app.services.session_class import MemoryAwareSession
 
 A_TEXT = 'lemma secret_of_A: "A" sorry\n'
 B_TEXT = 'lemma b: "True" by simp\n'
@@ -73,7 +74,7 @@ def _session(sm: SessionManager) -> MemoryAwareSession:
     s.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
         "found": True, "subgoals": 1, "results": ["Try this: by (simp add: A_private_fact) (1 ms)"]}
     s.check_prover_dead = lambda *a, **k: False  # type: ignore[method-assign]
-    s.maybe_probe_mem = lambda *a, **k: False  # type: ignore[method-assign]
+    s.read_memory = lambda *a, **k: False  # type: ignore[method-assign]
     s.fill_check_at_command = lambda *a, **k: {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}  # type: ignore[method-assign]  # FILL2-10
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
@@ -285,8 +286,8 @@ def test_a4_an_eviction_prunes_the_fill_registry(world: Any) -> None:
         sid = a["session_id"]
         _fill_and_wait(client, sid, a["lease_id"], A_TEXT)
     sess.release_lease()
-    from server.app.services import memory_plan  # noqa: PLC0415
-    memory_plan.close_planned(sm, (sess.session_id,), "evicted (test)")  # the plan's close (M3)
+    from server.app.memory import memory_plan  # noqa: PLC0415
+    memory_plan.close_one(sm, sess.session_id, "evicted (test)", "memory")  # the relief's close
     assert sess.session_id not in sm._lru  # pylint: disable=protected-access
     assert sm.fill_job(sid) is None
 
@@ -330,6 +331,7 @@ class _FSess:
         self.calls: List[tuple] = []
         self.pass2 = False
         self.sledgehammer_peak_bytes = 0
+        self.prover_end_state = ProverEndState()  # the prover's end state, as a session keeps it
 
     def _acquire_request(self) -> None:
         self.active += 1
@@ -366,8 +368,16 @@ class _Monitor:
     last_state = "ok"
     last_snapshot = None
 
+    def read(self) -> None:  # the slots' fresh reading (the memory round): never critical here
+        return None
+
+    def state_for(self, _snap: Any) -> str:
+        return "ok"
+
 
 class _FMgr(fs.FillJobMixin):
+    gateway = None  # the pool's gateway JVM: none in this fake
+
     def __init__(self, n_slots: int = 2) -> None:
         self.memory = _Monitor()
         self.memory_management_enabled = True
@@ -375,9 +385,6 @@ class _FMgr(fs.FillJobMixin):
 
     def memory_facts(self, snap: Any = None) -> Dict[str, Any]:
         return {"state": "ok", "retry_after_s": 5}
-
-    def refuse_heavy_if_critical(self, kind: str) -> None:
-        return None
 
     def discard_dead(self, sid: Any, reason: str = "prover_died") -> bool:
         return True

@@ -32,16 +32,15 @@ OTHER_HEAP = "HOL-Computational_Algebra"
 
 def b3_facts(admit: Dict[str, bool], build: Optional[bool] = None, *,
              state: str = "warning") -> Dict[str, Any]:
-    """``GET /api/v1/memory`` with B3's ``admission``: one row per field in ``admit``."""
+    """``GET /api/v1/memory``'s ``admission`` (the memory round's rows): one row per field in
+    ``admit``."""
     adm: Dict[str, Any] = {"enforced": True,
-                           "sessions": {f: {"admit": a, "headroom_mb": 100.0 if a else -1362.4}
+                           "sessions": {f: {"admit": a, "reason": None if a else "memory"}
                                         for f, a in admit.items()}}
     if build is not None:
-        adm["build"] = {"admit": build, "headroom_mb": 0.0}
+        adm["build"] = {"admit": build, "reason": None if build else "memory"}
     return {"state": state, "memory": {"used_mb": 11500.0, "limit_mb": 14336.0},
-            "admission": adm, "suspension": {"active": False, "since": None, "cause": None,
-                                             "sessions_marked": 0},
-            "sessions": [], "leased": [], "evictable": []}
+            "admission": adm, "sessions": [], "leased": [], "evictable": []}
 
 
 class _B3IPS(FakeIPS):
@@ -160,59 +159,3 @@ def test_d2_the_gate_records_the_fact_of_its_last_read() -> None:
 
 
 # --- seed: the real route and the real create agree (B3, server side) -------------------------
-
-
-def test_d2_seed_on_the_real_route_the_gate_admits_what_a_create_admits(monkeypatch: Any) -> None:
-    """The reviewer's EVAL3-2 setting: 80 % used, one released 3000 MB session idle, HOL
-    estimate 2048 MB. A real create evicts the released session and is admitted; the facts
-    must say so, and memscale's gate must then try."""
-    import uuid  # noqa: PLC0415
-
-    from server.app.core.config import Memory  # noqa: PLC0415
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
-    from tests.test_memory_api import _session  # noqa: PLC0415
-    from tests.test_memory_batch3 import _FakeGateway, _monitor, _snap, mp  # noqa: PLC0415
-    from tests.test_round2_fixes_memory import _memory_get  # noqa: PLC0415
-
-    monkeypatch.setitem(mp.SESSION_ESTIMATES_MB, "HOL", 2048)
-    sm = SessionManager()
-    sm.memory = _monitor()
-    sm.memory_management_enabled = True
-    sm.gateway = _FakeGateway()
-    sm._ensure_gateway = lambda: None  # type: ignore[method-assign]  # pylint: disable=protected-access
-
-    class _Thy:
-        created_files: list = []
-
-        def gen_file(self, name: str, deps: Any) -> Any:
-            return type("R", (), {"data": f"{name}.thy", "err": None})()
-
-    sm.thy_init = _Thy()
-    released = _session()
-    released.session_id = uuid.uuid4()
-    released.rss_bytes = 3000 * 1024 * 1024
-    sm._lru[released.session_id] = released  # pylint: disable=protected-access
-    closed: List[bool] = []
-    real_close = released.close
-
-    def close() -> Any:
-        closed.append(True)
-        return real_close()
-
-    released.close = close  # type: ignore[method-assign]
-    sm.memory.read = lambda: _snap(8500 if closed else 11500, 14336)  # type: ignore[method-assign]
-    facts = _memory_get(sm)
-    word = admission.session_admits(facts, "HOL")
-
-    async def create() -> Any:
-        try:
-            return await sm._create_session(["Main"], "HOL", lease_id="L1")  # pylint: disable=protected-access
-        except Exception as exc:  # pylint: disable=broad-exception-caught
-            return exc
-
-    got = asyncio.run(create())
-    created = type(got).__name__ == "MemoryAwareSession"
-    if created:
-        got.close()
-    assert created and closed  # the real create: admitted after evicting the released session
-    assert word is True, facts["admission"]["sessions"]["HOL"]

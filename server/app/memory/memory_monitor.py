@@ -57,8 +57,9 @@ SOURCE_CGROUP_V1 = "cgroup_v1"
 SOURCE_HOST = "host"
 SOURCE_FALLBACK = "fallback"
 
-# Run-time memory tiers. "critical" = the admission rule refuses; "warning" =
-# above Memory.WARNING_THRESHOLD; "unknown" = no reading taken yet.
+# Run-time memory tiers. "critical" = the admission rule refuses (one rule: a create or a build is
+# admitted exactly when the tier is not critical); "warning" = above Memory.WARNING_THRESHOLD;
+# "unknown" = no reading taken yet.
 STATE_OK = "ok"
 STATE_WARNING = "warning"
 STATE_CRITICAL = "critical"
@@ -224,6 +225,35 @@ def proc_matches(pid: int, starttime: Optional[int]) -> bool:
     if starttime is None:
         return True
     return read_starttime(pid) == starttime
+
+
+#: ``PF_EXITING`` in the flags field of /proc/<pid>/stat (include/linux/sched.h).
+_PF_EXITING = 0x4
+#: SIGKILL (signal 9) in the SigPnd/ShdPnd masks of /proc/<pid>/status (bit signal - 1).
+_SIGKILL_BIT = 1 << 8
+
+
+def proc_running(pid: int, starttime: Optional[int]) -> bool:
+    """True only while ``pid`` is listed with ``starttime`` and the kernel does not record it as
+    dying: not a zombie or dead (state ``Z``, ``X``), not exiting (``PF_EXITING``), no SIGKILL
+    pending (``SigPnd``, ``ShdPnd``). The kernel raises the cgroup's OOM-kill count before it
+    queues its SIGKILL (mm/oom_kill.c), so a process seen running after the count was read was
+    not yet the victim of a kill that count holds. Unreadable: False (no sighting)."""
+    fields = process_tree.stat_fields(pid, _PROC_ROOT)
+    try:
+        state, flags, start = fields[0], int(fields[6]), int(fields[19])  # type: ignore[index]
+    except (TypeError, IndexError, ValueError):
+        return False
+    if (starttime is not None and start != starttime) or state in ("Z", "X", "x") \
+            or flags & _PF_EXITING:
+        return False
+    try:
+        with open(f"{_PROC_ROOT}/{pid}/status", "r", encoding="utf-8") as fh:
+            masks = [int(v, 16) for k, _, v in (ln.partition(":") for ln in fh)
+                     if k in ("SigPnd", "ShdPnd")]
+    except (OSError, ValueError):
+        return False
+    return len(masks) == 2 and not any(m & _SIGKILL_BIT for m in masks)
 
 
 def read_rss(pid: int) -> Optional[int]:
@@ -465,18 +495,6 @@ class MemoryMonitor:  # pylint: disable=too-many-instance-attributes
             limit = self.fallback_limit_bytes
         return limit
 
-    def headroom_bytes(self, snapshot: MemorySnapshot, extra_bytes: int = 0) -> Optional[int]:
-        """How far ``can_admit(snapshot, extra_bytes)`` is from refusing, in bytes (negative: it
-        refuses), by the same threshold and floor; None with no known limit (round 2 fixes B3)."""
-        if snapshot.limit_bytes <= 0:
-            return None
-        projected = snapshot.used_bytes + max(0, extra_bytes)
-        room = min(snapshot.limit_bytes * self.pressure_threshold / 100.0 - projected,
-                   snapshot.limit_bytes - projected - self.min_available_bytes)
-        if snapshot.host_available_bytes is not None:
-            room = min(room, snapshot.host_available_bytes - self.min_available_bytes)
-        return int(room)
-
     def oom_kills(self) -> Optional[int]:
         """The cgroup's count of processes the kernel's OOM killer stopped (``memory.events``,
         ``oom_kill``), or None where it cannot be read (cgroup v1, another OS): an optional
@@ -523,26 +541,19 @@ class MemoryMonitor:  # pylint: disable=too-many-instance-attributes
         return snap
 
     def state_for(self, snapshot: MemorySnapshot) -> str:
-        """Tier of a snapshot: critical (the rule refuses with nothing added), warning (at or
-        above the warning threshold), else ok. A create can be refused at ok or warning too: its
-        rule adds the new session's size (RV6-3)."""
+        """Tier of a snapshot: critical (the admission rule refuses: a create or a build would be
+        refused), warning (at or above the warning threshold: a label, nothing acts on it but the
+        sweep's interval), else ok."""
         if not self.can_admit(snapshot):
             return STATE_CRITICAL
         if snapshot.pressure_pct >= self.warning_threshold:
             return STATE_WARNING
         return STATE_OK
 
-    def can_admit(
-        self, snapshot: Optional[MemorySnapshot] = None, extra_bytes: int = 0
-    ) -> bool:
-        """True if there is room for another session under current pressure.
-
-        ``extra_bytes`` (batch 3 budget admission) is what the candidate and
-        the work already in flight are expected to add: admission holds only
-        if usage INCLUDING it stays under the threshold and the floor. A
-        host that is itself under the available floor never admits, whatever
-        the cause (external or not).
-        """
+    def can_admit(self, snapshot: Optional[MemorySnapshot] = None) -> bool:
+        """The admission rule on one reading (no size estimated for the new work): used under the
+        pressure threshold and more than the available floor free; a host that is itself under
+        the available floor never admits, whatever the cause (external or not)."""
         snap = snapshot if snapshot is not None else self.read()
         if (
             snap.host_available_bytes is not None
@@ -551,10 +562,9 @@ class MemoryMonitor:  # pylint: disable=too-many-instance-attributes
             return False  # the host itself is short, whatever the cause
         if snap.limit_bytes <= 0:
             return True
-        projected = snap.used_bytes + max(0, extra_bytes)
         return (
-            projected / snap.limit_bytes * 100.0 < self.pressure_threshold
-            and snap.limit_bytes - projected > self.min_available_bytes
+            snap.used_bytes / snap.limit_bytes * 100.0 < self.pressure_threshold
+            and snap.limit_bytes - snap.used_bytes > self.min_available_bytes
         )
 
     def status_dict(self, snapshot: Optional[MemorySnapshot] = None) -> Dict[str, Any]:
