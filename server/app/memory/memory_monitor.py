@@ -1,7 +1,6 @@
 """Container-aware memory monitor for the session pool.
 
-Memory management used to live in the Scala backend, where it measured the
-gateway JVM heap (`Runtime.getRuntime`). That number is unrelated to where
+The gateway JVM's heap (`Runtime.getRuntime`) is unrelated to where
 Isabelle's memory actually goes: each session is a separate `poly` (ML) OS
 process the JVM cannot see. This monitor instead reads the **container cgroup**
 (`/sys/fs/cgroup/memory.*`), which accounts for every process in the container
@@ -28,7 +27,7 @@ logger = get_logger(__name__)
 _CG_V2_CURRENT = "/sys/fs/cgroup/memory.current"
 _CG_V2_MAX = "/sys/fs/cgroup/memory.max"
 _CG_V2_STAT = "/sys/fs/cgroup/memory.stat"
-_CG_V2_EVENTS = "/sys/fs/cgroup/memory.events"  # its `oom_kill` count (round 2 fixes B1)
+_CG_V2_EVENTS = "/sys/fs/cgroup/memory.events"  # its `oom_kill` count
 _CG_V1_USAGE = "/sys/fs/cgroup/memory/memory.usage_in_bytes"
 _CG_V1_LIMIT = "/sys/fs/cgroup/memory/memory.limit_in_bytes"
 _CG_V1_STAT = "/sys/fs/cgroup/memory/memory.stat"
@@ -38,8 +37,8 @@ _PROC_MEMINFO = "/proc/meminfo"
 # container's files. On a native host the root cgroup has no memory.current /
 # memory.max, so a limit set with `systemd-run --scope -p MemoryMax=…` (or a
 # systemd unit's MemoryMax) lives in the server's own cgroup directory — the
-# gate must read that one or it is blind to the limit (memory-scaling plan
-# review B1, 2026-10-20). Resolved once at monitor start.
+# gate must read that one or it is blind to the limit. Resolved once at monitor
+# start.
 _CG_ROOT = "/sys/fs/cgroup"
 _PROC_SELF_CGROUP = "/proc/self/cgroup"
 
@@ -83,8 +82,8 @@ class MemorySnapshot:
     # True when this container is below its own threshold, the host/VM is
     # below the available floor, AND others use more than the headroom this
     # container was promised (limit x (1 - threshold)): something outside this
-    # server holds the memory (gap G8; review aa860ea S1 — a container that is
-    # itself the pressure is not "external"). None when undecidable.
+    # server holds the memory (a container that is itself the pressure is not
+    # "external"). None when undecidable.
     external_pressure: Optional[bool] = None
 
     @property
@@ -210,7 +209,7 @@ def proc_alive(pid: int) -> bool:
 def read_starttime(pid: int) -> Optional[int]:
     """Process start time (clock ticks since boot, field 22 of /proc/<pid>/stat).
     Together with the pid it identifies ONE process: a pid reused after a
-    prover death carries a different start time (review a96f76d S1)."""
+    prover death carries a different start time."""
     fields = process_tree.stat_fields(pid, _PROC_ROOT)
     try:
         return int(fields[19]) if fields and len(fields) > 19 else None  # state is fields[0]
@@ -387,7 +386,7 @@ def gateway_children_rss(
 ) -> Tuple[int, int]:
     """``(bytes, count)`` of the gateway's descendants that are not plumbing
     (launcher/bash/JVM/bash_process) and not under a prover: the ATP and SMT
-    solvers sledgehammer runs (fill_sorries §1.6). Subtrees rooted at
+    solvers sledgehammer runs. Subtrees rooted at
     ``exclude_pids`` (the sessions' polys) are skipped whole."""
     return atp_rss(gateway_descendants(root_pid, exclude_pids))
 
@@ -498,7 +497,7 @@ class MemoryMonitor:  # pylint: disable=too-many-instance-attributes
     def oom_kills(self) -> Optional[int]:
         """The cgroup's count of processes the kernel's OOM killer stopped (``memory.events``,
         ``oom_kill``), or None where it cannot be read (cgroup v1, another OS): an optional
-        signal with a fallback (round 2 fixes B1; the owner's universality rule)."""
+        signal with a fallback: the memory protection holds where it cannot be read."""
         try:
             with open(_in_own_cgroup(_CG_V2_EVENTS, self.cgroup_dir), encoding="utf-8") as f:
                 for line in f:

@@ -1,5 +1,4 @@
-"""The server's memory facts in words, for both MCP servers (owner decision 3, Part B,
-2026-11-21; split out of memory_advice.py at the source-size gate).
+"""The server's memory facts in words, for both MCP servers.
 
 - ``scope_lines``: which memory ran out (``memory_scope``: ``prover_cap``, ``container`` or
   ``unknown``) and the failing prover's last probe (``heap_mb``, ``rss_mb``, ``probe_age_s``) of a
@@ -13,15 +12,15 @@
   session per field, or a build, on its reading now, and why not). ``admission`` is about a new session or
   a build only; a call on a session the caller holds is never refused for memory, except a
   Sledgehammer call, which starts no solver while memory is critical (503 ``memory_pressure``),
-  and no fact promises that the call's text fits in memory (re-audit MCP3-4).
+  and no fact promises that the call's text fits in memory.
 
 - ``timeout_line``: a timed-out answer (``retry: larger_timeout``) carries the memory tier when
   the call ended (``memory_state``) and the prover's latest heap (``heap_mb``, ``probe_age_s``):
   one line when the tier was critical (a slow run can be memory pressure, not the text). The
   call is never repeated.
 
-Facts only: no line names a time to wait (no timer; the caller reads the memory check first,
-owner decision 3), and none names a server path (decision D4: the agent calls the MCP's tools).
+Facts only: no line names a time to wait (no timer; the caller reads the memory check first),
+and none names a server path (the agent calls the MCP's tools).
 """
 
 from __future__ import annotations

@@ -1,7 +1,6 @@
-"""Memory facts for clients (plan §3.2): the snapshot and tier, builds in
-flight, every pool session with its expiry and attributed memory, and the
-safety net's recent actions (round 2 decision 8, F6) — no lease ids, no
-advice (the MCP words the advice; owner decision D4)."""
+"""Memory facts for clients: the snapshot and tier, builds in flight, every
+pool session with its expiry and attributed memory, and the safety net's
+recent actions — no lease ids, no advice (the MCP words the advice)."""
 
 import asyncio
 from typing import Optional
@@ -34,7 +33,7 @@ _SESSION_FIELDS = (
     "sledgehammer_mb",
     "sledgehammer_peak_mb",
     "sledgehammer_shared_with",
-    "background_since",  # a kept document run (SRV-23)
+    "background_since",  # a kept document run
 )
 
 
@@ -49,7 +48,7 @@ async def memory_status(session_manager: SessionManagerDep, field: Optional[str]
     ``admission`` (whether the server's own rule would admit a new session per field, or a
     build, now). Facts only: the check under the lock decides a call; the safety net is shown
     here only."""
-    facts = await asyncio.to_thread(  # any field (M3)
+    facts = await asyncio.to_thread(  # any field
         session_manager.memory_policy.memory_facts, None, True, field)
     listing = await asyncio.to_thread(session_manager.list_sessions)
     facts["sessions"] = [{k: e.get(k) for k in _SESSION_FIELDS} for e in listing]

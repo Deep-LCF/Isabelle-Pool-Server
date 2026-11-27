@@ -1,5 +1,4 @@
-"""The known limits of the server's sorry check: Isabelle's own blind spots under design (A) of
-the replacement round (owner, 2026-11-24, "Adapte A"; CONTRACT §5).
+"""The known limits of the server's sorry check: Isabelle's own blind spots.
 
 The check reads Isabelle's own two records: per filled hole (a fill row, an interactive
 Sledgehammer suggestion), the oracles of the found proof's own closed theorem; per lemma, after

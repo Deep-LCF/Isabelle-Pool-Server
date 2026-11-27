@@ -1,8 +1,8 @@
-"""L10 of the memory safety net: the kernel's OOM killer follows the ladder (round 2 decision 8,
-brief F3; ``claude-work/2026-11-20-review-round2/EVAL_D8b.md`` §3).
+"""The kernel ranking of the memory safety net (``docs/MEMORY.md`` §9): the kernel's OOM killer
+follows the relief's order.
 
 On Linux the server raises ``oom_score_adj`` of its own processes by class, so that when the host
-(or a cgroup) runs out of memory the kernel kills in the ladder's order:
+(or a cgroup) runs out of memory the kernel kills in this order:
 
 ====================================  =====
 class                                 value
@@ -34,8 +34,8 @@ Universal and best effort: another OS (no ``/proc/self/oom_score_adj``) or a wri
 logs once and goes on; nothing here raises into a call, the sweep or the start. Only the server's
 own descendants are written (the walk from the pid up must reach the server), so a stale or
 foreign pid is never touched. Each value change is recorded in ``safety_net`` (kind
-``oom_score_adj``: ``cls``, ``value``; never the pid, an internal handle: second fix round F4,
-NET3-11); ``table()`` is its section there.
+``oom_score_adj``: ``cls``, ``value``; never the pid, an internal handle); ``table()`` is its
+section there.
 """
 
 from __future__ import annotations
@@ -84,7 +84,7 @@ def _supported(root: str) -> bool:
     _state["supported"] = ok
     if not ok:
         _log_once("unsupported", "oom_score_adj is not available here (no %s/self/oom_score_adj): "
-                  "L10 is off, nothing else changes", root)
+                  "the kernel ranking is off, nothing else changes", root)
     return ok
 
 
@@ -132,13 +132,13 @@ def _refused(root: str, pid: int, cls: str, value: int, start: int) -> None:
     current = _read(root, pid)
     if current is None or current <= value:
         _log_once("denied", "oom_score_adj of pid %s could not be set to %s (permission denied); "
-                  "L10 goes on without it", pid, value)
+                  "the kernel ranking goes on without it", pid, value)
         return
     _written[pid] = (cls, current, start)  # it keeps its higher value
     if _state["mode"] != MODE_RAISE_ONLY:
         _state["mode"] = MODE_RAISE_ONLY
         safety_net.record("oom_score_adj_refused", cls=cls, value=value, current=current,
-                          mode=MODE_RAISE_ONLY)  # no pid: an internal handle (NET3-11)
+                          mode=MODE_RAISE_ONLY)  # no pid: an internal handle
         _log_once("raise_only", "the kernel refused to lower oom_score_adj of pid %s from %s to %s "
                   "(below oom_score_adj_min, set by a privileged writer): from now on values "
                   "are only raised", pid, current, value)
@@ -170,14 +170,14 @@ def _apply(pid: int, cls: str) -> bool:
         failure = _write(root, pid, value)
         if failure is None:
             _written[pid] = (cls, value, start)
-            safety_net.record("oom_score_adj", cls=cls, value=value)  # no pid (NET3-11)
+            safety_net.record("oom_score_adj", cls=cls, value=value)  # no pid
             return True
         if failure == "gone":
             _written.pop(pid, None)
         elif failure == "denied":
             _refused(root, pid, cls, value, start)
         else:
-            _log_once(failure, "oom_score_adj of pid %s could not be set (%s); L10 goes on "
+            _log_once(failure, "oom_score_adj of pid %s could not be set (%s); the kernel ranking goes on "
                       "without it", pid, failure)
         return False
 
@@ -196,7 +196,7 @@ def apply(pid: Any, cls: str) -> bool:
 
 
 def session_class(session: Any) -> str:
-    """The ladder's class of a session: no lease, leased and idle, or leased with an operation."""
+    """The ranking class of a session: no lease, leased and idle, or leased with an operation."""
     if not getattr(session, "leased", False):
         return SESSION_UNLEASED
     return SESSION_LEASED_RUNNING if getattr(session, "in_use", False) else SESSION_LEASED_IDLE

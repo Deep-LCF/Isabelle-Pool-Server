@@ -11,12 +11,12 @@ from .answer_fields import (ANSWER_ERROR, ANSWER_RETRY, ANSWER_STATE, TIMEOUT_HE
                             TIMEOUT_MEMORY_STATE, TIMEOUT_PROBE_AGE)
 
 FOUND = ("True only when a proof was found (a 'Try this:' line) whose own closed theorem holds no "
-         "sorry (design A: Isabelle's oracles of the theorem the proof closes at its subgoal; one "
+         "sorry (Isabelle's oracles of the theorem the proof closes at its subgoal; one "
          "whose theorem holds the `skip_proof` oracle is listed in `rests_on_sorry` instead).")
 OUTCOMES = ("proved | rests_on_sorry (every proof found rests on a theorem that still contains "
             "sorry) | none | timeout | error")
 METHOD = "The first 'Try this:' method text whose own theorem holds no sorry, timing cut."
-RESTS = ("The proofs found that are not offered (design A, owner ii = (a)), each {method: str, "
+RESTS = ("The proofs found that are not offered, each {method: str, "
          "lemmas: [str], reason: str | null}: a proof whose own closed theorem holds the "
          "`skip_proof` oracle (a sorry) has `reason` null and `lemmas` the sorried theorems the walk "
          "of that theorem names (possibly none: a sorry the walk cannot name); a proof that could "
@@ -45,7 +45,7 @@ class SledgehammerResponse(BaseModel):
         default=None, description=OUTCOMES + " | not_run (no open goal: sledgehammer did not "
                                              "run; `error` says why)"
     )
-    preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out (REPL-29)
+    preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out
     method: Optional[str] = Field(default=None, description=METHOD)
     rests_on_sorry: List[Dict[str, Any]] = Field(default_factory=list, description=RESTS)
     error: Optional[str] = Field(default=None, description=ANSWER_ERROR)
@@ -71,10 +71,10 @@ class SledgehammerAtResponse(BaseModel):
     error: Optional[str] = None
     execution_time: float = 0.0
     outcome: Optional[str] = Field(default=None, description=OUTCOMES)
-    preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out (REPL-29)
+    preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out
     method: Optional[str] = Field(default=None, description=METHOD)
     rests_on_sorry: List[Dict[str, Any]] = Field(default_factory=list, description=RESTS)
-    # when every proof found is in rests_on_sorry (third fix round A2): unchanged, and
+    # when every proof found is in rests_on_sorry: unchanged, and
     # change_input (each rests on sorry) or unknown (a check could not run)
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)
     retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)

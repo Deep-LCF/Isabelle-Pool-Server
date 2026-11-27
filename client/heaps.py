@@ -32,8 +32,7 @@ class HeapsMixin(ClientBase):
         header-anchored) — use this instead of a local regex so all consumers
         share one parser. Session-less endpoint: lives at
         /api/v1/parse_theory_header, NOT under /api/v1/sessions/ (posting there
-        matched /sessions/{session_id} and returned 405 — caught by the MCP
-        smoke on 2026-09-27)."""
+        matches /sessions/{session_id} and returns 405)."""
         response = await self._request(
             "POST", "/api/v1/parse_theory_header", json_body={"text": text}
         )

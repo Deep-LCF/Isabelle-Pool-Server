@@ -1,5 +1,5 @@
-(* IPS_Sorry_Check.ML — the sorry check: what a found proof's own theorem rests on (Q1), and what
-   each fact a theory stores rests on (Q3), read from Isabelle's own records. The interactive
+(* IPS_Sorry_Check.ML — the sorry check: what a found proof's own theorem rests on, and what
+   each fact a theory stores rests on, read from Isabelle's own records. The interactive
    Sledgehammer offers only the methods checked_methods finds clean (checked_outcome_lines), and
    the fill job's Sledgehammer leaves out the facts sorry_fact_override names (IPS_Sledgehammer.ML).
 
@@ -7,7 +7,7 @@
      isabelle_pool_server_fill_check    [timeout_s, text]  the found proof `text` replayed at
                                                    the host on a goal of its own, and
                                                    Isabelle's oracles of the theorem
-                                                   it closes (Q1):
+                                                   it closes:
                                                    "checked=1|0", "skip_proof=1|0", one
                                                    "oracle=" line per oracle, one
                                                    "rests_on=" line per sorried theorem
@@ -17,7 +17,7 @@
                                                    be read: ...")
      isabelle_pool_server_fact_records  [statement source]* one line per fact the theory stores;
                                                             then "statement\t<k>\t<names>" per arg
-                                                   (Q3): "fact\t<name>\t
+                                                   "fact\t<name>\t
                                                    <where>\t<oracles>\t<rests_on>" or
                                                    "failed\t<name>\t<where>\t<error>",
                                                    then "complete\t<n>" (n facts) *)
@@ -36,21 +36,21 @@ end;
 structure IPS_Sorry_Check : IPS_SORRY_CHECK =
 struct
 
-(* === Isabelle's two records: a found proof's own theorem (Q1), the stored facts (Q3) ===
+(* === Isabelle's two records: a found proof's own theorem, the stored facts ===
 
-   Design (A) (owner, 2026-11-24: "Adapte A"; the first priority: "stick to the behaviour match
-   the Isabelle"). IPS reads the two records Isabelle itself keeps, and builds no third one.
+   IPS reads the two records Isabelle itself keeps, and builds no third one, so the check
+   behaves as Isabelle does.
    - A `sorry` is the oracle `skip_proof` in a theorem's derivation (skip_proof.ML:28-29,
      36-42). Isabelle reads what a closed theorem rests on with Thm_Deps.all_oracles
      (thm_deps.ML:23-33), the function behind `thm_oracles` (Pure.thy:1385-1393).
-   - Q1, a found proof (a fill row, an interactive suggestion): replayed at its host, it must
+   - A found proof (a fill row, an interactive suggestion): replayed at its host, it must
      close its goal, and the oracles of the theorem it closes are read. That theorem is the
      one Proof.conclude_goal makes (proof.ML:488-505: Thm.close_derivation, which solves the
      sort constraints, thm.ML:1210-1213; an `instance … sorry` arity enters there) and
      `local_qed` hands to the goal's after_qed (proof.ML:1119-1121). No hypothesis is read:
      an `obtain`ed fact, a case fact or a `subgoal` premise is an assumption, and what its
      rule rests on enters only the enclosing goal or the export (obtain.ML:53-71,
-     assumption.ML:150-159), which Q3 reads at the lemma.
+     assumption.ML:150-159), which the stored facts' reading sees at the lemma.
    - The host's own goal also holds what the steps before the found proof rest on (an earlier
      `apply`), which is not the found proof's. So the found proof runs on a goal of its own:
      Isabelle's `subgoal` (subgoal.ML:198-239) without its focus, i.e. Proof.internal_goal
@@ -68,7 +68,7 @@ struct
      proofterm.ML:274-287, 1998-2013): when the found proof uses a fact whose own proof failed,
      the reading raises, as `thm_oracles` says "Malformed proofs" (thm_deps.ML:38-49): "could not
      be read".
-   - Q3, the facts a theory stores (the fill job's final check): the same reading of each one,
+   - The facts a theory stores (the fill job's final check): the same reading of each one,
      in the last command's state. A theorem with no name is not stored (specification.ML:
      409-410), so an unnamed lemma has no record to read.
    - What rests on sorry is named by a walk of the same derivation (Isabelle has no function
@@ -147,7 +147,7 @@ fun local_names thy ctxt =
           | _ => I)
       | Exn.Exn _ => I)) ths) (local_facts thy ctxt) Inttab.empty;
 
-(* Q1: the found proof `text` at host state `st` on a goal of its own (`whole`: every subgoal of
+(* the found proof `text` at host state `st` on a goal of its own (`whole`: every subgoal of
    the host, as a fill row must close them; else subgoal `i`): the theorems it closes *)
 fun own_theorems whole i text st =
   let
@@ -159,7 +159,7 @@ fun own_theorems whole i text st =
       |> filter_out Command_Span.is_ignored;
     (* Sledgehammer's apply-style line is `using <facts> prefer i apply <method>`
        (sledgehammer_proof_methods.ML:230-245): its leading `using` and `prefer` run at the host,
-       so `prefer i` sees every subgoal there; the goal of its own is then subgoal 1 (ROW8-1) *)
+       so `prefer i` sees every subgoal there; the goal of its own is then subgoal 1 *)
     val (lead, body) =
       chop_prefix (fn s => member (op =) ["using", "prefer"] (span_name s)) (spans_of text);
     val prefers = filter (fn s => span_name s = "prefer") lead;
@@ -210,7 +210,7 @@ datatype reading =
 | Not_closed of string  (* the found proof failed at its host: Isabelle's line *)
 | Unreadable of string;  (* the reading raised: a used fact whose own proof failed *)
 
-(* Q1 within `timeout`: Isabelle's oracles of the found proof's own theorems
+(* the found proof's check within `timeout`: Isabelle's oracles of its own theorems
    (Thm_Deps.all_oracles); what rests on sorry is named only when `skip_proof` is there *)
 fun row_reading timeout whole i text st =
   let
@@ -256,7 +256,7 @@ fun fill_check timeout_s text st =
     | Not_closed msg => ["checked=0", "error=" ^ msg]
     | Unreadable msg => ["checked=1", "skip_proof=0", "error=could not be read: " ^ msg]);
 
-(* The interactive check (CONTRACT §4; owner, ii = (a)): each method Sledgehammer found, Q1 on
+(* The interactive check: each method Sledgehammer found, checked as a found proof on
    subgoal `i` of the host, within 10 s in all (the overlay budget's grace is at least 30 s):
    ("clean", "") when its own theorem holds no `skip_proof` (offered); ("rests_on_sorry", the names
    the walk gives, comma-separated, possibly none); ("unchecked", Isabelle's line: it did not close
@@ -282,7 +282,7 @@ fun checked_outcome_lines outcome i st methods printed =
       if k = "clean" then NONE else SOME (k ^ "=" ^ why ^ "\t" ^ m));
   in IPS_Text.outcome_lines outcome clean printed @ others end;
 
-(* Q3 (query isabelle_pool_server_fact_records): Isabelle's record of every fact the theory
+(* query isabelle_pool_server_fact_records: Isabelle's record of every fact the theory
    stores itself, concealed ones left out (a statement's fact is never concealed), read in state
    `st`, one walk for all (shared memo). One line per fact, tab-separated: "fact", its name,
    where its name was bound (a command id and offsets under PIDE, a line here), its oracles and
@@ -317,7 +317,7 @@ fun fact_records st =
 
 (* the names each statement source binds, read with Isabelle's own statement grammar
    (IPS_Strict.goal_names): one line "statement\t<k>\t<names, comma-separated>" per source,
-   so a lemma whose proof failed is still called by its name (seventh round D4) *)
+   so a lemma whose proof failed is still called by its name *)
 fun goal_names st srcs =
   let val thy = Proof_Context.theory_of (Toplevel.context_of st) in
     map_index (fn (k, src) =>
@@ -325,11 +325,11 @@ fun goal_names st srcs =
         space_implode "," (the_default [] (try (IPS_Strict.goal_names thy) src))) srcs
   end;
 
-(* the facts sledgehammer is told to leave out (`del:`; E4 part 2, no solver time on a proof the
+(* the facts sledgehammer is told to leave out (`del:`; no solver time on a proof the
    job could not use): the theory's own facts and the proof's local facts whose record holds
    `skip_proof` (one walk for all), but `this`; a fact whose proof failed is left in. A target the
    job proved still holds its `sorry` in the job's document, so a proof that uses it reads
-   skip_proof anyway: every sorried fact is left out (design A) *)
+   skip_proof anyway: every sorried fact is left out *)
 fun sorry_fact_override bwd_state =
   let
     val ctxt = Proof.context_of bwd_state;

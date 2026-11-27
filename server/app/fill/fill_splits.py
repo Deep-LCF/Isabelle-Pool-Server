@@ -1,8 +1,6 @@
-"""The split stage of a fill job (2026-11-10): a ``sorry`` whose goal splits becomes an
-``apply (intro …)`` skeleton with one ``subgoal sorry`` per leaf; the split pass attacks the
-leaves, and each split row is then closed: kept with its proved leaves, or reverted. Moved out
-of fill_stages.py at its 600-line cap (round 2 of the isolation round, 2026-11-20), with the
-closing rules of that round (re-audit FILL-1, FILL-2)."""
+"""The split stage of a fill job: a ``sorry`` whose goal splits becomes an ``apply (intro …)``
+skeleton with one ``subgoal sorry`` per leaf; the split pass attacks the leaves, and each split
+row is then closed: kept with its proved leaves, or reverted."""
 
 from __future__ import annotations
 
@@ -38,8 +36,8 @@ def split_with_leaves(k: int, methods: List[Optional[str]]) -> str:
     """The split skeleton with the proved leaves closed: ``subgoal`` followed by the leaf's
     proof, whatever its form (``by …``, ``using … by …``, an ``apply … done`` chain or an Isar
     ``proof … qed``; continuation lines indented), ``subgoal sorry`` for the rest. ``methods``
-    is in leaf order and has ``k`` entries. Until audit F3 only ``by`` and ``using`` proofs
-    were written, so a leaf proved otherwise counted as proved and stayed ``sorry``."""
+    is in leaf order and has ``k`` entries. Every form is written, so no leaf counts as proved
+    while its text stays ``sorry``."""
     rows = [SPLIT_INTRO]
     for i in range(max(1, int(k))):
         m = str(methods[i] or "").strip() if i < len(methods) else ""
@@ -51,11 +49,11 @@ def split_with_leaves(k: int, methods: List[Optional[str]]) -> str:
 
 def skeleton_spans(job: Any, bad: List[int]) -> Dict[int, Tuple[int, int]]:
     """Where each split skeleton's leaves lie in the second pass's text (``job.split_pass_text()``:
-    the submitted text with only the split skeletons in, owner D2):
+    the submitted text with only the split skeletons in):
     ``{split target index: (first line, last line)}``, 1-based. A replacement moves every
-    target after it (document order) down by the lines it adds (audit F4). A skeleton's ``subgoal``
+    target after it (document order) down by the lines it adds. A skeleton's ``subgoal``
     lines are the ones after the split ``sorry``'s own line, up to its ``done``: the text's own
-    ``subgoal sorry`` on that line (one-line apply style) is not a leaf (re-audit G4)."""
+    ``subgoal sorry`` on that line (one-line apply style) is not a leaf."""
     splits = {r.target.index for r in job.results if r.stage == STAGE_SPLIT}
     reps = {r.target.index: r.replacement for r in job.results
             if r.replacement and r.target.index in splits}  # only the skeletons are in that text
@@ -74,7 +72,7 @@ def skeleton_spans(job: Any, bad: List[int]) -> Dict[int, Tuple[int, int]]:
 
 def split_leaves(leaves: List[Any], spans: Dict[int, Tuple[int, int]]) -> List[Any]:
     """The second pass's targets: the ``subgoal`` sorries inside a split skeleton. The text's
-    own ``subgoal sorry`` lines (first-pass targets) are not leaves (audit F4)."""
+    own ``subgoal sorry`` lines (first-pass targets) are not leaves."""
     return [t for t in leaves if any(a <= t.line <= b for a, b in spans.values())]
 
 
@@ -83,8 +81,8 @@ def leaf_methods_by_split(
 ) -> Dict[int, List[Optional[str]]]:
     """Each split target's leaf methods, from the leaves inside its own skeleton (``spans``),
     in leaf order and padded to its K. Returns ``{split target index: [method or None] * K}``.
-    Until audit F4 the leaves were dealt out by count, so a text's own ``subgoal sorry`` lines
-    took a split's results."""
+    The leaves are matched by line, not dealt out by count, so a text's own ``subgoal sorry``
+    lines never take a split's results."""
     out: Dict[int, List[Optional[str]]] = {}
     for sr in split_results:
         k = max(1, int(getattr(sr, "split_k", 1) or 1))
@@ -138,7 +136,7 @@ def finish_split(result: Any, leaf_methods: List[Optional[str]], first_fail_reas
 
 def unsplit(result: Any, why: str = DEADLINE, by: Optional[Enum] = CheckCause.MAX_TOTAL_S) -> None:
     """A split whose leaves were never tried: back to the hammer's verdict, which it was, with
-    the hammer step's own reason when it had one (re-audit FILL-7); ``by`` cut the leaves (C3)."""
+    the hammer step's own reason when it had one; ``by`` cut the leaves."""
     step = result.per_subgoal[0] if result.per_subgoal else None
     result.stage, result.replacement, result.cut_by = STAGE_HAMMER, None, by
     result.outcome = step.outcome if step is not None else "none"
@@ -149,17 +147,17 @@ def unsplit(result: Any, why: str = DEADLINE, by: Optional[Enum] = CheckCause.MA
 def close_split(result: Any, leaves: List[Any], methods: List[Optional[str]],
                 why: Optional[str], by: Optional[Enum] = None) -> None:
     """Close a split row once its pass has ended, or was cut (``why``: the budget, a cancel, the
-    job's error; ``by``, its ``fill_ends`` word: the row's and its untried leaves' ``cut_by``, C3).
+    job's error; ``by``, its ``fill_ends`` word: the row's and its untried leaves' ``cut_by``).
     No leaf tried: back to the hammer's verdict (``unsplit``). Else the skeleton is kept with its
     proved leaves, or reverted when none was proved (``finish_split``). A leaf not tried says
     why, and so does the row: a split with untried leaves never reads as "none proved", which
-    would mean tried and failed (re-audit FILL-2)."""
+    would mean tried and failed."""
     untried = [lr for lr in leaves if not tried(lr)]
     if why is None or not untried:
         finish_split(result, methods, None)
         result.cut_by = None
         return
-    result.untried_why, result.cut_by = why, by  # a later close keeps them (fill_final, FILL6-4)
+    result.untried_why, result.cut_by = why, by  # a later close keeps them (fill_final)
     for lr in untried:
         if lr.reason is None:
             lr.reason, lr.cut_by = f"{why} before this leaf was tried", by
@@ -188,9 +186,9 @@ def methods_of(result: Any, leaves: List[Any]) -> List[Optional[str]]:
 
 def reclose(job: Any, result: Any, why: str, by: Optional[Enum] = None) -> None:
     """Close (again) a split row with the leaves known now, its late results included: a cancel
-    or an error before the split pass closed it, or a leaf's step that answered after the cancel
-    (re-audit FILL-1). No leaf known (the reload never ran): back to the hammer's verdict, so
-    ``patched_text`` never holds a skeleton Isabelle did not check. ``by``: ``why``'s word (C3)."""
+    or an error before the split pass closed it, or a leaf's step that answered after the cancel.
+    No leaf known (the reload never ran): back to the hammer's verdict, so ``patched_text`` never
+    holds a skeleton Isabelle did not check. ``by``: ``why``'s word."""
     leaves = list((getattr(job, "leaves_by_split", None) or {}).get(result.target.index, []))
     if not leaves:
         unsplit(result, why, by)

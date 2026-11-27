@@ -8,10 +8,10 @@ _P = "ISABELLE_MCP_LSP_"
 
 class Config:
     # Where the running Isabelle Pool Server lives.
-    # The Pool Server URL. `..._GYM_URL` is the pre-2026-11 name and still read.
+    # The Pool Server URL. `..._GYM_URL` is the project's earlier name and still read.
     SERVER_URL: str = env_str(_P, "SERVER_URL", env_str(_P, "GYM_URL", "http://localhost:8000"))
     GYM_URL: str = SERVER_URL
-    # The server's Unix socket, when it listens on one (ISABELLE_SERVER_UDS, SRV-32); requests
+    # The server's Unix socket, when it listens on one (ISABELLE_SERVER_UDS); requests
     # then go through it and SERVER_URL only names the host. Empty: TCP to SERVER_URL.
     SERVER_UDS: str = env_str(_P, "SERVER_UDS", "")
     DEFAULT_FIELD: str = env_str(_P, "FIELD", "HOL")
@@ -21,7 +21,7 @@ class Config:
     # image named) instead of DEFAULT_FIELD. A file importing
     # "HOL-Computational_Algebra.Computational_Algebra" then starts on that
     # image (seconds) rather than loading its theories from source into the
-    # HOL image (minutes; isabelle_open used to time out). An image the server
+    # HOL image (minutes; isabelle_open can time out). An image the server
     # does not have is built on first use, inside the acquire: prebuild the
     # big ones (`deploy/setup.sh --build-heaps`). Opt-in.
     FIELD_FROM_IMPORTS: bool = env_bool(_P, "FIELD_FROM_IMPORTS", False)
@@ -40,7 +40,7 @@ class Config:
     SCRATCH_POOL_SIZE: int = env_int(_P, "SCRATCH_POOL_SIZE", 4)
     # Max seconds a caller waits for a scratch slot once the pool is at its cap
     # (a legitimate wait is one other candidate's verification); expiry raises a
-    # clear error instead of hanging forever (Bug 17 / audit MCP-1).
+    # clear error instead of hanging forever.
     SCRATCH_WAIT_TIMEOUT: float = env_float(_P, "SCRATCH_WAIT_TIMEOUT", ATTEMPT_TIMEOUT + 60.0)
 
     # Warm scratch sessions idle longer than this are closed on the next
@@ -51,10 +51,10 @@ class Config:
     # this many seconds without a tool call.
     ADVICE_IDLE_S: int = env_int(_P, "ADVICE_IDLE_S", 120)
 
-    # Idle release (owner decision M8): a connection with no tool call for this many seconds
+    # Idle release: a connection with no tool call for this many seconds
     # has its file sessions released (as when its MCP session ends; the server ends a fill job
-    # with the lease); its next call says so and starts fresh. Default 0 = off (owner,
-    # 2026-11-21: off until the soft release with resume, D5, replaces it). Off, a held lease
+    # with the lease); its next call says so and starts fresh. Default 0 = off (until a soft
+    # release with resume replaces it). Off, a held lease
     # lives until the server's lease reaper (ISABELLE_MAX_LEASE_AGE after its last use, 7200 s
     # by default), also for a streamable-HTTP client that stops without a DELETE.
     IDLE_RELEASE_S: float = env_float(_P, "IDLE_RELEASE_S", 0.0)
@@ -64,7 +64,7 @@ class Config:
     # The per-call `destroy` argument on isabelle_close overrides this.
     CLOSE_DESTROYS: bool = env_bool(_P, "CLOSE_DESTROYS", False)
 
-    # fill_sorries (plan 2026-10-18 §1.5): per-sorry sledgehammer budget and the
+    # fill_sorries: per-sorry sledgehammer budget and the
     # job's wall budget (server-side defaults ISABELLE_FILL_TIMEOUT_S / _MAX_TOTAL_S);
     # how long isabelle_fill_sorries waits before returning the partial state with
     # `continuing: true` — keep PATIENCE_S <= the MCP client's tool timeout - 60 —

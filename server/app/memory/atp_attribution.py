@@ -1,4 +1,4 @@
-"""ATP attribution for sledgehammer runs (fill_sorries plan §1.6, review B4).
+"""ATP attribution for sledgehammer runs.
 
 The ATP/SMT solvers sledgehammer spawns are descendants of the gateway JVM
 (ML's bash goes through Scala: JVM -> bash_process -> bash -> solver, each
@@ -33,7 +33,7 @@ class AtpAttribution:
     def sample_sledgehammer_rss(self) -> Optional[int]:
         """Bytes held right now by the gateway's descendants that are neither
         plumbing nor a session's poly (the ATPs); None without a gateway. The
-        same walk ranks them for the kernel (L10: solvers 1000, ``oom_ranking``)."""
+        same walk ranks them for the kernel (solvers 1000, ``oom_ranking``)."""
         gw = self.host.gateway
         proc = getattr(gw, "process", None)
         if proc is None:
@@ -42,7 +42,7 @@ class AtpAttribution:
         if root is None:
             return None
         tree = gateway_descendants(int(root), self.host.prover_pids())
-        oom_ranking.rank_gateway_tree(tree)  # best effort, never raises (F3)
+        oom_ranking.rank_gateway_tree(tree)  # best effort, never raises
         total, _count = atp_rss(tree)
         return total
 
@@ -70,8 +70,8 @@ class AtpAttribution:
             yield
         except asyncio.CancelledError:
             # the solvers of a cancelled step live on until their own timeout:
-            # the caller clears the attribution when the future completes
-            # (review 260d78d S3); the sampler stops here all the same
+            # the caller clears the attribution when the future completes;
+            # the sampler stops here all the same
             cancelled = True
             raise
         finally:

@@ -19,15 +19,15 @@ from ._base import BASE_URL, ClientBase, extract_theory_name, raise_for_answer
 
 # How long the client waits beyond the request budget of verify_chunk. It must cover the
 # server's worst case past the budget, or the client gives up first on a call the server
-# finishes (CLI-2; REPL-11): two post-report probes (2 x 20 s at the default
+# finishes: two post-report probes (2 x 20 s at the default
 # ISABELLE_REPL_SUBGOALS_TIMEOUT), the server's grace (10 s), the request hooks (the death
 # check's session_phase up to 5 s, the memory probe up to 15 s), plus a margin. The client
 # imports nothing from the server; tests/test_client_verify_chunk_grace.py checks the sum.
 VERIFY_CHUNK_GRACE_S = 90.0
 # The server's wait for one call past its budget: the lock wait and the run each allow
 # report_call_wait_s(t) = t + 2 x (probe budget + 2 snapshot waits) + grace (90 s at the
-# defaults), plus the hooks. A client that gave up sooner saw a bare ReadTimeout instead of
-# the server's 409 or 504 answer (caller-reporting G46). The client imports nothing from the
+# defaults), plus the hooks. A client that gives up sooner sees a bare ReadTimeout instead of
+# the server's 409 or 504 answer. The client imports nothing from the
 # server; tests/test_client_verify_chunk_grace.py ties these to the server's values.
 SERVER_CALL_MARGIN_S = VERIFY_CHUNK_GRACE_S
 HOOKS_MARGIN_S = 30.0
@@ -46,9 +46,9 @@ def sledgehammer_wait_s(timeout_s: float) -> float:
 
 
 
-#: How long past a big-step request's own ``timeout`` the client waits for its answer (round 2
-#: fixes C1, re-audit BIG2-4). The server answers a build that timed out only after it has
-#: killed the build's process group and reaped it (``build_verify.kill_build_tree``: SIGTERM,
+#: How long past a big-step request's own ``timeout`` the client waits for its answer. The
+#: server answers a build that timed out only after it has killed the build's process group
+#: and reaped it (``build_verify.kill_build_tree``: SIGTERM,
 #: then SIGKILL, then a reap bounded by 30 s), and the answer (200 ``larger_timeout``, 503
 #: ``bigstep_time_cut``) must reach the caller instead of a client timeout. At least that kill
 #: bound, with room for the request's own setup.
@@ -246,7 +246,7 @@ class ExecutionMixin(ClientBase):
         ``probe_age_s`` (see the module docstring).
 
         ``success`` and ``outcome == "proved"`` only for a suggestion whose own closed theorem
-        holds no ``sorry`` (design A: Isabelle's oracles of the theorem the suggestion closes at
+        holds no ``sorry`` (Isabelle's oracles of the theorem the suggestion closes at
         its subgoal, read as ``thm_oracles`` reads them; a sorry is the oracle ``skip_proof``);
         ``method`` is the first such one. An ``apply`` or ``prefer i apply`` suggestion (a goal
         with two or more subgoals) is checked on its subgoal as a ``by`` is. What the goal
@@ -268,7 +268,7 @@ class ExecutionMixin(ClientBase):
         """
         # Grace covers both the prover run AND time queued on the server-wide
         # sledgehammer semaphore (requests wait there before the ML call starts).
-        http_timeout = sledgehammer_wait_s(timeout_s)  # G46
+        http_timeout = sledgehammer_wait_s(timeout_s)
         response = await self._request(
             "POST",
             f"{BASE_URL}/{session_id}/sledgehammer",
@@ -320,16 +320,16 @@ class ExecutionMixin(ClientBase):
         ``n``, ``eta_s``, ``queue_position``; poll with :meth:`fill_status`.
         409 ``fill_in_flight`` while a job runs on the session.
 
-        Each proof found is checked before its row says ``proved`` (FILL2-10; design A, owner
-        2026-11-24): Isabelle accepts it at its place, and its own closed theorem rests on no
-        oracle. One that rests on ``sorry`` (a sorry lemma, by name or through the simpset, a
-        ``have … sorry`` fact, ``instance … sorry``, or another target of this job, which still
-        has ``sorry`` in the job's document) is ``rests_on_sorry``, and ``rests_on`` names the
-        sorried theorems; one whose check could not run is ``error`` with the reason;
-        ``patched_text`` never holds either. One that rests on another oracle (``eval``,
-        ``normalization``) is proved, as Isabelle accepts it, and ``oracles`` names it (owner D3). A row never waits on
-        another row. An assumption a proof uses (an ``obtain … sorry`` fact, a case premise of a
-        rule resting on ``sorry``) is no oracle of the proof's theorem: the row is proved, as
+        Each proof found is checked before its row says ``proved``: Isabelle accepts it at its
+        place, and its own closed theorem rests on no oracle. One that rests on ``sorry`` (a
+        sorry lemma, by name or through the simpset, a ``have … sorry`` fact, ``instance …
+        sorry``, or another target of this job, which still has ``sorry`` in the job's
+        document) is ``rests_on_sorry``, and ``rests_on`` names the sorried theorems; one whose
+        check could not run is ``error`` with the reason; ``patched_text`` never holds either.
+        One that rests on another oracle (``eval``, ``normalization``) is proved, as Isabelle
+        accepts it, and ``oracles`` names it. A row never waits on another row. An assumption a
+        proof uses (an ``obtain … sorry`` fact, a case premise of a rule resting on ``sorry``) is
+        no oracle of the proof's theorem: the row is proved, as
         Isabelle accepts the step. When the job ends by itself, by a DELETE, or with only a
         helper session lost, ``patched_text`` is loaded once in the job's own session (no load
         starts past ``max_total_s``, or once the job's prover died of memory): each row says ``confirmed`` (true: the
@@ -432,7 +432,7 @@ class ExecutionMixin(ClientBase):
         }
         if dependencies:
             payload["dependencies"] = dependencies
-        return await self._request(  # the server answers a timed-out build after its kill (C1)
+        return await self._request(  # the server answers a timed-out build after its kill
             "POST",
             f"{BASE_URL}/bigstep",
             json_body=payload,

@@ -6,8 +6,8 @@
 # lifetime equals the server's lifetime):
 #
 #   1. Component registration into the (possibly stale) isabelle_user_data
-#      volume — docs/ISSUES.md Bug 7. Admin/init is a fast no-op when the
-#      volume is already registered.
+#      volume, which shadows the image build's registration. Admin/init is a
+#      fast no-op when the volume is already registered.
 #   2. ML heap cap + JVM GC logging in the Isabelle user settings file
 #      (Admin/ensure_settings.sh; idempotent, knob ISABELLE_ML_MAXHEAP_MB).
 #   3. exec python -m server.app.main

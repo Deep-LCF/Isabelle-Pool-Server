@@ -3,13 +3,13 @@
 # DESCRIPTION: register the Isabelle Pool Server REPL component (server/repl)
 # and its py4j/spliff contribs with Isabelle. Idempotent and cheap when already
 # done: the container entrypoint runs it on EVERY start, because a pre-existing
-# isabelle_user_data volume shadows whatever registration the image build did
-# (docs/ISSUES.md Bug 7); deploy/native_setup.sh runs it once on a host.
+# isabelle_user_data volume shadows whatever registration the image build did;
+# deploy/native_setup.sh runs it once on a host.
 #
 # Layout assumption: this file is <repo>/server/repl/Admin/init; Isabelle is
-# $ISABELLE_HOME (default /opt/isabelle, else `isabelle` on PATH). The REPL
-# component used to live at <repo>/repl (before 2026-09-27); stale
-# registrations of that path are removed here so older volumes migrate.
+# $ISABELLE_HOME (default /opt/isabelle, else `isabelle` on PATH). Older
+# volumes may register the REPL component at its former path <repo>/repl;
+# those stale registrations are removed here so the volumes migrate.
 
 set -euo pipefail
 

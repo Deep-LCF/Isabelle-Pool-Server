@@ -6,7 +6,7 @@ from ..common.memory_advice import ToolNames
 
 _P = "ISABELLE_MCP_"
 
-# How THIS server names the actions the memory advice refers to (plan §2.C, D4).
+# How THIS server names the actions the memory advice refers to.
 TOOLS = ToolNames(
     release_idle="close_theory()",
     close="close_theory()",
@@ -18,10 +18,10 @@ TOOLS = ToolNames(
 
 class Config:
     # Where the running Isabelle Pool Server lives.
-    # The Pool Server URL. `..._GYM_URL` is the pre-2026-11 name and still read.
+    # The Pool Server URL. `..._GYM_URL` is the older name and still read.
     SERVER_URL: str = env_str(_P, "SERVER_URL", env_str(_P, "GYM_URL", "http://localhost:8000"))
     GYM_URL: str = SERVER_URL
-    # The server's Unix socket, when it listens on one (ISABELLE_SERVER_UDS, SRV-32); requests
+    # The server's Unix socket, when it listens on one (ISABELLE_SERVER_UDS); requests
     # then go through it and SERVER_URL only names the host. Empty: TCP to SERVER_URL.
     SERVER_UDS: str = env_str(_P, "SERVER_UDS", "")
     DEFAULT_FIELD: str = env_str(_P, "FIELD", "HOL")
@@ -39,11 +39,11 @@ class Config:
     # reminders after this many seconds without a tool call.
     ADVICE_IDLE_S: int = env_int(_P, "ADVICE_IDLE_S", 120)
 
-    # Idle release (owner decision M8): a connection with no tool call for this many seconds
+    # Idle release: a connection with no tool call for this many seconds
     # has its theory session closed (as when its MCP session ends); its next call says so.
-    # Default 0 = off (owner, 2026-11-21: off until the soft release with resume, D5, replaces
-    # it). Off, a held lease lives until the server's lease reaper (ISABELLE_MAX_LEASE_AGE
-    # after its last use, 7200 s by default).
+    # Default 0 = off, until a soft release with resume replaces it. Off, a held lease
+    # lives until the server's lease reaper (ISABELLE_MAX_LEASE_AGE after its last use,
+    # 7200 s by default).
     IDLE_RELEASE_S: float = env_float(_P, "IDLE_RELEASE_S", 0.0)
 
     # Transport: "stdio" (local) or "streamable-http" (remote).

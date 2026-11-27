@@ -20,7 +20,7 @@ class Repl_Result() {
   private var text_in_node = false
 
   /** The call's text is in the node when it returns: a step inserted it and nothing rolled it
-   *  back (round 3 W-round review IR-60). False for a step that timed out, one the strict mode
+   *  back. False for a step that timed out, one the strict mode
    *  rolled back, one after `end` (nothing inserted), and every call that is not a step. Python
    *  reads a failed step's flags from the node only when this is true. */
   def in_node(): Boolean = text_in_node
@@ -32,7 +32,7 @@ class Repl_Result() {
 
   /** A step inserted its text (it may have been discarded since: `in_node` says). False when
    *  nothing was inserted: after `end`, a refused header or name. Python says which state the
-   *  call left (caller-reporting, owner 2026-11-17). */
+   *  call left. */
   def inserted(): Boolean = text_inserted
 
   /** A step's wall budget expired, so its text was discarded: a larger timeout may help. */
@@ -47,13 +47,13 @@ class Repl_Result() {
   def add_error(message: String): Unit =
     if (message.nonEmpty) message_buffer.append(ErrorMessage(message))
 
-  /** A warning is not an error (REPL-25, D9): it stays out of the error buffer and keeps
+  /** A warning is not an error: it stays out of the error buffer and keeps
    *  its severity in `messages_json`. */
   def add_warning(message: String): Unit =
     if (message.nonEmpty) message_buffer.append(WarningMessage(message))
 
   /** The PIDE status of one of the call's own commands ("ok", "failed", "running",
-   *  "unprocessed"), in source order (D9 with I-4 (d)). */
+   *  "unprocessed"), in source order. */
   def add_status(status: String): Unit = status_buffer.append(status)
 
   def clear(): Unit = {
@@ -106,11 +106,11 @@ class Repl_Result() {
 /**
  * Thread-safe wrapper around Repl_Result using ThreadLocal storage.
  *
- * RATIONALE (P0 fix): The previous implementation used a single shared
- * `var current_result` across the entire JVM.  When two Python sessions
- * called into the Scala gateway concurrently (via separate ThreadedBackend
- * worker threads), one session's `reset()` would wipe the result being
- * accumulated by another session, causing silent output corruption.
+ * RATIONALE: with a single shared `var current_result` across the entire
+ * JVM, two Python sessions calling into the Scala gateway concurrently (via
+ * separate ThreadedBackend worker threads) would interfere: one session's
+ * `reset()` would wipe the result being accumulated by another session,
+ * causing silent output corruption.
  *
  * By storing the current result in a ThreadLocal, each worker thread gets
  * its own isolated Repl_Result instance, which matches the 1-thread-per-

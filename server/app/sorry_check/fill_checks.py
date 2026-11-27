@@ -1,12 +1,11 @@
-"""A found proof is used only when Isabelle's record of it holds no ``sorry`` (FILL2-10; owner,
-2026-11-21: "a lemma should never be proven by some lemma that contains sorry"; design A of the
-replacement round, owner 2026-11-24: "Adapte A", reading Q1).
+"""A found proof is used only when Isabelle's record of it holds no ``sorry``: a lemma is never
+proven by a lemma that contains ``sorry``.
 
 Every proof a fill job finds (try0, sledgehammer, the isar retry, a split leaf) is checked before
 its row says ``proved``: the exact text ``patched_text`` would hold is replayed at the target's
 host, in the same session operation as the step that found it, and the oracles of the found
 proof's own closed theorem are read (``IPS_Sorry_Check.fill_check``; Scala
-``fill_check_at_command_json``; the answer's fields: CONTRACT §1, parsed here once, in
+``fill_check_at_command_json``; the answer's fields are parsed here once, in
 ``step_verdict``).
 
 - No oracle: the proof is used.
@@ -16,7 +15,7 @@ proof's own closed theorem are read (``IPS_Sorry_Check.fill_check``; Scala
   ``patched_text`` never holds the proof. A proof that uses another target of this job reads so
   too: that target still has ``sorry`` in the job's document. No row waits on another row.
 - Another oracle than ``skip_proof`` (``eval``, ``normalization``; the permissive mode): Isabelle
-  accepts the proof, so the row is proved and ``oracles`` names it (owner D3, seventh round).
+  accepts the proof, so the row is proved and ``oracles`` names it.
 - A found proof that failed at its host, or a reading that raised (a used fact whose own proof
   failed: "could not be read"): the row is not proved (``error``), and its reason keeps
   Isabelle's line.
@@ -54,7 +53,7 @@ class _CheckQuery(Protocol):  # pylint: disable=too-few-public-methods
 
 def run_check(session: Any, host_index: int, text: str, timeout_s: float) -> Dict[str, Any]:
     """The backend's check of ``text`` at ``host_index``. Runs in the operation's thread, right
-    after the step that found the proof. A poisoned session still ends the job (SRV-28); any
+    after the step that found the proof. A poisoned session still ends the job; any
     other failure is a check that could not run."""
     try:
         queries: _CheckQuery = session.fill_queries
@@ -99,7 +98,7 @@ def with_step_check(session: Any, job: Any, target: Any, subgoal: int, reply: An
 
 
 class StepVerdict(NamedTuple):
-    """What the check of one found proof says (CONTRACT §1): ``outcome`` is ``proved``,
+    """What the check of one found proof says: ``outcome`` is ``proved``,
     ``rests_on_sorry`` or ``error``; ``rests_on`` the sorried theorems the walk names; ``why`` the
     words for the row's reason ("" when proved)."""
 
@@ -107,16 +106,16 @@ class StepVerdict(NamedTuple):
     outcome: str
     rests_on: List[str]
     why: str
-    oracles: List[str] = []  # another oracle than skip_proof that a proved proof rests on (owner D3)
+    oracles: List[str] = []  # another oracle than skip_proof that a proved proof rests on
 
 
 def step_verdict(check: Any) -> StepVerdict:
-    """The one parse of the check's answer (CONTRACT §1). An answer that does not carry the
+    """The one parse of the check's answer. An answer that does not carry the
     reading's fields (``checked``, ``skip_proof``, ``oracles``) is no verdict: not proved."""
     if not isinstance(check, dict):
         return StepVerdict(False, OUTCOME_ERROR, [], "could not be checked for sorry (no check ran)")
     if check.get("error"):
-        err = str(check["error"])  # fill_check's "could not be read: …" says it already (ROW8-4)
+        err = str(check["error"])  # fill_check's "could not be read: …" says it already
         return StepVerdict(False, OUTCOME_ERROR, [], err if err.startswith("could not be read")
                            else f"could not be checked for sorry ({err})")
     skip, oracles = check.get("skip_proof"), check.get("oracles")
@@ -130,7 +129,7 @@ def step_verdict(check: Any) -> StepVerdict:
         what = f"{', '.join(names)}, which still contains sorry" if names else UNNAMED_SORRY
         return StepVerdict(False, OUTCOME_RESTS_ON_SORRY, names, f"rests on {what}{also}")
     # another oracle (`eval`, `normalization`; the permissive mode): Isabelle accepts the proof and
-    # records the oracle, so the row is proved and names it (owner D3, seventh round; ROW8-2)
+    # records the oracle, so the row is proved and names it
     return StepVerdict(True, SH_PROVED, [], "", other)
 
 
@@ -164,7 +163,7 @@ def judge(row: Any, check: Optional[Dict[str, Any]], text: str, who: str) -> Opt
     ``check`` must be the check of exactly ``text``."""
     v = step_verdict(check)
     if v.proved:
-        row.oracles = list(v.oracles)  # the used proof's other oracles, named (owner D3)
+        row.oracles = list(v.oracles)  # the used proof's other oracles, named
         return None
     row.rests_on = sorted(set(row.rests_on) | set(v.rests_on))
     return f"{who} found a proof ({brief(text)}) that {v.why}; it is not used"
@@ -214,8 +213,8 @@ def mark_proved(row: Any) -> None:
 
 
 def row_fields(row: Any) -> Dict[str, Any]:
-    """The row's check fields for the status body (CONTRACT §3): ``rests_on``, the sorried
+    """The row's check fields for the status body: ``rests_on``, the sorried
     theorems its refused proofs used; ``confirmed``, the final load's word on its proof;
-    ``oracles``, another oracle than skip_proof its used proof rests on (owner D3)."""
+    ``oracles``, another oracle than skip_proof its used proof rests on."""
     return {"rests_on": list(row.rests_on), "confirmed": getattr(row, "confirmed", None),
             "oracles": list(getattr(row, "oracles", []) or [])}

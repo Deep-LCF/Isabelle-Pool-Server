@@ -2,7 +2,7 @@
 
 Tools wrap PoolAsyncClient only — no direct HTTP, no server-core edits.
 State is keyed by MCP connection and canonical FILE PATH (the agent never sees
-session ids; two connections of one process never share a session, verify finding M3).
+session ids; two connections of one process never share a session).
 
 SYNC MODEL (copied buffer): the MCP never writes files. Every file-scoped tool
 re-reads the file from disk first; if it changed on disk since the last sync,
@@ -10,7 +10,7 @@ the new text is pushed to the file's session via load_document(report=true)
 before answering. Execution tools (multi_attempt/run_code) run on WARM SCRATCH
 sessions and never touch the file session. A tool that reads the file session's
 document goes through ``pool.read``: in a fill job's split pass that document is the
-job's text, not the file, and the read answers ``fill_in_flight`` (re-audit MCP-4).
+job's text, not the file, and the read answers ``fill_in_flight``.
 
 POSITIONS: all lines/columns are 1-based; columns are UTF-16 units (LSP
 convention, same as editors and the server's report ranges).
@@ -61,11 +61,11 @@ LOAD_HIDDEN = ("report",)
 
 
 def _verdict(load: Dict[str, Any], lost: str = LOST_FILE) -> Dict[str, Any]:
-    """The load's own answer beside its report (caller-reporting M6): every field the server set
+    """The load's own answer beside its report: every field the server set
     but ``LOAD_HIDDEN``, only those set (not null, not an empty text or list: a load with a
     report has an empty ``output``). It wins over a field of the same name the tool took from
     the report: a strict refusal reset the document after a clean report. A discarded session
-    (its prover died; the MCP dropped it, MCP4-1) gets ``lost`` as advice."""
+    (its prover died; the MCP dropped it) gets ``lost`` as advice."""
     out = {k: v for k, v in load.items() if k not in LOAD_HIDDEN and v not in (None, "", [])}
     advice = [lost] if load.get("state") == "discarded" else []
     advice += prover_end_lines(load)  # a dead prover's fields in words
@@ -105,7 +105,7 @@ async def isabelle_open(
         "error": rep.get("error"),
         **_verdict(binding.last_load),
     }
-    if heap_session is not None and heap_session != binding.heap_session:  # M19: not silent
+    if heap_session is not None and heap_session != binding.heap_session:  # not silent
         out["note"] = (f"the file was already open on heap {binding.heap_session!r}, so "
                        f"{heap_session!r} was not used: isabelle_close it first to rebind")
     return _j(out)
@@ -409,7 +409,7 @@ async def isabelle_multi_attempt(
         async with sem:
             try:
                 # The bracket ALWAYS returns the scratch slot (also on cancellation)
-                # — see ScratchPool.scratch_session (Bug 17 / audit MCP-1).
+                # — see ScratchPool.scratch_session.
                 rep_result = await pool.scratch.with_scratch(
                     key, lambda sid, lease: c.load_document(
                         sid, prefix + candidate, report=True, timeout=budget, lease_id=lease))
@@ -425,7 +425,7 @@ async def isabelle_multi_attempt(
                             "status": cmd.get("status"),
                             "messages": msgs,
                         })
-                return {  # the load's own verdict first: a strict refusal had a clean report (M8)
+                return {  # the load's own verdict first: a strict refusal has a clean report
                     "candidate": candidate,
                     "success": rep_result.get("success", rep.get("success")),
                     "proof_open": rep.get("proof_open"),
@@ -436,11 +436,11 @@ async def isabelle_multi_attempt(
                     **_verdict(rep_result, SCRATCH_DISCARDED),
                 }
             except httpx.HTTPStatusError as e:
-                if is_not_found(e):  # the warm session was gone: not repeated (M3)
+                if is_not_found(e):  # the warm session was gone: not repeated
                     return {"candidate": candidate, **scratch_gone(e, SCRATCH_TOOLS)}
                 # A memory 503 (the scratch create is the gated call) becomes the
-                # structured candidate: error=memory_pressure + advice (review d2bc679 B1),
-                # on the caller's own sessions (its connection, M3).
+                # structured candidate: error=memory_pressure + advice,
+                # on the caller's own sessions (its connection).
                 return {
                     "candidate": candidate,
                     **translate_http_error(
@@ -503,10 +503,10 @@ async def isabelle_run_code(
             "proof_open": rep.get("proof_open"),
             "used_sorry": rep.get("used_sorry"),
             "failed": bad,
-            **_verdict(result, SCRATCH_DISCARDED),  # the contract's words (MCP4-1)
+            **_verdict(result, SCRATCH_DISCARDED),  # the contract's words
         })
     except httpx.HTTPStatusError as e:  # advice on the caller's own sessions (see multi_attempt)
-        if is_not_found(e):  # the warm session was gone: not repeated (M3)
+        if is_not_found(e):  # the warm session was gone: not repeated
             return _j({"success": False, **scratch_gone(e, SCRATCH_TOOLS)})
         return _j(
             {
@@ -538,7 +538,7 @@ async def isabelle_build_heap(
         return _j(await c.heap_build(task_group, project, session_name=session_name))
     except httpx.HTTPStatusError as e:
         if e.response is not None and (e.response.status_code == 503 or _has_contract(e)):
-            # memory 503, 409 heap_busy (with its memory_scope): their contract (M3, B1)
+            # memory 503, 409 heap_busy (with its memory_scope): their contract
             return _j(translate_http_error(e, pool.registry, pool.conn_key(ctx), tools=TOOLS,
                                            idle_s=Config.ADVICE_IDLE_S))
         return _j(_heap_error(e))
@@ -587,9 +587,9 @@ async def isabelle_heap_status(
 
 
 def main() -> None:
-    if Config.TRANSPORT == "streamable-http":  # the app's end closes the scratch pool (MCP4-4)
+    if Config.TRANSPORT == "streamable-http":  # the app's end closes the scratch pool
         run_http(mcp, pool.connections)
-    else:  # stdio; a SIGTERM releases the file sessions first (re-audit MCP2-4)
+    else:  # stdio; a SIGTERM releases the file sessions first
         run_stdio(mcp, pool.connections)
 
 

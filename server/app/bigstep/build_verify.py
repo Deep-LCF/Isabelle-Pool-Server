@@ -36,12 +36,11 @@ logger = get_logger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# Safety net: strip transient ML_val commands. Until 2026-09-30 the state
-# probes (subgoals / facts / sledgehammer) were `ML_val` inserts that could
-# leak into a saved proof when their discard was missed; they are overlay
-# queries now and never touch the document, so this only guards text that
-# a client assembled from older sessions. Harmless no-ops in jEdit, but
-# `isabelle build` rejects them.
+# Safety net: strip transient ML_val commands. The state probes (subgoals /
+# facts / sledgehammer) are overlay queries and never touch the document, so
+# this only guards text a client assembled from older sessions, whose probes
+# were `ML_val` inserts that could leak into a saved proof. Harmless no-ops in
+# jEdit, but `isabelle build` rejects them.
 # ---------------------------------------------------------------------------
 _MLVAL_RE = re.compile(r'^ML_val\b.*\n?', flags=re.MULTILINE)
 
@@ -53,20 +52,15 @@ def _strip_mlval(text: str) -> str:
 # ---------------------------------------------------------------------------
 # Killing an `isabelle build`. `isabelle` is a shell wrapper around a JVM
 # (`isabelle.Isabelle_Tool build`) that in turn runs Poly/ML; our stdout and
-# stderr pipes are inherited by all three. Until 2026-11-14 a timed-out build
-# got `proc.kill()` -- the wrapper alone -- followed by an unbounded
-# `await proc.communicate()`. The JVM and Poly/ML lived on holding the pipes,
-# communicate() never saw EOF, and the handler kept the bigstep semaphore
-# (default 1) for ever: every later POST /api/v1/sessions/bigstep queued
-# behind it and its client timed out without a "running isabelle build" line.
-# Observed on wenda-Amd-Wrx80: Build_525e2cf609_23d490e393 alive from
-# 2026-11-13 06:57 for 29 h, builds_in_flight.bigstep=1, four requests queued,
-# the harness recording "verifier unavailable" for every completed() after it.
-# Builds now start in their own session (process group) and are killed as a
+# stderr pipes are inherited by all three. A kill of the wrapper alone leaves
+# the JVM and Poly/ML holding the pipes: communicate() never sees EOF, and the
+# handler keeps the bigstep semaphore (default 1) for ever, so every later
+# POST /api/v1/sessions/bigstep waits for it until its own budget runs out (409 bigstep_busy).
+# So builds start in their own session (process group) and are killed as a
 # group, with a bounded reap. The build's Poly/ML process is not in that group:
 # Isabelle starts it through `bash_process`, which calls setsid (process_tree.py),
-# so a group kill left it running a looping proof after the "timed out" answer
-# (audit F9). Each build carries a marker in its environment, inherited by every
+# so a group kill alone would leave it running a looping proof after the "timed
+# out" answer. Each build carries a marker in its environment, inherited by every
 # descendant, and the kill ends every process that carries it.
 # ---------------------------------------------------------------------------
 BUILD_MARK_KEY = "IPS_BUILD_MARK"
@@ -139,7 +133,7 @@ def write_root(
     theory_name: str,
     extra_theories: Sequence[str] = (),
 ) -> None:
-    # a second line behind the request model (SRV-27): nothing interpolated may close a quote
+    # a second line behind the request model: nothing interpolated may close a quote
     for name, value in (("session", session_name), ("parent", parent_session), ("theory", theory_name),
                         *(("theory", x) for x in extra_theories)):
         if '"' in value or "\n" in value:
@@ -153,7 +147,7 @@ def write_root(
 
 
 # ---------------------------------------------------------------------------
-# Global theory names (round 3 review IR-20, SRV-27). A `theory_name` such as `Main` makes
+# Global theory names. A `theory_name` such as `Main` makes
 # the session's `theories "Main"` resolve to the library's global theory: the submitted file
 # is never read and the build succeeds (live, both modes). Isabelle's own table of them comes
 # from our component's tool, read once per server process; never a list of ours.
@@ -190,13 +184,12 @@ async def global_theories(isabelle_bin: str) -> FrozenSet[str]:
 
 
 def build_mode() -> str:
-    """Big-step's ``mode``: the build, named with the server's mode (it read ``build_strict`` in
-    both modes; re-audit G6)."""
+    """Big-step's ``mode``: the build, named with the server's mode."""
     return "build_permissive" if Server.ALLOW_ML_COMMANDS else "build_strict"
 
 
-# The successes the cache keeps, least recently used out first (isolation B3, P6: it grew
-# without a bound, a few KiB per distinct text).
+# The successes the cache keeps, least recently used out first (a few KiB per distinct text:
+# unbounded, it would grow with every text).
 CACHE_SIZE = 1024
 
 
@@ -211,7 +204,7 @@ _BUSY_WHY = {
 
 
 def _busy(why: str, timeout: float) -> BigStepBusy:
-    if why == "memory":  # a memory answer: no wait advised (round 2 fixes B5)
+    if why == "memory":  # a memory answer: no wait advised
         return BigStepBusy(f"this request's timeout ({timeout:.1f} s) ran out before its build "
                            f"could start: {_BUSY_WHY[why]}; nothing was built. Whether a retry "
                            "helps is unknown: GET /api/v1/memory shows the server's memory",
@@ -224,14 +217,14 @@ def _busy(why: str, timeout: float) -> BigStepBusy:
 def setup_allowance(budget: float) -> float:
     """How long a request's waits may take before its build counts as cut short: the larger of
     ``Timeouts.BIGSTEP_SETUP_ALLOWANCE_S`` and ``BIGSTEP_SETUP_ALLOWANCE_FRACTION`` of its
-    timeout (owner, round 2 decision 2 (b))."""
+    timeout."""
     return max(Timeouts.BIGSTEP_SETUP_ALLOWANCE_S,
                Timeouts.BIGSTEP_SETUP_ALLOWANCE_FRACTION * budget)
 
 
 def _time_cut(ran: float, waited: float, budget: float) -> BigStepTimeCut:
     """A build that timed out after waits longer than the setup allowance: it did not have its
-    full time, so the timeout is the server's, not a verdict (owner Q2 = (c), round 2 B3)."""
+    full time, so the timeout is the server's, not a verdict."""
     return BigStepTimeCut(
         f"isabelle build ran {ran:.1f} s and timed out, but the waits before it started took "
         f"{waited:.1f} s of the request's timeout ({budget:.1f} s: a build slot, the same text's "
@@ -247,7 +240,7 @@ def _time_cut(ran: float, waited: float, budget: float) -> BigStepTimeCut:
 async def _wait_until(acquire: Callable[[], Awaitable[Any]], deadline: float, timeout: float,
                       why: str) -> None:
     """``acquire()`` within the request's ``deadline`` (``time.monotonic``), else ``BigStepBusy``:
-    the waits count in a big-step request's timeout (isolation B9, P4; they had no bound)."""
+    the waits count in a big-step request's timeout."""
     left = deadline - time.monotonic()
     if left <= 0:
         raise _busy(why, timeout)
@@ -261,9 +254,9 @@ async def _admit_until(admit: Callable[[float], Awaitable[None]], deadline: floa
                        timeout: float) -> None:
     """The memory admission check with what is left of the request's ``deadline``: ``admit``
     bounds its own waits by it (``build_admit(within=…)``) and raises ``asyncio.TimeoutError``
-    past it, which answers ``BigStepBusy`` naming the check (round 2 E1, BIG-2: it had no
-    bound). Not ``wait_for(admit(), …)``: a wrapping task would return to this one only after
-    the next admission had started, and that check would not count this build."""
+    past it, which answers ``BigStepBusy`` naming the check. Not ``wait_for(admit(), …)``: a
+    wrapping task would return to this one only after the next admission had started, and that
+    check would not count this build."""
     left = deadline - time.monotonic()
     if left <= 0:
         raise _busy("memory", timeout)
@@ -293,7 +286,7 @@ class BuildVerifier:
         self.cache_size = CACHE_SIZE if cache_size is None else cache_size
         self._cache: "OrderedDict[str, BigStepExecuteResult]" = OrderedDict()
         # One lock per key while a request for it runs, with the count of its holders and
-        # waiters: the last one out removes it (B3), so the map holds only requests in flight.
+        # waiters: the last one out removes it, so the map holds only requests in flight.
         self._locks: Dict[str, Tuple[asyncio.Lock, List[int]]] = {}
 
     def _cached(self, key: str) -> Optional[BigStepExecuteResult]:
@@ -324,15 +317,15 @@ class BuildVerifier:
         a cache miss, right before a build process would start — an already
         verified theory is served from the cache even under memory pressure.
 
-        ``timeout`` is the whole request's budget (isolation B9, P4): the waits for the same
+        ``timeout`` is the whole request's budget: the waits for the same
         text's earlier request and for a build slot count in it, and the build gets what they
         leave. A wait that uses it up raises ``BigStepBusy`` (409; nothing was built). A build
         that times out after waits longer than ``setup_allowance(budget)`` raises
-        ``BigStepTimeCut`` (503: it did not have its full time; round 2 B3); after shorter waits
+        ``BigStepTimeCut`` (503: it did not have its full time); after shorter waits
         it answers the timeout (``retry: larger_timeout``).
         ``admit`` runs before the slot wait (no queueing when there is no room now) and again
-        once the slot is held (P5: a queued build used to start on the first check), each time
-        given the seconds left of the timeout, which it keeps (round 2 E1); the build
+        once the slot is held (the room may be gone after the queue), each time given the
+        seconds left of the timeout, which it keeps; the build
         is counted in ``inflight`` right after that second check, with no await between, so the
         next check counts it."""
         deadline = time.monotonic() + timeout
@@ -343,7 +336,7 @@ class BuildVerifier:
             return BigStepExecuteResult(
                 success=False, execution_time=0.0, mode=build_mode(), theory_verified=False,
                 error=f"cannot check theory_name against Isabelle's global theories ({exc}); "
-                      "nothing was checked, so this is no verdict on the text: retry later (G41)",
+                      "nothing was checked, so this is no verdict on the text: retry later",
                 error_kind="check_unavailable", retry="safe")
         if theory_name in reserved:
             raise TheoryNameRefused(
@@ -356,8 +349,8 @@ class BuildVerifier:
         else:
             deps = normalize_theories(self.extract_imports(theory_text))
         dependency_key = build_dependency_key(parent_session, deps)
-        # the verdict depends on the mode (S3f checks only when strict) and on the name the text
-        # must declare (a hit used to skip that check: isolation B3, P6), so the key does too;
+        # the verdict depends on the mode (the strict check runs only when strict) and on the
+        # name the text must declare (a hit must not skip that check), so the key does too;
         # the field is in it as the parent session
         mode = "permissive" if Server.ALLOW_ML_COMMANDS else "strict"
         theory_hash = stable_theory_hash(
@@ -376,7 +369,7 @@ class BuildVerifier:
                 await _admit_until(admit, deadline, timeout)
             async with self._slot(deadline, timeout):
                 if admit is not None:
-                    await _admit_until(admit, deadline, timeout)  # again, slot held (P5)
+                    await _admit_until(admit, deadline, timeout)  # again, slot held
                 left = deadline - time.monotonic()
                 if left <= 0:
                     raise _busy("start", timeout)
@@ -400,8 +393,8 @@ class BuildVerifier:
     @contextlib.asynccontextmanager
     async def _key_lock(self, key: str, deadline: float, timeout: float) -> AsyncIterator[None]:
         """One request per key at a time (the second one of a text waits and then reads the
-        cache), the wait bounded by the request's ``deadline`` (B9). The lock is removed when
-        its last holder or waiter leaves (B3)."""
+        cache), the wait bounded by the request's ``deadline``. The lock is removed when its
+        last holder or waiter leaves."""
         lock, users = self._locks.setdefault(key, (asyncio.Lock(), [0]))
         users[0] += 1
         try:
@@ -417,7 +410,7 @@ class BuildVerifier:
 
     @contextlib.asynccontextmanager
     async def _slot(self, deadline: float, timeout: float) -> AsyncIterator[None]:
-        """A build slot (``max_concurrent_builds``), the wait bounded by ``deadline`` (B9)."""
+        """A build slot (``max_concurrent_builds``), the wait bounded by ``deadline``."""
         await _wait_until(self._sem.acquire, deadline, timeout, "slot")
         try:
             yield
@@ -480,13 +473,13 @@ class BuildVerifier:
             except Exception:
                 logger.exception("unicode_normaliser failed — using raw theory text")
             thy_file = (temp_dir / f"{theory_name}.thy").resolve()
-            if thy_file.parent != temp_dir.resolve():  # never outside its directory (SRV-27)
+            if thy_file.parent != temp_dir.resolve():  # never outside its directory
                 raise ValueError(f"theory_name {theory_name!r} leaves the build directory")
             thy_file.write_text(normalised, encoding="utf-8")
 
             session_name = f"Build_{dependency_key[:10]}_{hashlib.sha256(theory_text.encode()).hexdigest()[:10]}"
-            # strict mode: the server's check theory joins the session (S3f, SRV-25); permissive
-            # mode: a plain isabelle build with its own verdict (S3f-D6)
+            # strict mode: the server's check theory joins the session; permissive mode: a
+            # plain isabelle build with its own verdict
             strict = not Server.ALLOW_ML_COMMANDS
             extra = ([strict_check.write_check_theory(temp_dir, session_name, theory_name)]
                      if strict else [])
@@ -513,8 +506,8 @@ class BuildVerifier:
             ]
 
             logger.info("running isabelle build session=%s parent_session=%s", session_name, parent_session)
-            env, mark = build_env()       # no secret to expand through `$VAR` (REPL-34); marked (F9)
-            began = time.time()  # the session's build log database is read only if newer (B1)
+            env, mark = build_env()       # no secret to expand through `$VAR`; marked
+            began = time.time()  # the session's build log database is read only if newer
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
@@ -522,7 +515,7 @@ class BuildVerifier:
                 env=env,
                 start_new_session=True,   # its own process group: see kill_build_tree
             )
-            oom_ranking.mark_build(proc)  # 900, inherited by its JVM and Poly/ML (L10, F3)
+            oom_ranking.mark_build(proc)  # 900, inherited by its JVM and Poly/ML
 
             try:
                 stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
@@ -533,7 +526,7 @@ class BuildVerifier:
                 await kill_build_tree(proc, mark)
                 waited = (budget or timeout) - timeout
                 if budget and waited > setup_allowance(budget):
-                    raise _time_cut(ran, waited, budget)  # not its full time (owner Q2 = (c))
+                    raise _time_cut(ran, waited, budget)  # not its full time
                 spent = (f" (the request's timeout is {budget:.1f}s; {waited:.1f}s of it went "
                          "before the build started, waiting for a build slot or the same "
                          "text's earlier build)" if budget and waited >= 0.05 else "")
@@ -550,10 +543,10 @@ class BuildVerifier:
             stderr = stderr_b.decode("utf-8", errors="replace")
             ok = proc.returncode == 0
 
-            memory = None if ok else build_memory_fact(  # process facts only (B1, MEM3-1)
+            memory = None if ok else build_memory_fact(  # process facts only
                 proc.returncode, await asyncio.to_thread(
                     session_return_code, session_name, began, env.get("HOME")))
-            if memory is not None:  # no verdict on the text (round 2 fixes A7, BIG2-2)
+            if memory is not None:  # no verdict on the text
                 return BigStepExecuteResult(
                     success=False, output=(stdout[-4000:] or None), error=memory,
                     error_kind=ERROR_KIND_MEMORY, execution_time=time.perf_counter() - start,

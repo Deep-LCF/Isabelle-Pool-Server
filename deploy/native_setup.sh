@@ -31,8 +31,8 @@ LOG_FILE="logs/native_setup.log"
 DO_SYSTEM=0 DO_VENV=1 DO_SYSTEMD=0 DO_VERIFY=0
 # Isabelle version: flag > environment > .env > .env.example (same key the
 # docker-compose build arg reads, so both paths track one setting;
-# env_version in lib.sh skips a missing .env, which once killed this script
-# silently under `set -e`, 2026-10-21).
+# env_version in lib.sh skips a missing .env, which would otherwise kill this
+# script silently under `set -e`).
 ISABELLE_VERSION="${ISABELLE_VERSION:-$(env_version .env.example .env)}"
 
 while [[ $# -gt 0 ]]; do

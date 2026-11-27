@@ -40,7 +40,7 @@ object Document_Utils {
     "the document is still being updated (its snapshot stayed outdated past the deadline); " +
       "nothing was read from the previous version, retry"
 
-  /** `node_snapshot`, refused when it is still outdated at its deadline (REPL-38): an
+  /** `node_snapshot`, refused when it is still outdated at its deadline: an
    *  outdated snapshot's node is the PREVIOUS version (I26 `Pure/PIDE/document.scala:619`),
    *  so a reader would answer from text that is no longer the document, and
    *  `replace_document` would diff against it. */
@@ -50,19 +50,20 @@ object Document_Utils {
     snapshot
   }
 
-  /** A snapshot that is no longer outdated, polled until `deadline` (REPL-24): Isabelle's
+  /** A snapshot that is no longer outdated, polled until `deadline`: Isabelle's
    *  `await_stable_snapshot` has no deadline. Each poll also checks the session phase
    *  (`is_ready`, a field read), so a dead prover ends the wait at once, as pide-ai's
    *  `require_ready()` does. At the deadline the latest snapshot is returned as it is.
    *
-   *  RESIDUAL (REVIEW_V3 R3): every mailbox round trip stays unbounded. Each poll's
+   *  RESIDUAL: every mailbox round trip stays unbounded. Each poll's
    *  `session.snapshot()` calls `get_state()`, a `manager.send_wait` with an untimed
    *  `promise.join` (Isabelle2026 session.scala:876-889), and so does `session.update`
    *  in the overlay's `finally`. The deadline is checked between polls, so the wait is
    *  bounded while Isabelle's session manager thread answers, and a dead prover ends it.
-   *  A wedged manager (the 2026-11-11 OOM case) is not bounded here: B-22's fatal flag and
-   *  D11's poisoning are the backstops; bounding it would need a timed read on a helper
-   *  thread. */
+   *  A wedged manager (a gateway out of memory) is not bounded here: the gateway marking
+   *  itself dead on its own out-of-memory error (the Python side replaces it) and the poisoning of a session whose Py4J call
+   *  outlived its read timeout are the backstops; bounding it would need a timed read on a
+   *  helper thread. */
   private def bounded_stable_snapshot(
       session: Headless.Session,
       node_name: Document.Node.Name,
@@ -80,7 +81,7 @@ object Document_Utils {
    *  consolidated. Returns (snapshot, settled). Never unbounded: a still-running command
    *  (a looping `metis`, or a runaway left in place by a timed-out sync_document) makes
    *  this return settled=false at the deadline instead of wedging the session's single
-   *  worker thread for the command's whole runtime (docs/ISSUES.md Bug 15 / audit REPL-2).
+   *  worker thread for the command's whole runtime.
    *  Callers that PRINT a command's results use this; on settled=false they must not
    *  assume the results are final. */
   private def settled_node_snapshot(
@@ -94,9 +95,9 @@ object Document_Utils {
     def all_processed: Boolean = {
       snapshot = bounded_stable_snapshot(session, node_name, deadline)
       val version = snapshot.version
-      val state   = snapshot.state  // the snapshot's own state, not a later get_state (A-14)
+      val state   = snapshot.state  // the snapshot's own state, not a later get_state
       // still outdated at the deadline: its node is the previous version, so nothing it
-      // says is about this document; not settled (REPL-38)
+      // says is about this document; not settled
       !snapshot.is_outdated && snapshot.node.commands.forall { command =>
         scala.util.Try(state.command_states(version, command))
           .fold(
@@ -136,19 +137,19 @@ object Document_Utils {
                 output_pretty_if_non_empty(body, Repl_Output.add_output)
             case Markup.ERROR_MESSAGE =>
               output_pretty_if_non_empty(body, Repl_Output.add_error)
-            case Markup.WARNING_MESSAGE =>  // not an error (REPL-25, D9)
+            case Markup.WARNING_MESSAGE =>  // not an error
               output_pretty_if_non_empty(body, Repl_Output.add_warning)
             case _ => output_pretty_if_non_empty(body, Repl_Output.add_output)
           }
       })
   }
 
-  /** A command the text inserted at `since_offset` reaches (REPL-35): its span has a
+  /** A command the text inserted at `since_offset` reaches: its span has a
    *  proper token (`Token.is_proper`: neither space nor comment, formal comments included)
    *  that ends after `since_offset`. A command Isabelle re-parsed to absorb the insertion
    *  (text that does not start with a command keyword joins the previous command) counts,
    *  so its error fails the step; so does a token an earlier failed step left open (a
-   *  string, a cartouche) that the insertion closes (round 3 review IR-24). One that only
+   *  string, a cartouche) that the insertion closes. One that only
    *  gained a comment or a blank line does not, since Isabelle attaches improper tokens to
    *  the preceding span. */
   def own_command(command: Command, start_offset: Text.Offset, since_offset: Int): Boolean =
@@ -163,7 +164,7 @@ object Document_Utils {
   /** True when text inserted at `since_offset` does not start at a token boundary as PIDE
    *  reads the node: the first token that ends after the offset and is not a space starts
    *  before it, so the insertion continues a comment, string, cartouche or other token the
-   *  earlier text left open (round 3 review IR-40, IR-24). Spaces are exempt: a step that
+   *  earlier text left open. Spaces are exempt: a step that
    *  begins with blank space merges with the newline ending the text before it. */
   def continues_earlier_token(session: Headless.Session, node_name: Document.Node.Name,
       since_offset: Int): Boolean = {
@@ -181,8 +182,8 @@ object Document_Utils {
 
   /** The node's text from the first command an insertion at `since_offset` reaches
    *  (`own_command`) to the node's end, as PIDE parsed it: spans start at a token boundary,
-   *  so lexing this text gives PIDE's own tokens (round 3 review IR-19; the strict door
-   *  after a step). "" when the insertion reaches no command. */
+   *  so lexing this text gives PIDE's own tokens (the strict door after a step). "" when
+   *  the insertion reaches no command. */
   def own_commands_source(session: Headless.Session, node_name: Document.Node.Name,
       since_offset: Int): String = {
     val snapshot = current_node_snapshot(session, node_name)
@@ -193,8 +194,8 @@ object Document_Utils {
   }
 
   /** Print the results of the call's OWN commands (`own_command` from `since_offset`)
-   *  into Repl_Output, with each message's severity and each own command's PIDE status
-   *  (REPL-25, D9 with I-4 (d)); earlier commands' messages are not re-printed. Waits at
+   *  into Repl_Output, with each message's severity and each own command's PIDE status;
+   *  earlier commands' messages are not re-printed. Waits at
    *  most `budget_ms` for the node to settle. Returns false when the budget expired with
    *  a command still running — the printed output is then partial and the caller decides
    *  what to do with the runaway (step rolls it back). */
@@ -207,7 +208,7 @@ object Document_Utils {
     val (node_snapshot, settled) = settled_node_snapshot(session, node_name, budget_ms)
 
     node_snapshot.node.command_iterator().foreach { case (command, start_offset) =>
-      if (own_command(command, start_offset, since_offset)) {  // own commands only (D9)
+      if (own_command(command, start_offset, since_offset)) {  // own commands only
         pretty_print_results(command, node_snapshot.command_results(command), hide_state_messages = false)
         if (!command.is_ignored)
           Repl_Output.add_status(status_name(node_snapshot.state, node_snapshot.version, command))
@@ -226,7 +227,7 @@ object Document_Utils {
       case None                            => "ok"  // PIDE advanced past this version
     }
 
-  /** Start offset of the THEORY's own `end` command, if the node has one (REPL-36).
+  /** Start offset of the THEORY's own `end` command, if the node has one.
    *  Block depth from Isabelle's span predicates (`Command_Span.Span.is_begin` /
    *  `is_end`, I26 `Pure/PIDE/command_span.scala:105-106`): a span with the keyword
    *  `begin` opens a block — the theory header and every block opener with `begin`
@@ -237,7 +238,7 @@ object Document_Utils {
   def theory_end_offset(session: Headless.Session, node_name: Document.Node.Name): Option[Text.Offset] =
     theory_end_offset_of(current_node_snapshot(session, node_name))
 
-  /** `theory_end_offset` on a snapshot the caller already holds (one snapshot wait, IR-33). */
+  /** `theory_end_offset` on a snapshot the caller already holds (one snapshot wait). */
   private def theory_end_offset_of(snapshot: Document.Snapshot): Option[Text.Offset] = {
     var depth = 0
     var result: Option[Text.Offset] = None
@@ -269,8 +270,9 @@ object Document_Utils {
 
   /** True when the node has the theory's own `end` (`theory_end_offset`): no proof is
    *  open after it, and a command appended past it never executes. A block's `end` does
-   *  not count (REPL-36: it used to, and froze the theory). Drives the post-`end` probe
-   *  handling in Backend_Probes / Backend_File_Ops and REPL-30's refusal. */
+   *  not count: counting it would freeze the theory. Drives the post-`end` probe
+   *  handling in Backend_Probes / Backend_File_Ops and the refusal of a step after the
+   *  theory's `end`. */
   def node_theory_ended(session: Headless.Session, node_name: Document.Node.Name): Boolean =
     theory_end_offset(session, node_name).isDefined
 
@@ -339,8 +341,8 @@ object Document_Utils {
 
     def all_settled(snapshot: Document.Snapshot): Boolean = {
       val version = snapshot.version
-      val state = snapshot.state  // the snapshot's own state (A-14)
-      // an outdated snapshot is never settled: at the deadline the report says timed_out (REPL-38)
+      val state = snapshot.state  // the snapshot's own state
+      // an outdated snapshot is never settled: at the deadline the report says timed_out
       !snapshot.is_outdated && snapshot.node.commands.forall { command =>
         scala.util.Try(state.command_status(version, command)).fold(
           _ => true, // version no longer tracked -> PIDE advanced -> done
@@ -357,7 +359,7 @@ object Document_Utils {
     }
 
     val version = snapshot.version
-    val state = snapshot.state  // (A-14)
+    val state = snapshot.state  // the snapshot's own state
     val kinds = keyword_kinds(session, node_name, snapshot)
 
     def message_objs(command: Command): List[JSON.T] = {
@@ -399,7 +401,7 @@ object Document_Utils {
     val cmd_pairs: List[(String, JSON.T)] =
       snapshot.node.command_iterator().toList.zipWithIndex.flatMap { case ((command, start_offset), i) =>
         val start_line = snapshot.node.command_start_line(command).getOrElse(1)
-        // own commands by token (REPL-35), not by start line: a command that absorbed the
+        // own commands by token, not by start line: a command that absorbed the
         // chunk starts above it and reports line 1
         if (command.is_ignored || !own_command(command, start_offset, since_offset)) None
         else {
@@ -415,7 +417,7 @@ object Document_Utils {
             "node_line" -> start_line,
             "kind" -> command.span.name,
             // Isabelle's keyword kind of the command (thy_goal_stmt, prf_script, …): the fill
-            // job's lemma list is built from it (CONTRACT §2)
+            // job's lemma list is built from it
             "keyword_kind" -> kinds.get(command.span.name).orNull,
             "status" -> status,
             "messages" -> message_objs(command)
@@ -465,7 +467,7 @@ object Document_Utils {
    *  non-blank column, else the nearest non-ignored command before it — comment and
    *  blank lines map to the preceding command). Column 0 of an indented line lies in
    *  the whitespace span before its command, an ignored span, so the lookup started
-   *  there answered the command before (verify M14, results round B1). None when
+   *  there would answer the command before. None when
    *  `line` is out of range. */
   private def command_containing_line(
       session: Headless.Session,
@@ -474,7 +476,7 @@ object Document_Utils {
   ): Option[(Document.Snapshot, Line.Document, Command, Text.Offset)] =
     if (line < 1) None
     else {
-      val snapshot = current_node_snapshot(session, node_name)  // never the previous version (IR-34)
+      val snapshot = current_node_snapshot(session, node_name)  // never the previous version
       val line_doc = Line.Document(snapshot.node.source)
       val first_col = line_doc.lines.lift(line - 1)
         .map(l => l.text.indexWhere(c => !Character.isWhitespace(c))).filter(_ >= 0).getOrElse(0)
@@ -561,7 +563,7 @@ object Document_Utils {
   // Hover / go-to-definition (fresh stable snapshot + Rendering; NO evaluation,
   // NO overlays). Consumed via GET .../hover and GET .../definition by the
   // LSP-like file-sync mode. Positions are 1-based line/col, UTF-16 columns
-  // (LSP conventions, same as the Stage-2.1 chunk-report ranges).
+  // (LSP conventions, same as the chunk-report ranges).
   // -----------------------------------------------------------------------
 
   private def offset_at(line_doc: Line.Document, line: Int, col: Int): Option[Text.Offset] =
@@ -587,7 +589,7 @@ object Document_Utils {
       line: Int,
       col: Int
   ): String = {
-    val snapshot = current_node_snapshot(session, node_name)  // never the previous version (IR-34)
+    val snapshot = current_node_snapshot(session, node_name)  // never the previous version
     val line_doc = Line.Document(snapshot.node.source)
     offset_at(line_doc, line, col) match {
       case None => Json_Reports.line_query_not_found(s"no position at line $line col $col")
@@ -650,7 +652,7 @@ object Document_Utils {
       line: Int,
       col: Int
   ): String = {
-    val snapshot = current_node_snapshot(session, node_name)  // never the previous version (IR-34)
+    val snapshot = current_node_snapshot(session, node_name)  // never the previous version
     val line_doc = Line.Document(snapshot.node.source)
     offset_at(line_doc, line, col) match {
       case None => Json_Reports.line_query_not_found(s"no position at line $line col $col")
@@ -691,11 +693,11 @@ object Document_Utils {
   }
 
   // -----------------------------------------------------------------------
-  // Overlay query machinery (style-4): attach a registered print function to an
+  // Overlay query machinery: attach a registered print function to an
   // EXISTING host command, poll for the instance's finished status marker,
   // collect instance-tagged results, remove the overlay. No text edits — the
   // document, rollback chain, and history are untouched. Used by the LSP-like
-  // sledgehammer_at (host = command at a line) AND, since 2026-09-30, by every
+  // sledgehammer_at (host = command at a line) AND by every
   // "current state" query of Backend_Probes (host = current_state_host).
   // -----------------------------------------------------------------------
 
@@ -704,13 +706,13 @@ object Document_Utils {
    *  command appended at the tip would see. With `skip_end` the host is the last command
    *  before the THEORY's own `end` (`theory_end_offset`, by block depth), so the query
    *  observes the state the theory closed with (after `end` there is no theory context at
-   *  all); a block's `end` is a host like any command (round 3 review IR-30: every trailing
-   *  `end` was skipped, so after `context … end` and `end` the query ran inside the block).
-   *  The theory's end is read from the same snapshot (one snapshot wait, IR-33). None when
-   *  the node has no command. The snapshot is never the previous version (REPL-38, IR-34:
-   *  an outdated one at the deadline raises, so no probe reports the state before the
-   *  last edit). No wait for consolidation: the overlay's own deadline loop bounds the
-   *  wait for a still-running host. */
+   *  all); a block's `end` is a host like any command (skipping every trailing `end` would
+   *  run the query inside the block after `context … end` and `end`).
+   *  The theory's end is read from the same snapshot (one snapshot wait). None when
+   *  the node has no command. The snapshot is never the previous version (an outdated
+   *  one at the deadline raises, so no probe reports the state before the last edit). No
+   *  wait for consolidation: the overlay's own deadline loop bounds the wait for a
+   *  still-running host. */
   def current_state_host(
       session: Headless.Session,
       node_name: Document.Node.Name,
@@ -733,18 +735,17 @@ object Document_Utils {
    *  correct only while
    *   (i) calls on one session are serialised (one ThreadedBackend worker per
    *       session on the Python side), so no second overlay is ever live. The
-   *       one exception is `exit()`: since fork PR #5 a close runs it on its own
+   *       one exception is `exit()`: a close runs it on its own
    *       thread beside an in-flight call, and it ends the session, so the
    *       overlay it may cut short is never read again; and
    *  (ii) nothing else sets a perspective or an overlay on this node.
    *  Code that runs two overlays on one session, or gives the node another
-   *  perspective, must merge into the set instead of replacing it
-   *  (docs/ISSUES.md REPL-16).
+   *  perspective, must merge into the set instead of replacing it.
    *
-   *  The perspective sent with the overlay is EMPTY (REPL-27, decision D10 (a)): a full
-   *  perspective made every command visible, so the auto tools (auto_solve_direct,
-   *  auto_quickcheck) ran on every lemma and their output reached later steps. What (a)
-   *  leaves, by Isabelle's design: an overlay's host is sent to ML as visible whatever the
+   *  The perspective sent with the overlay is EMPTY: a full perspective makes every
+   *  command visible, so the auto tools (auto_solve_direct, auto_quickcheck) would run on
+   *  every lemma and their output reach later steps. What this leaves, by Isabelle's
+   *  design: an overlay's host is sent to ML as visible whatever the
    *  perspective (thy_syntax.scala:42,49,321-323), and a visible goal command gets the
    *  registered print functions, auto tools included (command.ML:360-364, try.ML:72-81).
    *  So a query hosted on a `lemma` still runs the enabled auto tools there, and only
@@ -761,7 +762,7 @@ object Document_Utils {
     val overlays = Document.Node.Overlays.empty.insert(host, print_fn, instance :: args)
     session.update(Document.Blobs.empty, List(
       node_name -> Document.Node.Perspective[Text.Edit, Text.Perspective](
-        true, Text.Perspective.empty, overlays)))  // REPL-27, D10 (a): never full
+        true, Text.Perspective.empty, overlays)))  // never full
     try {
       val deadline = System.currentTimeMillis() + budget_ms
       var done = false
@@ -838,7 +839,7 @@ object Document_Utils {
    *  `lemma … sorry` share one line (a line-based lookup resolves to the `sorry`).
    *  Runs the `isabelle_pool_server_sledgehammer_fill` op (max_proofs, provers, and a
    *  leading "subgoals=N" line). Every fact resting on sorry is sledgehammer's `del:`
-   *  (FILL2-10, IPS_Sorry_Check.sorry_fact_override).
+   *  (IPS_Sorry_Check.sorry_fact_override).
    *  JSON: {found, subgoals, results:[str]} or {found:false, subgoals, error}. */
   def sledgehammer_at_command_json(
       session: Headless.Session,
@@ -852,8 +853,8 @@ object Document_Utils {
   ): String = {
     val snapshot = node_snapshot(session, node_name)
     val commands = snapshot.node.command_iterator().toList
-    if (snapshot.is_outdated)  // the index would name a command of the previous version (IR-34)
-      JSON.Format(JSON.Object("found" -> false, "subgoals" -> -1, "outdated" -> true, "error" -> OUTDATED_SNAPSHOT))  // IR-53
+    if (snapshot.is_outdated)  // the index would name a command of the previous version
+      JSON.Format(JSON.Object("found" -> false, "subgoals" -> -1, "outdated" -> true, "error" -> OUTDATED_SNAPSHOT))
     else if (index < 0 || index >= commands.length)
       Json_Reports.line_query_not_found(s"no command with index $index")
     else {
@@ -889,7 +890,7 @@ object Document_Utils {
     }
   }
 
-  /** The fill job's probe before the hammer (2026-11-10), hosted like
+  /** The fill job's probe before the hammer, hosted like
    *  `sledgehammer_at_command_json`: runs the `isabelle_pool_server_fill_probe`
    *  op (try0 with `try0_s` per method; nitpick with `nitpick_s` when try0 fails
    *  and nitpick_s > 0) and returns its "key=value" lines as JSON:
@@ -904,8 +905,8 @@ object Document_Utils {
   ): String = {
     val snapshot = node_snapshot(session, node_name)
     val commands = snapshot.node.command_iterator().toList
-    if (snapshot.is_outdated)  // the index would name a command of the previous version (IR-34)
-      JSON.Format(JSON.Object("ok" -> false, "subgoals" -> -1, "outdated" -> true, "error" -> OUTDATED_SNAPSHOT))  // IR-53
+    if (snapshot.is_outdated)  // the index would name a command of the previous version
+      JSON.Format(JSON.Object("ok" -> false, "subgoals" -> -1, "outdated" -> true, "error" -> OUTDATED_SNAPSHOT))
     else if (index < 0 || index >= commands.length)
       Json_Reports.line_query_not_found(s"no command with index $index")
     else {
@@ -945,7 +946,7 @@ object Document_Utils {
     }
   }
 
-  /** The fill job's check of a found proof (Q1, design A; CONTRACT §1), hosted like
+  /** The fill job's check of a found proof, hosted like
    *  `fill_probe_at_command_json`: runs the `isabelle_pool_server_fill_check` op, which replays
    *  `text` at the command's state on a goal of its own (`check_s` timeout) and reads Isabelle's
    *  oracles of the theorem it closes (IPS_Sorry_Check.fill_check). JSON, always these five keys:
@@ -964,7 +965,7 @@ object Document_Utils {
   ): String = {
     val snapshot = node_snapshot(session, node_name)
     val commands = snapshot.node.command_iterator().toList
-    if (snapshot.is_outdated)  // the index would name a command of the previous version (IR-34)
+    if (snapshot.is_outdated)  // the index would name a command of the previous version
       fill_check_not_run(OUTDATED_SNAPSHOT)
     else if (index < 0 || index >= commands.length)
       fill_check_not_run(s"no command with index $index")
@@ -995,12 +996,12 @@ object Document_Utils {
     }
   }
 
-  /** The check's answer when it did not run: CONTRACT §1's object, `checked` false. */
+  /** The check's answer when it did not run: the same five keys, `checked` false. */
   def fill_check_not_run(error: String): String =
     JSON.Format(JSON.Object("checked" -> false, "skip_proof" -> false, "oracles" -> Nil,
       "rests_on" -> Nil, "error" -> error))
 
-  /** Q3 (design A; the fill job's final check): Isabelle's record of every fact the theory
+  /** The fill job's final check: Isabelle's record of every fact the theory
    *  stores itself, read by IPS_Sorry_Check.fact_records on the node's last command before the
    *  theory's `end` (the state the theory closed with). JSON {ok: true, complete, facts,
    *  statements}: facts, one per stored fact, clean ones too: {fact (qualified name), name (short
@@ -1014,7 +1015,7 @@ object Document_Utils {
    *  from the report), {index, line, kind, names: the names its
    *  source binds, read by Isabelle's own statement grammar (IPS_Sorry_Check.goal_names; [] for an
    *  unnamed statement)}, so a statement that stores no fact (an unnamed lemma, a failed proof) is
-   *  seen and named too (seventh round D4). {ok: false, error} when the
+   *  seen and named too. {ok: false, error} when the
    *  query did not answer within `budget_ms`, or failed. */
   def fact_records_json(
       session: Headless.Session,
@@ -1102,5 +1103,5 @@ object Document_Utils {
   def fill_check_budget_ms(check_s: Int): Long = (check_s.toLong + 30L) * 1000L
 
   def node_source(session: Headless.Session, node_name: Document.Node.Name): String =
-    current_node_snapshot(session, node_name).node.source  // never the previous version (REPL-38)
+    current_node_snapshot(session, node_name).node.source  // never the previous version
 }

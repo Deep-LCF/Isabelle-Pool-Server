@@ -1,8 +1,8 @@
-"""What a failed step, chunk or document load left, and whether a retry can help (owner,
-2026-11-17: the caller is told why, the state left and whether a retry helps). Each function
-covers every case of its call and returns ``(state, retry)`` as words, both None on success.
-A ``note`` says what the caller must know beyond the error: that a failed text stays, or that
-a chunk was rolled back (caller-reporting G11, G16)."""
+"""What a failed step, chunk or document load left, and whether a retry can help (the caller
+is told why, the state left and whether a retry helps). Each function covers every case of its
+call and returns ``(state, retry)`` as words, both None on success. A ``note`` says what the
+caller must know beyond the error: that a failed text stays, or that a chunk was rolled
+back."""
 
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ def chunk_outcome(success: bool, report: Dict[str, Any], override: Optional[str]
 
 
 def chunk_failure_text(report: Dict[str, Any], first_error: Optional[str]) -> str:
-    """The why of a failed chunk whose report carries no ``error`` (G11)."""
+    """The why of a failed chunk whose report carries no ``error``."""
     stuck = next((c.get("line") for c in report.get("commands") or [] if c.get("status") == "running"), None)
     if report.get("timed_out"):
         at = f" at line {stuck}" if stuck else ""
@@ -87,7 +87,7 @@ def document_outcome(success: bool, verdict: Any, override: Optional[str], repor
     Isabelle read it; a timed-out load is kept and still running (incremental) or was
     discarded after the reset (reset path). Without a report (``report: false``, which never
     syncs, so it always reset the old document first) the load's own result says whether it
-    timed out or inserted nothing; with one, the report does (audit F12)."""
+    timed out or inserted nothing; with one, the report does."""
     if override in GONE:
         return _words(State.DISCARDED, Retry.NEW_SESSION)
     if success:
@@ -97,7 +97,7 @@ def document_outcome(success: bool, verdict: Any, override: Optional[str], repor
         left_nothing = not getattr(result, "inserted", True)
     else:
         timed_out, left_nothing = bool(report.get("timed_out")), not report.get("commands")
-    if verdict.error:  # the strict mode reset the document (owner Q1)
+    if verdict.error:  # the strict mode reset the document
         return _words(State.RESET, Retry.LARGER_TIMEOUT if timed_out else Retry.CHANGE_INPUT)
     if kept_running:
         return _words(State.KEPT, Retry.LARGER_TIMEOUT)
@@ -111,10 +111,9 @@ def document_outcome(success: bool, verdict: Any, override: Optional[str], repor
 def bigstep_outcome(success: bool, retry: str, error_kind: Optional[str]) -> Tuple[
         Optional[str], Optional[str], Optional[str]]:
     """``POST …/bigstep``: ``(state, retry, note)``. A build keeps nothing, so a failure leaves
-    the state unchanged (G31), with the build's own ``retry`` (``change_input`` for a failed
-    proof, ``larger_timeout``, ``safe``). A build that ran out of memory never comes here: it
-    is no verdict, answered 503 ``memory_pressure`` (``memory_error.failed``; owner,
-    round 2 decision 1, replacing B2's 200 ``after_seconds``)."""
+    the state unchanged, with the build's own ``retry`` (``change_input`` for a failed proof,
+    ``larger_timeout``, ``safe``). A build that ran out of memory never comes here: it is no
+    verdict, answered 503 ``memory_pressure`` (``memory_error.failed``)."""
     del error_kind  # the memory case is the route's 503
     if success:
         return None, None, None
@@ -123,7 +122,7 @@ def bigstep_outcome(success: bool, retry: str, error_kind: Optional[str]) -> Tup
 
 RESET_EMPTY_TEXT = "the load reset the previous document first, so the document is empty now"
 #: A timed-out step's own words (Scala ``backend_chunk_ops``): true for a step, not for a load that
-#: reset the document first; a reset load's ``output`` says the latter (re-audit G6, z4 P1).
+#: reset the document first; a reset load's ``output`` says the latter.
 STEP_UNCHANGED = "rolled back, the document is unchanged"
 RESET_OUTPUT = "rolled back; the load had reset the previous document first, so the document is empty now"
 RESET_TIMEOUT_TEXT = ("the load timed out: it reset the previous document first and its own text "
@@ -138,8 +137,8 @@ BACKGROUND_NOTE = ("an earlier document load's text is still running in the back
 
 def session_note(session: Any, state: Optional[str], retry: Optional[str], own: Optional[str]) -> Optional[str]:
     """The note a step or chunk answer carries: its own first (a kept text, an unrun walk); a
-    timeout behind a kept background run (G29); why the document was reset by the sweep (G15),
-    once: the first failed answer after the reset carries it (review CR-2)."""
+    timeout behind a kept background run; why the document was reset by the sweep, once: the
+    first failed answer after the reset carries it."""
     if own:
         return own
     if retry == Retry.LARGER_TIMEOUT.value and getattr(session, "background_since", None) is not None:
@@ -151,7 +150,7 @@ def session_note(session: Any, state: Optional[str], retry: Optional[str], own: 
 
 
 def enter_note(session: Any) -> Optional[str]:
-    """What ``enter_theory`` says after the sweep reset the document (G15), once (review CR-2)."""
+    """What ``enter_theory`` says after the sweep reset the document, once."""
     fresh = getattr(session, "fresh_reason", None)
     if not fresh:
         return None

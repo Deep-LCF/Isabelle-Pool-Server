@@ -99,7 +99,7 @@ const api = (p, o) => fetch(p, o).then(async r => {
   if (!r.ok) throw new Error((d && d.detail) ? (typeof d.detail === "string" ? d.detail : JSON.stringify(d.detail)) : r.statusText);
   return d;
 });
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));  // ' too: values go into '…' in onclick (IR-59)
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));  // ' too: values go into '…' in onclick
 const enc = encodeURIComponent;
 
 function flash(msg, isErr) {
@@ -200,10 +200,9 @@ function closeManifest() {
 }
 
 // ---- sessions panel ----
-// The admin token is never part of the page (round 3 review IR-26, owner O17 (a)): the page
-// is served to any caller, and the token lists every lease id. The console asks for it and
-// keeps it in this tab's sessionStorage; without it force-close is disabled (the public
-// listing has no lease ids since the lease-leak fix).
+// The admin token is never part of the page: the page is served to any caller, and the
+// token lists every lease id. The console asks for it and keeps it in this tab's
+// sessionStorage; without it force-close is disabled (the public listing has no lease ids).
 const TOKEN_KEY = "ips_admin_token";
 let ADMIN_TOKEN = "";
 try { ADMIN_TOKEN = sessionStorage.getItem(TOKEN_KEY) || ""; } catch (e) { /* storage blocked */ }

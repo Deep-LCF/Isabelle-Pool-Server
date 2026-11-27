@@ -4,11 +4,9 @@ IPS fixes a session's theory context when the session is acquired: a node's
 context comes from the wrapper theory that imports the session's theories,
 and the imports in the node's own header only gate loading (Scala
 ``Edit_Utils.get_thy_header_edits``). A request for imports outside that
-context used to be accepted silently, and the theory was then checked
-without them (training-metrics review afd3de9: a corpus replay on ``Main``
-sessions; the July HOL-Analysis small-step run, 2 of 93 files). The backend
-answers from Isabelle's own import graph (``Repl_Session.uncovered_imports``);
-the route turns a non-empty answer into a 409.
+context would otherwise be accepted silently, and the theory then checked
+without them. The backend answers from Isabelle's own import graph
+(``Repl_Session.uncovered_imports``); the route turns a non-empty answer into a 409.
 """
 
 from __future__ import annotations
@@ -52,7 +50,7 @@ def uncovered_imports(session: _BackendHolder, imports: Sequence[str]) -> List[s
     fut = session.backend.submit(
         lambda: raw.uncovered_imports("\n".join(theories), "\n".join(wanted))
     )
-    try:  # its own budget + the grace (D12); on expiry fail open, as an unjudged import
+    try:  # its own budget + the grace; on expiry fail open, as an unjudged import
         out = fut.result(timeout=budgets.COVERAGE_TIMEOUT_S + Timeouts.BACKEND_GRACE_S)
     except concurrent.futures.TimeoutError:
         started = not fut.cancel()  # a job that never started will not run
@@ -65,7 +63,7 @@ def uncovered_imports(session: _BackendHolder, imports: Sequence[str]) -> List[s
     for line in lines:
         if line.startswith(
             UNJUDGED_PREFIX
-        ):  # fail-open: visible in the log (5a4ff3a S1)
+        ):  # fail-open: visible in the log
             logger.warning(
                 "import coverage not judged (enter_theory proceeds) session=%s "
                 "theories=%s imports=%s: %s",
@@ -79,7 +77,7 @@ def uncovered_imports(session: _BackendHolder, imports: Sequence[str]) -> List[s
 
 def header_failure(error: Optional[str], hdr: Any) -> SessionError:
     """The error of a header step that failed, carrying the step's own ``timed_out``, which the
-    memory classifier reads (round 2 fixes A2)."""
+    memory classifier reads."""
     err = SessionError(error=f"{HEADER_FAILED_PREFIX}: {error}", execution_time=0.0)
     err.timed_out = step_flags(hdr)["timed_out"]
     return err
@@ -107,21 +105,21 @@ def as_header_failed(exc: SessionError, reset: bool = False) -> SessionError:
                   "the header was rolled back, so no theory is begun")
         return HeaderTimedOut(f"{msg}; {undone}: retry with a larger timeout",
                               State.RESET if reset else State.ROLLED_BACK)
-    if reset:  # a document load reset the document before its header failed (G13)
+    if reset:  # a document load reset the document before its header failed
         return HeaderFailed(error=f"{msg}; the load reset the document first, so it is empty now: "
                                   "send the load again with corrected imports",
                             execution_time=exc.execution_time, state=State.RESET)
-    return HeaderFailed(  # the backend inserts nothing for a rejected header (G9, G10)
+    return HeaderFailed(  # the backend inserts nothing for a rejected header
         error=f"{msg}; the theory is entered but not begun: call enter_theory again with "
               "corrected imports", execution_time=exc.execution_time, state=State.UNCHANGED)
 
 
 def begun_with(session: Any, thy_name: str, header: str, timeout: Optional[float]) -> bool:
-    """Before ``enter_theory`` inserts its header (audit F14): False when the theory's node is
+    """Before ``enter_theory`` inserts its header: False when the theory's node is
     empty (insert it); True when the node holds exactly this header, as after a retry whose
     first try ran (nothing to do); otherwise a 409 and nothing inserted. Isabelle refuses a
-    second ``theory`` command, the permissive mode kept the refused one, and the answer's
-    advice to call again failed the same way for ever."""
+    second ``theory`` command, the permissive mode would keep the refused one, and an
+    advice to call again would fail the same way for ever."""
     res = session.get_source(timeout)
     text = (res.total_output() if hasattr(res, "total_output") else str(res or "")).strip()
     if not text:

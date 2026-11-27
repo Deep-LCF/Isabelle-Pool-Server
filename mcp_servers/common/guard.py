@@ -1,23 +1,22 @@
-"""The per-tool guard both MCP servers wrap every tool with (plan §2.C B3).
+"""The per-tool guard both MCP servers wrap every tool with.
 
 - an ``httpx.HTTPStatusError`` from the server becomes the structured,
   agent-facing JSON of ``memory_advice.translate_http_error`` instead of the
-  bare ``"Server error '503 ...' for url ..."`` text (the 503 body used to be
-  lost — research gap G5);
+  bare ``"Server error '503 ...' for url ..."`` text, which loses the 503 body;
 - after a successful call, while the client's last ``X-Memory-State`` is
-  warning / critical, a MEMORY REMINDER is attached to the result (owner
-  decision D3) and the optional ``on_reminder(state)`` hook runs (the LSP
+  warning / critical, a MEMORY REMINDER is attached to the result and the
+  optional ``on_reminder(state)`` hook runs (the LSP
   server retires idle warm scratch sessions there, by tier — the MCP frees its
   own first);
-- with ``connections`` (common.connections, owner decision M8), the call is counted in flight
+- with ``connections`` (common.connections), the call is counted in flight
   for its connection, so the idle release never takes a connection while a call runs, and the
   first call after an idle release carries the notice: ``mcp_note`` on a JSON object answer,
   an ``MCP NOTE:`` paragraph after any other answer, and the message of an error;
 - with ``on_lost``, a failure that says the caller's session is gone (``client.is_lost``: a
   404 that says so, or ``state: discarded``) first drops it from the pool (stepwise's current
-  theory, re-audit MCP3-2), so the answer lists it no more and the next call starts anew;
+  theory), so the answer lists it no more and the next call starts anew;
   ``on_lost(owner, session_id)`` names the session the answer is about (``client.session_of``),
-  so a late answer never drops a theory entered after it (re-audit MCP5-1).
+  so a late answer never drops a theory entered after it.
 
 ``functools.wraps`` keeps the tool's signature, docstring and ``Context``
 parameter, so FastMCP's schema is unchanged (verified on mcp 1.30).
@@ -37,7 +36,7 @@ from .memory_advice import ToolNames, reminder, translate_http_error, with_remin
 from .registry import SessionRegistry
 
 OwnerOf = Callable[[Tuple[Any, ...], Dict[str, Any]], Any]
-NOTE_KEY = "mcp_note"  # what the MCP itself tells the caller (an idle release, M8)
+NOTE_KEY = "mcp_note"  # what the MCP itself tells the caller (an idle release)
 
 
 def with_note(out: Any, note: str) -> Any:
@@ -75,14 +74,14 @@ def make_guard(  # pylint: disable=too-many-arguments
             out = await fn(*args, **kwargs)
         except httpx.HTTPStatusError as exc:
             if on_lost is not None and is_lost(exc):
-                # that session is gone: the pool drops it first (MCP3-2), and only it (MCP5-1)
+                # that session is gone: the pool drops it first, and only it
                 on_lost(owner, session_of(exc))
             return json.dumps(
                 translate_http_error(exc, registry, owner, tools=tools, idle_s=idle_s),
                 default=str,
             )
         # a call that answered a memory 503 itself (a multi_attempt candidate, a verify_batch
-        # item) keeps the streak; any other answer ends it (M3)
+        # item) keeps the streak; any other answer ends it
         if registry.memory_failures(owner) <= streak:
             registry.clear_memory_failures(owner)
         try:

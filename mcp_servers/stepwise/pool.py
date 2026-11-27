@@ -40,10 +40,10 @@ class SessionPool(GymPool):
     def __init__(self) -> None:
         self._init_client(Config.GYM_URL, Config.HTTP_TIMEOUT, Config.SERVER_UDS)
         # Keyed by the connection's handle (common.connections.Conn), which holds the MCP
-        # session object only weakly (M7): no record here keeps a session object alive, and a
+        # session object only weakly: no record here keeps a session object alive, and a
         # recycled id() can never bind a new connection to a stale Current. When a
-        # connection's MCP session ends, its session is closed (end_connection, re-audit
-        # MCP-1); when its session object is collected without that, the handle's records go
+        # connection's MCP session ends, its session is closed (end_connection); when its
+        # session object is collected without that, the handle's records go
         # (released on its loop, else dropped and recorded as residue).
         self.connections = Connections(
             self.release_connection, self.forget_connection, idle_s=Config.IDLE_RELEASE_S,
@@ -53,7 +53,7 @@ class SessionPool(GymPool):
         self._default_key = self.connections.default  # stable key for keyless calls
         self._lock = asyncio.Lock()
         # What this process holds on the server (session + lease kept here,
-        # never shown to the agent) — the registration list of plan §2.C.
+        # never shown to the agent): the registration list.
         self.registry = SessionRegistry()
 
     def conn_key(self, ctx: Any) -> Any:
@@ -71,13 +71,13 @@ class SessionPool(GymPool):
         self.connections.forget_key(key)
 
     async def release_connection(self, key: Any) -> List[str]:
-        """Close every session ``key`` holds (its MCP session ended, common.connections,
-        re-audit MCP-1), as close_theory does, all at once: its theory, and each session a
+        """Close every session ``key`` holds (its MCP session ended, common.connections),
+        as close_theory does, all at once: its theory, and each session a
         ``verify_batch`` item or an ``enter_theory`` held whose own close was not seen (a call
-        the end cut, a refused close: re-audit MCP4-2). A session still busy is closed once the
+        the end cut, a refused close). A session still busy is closed once the
         server accepts. The pool keeps nothing of ``key``: its records go before the first
         await, so a second release that overlaps this one (the end and a collected session
-        object, M7) closes nothing twice. What it closed, in words."""
+        object) closes nothing twice. What it closed, in words."""
         async with self._lock:
             cur = self._current.pop(key, None)
             entries = self.registry.drop_owner(key)
@@ -112,7 +112,7 @@ class SessionPool(GymPool):
         return True
 
     def forget_connection(self, key: Any) -> List[Dict[str, Any]]:
-        """Drop every record of ``key`` without a server call (M7: its session object was
+        """Drop every record of ``key`` without a server call (its session object was
         collected where no release could run); the sessions it held, as residue rows."""
         cur = self._current.pop(key, None)
         rows = ([{"session_id": cur.session_id, "kind": KIND_THEORY, "for": f"theory {cur.theory}"}]
@@ -129,17 +129,16 @@ class SessionPool(GymPool):
         so the MCP layer never constructs Isar header text or worries about quoting.
 
         The session is recorded for ``owner`` (the caller's connection) as soon as it is
-        acquired, so the connection's end release closes it even when this call is cut
-        (re-audit MCP4-2). If enter_theory fails, the just-acquired session is closed before
+        acquired, so the connection's end release closes it even when this call is cut.
+        If enter_theory fails, the just-acquired session is closed before
         re-raising — otherwise it would stay exclusively leased (invisible to acquire_session)
         until the server's abandoned-lease reaper fires (MAX_LEASE_AGE, 2h); the record goes
         only once that close is seen."""
         c = await self.client()
         # reuse_dirty=False: never accept a pooled session that has ANY command
-        # history. A leaked dirty session once let an agent see a PREVIOUS
-        # attempt's in-progress proof via source() (stepwise/run1 rep0,
-        # 2026-07-10) — clean-only reuse closes that class regardless of how
-        # the dirty session escaped its lease.
+        # history. A leaked dirty session would let an agent see a PREVIOUS
+        # attempt's in-progress proof via source(); clean-only reuse closes
+        # that class regardless of how the dirty session escaped its lease.
         sp = await c.acquire_session(list(imports), field, reuse_dirty=False)
         sid, lease = sp["session_id"], sp.get("lease_id")
         self.registry.register(sid, lease, kind, owner, label=label or f"theory {name}",
@@ -147,7 +146,7 @@ class SessionPool(GymPool):
         try:
             await c.enter_theory(sid, name, imports=list(imports), lease_id=lease)
         except BaseException:
-            if await self._close_seen(sid, lease):  # a cut close keeps the record (MCP4-2)
+            if await self._close_seen(sid, lease):  # a cut close keeps the record
                 self.registry.unregister(sid)
             raise
         return sid, lease
@@ -169,10 +168,10 @@ class SessionPool(GymPool):
 
     def lose_current(self, key: Any, session_id: Optional[str]) -> None:
         """The server says ``session_id`` is gone (a 404 that says so, or ``state: discarded``:
-        its prover died, e.g. of memory; re-audit MCP3-2): forget it, and drop the connection's
+        its prover died, e.g. of memory): forget it, and drop the connection's
         theory only when that is its session, so the next call asks for enter_theory instead of
         answering ``session_gone`` once more. A late answer about an earlier theory's session
-        never drops a theory entered after it (re-audit MCP5-1); None (no session named) drops
+        never drops a theory entered after it; None (no session named) drops
         nothing."""
         if session_id is None:
             return
@@ -190,7 +189,7 @@ class SessionPool(GymPool):
 
     async def _safe_close(self, cur: Current) -> Optional[str]:
         """DELETE the gym session (destroys the backend). None when closed or already gone; the
-        server's reason when it refused (busy: an operation still runs; caller-reporting M16)."""
+        server's reason when it refused (busy: an operation still runs)."""
         try:
             c = await self.client()
             await c.close_session(cur.session_id, lease_id=cur.lease_id)
@@ -250,7 +249,7 @@ class SessionPool(GymPool):
                         "timed_out": rep.get("timed_out"),
                         "stuck_line": rep.get("stuck_line"),
                         "execution_time": rep.get("execution_time"),
-                        # D1: a rolled-back chunk has every command ok and an error
+                        # a rolled-back chunk has every command ok and an error
                         "error": rep.get("error"),
                         "proof_open": rep.get("proof_open"),
                         "used_sorry": rep.get("used_sorry"),
@@ -264,7 +263,7 @@ class SessionPool(GymPool):
                     return {**item, "advice": words} if words else item
                 except httpx.HTTPStatusError as e:
                     # A memory 503 (the create is the gated call) becomes the
-                    # structured item: error=memory_pressure + advice (review d2bc679 B1).
+                    # structured item: error=memory_pressure + advice.
                     return {
                         "name": name,
                         **translate_http_error(
@@ -279,7 +278,7 @@ class SessionPool(GymPool):
                     return {"name": name, "error": f"{type(e).__name__}: {e}"}
                 finally:
                     # the record goes once the close is seen: a close the end of the MCP session
-                    # cut, or one the server refused, is offered again by the end release (MCP4-2)
+                    # cut, or one the server refused, is offered again by the end release
                     if sid is not None and await self._close_seen(sid, lease):
                         self.registry.unregister(sid)
 

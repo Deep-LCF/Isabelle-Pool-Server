@@ -20,7 +20,7 @@ logger = get_logger(__name__)
 @router.get("/")
 async def root(session_manager: SessionManagerDep):
     # get_lru_info runs the (cached, up to 5 s) gateway liveness probe — a Py4J
-    # round-trip — so it goes to a worker thread, never the event loop (Bug 16).
+    # round-trip — so it goes to a worker thread, never the event loop.
     lru = (await asyncio.to_thread(session_manager.get_lru_info)
            if hasattr(session_manager, "get_lru_info") else {})
     logger.debug("root health endpoint requested")
@@ -35,7 +35,7 @@ async def root(session_manager: SessionManagerDep):
         "max_pool_size": lru.get("max_pool_size", 0),
         "max_concurrent_sledgehammer": lru.get("max_concurrent_sledgehammer", 0),
         "memory_management_enabled": lru.get("memory_management_enabled", False),
-        "ml_mode": ml_mode(),  # strict | permissive (MD2); the evaluation scripts check it
+        "ml_mode": ml_mode(),  # strict | permissive; the evaluation scripts check it
         "memory_used_mb": lru.get("memory_used_mb", 0),
         "memory_limit_mb": lru.get("memory_limit_mb", 0),
         "memory_pressure_pct": lru.get("memory_pressure_pct", 0),

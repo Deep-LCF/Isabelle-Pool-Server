@@ -1,5 +1,5 @@
-"""Request and response models of the heap-pool endpoints (``routes/heaps.py``; Stage 3:
-verified per-project heaps and task-group tenancy)."""
+"""Request and response models of the heap-pool endpoints (``routes/heaps.py``: verified
+per-project heaps and task-group tenancy)."""
 
 from typing import Any, List, Optional
 
@@ -16,7 +16,7 @@ def _opt_safe_name(what: str) -> Any:
     return classmethod(_v)
 
 # ---------------------------------------------------------------------------
-# Heap pool (Stage 3): verified per-project heaps + task-group tenancy
+# Heap pool: verified per-project heaps + task-group tenancy
 # ---------------------------------------------------------------------------
 
 

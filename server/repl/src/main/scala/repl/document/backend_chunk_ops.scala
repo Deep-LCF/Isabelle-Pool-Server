@@ -18,30 +18,30 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
   def rollback(): Repl_Result = build_result {
     repl_session.rollback_last_text_edit()
     if (!Repl_Output.has_failure && !repl_session.settle_current_node(Repl_Session.SETTLE_BUDGET_MS))
-      Repl_Output.add_warning(  // the rollback was applied: a note, not a failure (G1 / B11)
+      Repl_Output.add_warning(  // the rollback was applied: a note, not a failure
         s"rolled back; an earlier command was still running ${Repl_Session.SETTLE_BUDGET_MS} ms later")
   }
 
   /** After a document load on the reset path: the loaded text becomes the base that a
-   *  rollback stops at (caller-reporting G5). Called by Python's load_document. */
+   *  rollback stops at. Called by Python's load_document. */
   def seal_document_load(): Repl_Result = build_result {
     repl_session.seal_document_load()
   }
 
   /** Insert one command (or chunk) as a single edit and report its output under a
    *  wall budget; consumed via POST .../commands (`wall_budget_ms` = the request's
-   *  timeout). TRANSACTIONAL ON TIMEOUT (owner decision 2026-09-30, same rule as
+   *  timeout). TRANSACTIONAL ON TIMEOUT (the same rule as
    *  verify_chunk): if the node has not settled when the budget expires, the
    *  just-inserted command is discarded — removing its edit is the only cancellation
    *  primitive, and it is what frees this session's worker thread instead of leaving
-   *  a looping `metis` churning behind every later request (docs/ISSUES.md Bug 15).
+   *  a looping `metis` churning behind every later request.
    *  The result then carries an error naming the timeout and `success=false`; the
    *  caller may retry with a larger timeout. Only an edit this call actually inserted
    *  is discarded (send_edit can reject the text before inserting, e.g. a header whose
-   *  name does not match the entered theory). After a trailing `end` nothing is inserted
-   *  (REPL-30, A-13): the command would fail outside a theory and stay in the document.
+   *  name does not match the entered theory). After a trailing `end` nothing is inserted:
+   *  the command would fail outside a theory and stay in the document.
    *
-   *  `rollback_failed` (the strict mode; owner O15 (a), round 3 review IR-19): a step whose
+   *  `rollback_failed` (the strict mode): a step whose
    *  own commands failed is discarded in the same call, as `verify_chunk` discards a failed
    *  chunk, so no failed text stays to change how PIDE lexes the next step. */
   def step(isar_string: String, wall_budget_ms: Long, rollback_failed: Boolean): Repl_Result =
@@ -56,7 +56,7 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
     val before = repl_session.last_text_edit
     repl_session.send_edit(isar_string)
     val inserted = repl_session.last_text_edit.exists(e => !before.exists(_ eq e))
-    Repl_Output.set_in_node(inserted)  // IR-60: cleared below when the text is discarded
+    Repl_Output.set_in_node(inserted)  // cleared below when the text is discarded
     Repl_Output.set_inserted(inserted)
     if (!repl_session.output_current_node_results(wall_budget_ms)) {
       Repl_Output.set_timed_out(true)
@@ -71,7 +71,7 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
     }
     else {
       try {
-        if (inserted && repl_session.last_insertion_continues_token)  // IR-40, owner O21
+        if (inserted && repl_session.last_insertion_continues_token)
           Repl_Output.add_error(Backend_Chunk_Ops.CONTINUES_TOKEN)
       } catch { case ERROR(msg) => Repl_Output.add_error("the step's token boundary could not be checked: " + msg) }
       if (inserted && rollback_failed && Repl_Output.has_failure) {
@@ -111,8 +111,8 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
    * (vs. real remaining goals, which need proof work). For a rolled-back (failed) chunk
    * both are false (nothing was kept).
    *
-   * The probes after a successful report run with `probe_budget_ms` (Python's budget,
-   * REPL-11 D1 R2). When one fails, the chunk is discarded and the call fails:
+   * The probes after a successful report run with `probe_budget_ms` (Python's budget).
+   * When one fails, the chunk is discarded and the call fails:
    * `success` false, the commands kept, an `error` that names the probe and says the
    * chunk was rolled back and can be retried, and `probe_error`. When the discard fails
    * too, the session state is unknown: the `error` says so and `state_unknown` is true,
@@ -121,20 +121,20 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
   def verify_chunk(isar_string: String, wall_budget_ms: Long, probe_budget_ms: Long): String = {
     Repl_Output.reset()
     if (!repl_session.current_thy_begun)
-      Json_Reports.failed_chunk_report(  // G33: why, and what to do
+      Json_Reports.failed_chunk_report(  // why, and what to do
         "the theory is not begun (no theory header yet), so nothing was inserted: call " +
           "enter_theory with imports, or send the theory header first")
-    else if (repl_session.current_thy_ended)  // REPL-30 (A-13): nothing to verify against
+    else if (repl_session.current_thy_ended)  // nothing to verify against
       Json_Reports.failed_chunk_report(Backend_Chunk_Ops.THEORY_ENDED)
     else {
       repl_session.send_edit(isar_string)
       val (report, continues) =
         try {
           val r = repl_session.chunk_status_report(wall_budget_ms)
-          (r, repl_session.last_insertion_continues_token)  // IR-40
+          (r, repl_session.last_insertion_continues_token)
         }
         catch {
-          case exn: Throwable =>  // before the keep decision: drop the chunk (REPL-31)
+          case exn: Throwable =>  // before the keep decision: drop the chunk
             try repl_session.discard_last_edit() catch { case ERROR(_) => }
             throw exn
         }
@@ -177,16 +177,16 @@ trait Backend_Chunk_Ops { this: ReplBackend =>
 }
 
 object Backend_Chunk_Ops {
-  /** The answer of `step` / `verify_chunk` after a trailing theory `end` (REPL-30). */
+  /** The answer of `step` / `verify_chunk` after a trailing theory `end`. */
   val THEORY_ENDED: String =
     "theory already ended: the document ends with `end`; nothing was inserted"
 
-  /** The error of a step or chunk that does not start at a token boundary (IR-40, O21). */
+  /** The error of a step or chunk that does not start at a token boundary. */
   val CONTINUES_TOKEN: String =
     "the text continues an unclosed comment, string or cartouche of the text before it, " +
       "so Isabelle reads it as part of that; close it first"
 
-  /** The note after a failed step in the strict mode (O15 (a)). */
+  /** The note after a failed step in the strict mode. */
   val STRICT_ROLLED_BACK: String =
     "strict mode: the step failed, so it was rolled back; the document is unchanged"
 }

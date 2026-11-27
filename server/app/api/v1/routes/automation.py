@@ -33,7 +33,7 @@ async def sledgehammer(
     try:
         async with sledgehammer_slot(session_manager, http_wait_tip_s(request.timeout_s)) as take_slot, track_atps(
             session_manager, session
-        ):  # the slot is taken after the session lock (FILL-4, O4)
+        ):  # the slot is taken after the session lock
             suggestions, override = await run_op(session, lambda: run_with_memory_hooks(
                 lambda: list(session.sledgehammer(request.timeout_s)),
                 session, session_manager, Call("a sledgehammer call")),
@@ -47,12 +47,12 @@ async def sledgehammer(
     if override or suggestions is None:  # state unknown: nothing trustworthy; session discarded
         suggestions = []
     # success means a proof was found ("Try this: ..."), not merely that
-    # sledgehammer printed something: "No proof found" used to count as success.
+    # sledgehammer printed something: "No proof found" is no success.
     outcome, method = classify_sledgehammer(suggestions)
-    resting = sledgehammer_resting(suggestions)  # found, but not offered (design A, CONTRACT §4)
+    resting = sledgehammer_resting(suggestions)  # found, but not offered (rests on sorry, or its check could not run)
     suggestions, fields = sledgehammer_fields(suggestions)  # structured lines are not shown
     found = outcome == SH_PROVED
-    error = error_kind = state = retry = None  # the caller is told why nothing ran (G3)
+    error = error_kind = state = retry = None  # the caller is told why nothing ran
     if override:  # the session is gone: not "no proof found"
         outcome, error, error_kind = SH_ERROR, override_error(override, None), override
         state, retry = State.DISCARDED.value, Retry.NEW_SESSION.value
@@ -61,7 +61,7 @@ async def sledgehammer(
     elif outcome == SH_TIMEOUT:  # stopped at the server's budget (reason), or the provers' own
         error, state = fields.get("reason"), State.UNCHANGED.value
         retry = (Retry.CHANGE_INPUT if fields.get("reason") else Retry.LARGER_TIMEOUT).value
-    elif resting and outcome != SH_PROVED:  # never `safe`: the same call meets the same (A2)
+    elif resting and outcome != SH_PROVED:  # never `safe`: the same call meets the same
         error, state, retry = resting_error(resting), State.UNCHANGED.value, resting_retry(resting)
     metrics.sledgehammer_total.labels("success" if found else "failure").inc()
     logger.info(

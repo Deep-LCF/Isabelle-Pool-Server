@@ -46,7 +46,7 @@ class MemoryAwareSession(_Isabelle_Session):
         try:
             super().close()
         finally:
-            # the JVM's stop failed or timed out: the relief closes no second session (M2)
+            # the JVM's stop failed or timed out: the relief closes no second session
             self.close_failure = getattr(self.backend, "close_failure", None)
             # running(): a zombie (ended, not yet collected by its parent) is
             # still listed in /proc but is not a prover left running.

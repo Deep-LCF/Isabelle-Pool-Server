@@ -42,7 +42,7 @@ async def lifespan(app: FastAPI):
         await sm.startup()
         sm.sweep.start()
         app.state.session_manager = sm
-        # Heap pool (Stage 3): registry rebuilt from persisted manifests.
+        # Heap pool: registry rebuilt from persisted manifests.
         app.state.heap_pool = HeapPool()
         sm.heap_pool = app.state.heap_pool  # builds-in-flight facts for memory 503s
         # Expose pool/memory/gateway gauges on /metrics (reads sm.get_lru_info()).
@@ -80,10 +80,9 @@ async def admin_console():
     """Heap-pool admin console (static page; same no-auth model as the API —
     keep behind the firewall/SSH tunnel like everything else).
 
-    The page never carries ISABELLE_ADMIN_TOKEN (round 3 review IR-26, owner O17 (a)): it is
-    served to any caller, and the token opens the listing of every lease id. The console
-    asks for the token and keeps it in the tab's sessionStorage; without it the close
-    buttons stay disabled."""
+    The page never carries ISABELLE_ADMIN_TOKEN: it is served to any caller, and the token
+    opens the listing of every lease id. The console asks for the token and keeps it in the
+    tab's sessionStorage; without it the close buttons stay disabled."""
     return HTMLResponse((_STATIC_DIR / "admin.html").read_text(encoding="utf-8"))
 
 
@@ -112,7 +111,7 @@ async def request_logging_middleware(request: Request, call_next):
     duration_ms = round((time.time() - start) * 1000, 2)
     response.headers[Logging.REQUEST_HEADER_NAME] = request_id
     # Memory tier on EVERY response (cached by the monitor; no file reads here),
-    # so clients can remind their agents without polling — owner decision D3.
+    # so clients can remind their agents without polling.
     response.headers["X-Memory-State"] = _memory_state(request)
     logger.info(
         "request completed %s %s status=%s duration_ms=%s",
@@ -138,9 +137,9 @@ def _memory_state(request: Request) -> str:
 
 @app.exception_handler(SessionPoisoned)
 async def handle_session_poisoned(request: Request, exc: SessionPoisoned) -> JSONResponse:
-    """A Py4J network error (REPL-23): the session's state is unknown. It is discarded
-    here, whichever route met the error (SRV-28; the memory-hook routes already did), so
-    the next call gets 404; the body says why: ``error_kind`` ``session_poisoned``."""
+    """A Py4J network error: the session's state is unknown. It is discarded here,
+    whichever route met the error (the memory-hook routes already did), so the next call
+    gets 404; the body says why: ``error_kind`` ``session_poisoned``."""
     sm = getattr(request.app.state, "session_manager", None)
     try:
         sid = uuid.UUID(str(request.path_params.get("session_id")))
@@ -158,7 +157,7 @@ async def handle_session_poisoned(request: Request, exc: SessionPoisoned) -> JSO
 @app.exception_handler(SessionError)
 async def handle_session_error(request: Request, exc: SessionError) -> JSONResponse:
     """Every session-layer error: its class (or its raise site) states the status, the word,
-    the state left and the retry (server/app/errors.py; owner, 2026-11-17)."""
+    the state left and the retry (server/app/errors.py)."""
     log = logger.error if exc.status >= 500 else logger.warning
     log("%s on %s: %s", exc.error_word, request.url.path, exc)
     return exception_answer(exc, exc.error_word)
@@ -172,7 +171,7 @@ async def handle_heap_pool_error(request: Request, exc: HeapPoolError) -> JSONRe
 
 def _json_safe(value: Any) -> Any:
     """A float JSON cannot carry (NaN, ±inf) as its text. The 422 echoes the refused input, so
-    a refused ``"timeout": NaN`` made the encoder fail and the answer a 500 (isolation B9)."""
+    a refused ``"timeout": NaN`` would make the encoder fail and the answer a 500."""
     if isinstance(value, float) and not math.isfinite(value):
         return str(value)
     if isinstance(value, dict):
@@ -206,9 +205,9 @@ async def handle_uncaught_exception(request: Request, exc: Exception) -> JSONRes
         "changed is unknown", State.UNKNOWN, Retry.CHECK_STATE)
 
 
-# CORS admits only the origins listed in ISABELLE_CORS_ORIGINS, none by default (SRV-32,
-# IR-17, owner O11): any origin used to be echoed with credentials, so a page the user opened
-# could call the API (in permissive mode, run ML) and read /admin's token.
+# CORS admits only the origins listed in ISABELLE_CORS_ORIGINS, none by default: an origin
+# echoed with credentials would let any page the user opened call the API (in permissive
+# mode, run ML).
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(Server.CORS_ORIGINS),

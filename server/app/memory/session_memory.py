@@ -1,4 +1,4 @@
-"""Per-session memory attribution (plan §2.B, owner decision D2; the memory round, sub-decision ④).
+"""Per-session memory attribution.
 
 The numbers come from the session's own prover, as Isabelle reports them (Scala ``Heap_Watch``):
 its heap and GC figures from Isabelle's statistics stream (``Session.runtime_statistics``, a post
@@ -39,7 +39,7 @@ logger = get_logger(__name__)
 
 class StoreLine(str):
     """One of Poly/ML's out-of-store lines, with its own time (``at``, epoch s; None when the
-    JVM's entry carried none); the safety net records it (second fix round F4, NET3-4)."""
+    JVM's entry carried none); the safety net records it."""
 
     at: Optional[float] = None
 
@@ -59,15 +59,15 @@ class StoreLine(str):
 # session's worker (a field read, instant even on a corpse), bounded by this pool's future.
 _PHASE_READS = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="phase-read")
 _PHASE_CAP = 4  # reads in flight at most: one per worker
-STORE_READ_S = 5.0  # the bound on reading the out-of-store lines (round 2 fixes F2)
+STORE_READ_S = 5.0  # the bound on reading the out-of-store lines
 END_WAIT_MS = 3000  # how long the JVM waits for Isabelle to record a gone prover's exit
 END_READ_S = 5.0  # the bound on reading that record (above END_WAIT_MS)
 _phase_lock = threading.Lock()
-PHASE_READS = {"in_flight": 0, "abandoned": 0}  # counted (SRV-31)
+PHASE_READS = {"in_flight": 0, "abandoned": 0}  # counted
 
 
 def read_phase(fn: Callable[[], Any], timeout: float) -> Optional[str]:
-    """Isabelle's session phase, read off the worker and bounded (SRV-31, IR-13a). A read
+    """Isabelle's session phase, read off the worker and bounded. A read
     that times out is abandoned (cancelled if still queued) and counted; while every worker
     holds an abandoned read (a hung JVM) the check answers None at once, "unknown", instead
     of queueing behind them and pinning the pool."""
@@ -152,7 +152,7 @@ class ProverMemory:  # pylint: disable=too-many-instance-attributes
         if pid.isdigit() and int(pid) != self.ml_pid:
             self.ml_pid = int(pid)
             self.ml_starttime = read_starttime(self.ml_pid)
-            oom_ranking.rank_session(self._session)  # its prover is first seen (L10)
+            oom_ranking.rank_session(self._session)  # its prover is first seen
 
     def record_heap(self, text: str, now: Optional[float] = None) -> bool:
         """Store a ``ReplBackend.ml_heap`` answer (``age_ms=…`` and ``key=value`` lines); True
@@ -204,8 +204,8 @@ class ProverMemory:  # pylint: disable=too-many-instance-attributes
     def forget(self) -> None:
         """After a backend document reset the session has a NEW ML process:
         drop the pid and the heap, so the next death check asks the session phase and the
-        next read records the new prover's pid (asked at its start) — a stale pid read as
-        "prover died" and the reset session was discarded (memory-scaling smoke 2026-10-20)."""
+        next read records the new prover's pid (asked at its start): a stale pid would read
+        as "prover died" and the reset session would be discarded."""
         self.ml_pid = None
         self.ml_starttime = None
         self.ml_heap = {}
@@ -215,10 +215,10 @@ class ProverMemory:  # pylint: disable=too-many-instance-attributes
     def note_sledgehammer_rss(
         self, rss_bytes: int, shared_with: int = 0, now: Optional[float] = None
     ) -> None:
-        """A sample of the ATP processes while this session's sledgehammer runs
-        (fill_sorries §1.6). With other steps in flight the children cannot be
-        told apart, so the whole sum is attributed to each and ``shared_with``
-        says how many other steps share it (review B4)."""
+        """A sample of the ATP processes while this session's sledgehammer runs.
+        With other steps in flight the children cannot be told apart, so the whole
+        sum is attributed to each and ``shared_with`` says how many other steps
+        share it."""
         self.sledgehammer_rss_bytes = int(rss_bytes)
         self.sledgehammer_peak_bytes = max(self.sledgehammer_peak_bytes, int(rss_bytes))
         self.sledgehammer_shared_with = int(shared_with)
@@ -246,14 +246,14 @@ class ProverMemory:  # pylint: disable=too-many-instance-attributes
         return proc_running(self.ml_pid, self.ml_starttime)
 
     def check_prover_dead(self, timeout: float = 5.0) -> bool:
-        """Request-path death check (plan-review f1fb31a B1): ``/proc`` + start
+        """Request-path death check: ``/proc`` + start
         time when the pid is known; otherwise Isabelle's ``Session.phase`` via
         the backend (a Scala-only read, instant on a corpse — `Terminated(...)`
         after a kill). False when nothing can be told."""
         alive = self.prover_alive()
         if alive is not None:
             return not alive
-        # off the worker: the check must not wait behind the call it checks (D12)
+        # off the worker: the check must not wait behind the call it checks
         phase = read_phase(lambda: self._session.backend.raw.session_phase(), timeout)
         if phase is None:
             return False  # unknown (a timeout, or every worker held): never "dead" on a guess

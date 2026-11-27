@@ -39,10 +39,10 @@ object Edit_Utils {
    *  base[b, b+c); `Insert(b, t, k)` puts target[t, t+k) before base[b] — and
    *  `b` may lie INSIDE or at the end of a preceding deleted range, which means
    *  "at the start of that (now removed) range" (e.g. `(simp)` → `auto` comes
-   *  out as Delete(69,6) Insert(74,…,3) Insert(75,…,1)). The old cumulative
-   *  shift (`offset = b + shift`, shift updated by every op) mapped such inserts
-   *  one deletion-width too early and CORRUPTED the node text — `by simp`
-   *  became `imp  by s` (docs/ISSUES.md Bug 18 / tracker SYNC-1).
+   *  out as Delete(69,6) Insert(74,…,3) Insert(75,…,1)). A cumulative shift
+   *  (`offset = b + shift`, shift updated by every op) would map such inserts
+   *  one deletion-width too early and CORRUPT the node text — `by simp`
+   *  becomes `imp  by s`.
    *
    *  Mapping rule: a base position after all processed ops is `b + delta`; a
    *  position inside/at the end of the last deleted range collapses to that
@@ -199,15 +199,14 @@ object Edit_Utils {
 
         dependencies_edit(session, node_name, thy_header).map { true_deps_edit =>
           thy_info.set_header_processed(true)
-          // LOAD-BEARING (heap-pool model, Stage 3): the emulated wrapper-import
+          // LOAD-BEARING (heap-pool model): the emulated wrapper-import
           // header edit (Node.Thy; Node.Deps before Isabelle 2026-RC1) is applied
           // AFTER the true-deps edit and REPLACES the header (the PIDE keeps the
           // last header edit). Consequence: the document's own
           // import list only gates LOADING (import_all_theories above); the visible
           // parent context comes from the wrapper alone. Therefore the wrapper must
           // state every import whose facts/ML environment the document needs.
-          // Do NOT merge the two Deps edits — the design relies on the overwrite
-          // (heap-pool research, internal working notes, spike 3).
+          // Do NOT merge the two Deps edits — the design relies on the overwrite.
           true_deps_edit :: emulated_imports_edits
         }
     }

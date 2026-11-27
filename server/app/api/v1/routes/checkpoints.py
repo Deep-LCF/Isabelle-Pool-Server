@@ -24,7 +24,7 @@ async def save_checkpoint(session: LeasedSession, session_manager: SessionManage
     cp = await run_op(
         session, checked(session.save_checkpoint, session, session_manager, "a checkpoint save"),
         Timeouts.CHECKPOINT_SAVE + Timeouts.BACKEND_GRACE_S)
-    if isinstance(cp, SessionExecutionError):  # it was a 500 from an AttributeError (G26)
+    if isinstance(cp, SessionExecutionError):  # the save failed: a 502 through the contract
         return failure_response(502, "checkpoint_not_saved", f"{cp.error}; no checkpoint was saved",
                                 State.UNCHANGED, Retry.SAFE)
     logger.info("checkpoint saved checkpoint_id=%s", getattr(cp, "checkpoint_id", None))
@@ -47,7 +47,7 @@ async def restore_checkpoint(checkpoint_id: int, session: EditingSession,
     if ok:
         return {"success": True, "checkpoint_id": checkpoint_id, "message": "State restored successfully"}
     reason = getattr(success, "error", None) or "the restore failed"
-    if isinstance(success, CheckpointUnknown):  # owner (review CR-3): a 404 through the contract
+    if isinstance(success, CheckpointUnknown):  # an unknown id: a 404 through the contract
         return failure_response(404, "checkpoint_unknown", reason, State.UNCHANGED, Retry.NEVER,
                                 checkpoint_id=checkpoint_id)
     return failure_response(502, "backend_error", f"{reason}; what the restore changed is unknown",
@@ -60,7 +60,7 @@ async def rollback(session: EditingSession, session_manager: SessionManagerDep):
     result = await run_op(session, checked(session.rollback, session, session_manager,
                                            "a rollback"), op_wait_s())
     output = result.total_output() if hasattr(result, "total_output") else ""
-    why = get_error_message(result)  # the backend rolled nothing back (G1, G5; owner: refuse)
+    why = get_error_message(result)  # the backend rolled nothing back: refused
     if why:
         return failure_response(409, "nothing_to_roll_back", f"{why}; nothing was rolled back",
                                 State.UNCHANGED, Retry.NEVER, success=False, output=output)

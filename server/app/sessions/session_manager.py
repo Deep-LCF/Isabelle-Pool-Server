@@ -48,16 +48,13 @@ def _lease_hash(lease_id: str) -> str:
     return hashlib.sha256(lease_id.encode("utf-8")).hexdigest()
 
 
-# Why ``discard_dead`` ended a session, for its next caller (caller-reporting G22).
+# Why ``discard_dead`` ended a session, for its next caller.
 ENDED_WHY = {
     "prover_died": "its prover process died (error_kind prover_died), so the server discarded it",
     "session_poisoned": ("its state became unknown (error_kind session_poisoned: a backend "
                          "connection failed, or a rollback or reset failed), so the server "
                          "discarded it"),
 }
-
-#: The module named by the locator of some answers' texts (``SessionManager._where``).
-WHERE_MODULE = "server.app.sessions.session_manager_helpers"
 
 
 class SessionManager:
@@ -95,8 +92,7 @@ class SessionManager:
         # the ended sessions' records (note_ended), the oldest forgotten past ENDED_KEEP
         self._ended: "OrderedDict[uuid.UUID, Tuple[Any, ...]]" = OrderedDict()
 
-        # Container-aware memory management (replaces the old Scala JVM-heap
-        # logic). Gated by ENABLE_MEMORY_MANAGEMENT; the monitor itself is cheap
+        # Container-aware memory management. Gated by ENABLE_MEMORY_MANAGEMENT; the monitor itself is cheap
         # and always constructed so reporting works even when gating is off.
         self.memory_management_enabled: bool = Server.ENABLE_MEMORY_MANAGEMENT
         self.memory: MemoryMonitor = MemoryMonitor()
@@ -125,7 +121,6 @@ class SessionManager:
         )
 
     async def startup(self) -> None:
-        where = self._where("startup")
         initial_sessions = self.initial_sessions
         if initial_sessions < 0:
             logger.warning("invalid initial_sessions=%s; defaulting to 2", initial_sessions)
@@ -141,7 +136,7 @@ class SessionManager:
         except Exception as e:
             if isinstance(e, GatewayUnavailable):
                 raise
-            raise GatewayUnavailable(f"{where}: gateway startup failed: {e}") from e
+            raise GatewayUnavailable(f"gateway startup failed: {e}") from e
 
         try:
             if self.thy_init is None:
@@ -150,7 +145,7 @@ class SessionManager:
                 logger.info("ThyInit initialized")
         except Exception as e:
             logger.exception("failed to initialize ThyInit")
-            raise SessionStartError(f"{where}: failed to initialize ThyInit: {e}") from e
+            raise SessionStartError(f"failed to initialize ThyInit: {e}") from e
 
         for i in range(initial_sessions):
             try:
@@ -158,7 +153,7 @@ class SessionManager:
                 await self._create_session()
             except Exception as e:
                 logger.exception("failed to pre-start session %s", i)
-                raise SessionStartError(f"{where}: failed to pre-start session {i}: {e}") from e
+                raise SessionStartError(f"failed to pre-start session {i}: {e}") from e
 
     async def shutdown(self) -> None:
         logger.info("session manager shutdown started")
@@ -206,7 +201,7 @@ class SessionManager:
         task_group: Optional[str] = None,
         dependency_extra: Optional[str] = None,
     ) -> _Isabelle_Session:
-        where = self._where("_create_session")
+        where = "SessionManager._create_session"  # names the asking function in log lines
         # Off the event loop: may spawn the gateway JVM (~40s) and holds a
         # threading lock — inline it and every other request stalls.
         await asyncio.to_thread(self.gateway_life.ensure)
@@ -241,7 +236,7 @@ class SessionManager:
                     loaded_theories = [wrapper_theory]
             except Exception as e:
                 logger.exception("failed to prepare initial theory file")
-                raise RuntimeError(f"{where}: failed to generate initial theory file: {e}") from e
+                raise RuntimeError(f"failed to generate initial theory file: {e}") from e
 
             # One create at a time (memory_plan.create_turn), from the admission until the new
             # session's prover runs and is registered, so the next create's reading includes
@@ -263,7 +258,7 @@ class SessionManager:
         tag = str(session_id)  # the backend's tag in the JVM (backend_reaper.py)
         self.begin_backend_create(tag)
         # Reserved here, the line before the try whose finally releases it
-        # (structural: nothing can leak the reservation — review 0710afc S1).
+        # (structural: nothing can leak the reservation).
         self.creates_in_flight += 1
         try:
             logger.info("creating raw backend for session_id=%s", session_id)
@@ -297,19 +292,19 @@ class SessionManager:
                 Timeouts.SESSION_CREATE,
             )
             raise GatewayUnavailable(
-                f"{where}: session creation timed out after "
+                "session creation timed out after "
                 f"{Timeouts.SESSION_CREATE:.0f}s — gateway unresponsive"
             ) from None
         except Exception as e:
             logger.exception("failed to create raw backend for session_id=%s", session_id)
-            raise RuntimeError(f"{where}: failed to create raw backend for session {session_id}: {e}") from e
+            raise RuntimeError(f"failed to create raw backend for session {session_id}: {e}") from e
 
         try:
             backend = ThreadedBackend(raw_backend, name=f"isabelle-{session_id.hex[:8]}")
         except Exception as e:
             self.reaper.abandon_backend_soon(tag)
             logger.exception("failed to create threaded backend for session_id=%s", session_id)
-            raise RuntimeError(f"{where}: failed to create threaded backend for session {session_id}: {e}") from e
+            raise RuntimeError(f"failed to create threaded backend for session {session_id}: {e}") from e
 
         try:
             session = MemoryAwareSession(  # _Isabelle_Session + memory facts
@@ -328,7 +323,7 @@ class SessionManager:
             finally:  # also when the request is cancelled during the close
                 self.end_backend_create(tag)
             logger.exception("failed to create session object for session_id=%s", session_id)
-            raise RuntimeError(f"{where}: failed to create session object for session {session_id}: {e}") from e
+            raise RuntimeError(f"failed to create session object for session {session_id}: {e}") from e
         # its prover's pid (asked at its start), heap and RSS from the start: never fails a
         # create. The prover runs and no registry owns it yet: any exit here (a cancel) hands
         # it to a closing thread with no await, so no prover is left running.
@@ -350,11 +345,11 @@ class SessionManager:
                 if lease_id is not None:
                     session.acquire_lease(lease_id)
                 self._lru.move_to_end(session_id, last=True)
-                oom_ranking.rank_session(session)  # its class now that its lease is attached (L10)
+                oom_ranking.rank_session(session)  # its class now that its lease is attached
         except Exception as e:
             await asyncio.to_thread(session.close)
             logger.exception("failed to register session session_id=%s", session_id)
-            raise RuntimeError(f"{where}: failed to add session {session_id} to session manager: {e}") from e
+            raise RuntimeError(f"failed to add session {session_id} to session manager: {e}") from e
 
         logger.info(
             "session created session_id=%s dependency_key=%s wrapper_theory=%s",
@@ -365,15 +360,15 @@ class SessionManager:
         metrics.sessions_created.inc()
         return session
 
-    # ----- ended sessions (caller-reporting G22), the start failure, the locator -------------
+    # ----- ended sessions, the start failure ----------------------------------------------
     def note_ended(self, sid: uuid.UUID, reason: str, lease_id: Optional[str] = None, *,
                    facts: Optional[Dict[str, Any]] = None, **extra: Any) -> None:
         """Record why a session ended; every end passes here (close, sweep, LRU and memory
-        eviction, discard, gateway restart), so its fill job stops and is forgotten here too
-        (J-N2). ``extra`` (a fill job's last state, G18) rides on the 404 of the lease that held
+        eviction, discard, gateway restart), so its fill job stops and is forgotten here too.
+        ``extra`` (a fill job's last state) rides on the 404 of the lease that held
         the session, ``lease_id``, of which only a hash is kept. ``facts`` (a prover end's
         fields, ``prover_judge.Verdict.fields``) ride on every caller's 404."""
-        self.fill.cancel_job_nowait(sid)  # every session end prunes the fill registry here (J-N2)
+        self.fill.cancel_job_nowait(sid)  # every session end prunes the fill registry here
         self.fill.forget_job(sid)
         ended = self._ended
         ended[sid] = (reason, time.time(), extra, _lease_hash(lease_id) if lease_id else None,
@@ -392,7 +387,7 @@ class SessionManager:
     def missing(self, sid: uuid.UUID, lease_id: Optional[str] = None,
                 ran: bool = False) -> SessionNotFound:
         """The 404 for an id not in the pool: why it ended, if this server ended it. Session ids
-        are public, so the ended session's records go only to the lease that held it (J11b).
+        are public, so the ended session's records go only to the lease that held it.
         ``ran``: the answer to a call that ran while the server ended the session (its result
         is lost), not to a later call."""
         record = self._ended.get(sid)
@@ -412,14 +407,14 @@ class SessionManager:
 
     def discard_dead(self, session_id: Any, reason: str = "prover_died",
                      idle_only: bool = False) -> bool:
-        """Remove a session whose ML process is gone (plan-review B2).
+        """Remove a session whose ML process is gone.
 
         Marking it CLOSED is not enough: a CLOSED session left in the LRU is
         skipped by the sweep, refused by close_session, keeps its lease and its
         pool slot. Pops under the lock, closes outside it (best effort — the
         backend has nothing to talk to), counts the eviction. Returns False
         when the id is unknown (already gone), or with ``idle_only`` (the sweep) when an
-        operation runs on it: its request's own dead-prover check judges it (SRV-34).
+        operation runs on it: its request's own dead-prover check judges it.
 
         A dead prover's ``why`` is the judge's: the verdict of the call whose hooks found the end
         (``ProverEndState.verdict``), else judged here from its records (``memory_hooks.record_of``,
@@ -452,8 +447,8 @@ class SessionManager:
             # memory end marked on it first; no final check ran
             extra = reap.ended_job(self, session_id, why, verdict)
             session = self._lru.pop(session_id)
-            # its next caller learns why (G22); the job stops and is forgotten there (B2, J-N2);
-            # the job goes to the holder's lease only (J11b)
+            # its next caller learns why; the job stops and is forgotten there; the job goes to
+            # the holder's lease only
             facts = {**verdict.fields(), "call_ran": False} if verdict is not None else None
             self.note_ended(session_id, why, getattr(session, "lease_id", None), facts=facts,
                             **extra)
@@ -472,8 +467,8 @@ class SessionManager:
         return True
 
     def start_failed(self, where: str, exc: Exception) -> SessionError:
-        """A creation that failed: the pool-full and gateway answers keep their 503 (G24); any
-        other says that nothing was created, and whether a retry can help (G23)."""
+        """A creation that failed: the pool-full and gateway answers keep their 503; any other
+        says that nothing was created, and whether a retry can help."""
         if isinstance(exc, (PoolExhausted, GatewayUnavailable)):
             return exc
         line = java_error_line(exc)
@@ -481,11 +476,6 @@ class SessionManager:
         return SessionStartError(  # Session_Manager.failed_load_message: the client's theories
             f"the new session could not start ({line}); nothing was created",
             retry=Retry.CHANGE_INPUT if "did not load" in line else Retry.SAFE)
-
-    def _where(self, func_name: str) -> str:
-        """The locator that begins the text of some answers (a create's 503, a gateway that
-        could not start): it is part of those answers, so it keeps the module name they show."""
-        return f"{WHERE_MODULE}.{self.__class__.__name__}.{func_name}"
 
     def _normalize_field(self, field: Optional[str]) -> str:
         if field is None:
@@ -502,7 +492,7 @@ class SessionManager:
             return uuid.UUID(str(session_id))
         except Exception as e:
             raise SessionNotFound(f"'{session_id}' is not a session id (a UUID); nothing was "
-                                  "done") from e  # G27: it was a 500; no internal name (CR-5)
+                                  "done") from e  # a 404 that names no internal type
 
     def _normalize_theories(self, theories: Optional[List[str]]) -> List[str]:
         if not theories:
@@ -516,14 +506,14 @@ class SessionManager:
                 cleaned.append(value)
         # keep the caller's order (duplicates dropped): the wrapper theory imports
         # them in this order, and the LATER import wins a shared short name
-        # (Cartesian_Space: sorted, `transpose` was Transposition's, D15)
+        # (sorted, Cartesian_Space's `transpose` would be Transposition's)
         return list(dict.fromkeys(cleaned))
 
     def build_dependency_key(self, theories: Optional[List[str]], field: Optional[str], extra: Optional[str] = None) -> str:
         normalized_field = self._normalize_field(field)
         normalized_theories = self._normalize_theories(theories)
-        # extra: tenancy/heap versioning (task_group + heap fingerprint, Stage 3) —
-        # pooling stays per group AND per heap-version. None keeps the legacy key.
+        # extra: tenancy/heap versioning (task_group + heap fingerprint) —
+        # pooling stays per group AND per heap-version. None keeps the plain key.
         base = f"{normalized_field}::{'|'.join(normalized_theories)}"
         if extra:
             base += f"::{extra}"
@@ -562,9 +552,9 @@ class SessionManager:
                     "leased": session.leased,
                     "label": session.label,
                     "task_group": session.task_group,
-                    "background_since": getattr(session, "background_since", None),  # SRV-23
+                    "background_since": getattr(session, "background_since", None),
                 }
-                # Expiry + memory (plan §2.B): when the reaper would act, and
+                # Expiry + memory: when the reaper would act, and
                 # what the session's ML process holds. Never the pid or lease.
                 entry.update(
                     expiry_fields(session, now, self.idle_timeout, self.max_lease_age)
@@ -665,7 +655,7 @@ class SessionManager:
     ):
         normalized_field = self._normalize_field(field)
 
-        def admit(within: Optional[float] = None) -> Awaitable[None]:  # bounded (E1)
+        def admit(within: Optional[float] = None) -> Awaitable[None]:  # bounded
             return self.memory_policy.build_admit("bigstep", within)
 
         # The memory gate runs inside verify, only on a cache miss (a theory
@@ -695,8 +685,8 @@ class SessionManager:
                 dependency_extra=dependency_extra,
             )
             return session, lease_id
-        except Exception as e:  # pool full, memory and gateway keep their 503 (G24)
-            raise self.start_failed(self._where("create_leased_session"), e) from e
+        except Exception as e:  # pool full, memory and gateway keep their 503
+            raise self.start_failed("SessionManager.create_leased_session", e) from e
 
     def _find_and_lease_session_locked(
         self,
@@ -711,17 +701,17 @@ class SessionManager:
         target_key = self.build_dependency_key(theories, field, extra=dependency_extra)
         for sid, session in reversed(self._lru.items()):
             if session.status != SessionStatus.ACTIVE or getattr(session, "poisoned", False):
-                continue  # a poisoned session is never handed out again (IR-29); the sweep discards it
+                continue  # a poisoned session is never handed out again; the sweep discards it
             if session.leased:
                 continue
             if session.dependency_key != target_key:
                 continue
             if not reuse_dirty and (session.command_history or getattr(session, "__dict__", {}).get("used")):
-                continue  # history, or any call under a lease (audit F13)
+                continue  # history, or any call under a lease
             if not session.try_acquire_lease(lease_id):
                 continue
             clean_start.new_lease(session, self.fill.forget_job)  # the previous holder's state goes
-            oom_ranking.rank_session(session)  # leased: 500 (L10, F3)
+            oom_ranking.rank_session(session)  # leased: 500
             self._lru.move_to_end(sid, last=True)
             logger.info(
                 "found existing session and leased it atomically session_id=%s dependency_key=%s lease_id=%s",
@@ -758,12 +748,12 @@ class SessionManager:
             )
             return existing, True, lease_id
 
-        try:  # a creation that fails says so, not "Internal server error" (G23)
+        try:  # a creation that fails says so, not "Internal server error"
             new_session = await self._create_session(
                 initial_thys=theories, field=field, lease_id=lease_id, session_dirs=session_dirs,
                 task_group=task_group, dependency_extra=dependency_extra)
         except Exception as e:
-            raise self.start_failed(self._where("acquire_session"), e) from e
+            raise self.start_failed("SessionManager.acquire_session", e) from e
         logger.info(
             "session leased (new) session_id=%s lease_id=%s",
             new_session.session_id, lease_id,
@@ -786,11 +776,11 @@ class SessionManager:
             session.require_lease(lease_id)
             if session.in_use:
                 raise SessionBusyError(f"Session {sid} is busy and cannot be released")
-            self.fill.cancel_job_nowait(sid)  # after lease + busy checks (reviews B1, S1)
-            self.fill.forget_job(sid)  # the job was this lease's: the next holder never reads it (J11)
+            self.fill.cancel_job_nowait(sid)  # after lease + busy checks: a refused release stops no job
+            self.fill.forget_job(sid)  # the job was this lease's: the next holder never reads it
             session.release_lease()
             self._lru.move_to_end(sid, last=True)
-            oom_ranking.rank_session(session)  # no lease: 800 (L10, F3)
+            oom_ranking.rank_session(session)  # no lease: 800
         with logging_context(session_id=sid, field=session.field):
             logger.info("releasing session lease back to pool")
         return True
@@ -833,14 +823,15 @@ class SessionManager:
                 raise self.missing(sid, lease_id)
             if session.status == SessionStatus.CLOSED:
                 raise self.missing(sid, lease_id)
-            if still is not None and not still(session):  # the reaper's judgment no longer holds (C1)
+            if still is not None and not still(session):  # the reaper's judgment no longer holds
                 return False
             if require_lease:
                 session.require_lease(lease_id)
             if session.in_use:
                 raise SessionBusyError(f"Session {sid} is busy and cannot be closed")
-            # after lease + busy checks (reviews B1, S1): the end stops and forgets its fill job
-            self.pop_ended_locked(  # its next caller is told why (G22, J-N2); a reaped job's
+            # after lease + busy checks (a refused close stops no job): the end stops and forgets
+            # its fill job
+            self.pop_ended_locked(  # its next caller is told why; a reaped job's
                 sid, reason, getattr(session, "lease_id", None),  # last state to its lease only
                 **({"fill_job": fill_job} if fill_job is not None else {}))
             if session.in_use:

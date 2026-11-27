@@ -1,7 +1,7 @@
-"""Heap pool (Stage 3): verified per-project heaps + task-group tenancy.
+"""Heap pool: verified per-project heaps + task-group tenancy.
 
 Task groups are namespace isolation / accident-proofing, NOT a security
-boundary. Hardening (2026-09-22): task_group / session / platform path
+boundary. Hardening: task_group / session / platform path
 segments are validated (422), `project` must live under
 ISABELLE_HEAP_POOL_ALLOWED_ROOTS (422), and the DESTRUCTIVE endpoints (delete
 heap, delete image, delete group) require X-Admin-Token; build stays open.
@@ -50,29 +50,28 @@ async def build_heap(
     for that key is in progress; build passing IS the verification gate.
     503 memory_pressure (retry unknown) while the memory gate has no room for a build
     process; 409 heap_busy when its first check does not finish within
-    ``Heap.ADMISSION_WAIT_S`` (it runs on the admission threads, round 2 decision 4 (b))."""
+    ``Heap.ADMISSION_WAIT_S`` (it runs on the admission threads)."""
     with logging_context():
         logger.info("heap build requested group=%s project=%s", request.task_group, request.project)
         # Order: schema validation (done) -> already building (409) -> memory
         # gate (503) -> build, so an invalid or duplicate request keeps its
-        # real answer under pressure (review eb85b86 S5). The gate runs again
-        # once the build slot is held: a queued build meets the memory of its
-        # start (isolation B9, P5).
+        # real answer under pressure. The gate runs again once the build slot
+        # is held: a queued build meets the memory of its start.
         existing = heap_pool.get(request.task_group, request.project)
         if existing and existing.get("status") == "building":
             raise HeapBuildInProgress(
                 f"build already in progress for {request.task_group}:{request.project}; nothing "
                 f"was started: poll GET /api/v1/heaps/{request.task_group}/{request.project}"
             )
-        try:  # on the admission threads, bounded (round 2 decision 4 (b))
+        try:  # on the admission threads, bounded
             await session_manager.memory_policy.build_admit("heap", within=Heap.ADMISSION_WAIT_S)
         except asyncio.TimeoutError:
             raise Refused(409, "heap_busy", (
                 f"the memory admission check (is there room for another build?) did not finish "
                 f"within {Heap.ADMISSION_WAIT_S:g} s; nothing was built. Whether a retry helps is "
                 "unknown: GET /api/v1/memory shows the server's memory"),
-                State.UNCHANGED, Retry.UNKNOWN, memory_scope="unknown",  # B1
-                check=MEMORY_CHECK) from None  # B2
+                State.UNCHANGED, Retry.UNKNOWN, memory_scope="unknown",
+                check=MEMORY_CHECK) from None
         entry = await heap_pool.build(
             request.task_group, request.project, request.session_name,
             built_by=request.task_group,

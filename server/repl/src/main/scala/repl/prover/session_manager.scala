@@ -195,11 +195,11 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
   }
 
   // Per-session parallelism (configurable; conservative defaults to bound peak heap
-  // under concurrent sessions — see the parallel-proof research and parallel-sessions notes, internal working notes).
+  // under concurrent sessions).
   //   parallel_proofs=2 forks nested `have`/`show` proof bodies (independent haves run
   //     concurrently); 1 = top-level proofs only; 0 = sequential.
   //   threads is CAPPED (default 4, not 0=auto) so M concurrent sessions do not each
-  //     grab all cores and oversubscribe / spike peak heap into an OOM (cf. Bug 6).
+  //     grab all cores and oversubscribe / spike peak heap into an OOM.
   private val parallel_proofs_opt: String =
     Repl_Settings.get("ISABELLE_PARALLEL_PROOFS").getOrElse("2")
   private val session_threads_opt: String =
@@ -233,7 +233,7 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
     // started prover behind: the caller never receives a handle to it.
     try {
       if (initial_thys.nonEmpty) {
-        // REPL-18 (c): a load that returns ok = false (a theory error that does not
+        // A load that returns ok = false (a theory error that does not
         // throw) fails the creation too, through the same catch, instead of handing out
         // a session whose import silently lacks the theory.
         val loaded = session.use_theories(initial_thys)
@@ -370,7 +370,7 @@ object Session_Manager {
   val SHUTDOWN_WAIT_S: Long =
     Repl_Settings.get("ISABELLE_REPL_SHUTDOWN_WAIT").flatMap(_.toLongOption).getOrElse(120L)
 
-  /** The message of a creation whose initial theories did not load (REPL-18 (c)): the
+  /** The message of a creation whose initial theories did not load: the
    *  first node whose status is not ok, and its first error, as Isabelle's own server
    *  command reports them (Pure/Tools/server_commands.scala, `use_theories`). */
   def failed_load_message(result: Headless.Use_Theories_Result): String = {

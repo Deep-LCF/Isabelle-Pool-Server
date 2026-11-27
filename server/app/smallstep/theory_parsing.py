@@ -1,12 +1,10 @@
 """Canonical Isabelle theory-header parsing (one implementation, all consumers).
 
-History (isabelle-pool-server-header-imports-issue.md): three independent regex parsers
-(mcp_servers/lsp/pool.py, core/config.py::RegularExp.IMPORT_RE, external
-harnesses) all matched the FIRST `imports` keyword anywhere in the file —
-including inside leading `(* TASK: ... imports=... *)` comments — producing
-garbage theory names and HTTP 500 at session creation. This module is the
-single correct implementation: comments (nested) are stripped first, then the
-`theory <name> imports <...> begin` header is anchored at line start.
+Comments (nested) are stripped first, so an `imports` keyword inside a leading
+`(* TASK: ... imports=... *)` comment never counts as the header's, then the
+`theory <name> imports <...> begin` header is anchored at line start. A parser
+that matched the first `imports` anywhere in the file would produce garbage
+theory names and a failed session creation.
 """
 from __future__ import annotations
 

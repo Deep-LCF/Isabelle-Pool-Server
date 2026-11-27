@@ -125,7 +125,6 @@ async def _run_off_loop(monkeypatch):
             return False
 
     mgr.memory = _Pressured()
-    mgr._where = lambda name: name
     relief_thread = []
     monkeypatch.setattr(memory_plan, "relieve_unless_running",  # the sweep's relief
                         lambda pool, where, purpose: relief_thread.append(threading.current_thread()))

@@ -1,8 +1,8 @@
 """Shared FastAPI dependencies and request-level guards for the v1 API.
 
-Every session-scoped endpoint used to repeat the same four lines: read the
+Every session-scoped endpoint needs the same four steps: read the
 ``X-Lease-Id`` header, require it, resolve the session with ``require_lease``,
-and open a ``logging_context(session_id=...)``. ``LeasedSession`` does that
+and open a ``logging_context(session_id=...)``. ``LeasedSession`` does them
 once, as a dependency, so a handler declares ``session: LeasedSession`` and
 gets the resolved, lease-checked session with the log context already set.
 
@@ -63,7 +63,7 @@ HeapPoolDep = Annotated[HeapPool, Depends(get_heap_pool)]
 def require_lease_id(x_lease_id: Optional[str]) -> str:
     if not x_lease_id:
         raise SessionLeaseError("Missing X-Lease-Id header: send the lease id the session was "
-                                "created or acquired with", retry=Retry.CHANGE_INPUT)  # CR-5
+                                "created or acquired with", retry=Retry.CHANGE_INPUT)
     return x_lease_id
 
 
@@ -107,12 +107,12 @@ def leased_session(
     # A real session sets `poisoned` in __init__; read the instance dict, so stand-ins whose
     # every attribute access is an error (the security tests) are left alone.
     if getattr(session, "__dict__", {}).get("poisoned", False):  # state unknown: discard, 404
-        raise SessionPoisoned(POISONED_TEXT)  # main.py's handler discards it (SRV-28)
+        raise SessionPoisoned(POISONED_TEXT)  # main.py's handler discards it
     if isinstance(getattr(session, "__dict__", None), dict):
-        # any call under a lease counts as use: `acquire` with reuse_dirty=false then skips the
-        # session, which enter_theory and verify_chunk used to leave looking clean (audit F13);
-        # and the reaper's "no use for ISABELLE_MAX_LEASE_AGE" reads its activity time, which
-        # every call under the lease moves here, reads too (owner D5, seventh round, END8-3)
+        # any call under a lease counts as use, reads included: `acquire` with
+        # reuse_dirty=false then skips the session; and the reaper's "no use for
+        # ISABELLE_MAX_LEASE_AGE" reads its activity time, which every call under the lease
+        # moves here, reads too
         session.__dict__["used"] = True
         session.__dict__["last_activity"] = time.time()
     _claim(session_id, lease_id, session_manager)  # a direct caller's task (tests)
@@ -121,7 +121,7 @@ def leased_session(
 
 def _claim(session_id: str, lease_id: str, session_manager: SessionManager) -> None:
     """The request's operations check this lease again once they hold the session's lock: the old
-    holder's late request runs nothing on the next holder's session (re-audit ISO-2)."""
+    holder's late request runs nothing on the next holder's session."""
     claim_request(lease_id, functools.partial(session_manager.get_session, session_id,
                                               lease_id=lease_id, require_lease=True))
 
@@ -147,9 +147,9 @@ LeasedSession = Annotated[_Isabelle_Session, Depends(leased_in_request)]
 def editing_session(session: _Isabelle_Session = Depends(leased_in_request)) -> _Isabelle_Session:
     """A call that changes the session's document: refused (409 ``fill_in_flight``, nothing ran)
     while a fill job runs on the session or its POST loads the text, since the job's steps use
-    the command indices of the document it loaded (verify J10, results round B6). The claim says
-    so, and its operations check it again once they hold the session's lock (re-audit ISO-1): a
-    fill POST that arrives after this check and before the lock is seen there."""
+    the command indices of the document it loaded. The claim says so, and its operations check
+    it again once they hold the session's lock: a fill POST that arrives after this check and
+    before the lock is seen there."""
     if fill_owns_document(session):
         raise fill_in_flight()
     claim_edits()  # a direct caller's task (tests)
@@ -170,18 +170,18 @@ EditingSession = Annotated[_Isabelle_Session, Depends(editing_in_request)]
 @asynccontextmanager
 async def sledgehammer_slot(session_manager: SessionManager, wait_s: Optional[float] = None
                             ) -> AsyncIterator[Callable[[], Awaitable[None]]]:
-    """Bound concurrent sledgehammers so a burst cannot OOM-kill the gateway (ISSUES Bug 6).
+    """Bound concurrent sledgehammers so a burst cannot OOM-kill the gateway.
 
     Yields ``take``: the caller passes it to ``run_op(take_slot=take)``, so the slot is taken
-    only after the session's operation lock (FILL-4, owner O4: a call that waits for its
-    session holds no global slot, and the fill job and this route take the two in one order).
-    The slot is released on exit if it was taken; the in-flight gauge covers the wait.
-    ``wait_s`` bounds the wait for a slot, which now holds the session's lock (round 3 review
-    IR-31): when every slot stays busy that long, 409 and nothing ran. The deadline is set on
-    entry, so the lock wait and the slot wait share one budget (IR-55)."""
+    only after the session's operation lock (a call that waits for its session holds no
+    global slot, and the fill job and this route take the two in one order). The slot is
+    released on exit if it was taken; the in-flight gauge covers the wait. ``wait_s`` bounds
+    the wait for a slot, which holds the session's lock: when every slot stays busy that long,
+    409 and nothing ran. The deadline is set on entry, so the lock wait and the slot wait
+    share one budget."""
     slots = getattr(session_manager, "slots", None)
     taken: List[str] = []
-    deadline = None if wait_s is None else time.time() + wait_s  # with the lock wait (IR-55)
+    deadline = None if wait_s is None else time.time() + wait_s  # with the lock wait
 
     async def take() -> None:
         if slots is not None:

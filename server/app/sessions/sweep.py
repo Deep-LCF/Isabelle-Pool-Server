@@ -36,7 +36,7 @@ class Sweep:
         self._task: Optional["asyncio.Task[None]"] = None
 
     def interval(self) -> float:
-        """Tiered (batch 3): the normal interval at ok/unknown, the short
+        """Tiered: the normal interval at ok/unknown, the short
         WARNING_SWEEP_INTERVAL_S while warning/critical so attribution,
         dead-prover discard and relief react faster."""
         state = self.pool.memory.last_state
@@ -54,31 +54,31 @@ class Sweep:
                 logger.exception("cleanup sweep failed")
 
     async def _stop_overdue_kept_runs(self, now: float) -> None:
-        """Runs kept by an incremental document load: past the bound and idle, reset
-        (SRV-23); a reset that finds the session poisoned discards it (SRV-28)."""
+        """Runs kept by an incremental document load: past the bound and idle, reset; a
+        reset that finds the session poisoned discards it."""
         with self.pool._lock:
             overdue = [s for s in self.pool._lru.values()
                        if s.status != SessionStatus.CLOSED and kept_runs.overdue(s, now)]
         for session in overdue:
             if session_ops.busy(session):
-                continue  # an operation runs on it: the next sweep looks again (SRV-26)
+                continue  # an operation runs on it: the next sweep looks again
             try:
                 await session_ops.run_op(
                     session, functools.partial(kept_runs.stop_kept_run, session), wait_s=1.0)
             except Exception as exc:  # the sweep must never die (SessionBusyError included)
                 if await asyncio.to_thread(discard_if_poisoned, exc, session, self.pool,
                                            "kept-run reset"):
-                    continue  # state unknown: discarded, not retried every sweep (SRV-28)
+                    continue  # state unknown: discarded, not retried every sweep
                 logger.exception("stopping a kept run failed session_id=%s", session.session_id)
 
     async def cleanup_once(self) -> List[uuid.UUID]:
         """One idle/abandoned-lease sweep + memory relief + gateway recovery.
 
         EVERY blocking step runs in a worker thread (``asyncio.to_thread``): close, relief,
-        liveness probe, gateway recovery; inline they froze the event loop, ``/healthz``
-        included (docs/ISSUES.md Bug 16, audit SRV-1). A judged session is re-judged under
-        the pool's lock before its cancel and in its close (``reap``, C1). Returns the
-        ids that were closed (for tests/diagnostics).
+        liveness probe, gateway recovery; inline they would freeze the event loop,
+        ``/healthz`` included. A judged session is re-judged under the pool's lock before its
+        cancel and in its close (``reap``). Returns the ids that were closed (for
+        tests/diagnostics).
         """
         # The gateway first: a gateway that died ends every session on it, each told with the
         # gateway's cause before any of its provers is judged; then the pool is empty.
@@ -98,7 +98,7 @@ class Sweep:
             logger.exception("rss sampling failed")
 
         now = time.time()
-        to_close: List[Tuple[uuid.UUID, str, Optional[str], float, float]] = []  # why (G22), the judgment
+        to_close: List[Tuple[uuid.UUID, str, Optional[str], float, float]] = []  # why, the judgment
         poisoned: List[Any] = []
 
         with self.pool._lock:
@@ -106,7 +106,7 @@ class Sweep:
                 if session.status == SessionStatus.CLOSED:
                     continue
                 if getattr(session, "poisoned", False) and not session.leased and not session.in_use:
-                    poisoned.append(session)  # released while poisoned (IR-29): its state is unknown
+                    poisoned.append(session)  # released while poisoned: its state is unknown
                     continue
                 if session.leased:
                     if session.is_idle(self.pool.max_lease_age, now=now):
@@ -126,17 +126,17 @@ class Sweep:
 
         closed: List[uuid.UUID] = []
         for sid, why, lease, bound, seen in to_close:
-            if not reap.still_judged(self.pool, sid, lease, bound, seen):  # taken or used since (C1)
+            if not reap.still_judged(self.pool, sid, lease, bound, seen):  # taken or used since
                 continue
             logger.info("closing idle session session_id=%s", sid)
             try:
-                # a reaped lease takes its fill job with it (B2)
-                if await self.pool.fill.cancel_job(sid, stopped_by=StoppedBy.REAP):  # its own end (C1)
+                # a reaped lease takes its fill job with it
+                if await self.pool.fill.cancel_job(sid, stopped_by=StoppedBy.REAP):  # its own end
                     with self.pool._lock:  # the stopped job's last step is no use by the holder
                         seen = getattr(self.pool._lru.get(sid), "last_activity", seen)
                 extra = reap.ended_job(self.pool, sid, why)  # its last state rides on the holder's
-                # 404, as a discard's does (fourth fix round C1, FILLEND7-4)
-                if not await asyncio.to_thread(  # re-judged under the pool's lock (C1)
+                # 404, as a discard's does
+                if not await asyncio.to_thread(  # re-judged under the pool's lock
                         self.pool.close_session, sid, require_lease=False, reason=why,
                         still=functools.partial(reap.judged, lease=lease, bound=bound, seen=seen),
                         **extra):
@@ -150,8 +150,8 @@ class Sweep:
             await asyncio.to_thread(discard_state_unknown, session, self.pool, "poisoned and released")
 
         await self._stop_overdue_kept_runs(now)
-        # The kernel's ranking follows the ladder (L10, F3): every session by its state, the
-        # gateway's other provers and solvers. Best effort; never raises.
+        # The kernel's ranking follows the relief's order (docs/MEMORY.md §9): every session by
+        # its state, the gateway's other provers and solvers. Best effort; never raises.
         await asyncio.to_thread(oom_ranking.rank_pool, self.pool)
         # The tier, read here whatever the setting: the sweep's interval follows it; only the
         # relief depends on memory management, and it reads again. Never raises.
@@ -167,7 +167,7 @@ class Sweep:
         # never touched.
         if self.pool.memory_management_enabled and not self.pool.memory.can_admit():
             await asyncio.to_thread(memory_plan.relieve_unless_running, self.pool,
-                                    self.pool._where("cleanup_once"), "sweep")
+                                    "Sweep.cleanup_once", "sweep")
 
         if self.pool.gateway is not None:
             # Backstop, only on a gateway that just answered the liveness probe

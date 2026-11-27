@@ -1,6 +1,6 @@
-(*  Isabelle Pool Server: the strict mode's verdict checks (S3f, SRV-25).
+(*  Isabelle Pool Server: the strict mode's verdict checks.
 
-    Decided by the owner, 2026-11-16 (DECISIONS.md S3f-D1 to D4, Small-step strict):
+    The rules:
     - Isabelle's own tokens of the submitted file refuse the `sorry` and `\<proof>`
       commands, and any proper token whose base name is `quick_and_dirty`, `skip_proof`,
       `smt_oracle`, `eval`, `normalization` or `inductify`, in every spelling (a string,
@@ -8,18 +8,18 @@
     - a top-level goal (keyword kind `thy_goal_stmt`) whose statement has no name anywhere
       (head or a `shows` conclusion) is refused, since unnamed theorems are not facts and no
       check can see them; the names are read with Isabelle's own statement parser, so a name
-      Isabelle reads as empty (`lemma "":`) is unnamed (round 3 review IR-18, IR-39);
+      Isabelle reads as empty (`lemma "":`) is unnamed;
     - every fact the theory stores is checked for ANY oracle, with quickcheck's generator
       equations (proved by `cheat_tac` for every datatype) excluded by quickcheck's name
-      shape, left-hand head and `skip_proof` as their only oracle (IR-36).
+      shape, left-hand head and `skip_proof` as their only oracle.
 
-    One ML source for big-step's server-written check theory (FIX_PLAN_V4 U14) and the
-    small-step checks (U16, SRV-33), which every session loads with its wrapper theory: the
-    door check of a step's text (the cheat words and unnamed goals, with Isabelle's lexer and
-    the theory's keywords; `sorry` stays a flagged placeholder, owner O9), the theory's own
-    fact names, and the oracles of the facts a step added. Big-step runs its checks in the
-    strict mode only: with ML allowed, submitted ML could defeat any in-process check
-    (EVAL_ML_BAN.md §2.3). Small-step reports `used_sorry` from the walk in both modes (O10). *)
+    One ML source for big-step's server-written check theory and the small-step checks,
+    which every session loads with its wrapper theory: the door check of a step's text (the
+    cheat words and unnamed goals, with Isabelle's lexer and the theory's keywords; `sorry`
+    stays a flagged placeholder), the theory's own fact names, and the oracles of the facts a
+    step added. Big-step runs its checks in the strict mode only: with ML allowed, submitted ML
+    could defeat any in-process check. Small-step reports `used_sorry` from the walk in both
+    modes. *)
 
 signature IPS_STRICT =
 sig
@@ -76,13 +76,13 @@ val has_sorry_command = exists (fn t => is_sorry_command t orelse
   (Token.is_command t andalso Token.content_of t = "oops"));
 
 
-(* === Unnamed top-level goals (S3f-D3: no name anywhere in the statement) === *)
+(* === Unnamed top-level goals (no name anywhere in the statement) === *)
 
 (* The theorem commands' own grammar, copied from Pure.thy:552-566 (Isabelle2026), where it is
    local (re-sync at every Isabelle upgrade, like ips_build.scala), behind Outer_Syntax's
    `(in L)` target (outer_syntax.ML:159-162). A statement names a fact when its head binding
    or a `shows` conclusion's binding is not empty as Isabelle reads it: `Parse.name` takes a
-   string, so `lemma "":` is the empty binding and stores no fact (IR-18). A body the parser
+   string, so `lemma "":` is the empty binding and stores no fact. A body the parser
    rejects names nothing; Isabelle rejects that command too. *)
 local
   val long_keyword = Parse_Spec.includes >> K "" || Parse_Spec.long_statement_keyword;
@@ -104,7 +104,7 @@ in
     | _ => false);
   (* the names a statement binds, as Isabelle's own grammar reads them (its head binding and a
      `shows` conclusion's bindings; the empty binding left out): what a fill job's lemma verdict
-     calls the statement, also when its proof failed and no fact was stored (seventh round D4) *)
+     calls the statement, also when its proof failed and no fact was stored *)
   fun names_of body =
     (case Exn.result (Scan.read Token.stopper statement) body of  (* re-raises interrupts *)
       Exn.Res (SOME (head, Element.Shows shows)) => filter_out (fn n => n = "") (map name_of (head :: map #1 shows))
@@ -117,7 +117,7 @@ fun spans [] = []
       let val (body, rest) = chop_prefix (not o Token.is_command) ts
       in (t, body) :: spans rest end;
 
-(* the goal commands are the keyword kind Pure gives `lemma`, `theorem`, ... (IR-39) *)
+(* the goal commands are the keyword kind Pure gives `lemma`, `theorem`, ... *)
 fun unnamed_goals keywords toks =
   spans (drop_prefix (not o Token.is_command) toks)
   |> map_filter (fn (c, body) =>
@@ -127,11 +127,11 @@ fun unnamed_goals keywords toks =
       "` (name it: unnamed theorems cannot be checked)")
     else NONE);
 
-(* small-step's door (U16): the cheat words and unnamed goals; `sorry` is flagged, not refused *)
+(* small-step's door: the cheat words and unnamed goals; `sorry` is flagged, not refused *)
 fun step_findings keywords toks = word_findings toks @ unnamed_goals keywords toks;
 
 
-(* === Oracles: a memoised walk over proof boxes (EVAL_S3F f4) === *)
+(* === Oracles: a memoised walk over proof boxes === *)
 
 (* one cache for every fact of a call: shared lemmas are walked once *)
 fun walker here =
@@ -172,8 +172,8 @@ fun lhs_head th =
 
 (* quickcheck's generator equations: the name shape quickcheck gives them for a type T
    (`T.full_exhaustive_T.simps`, `T.narrowing_T.simps`) AND every left-hand head the class
-   constant. They are not concealed (live, 2026-11-16), so user text can still state a fact
-   of this exact shape (IR-36, recorded); `excluded` also demands skip_proof as its only
+   constant. They are not concealed, so user text can still state a fact
+   of this exact shape (a known limit); `excluded` also demands skip_proof as its only
    oracle, and its uses are walked like any fact's. *)
 fun is_generator_equation (name, ths) =
   (case rev (Long_Name.explode name) of
@@ -206,8 +206,8 @@ fun oracle_findings here thy =
 
 (* A fact whose proof failed (a forked proof keeps its fact, with a failed promise) makes
    the walk's join raise the proof's error. Small-step reports that fact as a row instead, so
-   one failed proof no longer hides the door's findings and every other fact's oracles, nor
-   turns an honest failure into a failed query (round 3 review IR-21, IR-22). `Exn.result`
+   one failed proof neither hides the door's findings and every other fact's oracles nor
+   turns an honest failure into a failed query. `Exn.result`
    re-raises interrupts. *)
 datatype row = Oracles of string list | Failed of string;
 
@@ -222,8 +222,8 @@ fun fact_row walk (fact as (name, ths)) =
   | Exn.Res os => if excluded fact os then NONE else SOME (name, Oracles os)
   | Exn.Exn exn => SOME (name, Failed (first_line exn)));
 
-(* The names the theory held before a step stay in the prover, under the step's token (round 3
-   review IR-37: every step had sent the whole name list out and back, in both modes). One
+(* The names the theory held before a step stay in the prover, under the step's token, so no
+   step sends the whole name list out and back. One
    prover per session and one operation per session at a time, so one slot suffices; a token
    that does not match (none stored, or another step's) knows no name, and every fact counts
    as new, the conservative side. *)
@@ -236,7 +236,7 @@ fun recall token =
   let val (t, names) = Synchronized.value known
   in if token <> "" andalso t = token then Symtab.defined names else K false end;
 
-(* small-step (U16): the facts not `seen` before the step that rest on any oracle (quickcheck's
+(* small-step: the facts not `seen` before the step that rest on any oracle (quickcheck's
    generator equations excluded), or whose proof, or a proof they use, failed *)
 fun new_fact_rows thy seen =
   let val walk = walker thy in
@@ -245,7 +245,7 @@ fun new_fact_rows thy seen =
     |> map_filter (fact_row walk)
   end;
 
-(* O13: does any fact of the theory rest on `sorry` (skip_proof), or on a proof that failed
+(* does any fact of the theory rest on `sorry` (skip_proof), or on a proof that failed
    (nothing then vouches for an unnamed result)? *)
 fun rests_on_sorry thy =
   let val walk = walker thy in
@@ -258,7 +258,7 @@ fun rests_on_sorry thy =
   end;
 
 
-(* === Big-step's check (FIX_PLAN_V4 U14) === *)
+(* === Big-step's check === *)
 
 fun text_tokens thy text =
   Token.explode (Thy_Header.get_keywords thy) Position.start text

@@ -13,7 +13,7 @@ from server.app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-T = TypeVar("T")  # the result type of a backend call (P2)
+T = TypeVar("T")  # the result type of a backend call
 
 
 @dataclass
@@ -59,7 +59,7 @@ class ThreadedBackend:
             except queue.Empty:
                 continue
             if not job.fut.set_running_or_notify_cancel():
-                continue  # its caller's wait expired before it started: never run (D12)
+                continue  # its caller's wait expired before it started: never run
             try:
                 result = job.ctx.run(job.fn)
                 job.fut.set_result(result)
@@ -79,7 +79,7 @@ class ThreadedBackend:
             try:
                 job = self._q.get_nowait()
                 if not job.fut.set_running_or_notify_cancel():
-                    continue  # its caller already gave up (D12): raising here skipped exit()
+                    continue  # its caller already gave up: raising here would skip exit()
                 job.fut.set_exception(
                     RuntimeError(f"Backend {self._name} shut down before job executed")
                 )

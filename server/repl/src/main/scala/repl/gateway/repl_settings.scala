@@ -2,7 +2,7 @@ package repl
 
 import isabelle._
 
-/** IPS's own settings for the gateway JVM (REPL-34, owner's choice V1, 2026-11-16).
+/** IPS's own settings for the gateway JVM.
  *
  *  The server starts every `isabelle` process with `HOME`, `PATH` and `USER` / `LOGNAME`
  *  only, so a prover cannot expand a secret through `$VAR` in a path. The Py4J token and

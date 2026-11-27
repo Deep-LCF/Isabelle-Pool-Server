@@ -9,7 +9,7 @@ import isabelle._
  *  PUT /api/v1/sessions/{id}/document with report=true — the file-sync
  *  primitive of the LSP MCP (mcp_servers/lsp).
  *
- *  Also hosts the INCREMENTAL file-sync primitive `sync_document` (Phase B1):
+ *  Also hosts the INCREMENTAL file-sync primitive `sync_document`:
  *  a spliff-diffed PIDE replace edit against the live node, so re-syncs after
  *  small agent edits re-process only the changed tail instead of resetting
  *  and re-elaborating the whole file (see its Scaladoc for the fallback
@@ -48,7 +48,7 @@ trait Backend_File_Ops { this: ReplBackend =>
    *  - When the kept chunk leaves the document ending with theory `end`, both
    *    are false WITHOUT probing: a successful `end` means no proof is open.
    *    This check reads the node itself, so it holds whatever `probe_state` says.
-   *  - The probes run with `probe_budget_ms` (Python's budget, REPL-11 D1 R2).
+   *  - The probes run with `probe_budget_ms` (Python's budget).
    *    When one fails, the report is kept, `proof_open`/`pending_qed` are JSON
    *    null (unknown) and `probe_error` names the failure.
    */
@@ -72,7 +72,7 @@ trait Backend_File_Ops { this: ReplBackend =>
   }
 
   /** `proof_open` / `pending_qed` of a report (both false without probing), or JSON null
-   *  for both plus `probe_error` when a probe fails (REPL-11, D1). */
+   *  for both plus `probe_error` when a probe fails. */
   private def probe_fields(probe: Boolean, probe_budget_ms: Long): JSON.Object.T =
     if (!probe) JSON.Object("proof_open" -> false, "pending_qed" -> false)
     else post_report_probes(probe_budget_ms) match {
@@ -82,7 +82,7 @@ trait Backend_File_Ops { this: ReplBackend =>
         JSON.Object("proof_open" -> null, "pending_qed" -> null, "probe_error" -> error)
     }
 
-  /** INCREMENTAL counterpart of step_chunk_report (Phase B1): diff `text`
+  /** INCREMENTAL counterpart of step_chunk_report: diff `text`
    *  against the live node and submit the difference as ONE PIDE edit, so PIDE
    *  re-processes only from the first changed command onward (jEdit-style),
    *  instead of the caller resetting and re-elaborating from line 1.
@@ -91,9 +91,9 @@ trait Backend_File_Ops { this: ReplBackend =>
    *  two contract additions:
    *   - `"line_semantics": "absolute"` — command `line` fields are ABSOLUTE
    *     node lines (the replace diff has no contiguous chunk to relativize
-   *     against), and the report covers the WHOLE node (REPL-5, D4a; port of
-   *     fork 1532f42): only the commands from the first change on are
-   *     re-processed, the earlier ones keep their settled status.
+   *     against), and the report covers the WHOLE node: only the commands from
+   *     the first change on are re-processed, the earlier ones keep their
+   *     settled status.
    *   - `"fallback": "no_begun_theory" | "header_changed"` INSTEAD of a report
    *     when no incremental edit may be attempted (no begun theory, or the
    *     first diff hunk touches the `theory … begin` span — includes a
@@ -134,7 +134,7 @@ trait Backend_File_Ops { this: ReplBackend =>
    *  containing `line` (1-based), as JSON
    *  {found, command: {kind, source, range}, goals_before: [str], goals_after: [str]}.
    *  REQUIRES the `show_states` PIDE option (state messages only exist with it on —
-   *  ISABELLE_SHOW_STATES, default true since Stage 2.2). Consumed via
+   *  ISABELLE_SHOW_STATES, default true). Consumed via
    *  GET /api/v1/sessions/{id}/goals by the LSP-like file-sync mode. */
   def goals_at_line(line: Int): String = {
     Repl_Output.reset()
@@ -165,19 +165,19 @@ trait Backend_File_Ops { this: ReplBackend =>
    *  `max_proofs` and an optional space-separated `provers` list. JSON:
    *  {found, subgoals, results} or {found:false, subgoals, error}. Slot-bounded
    *  server-side (automation/sledgehammer_slots.py) like the other sledgehammer
-   *  entry points. Every fact resting on sorry is left out (`del:`, FILL2-10). */
+   *  entry points. Every fact resting on sorry is left out (`del:`). */
   def sledgehammer_at_command(index: Int, subgoal: Int, timeout_s: Int, max_proofs: Int, provers: String): String = {
     Repl_Output.reset()
     repl_session.sledgehammer_at_command(index, subgoal, timeout_s, max_proofs, provers, false)
   }
 
-  /** As above with `isar_proofs = true`: a structured proof when the one-liner fails (fill job, 2026-11-10). */
+  /** As above with `isar_proofs = true`: a structured proof when the one-liner fails (fill job). */
   def sledgehammer_at_command_isar(index: Int, subgoal: Int, timeout_s: Int, max_proofs: Int, provers: String): String = {
     Repl_Output.reset()
     repl_session.sledgehammer_at_command(index, subgoal, timeout_s, max_proofs, provers, true)
   }
 
-  /** The fill job's check of a found proof (Q1, design A): `text` replayed at the state of the
+  /** The fill job's check of a found proof: `text` replayed at the state of the
    *  command with report index `index` (`check_s` timeout), and Isabelle's oracles of the
    *  theorem it closes read. JSON: {checked, skip_proof, oracles, rests_on, error}
    *  (Document_Utils.fill_check_at_command_json). */
@@ -186,7 +186,7 @@ trait Backend_File_Ops { this: ReplBackend =>
     repl_session.fill_check_at_command(index, text, check_s)
   }
 
-  /** The fill job's probe before the hammer: try0, goal shape, nitpick (2026-11-10). */
+  /** The fill job's probe before the hammer: try0, goal shape, nitpick. */
   def fill_probe_at_command(index: Int, subgoal: Int, try0_s: Int, nitpick_s: Int): String = {
     Repl_Output.reset()
     repl_session.fill_probe_at_command(index, subgoal, try0_s, nitpick_s)

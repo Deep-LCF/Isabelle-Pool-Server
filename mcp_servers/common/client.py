@@ -31,7 +31,7 @@ class GymPool:
         self._client_lock = asyncio.Lock()
         self._gym_url = gym_url
         self._http_timeout = http_timeout
-        self._uds = uds  # the server's Unix socket, when it listens on one (SRV-32)
+        self._uds = uds  # the server's Unix socket, when it listens on one
 
     async def client(self) -> PoolAsyncClient:
         if self._client is None:
@@ -48,7 +48,7 @@ LOST_SESSION_WORDS = (None, "session_gone", "session_not_found", "session_poison
 def is_not_found(exc: BaseException) -> bool:
     """True for a 404 that says the SESSION is gone (closed, evicted, discarded). A 404 about
     something else (no report yet, no fill job, no heap) is not: rebinding would not help, and
-    it churned a live session (caller-reporting M9)."""
+    it would churn a live session."""
     if not (isinstance(exc, httpx.HTTPStatusError) and exc.response is not None
             and exc.response.status_code == 404):
         return False
@@ -62,7 +62,7 @@ def is_not_found(exc: BaseException) -> bool:
 def is_lost(exc: BaseException) -> bool:
     """True when the server says the session is gone: a 404 that says so (``is_not_found``),
     or any failure whose body says ``state: discarded`` (a prover that died after Poly/ML's
-    out-of-store line answers 503 ``memory_pressure`` so; re-audit MCP3-2). The MCP then drops
+    out-of-store line answers 503 ``memory_pressure`` so). The MCP then drops
     the session, so the caller's next call starts on a new one."""
     if is_not_found(exc):
         return True
@@ -87,11 +87,11 @@ def is_discarded(body: Any) -> bool:
 def session_of(exc: BaseException) -> Optional[str]:
     """The session an error answer is about: the segment after ``/sessions/`` in the request the
     MCP sent (a session route of the client is ``/api/v1/sessions/<id>/…``); None when the path
-    has none (the list, ``/api/v1/sessions``). A late answer then drops only that session
-    (re-audit MCP5-1). The client's acquire and big-step routes, ``/api/v1/sessions/acquire``
+    has none (the list, ``/api/v1/sessions``). A late answer then drops only that session.
+    The client's acquire and big-step routes, ``/api/v1/sessions/acquire``
     and ``/api/v1/sessions/bigstep``, read as the ids ``acquire`` and ``bigstep``: harmless, no
     session has such an id, so a lost answer there drops no theory and forgets no record
-    (``registry.unregister`` of an unknown id does nothing; re-audit MCP6-4)."""
+    (``registry.unregister`` of an unknown id does nothing)."""
     try:
         path = exc.request.url.path if isinstance(exc, httpx.HTTPStatusError) else ""
     except RuntimeError:  # an error built without its request

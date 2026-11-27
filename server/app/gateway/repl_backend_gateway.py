@@ -29,8 +29,8 @@ REPL_ROOT = Path(__file__).resolve().parents[2] / "repl"
 repl_gateway_path = REPL_ROOT / "src" / "main" / "scala" / "repl" / "gateway" / "repl_backend_gateway.scala"
 isabelle_executable = Path(os.environ.get("ISABELLE_HOME", "/opt/isabelle")) / "bin" / "isabelle"
 
-# The per-start Py4J auth token (REPL-28, decision D16) and IPS's settings reach the gateway
-# JVM as one JSON line on its stdin (REPL-34, owner's choice V1; Scala `Repl_Settings`):
+# The per-start Py4J auth token and IPS's settings reach the gateway JVM as one JSON line
+# on its stdin (Scala `Repl_Settings`):
 # never argv (visible to every account through ps), never an environment variable (the
 # prover would expand it through `$VAR`), never a log.
 
@@ -102,25 +102,25 @@ class ReplBackend(Protocol):
     def prover_return_code(self, wait_ms: int) -> int: ...
     def return_code_text(self, rc: int) -> str: ...
     # Poly/ML's out-of-store lines on the prover's stderr since an epoch-ms time,
-    # "<ms>\t<line>" per line (round 2 fixes F2); a list read in the JVM.
+    # "<ms>\t<line>" per line; a list read in the JVM.
     def store_lines_since(self, since_ms: int) -> str: ...
     def uncovered_imports(self, session_theories: str, requested: str) -> str: ...
 
     def get_proof_state(self) -> ReplResult: ...
     def probe_transient(self, isar_string: str, wall_budget_ms: int) -> ReplResult: ...
     def get_source(self) -> ReplResult: ...
-    # every command of the node settled within the budget (SRV-29: the kept-run sweep asks)
+    # every command of the node settled within the budget (the kept-run sweep asks)
     def node_settled(self, budget_ms: int) -> bool: ...
-    # U16 (SRV-33): the strict door and the oracle walk around a step (strict_steps.py)
+    # the strict door and the oracle walk around a step (strict_steps.py)
     def strict_before(self, text: str, strict: bool, token: str, budget_ms: int) -> str: ...
     def strict_after(self, strict: bool, door: str, token: str, budget_ms: int) -> str: ...
-    # design A, Q3: Isabelle's record of every fact the theory stores (the fill job's final check); JSON
+    # Isabelle's record of every fact the theory stores (the fill job's final check); JSON
     def fact_records(self, budget_ms: int) -> str: ...
 
     # --- chunk ops (backend_chunk_ops.scala) ---
     # step: wall-bounded; on budget expiry the inserted command is ROLLED BACK
     # (transactional, like verify_chunk) and the result carries a timeout error; with
-    # rollback_failed (the strict mode, O15 (a)) a failed step is rolled back too.
+    # rollback_failed (the strict mode) a failed step is rolled back too.
     def step(self, isar_string: str, wall_budget_ms: int, rollback_failed: bool) -> ReplResult: ...
     def verify_chunk(self, isar_string: str, wall_budget_ms: int, probe_budget_ms: int) -> str: ...
     def rollback(self) -> ReplResult: ...
@@ -153,12 +153,12 @@ class ReplBackend(Protocol):
     def fill_probe_at_command(
         self, index: int, subgoal: int, try0_s: int, nitpick_s: int
     ) -> str: ...
-    # fill_sorries' check of a found proof (FILL2-10): the lemmas resting on sorry it uses; JSON.
+    # fill_sorries' check of a found proof: the lemmas resting on sorry it uses; JSON.
     def fill_check_at_command(self, index: int, text: str, check_s: int) -> str: ...
 
 
 class ReplBackendGatewayEntry(Protocol):
-    """The Scala ``object ReplBackendGateway`` as Python calls it (REPL-12, R5). Every
+    """The Scala ``object ReplBackendGateway`` as Python calls it. Every
     parameter is listed, since Scala defaults never reach Py4J; the drift test compares
     this with the object's public methods (tests/test_backend_protocol_drift.py)."""
 
@@ -215,7 +215,7 @@ class ReplBackendGatewayProcess:
 
     def __init__(self, read_timeout: Optional[float] = None) -> None:
         """``read_timeout``: the Py4J read timeout (s); the server passes the value derived
-        from its budgets (backend_waits.effective_read_timeout_s, REPL-23)."""
+        from its budgets (backend_waits.effective_read_timeout_s)."""
         # pylint: disable=consider-using-with, subprocess-popen-preexec-fn
         log_dir = _gateway_log_dir()
         # JVM stderr goes straight to a durable append log; JVM stdout is
@@ -224,7 +224,7 @@ class ReplBackendGatewayProcess:
         self._jvm_log = open(  # noqa: SIM115 — lives as long as the process
             log_dir / "gateway-jvm.log", "a", buffering=1, encoding="utf-8"
         )
-        token = secrets.token_urlsafe(32)  # fresh at every start (REPL-28)
+        token = secrets.token_urlsafe(32)  # fresh at every start
         # Every process this gateway starts inherits the marker (provers too,
         # also after the JVM died and init adopted them): terminate() finds and
         # ends them by it, without the JVM and without trusting recorded pids.
@@ -295,7 +295,7 @@ class ReplBackendGatewayProcess:
 
     def is_alive(self) -> bool:
         """Functional liveness: process up AND the gateway answers the wedge
-        probe (docs/ISSUES.md Bug 9 — a JVM can be alive with its Event_Timer
+        probe (a JVM can be alive with its Event_Timer
         dead, which process liveness alone cannot see).
 
         The probe is bounded: a JVM that never answers counts as dead. Any
@@ -317,7 +317,7 @@ class ReplBackendGatewayProcess:
             alive = bool(future.result(timeout=self.PROBE_TIMEOUT))
             if not alive:
                 # Why: a thread died of an OutOfMemoryError (the JVM marks itself
-                # dead), or the Event_Timer is wedged (Bug 9). Bounded like the probe.
+                # dead), or the Event_Timer is wedged. Bounded like the probe.
                 try:
                     reason = pool.submit(self.entry.fatal_error).result(
                         timeout=self.PROBE_TIMEOUT)
@@ -325,7 +325,7 @@ class ReplBackendGatewayProcess:
                     reason = ""
                 logger.error(
                     "gateway liveness probe answered false: %s",
-                    reason or "Event_Timer wedged (docs/ISSUES.md Bug 9)",
+                    reason or "Event_Timer wedged",
                 )
                 self.death_cause = (
                     f"the gateway JVM ran out of memory ({str(reason)[:300]})" if reason else
@@ -424,7 +424,7 @@ class ReplBackendGatewayProcess:
         leaves the JVM grandchild orphaned (reparented to init), which leaks a
         multi-GB heap on every shutdown. The provers are NOT in this group:
         Isabelle starts each ML process with ``setsid`` in a group of its own,
-        so they outlive a killed JVM unless something reaps them (REPL-21).
+        so they outlive a killed JVM unless something reaps them.
         """
         try:
             pgid = os.getpgid(self.process.pid)

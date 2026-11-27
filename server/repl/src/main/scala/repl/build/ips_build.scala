@@ -1,5 +1,5 @@
 /*  Isabelle Pool Server: `isabelle ips_build`, Isabelle's `build` tool without the user's
-    preferences file (docs/ISSUES.md REPL-33; 2026-11-15 plan S3d).
+    preferences file.
 
     Derived from Isabelle2026 src/Pure/Build/build.scala (`Build.isabelle_tool1`, author
     Makarius). Changes: the tool name and usage line, the description, `prefs = ""` in the
@@ -70,7 +70,7 @@ object Ips_Build {
       var max_jobs: Option[Int] = None
       var list_files = false
       var no_build = false
-      // The one change against Isabelle's tool: no preferences file (REPL-33).
+      // The one change against Isabelle's tool: no preferences file.
       var options = Options.init(prefs = "", update = Options.Spec.ISABELLE_BUILD_OPTIONS)
       var verbose = false
       val exclude_sessions = new mutable.ListBuffer[String]
@@ -195,6 +195,6 @@ Usage: isabelle ips_build [OPTIONS] [SESSIONS ...]
 }
 
 /** Registered through `services` in etc/build.props, as src/Tools/Demo does; also
- *  `ips_global_theories` (ips_global_theories.scala, IR-20). */
+ *  `ips_global_theories` (ips_global_theories.scala). */
 class Ips_Build_Tools extends Isabelle_Scala_Tools(
   Ips_Build.isabelle_tool, Ips_Global_Theories.isabelle_tool)

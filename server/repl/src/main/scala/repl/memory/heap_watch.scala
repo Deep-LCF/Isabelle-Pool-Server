@@ -1,5 +1,4 @@
-/*  A prover's memory as Isabelle reports it (the memory round, design (B), sub-decision ④; ported
-    from the ZhichengHui fork's Heap_Watch, 92c15b0, server/repl/src/main/scala/repl/backend_memory.scala).
+/*  A prover's memory as Isabelle reports it (docs/MEMORY.md §2).
 
     Heap and GC figures: every PIDE session starts a monitor process (ML_Statistics.Handler, a
     service of the distribution) that reads the prover's exported statistics every 0.5 s and posts

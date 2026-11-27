@@ -1,23 +1,23 @@
-"""The memory safety net's recent actions, as facts (round 2 decision 8, brief F6).
+"""The memory safety net's recent actions, as facts.
 
-Each layer of the ladder (``claude-work/2026-11-20-review-round2/EVAL_D8b.md`` §3) that acts
-records it here with ``record(kind, **facts)``; ``GET /api/v1/memory`` shows ``snapshot()``
-under ``safety_net``. Facts only, never advice: the MCP words the advice.
+Each layer of the safety net that acts records it here with ``record(kind, **facts)``;
+``GET /api/v1/memory`` shows ``snapshot()`` under ``safety_net``. Facts only, never advice: the
+MCP words the advice.
 
 Kinds in use (each entry also carries ``kind`` and ``at``, epoch seconds):
 
-- ``out_of_store`` (L9): ``session_id``, ``line`` (Poly/ML's own line), ``line_at`` (its own
+- ``out_of_store``: ``session_id``, ``line`` (Poly/ML's own line), ``line_at`` (its own
   time), once per line, when a call reads it (``prover_records.read_store``, ``read``);
-- ``oom_score_adj`` (L10): ``cls``, ``value`` (``oom_ranking``), once per value change; never a
-  process id, an internal handle (NET3-11).
+- ``oom_score_adj`` (the kernel ranking): ``cls``, ``value`` (``oom_ranking``), once per value
+  change; never a process id, an internal handle.
 
-Each kind keeps its newest ``ISABELLE_MEMORY_FACTS_LIST_CAP`` entries (default 50): L10 changes
-a session's value at every operation's start and end, and a cap shared by all kinds would push
-out a rare out-of-store line. The snapshot lists every kind's entries, newest first.
+Each kind keeps its newest ``ISABELLE_MEMORY_FACTS_LIST_CAP`` entries (default 50): the kernel
+ranking changes a session's value at every operation's start and end, and a cap shared by all
+kinds would push out a rare out-of-store line. The snapshot lists every kind's entries, newest first.
 
-A layer with standing facts (L10's class table) registers a provider with ``register``; the
-snapshot shows its answer under its name. Thread-safe: layers record from worker threads and
-from the event loop.
+A layer with standing facts (the kernel ranking's class table) registers a provider with
+``register``; the snapshot shows its answer under its name. Thread-safe: layers record from
+worker threads and from the event loop.
 """
 
 from __future__ import annotations

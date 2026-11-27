@@ -1,5 +1,5 @@
-"""The one place a failure answer is built (owner, 2026-11-17: the caller is told why, the state
-left behind and whether a retry helps). Every non-2xx JSONResponse in the server comes from here
+"""The one place a failure answer is built (the caller is told why, the state left behind and
+whether a retry helps). Every non-2xx JSONResponse in the server comes from here
 (tests/test_caller_contract.py walks the sources for strays)."""
 
 from __future__ import annotations

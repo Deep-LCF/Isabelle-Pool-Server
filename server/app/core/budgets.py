@@ -2,21 +2,19 @@
 
 Isabelle's sledgehammer `timeout` bounds each prover, not the run: preplay
 and minimisation follow, and on a hard goal they take about as long again as
-the provers. The plain-arm P2 run of 2026-11-09 saw 148 s for timeout_s=120
-and then two runs past the old fixed 150 s wall, which surfaced as HTTP 500
-"Internal server error" and made the client retry with a *longer* ATP budget
-against the same 30 s grace. The grace is now half the ATP budget, 30 s at
-least, on both sides: here (the Python future waits in Session) and in
-Backend_Probes.sledgehammer_grace_ms (the Scala overlay budget), with the
-Python wait a margin above the Scala budget so the backend's own answer
-arrives first.
+the provers (148 s for timeout_s=120). A fixed wall cuts such runs off, and a
+client that retries with a *longer* ATP budget meets the same grace. So the
+grace is half the ATP budget, 30 s at least, on both sides: here (the Python
+future waits in Session) and in Backend_Probes.sledgehammer_grace_ms (the
+Scala overlay budget), with the Python wait a margin above the Scala budget so
+the backend's own answer arrives first.
 """
 from __future__ import annotations
 
 #: The import-coverage check's JVM budget (import_coverage.uncovered_imports).
 COVERAGE_TIMEOUT_S = 30.0
-#: How long the sweep lets a kept run finish before it counts as still running (SRV-29;
-#: kept_runs).
+#: How long the sweep lets a kept run finish before it counts as still running
+#: (kept_runs).
 SETTLED_CHECK_MS = 2000
 
 GRACE_MIN_S = 30.0
@@ -39,7 +37,7 @@ def http_wait_at_s(timeout_s: float) -> float:
 
 def fill_probe_wait_s(try0_s: float, nitpick_s: float) -> float:
     """The fill probe's wait: try0 tries four methods, then nitpick, then the overlay's own
-    margin (session_memory.fill_probe_at_command; backend_waits' table, IR-32)."""
+    margin (session_memory.fill_probe_at_command; backend_waits' table)."""
     return float(try0_s) * 4.0 + float(nitpick_s) + 45.0
 
 
@@ -50,7 +48,7 @@ FILL_CHECK_MARGIN_S = 30.0
 
 
 def fill_check_s(timeout_s: float, cap_s: float = 300.0) -> int:
-    """The replay timeout of the fill job's check of a proof it found (FILL2-10): the job's
+    """The replay timeout of the fill job's check of a proof it found: the job's
     per-step budget, at least ``FILL_CHECK_MIN_S``, at most ``cap_s``."""
     return int(max(FILL_CHECK_MIN_S, min(float(timeout_s), cap_s)))
 

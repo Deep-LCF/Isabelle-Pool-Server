@@ -1,18 +1,15 @@
 """The strict mode's text guard, shared by every text-accepting API surface.
 
 ``reject_code_execution(text)`` — refuse Isar text that could execute ML,
-   touch the filesystem, or install ML-level hooks. **What it is for** (owner's ML-ban
-   decision C, 2026-11-15/16): it is a *verdict-integrity filter for the strict mode*
-   (``ISABELLE_ALLOW_ML_COMMANDS=false``), so that a
-   submitted text cannot defeat the server's verdict checks with ML. It is NOT a security
-   boundary: a denylist over Isabelle's open syntax cannot be one. Security comes from
-   isolation in both modes (no secrets in a prover's environment; an API limited to its
-   users). Before this guard existed
-   only ``POST /diagnostic`` was protected (``diagnostic_guard``); ``commands``,
-   ``verify_chunk``, ``PUT /document`` and the lease-free ``bigstep`` accepted
-   ``ML ‹OS.Process.system "..."›`` verbatim, and the heap pool ran
-   ``isabelle build`` on caller-chosen directories. The denylist is reused from
-   ``diagnostic_guard`` so a new dangerous keyword is a one-line edit there.
+   touch the filesystem, or install ML-level hooks. **What it is for**: it is a
+   *verdict-integrity filter for the strict mode* (``ISABELLE_ALLOW_ML_COMMANDS=false``), so
+   that a submitted text cannot defeat the server's verdict checks with ML. It is NOT a
+   security boundary: a denylist over Isabelle's open syntax cannot be one. Security comes
+   from isolation in both modes (no secrets in a prover's environment; an API limited to its
+   users). It guards every text surface, not only ``POST /diagnostic`` (``diagnostic_guard``):
+   without it ``commands``, ``verify_chunk``, ``PUT /document`` and the lease-free
+   ``bigstep`` would accept ``ML ‹OS.Process.system "..."›`` verbatim. The denylist is reused
+   from ``diagnostic_guard`` so a new dangerous keyword is a one-line edit there.
 
    To avoid false positives on ordinary proofs, the text is first reduced to its
    *command skeleton*: nested ``(* *)`` comments are removed and the bodies of
@@ -22,7 +19,7 @@
    keyword survives the reduction while a comment such as ``(* no ML here *)``
    or a lemma about a constant named ``setup`` inside a string does not.
 
-   What the guard covers, after the 2026-11-15 census of Isabelle2026 (SRV-24):
+   What the guard covers, after a census of Isabelle2026:
    - commands that evaluate ML or touch files (``ML``, ``setup``, ``method_setup``,
      ``ML_file``, ``generate_file``, ``compile_generated_files``, the translations, ...);
    - the proof methods ``tactic`` and ``raw_tactic``, whose argument is ML text, also in
@@ -34,12 +31,11 @@
      skeleton blanks those, so ``diagnostic_guard.find_ml_antiquotation`` scans the raw
      text, with decimal escapes decoded and any non-identifier antiquotation name refused.
    ``axiomatization`` is refused as well (a candidate proof has no business adding axioms).
-   Round 3 (2026-11-16, SRV-24 reopened) closed four more routes the implementation review
-   found live: a method name given as a ``"…"`` string, compared by its whole decoded content
-   (``("tactic" ‹…›)``, ``"\\116actic"``, ``"Pure.raw_tactic"``; IR-1); every ``ML*`` /
-   ``define_ML*`` antiquotation by pattern, the ``_def`` / ``_ref`` variants included (IR-2);
-   Isabelle's escapes inside alt-strings, so an escaped back-quote no longer ends one early
-   (IR-3); and ``@{lemma … by method}``, which runs its method inside document text (IR-15).
+   It also covers: a method name given as a ``"…"`` string, compared by its whole decoded
+   content (``("tactic" ‹…›)``, ``"\\116actic"``, ``"Pure.raw_tactic"``); every ``ML*`` /
+   ``define_ML*`` antiquotation by pattern, the ``_def`` / ``_ref`` variants included;
+   Isabelle's escapes inside alt-strings, so an escaped back-quote does not end one early;
+   and ``@{lemma … by method}``, which runs its method inside document text.
    Known false positives: a fact or constant named ``tactic``, ``raw_tactic`` or
    ``code_printing`` outside a literal, as one named ``setup`` or ``oracle`` already is; a
    string whose whole content is ``tactic`` or ``raw_tactic`` (``term "tactic"``); an
@@ -47,8 +43,7 @@
    inside an inner-syntax string.
 
    Gated by ``Server.ALLOW_ML_COMMANDS`` (env ``ISABELLE_ALLOW_ML_COMMANDS``): with it true
-   (the permissive mode, the server default since round 3's U15, owner MD0) nothing is
-   refused, as in Isabelle itself.
+   (the permissive mode, the server default) nothing is refused, as in Isabelle itself.
 
 It raises ``ValueError`` with a client-readable message; the Pydantic models surface
 that as HTTP 422, the router as ``HTTPException(422)``. The validators of names and paths
@@ -111,7 +106,7 @@ def _lex_literals(text: str, drop_comments: bool) -> tuple[str, list[str]]:
                         out.append("\n")
                     i += 1
             continue
-        if ch in ('"', "`"):  # a string or an alt-string: the same escapes (IR-3)
+        if ch in ('"', "`"):  # a string or an alt-string: the same escapes
             out.append(ch)
             i += 1
             content: list[str] = []
@@ -170,7 +165,7 @@ def strip_isar_literals(text: str, *, drop_comments: bool = False) -> str:
     newline (so any line-based reporting stays aligned).
 
     Handles: ``"…"`` and alt-strings ``` `…` ``` with Isabelle's escapes (the quote, a
-    backslash, ``\\ddd``; an escaped back-quote does not end an alt-string, IR-3), and
+    backslash, ``\\ddd``; an escaped back-quote does not end an alt-string), and
     nested cartouches in both the Unicode (``‹ ›``) and ASCII (``\\<open> \\<close>``)
     spellings. An unterminated literal blanks to end of text — the conservative
     direction (nothing after it can be a hidden command).
@@ -179,7 +174,7 @@ def strip_isar_literals(text: str, *, drop_comments: bool = False) -> str:
     pass, as Isabelle's lexer reads them: a ``(*`` inside a literal is literal
     text, and quotes or cartouches inside a comment are comment text. Two
     separate passes disagree with Isabelle: comments first let a ``"(*"`` string
-    swallow a real command up to a later ``"*)"`` (SRV-24, found by the census).
+    swallow a real command up to a later ``"*)"``.
     """
     return _lex_literals(text, drop_comments)[0]
 
@@ -191,7 +186,7 @@ def command_skeleton(text: str) -> str:
     return strip_isar_literals(text, drop_comments=True)
 
 
-# A method name given as a "…" string (IR-1): Isabelle's `Parse.name` accepts a string and
+# A method name given as a "…" string: Isabelle's `Parse.name` accepts a string and
 # resolves it by its content (I26 Pure/Isar/parse.ML:258-260, Pure/Isar/method.ML:694-699),
 # so `apply ("tactic" ‹…›)` runs ML. The WHOLE decoded content is compared, never a word
 # inside it; an alt-string or a cartouche is not a name there (a cartouche in method
@@ -218,7 +213,7 @@ def find_code_execution(text: str) -> Optional[str]:
 
 
 def ml_mode() -> str:
-    """The server's code-execution mode, as responses report it (owner MD2): ``"strict"``
+    """The server's code-execution mode, as responses report it: ``"strict"``
     (``ISABELLE_ALLOW_ML_COMMANDS=false``) or ``"permissive"``."""
     return "permissive" if Server.ALLOW_ML_COMMANDS else "strict"
 
