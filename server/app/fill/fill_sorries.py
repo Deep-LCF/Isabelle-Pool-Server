@@ -546,7 +546,8 @@ class FillJobMixin(AtpAttributionMixin):
             what = (verdict.why if verdict is not None
                     else "its state became unknown (session_poisoned)")
             job.cancelled = True
-            job.error = job.error if memory and own else fill_stages.lost_session_text(job, session, what)
+            job.error = job.error if memory and own else fill_stages.lost_session_text(
+                job, session, what, gateway_end=verdict is not None and verdict.gateway_end)
             fill_ends.mark_stopped(job, StoppedBy.MEMORY_ERROR if memory else StoppedBy.SESSION_LOST)
             said = ("session poisoned (state unknown; discarded)"
                     if override == ERROR_KIND_SESSION_POISONED else f"the session ended: {what}")

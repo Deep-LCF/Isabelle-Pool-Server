@@ -51,6 +51,8 @@ DEAD_PROVER_WINDOW: Literal["life", "call"] = "life"
 
 OOM_KILL_TEXT = ("the prover was killed by signal 9, and the kernel's OOM-kill count in this "
                  "container rose since the prover was last seen alive")
+GATEWAY_OOM_ROSE = ("and the kernel's OOM-kill count in this container rose since the session's "
+                    "prover was last seen alive")
 UNREAD_END = "the server could not read how the prover ended"
 UNREAD_STORE = ("the server could not read the prover's memory record (Poly/ML's out-of-store "
                 "lines), so it cannot tell whether it ran out of memory")
@@ -110,6 +112,7 @@ class Verdict:  # pylint: disable=too-many-instance-attributes
     cause: str  # the memory error's own line, or the end in Isabelle's words
     killed: bool  # killed by signal 9
     stopped_by: str  # a fill job's end word: memory_error | session_lost
+    gateway_end: bool = False  # the gateway's end: every session on it ended
     call_ran: bool = True
     memory_record: Optional[str] = None  # "unreadable" when the record could not be read
     killed_by: Optional[str] = None  # "signal_9": the session's prover was killed
@@ -221,6 +224,8 @@ def _gateway_end(record: Record, trigger: Trigger) -> Verdict:
     hedged = record.gateway_killed and not record.oom_rose
     cause = hedged_kill("the gateway JVM", record) if hedged else (
         record.gateway_cause or "it was judged dead")
+    if record.gateway_killed and record.oom_rose:  # the kill rule's fact, never a sender's way
+        cause = f"{cause}, {GATEWAY_OOM_ROSE}"
     why = (f"the server restarted its gateway ({cause}), and every session on it ended"
            if record.gateway_end == "replaced" else
            f"its gateway ended ({cause}), and every session on it ended")
@@ -229,7 +234,8 @@ def _gateway_end(record: Record, trigger: Trigger) -> Verdict:
         retry=Retry.NEW_SESSION, error_kind=None,
         memory_scope="gateway" if memory else None,
         detail=f"the session ended: {why}; open a new session", why=why, cause=why, killed=False,
-        stopped_by="memory_error" if memory else "session_lost", call_ran=trigger.ran,
+        stopped_by="memory_error" if memory else "session_lost", gateway_end=True,
+        call_ran=trigger.ran,
         gateway_killed_by="signal_9" if record.gateway_killed else None,
         memory_cause=("gateway_out_of_memory" if record.gateway_memory else
                       "kernel_oom_kill" if memory else "unknown" if hedged else None))

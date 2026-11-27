@@ -102,6 +102,10 @@ GATEWAY_OOM_TEXT = ("The prover server's gateway JVM ran out of memory by its ow
                     "included.")
 UNREAD_TEXT = ("The server could not read the prover's memory record (memory_record unreadable): "
                "whether memory ran out is unknown.")
+#: ``memory_cause: unknown`` with no kill (a reset's new prover that did not start): no kill and
+#: no sender is claimed.
+UNKNOWN_CAUSE_TEXT = ("The server cannot tell whether memory caused this end (memory_cause "
+                      "unknown); the answer's detail says what its records show.")
 #: The scope's words for a memory death found before the call ran (``call_ran`` false): said of
 #: the text the prover ran then (a kept run of an earlier load, for example), never of this one.
 NOT_RAN_SCOPE = {
@@ -123,9 +127,12 @@ def prover_end_lines(body: Dict[str, Any]) -> List[str]:
     if body.get("call_ran") is False:
         lines.append(NOT_RAN_TEXT)
     cause = str(body.get("memory_cause"))
-    for field, who in (("killed_by", PROVER_WHO), ("gateway_killed_by", GATEWAY_WHO)):
-        if body.get(field) == "signal_9":
-            lines.append(KILLED_TEXT.get(cause, KILLED_TEXT["unknown"]).format(who=who, field=field))
+    kills = [(f, who) for f, who in (("killed_by", PROVER_WHO), ("gateway_killed_by", GATEWAY_WHO))
+             if body.get(f) == "signal_9"]
+    for field, who in kills:
+        lines.append(KILLED_TEXT.get(cause, KILLED_TEXT["unknown"]).format(who=who, field=field))
+    if cause == "unknown" and not kills:
+        lines.append(UNKNOWN_CAUSE_TEXT)
     if cause == "gateway_out_of_memory":
         lines.append(GATEWAY_OOM_TEXT)
     if body.get("memory_record") == "unreadable":

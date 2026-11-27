@@ -64,6 +64,7 @@ REMOVED_SHAPES = [
     'Refused(404, "prover_died"',
     # the kill rule A's words for a prover's bare kill
     "the prover was killed by signal 9, as the kernel's OOM killer does",
+    "as the kernel's OOM killer does",
     # the earlier rule that a kill by signal 9 is a memory error, as CLAUDE.md and docs/MEMORY.md
     # worded it
     "killed by signal 9 (Isabelle's return code 137)",

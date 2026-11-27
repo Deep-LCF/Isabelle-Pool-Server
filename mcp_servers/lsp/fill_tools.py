@@ -17,11 +17,12 @@ from client.fill_limits import limits_text
 
 from ..common import dump_json as _j
 from ..common import is_lost
-from ..common.memory_advice import parse_http_error
+from ..common.memory_advice import contract_answer, parse_http_error
+from ..common.memory_facts import prover_end_lines
 from .config import Config
 from .fill_advice import is_stopping, memory_end, shape
 from .pool import FILL_TERMINAL
-from .server import _bound_synced, pool, tool
+from .server import TOOLS, _bound_synced, pool, tool
 
 _TERMINAL = FILL_TERMINAL
 
@@ -44,7 +45,12 @@ def _fill_error(exc: httpx.HTTPStatusError) -> Optional[Dict[str, Any]]:
     if info["status"] == 404 and info["error"] == "session_gone":  # the job's last state (M11)
         job = info["body"].get("fill_job")  # also on a DELETE's 404 (fifth fix round C2)
         out = shape(job, continuing=False) if job else {}
-        out.update(error="session_gone", detail=info["detail"], advice=out.get("advice", []) + [
+        gone = contract_answer(info, TOOLS)  # the 404's own fields pass through
+        out.update({k: v for k, v in gone.items() if k not in ("advice", "fill_job")})
+        # one advice source: the job's lines, the end's fields in words with no call_ran words (a
+        # poll is not the call that ran), then the one line that the session ended
+        end = prover_end_lines({k: v for k, v in info["body"].items() if k != "call_ran"})
+        out.update(error="session_gone", advice=out.get("advice", []) + end + [
             GONE_LINE + (GONE_MEMORY if job and memory_end(job) else GONE_AGAIN)])
         return out
     return None

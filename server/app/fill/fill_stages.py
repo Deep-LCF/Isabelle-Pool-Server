@@ -574,11 +574,15 @@ def _probe_not_run(result: Any, why: str) -> Dict[str, Any]:
     return {}
 
 
-def lost_session_text(job: Any, session: Any, what: str) -> str:
+def lost_session_text(job: Any, session: Any, what: str, gateway_end: bool = False) -> str:
     """Why a fill job stopped when a session under it was discarded:
-    ``what`` ended it (the judge's why, or the state that became unknown)."""
+    ``what`` ended it (the judge's why, or the state that became unknown); ``gateway_end``: the
+    gateway's end, which ended every session on it, the job's own one too."""
     if str(getattr(session, "session_id", "")) == str(job.session_id):
         return (f"the job's session was discarded: {what}; the results so far are kept, the rest "
                 "was not tried: open a new session to fill the rest")
+    if gateway_end:
+        return (f"a helper session (parallel > 1) was discarded: {what}; the rest was not tried: "
+                "open a new session to fill the rest")
     return (f"a helper session (parallel > 1) was discarded: {what}; your own session is intact; "
             "the rest was not tried: submit again (parallel=1 uses no helpers)")

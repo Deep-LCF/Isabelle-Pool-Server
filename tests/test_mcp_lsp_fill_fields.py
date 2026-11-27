@@ -25,9 +25,6 @@ from tests import test_fill_routes as tfr
 from tests.test_fill_routes import api as fill_api  # noqa: F401  (fixture)
 from tests.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
 
-#: Until the fill tools pass the server's fields and word the new ones.
-PASS = pytest.mark.xfail(strict=True, reason="the fill tools keep a fixed key list yet")
-
 JOB_GATEWAY = {"status": "error", "n": 1, "done": 1, "results": [], "patched_text": "x",
                "error": "the job stopped: the server restarted its gateway (...)",
                "stopped_by": "memory_error", "memory_scope": "gateway",
@@ -61,14 +58,12 @@ def _gone(body: Dict[str, Any]) -> httpx.HTTPStatusError:
 
 
 # --- the fields the server sends ----------------------------------------------------------------
-@PASS
 def test_shape_keeps_the_gateway_scope_and_words_it() -> None:
     out = shape(JOB_GATEWAY, continuing=False)
     assert out.get("memory_scope") == "gateway", sorted(out)
     assert "memory_scope gateway" in _said(out), out["advice"]
 
 
-@PASS
 def test_shape_keeps_split_end_and_words_critical_memory() -> None:
     out = shape(JOB_SPLIT, continuing=False)
     assert out.get("split_end") == JOB_SPLIT["split_end"], sorted(out)
@@ -76,7 +71,6 @@ def test_shape_keeps_split_end_and_words_critical_memory() -> None:
     assert "memory_state critical" in said and "larger timeout" not in said, said
 
 
-@PASS
 def test_shape_keeps_the_posts_timeout_facts() -> None:
     out = shape(POST_TIMED_OUT, continuing=False)
     for k in ("state", "retry", "memory_state", "heap_mb", "probe_age_s"):
@@ -84,7 +78,6 @@ def test_shape_keeps_the_posts_timeout_facts() -> None:
     assert "memory_state critical" in _said(out), out["advice"]
 
 
-@PASS
 def test_a_timed_out_fill_load_says_the_tool_cannot_raise_its_budget() -> None:
     """The fill tool loads with the MCP's fixed budget: the words say so, name the setting, and
     offer no larger timeout the tool cannot take."""
@@ -96,7 +89,6 @@ def test_a_timed_out_fill_load_says_the_tool_cannot_raise_its_budget() -> None:
     assert "no verdict on the text" in said, said
 
 
-@PASS
 def test_the_fill_status_404_keeps_the_judges_fields() -> None:
     body = {"error": "session_gone", "detail": "session ended: its gateway ended (...)",
             "state": "discarded", "retry": "new_session", "killed_by": None,
@@ -111,7 +103,6 @@ def test_the_fill_status_404_keeps_the_judges_fields() -> None:
     assert "gateway" in said, said
 
 
-@PASS
 def test_the_fill_404_has_one_advice_source() -> None:
     """A poll is not the call that ran: no "this call's own text never ran"; and the session's
     end is said once."""
@@ -150,7 +141,6 @@ def _lost(out: Dict[str, Any], body: Dict[str, Any]) -> list:
     return sorted(set(body) - set(out) - set(fill_advice.HIDDEN))
 
 
-@PASS
 def test_every_field_of_a_finished_job_reaches_the_agent_but_the_hidden_ones(
         fill_api: Any) -> None:  # noqa: F811
     body = _final_body(fill_api)
@@ -159,14 +149,12 @@ def test_every_field_of_a_finished_job_reaches_the_agent_but_the_hidden_ones(
     assert all("index" not in r for r in out["results"])  # rows: the agent acts by line
 
 
-@PASS
 def test_every_hidden_name_is_a_server_field(fill_api: Any) -> None:  # noqa: F811
     body = _final_body(fill_api)
     stale = sorted(set(fill_advice.HIDDEN) - set(body))
     assert not stale, stale
 
 
-@PASS
 def test_every_field_of_a_server_built_fill_404_reaches_the_agent(api: Any,  # noqa: F811
                                                                   monkeypatch: Any) -> None:
     """The session holding a finished job is discarded (its prover died); a status poll gets the
@@ -205,7 +193,6 @@ def test_every_field_of_a_server_built_fill_404_reaches_the_agent(api: Any,  # n
     assert "killed_by signal_9" in _said(out), out["advice"]
 
 
-@PASS
 def test_every_field_of_a_server_built_timed_out_post_reaches_the_agent(
         api: Any) -> None:  # noqa: F811
     from tests.test_prover_death_routes import Event, Prover, _manager, _session  # noqa: PLC0415

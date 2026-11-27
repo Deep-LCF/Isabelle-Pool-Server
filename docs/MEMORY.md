@@ -539,6 +539,23 @@ server. Their memory mechanisms (`mcp_servers/common/guard.py`, `memory_advice.p
   `call_ran: false` says the call's own text never ran, and a memory death found before the call
   ran keeps its scope's advice, said of the text the prover ran then (`prover_cap`: that text
   fails again the same way, change or split it; the usual case is a kept run of the same file).
+  `memory_cause: unknown` with no kill (a reset's new prover that did not start) says the server
+  cannot tell whether memory caused the end, and claims no kill and no sender. A scratch call's
+  404 words the end's fields; it says "nothing ran" only when the call did not run.
+- **The fill tools' fields** (LSP). The tool result passes every field the server sends, except a
+  named set it leaves out or reshapes (`fill_advice.HIDDEN`: `current`, an index; `results`,
+  whose rows lose their command index), as an HTTP intermediary forwards what it does not
+  recognise (RFC 9110 §5.1); the contract test reads bodies the server builds (a finished job, a
+  404, a timed-out POST). The new fields are worded: a job ended by the gateway's memory end
+  (`memory_scope: gateway`), a split pass whose reload timed out at critical memory
+  (`split_end`), a fill POST whose load timed out (`state`, `retry: larger_timeout`, the memory
+  facts): the load timed out after the tool's fixed budget (`ISABELLE_MCP_LSP_LOAD_TIMEOUT`,
+  120 s), which the tool cannot raise, so the agent can shorten or split the file or ask whoever
+  runs the MCP server to raise the setting (owner, 2026-11-26, D4: wording only). A status poll's
+  or a cancel's 404 `session_gone` passes the 404's own fields (`contract_answer`) with one advice
+  source: the job's lines, the end's fields in words with no `call_ran` words (a poll is not the
+  call that ran), then one line that the session ended. The stepwise batch item passes the
+  chunk's fields the same way and words a dead prover's fields.
 - **Reminders.** After a successful call, while the client's last `X-Memory-State` is `warning`
   or `critical`, a `memory_reminder` is attached to the answer. *Why:* the agent learns of the
   pressure before a refusal.
@@ -551,8 +568,9 @@ server. Their memory mechanisms (`mcp_servers/common/guard.py`, `memory_advice.p
   `retry: unknown` with no time; `state` says what the call left (`discarded`: the session is gone
   and the MCP drops it, so the next call starts a new one).
 - **Timed-out answers.** They pass `memory_state`, `heap_mb` and `probe_age_s` through (§8) and add
-  one line when `memory_state` is critical (a slow run can be memory pressure, not the text); the
-  call is not repeated.
+  one line when `memory_state` is critical (a slow run can be memory pressure, not the text), also
+  on an error answer such as the 504 `header_timed_out` (`contract_answer`); the call is not
+  repeated. The fill tools' critical line offers no larger timeout: the tool cannot raise it.
 - **The idle release** (`ISABELLE_MCP_IDLE_RELEASE_S`, `ISABELLE_MCP_LSP_IDLE_RELEASE_S`) is off by
   default; set, it releases a connection with no tool call for that long, as when its MCP session
   ends.

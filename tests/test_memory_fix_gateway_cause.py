@@ -82,8 +82,8 @@ def test_no_answer_to_the_probe(monkeypatch):
 
 @pytest.mark.parametrize("rc, words", [
     (3, "the gateway JVM exited with code 3"),
-    (-9, "the gateway JVM was killed by signal 9, as the kernel's OOM killer does"),
-    (137, "the gateway JVM exited with code 137 (killed by signal 9, as the kernel's OOM killer does)"),
+    (-9, "the gateway JVM was killed by signal 9"),  # no sender: the kill rule's count says
+    (137, "the gateway JVM exited with code 137 (killed by signal 9)"),
     (-15, "the gateway JVM was killed by signal 15"),
 ])
 def test_an_exited_jvm_names_its_code(rc, words):

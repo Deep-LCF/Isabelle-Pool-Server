@@ -204,7 +204,6 @@ def test_the_next_calls_404_after_a_line_then_a_kill_is_not_self_contradictory(
 
 
 # --- a start failure: memory_cause unknown with no kill --------------------------------------------
-@pytest.mark.xfail(strict=True, reason="memory_cause unknown has no words without a kill yet")
 def test_unknown_with_no_kill_says_the_cause_is_unknown_and_claims_no_kill() -> None:
     """``memory_cause: unknown`` is also a reset's new prover that did not start: the words say the
     server cannot tell whether memory caused the end, and name no kill and no sender."""
@@ -215,7 +214,6 @@ def test_unknown_with_no_kill_says_the_cause_is_unknown_and_claims_no_kill() -> 
 
 
 # --- a timed-out answer at critical memory --------------------------------------------------------
-@pytest.mark.xfail(strict=True, reason="the contract answer has no critical line yet")
 def test_a_header_timed_out_at_critical_gets_the_critical_line() -> None:
     body = {"error": "header_timed_out", "detail": "x; the header was rolled back",
             "state": "rolled_back", "retry": "larger_timeout", "memory_state": "critical",
@@ -241,7 +239,6 @@ def _scratch_404(body: Dict[str, Any]) -> Dict[str, Any]:
     return scratch_gone(exc, TOOLS)
 
 
-@pytest.mark.xfail(strict=True, reason="the scratch 404 says nothing ran whatever call_ran says")
 def test_a_scratch_404_of_an_end_found_during_the_call_words_that_end() -> None:
     """A gateway end found during a scratch load (``call_ran: true``): the advice does not say
     nothing ran, and it words the end's fields."""
@@ -270,3 +267,38 @@ def test_the_stepwise_lines_of_a_death_200_claim_no_check() -> None:
     text = sw._render_chunk(report, True)  # pylint: disable=protected-access
     assert "used_sorry=False" not in text, text
     assert "PROVED" not in text.upper().split("NOT PROVED")[0], text
+
+
+# --- the stepwise batch item of a death 200 --------------------------------------------------------
+def test_a_batch_item_of_a_death_200_carries_the_judges_fields_and_words() -> None:
+    import asyncio  # noqa: PLC0415
+    from mcp_servers.stepwise.pool import SessionPool  # noqa: PLC0415
+
+    class _Client:
+        async def acquire_session(self, theories: Any, field: Any, reuse_dirty: bool = True,
+                                  **_kw: Any) -> Dict[str, Any]:
+            return {"session_id": "s1", "lease_id": "L1"}
+
+        async def enter_theory(self, sid: Any, name: Any, imports: Any = None,
+                               lease_id: Any = None) -> Dict[str, Any]:
+            return {"success": True}
+
+        async def verify_chunk(self, sid: Any, chunk: Any, timeout: Any = None,
+                               lease_id: Any = None) -> Dict[str, Any]:
+            return {"success": False, "timed_out": False, "commands": [], "execution_time": 0.0,
+                    "error": "prover process died (...)", "error_kind": "prover_died",
+                    "state": "discarded", "retry": "new_session", "used_sorry": None,
+                    "oracles": None, "failed_proofs": None, **BARE}
+
+        async def close_session(self, sid: Any, lease_id: Any = None) -> Dict[str, Any]:
+            return {}
+
+    pool = SessionPool()
+    pool._client = _Client()  # pylint: disable=protected-access
+    (item,) = asyncio.run(pool.verify_batch([{"name": "A", "chunk": "lemma a: True by simp"}],
+                                            max_parallel=1, timeout=5.0, owner="c"))
+    for k in ("state", "error_kind", "retry", "killed_by", "memory_cause", "call_ran"):
+        assert k in item, (k, sorted(item))
+    assert "commands" not in item, sorted(item)
+    said = _said(item.get("advice", []))
+    assert "cannot tell who sent" in said and not any(c in said for c in MEMORY_CLAIMS), said

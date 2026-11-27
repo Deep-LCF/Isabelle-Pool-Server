@@ -17,6 +17,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..common.memory_advice import STATE_TEXT
+from ..common.memory_facts import SCOPE_TEXT
+from .config import Config
 from .pool import FILL_TERMINAL
 
 _RESULT_KEYS = (
@@ -39,6 +42,23 @@ _RESULT_KEYS = (
     "final_check",  # the server's final load of patched_text (second fix round A2)
     "lemmas",  # each lemma's verdict after that load; null when none ran (replacement round A2)
 )
+#: The server's fields the result leaves out or reshapes; every other field passes through as the
+#: server sent it (an intermediary forwards what it does not recognise, RFC 9110 §5.1). ``current``
+#: is an index into the job's targets; the rows (``results``) lose their command ``index``: the
+#: agent acts by line.
+HIDDEN = ("current", "results")
+MEMORY_STATUS = "isabelle_memory_status()"
+# A fill load that timed out: the tool loads with the MCP's fixed budget, which a call cannot raise
+LOAD_TIMED_OUT = (
+    "The file's load timed out after this tool's fixed load budget ({budget:g} s, the MCP setting "
+    "ISABELLE_MCP_LSP_LOAD_TIMEOUT): no fill job was started, and this is no verdict on the text. "
+    "{state}This tool cannot raise that budget: shorten or split the file, or ask whoever runs "
+    "this MCP server to raise ISABELLE_MCP_LSP_LOAD_TIMEOUT.")
+# ... at critical memory (a timed-out fill POST, or a split pass's reload that timed out)
+LOAD_TIMED_OUT_CRITICAL = (
+    "The server's memory was critical when this load ended (memory_state critical): a slow load "
+    "can be memory pressure, not the text. " + MEMORY_STATUS + " shows the memory now; nothing "
+    "repeats the call for you.")
 # A job a cancel, a release or a close is stopping: its status stays
 # `running`, with `stopping: true` and an ETA of 0, until its steps have left the session (owner
 # Q7, round 2 fixes 2 C2). It runs no new step; the next poll that sees it over has its results.
@@ -387,6 +407,7 @@ def _budget_line(body: Dict[str, Any], rows: List[Dict[str, Any]], lines: List[i
 def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
     """The tool result of §3.3 from a §3.2 status body, with the advice."""
     out: Dict[str, Any] = {k: body.get(k) for k in _RESULT_KEYS}
+    out.update({k: v for k, v in body.items() if k not in out and k not in HIDDEN})
     out["continuing"] = continuing
     rows = out["results"] = _rows(body.get("results") or [])
     stated = rows_stated(rows)  # C3: a server older than the per-row fields gets neutral lines
@@ -464,6 +485,12 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
         )
     elif out["n"]:
         pass  # blocked rows, rows cut or never tried: the lines around this say so
+    elif body.get("load_success") is False and body.get("retry") == "larger_timeout":
+        state = STATE_TEXT.get(str(body.get("state")))
+        advice.append(LOAD_TIMED_OUT.format(budget=Config.LOAD_TIMEOUT,
+                                            state=f"{state} " if state else ""))
+        if body.get("memory_state") == "critical":
+            advice.append(LOAD_TIMED_OUT_CRITICAL)
     elif body.get("load_success") is False:  # not "no sorry": the file did not load (M10)
         advice.append(f"The file could not be loaded ({body.get('load_error') or 'see its diagnostics'}); "
                       "no fill job was started: fix it (isabelle_diagnostic_messages) and try again.")
@@ -480,6 +507,11 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
         advice.append(_stopped_advice(body, rows, stopped))
     if memory_end(body) and not continuing and not (worded_memory or stopped or budget):
         advice.append(MEMORY_STOP_LINE)  # no line above said it
+    if memory_end(body) and not continuing and body.get("memory_scope") == "gateway":
+        advice.append(SCOPE_TEXT["gateway"].format(memory_status=MEMORY_STATUS))
+    split_end = body.get("split_end") if isinstance(body.get("split_end"), dict) else {}
+    if split_end.get("memory_state") == "critical":  # a split reload that timed out at critical
+        advice.append(LOAD_TIMED_OUT_CRITICAL)
     if body.get("error") and not is_stopping(body):  # a stopping job's error is its stop's why
         advice.append(f"The job ended with an error: {body['error']}.")
     out["advice"] = advice

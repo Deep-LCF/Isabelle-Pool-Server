@@ -147,14 +147,16 @@ def contract_answer(info: Dict[str, Any], tools: "ToolNames") -> Dict[str, Any]:
     """The agent-facing form of a failure that carries the server's contract fields: the word,
     why, the state left, the retry and its advice; other fields of the body (findings, uncovered
     imports, a lost session's fill job, a memory answer's scope and probe) pass through
-    (caller-reporting M1-M3); ``check`` names the MCP's own memory tool."""
+    (caller-reporting M1-M3); ``check`` names the MCP's own memory tool; a timed-out answer at
+    critical memory gets the critical line (``timeout_line``)."""
     body = info["body"]
     out = {k: body.get(k) for k in CONTRACT_FIELDS if body.get(k) is not None}
     out.update({k: v for k, v in body.items() if k not in out and k != "detail"})
     out["detail"] = info["detail"]
     if "check" in body:
         out["check"] = tools.memory_status
-    lines = [ln for ln in (retry_line(body, info["retry_after_s"], tools),) if ln]
+    lines = [ln for ln in (retry_line(body, info["retry_after_s"], tools),
+                           timeout_line(body, tools.memory_status)) if ln]
     lines += scope_lines(body, tools)
     if lines:
         out["advice"] = lines

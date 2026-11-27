@@ -339,7 +339,6 @@ def test_the_sweeps_replacement_judges_a_gateway_kill_by_the_count(monkeypatch: 
     assert extra.get("memory_cause") == "kernel_oom_kill", extra
 
 
-@pytest.mark.xfail(strict=True, reason="the exit words still name the OOM killer")
 def test_the_gateways_exit_words_name_no_oom_killer() -> None:
     from server.app.gateway.repl_backend_gateway import exit_cause  # noqa: PLC0415
     assert "OOM killer does" not in exit_cause(-9) + exit_cause(137)
@@ -362,7 +361,6 @@ def test_a_gateway_kill_with_no_count_names_no_sender(api: Any, monkeypatch: Any
     assert "OOM killer does" not in detail and HEDGED in detail, detail
 
 
-@pytest.mark.xfail(strict=True, reason="the exit words still name the OOM killer")
 def test_a_gateway_kill_with_the_count_risen_names_the_count(api: Any, monkeypatch: Any) -> None:
     """The gateway's end, told to a call: a kill with the count risen names the count, the kill
     rule's own fact, not the OOM killer's way."""

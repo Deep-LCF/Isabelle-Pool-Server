@@ -25,7 +25,7 @@ from ..common import (
     translate_http_error,
 )
 from ..common.connections import Connections, close_when_free
-from ..common.memory_facts import TIMEOUT_FIELDS
+from ..common.memory_facts import prover_end_lines
 from .config import TOOLS, Config
 
 
@@ -244,7 +244,7 @@ class SessionPool(GymClientMixin):
                                                           kind=KIND_BATCH, label=f"batch {name}")
                     rep = await c.verify_chunk(sid, chunk, timeout=timeout, lease_id=lease)
                     cmds = rep.get("commands", []) or []
-                    return {
+                    item = {
                         "name": name,
                         "success": rep.get("success"),
                         "timed_out": rep.get("timed_out"),
@@ -256,9 +256,12 @@ class SessionPool(GymClientMixin):
                         "used_sorry": rep.get("used_sorry"),
                         "n_failed": sum(1 for x in cmds if x.get("status") == "failed"),
                         "n_running": sum(1 for x in cmds if x.get("status") == "running"),
-                        # a timed-out chunk's memory facts, as the server gives them
-                        **{k: rep.get(k) for k in ("retry", *TIMEOUT_FIELDS) if rep.get(k) is not None},
                     }
+                    # every other field the server sent passes (its commands are counted above)
+                    item.update({k: v for k, v in rep.items()
+                                 if k not in item and k != "commands" and v is not None})
+                    words = prover_end_lines(rep)  # a dead prover's fields in words
+                    return {**item, "advice": words} if words else item
                 except httpx.HTTPStatusError as e:
                     # A memory 503 (the create is the gated call) becomes the
                     # structured item: error=memory_pressure + advice (review d2bc679 B1).

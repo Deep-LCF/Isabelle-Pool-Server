@@ -187,12 +187,13 @@ def gateway_jvm_options(log_dir: Path) -> "list[str]":
 
 def exit_cause(rc: Optional[int]) -> str:
     """The words for a gateway JVM process that ended with ``rc`` (``Popen.returncode``: a
-    negative code is the signal that killed it; 137 is 128 + 9 from the launcher's shell)."""
-    oom = ", as the kernel's OOM killer does"
+    negative code is the signal that killed it; 137 is 128 + 9 from the launcher's shell). A kill
+    names no sender: the kill rule's OOM-kill count says whether the kernel recorded one
+    (``memory.prover_judge``)."""
     if rc is not None and rc < 0:
-        return f"the gateway JVM was killed by signal {-rc}{oom if rc == -9 else ''}"
+        return f"the gateway JVM was killed by signal {-rc}"
     if rc == 137:
-        return f"the gateway JVM exited with code 137 (killed by signal 9{oom})"
+        return "the gateway JVM exited with code 137 (killed by signal 9)"
     return f"the gateway JVM exited with code {rc}"
 
 

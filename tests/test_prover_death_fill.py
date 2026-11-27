@@ -382,7 +382,6 @@ def test_a_timed_out_final_load_carries_the_memory_facts_on_final_check() -> Non
     assert {"memory_state", "heap_mb", "probe_age_s"} <= set(fc), fc
 
 
-@pytest.mark.xfail(strict=True, reason="a helper lost at a gateway end says your session is intact")
 def test_a_helper_lost_at_the_gateways_end_claims_no_intact_session() -> None:
     """On the gateway's end every session ended, the job's own one too: the words of a helper's
     loss then claim no intact own session."""
