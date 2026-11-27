@@ -11,7 +11,7 @@ from typing import Any, List
 import pytest
 
 from server.app.memory import memory_hooks
-from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
+from server.app.sessions.session_manager import SessionManager
 
 
 class _NoState:
@@ -39,5 +39,5 @@ def test_a_session_without_its_prover_state_is_refused() -> None:
 
 
 def test_the_helpers_declare_no_fill_cross_reference() -> None:
-    assert "mark_job_memory_error" not in vars(SessionManagerHelpersMixin).get(
+    assert "mark_job_memory_error" not in vars(SessionManager).get(
         "__annotations__", {})

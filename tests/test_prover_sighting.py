@@ -168,13 +168,13 @@ def test_the_sweep_that_sees_the_dying_victim_keeps_the_old_baseline(proc: Path,
     _world, kernel, sm, s = _on_proc(proc)
     s.release_lease()
     sm.reaper.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     assert s.prover_end_state.oom_seen == 0
     kernel.oom_kill(phase)
-    asyncio.run(sm.cleanup_once())  # still listed: neither a sighting nor a death
+    asyncio.run(sm.sweep.cleanup_once())  # still listed: neither a sighting nor a death
     assert uuid.UUID(W.SID) in sm._lru and s.prover_end_state.oom_seen == 0  # pylint: disable=protected-access
     kernel.reaped()
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     gone = str(sm.missing(uuid.UUID(W.SID)))
     assert NO_KILL not in gone and "OOM-kill count in this container rose" in gone, gone
 
@@ -317,12 +317,12 @@ def test_a_kernel_kill_of_an_idle_prover_is_told_by_the_sweep(monkeypatch: Any) 
     world, sm, s = _world(monkeypatch)
     s.release_lease()
     sm.reaper.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     world.cur.kernel_kill()
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     assert uuid.UUID(W.SID) in sm._lru  # pylint: disable=protected-access
     world.cur.reaped(137)
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     gone = sm.missing(uuid.UUID(W.SID))
     assert NO_KILL not in str(gone), str(gone)
 

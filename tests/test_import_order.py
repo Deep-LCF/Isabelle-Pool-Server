@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from evaluation.scripts.theory_splitter import extract_imports
 from server.app.api.v1.routes import sessions as session_routes
-from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
+from server.app.sessions.session_manager import SessionManager
 from server.app.gateway.thy_init import ThyInit
 
 CART = [
@@ -23,12 +23,12 @@ CART = [
 
 
 def test_the_session_keeps_the_import_order_and_drops_duplicates():
-    helpers = SessionManagerHelpersMixin()
+    helpers = SessionManager()
     assert helpers._normalize_theories(CART + [" " + CART[0], ""]) == CART
 
 
 def test_another_order_is_another_session():
-    helpers = SessionManagerHelpersMixin()
+    helpers = SessionManager()
     other = sorted(CART)
     key = helpers.build_dependency_key(CART, "HOL-Analysis")
     assert key == helpers.build_dependency_key(list(CART), "HOL-Analysis")

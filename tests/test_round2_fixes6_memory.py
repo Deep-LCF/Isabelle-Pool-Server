@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 import pytest
 
 from server.app.memory import memory_monitor as mm
+from server.app.memory import memory_plan
 from tests.test_memory_batch3 import _FakeGateway, _FakeRaw, _monitor
 
 MB = 1024 * 1024
@@ -70,7 +71,7 @@ def _manager(monkeypatch: Any, reading: Dict[str, Any], pool_size: int = 24) -> 
     sm.memory_management_enabled = True
     sm.pool_size = pool_size
     sm.gateway = _NoWaitGateway()
-    sm._ensure_gateway = lambda: None  # type: ignore[method-assign]  # pylint: disable=protected-access
+    sm.gateway_life.ensure = lambda: None  # type: ignore[method-assign]  # pylint: disable=protected-access
 
     class _Thy:
         created_files: list = []
@@ -183,7 +184,7 @@ def test_b2_mem7_3_a_close_that_fails_to_stop_its_prover_means_no_second_close(m
     s2 = _Idle(1500, reading)
     s1.last_activity, s2.last_activity = time.time() - 60, time.time() - 30
     _add(sm, s1, s2)
-    sm._relieve_memory_pressure("test")  # pylint: disable=protected-access
+    memory_plan.relieve_unless_running(sm, "test", "sweep")  # pylint: disable=protected-access
     assert s1.closed and not s2.closed
 
 
@@ -196,7 +197,7 @@ def test_b2_the_relief_waits_for_the_close_and_reads_once_after_it(monkeypatch):
     s1, s2 = _Idle(2000, reading), _Idle(1500, reading)
     s1.last_activity, s2.last_activity = time.time() - 60, time.time() - 30
     _add(sm, s1, s2)
-    sm._relieve_memory_pressure("test")  # pylint: disable=protected-access
+    memory_plan.relieve_unless_running(sm, "test", "sweep")  # pylint: disable=protected-access
     assert s1.closed and not s2.closed  # 11000 MB after s1: admitted (85 % is 12185.6)
     assert (importlib.util.find_spec("server.app.services") is None  # the package went too
             or importlib.util.find_spec("server.app.services.prover_exit") is None)

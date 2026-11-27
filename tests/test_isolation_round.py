@@ -272,7 +272,7 @@ def test_a4_a_gateway_restart_prunes_the_fill_registry(world: Any) -> None:
         sid = a["session_id"]
         _fill_and_wait(client, sid, a["lease_id"], A_TEXT)  # still leased: no release
         assert sm.fill.fill_job(sid) is not None
-        sm._recover_gateway_locked()  # pylint: disable=protected-access
+        sm.gateway_life.recover_locked()  # pylint: disable=protected-access
         assert sess.session_id not in sm._lru  # pylint: disable=protected-access
         assert sm.fill.fill_job(sid) is None
 

@@ -43,7 +43,7 @@ def _reap_with_done_job(monkeypatch: Any, between: Any) -> Any:
         sm.max_lease_age = 0.0
         sess.last_activity = 0.0
         monkeypatch.setattr(sm, "close_session", queued_close)
-        return await sm.cleanup_once()
+        return await sm.sweep.cleanup_once()
 
     return sm, sess, asyncio.run(go())
 
@@ -94,7 +94,7 @@ def test_c1_an_unleased_session_acquired_before_the_close_is_skipped(monkeypatch
         sm.idle_timeout = 0.0
         free.last_activity = 0.0
         monkeypatch.setattr(sm, "close_session", queued_close)
-        return await sm.cleanup_once()
+        return await sm.sweep.cleanup_once()
 
     assert asyncio.run(go()) == []
     assert free.session_id in sm._lru and free.lease_id == "lease-B"  # pylint: disable=protected-access
@@ -131,7 +131,7 @@ def test_c1_a_later_session_of_the_sweep_is_judged_again_before_its_job_is_cance
         one.last_activity = two.last_activity = 0.0
         monkeypatch.setattr(sm, "close_session", queued_close)
         monkeypatch.setattr(sm.fill, "cancel_job", recording_cancel)
-        return await sm.cleanup_once()
+        return await sm.sweep.cleanup_once()
 
     assert asyncio.run(go()) == [one.session_id]
     assert two.session_id not in cancelled
@@ -148,7 +148,7 @@ def test_c4_fillend6_5_t9_inverted_a_gateway_restarts_404_carries_the_job_for_it
                             max_total_s=60, provers="")
         await asyncio.sleep(0.05)
         sm.gateway = None
-        sm._recover_gateway_locked()  # pylint: disable=protected-access
+        sm.gateway_life.recover_locked()  # pylint: disable=protected-access
         await asyncio.sleep(0.5)
         return job
 

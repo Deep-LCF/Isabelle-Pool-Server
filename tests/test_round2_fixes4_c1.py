@@ -339,7 +339,7 @@ def test_c1_the_reaper_says_reap() -> None:
         await asyncio.sleep(0.01)
         sm.max_lease_age = 0.0
         sess.last_activity = 0.0
-        await sm.cleanup_once()
+        await sm.sweep.cleanup_once()
         out.append(job.to_dict())
 
     asyncio.run(go())

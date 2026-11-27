@@ -1,7 +1,7 @@
 """Bug 16 / audit SRV-1: the idle-cleanup sweep must never block the event loop.
 
 Before the fix ``cleanup_idle_sessions`` called the synchronous ``close_session``
-(up to the backend exit/join timeouts per session), ``_relieve_memory_pressure``
+(up to the backend exit/join timeouts per session), the relief (``memory_plan``)
 (a loop with ``time.sleep`` settles) and the Py4J liveness probe inline, freezing
 every endpoint — ``/healthz`` included — for as long as they took. Now each of
 those runs in ``asyncio.to_thread``. No Isabelle backend needed: the manager is a
@@ -18,6 +18,7 @@ from server.app.smallstep.session import SessionStatus
 from server.app.gateway.backend_reaper import BackendReaper
 from server.app.fill.fill_sorries import FillJobs
 from server.app.sessions.session_manager import SessionManager
+from server.app.memory import memory_plan
 
 
 class _IdleSession:
@@ -42,16 +43,13 @@ class _AdmitsMemory:
 
 
 def _bare_manager(n_sessions: int, close_seconds: float):
-    mgr = SessionManager.__new__(SessionManager)
-    mgr._lock = threading.Lock()
+    mgr = SessionManager()
     mgr._lru = {uuid.uuid4(): _IdleSession() for _ in range(n_sessions)}
     mgr.idle_timeout = 1.0
     mgr.max_lease_age = 1.0
     mgr.memory_management_enabled = True
     mgr.memory = _AdmitsMemory()
     mgr.gateway = None  # skip the gateway-recovery branch
-    mgr.reaper = BackendReaper(mgr)
-    mgr.fill = FillJobs(mgr)  # the pool's fill job registry (no job)
     closed = []
 
     def slow_close(sid, *, require_lease=True, reason="", **_):  # stands in for the blocking close
@@ -87,7 +85,7 @@ async def _run_responsive():
     ticker = asyncio.create_task(_ticker(stop, gaps))
 
     t0 = time.monotonic()
-    result = await mgr.cleanup_once()
+    result = await mgr.sweep.cleanup_once()
     elapsed = time.monotonic() - t0
     stop.set()
     await ticker
@@ -110,16 +108,16 @@ async def _run_failing_close(caplog):
         raise RuntimeError("backend gone")
 
     mgr.close_session = boom
-    result = await mgr.cleanup_once()
+    result = await mgr.sweep.cleanup_once()
     assert result == [] and closed == []
     assert any("failed to close idle session" in r.message for r in caplog.records)
 
 
-def test_memory_relief_and_probe_run_off_loop():
-    asyncio.run(_run_off_loop())
+def test_memory_relief_and_probe_run_off_loop(monkeypatch):
+    asyncio.run(_run_off_loop(monkeypatch))
 
 
-async def _run_off_loop():
+async def _run_off_loop(monkeypatch):
     mgr, _ = _bare_manager(n_sessions=0, close_seconds=0.0)
 
     class _Pressured:
@@ -129,7 +127,8 @@ async def _run_off_loop():
     mgr.memory = _Pressured()
     mgr._where = lambda name: name
     relief_thread = []
-    mgr._relieve_memory_pressure = lambda where: relief_thread.append(threading.current_thread())
+    monkeypatch.setattr(memory_plan, "relieve_unless_running",  # the sweep's relief
+                        lambda pool, where, purpose: relief_thread.append(threading.current_thread()))
 
     class _Gateway:
         pass
@@ -141,8 +140,8 @@ async def _run_off_loop():
         probe_thread.append(threading.current_thread())
         return True
 
-    mgr.gateway_alive = alive
-    await mgr.cleanup_once()
+    mgr.gateway_life.alive = alive
+    await mgr.sweep.cleanup_once()
     main = threading.main_thread()
     assert relief_thread and relief_thread[0] is not main
     assert probe_thread and probe_thread[0] is not main

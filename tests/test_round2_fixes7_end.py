@@ -66,7 +66,7 @@ def test_v2_a_new_job_started_before_the_reapers_cancel_is_not_cancelled(monkeyp
         sm.max_lease_age = 100.0
         first.last_activity = sess.last_activity = time.time() - 200.0
         monkeypatch.setattr(sm, "close_session", queued_close)
-        closed = await sm.cleanup_once()
+        closed = await sm.sweep.cleanup_once()
         new = box["new"]
         await _until(lambda: new.status in TERMINAL)
         return closed, new

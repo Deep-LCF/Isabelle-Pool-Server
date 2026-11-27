@@ -304,7 +304,7 @@ def _manager(gateway) -> SessionManager:
     sm = SessionManager()
     sm.memory_management_enabled = False
     sm.gateway = gateway
-    sm._ensure_gateway = lambda: None  # type: ignore[method-assign]
+    sm.gateway_life.ensure = lambda: None  # type: ignore[method-assign]
     sm.thy_init = _Thy()
     return sm
 
@@ -404,7 +404,7 @@ def test_cleanup_sweep_runs_the_reaper():
     sm = SessionManager()
     sm.memory_management_enabled = False
     sm.gateway = gw
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     assert ("fence",) in gw.calls and any(c[0] == "reap" for c in gw.calls)
 
 
@@ -501,8 +501,8 @@ def test_sweep_checks_liveness_before_reaping():
     sm.memory_management_enabled = False
     sm.gateway = gw
     recovered = []
-    sm._ensure_gateway = lambda: recovered.append(True)  # type: ignore[method-assign]
-    asyncio.run(sm.cleanup_once())
+    sm.gateway_life.ensure = lambda: recovered.append(True)  # type: ignore[method-assign]
+    asyncio.run(sm.sweep.cleanup_once())
     assert recovered == [True]
     assert gw.calls == []
 

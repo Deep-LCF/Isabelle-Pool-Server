@@ -34,16 +34,24 @@ from server.app.gateway.repl_backend_gateway import ReplBackendGatewayProcess
 logger = get_logger(__name__)
 
 
+class BackendFactory(Protocol):  # pylint: disable=too-few-public-methods
+    """The factory call that starts one tagged session backend (the pool's gateway life)."""
+
+    def create_raw_backend(self, loaded_theories: Any, session_dirs: Any, field: str,
+                           tag: str) -> Any: ...
+
+
 @runtime_checkable
 class ReaperHost(Protocol):
-    """What the reaper reads of the pool (``SessionManager``): its gateway, the factory call,
-    and the creations in flight with the registered sessions, each read under the pool's lock."""
+    """What the reaper reads of the pool (``SessionManager``): its gateway, the factory call
+    (``gateway_life``), and the creations in flight with the registered sessions, each read
+    under the pool's lock."""
 
     @property
     def gateway(self) -> Optional[ReplBackendGatewayProcess]: ...
 
-    def create_raw_backend(self, loaded_theories: Any, session_dirs: Any, field: str,
-                           tag: str) -> Any: ...
+    @property
+    def gateway_life(self) -> BackendFactory: ...
 
     def end_backend_create(self, tag: str) -> None: ...
 
@@ -65,7 +73,8 @@ class BackendReaper:
         """Worker-thread body of a session creation: the tagged factory call. When
         the server gave up on this creation meanwhile (``abandon_backend``), the
         backend that arrives late is exited here and the call fails."""
-        raw = self.host.create_raw_backend(loaded_theories, session_dirs, field, tag=tag)
+        raw = self.host.gateway_life.create_raw_backend(loaded_theories, session_dirs, field,
+                                                        tag=tag)
         if not self.host.creating(tag):  # abandoned
             logger.warning("backend %s arrived after its creation was abandoned; exiting it", tag)
             try:

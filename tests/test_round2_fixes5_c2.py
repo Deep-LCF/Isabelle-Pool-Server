@@ -15,6 +15,8 @@ Now (owner Q5):
 """
 from __future__ import annotations
 
+import collections
+
 import asyncio
 import threading
 import time
@@ -29,7 +31,7 @@ from server.app.api.v1.deps import get_session_manager
 from server.app.main import app
 from server.app.memory import memory_hooks
 from server.app.fill.fill_ends import StoppedBy
-from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
+from server.app.sessions.session_manager import SessionManager
 from tests import test_fill_routes as tfr
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _hammer
@@ -196,14 +198,15 @@ class _RouteMgr(tfr._Manager):  # pylint: disable=protected-access
     get_session answers the 404 of a session it no longer holds."""
 
     ENDED_KEEP = 2000
-    discard_dead = SessionManagerHelpersMixin.discard_dead
-    note_ended = SessionManagerHelpersMixin.note_ended
-    missing = SessionManagerHelpersMixin.missing
+    discard_dead = SessionManager.discard_dead
+    note_ended = SessionManager.note_ended
+    missing = SessionManager.missing
 
     def __init__(self, session: Any) -> None:
         super().__init__(session)
         self._lock = threading.Lock()
         self._lru: Dict[Any, Any] = {session.session_id: session}
+        self._ended: Dict[Any, Any] = collections.OrderedDict()  # the pool's ended records
 
     def get_session(self, session_id: Any, lease_id: Any = None, require_lease: bool = True) -> Any:
         sid = uuid.UUID(str(session_id))

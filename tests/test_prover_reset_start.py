@@ -139,7 +139,7 @@ def test_a_reset_that_fails_during_the_gateways_replacement_answers_that_end(
         world.cur.die(world.stop_rc)
         gw = sm.gateway = _DeadGateway("the gateway JVM ran out of memory (x)", memory=True,
                                        rc=None)
-        sm._recover_gateway_locked(gw.death_cause, gw.death_memory, gw.death_killed)  # pylint: disable=protected-access
+        sm.gateway_life.recover_locked(gw.death_cause, gw.death_memory, gw.death_killed)  # pylint: disable=protected-access
         raise BackendError("the backend failed: Session manager is shut down")
 
     _w, sm, _s = _setup(monkeypatch, reset)
@@ -188,6 +188,6 @@ def test_the_kept_run_reset_that_times_out_keeps_the_session(monkeypatch: Any) -
     world, sm, s = _setup(monkeypatch, reset)
     world.node_settled = lambda _ms: False  # type: ignore[attr-defined]  # the kept run still runs
     s.background_since = time.time() - 10_000  # past ISABELLE_KEEP_MAX_S
-    asyncio.run(sm._stop_overdue_kept_runs(time.time()))  # pylint: disable=protected-access
+    asyncio.run(sm.sweep._stop_overdue_kept_runs(time.time()))  # pylint: disable=protected-access
     with sm._lock:  # pylint: disable=protected-access
         assert uuid.UUID(W.SID) in sm._lru  # pylint: disable=protected-access

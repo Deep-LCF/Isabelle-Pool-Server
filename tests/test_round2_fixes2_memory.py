@@ -138,7 +138,7 @@ def _create_manager(monkeypatch: Any, reading: dict) -> Any:
     sm.memory.read = lambda: _snap(reading["mb"], 14336)  # type: ignore[method-assign]
     sm.memory_management_enabled = True
     sm.gateway = _FakeGateway()
-    sm._ensure_gateway = lambda: None  # type: ignore[method-assign]
+    sm.gateway_life.ensure = lambda: None  # type: ignore[method-assign]
 
     class _Thy:
         created_files: list = []

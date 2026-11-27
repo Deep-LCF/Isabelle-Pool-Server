@@ -8,7 +8,7 @@ import threading
 
 import pytest
 
-from server.app.sessions import session_manager_helpers as helpers
+from server.app.sessions import gateway_life
 from server.app.sessions.session_manager import SessionManager
 
 
@@ -29,9 +29,8 @@ class _FakeGateway:
 
 def _bare_manager(gateway):
     """A SessionManager shell with only what _ensure_gateway touches."""
-    mgr = SessionManager.__new__(SessionManager)
+    mgr = SessionManager()
     mgr.gateway = gateway
-    mgr._lock = threading.Lock()
     mgr._lru = {}
     mgr.thy_init = object()
     return mgr
@@ -42,9 +41,9 @@ def test_wedged_gateway_triggers_recovery(monkeypatch):
     mgr = _bare_manager(wedged)
     started = []
     monkeypatch.setattr(
-        helpers, "ReplBackendGatewayProcess", lambda **kw: started.append(1) or _FakeGateway(True)
+        gateway_life, "ReplBackendGatewayProcess", lambda **kw: started.append(1) or _FakeGateway(True)
     )
-    mgr._ensure_gateway()
+    mgr.gateway_life.ensure()
     assert started == [1], "a wedged gateway must be replaced"
     assert wedged.terminated is True
     assert mgr.thy_init is None or mgr.gateway is not wedged
@@ -55,11 +54,11 @@ def test_alive_gateway_not_recovered(monkeypatch):
     healthy = _FakeGateway(alive=True)
     mgr = _bare_manager(healthy)
     monkeypatch.setattr(
-        helpers,
+        gateway_life,
         "ReplBackendGatewayProcess",
         lambda **kw: pytest.fail("gateway must not be rebuilt"),
     )
-    mgr._ensure_gateway()
+    mgr.gateway_life.ensure()
     assert mgr.gateway is healthy
     assert healthy.terminated is False
 
@@ -67,7 +66,7 @@ def test_alive_gateway_not_recovered(monkeypatch):
 def test_gateway_alive_probe_cached():
     healthy = _FakeGateway(alive=True)
     mgr = _bare_manager(healthy)
-    first = mgr.gateway_alive()
-    second = mgr.gateway_alive()
+    first = mgr.gateway_life.alive()
+    second = mgr.gateway_life.alive()
     assert first is True and second is True
     assert healthy.probe_calls == 1, "second call within the cache window must not re-probe"

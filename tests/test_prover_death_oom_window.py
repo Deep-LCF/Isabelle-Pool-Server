@@ -80,10 +80,10 @@ def test_the_sweep_judges_a_kernel_kill_against_its_last_sighting(monkeypatch: A
     world, sm, s = _setup(monkeypatch)
     s.release_lease()
     sm.reaper.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
-    asyncio.run(sm.cleanup_once())  # the sweep sees the prover alive
+    asyncio.run(sm.sweep.cleanup_once())  # the sweep sees the prover alive
     assert uuid.UUID(W.SID) in sm._lru  # pylint: disable=protected-access
     world.cur.die(137, oom=True)
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     assert uuid.UUID(W.SID) not in sm._lru  # pylint: disable=protected-access
     gone = sm.missing(uuid.UUID(W.SID))
     assert "OOM-kill count" in str(gone), str(gone)

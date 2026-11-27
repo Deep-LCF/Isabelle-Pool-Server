@@ -894,7 +894,7 @@ class _Isabelle_Session:
         finally:
             self._release_request()
 
-    def close(self):
+    def close(self) -> None:
         if not self._closed:
             with logging_context(session_id=self.session_id, field=self.field):
                 try:

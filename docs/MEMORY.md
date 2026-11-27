@@ -251,7 +251,7 @@ by decision 1, the kill rule below.)
 
 - **A prover's death** (the prover-death round, owner, 2026-11-26, decisions 0–5;
   `server/app/memory/`: `memory_hooks.py` detects, `prover_records.py` reads, `prover_judge.py`
-  decides; the pool's `discard_dead`, `server/app/sessions/session_manager_helpers.py`, ends the
+  decides; the pool's `discard_dead`, `server/app/sessions/session_manager.py`, ends the
   session). The common procedure of supervisors and worker pools: one record per worker, decided
   once, and every path answers from it.
   - **Detection** stays right around each backend call, in the operation's thread

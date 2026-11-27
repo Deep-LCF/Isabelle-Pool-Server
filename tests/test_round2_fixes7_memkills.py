@@ -7,6 +7,7 @@ import time
 from typing import Any, Dict, List
 
 from server.app.memory import memory_plan, safety_net
+from server.app.memory import memory_plan
 from tests.test_round2_fixes6_memory import MB, _Idle, _add, _create, _manager
 
 
@@ -27,7 +28,7 @@ def test_k9_a_failed_close_stops_a_two_close_relief() -> None:
     s2 = _Idle(1500, reading)
     s1.last_activity, s2.last_activity = time.time() - 60, time.time() - 30
     _add(sm, s1, s2)
-    sm._relieve_memory_pressure("test")  # pylint: disable=protected-access
+    memory_plan.relieve_unless_running(sm, "test", "sweep")  # pylint: disable=protected-access
     assert s1.closed and not s2.closed
 
 
@@ -42,7 +43,7 @@ def test_k20_a_stopped_relief_is_in_the_memory_facts() -> None:
     reading: Dict[str, Any] = {"mb": 14200.0}
     sm = _manager(None, reading)
     _add(sm, _Idle(2000, reading, fail_close=True))
-    sm._relieve_memory_pressure("test")  # pylint: disable=protected-access
+    memory_plan.relieve_unless_running(sm, "test", "sweep")  # pylint: disable=protected-access
     stopped = sm.memory_policy.memory_facts(sm.memory.read())["relief_stopped"]
     assert stopped and stopped["kind"] == "relief_stopped" and "Failed to stop" in stopped["reason"]
     assert safety_net.latest("relief_stopped") == stopped

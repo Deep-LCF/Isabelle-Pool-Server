@@ -101,14 +101,9 @@ class _RaisingGateway:
 
 
 def _bare_manager(gateway):
-    mgr = SessionManager.__new__(SessionManager)
+    mgr = SessionManager()
     mgr.gateway = gateway
-    mgr._lock = threading.Lock()
     mgr._lru = {}
-    mgr._creating_tags = set()
-    mgr.reaper = BackendReaper(mgr)  # tagged creation (backend_reaper.py)
-    mgr.memory_policy = MemoryPolicy(mgr)  # the admission
-    mgr.creates_in_flight, mgr.heap_pool = 0, None
     mgr.thy_init = object()
     return mgr
 
@@ -116,7 +111,7 @@ def _bare_manager(gateway):
 def test_probe_exception_is_logged_not_swallowed(caplog):
     mgr = _bare_manager(_RaisingGateway())
     with caplog.at_level("WARNING"):
-        assert mgr.gateway_alive() is False
+        assert mgr.gateway_life.alive() is False
     assert any("liveness probe raised" in r.message for r in caplog.records)
 
 
@@ -126,14 +121,9 @@ def test_backend_creation_wall_timeout(monkeypatch):
     """A wedged gateway must turn into GatewayUnavailable within the budget."""
     import asyncio
 
-    mgr = SessionManager.__new__(SessionManager)
+    mgr = SessionManager()
     mgr.gateway = object()
-    mgr._lock = threading.Lock()
     mgr._lru = {}
-    mgr._creating_tags = set()
-    mgr.reaper = BackendReaper(mgr)  # tagged creation (backend_reaper.py)
-    mgr.memory_policy = MemoryPolicy(mgr)  # the admission
-    mgr.creates_in_flight, mgr.heap_pool = 0, None
     mgr.thy_init = object()
     mgr.memory_management_enabled = False
     mgr.pool_size = 24  # the pool is checked before a prover starts (the replacement round, M3)

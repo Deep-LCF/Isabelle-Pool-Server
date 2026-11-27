@@ -380,7 +380,7 @@ def test_release_and_reaper_cancel_the_job():
         # the reaper path: cleanup_once force-closes an abandoned lease -> cancel_job first
         sm.max_lease_age = 0.0
         sess.last_activity = 0.0
-        closed = await sm.cleanup_once()
+        closed = await sm.sweep.cleanup_once()
         assert (
             str(sess.session_id) in [str(c) for c in closed]
             or job.status == "cancelled"

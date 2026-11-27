@@ -123,7 +123,7 @@ def _manager(reading: Dict[str, Any], log: Optional[List[str]] = None, pool_size
     sm.memory_management_enabled = True
     sm.pool_size = pool_size
     sm.gateway = _Gateway(reading, log, grow_mb, delay_s)
-    sm._ensure_gateway = lambda: None  # type: ignore[method-assign]  # pylint: disable=protected-access
+    sm.gateway_life.ensure = lambda: None  # type: ignore[method-assign]  # pylint: disable=protected-access
     sm.memory_policy.sample_sessions_rss = lambda now=None: {"sampled": 0, "dead": 0}  # type: ignore[method-assign]
 
     class _Thy:
@@ -328,7 +328,7 @@ def test_the_sweep_runs_the_same_relief_at_critical():
         s.status = type("S", (), {"value": "active"})()
         s.is_idle = lambda timeout, now=None: False  # type: ignore[attr-defined]
         s.poisoned = False
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     assert [e for e in log if e.startswith("close")] == ["close 1500", "close 1000"], log
 
 

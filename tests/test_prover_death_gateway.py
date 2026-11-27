@@ -15,7 +15,7 @@ import pytest
 
 from mcp_servers.common.memory_facts import prover_end_lines
 from server.app.errors import SessionPoisoned
-from server.app.sessions import session_manager_helpers as helpers
+from server.app.sessions import gateway_life
 from tests import prover_world as W
 from tests import test_fill_routes as tfr
 from tests.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
@@ -57,7 +57,7 @@ def _gateway_dies(sm: Any, world: W.World, monkeypatch: Any) -> None:
     world.cur.die(0)  # the prover read EOF on its stdin when the JVM exited
     world.readable = False  # no JVM to read a record from
     sm.gateway = _DeadGateway(KILLED, memory=False, rc=-9)
-    monkeypatch.setattr(helpers, "ReplBackendGatewayProcess", lambda **kw: _NewGateway("new", False))
+    monkeypatch.setattr(gateway_life, "ReplBackendGatewayProcess", lambda **kw: _NewGateway("new", False))
     sm.reaper.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
 
 
@@ -67,7 +67,7 @@ def test_an_idle_sessions_end_by_a_gateway_kill_names_the_gateway(monkeypatch: A
     sm = W.make_manager(FACTS)
     W.make_session(sm, world)
     _gateway_dies(sm, world, monkeypatch)
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     why = str(sm.missing(uuid.UUID(W.SID), "lease-1"))
     assert "gateway" in why and HEDGED in why, why
 
@@ -88,7 +88,7 @@ def test_a_parked_fill_jobs_end_names_the_gateway(monkeypatch: Any) -> None:
             if s.waiting_for_slot:
                 break
         _gateway_dies(sm, world, monkeypatch)
-        await sm.cleanup_once()
+        await sm.sweep.cleanup_once()
         await asyncio.sleep(0.3)
 
     asyncio.run(go())
@@ -138,12 +138,12 @@ def _job_ended_by(monkeypatch: Any, gateway: _DeadGateway, sweep: bool) -> Any:
                       max_total_s=60, provers="")
         await asyncio.sleep(0.05)
         sm.gateway = gateway
-        monkeypatch.setattr(helpers, "ReplBackendGatewayProcess", lambda **kw: _NewGateway("new", False))
+        monkeypatch.setattr(gateway_life, "ReplBackendGatewayProcess", lambda **kw: _NewGateway("new", False))
         sm.reaper.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
         if sweep:
-            await sm.cleanup_once()  # the gateway first
+            await sm.sweep.cleanup_once()  # the gateway first
         else:
-            sm._ensure_gateway()  # pylint: disable=protected-access
+            sm.gateway_life.ensure()  # pylint: disable=protected-access
         await asyncio.sleep(0.5)
 
     asyncio.run(go())
@@ -293,7 +293,7 @@ def test_the_gateway_kill_is_not_named_out_of_memory(monkeypatch: Any) -> None:
     s = W.make_session(sm, world)
     s.prover_end_state.seen_alive(0)
     _gateway_dies(sm, world, monkeypatch)
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     extra = sm.missing(uuid.UUID(W.SID), "lease-1").extra() or {}
     assert extra.get("memory_cause") == "unknown", extra
     assert extra.get("killed_by") is None and extra.get("gateway_killed_by") == "signal_9", extra
@@ -335,7 +335,7 @@ def test_the_sweeps_replacement_judges_a_gateway_kill_by_the_count(monkeypatch: 
     s.prover_end_state.seen_alive(0)
     world.oom += 1  # the kernel's OOM killer killed the gateway JVM
     _gateway_dies(sm, world, monkeypatch)
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     extra = sm.missing(uuid.UUID(W.SID), "lease-1").extra() or {}
     assert extra.get("memory_cause") == "kernel_oom_kill", extra
 
@@ -415,7 +415,7 @@ def test_a_call_in_flight_at_the_gateways_replacement_answers_that_end(
     t.start()
     started.wait(5)
     gw = sm.gateway
-    sm._recover_gateway_locked(gw.death_cause, gw.death_memory, gw.death_killed)  # pylint: disable=protected-access
+    sm.gateway_life.recover_locked(gw.death_cause, gw.death_memory, gw.death_killed)  # pylint: disable=protected-access
     replaced.set()
     t.join(10)
     status, body = out["call"]
@@ -441,7 +441,7 @@ def test_a_fill_step_in_flight_at_the_gateways_replacement(monkeypatch: Any) -> 
         time.sleep(0.05)
         gw = sm.gateway = _DeadGateway("the gateway JVM ran out of memory (x)", memory=True,
                                        rc=None)
-        sm._recover_gateway_locked(gw.death_cause, gw.death_memory, gw.death_killed)  # pylint: disable=protected-access
+        sm.gateway_life.recover_locked(gw.death_cause, gw.death_memory, gw.death_killed)  # pylint: disable=protected-access
         s.poisoned = True
         raise SessionPoisoned("Py4J network error")
 

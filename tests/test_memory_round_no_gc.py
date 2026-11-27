@@ -114,8 +114,7 @@ def test_the_sweep_sends_no_gc_at_any_tier():
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
 
     log: List[str] = []
-    mgr = SessionManager.__new__(SessionManager)
-    mgr._lock = threading.Lock()
+    mgr = SessionManager()
     s = _Idle(log)
     mgr._lru = {s.session_id: s}
     mgr.idle_timeout = mgr.max_lease_age = 3600.0
@@ -123,9 +122,8 @@ def test_the_sweep_sends_no_gc_at_any_tier():
     mgr.memory_management_enabled = True
     mgr.memory = _Memory()
     mgr.gateway = _Gateway(log)
-    mgr.reaper = BackendReaper(mgr)
     mgr.reaper.reap_orphan_backends = lambda: []
-    asyncio.run(mgr.cleanup_once())
+    asyncio.run(mgr.sweep.cleanup_once())
     assert "full_gc" not in log and "jvm_release" not in log
 
 

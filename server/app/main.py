@@ -40,7 +40,7 @@ async def lifespan(app: FastAPI):
     sm = SessionManager()  # uses Server.IDLE_TIMEOUT_SECONDS, DEFAULT_POOL_SIZE, INITIAL_SESSIONS from config
     try:
         await sm.startup()
-        sm.start_cleanup_task()
+        sm.sweep.start()
         app.state.session_manager = sm
         # Heap pool (Stage 3): registry rebuilt from persisted manifests.
         app.state.heap_pool = HeapPool()

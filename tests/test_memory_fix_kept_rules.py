@@ -31,9 +31,9 @@ def test_shutdown_cancels_the_sweep() -> None:
             while True:
                 await asyncio.sleep(0.05)
 
-        sm._cleanup_task = asyncio.create_task(sweep_forever())  # pylint: disable=protected-access
+        sm.sweep._task = asyncio.create_task(sweep_forever())  # pylint: disable=protected-access
         await started.wait()
-        task = sm._cleanup_task  # pylint: disable=protected-access
+        task = sm.sweep._task  # pylint: disable=protected-access
         loop = asyncio.get_running_loop()
         t0 = loop.time()
         done, _ = await asyncio.wait({asyncio.ensure_future(sm.shutdown())}, timeout=2.0)

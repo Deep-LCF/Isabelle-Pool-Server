@@ -12,6 +12,8 @@ a release, a close, the reap, a memory stop) leaves each row's verdict as it was
 """
 from __future__ import annotations
 
+import collections
+
 import asyncio
 import concurrent.futures
 import threading
@@ -20,7 +22,7 @@ from typing import Any, Dict, List
 
 from server.app.fill import fill_final, fill_results, fill_stages
 from server.app.fill import fill_sorries as fs
-from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
+from server.app.sessions.session_manager import SessionManager
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job
 from tests.test_fill_sorry_fix2 import _ans, _chain
@@ -41,14 +43,15 @@ class _GoneMgr(tir._FMgr):  # pylint: disable=protected-access
     """The fill fake manager with the real discard_dead / note_ended / missing (G18, J11b)."""
 
     ENDED_KEEP = 2000
-    discard_dead = SessionManagerHelpersMixin.discard_dead
-    note_ended = SessionManagerHelpersMixin.note_ended
-    missing = SessionManagerHelpersMixin.missing
+    discard_dead = SessionManager.discard_dead
+    note_ended = SessionManager.note_ended
+    missing = SessionManager.missing
 
     def __init__(self) -> None:
         super().__init__()
         self._lock = threading.Lock()
         self._lru: Dict[Any, Any] = {}
+        self._ended: Dict[Any, Any] = collections.OrderedDict()  # the pool's ended records
         self.gateway = None  # the pool's gateway (the poisoned discard reads its end)
 
 

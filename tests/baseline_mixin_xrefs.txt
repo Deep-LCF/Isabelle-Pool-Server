@@ -5,11 +5,6 @@ SessionFillMixin._call_backend
 SessionFillMixin._release_request
 SessionFillMixin.backend
 SessionFillMixin.update_activity
-SessionManagerHelpersMixin._lock
-SessionManagerHelpersMixin._lru
-SessionManagerHelpersMixin.cleanup_interval
-SessionManagerHelpersMixin.idle_timeout
-SessionManagerHelpersMixin.max_lease_age
 SessionMemoryMixin.backend
 SessionMemoryMixin.status
 

@@ -17,17 +17,19 @@ from server.app.fill import fill_cuts
 from server.app.fill import fill_sorries as fs
 from server.app.fill import fill_stages as st
 from server.app.memory.prover_records import ProverEndState
-from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
+from server.app.sessions.session_manager import SessionManager
 from tests.test_fill_stages import _job
 
 
-class _Mgr(SessionManagerHelpersMixin):  # type: ignore[misc]
-    fill = property(lambda self: self)  # the pool and its fill job registry, in one fake
+class _Mgr(SessionManager):
+    """The pool, whose fill job registry is this fake (``fill_status``, ``cancel_job_nowait``,
+    ``forget_job``)."""
 
-    def __init__(self, job_body: Dict[str, Any]) -> None:  # pylint: disable=super-init-not-called
-        self._lock, self._lru, self.body = threading.Lock(), {}, job_body
+    def __init__(self, job_body: Dict[str, Any]) -> None:
+        super().__init__()
+        self.fill = self  # type: ignore[assignment]
+        self.body = job_body
         self.cancelled: List[Any] = []
-        self.gateway = None  # the pool's gateway JVM: none in this fake
 
     def fill_status(self, sid: Any) -> Dict[str, Any]:
         return dict(self.body)

@@ -22,6 +22,7 @@ from server.app.main import app
 from server.app.memory import memory_monitor as mm
 from server.app.memory import memory_policy as mp
 from server.app.sessions.session_manager import SessionManager
+from server.app.memory import memory_plan
 
 MB = 1024**2
 
@@ -119,7 +120,7 @@ def test_relief_evicts_largest_first_and_never_leased(monkeypatch):
     for s in (a, b, c, l):
         s.on_close = lambda s=s: reading.update(mb=reading["mb"] - (s.rss_bytes or 0) / MB)
         sm._lru[s.session_id] = s
-    sm._relieve_memory_pressure("test")
+    memory_plan.relieve_unless_running(sm, "test", "sweep")
     assert b.closed and c.closed and not a.closed and not l.closed
     assert set(sm._lru) == {a.session_id, l.session_id}
 
@@ -130,14 +131,14 @@ def test_relief_evicts_largest_first_and_never_leased(monkeypatch):
 def test_sweep_interval_tiers():
     sm = SessionManager(cleanup_interval=60.0)
     sm.memory.last_state = "ok"
-    assert sm.sweep_interval() == 60.0
+    assert sm.sweep.interval() == 60.0
     sm.memory.last_state = "warning"
-    assert sm.sweep_interval() == Memory.WARNING_SWEEP_INTERVAL_S
+    assert sm.sweep.interval() == Memory.WARNING_SWEEP_INTERVAL_S
     sm.memory.last_state = "critical"
-    assert sm.sweep_interval() == Memory.WARNING_SWEEP_INTERVAL_S
+    assert sm.sweep.interval() == Memory.WARNING_SWEEP_INTERVAL_S
     sm2 = SessionManager(cleanup_interval=5.0)
     sm2.memory.last_state = "critical"
-    assert sm2.sweep_interval() == 5.0  # never slower than the configured interval
+    assert sm2.sweep.interval() == 5.0  # never slower than the configured interval
 
 
 # -------------------------------------------- heavy work refused at critical (in the slots)
@@ -292,7 +293,7 @@ def test_plain_relief_still_stops_at_plain_rule(tmp_path, monkeypatch):
     a, b = _Evictable(cg, 300), _Evictable(cg, 2000)
     for s in (a, b):
         sm._lru[s.session_id] = s
-    sm._relieve_memory_pressure("sweep")  # the plain rule
+    memory_plan.relieve_unless_running(sm, "sweep", "sweep")  # the plain rule
     assert b.closed and not a.closed  # largest first; 11000/14336 = 76.7 % admits again
 
 

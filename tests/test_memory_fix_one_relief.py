@@ -103,7 +103,7 @@ def test_the_sweeps_relief_skips_while_a_create_relieves():
     t1.start()
     time.sleep(0.1)
     t0 = time.time()
-    got = sm._relieve_memory_pressure("sweep")
+    got = memory_plan.relieve_unless_running(sm, "sweep", "sweep")
     took = time.time() - t0
     t1.join()
     assert got is None and took < 0.1 and big.closed and not small.closed, (got, took, log)
@@ -115,7 +115,7 @@ def test_the_sweeps_relief_runs_when_nothing_else_does():
     sm = _manager(reading, log)
     big, small = _Idle(3000, reading, log), _Idle(2000, reading, log)
     _add(sm, big, small)
-    got = sm._relieve_memory_pressure("sweep")
+    got = memory_plan.relieve_unless_running(sm, "sweep", "sweep")
     assert got is not None and big.closed and not small.closed, log
     assert not sm.memory_policy.relief_lock._is_owned()  # released after the pass
 
