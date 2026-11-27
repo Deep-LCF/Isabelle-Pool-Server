@@ -2,15 +2,15 @@
 
 Copied-buffer model: the MCP NEVER writes files. Each file a connection opens maps to a
 leased session of its own (keyed by MCP connection and path, as stepwise keys its theory:
-two agents of one HTTP process never share one, M3); EVERY file-scoped tool call re-reads
+two agents of one HTTP process never share one); EVERY file-scoped tool call re-reads
 the file from disk and, if the text changed since the last sync, pushes it via
 ``load_document(text, report=true)`` (the lean-lsp-mcp reload_from_disk analog). A
-server-side 404 (the session was lost: evicted, reaped, its prover died) is not repeated (owner
-decision M3: whether to retry is the caller's choice): the call answers ``session_gone``, the
+server-side 404 (the session was lost: evicted, reaped, its prover died) is not repeated
+(whether to retry is the caller's choice): the call answers ``session_gone``, the
 binding drops the lost session, and the caller's next call on the file opens it on a fresh
 session (with the binding's task group and heap) and loads it. A failure whose answer says
 ``state: discarded`` (a prover that died, e.g. of memory: a 503, or a 200 when no out-of-store
-line came, MCP4-1) is a lost session too (MCP3-2).
+line came) is a lost session too.
 
 Bindings ACQUIRE (not create) their session, passing the file's own header
 imports as the acquire `theories`: a session released by another binding with
@@ -44,7 +44,7 @@ from ..common import (  # noqa: F401  (is_not_found re-exported)
 )
 from ..common.connections import Connections, close_when_free
 from .config import Config
-from .headers import (  # noqa: F401  (re-exported: they lived here until the size gate)
+from .headers import (  # noqa: F401  (re-exported for the importers of this module)
     attempt_prefix,
     field_for,
     header_fields,
@@ -82,7 +82,7 @@ def _left_unchanged(exc: BaseException) -> bool:
     unchanged``: an admission refusal, a fill job that owns the document, a busy session).
     Any other failure may have changed it: a memory error resets it (503 ``memory_pressure``,
     ``state: reset``), a step-like failure rolls back, and a timeout, a lost answer or a body
-    without the contract's ``state`` leaves it unknown (re-audit MCP2-2)."""
+    without the contract's ``state`` leaves it unknown."""
     resp = getattr(exc, "response", None) if isinstance(exc, httpx.HTTPStatusError) else None
     try:
         body = resp.json() if resp is not None else None
@@ -97,9 +97,9 @@ def _job_over(body: Dict[str, Any]) -> bool:
 
 
 def fill_owns_document(body: Dict[str, Any], why: str) -> Dict[str, Any]:
-    """The answer of a read the fill job refused (re-audit MCP-4): the session holds the job's
+    """The answer of a read the fill job refused: the session holds the job's
     text, not the file, so nothing was read; the caller contract's fields, with the job's pass.
-    A job that is stopping (C2) is ending: no "stop it" advice."""
+    A job that is stopping is ending: no "stop it" advice."""
     poll = ("The job is ending (it is being stopped): poll isabelle_fill_status(file_path) until "
             "it is over" if body.get("stopping") else
             "Poll isabelle_fill_status(file_path) until the job ends (or stop it with "
@@ -121,14 +121,14 @@ NO_PASS = ("the file's fill job runs, and its status does not say which pass: th
 
 def _not_pass_one(body: Dict[str, Any]) -> str:
     """Why a read is refused while the job's status does not say pass 1: the final check once
-    the status shows one (MCP4-5), else the split pass."""
+    the status shows one, else the split pass."""
     if body.get("pass") is None:
         return NO_PASS
     return FINAL_PASS if (body.get("final_check") or {}).get("status") else SPLIT_PASS
 
 
 def fill_ended_during_read(body: Dict[str, Any]) -> Dict[str, Any]:
-    """The answer of a read during which the file's fill job ended (M3): the session may then
+    """The answer of a read during which the file's fill job ended: the session may then
     have held the job's own text, so nothing is shown, and the read is not repeated for the
     caller; the binding forgot the document, so the caller's next call loads the file first."""
     return {"error": "fill_ended_during_call",
@@ -143,7 +143,7 @@ def fill_ended_during_read(body: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _released_text(binding: "FileBinding") -> str:
-    """A released file session in words (the idle-release notice, M8)."""
+    """A released file session in words (the idle-release notice)."""
     out = f"file {binding.file_path}"
     if binding.fill_job:
         out += " (its fill job, if it still ran, ended with the release)"
@@ -161,18 +161,18 @@ class FileBinding:
     cached_text: Optional[str] = None
     last_report: Optional[Dict[str, Any]] = None
     # the load's own answer, every field the server sent (its report is also last_report): the
-    # report alone said success after a strict reset (caller-reporting M6)
+    # report alone can say success after a strict reset
     last_load: Dict[str, Any] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    # a fill job was started and not yet seen to end: it owns the session's document (M8)
+    # a fill job was started and not yet seen to end: it owns the session's document
     fill_job: bool = False
-    # the server lost the session (a 404): the next call opens the file on a fresh one (M3)
+    # the server lost the session (a 404): the next call opens the file on a fresh one
     lost: bool = False
 
     def forget_document(self) -> None:
         """The fill job is over, and the session's document may not be the file's text (its
         split pass loads its own patch and never loads the file back): the next sync loads the
-        file (verify finding M8)."""
+        file."""
         self.fill_job, self.cached_text = False, None
 
 
@@ -183,18 +183,18 @@ class LspPool(GymPool):
         self._bindings_lock = asyncio.Lock()
         self._creating: Dict[Tuple[Any, str], asyncio.Future] = {}  # in-flight creations (single-flight)
         self.scratch = ScratchPool(self)  # the warm scratch pool (scratch.py)
-        # The callers' connections, each a handle that holds its MCP session object only weakly
-        # (M7): no record here keeps a session object alive; one collected without on_end is
+        # The callers' connections, each a handle that holds its MCP session object only weakly:
+        # no record here keeps a session object alive; one collected without on_end is
         # released (or, without its loop, dropped and recorded as residue).
         self.connections = Connections(
             self.release_connection, self.forget_connection, idle_s=Config.IDLE_RELEASE_S,
             setting="ISABELLE_MCP_LSP_IDLE_RELEASE_S",
             hint=("A file call opens its file again on a new session; call isabelle_open first "
                   "to choose its task_group or heap_session again."),
-            release_shared=self.scratch.end_scratch)  # the warm scratch pool, at a stdio end (MCP3-1)
+            release_shared=self.scratch.end_scratch)  # the warm scratch pool, at a stdio end
         self._default_conn = self.connections.default  # a call without ctx (direct calls, tests)
         # What this process holds on the server (bindings + scratch; session and
-        # lease kept here, never shown to the agent) — plan §2.C.
+        # lease kept here, never shown to the agent).
         self.registry = SessionRegistry()
 
     # ---------------------------------------------------------- file bindings
@@ -202,8 +202,8 @@ class LspPool(GymPool):
     def conn_key(self, ctx: Any) -> Any:
         """The handle of the caller's MCP connection, as stepwise finds it: ``ctx.session`` (one
         per HTTP connection, the only one under stdio), else the pool's default (a call without
-        ctx). The handle holds the session object weakly (M7) and is noted for release when its
-        MCP session ends (MCP-1)."""
+        ctx). The handle holds the session object weakly and is noted for release when its
+        MCP session ends."""
         try:
             sess = ctx.session if ctx is not None else None
         except Exception:  # pylint: disable=broad-exception-caught  # outside a request
@@ -216,19 +216,19 @@ class LspPool(GymPool):
         self.connections.forget_key(conn)
 
     async def release_connection(self, conn: Any) -> List[str]:
-        """Release each file session ``conn`` held (its MCP session ended, common.connections,
-        re-audit MCP-1), as isabelle_close does (warm, or torn down with
+        """Release each file session ``conn`` held (its MCP session ended, common.connections),
+        as isabelle_close does (warm, or torn down with
         ``..._CLOSE_DESTROYS``); the server ends a fill job with its lease. Every session is
         offered its release at once, and one still busy is then closed once the server accepts
         (a stdio client gives the process seconds: one slow release or busy file must not hold
-        back the others, MCP2-4, MCP3-1). The pool keeps nothing of ``conn``. What it released,
+        back the others). The pool keeps nothing of ``conn``. What it released,
         in words."""
         async with self._bindings_lock:
             keys = [k for k in self._bindings if k[0] is conn]
             held = [self._bindings.pop(k) for k in keys]
         await asyncio.gather(*(self._end_binding(b) for b in held))
         self.registry.drop_owner(conn)
-        return [_released_text(b) for b in held if not b.lost]  # a lost one held nothing (M3)
+        return [_released_text(b) for b in held if not b.lost]  # a lost one held nothing
 
     async def _end_binding(self, binding: FileBinding) -> None:
         """Release (or destroy) one ended connection's file session; busy: close it when free."""
@@ -239,7 +239,7 @@ class LspPool(GymPool):
             await close_when_free(await self.client(), binding.session_id, binding.lease_id)
 
     def forget_connection(self, conn: Any) -> List[Dict[str, Any]]:
-        """Drop every record of ``conn`` without a server call (M7: its session object was
+        """Drop every record of ``conn`` without a server call (its session object was
         collected where no release could run); the sessions it held, as residue rows."""
         keys = [k for k in self._bindings if k[0] is conn]
         held = [self._bindings.pop(k) for k in keys]
@@ -256,11 +256,9 @@ class LspPool(GymPool):
         self, canon: str, task_group: Optional[str], heap_session: Optional[str],
         label: Optional[str], conn: Any,
     ) -> FileBinding:
-        # Check the path BEFORE acquiring anything: a binding used to be created
-        # (and a server session leased) for any path, and only the later sync()
-        # noticed the file was missing — so every typo or not-yet-written file
-        # pinned a leased session under a bogus path until close / the lease
-        # reaper (docs/ISSUES.md Bug 19, audit MCP-2).
+        # Check the path BEFORE acquiring anything: only the later sync() notices a
+        # missing file, so a binding created for any path would pin a leased session
+        # under every typo or not-yet-written file until close / the lease reaper.
         if not os.path.isfile(canon):
             raise FileNotFoundError(f"file not found: {canon}")
         c = await self.client()
@@ -286,13 +284,13 @@ class LspPool(GymPool):
         # Acquire (not create): sessions released by other bindings with the
         # same dependency key (task_group + heap / imports, default field)
         # are reused WARM instead of building a fresh session per file — but
-        # CLEAN ONLY (reuse_dirty=False, the rule the chunk-centric pool has
-        # always used, DESIGN_CHOICES 1.5/2.2): a released binding's session
+        # CLEAN ONLY (reuse_dirty=False, the chunk-centric pool's rule too,
+        # DESIGN_CHOICES 1.5/2.2): a released binding's session
         # still holds the previous file's document, and the server treats any
         # session with command history (load_document records one) as dirty.
-        # Inheriting it exposed another attempt's proof between acquire and
+        # Inheriting it would expose another attempt's proof between acquire and
         # the first sync and cost a full backend reset on that sync anyway —
-        # no cheaper than a fresh session (docs/ISSUES.md Bug 21, audit MCP-4).
+        # no cheaper than a fresh session.
         # The label is re-applied on every acquire server-side, so a reused
         # session shows THIS file in the admin console, not its previous holder.
         # The field: the server's suggestion for the dotted imports when
@@ -329,7 +327,7 @@ class LspPool(GymPool):
     def peek_binding(self, file_path: str, ctx: Any = None) -> Optional[FileBinding]:
         """The caller's binding for a file if it holds one — NEVER opens
         (fill_status / fill_cancel after an MCP restart or on a mistyped path
-        must answer `no_fill_job`, not acquire a session; review aa96c6d S1)."""
+        must answer `no_fill_job`, not acquire a session)."""
         binding = self._bindings.get((self.conn_key(ctx), canonical_path(file_path)))
         if binding is not None:
             self.registry.touch(binding.session_id)
@@ -343,21 +341,20 @@ class LspPool(GymPool):
 
         SINGLE-FLIGHT per path: the lookup happens under `_bindings_lock`, and
         when no binding exists the first caller creates it while concurrent
-        callers await the same in-flight creation. Before this, the unlocked
-        `dict.get` let two concurrent first calls on one file (typical: a
-        harness firing `isabelle_goal` and `isabelle_diagnostic_messages`
-        together right after writing the file) each acquire a session; the
-        second registration popped the first binding and released its session
-        while the first caller was still using it (docs/ISSUES.md Bug 20,
-        audit MCP-3)."""
+        callers await the same in-flight creation. An unlocked `dict.get` would let
+        two concurrent first calls on one file (typical: a harness firing
+        `isabelle_goal` and `isabelle_diagnostic_messages` together right after
+        writing the file) each acquire a session; the second registration would pop
+        the first binding and release its session while the first caller still used
+        it."""
         canon = canonical_path(file_path)
-        key = (self.conn_key(ctx), canon)  # another connection's binding is never this one (M3)
+        key = (self.conn_key(ctx), canon)  # another connection's binding is never this one
         async with self._bindings_lock:
             binding = self._bindings.get(key)
             if binding is not None and not binding.lost:
                 self.registry.touch(binding.session_id)
                 return binding
-            if binding is not None:  # its session was lost (M3): a fresh one, same settings
+            if binding is not None:  # its session was lost: a fresh one, same settings
                 task_group = task_group or binding.task_group
                 heap_session = binding.heap_session if heap_session is None else heap_session
             fut = self._creating.get(key)
@@ -386,12 +383,12 @@ class LspPool(GymPool):
     async def sync(self, binding: FileBinding) -> bool:
         """Re-read the file from disk; if changed vs the cache, push it via
         load_document(report=true). Returns True if a reload happened. An unchanged file
-        is loaded again once a fill job started on the binding is over (M8).
+        is loaded again once a fill job started on the binding is over.
 
-        A 404 (the server lost the session) is not repeated (M3): the binding drops the
+        A 404 (the server lost the session) is not repeated: the binding drops the
         session and the 404 goes to the caller; its next call opens the file on a fresh
         session. A load that failed with any answer but ``state: unchanged`` (a memory error
-        resets the document, MCP2-2; a timeout leaves it unknown) makes the binding forget its
+        resets the document; a timeout leaves it unknown) makes the binding forget its
         text, so the next sync loads the file again. Raises FileNotFoundError for a missing
         file.
         """
@@ -410,23 +407,23 @@ class LspPool(GymPool):
                     timeout=Config.LOAD_TIMEOUT, lease_id=binding.lease_id,
                 )
             except BaseException as e:
-                if is_lost(e):  # gone, or discarded with its prover (MCP3-2)
+                if is_lost(e):  # gone, or discarded with its prover
                     self.lose(binding)
                 elif not _left_unchanged(e):
-                    binding.cached_text = None  # the next sync loads the file again (MCP2-2)
+                    binding.cached_text = None  # the next sync loads the file again
                 raise
             binding.last_report = result.get("report") or {}
             binding.last_load = dict(result)
             # cache the text only while the document holds it: a strict refusal or a reset-path
-            # timeout left it empty, so the next sync must load again (M7)
+            # timeout left it empty, so the next sync must load again
             binding.cached_text = text if result.get("state") in (None, "kept") else None
-            if is_discarded(result):  # a 200 whose prover was found dead (MCP4-1)
+            if is_discarded(result):  # a 200 whose prover was found dead
                 self.lose(binding)
             return True
 
     async def _fill_over(self, binding: FileBinding) -> bool:
         """True once the fill job the binding follows is over (the server says so, or has no
-        job): the binding then forgets the document, so sync loads the file (M8, also when
+        job): the binding then forgets the document, so sync loads the file (also when
         nobody polled the job). False while the job runs, when it owns the document (a load
         would replace that under it), and when the binding follows no job."""
         if not binding.fill_job:
@@ -448,15 +445,15 @@ class LspPool(GymPool):
             return {}
 
     async def read(self, binding: FileBinding, fn) -> Any:
-        """``call`` for a tool that reads the session's document (re-audit MCP-4). While the
+        """``call`` for a tool that reads the session's document. While the
         binding follows a fill job, that document is the file's text only in the job's first
         pass: the split pass (status ``pass`` 2) loads its own text. A read is shown only when
         the job's status says pass 1 both before and after it (the pass only grows, so the read
         ran in pass 1); in pass 2 the answer is ``fill_in_flight`` and nothing is shown. A job
         that was over before the read: the binding forgets its text and loads the file first.
         A job that ended during the read may have left its own text: nothing is shown, the
-        binding forgets the document, and the read is not repeated (M3:
-        ``fill_ended_during_call``; the caller's next call loads the file and reads it)."""
+        binding forgets the document, and the read is not repeated
+        (``fill_ended_during_call``; the caller's next call loads the file and reads it)."""
         following = binding.fill_job
         if following:
             before = await self._job_status(binding)
@@ -467,7 +464,7 @@ class LspPool(GymPool):
             elif before.get("pass") != 1:
                 return fill_owns_document(before, _not_pass_one(before))
         out = await self.call(binding, fn)
-        # lost (MCP4-1): no job runs on; else no job before, none started meanwhile
+        # lost: no job runs on; else no job before, none started meanwhile
         if binding.lost or not (following or binding.fill_job):
             return out
         after = await self._job_status(binding)
@@ -478,24 +475,24 @@ class LspPool(GymPool):
 
     async def call(self, binding: FileBinding, fn, *args, **kwargs):
         """Run a client call against a binding's session. A 404 (the server lost the session)
-        is not repeated (M3): the binding drops the session and the 404 goes to the caller; an
-        answer that says ``state: discarded`` drops it too (MCP4-1)."""
+        is not repeated: the binding drops the session and the 404 goes to the caller; an
+        answer that says ``state: discarded`` drops it too."""
         c = await self.client()
         self.registry.touch(binding.session_id)
         try:
             out = await fn(c, binding.session_id, *args, **kwargs)
         except httpx.HTTPStatusError as e:
-            if is_lost(e):  # gone, or discarded with its prover (MCP3-2)
+            if is_lost(e):  # gone, or discarded with its prover
                 self.lose(binding)
             raise
-        if is_discarded(out):  # a 200 that says its prover was found dead (MCP4-1)
+        if is_discarded(out):  # a 200 that says its prover was found dead
             self.lose(binding)
         return out
 
     def lose(self, binding: FileBinding) -> None:
         """The server lost the binding's session (a 404, or ``state: discarded`` in an error or
-        a 200 answer: its prover died, MCP3-2, MCP4-1). The binding keeps its settings; the
-        caller's next call on the file opens it on a fresh session (M3)."""
+        a 200 answer: its prover died). The binding keeps its settings; the
+        caller's next call on the file opens it on a fresh session."""
         self.registry.unregister(binding.session_id)
         binding.lost, binding.cached_text = True, None
 
@@ -505,8 +502,7 @@ class LspPool(GymPool):
     async def close_binding_reported(self, file_path: str, destroy: bool = False,
                                      ctx: Any = None) -> Dict[str, Any]:
         """Close or release the caller's session for the file and say what happened: a session
-        still busy is not closed and stays bound (it would stay leased until the reaper;
-        caller-reporting M16)."""
+        still busy is not closed and stays bound (it would stay leased until the reaper)."""
         key = (self.conn_key(ctx), canonical_path(file_path))
         async with self._bindings_lock:
             binding = self._bindings.pop(key, None)
@@ -522,9 +518,10 @@ class LspPool(GymPool):
     async def release_idle_bindings(self, max_idle_s: float, ctx: Any = None) -> List[str]:
         """Release (warm, not destroy) every file the caller has open whose session has not
         been used for ``max_idle_s`` seconds: an unleased session is one the
-        server may reclaim under pressure (owner decision D3 — the MCP lets
+        server may reclaim under pressure (the MCP lets
         go, the server never takes). Opt-in: the next sync costs a reload. Another
-        connection's files are never touched (M3: that ended its session and fill job)."""
+        connection's files are never touched (releasing them would end its session and fill
+        job)."""
         conn = self.conn_key(ctx)
         idle = {e.session_id for e in self.registry.idle(
             conn, min_idle_s=max_idle_s, now=time.time(), kinds=(KIND_BINDING,))}

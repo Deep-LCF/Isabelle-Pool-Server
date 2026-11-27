@@ -1,10 +1,10 @@
-"""Release what an MCP connection holds once its MCP session ends (re-audit MCP-1).
+"""Release what an MCP connection holds once its MCP session ends.
 
 Both MCP servers key what they hold on the prover server (the LSP's file bindings, stepwise's
-current theory) by the caller's MCP session, ``ctx.session``. Nothing used to release those
-sessions when the MCP session ended: the leases stayed until the server's reaper
-(``ISABELLE_MAX_LEASE_AGE``, 7200 s after the last use), and the pool kept the dead session's
-objects for the life of the process.
+current theory) by the caller's MCP session, ``ctx.session``. Unreleased when the MCP session
+ends, those sessions would stay leased until the server's reaper (``ISABELLE_MAX_LEASE_AGE``,
+7200 s after the last use), and the pool would keep the dead session's objects for the life of
+the process.
 
 One call of the low-level ``Server.run`` serves one MCP session: stdio runs it once for the
 process, streamable HTTP once per ``mcp-session-id`` (it returns on the client's DELETE or when
@@ -25,7 +25,7 @@ the memory-failure streak), so no structure of the pool holds a session that has
 A client that leaves without ending its MCP session (no DELETE) keeps its streamable-HTTP
 session open; the idle release below lets its sessions go.
 
-stdio (re-audit MCP2-4): a stdio client gives the process seconds. mcp's own client sends
+stdio: a stdio client gives the process seconds. mcp's own client sends
 SIGTERM 2 s after it closes stdin and SIGKILL 2 s after that; memscale's sends SIGTERM alone.
 ``run_stdio`` serves stdio with a SIGTERM handler: it releases what no end released yet, gives
 the end releases already running the rest of ``TERM_BUDGET_S``, names in the log each session
@@ -37,16 +37,16 @@ busy session, and the process ends first. Under stdio the end of the run is the 
 process, so the end release (at stdin EOF) and the SIGTERM also release what the process holds
 for every connection (``Connections.release_shared``: the LSP's warm scratch sessions; never at
 a streamable-HTTP connection's end, where other connections still use them), and everything is
-released at once, so one slow release holds back no other (re-audit MCP3-1).
+released at once, so one slow release holds back no other.
 
-Streamable HTTP (re-audit MCP4-4, owner 2026-11-23): ``run_http`` serves the app with a
+Streamable HTTP: ``run_http`` serves the app with a
 shutdown hook. At the app's shutdown (uvicorn's SIGTERM or Ctrl-C) the session manager ends every
 connection's run, each run's end releases what its connection held, and then
 ``Connections.end_shared`` releases what the process holds for all of them (the LSP's warm
 scratch pool), bounded by ``END_BUDGET_S``. One connection's end still leaves the shared pool to
 the others.
 
-Weak references, the second safety (owner decision M7, 2026-11-20): no structure of either
+Weak references, the second safety: no structure of either
 pool keeps a caller's MCP session object alive. The pools key every record by a ``Conn``
 handle (``Connections.key``), which holds the session object only weakly; a
 ``weakref.finalize`` on the session object notices when it is collected without ``on_end``
@@ -58,9 +58,9 @@ finalizer itself only queues the handle (it runs inside the garbage collector, w
 of the pool may change); the drop runs at the next safe point: a loop callback, or the next
 ``key`` call.
 
-Idle release (owner decision M8, 2026-11-20): a connection with no tool call for ``idle_s``
+Idle release: a connection with no tool call for ``idle_s``
 seconds (``ISABELLE_MCP_IDLE_RELEASE_S`` / ``ISABELLE_MCP_LSP_IDLE_RELEASE_S``; default 0, off,
-owner 2026-11-21, until the soft release with resume, D5, replaces it) is released through the
+until a soft release with resume replaces it) is released through the
 same path as ``on_end``, by a timer task of the MCP process itself (``Connections._tick``, started by the
 first call; no FastMCP attribute). The tool guard counts the calls in flight (``begin`` /
 ``end``), so a connection is idle only while none runs. Its handle stays: the next call it makes
@@ -92,7 +92,7 @@ log = logging.getLogger(__name__)
 END_BUDGET_S = 60.0  # wall bound of the release when one MCP session ends
 RETRY_EVERY_S = 5.0  # how often a session still busy is offered its close again
 # ... but more often at first: a stdio client gives the process only seconds after it closes
-# stdin (mcp's own client: SIGTERM 2 s later, SIGKILL 2 s after that; re-audit MCP2-4)
+# stdin (mcp's own client: SIGTERM 2 s later, SIGKILL 2 s after that)
 CLOSE_SOON_S = 0.5
 CLOSE_SOON_FOR_S = 5.0
 # what a SIGTERM under stdio leaves the release before the process ends (below the 2 s after
@@ -101,7 +101,7 @@ TERM_BUDGET_S = 1.5
 
 _RUN: ContextVar[Optional[Set[Any]]] = ContextVar("ips_mcp_session_run", default=None)
 # set while ``run_stdio`` serves: the end of the run is the end of the process, which then also
-# releases what it holds for every connection (``Connections.end_shared``; MCP3-1)
+# releases what it holds for every connection (``Connections.end_shared``)
 _PROCESS_END: ContextVar[Optional[Callable[[], Awaitable[Any]]]] = ContextVar(
     "ips_mcp_process_end", default=None)
 # the end releases running now (``_end``): a SIGTERM waits for them within its budget
@@ -120,7 +120,7 @@ def _running_loop() -> Optional[asyncio.AbstractEventLoop]:
 class Conn:  # pylint: disable=too-few-public-methods
     """The pool's handle of one caller's MCP connection: every record the pool keeps of the
     connection (bindings or current theory, registry entries, the memory-failure streak) is
-    keyed by it. It refers to the MCP session object only weakly (M7)."""
+    keyed by it. It refers to the MCP session object only weakly."""
 
     __slots__ = ("label", "loop", "ended", "finalizer", "session_ref", "last_call", "active",
                  "idle_done", "notice", "__weakref__")
@@ -133,8 +133,8 @@ class Conn:  # pylint: disable=too-few-public-methods
         self.session_ref: Any = None  # weakref.ref of the session object, or its id()
         self.last_call = now  # the clock when its last tool call ended (or it was created)
         self.active = 0  # its tool calls in flight
-        self.idle_done = False  # this idle period was swept already (M8)
-        self.notice: Optional[str] = None  # told by its next call: an idle release (M8)
+        self.idle_done = False  # this idle period was swept already
+        self.notice: Optional[str] = None  # told by its next call: an idle release
 
     def __repr__(self) -> str:
         return f"<MCP connection {self.label}>"
@@ -145,13 +145,13 @@ Forget = Callable[[Any], List[Dict[str, Any]]]
 
 
 class Connections:
-    """The callers' MCP session objects, each mapped to its ``Conn`` (weakly: M7).
+    """The callers' MCP session objects, each mapped to its ``Conn`` (weakly).
 
     ``release(conn)`` is the pool's release of what a connection holds (the ``on_end`` path,
     with server calls); ``forget(conn)`` drops the pool's records of it without a server call
     and returns the sessions it held, as residue rows. ``release_shared()`` releases what the
     process holds for every connection (the LSP's warm scratch pool): only when the process
-    ends (under stdio, MCP3-1; at a streamable-HTTP app's shutdown, MCP4-4)."""
+    ends (under stdio; at a streamable-HTTP app's shutdown)."""
 
     def __init__(self, release: Release, forget: Forget, *, idle_s: float = 0.0,
                  setting: str = "", hint: str = "",
@@ -160,7 +160,7 @@ class Connections:
         self._forget = forget
         self._release_shared = release_shared
         self._shared_ended = False
-        self.idle_s = idle_s  # M8: 0 disables the idle release
+        self.idle_s = idle_s  # 0 disables the idle release
         self.setting = setting  # the env var that sets idle_s (named in the notice)
         self.hint = hint  # how the caller starts again (the notice's last words)
         self.clock: Callable[[], float] = time.monotonic  # tests give a fake one
@@ -219,7 +219,7 @@ class Connections:
 
     async def end_all(self) -> None:
         """Release what every live connection holds, as ``on_end`` does, and what the process
-        holds for all of them (a SIGTERM under stdio, ``run_stdio``): all at once (MCP3-1)."""
+        holds for all of them (a SIGTERM under stdio, ``run_stdio``): all at once."""
         await asyncio.gather(*(self._end_one(conn) for conn in self.all()), self.end_shared())
 
     async def _end_one(self, conn: Conn) -> None:
@@ -231,8 +231,8 @@ class Connections:
 
     async def end_shared(self) -> None:
         """The process ends (under stdio: stdin EOF or SIGTERM; under streamable HTTP: the
-        app's shutdown, MCP4-4): release what it holds for every connection
-        (``release_shared``), once (MCP3-1)."""
+        app's shutdown): release what it holds for every connection
+        (``release_shared``), once."""
         if self._release_shared is None or self._shared_ended:
             return
         self._shared_ended = True
@@ -256,7 +256,7 @@ class Connections:
             if session is not None:
                 self._by_session.pop(session, None)
 
-    # ------------------------------------------------------------ M7: collected, no on_end
+    # ------------------------------------------- a session object collected, no on_end
     def _collected(self, conn: Conn) -> None:
         """``weakref.finalize`` callback: the session object of ``conn`` was collected. Runs
         inside the garbage collector, maybe on another thread: it only queues the handle."""
@@ -273,7 +273,7 @@ class Connections:
     def safe_point(self) -> None:
         """Handle the connections whose session object was collected: release them on their
         own loop while it runs, else drop their records and record the residue. Starts the idle
-        timer on a running loop (M8)."""
+        timer on a running loop."""
         loop = _running_loop()
         if loop is not None:
             self._ensure_timer(loop)
@@ -302,7 +302,7 @@ class Connections:
         elif not conn.ended:
             self._drop(conn, "its release failed or ran out of time")
 
-    # ---------------------------------------------------------------- M8: the idle release
+    # -------------------------------------------------------------------- the idle release
     def begin(self, conn: Conn) -> None:
         """A tool call of ``conn`` starts (the guard): it is not idle while one runs."""
         conn.active += 1
@@ -424,7 +424,7 @@ def release_on_end(server: Any, on_end: Callable[[Any], Awaitable[Any]],
 async def _end(keys: Set[Any], on_end: Callable[[Any], Awaitable[Any]], budget_s: float,
                process_end: Optional[Callable[[], Awaitable[Any]]] = None) -> None:
     """Release each key of the ended run and, when the run was the process's own (stdio),
-    what the process holds for every connection: all at once (MCP3-1)."""
+    what the process holds for every connection: all at once."""
     if not keys and process_end is None:
         return
 
@@ -495,7 +495,7 @@ async def close_when_free(client: Any, session_id: str, lease_id: Optional[str],
 def http_app(mcp: Any, connections: Connections) -> Any:
     """``mcp``'s streamable-HTTP Starlette app, whose lifespan releases what the process holds
     for every connection (``end_shared``) once the session manager has ended every run (each
-    run's own end released its connection first; MCP4-4)."""
+    run's own end released its connection first)."""
     app = mcp.streamable_http_app()
     inner = app.router.lifespan_context
 
@@ -515,7 +515,7 @@ def http_app(mcp: Any, connections: Connections) -> Any:
 
 def run_http(mcp: Any, connections: Connections) -> None:
     """Serve ``mcp`` over streamable HTTP, as ``mcp.run(transport="streamable-http")`` does
-    (uvicorn, the same settings), with ``http_app``'s shutdown hook (MCP4-4)."""
+    (uvicorn, the same settings), with ``http_app``'s shutdown hook."""
     anyio.run(_serve_http, mcp, connections)
 
 
@@ -530,17 +530,17 @@ async def _serve_http(mcp: Any, connections: Connections) -> None:
 # ------------------------------------------------------- stdio: a SIGTERM releases first
 def run_stdio(mcp: Any, connections: Connections) -> None:
     """Serve ``mcp`` over stdio, as ``mcp.run(transport="stdio")`` does, and release what the
-    process holds when a SIGTERM comes (re-audit MCP2-4). A stdio client ends the process with
+    process holds when a SIGTERM comes. A stdio client ends the process with
     a closed stdin (the end hook releases), a SIGTERM, or both: mcp's own client sends SIGTERM
     2 s after it closes stdin, and SIGKILL 2 s after that; memscale's sends SIGTERM alone. Both
-    ends also release what the process holds for every connection (``end_shared``, MCP3-1)."""
+    ends also release what the process holds for every connection (``end_shared``)."""
     anyio.run(_serve_stdio, mcp, connections)
 
 
 async def _serve_stdio(mcp: Any, connections: Connections) -> None:
     loop = asyncio.get_running_loop()
     installed = on_sigterm(loop, connections.end_all, _exit_by_sigterm(loop))
-    _PROCESS_END.set(connections.end_shared)  # the run's end is the process's (MCP3-1)
+    _PROCESS_END.set(connections.end_shared)  # the run's end is the process's
     try:
         await mcp.run_stdio_async()
     finally:

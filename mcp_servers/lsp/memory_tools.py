@@ -1,4 +1,4 @@
-"""Memory tools of the LSP MCP server (plan §2.C): what this MCP holds, the
+"""Memory tools of the LSP MCP server: what this MCP holds, the
 prover server's memory state with advice, and the release lever. Registered on
 the shared ``mcp`` from server.py when app.py imports this module."""
 
@@ -53,7 +53,7 @@ async def isabelle_memory_status(ctx: Optional[Context] = None) -> str:
     c = await pool.client()
     facts = await c.memory_status()
     pool.registry.merge(facts.get("sessions") or [])
-    owned = pool.registry.owned(pool.conn_key(ctx))  # yours: another agent's are "others" (M3)
+    owned = pool.registry.owned(pool.conn_key(ctx))  # yours: another agent's are "others"
     return _j(memory_status_answer(facts, owned, tools=TOOLS, idle_s=Config.ADVICE_IDLE_S))
 
 

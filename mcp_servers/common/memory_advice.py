@@ -1,12 +1,12 @@
 """MCP-side translation of the server's memory FACTS into agent ADVICE
-(plan §2.C; owner decision D4 — the server never words advice).
+(the server never words advice).
 
-Inputs are the server's structured payloads: the 503 body (``error`` key,
-plan §3.1/§3.1a), ``GET /api/v1/memory`` and the ``X-Memory-State`` header.
+Inputs are the server's structured payloads: the 503 body (``error`` key),
+``GET /api/v1/memory`` and the ``X-Memory-State`` header.
 Outputs name THIS server's tools (``ToolNames``) and the agent's own sessions
 by what they are for — never a session id, a lease, or a server URL.
 
-Advice rules (plan §2.C B2), in order:
+Advice rules, in order:
 1. the agent holds sessions it is not using (scratch, or idle for at least
    ``idle_s``) → release them;
 2. nothing to release but the server lists idle sessions of others → the server reclaims
@@ -14,17 +14,17 @@ Advice rules (plan §2.C B2), in order:
 3. repeated failures, builds in flight, other task groups holding the memory,
    or external pressure → stop and tell the user: the agent cannot free that.
 A time to call again is named only when the server names one (``retry: after_seconds`` with
-``retry_after_s``). Since owner decision M3 (2026-11-20) the memory answers say
+``retry_after_s``). The memory answers say
 ``retry: unknown``: the server cannot tell whether a retry helps, so the advice gives the facts
 and leaves the choice to the caller; nothing here (or anywhere in the MCP) repeats a call.
 A step whose prover ran out of memory answers the memory 503 with ``state`` ``rolled_back``
 (a document load: ``reset``): the advice says what the call left; the error is that call's own
-(no other session's work stops). The first line follows ``state`` (re-audit MCP3-2):
+(no other session's work stops). The first line follows ``state``:
 ``discarded`` (the prover died of memory by its records, Poly/ML's own out-of-store exit or a kill
 by signal 9 while the kernel's OOM-kill count rose: the session is gone; the MCP drops it, so the
 next call starts a new one), ``unknown``, and ``unchanged`` (nothing ran).
 
-Which memory ran out (owner decision 3, Part B, 2026-11-21): the server's memory answers (the
+Which memory ran out: the server's memory answers (the
 503 ``memory_pressure`` of a step, chunk, load, ``enter_theory``, fill POST or big-step; 409
 ``bigstep_busy`` for its memory check; 409 ``heap_busy``) carry ``memory_scope``
 (``prover_cap``: one prover reached its own ML heap limit while the server had room, so the
@@ -92,7 +92,7 @@ def parse_http_error(exc: BaseException) -> Dict[str, Any]:
     return {
         "status": status,
         "error": body.get("error"),
-        # never str(exc): it names the server's URL and the session id (caller-reporting M3)
+        # never str(exc): it names the server's URL and the session id
         "detail": body.get("detail") or (f"HTTP {status}" if status else str(exc)),
         "body": body,
         "retry_after_s": retry_s,
@@ -147,8 +147,8 @@ def retry_line(body: Dict[str, Any], retry_after_s: Any, tools: "ToolNames") -> 
 def contract_answer(info: Dict[str, Any], tools: "ToolNames") -> Dict[str, Any]:
     """The agent-facing form of a failure that carries the server's contract fields: the word,
     why, the state left, the retry and its advice; other fields of the body (findings, uncovered
-    imports, a lost session's fill job, a memory answer's scope and probe) pass through
-    (caller-reporting M1-M3); ``check`` names the MCP's own memory tool; a timed-out answer at
+    imports, a lost session's fill job, a memory answer's scope and probe) pass through;
+    ``check`` names the MCP's own memory tool; a timed-out answer at
     critical memory gets the critical line (``timeout_line``)."""
     body = info["body"]
     out = {k: body.get(k) for k in CONTRACT_FIELDS if body.get(k) is not None}
@@ -181,8 +181,8 @@ CALL_STATE_LINES = {
 
 
 def call_state_line(facts: Dict[str, Any], state: str, tools: "ToolNames") -> str:
-    """The first line of a memory answer: what the call left, by its ``state`` word (re-audit
-    MCP3-2: ``discarded`` and ``kept`` used to read "Nothing ran")."""
+    """The first line of a memory answer: what the call left, by its ``state`` word
+    (``discarded`` and ``kept`` never read "Nothing ran")."""
     line = CALL_STATE_LINES.get(state)
     if line:
         return line.format(reopen=tools.reopen)
@@ -219,7 +219,7 @@ def _releasable(owned: List[Entry], idle_s: float, now: Optional[float]) -> List
     """Sessions the agent can give up without losing work: scratch sessions
     always, bindings/batch items idle for ``idle_s``. NEVER the stepwise
     theory session — idle there means the model was thinking, and closing it
-    discards the live proof state (review d2bc679 S2)."""
+    discards the live proof state."""
     return [
         e
         for e in owned
@@ -331,7 +331,7 @@ def translate_http_error(  # pylint: disable=too-many-arguments
     idle_s: float = 120.0,
     now: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """The agent-facing result for a failed server call (plan §3.3)."""
+    """The agent-facing result for a failed server call."""
     info = parse_http_error(exc)
     status, error, retry = info["status"], info["error"], info["retry_after_s"]
     if status == 503 and error == MEMORY_PRESSURE:
@@ -343,7 +343,7 @@ def translate_http_error(  # pylint: disable=too-many-arguments
         if retry:
             out["retry_after_s"] = retry
         return out
-    if isinstance(info["body"].get("retry"), str):  # the caller contract (503s too: M3)
+    if isinstance(info["body"].get("retry"), str):  # the caller contract (503s too)
         out = contract_answer(info, tools)
         if error == "pool_full":
             out["advice"] = [f"Every prover session is busy or held; release what you no "
@@ -478,7 +478,7 @@ def reminder(  # pylint: disable=too-many-arguments
     pressure_pct: Optional[float] = None,
 ) -> Optional[str]:
     """The reminder appended to tool results while ``X-Memory-State`` is
-    warning / critical (owner decision D3: remind, never evict)."""
+    warning / critical (remind, never evict)."""
     if state not in ("warning", "critical"):
         return None
     pct = f", {pressure_pct}% used" if pressure_pct is not None else ""

@@ -1,4 +1,4 @@
-"""fill_sorries tools of the LSP MCP server (plan 2026-10-18 §1.5, §3.3): the
+"""fill_sorries tools of the LSP MCP server: the
 agent writes a proof with ``sorry`` at every goal it cannot close, the server
 runs sledgehammer on each ``sorry`` (one job per file session, the server's
 fixed sledgehammer slots, a deterministic ETA) and returns the patched text. Registered on the
@@ -42,8 +42,8 @@ def _fill_error(exc: httpx.HTTPStatusError) -> Optional[Dict[str, Any]]:
         }
     if info["status"] == 404 and info["error"] == "no_fill_job":
         return _no_fill_job()
-    if info["status"] == 404 and info["error"] == "session_gone":  # the job's last state (M11)
-        job = info["body"].get("fill_job")  # also on a DELETE's 404 (fifth fix round C2)
+    if info["status"] == 404 and info["error"] == "session_gone":  # the job's last state
+        job = info["body"].get("fill_job")  # also on a DELETE's 404
         out = shape(job, continuing=False) if job else {}
         gone = contract_answer(info, TOOLS)  # the 404's own fields pass through
         out.update({k: v for k, v in gone.items() if k not in ("advice", "fill_job")})
@@ -57,13 +57,12 @@ def _fill_error(exc: httpx.HTTPStatusError) -> Optional[Dict[str, Any]]:
 
 
 # Any end of the session: discarded (its prover died, poisoned, a gateway restart) or closed (the
-# reaper, a close); the 404's detail says which (re-audit MCP6-4: a reaped session was called
-# discarded).
+# reaper, a close); the 404's detail says which (a reaped session is not "discarded").
 GONE_LINE = ("The file's session has ended (see detail), so the job ended with it; the results "
              "above are what it had found. The MCP dropped that session")
 GONE_AGAIN = (": isabelle_fill_sorries(file_path) opens the file on a new session, if you call it "
               "again for the rest.")
-# ... after the job's own memory error (FILLEND6-1, owner Q5): no new job advised (M3)
+# ... after the job's own memory error: no new job advised
 GONE_MEMORY = (". A memory error ended the job (memory_error): whether a new fill job would help is "
                "unknown; decide from the memory facts (isabelle_memory_status()) whether and when "
                "to start one; nothing repeats it for you.")
@@ -71,7 +70,7 @@ GONE_MEMORY = (". A memory error ended the job (memory_error): whether a new fil
 
 def _lost(exc: httpx.HTTPStatusError) -> bool:
     """A fill answer that says the file's session is gone (404 ``session_gone`` or
-    ``prover_died``, or ``state: discarded``): the binding drops it (re-audit MCP4-1). A 404
+    ``prover_died``, or ``state: discarded``): the binding drops it. A 404
     with no word (an older server's answer for "no job") is not one."""
     info = parse_http_error(exc)
     return is_lost(exc) and (info["error"] is not None or info["body"].get("state") == "discarded")
@@ -88,8 +87,7 @@ def _no_fill_job() -> Dict[str, Any]:
 
 async def _status(binding: Any) -> Dict[str, Any]:
     """One poll — through the client directly (NOT pool.call: a 404 ``no_fill_job`` here is no
-    dead session and must not rebind the file); a 404 ``session_gone`` drops the binding
-    (MCP4-1)."""
+    dead session and must not rebind the file); a 404 ``session_gone`` drops the binding."""
     c = await pool.client()
     pool.registry.touch(binding.session_id)
     try:
@@ -105,8 +103,7 @@ _F = TypeVar("_F", bound=Callable[..., Any])
 
 def _with_limits(fn: _F) -> _F:
     """Append the check's one known-limits list (``client/fill_limits.py``) to the tool's
-    description, before ``tool()`` registers it (replacement round A7: generated, no hand-kept
-    copy, REC7-1)."""
+    description, before ``tool()`` registers it (generated, no hand-kept copy)."""
     fn.__doc__ = (fn.__doc__ or "").rstrip() + "\n    " + limits_text()
     return fn
 
@@ -149,7 +146,7 @@ async def isabelle_fill_sorries(
     sorry the running job has not reached yet (only with `continuing: true`); with `stopping:
     true` the job is ending (a cancel or a memory error stops it; ETA 0): do not resubmit, poll
     isabelle_fill_status until it is over. Until the job
-    ends, a tool that changes this file's document answers `fill_in_flight` (results round B6),
+    ends, a tool that changes this file's document answers `fill_in_flight`,
     and the others answer `busy` while a step runs; in the split pass or the final check (`pass`
     2) a tool that reads the file's session answers `fill_in_flight` too, since the session then
     holds the job's own text (its split skeletons, or patched_text), not the file. Stages per
@@ -198,7 +195,7 @@ async def isabelle_fill_sorries(
         if val is not None:
             stages[key] = val
     # From this call on the job owns the session's document, until the MCP sees it end (a
-    # poll, a cancel, or the next sync's check: M8); a refused call costs one reload at most.
+    # poll, a cancel, or the next sync's check); a refused call costs one reload at most.
     binding.fill_job = True
     try:
         body = await pool.call(
@@ -226,12 +223,12 @@ async def isabelle_fill_sorries(
         await asyncio.sleep(Config.FILL_POLL_S)
         try:
             body = await _status(binding)
-        except httpx.HTTPStatusError as exc:  # session_gone: the job's last state (M11)
+        except httpx.HTTPStatusError as exc:  # session_gone: the job's last state
             known = _fill_error(exc)
             if known is None:
                 raise
             return _j(known)
-    binding.forget_document()  # the job loaded its own text: the next tool reloads the file (M12)
+    binding.forget_document()  # the job loaded its own text: the next tool reloads the file
     return _j(shape(body, continuing=False))
 
 
@@ -246,7 +243,7 @@ async def isabelle_fill_status(file_path: str, ctx: Optional[Context] = None) ->
     is over, `lemmas` holds each lemma's verdict after the final load of patched_text (null: no
     final load ran, so the lemmas were not checked).
     Polling keeps the file session alive. Does not re-sync the file."""
-    binding = pool.peek_binding(file_path, ctx=ctx)  # never opens (review aa96c6d S1)
+    binding = pool.peek_binding(file_path, ctx=ctx)  # never opens
     if binding is None:
         return _j(_no_fill_job())
     try:
@@ -257,7 +254,7 @@ async def isabelle_fill_status(file_path: str, ctx: Optional[Context] = None) ->
             raise
         return _j(known)
     if body.get("status") in _TERMINAL:
-        binding.forget_document()  # the job loaded its own text: the next tool reloads (M12)
+        binding.forget_document()  # the job loaded its own text: the next tool reloads
     return _j(shape(body, continuing=body.get("status") not in _TERMINAL))
 
 
@@ -273,28 +270,28 @@ async def isabelle_fill_cancel(file_path: str, ctx: Optional[Context] = None) ->
     (its results, `patched_text`, `stopped_by`, `final_check`); after the job's own memory error
     (`final_check.cause: memory_error`, also when `stopped_by` says cancel) no new job is
     advised: whether one helps is unknown."""
-    binding = pool.peek_binding(file_path, ctx=ctx)  # never opens (review aa96c6d S1)
+    binding = pool.peek_binding(file_path, ctx=ctx)  # never opens
     if binding is None:
         return _j(_no_fill_job())
     c = await pool.client()
     try:
         body = await c.fill_cancel(binding.session_id, lease_id=binding.lease_id)
     except httpx.HTTPStatusError as exc:
-        if _lost(exc):  # the session is gone: the binding drops it (MCP4-1)
+        if _lost(exc):  # the session is gone: the binding drops it
             pool.lose(binding)
         known = _fill_error(exc)
         if known is None:
             raise
         return _j(known)
     if is_stopping(body):  # still ending (its last step runs): keep following it until a poll
-        binding.cached_text = None  # sees it over; the next sync then loads the file (C2)
+        binding.cached_text = None  # sees it over; the next sync then loads the file
     else:
-        binding.forget_document()  # no job runs on now: the next tool reloads the file (M8)
+        binding.forget_document()  # no job runs on now: the next tool reloads the file
     if body.get("status") == "none":
         return _j(_no_fill_job())
     out = shape(body, continuing=body.get("status") not in _TERMINAL)
     out["cancelled"] = bool(body.get("cancelled"))
-    out.update({k: body[k] for k in ("state", "retry", "note") if k in body})  # N2: last step runs
+    out.update({k: body[k] for k in ("state", "retry", "note") if k in body})  # its last step may still run
     return _j(out)
 
 

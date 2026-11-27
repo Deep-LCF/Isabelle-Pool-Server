@@ -26,10 +26,10 @@ from .pool import SessionPool
 
 mcp = FastMCP("isabelle-pool-server", host=Config.HOST, port=Config.PORT)
 pool = SessionPool()
-# When a connection's MCP session ends, its theory session is closed (re-audit MCP-1).
+# When a connection's MCP session ends, its theory session is closed.
 release_on_end(mcp._mcp_server, pool.end_connection)  # pylint: disable=protected-access
 
-# Memory protocol (plan §2.C, owner decisions D3/D4): the server reports FACTS
+# Memory protocol: the server reports FACTS
 # (503 bodies with an `error` key, the X-Memory-State header, /api/v1/memory);
 # this server words the advice and names its own tools. Every tool is wrapped:
 # an HTTP error becomes structured JSON with advice, and while the server is at
@@ -50,8 +50,8 @@ _guard = make_guard(
     get_client=pool.client,
     owner_of=_owner_of,
     idle_s=Config.ADVICE_IDLE_S,
-    connections=pool.connections,  # the idle release (M8): calls in flight, the notice
-    on_lost=pool.lose_current,  # a session the server lost or discarded is dropped (MCP3-2)
+    connections=pool.connections,  # the idle release: calls in flight, the notice
+    on_lost=pool.lose_current,  # a session the server lost or discarded is dropped
 )
 
 
@@ -69,7 +69,7 @@ def _seen(ctx: Optional[Context], cur: Any, body: Any) -> Any:
     record, as a bare kill by signal 9 leaves it): the session ``cur`` the call
     used is gone, so the pool
     forgets it, and drops the connection's theory when it is still that session (a theory
-    entered meanwhile stays, re-audit MCP5-1); the next call asks for enter_theory instead of
+    entered meanwhile stays); the next call asks for enter_theory instead of
     answering ``session_gone``."""
     if is_discarded(body):
         pool.lose_current(pool.conn_key(ctx), cur.session_id)
@@ -82,8 +82,7 @@ DISCARDED_LINE = ("  NOTE: the session was discarded (its prover died): the MCP 
 
 def _failure_lines(report: Dict[str, Any]) -> List[str]:
     """Why a chunk failed, the state it left and the retry, and the facts on failed proofs or
-    oracles (caller-reporting M15: the terse form dropped error_kind and the rows; the detailed
-    form had no error line at all)."""
+    oracles: the same lines in the terse and the detailed form."""
     lines = []
     if report.get("error"):
         lines.append(f"  ERROR: {report['error']}")
@@ -109,7 +108,7 @@ def _failure_lines(report: Dict[str, Any]) -> List[str]:
 
 def _render_chunk(report: Dict[str, Any], detail: bool) -> str:
     """Terse-by-default: summary + only failed/running rows. detail=True → full table."""
-    if detail:  # the table, then the same failure lines the terse form shows (M15)
+    if detail:  # the table, then the same failure lines the terse form shows
         return "\n".join([PoolAsyncClient.format_chunk_report(report), *_failure_lines(report)])
     cmds = report.get("commands", []) or []
     proof_open = report.get("proof_open")
@@ -314,8 +313,8 @@ async def rollback(ctx: Context) -> str:
     try:
         return json.dumps(_seen(ctx, cur, await c.rollback(cur.session_id, lease_id=cur.lease_id)),
                           default=str)
-    except httpx.HTTPStatusError as e:  # the server's why/state/retry, not "Client error 409 for url" (M13)
-        if is_lost(e):  # that session is gone: dropped, as the guard drops it (MCP3-2, MCP5-1)
+    except httpx.HTTPStatusError as e:  # the server's why/state/retry, not "Client error 409 for url"
+        if is_lost(e):  # that session is gone: dropped, as the guard drops it
             pool.lose_current(pool.conn_key(ctx), cur.session_id)
         return json.dumps({"success": False, **translate_http_error(
             e, pool.registry, pool.conn_key(ctx), tools=TOOLS, idle_s=Config.ADVICE_IDLE_S)})
@@ -326,7 +325,7 @@ async def close_theory(ctx: Context) -> str:
     """Close this connection's current session (the server-side backend is
     destroyed, not pooled for reuse). Call when done with a theorem — and when
     a MEMORY REMINDER or memory_pressure advice asks you to free memory."""
-    return await pool.close_for_reported(ctx)  # a busy session says so (M16)
+    return await pool.close_for_reported(ctx)  # a busy session says so
 
 
 @tool()
@@ -443,7 +442,7 @@ def main() -> None:
     transport = Config.TRANSPORT
     if transport == "streamable-http":
         mcp.run(transport="streamable-http")
-    else:  # stdio; a SIGTERM closes the theory session first (re-audit MCP2-4)
+    else:  # stdio; a SIGTERM closes the theory session first
         run_stdio(mcp, pool.connections)
 
 

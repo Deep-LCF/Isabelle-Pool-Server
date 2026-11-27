@@ -1,6 +1,6 @@
-"""Registration list of the sessions an MCP server holds (plan §2.C).
+"""Registration list of the sessions an MCP server holds.
 
-Owner decision D4: the prover server is hidden from the agent. The registry is
+The prover server is hidden from the agent. The registry is
 the MCP's own book of what it holds — session id and lease stay PRIVATE here;
 the agent sees a display-only ``ref``, what the session is for (theory name,
 file path, scratch context), how long it has been idle, when the server will
@@ -66,7 +66,7 @@ class Entry:  # pylint: disable=too-many-instance-attributes
 
     def to_agent(self, now: Optional[float] = None) -> Dict[str, Any]:
         """Agent-facing view: never the session id, the lease, or server
-        diagnostics (review f1fb31a S4)."""
+        diagnostics."""
         view = {
             "ref": self.ref,
             "kind": self.kind,

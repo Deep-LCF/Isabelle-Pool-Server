@@ -1,14 +1,13 @@
-"""Interactive sledgehammer answers as the agent sees them (owner Q3, round 2 fixes 2, A5;
-replacement round A5, design (A)).
+"""Interactive sledgehammer answers as the agent sees them.
 
 The server checks each proof sledgehammer found by Isabelle's record of the proof's own closed
-theorem (CONTRACT §4). A proof whose theorem rests on a theorem still containing ``sorry``, or
+theorem. A proof whose theorem rests on a theorem still containing ``sorry``, or
 that could not be checked (it uses a fact whose own proof failed, or its replay did not close its
 subgoal), is no proof: the server
 lists it only in ``rests_on_sorry`` (``{method, lemmas, reason}``), never in ``suggestions``,
 ``raw_output`` or ``results`` (the printed "Try this" list the prompts quote). The MCP offers
-none of them as a proof: it drops their lines from those lists too (a server before round 2's A5
-still printed them) and says what the ``rests_on_sorry`` list is. Used by both MCP servers'
+none of them as a proof: it drops their lines from those lists too (an older server still
+printed them) and says what the ``rests_on_sorry`` list is. Used by both MCP servers'
 sledgehammer tools.
 """
 

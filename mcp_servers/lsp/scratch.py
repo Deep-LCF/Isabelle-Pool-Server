@@ -1,20 +1,20 @@
 """The LSP MCP's warm scratch pool (for isabelle_multi_attempt / isabelle_run_code), a mixin of
-``LspPool`` (moved out of pool.py at the source-size gate, isolation round 2).
+``LspPool``.
 
 Scratch sessions are leased sessions keyed by context (task_group, heap_session, imports,
 field), kept warm and reused: each use is a load_document reset, so candidates never pollute
 each other. Every connection of the process shares them (registry ``SHARED_KINDS``). A warm
-session the server lost (a 404, or an answer that says ``state: discarded``, MCP4-1) is dropped,
+session the server lost (a 404, or an answer that says ``state: discarded``) is dropped,
 and a 404 answers ``session_gone``
-(``scratch_gone``): the MCP never repeats a caller's call (owner decision M3); the caller's
+(``scratch_gone``): the MCP never repeats a caller's call; the caller's
 next call takes a fresh session.
 
 The pool's sessions are the registry's scratch entries: a session the pool dropped or closed
 is no longer registered, and a late release does not put it back. When the process ends
-(under stdio: stdin EOF or SIGTERM; under streamable HTTP: the app's shutdown, MCP4-4;
+(under stdio: stdin EOF or SIGTERM; under streamable HTTP: the app's shutdown;
 ``Connections.release_shared``), ``end_scratch`` closes every one, all at once: the warm ones,
-those a call cut by the end still used, and those whose close was deferred (re-audit MCP3-1; they
-used to stay leased until the server's lease reaper).
+those a call cut by the end still used, and those whose close was deferred (else they would stay
+leased until the server's lease reaper).
 """
 from __future__ import annotations
 
@@ -42,14 +42,14 @@ SCRATCH_ENDED = ("The warm scratch session this call took ended while the call r
                  "and the lines above): the MCP dropped it, so your next call takes a fresh one. "
                  "The MCP does not repeat the call for you: whether to call again is yours to "
                  "decide.")
-# a scratch call whose answer says ``state: discarded`` (its prover died; MCP4-1)
+# a scratch call whose answer says ``state: discarded`` (its prover died)
 SCRATCH_DISCARDED = ("The scratch session's prover died, so the server discarded it: the MCP "
                      "dropped it, and your next isabelle_run_code or isabelle_multi_attempt call "
                      "takes a fresh scratch session. The MCP does not repeat the call for you.")
 
 
 def scratch_gone(exc: BaseException, tools: ToolNames) -> Dict[str, Any]:
-    """The answer of a scratch call whose warm session the server lost (a 404, M3): the
+    """The answer of a scratch call whose warm session the server lost (a 404): the
     server's contract fields when it sent them, the end's fields in words, and the scratch
     advice (an end found while the call ran is not "nothing ran")."""
     info = parse_http_error(exc)
@@ -106,8 +106,8 @@ class ScratchPool:
 
         Prefer the `scratch_session` bracket: a slot taken here and never
         returned (a cancelled caller, an exception path without `finally`)
-        used to leave the NEXT caller waiting forever once the cap was reached
-        (docs/ISSUES.md Bug 17, audit MCP-1). The bounded wait turns that into a
+        would leave the NEXT caller waiting forever once the cap was reached.
+        The bounded wait turns that into a
         clear error naming the cap and the wait."""
         async with self._scratch_lock:
             queue = self._scratch.setdefault(key, asyncio.Queue())
@@ -118,7 +118,7 @@ class ScratchPool:
                 break
             if time.time() - released_at > Config.SCRATCH_IDLE_S:
                 # Warm but idle too long: let go (it is leased, so only the MCP
-                # can free it — review f1fb31a / plan G4).
+                # can free it).
                 await self.drop_scratch(key, sid, lease)
                 continue
             self.host.registry.touch(sid)
@@ -180,16 +180,15 @@ class ScratchPool:
           - cancellation / any other BaseException → drop as well: a load may
             still be in flight on that session, so handing it to the next caller
             would answer them with "busy"; a fresh session is the safe choice.
-        Before this bracket the tools released only on the success path and in
-        an `except Exception`, which a CancelledError (BaseException) skips — one
-        client disconnect mid-attempt lost the slot for the rest of the run
-        (Bug 17 / audit MCP-1)."""
+        A release only on the success path and in an `except Exception` would miss
+        a CancelledError (BaseException): one client disconnect mid-attempt would
+        lose the slot for the rest of the run."""
         session_id, lease_id = await self.acquire_scratch(key)
         outcome = "release"
         try:
             yield session_id, lease_id
         except Exception as e:
-            outcome = "drop" if is_lost(e) else "release"  # gone or discarded (MCP3-2)
+            outcome = "drop" if is_lost(e) else "release"  # gone or discarded
             raise
         except BaseException:
             outcome = "drop"
@@ -204,10 +203,10 @@ class ScratchPool:
         """Run ``await fn(session_id, lease_id)`` on a scratch session of the context, once.
         When the server answers 404 (the warm session was evicted, its prover died, or a
         timed-out chunk took it down), the bracket drops it and the error goes to the caller
-        (the tools answer ``scratch_gone``): the call is not repeated (owner decision M3,
-        2026-11-20; it used to run once more on a fresh session, which a heavy or a
-        memory-starved call must not do unasked). The caller's next call takes a fresh one. An
-        answer that says ``state: discarded`` (a 200 whose prover was found dead, MCP4-1) lets
+        (the tools answer ``scratch_gone``): the call is not repeated (a heavy or a
+        memory-starved call must not run once more unasked; whether to retry is the caller's
+        choice). The caller's next call takes a fresh one. An
+        answer that says ``state: discarded`` (a 200 whose prover was found dead) lets
         the session go too: the bracket then never hands it out again."""
         async with self.scratch_session(key) as (session_id, lease_id):
             out = await fn(session_id, lease_id)
@@ -290,8 +289,8 @@ class ScratchPool:
             return
 
     async def end_scratch(self) -> int:
-        """The MCP process ends (stdio: stdin EOF or SIGTERM, re-audit MCP3-1; streamable HTTP:
-        the app's shutdown, MCP4-4; ``release_shared``): close every scratch session it holds,
+        """The MCP process ends (stdio: stdin EOF or SIGTERM; streamable HTTP:
+        the app's shutdown; ``release_shared``): close every scratch session it holds,
         all at once: the warm ones, those a call still uses (a call the end cut), and those whose
         close was deferred. A busy one is offered its close again (``close_when_free``) until the
         server accepts or the process ends. How many sessions it offered to close."""
