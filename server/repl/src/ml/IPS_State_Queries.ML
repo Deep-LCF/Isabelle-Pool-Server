@@ -71,15 +71,15 @@ fun local_facts state =
 (* === Global facts of the current theory, bounded by `limit` === *)
 
 fun global_facts state limit =
-  if not (Toplevel.is_toplevel state) then  (* at theory level too, not only in a proof (G4) *)
+  if not (Toplevel.is_toplevel state) then  (* at theory level too, not only in a proof *)
     let
       val ctxt = Toplevel.context_of state;
       val thy = Proof_Context.theory_of ctxt;
       val global_facts = Global_Theory.facts_of thy;
 
-      (* A-17 (REPL-32): the theory's OWN facts first (those not in its parents' fact
-         tables), then ancestors up to the limit. A plain fold met ancestors first, so a
-         small limit could leave out every fact of the current theory. *)
+      (* the theory's OWN facts first (those not in its parents' fact
+         tables), then ancestors up to the limit. A plain fold would meet ancestors first, so
+         a small limit could leave out every fact of the current theory. *)
       val own =
         Facts.dest_static false (map Global_Theory.facts_of (Theory.parents_of thy)) global_facts;
       val own_names = Symtab.make_set (map #1 own);

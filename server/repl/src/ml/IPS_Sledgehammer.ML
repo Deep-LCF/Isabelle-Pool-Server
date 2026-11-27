@@ -8,7 +8,7 @@
      isabelle_pool_server_sledgehammer  [timeout_s, subgoal] every line sledgehammer prints;
                                                    error "Unknown proof context"
                                                    outside a proof; each found
-                                                   method is checked (Q1 on its
+                                                   method is checked (on its
                                                    subgoal): "method="
                                                    names the first whose own theorem
                                                    holds no sorry; each other is a
@@ -65,7 +65,7 @@ fun sledgehammer_results timeout_s i state =
         val printed = ! collected @ extra;
       in printed @ IPS_Sorry_Check.checked_outcome_lines outcome i state (! methods) printed end);
 
-(* === Sledgehammer for the server-side `fill_sorries` job (plan 2026-10-18 §1.1):
+(* === Sledgehammer for the server-side `fill_sorries` job:
    like sledgehammer_results, hosted on the command BEFORE a `sorry`, but with
    `max_proofs` (1 = stop as soon as one proof is in; provers run concurrently,
    so a second "Try this" line may still arrive — the server takes the first)
@@ -75,7 +75,7 @@ fun sledgehammer_results timeout_s i state =
    knows how many subgoals to attack. Outside a proof, or for a subgoal index
    beyond N, it answers "subgoals=0"/"subgoals=N" plus an "error=..." line
    instead of raising, so the server reports `error` rather than a timeout.
-   Every fact resting on sorry is left out (`del:`, FILL2-10: no solver time on a proof the
+   Every fact resting on sorry is left out (`del:`: no solver time on a proof the
    job could not use). === *)
 
 fun sledgehammer_fill timeout_s i max_proofs provers isar state =
@@ -92,7 +92,7 @@ fun sledgehammer_fill timeout_s i max_proofs provers isar state =
           let
             val ctxt = Proof.context_of bwd_state;
             val thy = Proof_Context.theory_of ctxt;
-            (* isar: a second, structured attempt for the fill job (2026-11-10) --
+            (* isar: a second, structured attempt for the fill job --
                the default "smart" setting never produced an Isar proof in 921
                fills, so when the one-liner fails the job asks explicitly. *)
             val extra =

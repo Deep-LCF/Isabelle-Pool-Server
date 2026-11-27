@@ -15,7 +15,7 @@ end;
 structure IPS_Fill_Probe : IPS_FILL_PROBE =
 struct
 
-(* === Probe before the hammer, for the fill job (2026-11-10): one "key=value"
+(* === Probe before the hammer, for the fill job: one "key=value"
    line each -- "subgoals=N"; "goal=<subgoal i, one line>"; "shape=conj|all|imp|
    iff|ball|atom" (the top connective of the conclusion, for mechanical
    splitting with `intro conjI impI allI ballI iffI`) and "split=K" (the number

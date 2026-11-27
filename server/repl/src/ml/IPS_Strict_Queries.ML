@@ -3,19 +3,19 @@
    They are registered here, not in IPS_Strict.ML, since big-step's check theory embeds that file
    (server/app/strict/strict_check.py). They run as IPS_State_Queries.ML describes. *)
 
-(* U16 (SRV-33): the strict door and the oracle walk of a step (IPS_Strict.ML, loaded by the
+(* The strict door and the oracle walk of a step (IPS_Strict.ML, loaded by the
    wrapper theory before this file). `strict_before` runs on the command before a step (args:
    strict flag, the step's text, the step's token): in the strict mode the door findings of
    the text, refused before anything runs; it keeps the names of the facts the theory holds
-   under the token, in the prover (IR-37). `strict_after` runs on the step's last command
+   under the token, in the prover. `strict_after` runs on the step's last command
    (args: strict flag, the door text, the token).
    Its door text is the step's own commands as PIDE parsed them, or the whole node for a
-   document (round 3 review IR-19), so the door, the `unnamed` and `sorry` flags agree with
+   document, so the door, the `unnamed` and `sorry` flags agree with
    what Isabelle ran. It reports the door findings (strict), the flags, the facts the step
    added that rest on an oracle (`oracle` rows) or whose proof, or a proof they use, failed
-   (`failed` rows: the walk does not raise, IR-21), and in the permissive mode, for an
-   unnamed goal, whether the theory holds a fact resting on `sorry` or on a failed proof
-   (O13). One line per item, tab-separated. *)
+   (`failed` rows: the walk does not raise), and in the permissive mode, for an
+   unnamed goal, whether the theory holds a fact resting on `sorry` or on a failed proof.
+   One line per item, tab-separated. *)
 
 fun ips_strict_theory st = Proof_Context.theory_of (Toplevel.context_of st);
 fun ips_flag args i = (case drop i args of x :: _ => x = "1" | [] => false);
