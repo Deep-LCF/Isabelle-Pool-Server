@@ -435,7 +435,7 @@ docker compose up -d prometheus grafana cadvisor
 # raw        http://localhost:8000/metrics
 ```
 Config lives under `deploy/monitoring/` (prometheus.yml, Grafana datasource + dashboard
-provisioning). `docker-compose.yml` mounts the checkout read-only (writable binds for `logs/`, `server/repl/lib/`, `server/repl/thys/` and the training-metrics results; SRV-32) and also sets `mem_limit: 14g` on `isabelle-pool-server` so the
+provisioning). `docker-compose.yml` mounts the checkout read-only (writable binds for `logs/`, `server/repl/lib/` and `server/repl/thys/`; SRV-32) and also sets `mem_limit: 14g` on `isabelle-pool-server` so the
 memory admission gate has a real cgroup ceiling and cAdvisor can report OOM events.
 Note: the compose service runs `bash`; start the server manually (`python -m
 server.app.main`) or Prometheus targets show DOWN until it is up.
@@ -489,7 +489,7 @@ Session caching can be enabled to reuse initialized sessions for the same import
 - Run `isabelle scala_build` to rebuild the Scala backend (compile errors show there).
 
 **pip install -r requirements.txt fails**
-- There is no requirements file: every dependency lives in pyproject.toml. Use `pip install -e ".[mcp,dev]"` (extras `mcp`, `eval`, `dev`).
+- There is no requirements file: every dependency lives in pyproject.toml. Use `pip install -e ".[mcp,dev]"` (extras `mcp`, `dev`).
 
 **Docker container is up but API not responding**
 - The entrypoint starts the server automatically; the gateway JVM takes 1-2 min. Check `docker compose logs -f isabelle-pool-server` and `curl localhost:8000/readyz` (503 until the gateway is up). If you overrode `command:` to `bash`, start it yourself: `python -m server.app.main`.
@@ -497,7 +497,7 @@ Session caching can be enabled to reuse initialized sessions for the same import
 **pip install -e . fails with dependency issues**
 - Ensure pip is upgraded: pip install --upgrade pip.
 - Runtime deps (pyproject.toml): fastapi[standard] (brings uvicorn, httpx, watchfiles), py4j, prometheus-client, prometheus-fastapi-instrumentator.
-- Extras: `mcp` (`mcp>=1.14.1,<2` — mcp 2.0 removed `mcp.server.fastmcp`; older versions do not pass `Optional[Context]` to a tool, MCP-2), `eval` (pandas, matplotlib, openai, pyyaml), `dev` (pytest, black, isort, pylint, mypy, pre-commit).
+- Extras: `mcp` (`mcp>=1.14.1,<2` — mcp 2.0 removed `mcp.server.fastmcp`; older versions do not pass `Optional[Context]` to a tool, MCP-2), `dev` (pytest, black, isort, pylint, mypy, pre-commit).
 
 ## File Structure Summary
 
