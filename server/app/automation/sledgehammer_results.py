@@ -7,8 +7,8 @@ SH_PROVED = "proved"
 SH_NONE = "none"
 SH_TIMEOUT = "timeout"
 SH_ERROR = "error"
-SH_NOT_RUN = "not_run"  # no open goal: sledgehammer did not run (caller-reporting G3)
-SH_RESTS_ON_SORRY = "rests_on_sorry"  # every proof found rests on a sorry (FILL2-10, ii = (a))
+SH_NOT_RUN = "not_run"  # no open goal: sledgehammer did not run
+SH_RESTS_ON_SORRY = "rests_on_sorry"  # every proof found rests on a sorry
 
 # "Try this: by (metis foo) (12 ms)" / "(0.4 ms)" / "(1.2 s)": the trailing timing
 # is not part of the method text that gets pasted into a proof.
@@ -16,7 +16,7 @@ _TRY_THIS_RE = re.compile(r"Try this:\s*(.+?)\s*(?:\(\s*[\d.]+\s*(?:ms|s)\s*\))?
 
 
 _SH_FIELDS = ("outcome=", "method=", "preplay=", "reason=")
-#: the checked suggestions (IPS_Sorry_Check.checked_outcome_lines; design A, CONTRACT §4):
+#: the checked suggestions (IPS_Sorry_Check.checked_outcome_lines):
 #: "rests_on_sorry=<names>\t<method>" (its own theorem holds `skip_proof`; the names the walk
 #: gives, comma-separated, possibly none) or "unchecked=<Isabelle's line>\t<method>" (it did not
 #: close its subgoal, or its reading raised)
@@ -25,12 +25,12 @@ _SH_RESTING = ("rests_on_sorry=", "unchecked=")
 
 def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str, str]]:
     """Split a sledgehammer answer into the printed lines (what clients see) and the
-    structured ``key=value`` lines the ML side appends (IPS_Text.outcome_lines; REPL-29):
+    structured ``key=value`` lines the ML side appends (IPS_Text.outcome_lines):
     outcome, method, preplay. The checked suggestions' lines are neither
     (``sledgehammer_resting``), and the printed
     ``Try this:`` line of a proof that rests on sorry, or could not be checked, is not shown
-    either: it stays only in ``rests_on_sorry`` (owner Q3, second fix round A5; SORRY3-6).
-    Nor is a status line of a prover that is that proof's method (R-1, fourth fix round A6):
+    either: it stays only in ``rests_on_sorry``.
+    Nor is a status line of a prover that is that proof's method:
     Isabelle2026 runs try0's methods as provers (sledgehammer.ML:409-418), and "simp found a
     proof..." or "simp: Duplicate proof" (:563-565, :587-592) names the method; an ATP's line
     names only the prover and stays."""
@@ -77,7 +77,7 @@ def _tries(line: str, method: str) -> bool:
 
 
 def sledgehammer_resting(lines: Optional[List[str]]) -> List[Dict[str, Any]]:
-    """The proofs sledgehammer found that are not offered (design A, CONTRACT §4): each
+    """The proofs sledgehammer found that are not offered: each
     ``{method, lemmas, reason}``. A proof whose own closed theorem holds ``skip_proof`` (a sorry)
     has ``reason`` null and ``lemmas`` the sorried theorems the walk names (possibly none: a sorry
     the walk cannot name); a proof that could not be checked (it did not close its subgoal, or its
@@ -115,7 +115,7 @@ def classify_sledgehammer(
     empty answer that carried an error. An empty list is ``none``.
     Note: a false goal prints BOTH "No proof found" and "Timed out" — that is
     ``none`` (sledgehammer's own verdict), not ``timeout``.
-    The interactive query checks each proof it found (FILL2-10, owner ii = (a)): ``proved``
+    The interactive query checks each proof it found: ``proved``
     names the first that rests on no sorry; when none does, ``rests_on_sorry`` (some rest on
     a lemma still containing sorry) or ``error`` (none could be checked), and no method.
     """
@@ -123,9 +123,9 @@ def classify_sledgehammer(
     resting = sledgehammer_resting(lines)
     rows = [str(l).strip() for l in shown if str(l).strip()]
     outcome = fields.get("outcome")
-    if resting and not fields.get("method"):  # every proof found is no success (FILL2-10)
+    if resting and not fields.get("method"):  # every proof found is no success
         return (SH_RESTS_ON_SORRY if any(rests(r) for r in resting) else SH_ERROR), None
-    if outcome is not None:  # Sledgehammer's own verdict (REPL-29); the text is a fallback
+    if outcome is not None:  # Sledgehammer's own verdict; the text is a fallback
         if outcome == "some":
             method = fields.get("method")
             if not method:
@@ -133,7 +133,7 @@ def classify_sledgehammer(
                 method = found.group(1).strip() if found else None
             # Sledgehammer says `some` whatever its preplay found (sledgehammer.ML:277): a
             # one-liner that failed to reconstruct has no method to paste, so it is no proof
-            # here, and the fill job's Isar retry gets its turn (REPL-37)
+            # here, and the fill job's Isar retry gets its turn
             return (SH_PROVED, method) if method else (SH_NONE, None)
         if outcome == "timeout":
             return SH_TIMEOUT, None
@@ -143,7 +143,7 @@ def classify_sledgehammer(
             return SH_ERROR, None
         return SH_NONE, None  # "none", "unknown"
     if error and not rows:
-        # a backend-level error (plan review d1fc90e S2): the overlay budget
+        # a backend-level error: the overlay budget
         # expiring is a timeout, anything else an error
         return (SH_TIMEOUT if "timed out" in error.lower() else SH_ERROR), None
     for row in rows:
@@ -161,8 +161,8 @@ def classify_sledgehammer(
 
 
 def resting_error(resting: List[Dict[str, Any]]) -> str:
-    """Why no proof found is a success (design A): the sorried theorems the proofs found rest on,
-    and apart from them the proofs whose check could not run (third fix round A2, SORRY4-2)."""
+    """Why no proof found is a success: the sorried theorems the proofs found rest on,
+    and apart from them the proofs whose check could not run."""
     resting_rows = [r for r in resting if rests(r)]
     lemmas = sorted({n for r in resting_rows for n in r["lemmas"]})
     unchecked = [r for r in resting if not rests(r)]
@@ -182,5 +182,5 @@ def resting_retry(resting: List[Dict[str, Any]]) -> str:
     """The ``retry`` of an answer whose proofs are all in ``rests_on_sorry``: ``change_input``
     when each rests on sorry (the same call meets the same lemmas); ``unknown`` when a check
     could not run (the server cannot tell whether a retry helps; never ``safe``: the same call
-    may meet the same refusal; A2)."""
+    may meet the same refusal)."""
     return "unknown" if any(not rests(r) for r in resting) else "change_input"
