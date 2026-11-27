@@ -18,6 +18,7 @@ from server.app.fill import fill_sorries as fs
 from server.app.fill import fill_stages as st
 from server.app.memory.prover_records import ProverEndState
 from server.app.sessions.session_manager import SessionManager
+from tests.prover_fakes import prover_of
 from tests.test_fill_stages import _job
 
 
@@ -44,8 +45,10 @@ class _Mgr(SessionManager):
 def test_g18_a_discarded_session_s_404_carries_its_fill_job() -> None:
     sid = uuid.uuid4()
     mgr = _Mgr({"status": "running", "results": [{"outcome": "proved"}], "patched_text": "by simp"})
-    mgr._lru[sid] = SimpleNamespace(close=lambda: None, ml_pid=1, lease_id="L", session_id=sid,  # pylint: disable=protected-access
-                                    prover_end_state=ProverEndState())
+    held = SimpleNamespace(close=lambda: None, ml_pid=1, lease_id="L", session_id=sid,
+                           prover_end_state=ProverEndState())
+    held.prover = prover_of(held)  # its prover's memory (tests/prover_fakes.py)
+    mgr._lru[sid] = held  # pylint: disable=protected-access
     assert mgr.discard_dead(sid, "prover_died") is True
     assert "fill_job" not in mgr.missing(sid).extra()  # another caller: no job (J11b)
     gone = mgr.missing(sid, "L")  # the lease that held the session

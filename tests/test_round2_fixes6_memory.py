@@ -6,6 +6,8 @@ GC and JVM-step tests went with the plan's counted closes, L1 and the JVM step.)
 """
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import time
 import uuid
@@ -16,6 +18,7 @@ import pytest
 from server.app.memory import memory_monitor as mm
 from server.app.memory import memory_plan
 from tests.test_memory_batch3 import _FakeGateway, _FakeRaw, _monitor
+from tests.prover_fakes import prover_of
 
 MB = 1024 * 1024
 LIMIT_MB = 14336  # 85 %: 12185.6 MB; the floor 512 MB
@@ -32,6 +35,7 @@ class _NoWaitGateway(_FakeGateway):
 class _Idle:
     """An idle pool session whose close returns after its prover's exit: the reading has dropped
     by its RSS when ``close`` returns (measured, MEASURE.md; M1)."""
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
 
     def __init__(self, rss_mb: float, reading: Dict[str, float], *, leased: bool = False,
                  in_use: bool = False, fail_close: bool = False) -> None:
@@ -118,7 +122,7 @@ def test_b0_1_a_create_right_after_a_completed_close_decides_on_the_fresh_readin
     reading: Dict[str, Any] = {"mb": 12000.0}
     sm = _manager(monkeypatch, reading)
     s = _Idle(2500, reading, leased=True)  # rss_bytes kept from before the reset (MEM7-1)
-    s.rss_bytes = 2500 * MB
+    s.prover.rss_bytes = 2500 * MB
     _add(sm, s)
     reading["mb"] = 12000.0  # the old prover left at the reset; the new one holds 1000 MB
     with sm._lock:  # pylint: disable=protected-access

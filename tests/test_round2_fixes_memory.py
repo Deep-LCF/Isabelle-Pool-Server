@@ -310,9 +310,9 @@ def test_b1_heap_busy_says_unknown(monkeypatch):
 
 def test_b2_a_memory_answer_carries_the_provers_last_probe_and_its_age(api):
     s, other, mgr = _two_clients("ok")
-    s.ml_heap = {"size_heap": 1536 * 1024 * 1024}
-    s.rss_bytes = 2048 * 1024 * 1024
-    s.mem_sampled_at = s.heap_sampled_at = s.rss_sampled_at = time.time() - 12.0  # each reading's time (B6)
+    s.prover.ml_heap = {"size_heap": 1536 * 1024 * 1024}
+    s.prover.rss_bytes = 2048 * 1024 * 1024
+    s.prover.mem_sampled_at = s.prover.heap_sampled_at = s.prover.rss_sampled_at = time.time() - 12.0  # each reading's time (B6)
     poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
                                            execution_time=0.1)
@@ -328,7 +328,7 @@ def test_b2_a_probe_without_readings_says_null_and_every_memory_answer_names_the
     poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
                                            execution_time=0.1)
-    s.mem_sampled_at = 0.0
+    s.prover.mem_sampled_at = 0.0
     body = _step(api(mgr)).json()  # the request's hook probes after the step: no heap reading
     assert body["heap_mb"] is None and body["rss_mb"] is None, body
     assert body["check"] == "/api/v1/memory"
@@ -421,7 +421,7 @@ STORE = "Run out of store - interrupting threads"
 
 
 def _with_store_line(s: Any, line: str = STORE) -> None:
-    s.store_lines_since = lambda since: [line]  # type: ignore[method-assign]
+    s.prover.store_lines_since = lambda since: [line]  # type: ignore[method-assign]
 
 
 def test_f2_a_failed_step_whose_prover_printed_the_line_is_a_memory_error(api):
@@ -441,7 +441,7 @@ def test_f2_a_prover_that_died_after_the_line_answers_as_a_memory_error(api, tmp
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s, other, mgr = _two_clients("ok")
-    s.record_pid("999"); s.record_heap("size_heap=1")  # pid known, process gone
+    s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")  # pid known, process gone
     _with_store_line(s, "Failed to recover - exiting")
     r = _step(api(mgr))
     body = r.json()
@@ -456,7 +456,7 @@ def test_f2_a_dead_prover_without_the_line_keeps_its_answer(api, tmp_path, monke
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s, other, mgr = _two_clients("ok")
-    s.record_pid("999"); s.record_heap("size_heap=1")
-    s.store_lines_since = lambda since: []  # type: ignore[method-assign]
+    s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")
+    s.prover.store_lines_since = lambda since: []  # type: ignore[method-assign]
     body = _step(api(mgr)).json()
     assert body.get("error_kind") == "prover_died", body

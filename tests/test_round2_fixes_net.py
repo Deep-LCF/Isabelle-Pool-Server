@@ -8,6 +8,8 @@ No Isabelle, no /proc of the host: a fake manager and a fake /proc directory.
 
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import os
 import threading
@@ -25,6 +27,7 @@ from server.app.memory import oom_ranking, safety_net
 from server.app.smallstep import session_ops
 from server.app.sessions.session_manager import SessionManager
 from tests import test_isolation_round as tir
+from tests.prover_fakes import prover_of
 
 
 class _Manager:
@@ -185,6 +188,7 @@ def _oom_records() -> List[Tuple[Any, Any]]:
 
 
 class _Sess:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
     def __init__(self, pid: int, leased: bool = False, in_use: bool = False) -> None:
         self.ml_pid, self.leased, self.in_use = pid, leased, in_use
 
@@ -337,7 +341,7 @@ def _manager_with_prover() -> Tuple[SessionManager, Any]:
     sm = SessionManager()
     sm.memory_management_enabled = False
     sess = tir._session(sm)  # pylint: disable=protected-access
-    sess.record_pid(str(PROVER_A))  # the prover first seen: unleased
+    sess.prover.record_pid(str(PROVER_A))  # the prover first seen: unleased
     return sm, sess
 
 

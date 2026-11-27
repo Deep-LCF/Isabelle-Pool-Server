@@ -8,6 +8,8 @@ overlay probe's tests went with the probe: the memory round, sub-decision ④;
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import concurrent.futures
 import threading
 import time
@@ -21,7 +23,7 @@ from server.app.smallstep.session import SessionStatus
 from server.app.sessions.session_manager import SessionManager
 from server.app.sessions.session_class import MemoryAwareSession
 from server.app.memory.session_memory import (
-    SessionMemoryMixin,
+    ProverMemory,
     expiry_fields,
     memory_fields,
     refresh_memory,
@@ -34,8 +36,8 @@ HEAP = ("age_ms=0\nsize_heap=521142272\nsize_heap_free_last_GC=519615088\n"
 
 def _stats(s, pid="4242"):
     """The session's prover pid and heap figures, as Heap_Watch gives them."""
-    s.record_pid(pid)
-    s.record_heap(HEAP)
+    s.prover.record_pid(pid)
+    s.prover.record_heap(HEAP)
 
 
 class _Raw:
@@ -87,14 +89,15 @@ def _session(answers=()):
 # ------------------------------------------------------------ records
 
 
-def test_helpers_are_noops_for_plain_objects():
-    class _Plain:
-        last_activity = 0.0
-        leased = False
-
-    assert refresh_memory(_Plain()) is False
-    assert prover_dead(_Plain()) is False
-    assert memory_fields(_Plain())["rss_mb"] is None
+def test_helpers_read_the_sessions_prover_memory():
+    """The module helpers read the session's own prover memory (``session.prover``): a closed
+    session reads nothing, a prover whose pid is not known is not dead, and its listing has no
+    figures."""
+    s = SimpleNamespace(status=SessionStatus.CLOSED)
+    s.prover = ProverMemory(s)
+    assert refresh_memory(s) is False
+    assert prover_dead(s) is False
+    assert memory_fields(s)["rss_mb"] is None
 
 
 def test_prover_alive_uses_proc(tmp_path, monkeypatch):
@@ -102,11 +105,11 @@ def test_prover_alive_uses_proc(tmp_path, monkeypatch):
     (root / "4242").mkdir(parents=True)
     monkeypatch.setattr(mm, "_PROC_ROOT", str(root))
     s = _session()
-    assert s.prover_alive() is None and prover_dead(s) is False  # pid unknown
+    assert s.prover.prover_alive() is None and prover_dead(s) is False  # pid unknown
     _stats(s)
-    assert s.prover_alive() is True and prover_dead(s) is False
+    assert s.prover.prover_alive() is True and prover_dead(s) is False
     (root / "4242").rmdir()
-    assert s.prover_alive() is False and prover_dead(s) is True
+    assert s.prover.prover_alive() is False and prover_dead(s) is True
 
 
 def test_expiry_fields():
@@ -144,9 +147,9 @@ def test_start_time_guard_detects_pid_reuse(tmp_path, monkeypatch):
     monkeypatch.setattr(mm, "_PROC_ROOT", str(root))
     s = _session()
     _stats(s)  # pid 4242, start time 1000 recorded
-    assert s.ml_starttime == 1000 and s.prover_alive() is True
+    assert s.prover.ml_starttime == 1000 and s.prover.prover_alive() is True
     (d / "stat").write_text(_full_stat(4242, 5000))  # same pid, a NEW process
-    assert s.prover_alive() is False and prover_dead(s) is True
+    assert s.prover.prover_alive() is False and prover_dead(s) is True
     sm = _manager_with([s])
     assert sm.memory_policy.sample_sessions_rss(now=1.0) == {"sampled": 0, "dead": 1}
     assert s.session_id not in sm._lru
@@ -155,19 +158,19 @@ def test_start_time_guard_detects_pid_reuse(tmp_path, monkeypatch):
 def test_check_prover_dead_uses_phase_when_pid_unknown():
     s = _session()
     assert (
-        s.check_prover_dead() is False
+        s.prover.check_prover_dead() is False
     )  # fake backend has no session_phase -> can't tell
     s.backend.raw.session_phase = lambda: "Terminated(Process_Result(137))"
-    assert s.check_prover_dead() is True and s.ml_phase.startswith("Terminated")
+    assert s.prover.check_prover_dead() is True and s.prover.ml_phase.startswith("Terminated")
     s.backend.raw.session_phase = lambda: "Ready"
-    assert s.check_prover_dead() is False
+    assert s.prover.check_prover_dead() is False
 
 
 def test_memory_fields_never_expose_pid():
     s = _session()
     _stats(s)
-    s.set_rss(850 * 1024**2, now=5.0)
-    fields = s.memory_fields()
+    s.prover.set_rss(850 * 1024**2, now=5.0)
+    fields = s.prover.memory_fields()
     assert fields["rss_mb"] == 850.0 and fields["heap_mb"] == 497.0
     assert "pid" not in repr(fields) and "ml_pid" not in fields
 
@@ -224,7 +227,7 @@ def test_sweep_sampling_sets_rss_and_discards_dead(tmp_path, monkeypatch):
     sm = _manager_with([a, b, gone, unknown])
     out = sm.memory_policy.sample_sessions_rss(now=9.0)
     assert out == {"sampled": 2, "dead": 1}
-    assert a.rss_bytes == 1000 * 1024 and b.rss_bytes == 2000 * 1024
+    assert a.prover.rss_bytes == 1000 * 1024 and b.prover.rss_bytes == 2000 * 1024
     assert gone.session_id not in sm._lru and unknown.session_id in sm._lru
     info = sm.get_lru_info()
     assert info["sessions_rss_leased_mb"] == round(2000 / 1024, 1)
@@ -235,7 +238,7 @@ def test_sweep_sampling_sets_rss_and_discards_dead(tmp_path, monkeypatch):
 def test_listing_carries_expiry_and_memory_fields():
     s = _session()
     _stats(s)
-    s.set_rss(10 * 1024**2)
+    s.prover.set_rss(10 * 1024**2)
     sm = _manager_with([s])
     sm.idle_timeout, sm.max_lease_age = 100.0, 200.0
     (entry,) = sm.list_sessions()

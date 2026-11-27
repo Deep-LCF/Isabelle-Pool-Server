@@ -71,7 +71,7 @@ def _session():
 
 def test_reset_forgets_the_old_pid_and_the_hook_keeps_the_session():
     s = _session()
-    s.ml_pid, s.ml_starttime = (
+    s.prover.ml_pid, s.prover.ml_starttime = (
         999_999_999,
         1,
     )  # a pid that does not exist: "dead" by /proc
@@ -80,10 +80,10 @@ def test_reset_forgets_the_old_pid_and_the_hook_keeps_the_session():
         run_with_memory_hooks(lambda: "x", s, mgr)
     assert mgr.discarded == [s.session_id]  # the stale pid rule, unchanged
     s2 = _session()
-    s2.ml_pid, s2.ml_starttime = 999_999_999, 1
+    s2.prover.ml_pid, s2.prover.ml_starttime = 999_999_999, 1
     s2._reset_bookkeeping()  # what load_document's reset path calls
-    assert s2.ml_pid is None and s2.mem_sampled_at == 0.0
+    assert s2.prover.ml_pid is None and s2.prover.mem_sampled_at == 0.0
     mgr2 = _Mgr()
     result, override = run_with_memory_hooks(lambda: "ok", s2, mgr2)
     assert result == "ok" and override is None and mgr2.discarded == []
-    assert s2.ml_pid == 4242  # the probe after the call recorded the NEW pid
+    assert s2.prover.ml_pid == 4242  # the probe after the call recorded the NEW pid

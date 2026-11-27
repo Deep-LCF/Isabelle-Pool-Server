@@ -228,7 +228,7 @@ def test_a_call_after_the_gateway_was_killed_names_the_gateway(api: Any, monkeyp
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)  # its last sighting alive, the count 0
+    s.prover.prover_end_state.seen_alive(0)  # its last sighting alive, the count 0
     s.execute_command = lambda *a, **k: None  # type: ignore[method-assign]  # never reached
     _gateway_killed_now(sm, world, oom)
     client = api(sm)
@@ -252,7 +252,7 @@ def test_a_running_fill_step_at_a_gateway_kill_ends_by_the_kill_rule(monkeypatch
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)
+    s.prover.prover_end_state.seen_alive(0)
 
     def hammer(*_a: Any, **_k: Any) -> Any:
         time.sleep(0.1)
@@ -291,7 +291,7 @@ def test_the_gateway_kill_is_not_named_out_of_memory(monkeypatch: Any) -> None:
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)
+    s.prover.prover_end_state.seen_alive(0)
     _gateway_dies(sm, world, monkeypatch)
     asyncio.run(sm.sweep.cleanup_once())
     extra = sm.missing(uuid.UUID(W.SID), "lease-1").extra() or {}
@@ -306,7 +306,7 @@ def test_a_calls_answer_after_a_gateway_kill_names_the_gateways_kill(api: Any, m
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)
+    s.prover.prover_end_state.seen_alive(0)
     s.execute_command = lambda *a, **k: None  # type: ignore[method-assign]
     _gateway_killed_now(sm, world, oom)
     client = api(sm)
@@ -332,7 +332,7 @@ def test_the_sweeps_replacement_judges_a_gateway_kill_by_the_count(monkeypatch: 
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)
+    s.prover.prover_end_state.seen_alive(0)
     world.oom += 1  # the kernel's OOM killer killed the gateway JVM
     _gateway_dies(sm, world, monkeypatch)
     asyncio.run(sm.sweep.cleanup_once())
@@ -350,7 +350,7 @@ def _gateway_kill_told(api: Any, monkeypatch: Any, oom: bool) -> str:
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)
+    s.prover.prover_end_state.seen_alive(0)
     s.execute_command = lambda *a, **k: None  # type: ignore[method-assign]  # never reached
     _gateway_killed_now(sm, world, oom)
     body = api(sm).post(f"{W.U}/commands", json={"command": "by auto"}, headers=W.LEASE).json()
@@ -383,7 +383,7 @@ def test_a_call_in_flight_at_the_gateways_replacement_answers_that_end(
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)
+    s.prover.prover_end_state.seen_alive(0)
     sm.gateway = _DeadGateway("the gateway JVM ran out of memory (x)", memory=True,
                               rc=-9 if exited else None)
     started, replaced = threading.Event(), threading.Event()
@@ -435,7 +435,7 @@ def test_a_fill_step_in_flight_at_the_gateways_replacement(monkeypatch: Any) -> 
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)
+    s.prover.prover_end_state.seen_alive(0)
 
     def hammer(*_a: Any, **_k: Any) -> Any:
         time.sleep(0.05)

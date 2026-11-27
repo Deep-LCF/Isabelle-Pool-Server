@@ -58,9 +58,9 @@ def test_known_limit_the_sweep_misses_a_pid_unknown_death_its_next_call_tells_it
     p = Prover(EVENTS["E6_rc1"])
     sm = _manager(p)
     s = _session(sm, p)
-    s.ml_pid = None  # its pid was never read: only Isabelle's record knows
-    s.prover_alive = lambda: None  # type: ignore[method-assign]
-    s.prover_running = lambda: None  # type: ignore[method-assign]
+    s.prover.ml_pid = None  # its pid was never read: only Isabelle's record knows
+    s.prover.prover_alive = lambda: None  # type: ignore[method-assign]
+    s.prover.prover_running = lambda: None  # type: ignore[method-assign]
     p.alive = False
     s.backend.raw.phase = "Terminated(Process_Result(1,List(),List(),1.0s elapsed time))"
     _run(sm.sweep.cleanup_once())

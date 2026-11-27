@@ -221,8 +221,8 @@ def _memory_session(raw) -> MemoryAwareSession:
 
 def test_session_close_ends_known_prover_the_backend_left_running(prover):
     session = _memory_session(_NoopExitRaw())
-    session.ml_pid = prover.poly
-    session.ml_starttime = read_starttime(prover.poly)
+    session.prover.ml_pid = prover.poly
+    session.prover.ml_starttime = read_starttime(prover.poly)
     session.close()
     assert prover.wait_gone() == []
 
@@ -236,8 +236,8 @@ def test_session_close_without_known_pid_kills_nothing(prover):
 def test_session_close_ignores_a_reused_pid(prover):
     """A recorded pid whose start time differs is another process: untouched."""
     session = _memory_session(_NoopExitRaw())
-    session.ml_pid = prover.poly
-    session.ml_starttime = (read_starttime(prover.poly) or 0) + 1
+    session.prover.ml_pid = prover.poly
+    session.prover.ml_starttime = (read_starttime(prover.poly) or 0) + 1
     session.close()
     assert prover.running() == prover.tree
 
@@ -516,9 +516,9 @@ def test_session_close_ignores_a_zombie_prover(monkeypatch, caplog):
     monkeypatch.setattr(process_tree, "kill_trees", lambda *a, **k: called.append(a) or [])
     try:
         session = _memory_session(_NoopExitRaw())
-        session.ml_pid = child.pid
-        session.ml_starttime = read_starttime(child.pid)
-        assert session.ml_starttime is not None  # the zombie is still listed
+        session.prover.ml_pid = child.pid
+        session.prover.ml_starttime = read_starttime(child.pid)
+        assert session.prover.ml_starttime is not None  # the zombie is still listed
         session.close()
         assert called == []
         assert "still ran after the backend closed" not in caplog.text

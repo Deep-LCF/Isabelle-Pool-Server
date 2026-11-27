@@ -48,7 +48,7 @@ def test_a_closed_sessions_prover_is_not_read() -> None:
     raw = _Raw()
     s = _session(raw)
     s.status = SessionStatus.CLOSED
-    assert s.read_memory() is False
+    assert s.prover.read_memory() is False
     assert raw.calls == []
 
 

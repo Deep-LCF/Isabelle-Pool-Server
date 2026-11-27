@@ -58,7 +58,7 @@ class _GoneMgr(tir._FMgr):  # pylint: disable=protected-access
 def _register(mgr: _GoneMgr, sess: Any) -> None:
     sess.lease_id = "L"
     sess.close = lambda: None
-    sess.ml_pid = None
+    sess.prover.ml_pid = None
     mgr._lru[sess.session_id] = sess  # pylint: disable=protected-access
 
 

@@ -12,7 +12,7 @@ import pytest
 
 from server.app.errors import MemoryPressure
 from server.app.fill import fill_sorries as fs
-from server.app.memory.session_memory import SessionMemoryMixin
+from server.app.memory.session_memory import ProverMemory
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.memory.atp_attribution import AtpAttribution
 from server.app.memory.memory_policy import MemoryPolicy
@@ -237,9 +237,10 @@ def test_slots_interactive_refused_at_critical_and_parked_job_resumes(monkeypatc
 # ---------------------------------------------------------------------- job
 
 
-class _Session(SessionMemoryMixin):
+class _Session(ProverMemory):
     """Fake memory-aware session: canned `sledgehammer_at_command` replies keyed
     by (host, subgoal); `delay` keeps a step running so cancellation is observable."""
+    prover = property(lambda self: self)  # the session and its prover's memory, in one fake
     fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
 
     def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
@@ -256,7 +257,7 @@ class _Session(SessionMemoryMixin):
         self.replies, self.calls, self.activity = replies, [], 0
         self.delay, self.dead = delay, dead
         self.status = "active"
-        self._init_memory()
+        ProverMemory.__init__(self, self)  # the fake is its own session
         self.mem_sampled_at = float(
             "inf"
         )  # never due: the fake has no backend to probe
@@ -465,7 +466,7 @@ def test_job_prover_death_marks_error():
             }
         }
     )
-    s.check_prover_dead = lambda: True  # the hook sees a corpse after the call
+    s.prover.check_prover_dead = lambda: True  # the hook sees a corpse after the call
     _, job = _run_job(s, cmds, "lemma a: A sorry\n")
     d = job.to_dict()
     assert d["results"][0]["outcome"] == "error" and "prover_died" in job.error  # a sentence (G19)

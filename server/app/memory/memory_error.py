@@ -108,15 +108,17 @@ def probe_facts(session: Any) -> Dict[str, Any]:
     figures from Isabelle's statistics stream; ``rss_mb`` with ``rss_age_s``, the last ``/proc``
     reading; None where never read), and where to read the memory now (``check``)."""
     now = time.time()
+    prover = session.prover if session is not None else None
 
-    def age(attr: str) -> Optional[float]:
-        t = float(getattr(session, attr, 0.0) or 0.0) if session is not None else 0.0
+    def age(t: float) -> Optional[float]:
         return round(now - t, 1) if t else None
 
-    heap_age, rss_age = age("heap_sampled_at"), age("rss_sampled_at")  # each reading's own time
-    return {"heap_mb": getattr(session, "heap_mb", None) if heap_age is not None else None,
+    # each reading's own time
+    heap_age = age(prover.heap_sampled_at) if prover is not None else None
+    rss_age = age(prover.rss_sampled_at) if prover is not None else None
+    return {"heap_mb": prover.heap_mb if prover is not None and heap_age is not None else None,
             "probe_age_s": heap_age,
-            "rss_mb": getattr(session, "rss_mb", None) if rss_age is not None else None,
+            "rss_mb": prover.rss_mb if prover is not None and rss_age is not None else None,
             "rss_age_s": rss_age, "check": MEMORY_CHECK}
 
 

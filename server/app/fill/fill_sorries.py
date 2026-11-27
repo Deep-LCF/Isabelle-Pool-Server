@@ -529,16 +529,14 @@ class FillJobs:
                     lost = exc
             reply, override = fut.result() if lost is None else (None, None)
             job.peak_rss_bytes = max(job.peak_rss_bytes,
-                                     int(getattr(session, "sledgehammer_peak_bytes", 0) or 0))
+                                     int(session.prover.sledgehammer_peak_bytes or 0))
         finally:
             if fut is not None and not fut.done():
                 # cancelled while the worker still runs the overlay (reviews
                 # ebffafe S2, 260d78d S3): the slot stays taken and the ATP
                 # attribution stays on the session until that process ends
                 def _done_later(_f: Any, s: Any = slots, sess: Any = session) -> None:
-                    clear = getattr(sess, "clear_sledgehammer_rss", None)
-                    if clear is not None:
-                        clear()
+                    sess.prover.clear_sledgehammer_rss()
                     if s is not None:
                         asyncio.get_running_loop().create_task(s.release())
                     fill_results.late_step(job, target, subgoal, isar, _f)  # its proof counts (J1)

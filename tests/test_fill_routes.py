@@ -5,6 +5,8 @@ interactive slot dependency uses the tier-aware slots. No Isabelle."""
 
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import contextlib
 import uuid
@@ -22,6 +24,7 @@ from server.app.sessions.session_manager import SessionManager
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.memory.atp_attribution import AtpAttribution
 from server.app.memory.memory_policy import MemoryPolicy
+from tests.prover_fakes import prover_of
 
 SID = "11111111-1111-1111-1111-111111111111"
 LEASE = {"X-Lease-Id": "lease-1"}
@@ -52,6 +55,7 @@ REPORT = {
 class _Session:
     """A session whose load returns a report with one sorry and whose
     sledgehammer step answers after a short delay (so a job is observable)."""
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
     fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
 
     def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count

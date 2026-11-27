@@ -376,9 +376,6 @@ class _Isabelle_Session:
         self.entered_thy = ""
         self.last_chunk_report = None
         self._loaded_text = None
-        forget = getattr(self, "forget_prover", None)  # new ML process after reset
-        if forget is not None:
-            forget()
         clean_start.settled(self)
 
     @staticmethod

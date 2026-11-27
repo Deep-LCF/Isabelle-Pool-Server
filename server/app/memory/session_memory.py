@@ -9,9 +9,10 @@ container total: this is attribution, not admission. Both reads are field reads 
 off the session's worker and bounded (``read_phase``), so they work while an operation runs and
 after the prover died.
 
-``SessionMemoryMixin`` is one part of the session class the manager instantiates
-(``sessions/session_class.MemoryAwareSession``). Helpers at module level are no-ops
-for sessions without the mixin (test stubs).
+``ProverMemory`` is a component of the session class the pool creates
+(``sessions/session_class.MemoryAwareSession.prover``): the prover's pid, heap, RSS, solvers'
+attribution and end state, read from the session's backend at call time. The helpers at module
+level take the session (``memory_hooks`` imports them by name).
 
 ``heap_mb`` is ``size_heap``, the dynamic heap the runtime has reserved; the mmapped heap image
 lives outside it, so RSS stays the attribution figure.
@@ -28,7 +29,7 @@ from server.app.core.config import Repl
 from server.app.core.logging import get_logger
 from server.app.smallstep.internal_models import SessionStatus
 from server.app.memory.memory_monitor import proc_matches, proc_running, read_starttime, rss_tree
-from server.app.gateway.threaded_backend import T, ThreadedBackend
+from server.app.gateway.threaded_backend import ThreadedBackend
 from server.app.memory import oom_ranking
 from server.app.memory.prover_records import ProverEndState
 
@@ -53,13 +54,6 @@ class StoreLine(str):
             except ValueError:
                 pass
         return line
-
-class _CallBackend(Protocol):  # pylint: disable=too-few-public-methods
-    """The type of ``_Isabelle_Session._call_backend``: the result type of ``fn``. A class
-    annotation, never a stub ``def``: a stub would shadow the real method in the MRO."""
-
-    def __call__(self, fn: Callable[[], T], timeout: Optional[float] = None) -> T: ...
-
 
 # Death checks read Isabelle's session phase on their own Py4J connection, off the
 # session's worker (a field read, instant even on a corpse), bounded by this pool's future.
@@ -108,33 +102,26 @@ def _mb(value: Optional[int]) -> Optional[float]:
     return None if value is None else round(value / _MB, 1)
 
 
-class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
-    """Memory facts of one session; see the module docstring."""
+class _Session(Protocol):  # pylint: disable=too-few-public-methods
+    """What the prover memory reads of its session (``_Isabelle_Session``), at call time."""
 
-    # provided by _Isabelle_Session
-    status: Any
-    backend: ThreadedBackend
+    @property
+    def status(self) -> Any: ...
 
-    ml_pid: Optional[int]
-    ml_starttime: Optional[int]  # /proc start time of ml_pid: guards against pid reuse
-    ml_heap: Dict[str, int]
-    ml_phase: Optional[str]
-    rss_bytes: Optional[int]
-    rss_sampled_at: float
-    mem_sampled_at: float
-    heap_sampled_at: float
-    sledgehammer_rss_bytes: int
-    sledgehammer_peak_bytes: int
-    sledgehammer_shared_with: int
-    sledgehammer_sampled_at: float
-    prover_end_state: ProverEndState
+    @property
+    def backend(self) -> ThreadedBackend: ...
 
-    def _init_memory(self) -> None:
-        self.ml_pid = None
-        self.ml_starttime = None
-        self.ml_heap = {}
-        self.ml_phase = None
-        self.rss_bytes = None
+
+class ProverMemory:  # pylint: disable=too-many-instance-attributes
+    """Memory facts of one session's prover; see the module docstring."""
+
+    def __init__(self, session: _Session) -> None:
+        self._session = session
+        self.ml_pid: Optional[int] = None
+        self.ml_starttime: Optional[int] = None  # /proc start time of ml_pid: guards against pid reuse
+        self.ml_heap: Dict[str, int] = {}
+        self.ml_phase: Optional[str] = None
+        self.rss_bytes: Optional[int] = None
         self.rss_sampled_at = 0.0
         self.heap_sampled_at = 0.0  # when the monitor posted the heap figures held now
         self.mem_sampled_at = 0.0
@@ -165,7 +152,7 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         if pid.isdigit() and int(pid) != self.ml_pid:
             self.ml_pid = int(pid)
             self.ml_starttime = read_starttime(self.ml_pid)
-            oom_ranking.rank_session(self)  # its prover is first seen (L10)
+            oom_ranking.rank_session(self._session)  # its prover is first seen (L10)
 
     def record_heap(self, text: str, now: Optional[float] = None) -> bool:
         """Store a ``ReplBackend.ml_heap`` answer (``age_ms=…`` and ``key=value`` lines); True
@@ -191,12 +178,13 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         """Read the prover's pid (while unknown: it is asked once at the prover's start) and its
         latest heap figures, in the JVM, off the session's worker and bounded (``read_phase``),
         so a running operation does not delay it. True when a heap was read."""
-        if self.status == SessionStatus.CLOSED:
+        if self._session.status == SessionStatus.CLOSED:
             return False
         if self.ml_pid is None:
-            self.record_pid(read_phase(lambda: self.backend.raw.ml_pid(), Repl.MEM_TIMEOUT_S) or "")
-        got = read_phase(lambda: self.backend.raw.ml_heap(), Repl.MEM_TIMEOUT_S)
-        return bool(got) and self.record_heap(got, now)
+            self.record_pid(read_phase(lambda: self._session.backend.raw.ml_pid(),
+                                       Repl.MEM_TIMEOUT_S) or "")
+        got = read_phase(lambda: self._session.backend.raw.ml_heap(), Repl.MEM_TIMEOUT_S)
+        return bool(got) and self.record_heap(got or "", now)
 
     def read_rss(self, now: Optional[float] = None) -> Optional[int]:
         """Read the prover tree's RSS from ``/proc`` now, by the pid (the sweep does this for
@@ -213,7 +201,7 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         self.rss_bytes = rss_bytes
         self.rss_sampled_at = time.time() if now is None else now
 
-    def forget_prover(self) -> None:
+    def forget(self) -> None:
         """After a backend document reset the session has a NEW ML process:
         drop the pid and the heap, so the next death check asks the session phase and the
         next read records the new prover's pid (asked at its start) — a stale pid read as
@@ -266,7 +254,7 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         if alive is not None:
             return not alive
         # off the worker: the check must not wait behind the call it checks (D12)
-        phase = read_phase(lambda: self.backend.raw.session_phase(), timeout)
+        phase = read_phase(lambda: self._session.backend.raw.session_phase(), timeout)
         if phase is None:
             return False  # unknown (a timeout, or every worker held): never "dead" on a guess
         self.ml_phase = phase
@@ -277,14 +265,16 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         phase's ``Process_Result.rc``) and Isabelle's words for it; the JVM waits up to
         ``END_WAIT_MS`` for that phase. None while the prover runs, or when the record cannot be
         read (a read that failed or reached its bound, or every read worker held)."""
-        got = read_phase(lambda: self.backend.raw.prover_return_code(END_WAIT_MS), END_READ_S)
+        got = read_phase(lambda: self._session.backend.raw.prover_return_code(END_WAIT_MS),
+                         END_READ_S)
         try:
             rc = int(got) if got is not None else -1
         except ValueError:
             return None
         if rc < 0:
             return None
-        text = read_phase(lambda: self.backend.raw.return_code_text(rc), Repl.MEM_TIMEOUT_S)
+        text = read_phase(lambda: self._session.backend.raw.return_code_text(rc),
+                          Repl.MEM_TIMEOUT_S)
         return rc, text or f"Return code: {rc}"
 
     def store_lines_since(self, since: float) -> Optional[List[str]]:
@@ -293,7 +283,7 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
         worker and bounded like the phase read, so it works while an operation runs and after
         the prover died; [] when none, None when the record could not be read (the read failed
         or reached its bound, or every read worker was held)."""
-        got = read_phase(lambda: self.backend.raw.store_lines_since(int(since * 1000)),
+        got = read_phase(lambda: self._session.backend.raw.store_lines_since(int(since * 1000)),
                          STORE_READ_S)
         if got is None:
             return None
@@ -314,26 +304,25 @@ class SessionMemoryMixin:  # pylint: disable=too-many-instance-attributes
 
 
 def refresh_memory(session: Any, now: Optional[float] = None) -> bool:
-    """Read the session's pid (while unknown) and heap (``read_memory``). No-op for sessions
-    without the mixin."""
-    if isinstance(session, SessionMemoryMixin):
-        return session.read_memory(now)
-    return False
+    """Read the session's pid (while unknown) and heap (``ProverMemory.read_memory``)."""
+    prover: ProverMemory = session.prover
+    return prover.read_memory(now)
 
 
 def prover_dead(session: Any) -> bool:
     """Sweep-side signal: True only when the pid is known AND its process is gone."""
-    return isinstance(session, SessionMemoryMixin) and session.prover_alive() is False
+    return session.prover.prover_alive() is False
 
 
 def prover_seen_alive(session: Any) -> bool:
     """A sighting: the pid is known AND that process runs, not dying (``prover_running``)."""
-    return isinstance(session, SessionMemoryMixin) and session.prover_running() is True
+    return session.prover.prover_running() is True
 
 
 def check_prover_dead(session: Any) -> bool:
     """Request-path signal (may ask the backend for the session phase)."""
-    return isinstance(session, SessionMemoryMixin) and session.check_prover_dead()
+    prover: ProverMemory = session.prover
+    return prover.check_prover_dead()
 
 
 def expiry_fields(
@@ -360,14 +349,6 @@ def expiry_fields(
 
 
 def memory_fields(session: Any) -> Dict[str, Any]:
-    """Listing fields for any session object (None-filled without the mixin)."""
-    if isinstance(session, SessionMemoryMixin):
-        return session.memory_fields()
-    return {
-        "rss_mb": None,
-        "heap_mb": None,
-        "mem_sampled_at": None,
-        "sledgehammer_mb": None,
-        "sledgehammer_peak_mb": None,
-        "sledgehammer_shared_with": None,
-    }
+    """The listing's memory fields of a session (``ProverMemory.memory_fields``)."""
+    prover: ProverMemory = session.prover
+    return prover.memory_fields()

@@ -6,6 +6,8 @@ manager with the mixin's ``_run_step`` replaced by a recording stub.
 """
 from __future__ import annotations
 
+import functools
+
 import asyncio
 from types import SimpleNamespace
 
@@ -15,6 +17,7 @@ from server.app.fill import fill_sorries as fs
 from server.app.fill import fill_stages as st
 from server.app.fill import fill_splits
 from server.app.memory.prover_records import ProverEndState
+from tests.prover_fakes import prover_of
 
 
 def _target(index=3, host=2, line=2, host_kind="have"):
@@ -46,6 +49,7 @@ class _Manager:
 
 
 class _Session:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
     fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
     def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
         pass

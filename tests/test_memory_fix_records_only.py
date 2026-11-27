@@ -13,6 +13,8 @@ job goes on with the next sorry.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import asyncio
 from typing import Any, List
 
@@ -48,7 +50,7 @@ def test_the_message_classifier_is_gone():
                                   SIZE, "Interrupt"])
 def test_a_failed_steps_text_alone_is_no_memory_error(api, text):
     s = _undo_session()
-    s.store_lines_since = lambda since: []  # type: ignore[method-assign]
+    s.prover.store_lines_since = lambda since: []  # type: ignore[method-assign]
     s.canned_step = SmallStepExecuteResult(success=False, error=text, subgoals=[],
                                            execution_time=0.1, in_node=True, inserted=True)
     mgr = _Manager(s)  # at critical: Interrupt was a memory error there before
@@ -61,7 +63,7 @@ def test_a_failed_steps_text_alone_is_no_memory_error(api, text):
 
 def test_the_ballast_texts_size_exception_is_an_ordinary_failed_step(api):
     s = _undo_session()
-    s.store_lines_since = lambda since: []  # type: ignore[method-assign]
+    s.prover.store_lines_since = lambda since: []  # type: ignore[method-assign]
     s.canned_step = SmallStepExecuteResult(success=False, error=SIZE, subgoals=[],
                                            execution_time=0.1, in_node=True, inserted=True)
     r = api(_Manager(s)).post(f"/api/v1/sessions/{SID}/commands", json={"command": BALLAST},
@@ -73,7 +75,7 @@ def test_the_ballast_texts_size_exception_is_an_ordinary_failed_step(api):
 
 def test_poly_mls_line_still_makes_a_memory_error(api):
     s = _undo_session()
-    s.store_lines_since = lambda since: [STORE]  # type: ignore[method-assign]
+    s.prover.store_lines_since = lambda since: [STORE]  # type: ignore[method-assign]
     s.canned_step = SmallStepExecuteResult(success=False, error="Interrupt", subgoals=[],
                                            execution_time=0.1, in_node=True, inserted=True)
     body = _step(api(_Manager(s))).json()
@@ -83,7 +85,7 @@ def test_poly_mls_line_still_makes_a_memory_error(api):
 
 def test_an_unreadable_record_is_said_so(api):
     s = _undo_session()
-    s.store_lines_since = lambda since: None  # type: ignore[method-assign]  # the read failed
+    s.prover.store_lines_since = lambda since: None  # type: ignore[method-assign]  # the read failed
     s.canned_step = SmallStepExecuteResult(success=False, error="Interrupt", subgoals=[],
                                            execution_time=0.1, in_node=True, inserted=True)
     body = _step(api(_Manager(s))).json()
@@ -94,7 +96,7 @@ def test_an_unreadable_record_is_said_so(api):
 
 def test_a_chunk_whose_text_says_memory_is_no_memory_error(api):
     s = _undo_session()
-    s.store_lines_since = lambda since: []  # type: ignore[method-assign]
+    s.prover.store_lines_since = lambda since: []  # type: ignore[method-assign]
     s.canned_chunk = {"report": {"success": False, "timed_out": False, "commands": [
         {"i": 0, "line": 1, "kind": "lemma", "status": "failed",
          "messages": [{"sev": "error", "text": "*** Out of memory"}]}]}, "execution_time": 0.1}
@@ -106,7 +108,7 @@ def test_a_chunk_whose_text_says_memory_is_no_memory_error(api):
 
 def test_a_load_whose_text_says_memory_is_no_memory_error(api):
     s = _undo_session()
-    s.store_lines_since = lambda since: []  # type: ignore[method-assign]
+    s.prover.store_lines_since = lambda since: []  # type: ignore[method-assign]
     s.canned_step = SmallStepExecuteResult(success=False, error="*** Out of memory", subgoals=[],
                                            execution_time=0.1, inserted=True)
     r = api(_Manager(s)).put(f"/api/v1/sessions/{SID}/document",
@@ -128,8 +130,9 @@ class _Raw:
 
 
 def _reader(out: Any) -> Any:
-    from server.app.memory.session_memory import SessionMemoryMixin  # noqa: PLC0415
-    s = SessionMemoryMixin.__new__(SessionMemoryMixin)
+    from server.app.memory.session_memory import ProverMemory  # noqa: PLC0415
+    s = SimpleNamespace(status=None)  # a session stand-in, with its prover's memory
+    s.prover = ProverMemory(s)
     s.session_id = "s-1"
     s.backend = type("B", (), {"raw": _Raw(out)})()
     return s

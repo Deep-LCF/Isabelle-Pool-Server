@@ -5,6 +5,8 @@ item, each test failing before its fix. The fake is the reviewer's (verify J11):
 
 from __future__ import annotations
 
+import functools
+
 import contextlib
 import time
 import uuid
@@ -18,6 +20,7 @@ from server.app.main import app
 from server.app.memory.prover_records import ProverEndState
 from server.app.sessions.session_manager import SessionManager
 from server.app.sessions.session_class import MemoryAwareSession
+from tests.prover_fakes import prover_of
 
 A_TEXT = 'lemma secret_of_A: "A" sorry\n'
 B_TEXT = 'lemma b: "True" by simp\n'
@@ -73,8 +76,8 @@ def _session(sm: SessionManager) -> MemoryAwareSession:
     s.load_document = load_document  # type: ignore[method-assign]
     s.fill_queries.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
         "found": True, "subgoals": 1, "results": ["Try this: by (simp add: A_private_fact) (1 ms)"]}
-    s.check_prover_dead = lambda *a, **k: False  # type: ignore[method-assign]
-    s.read_memory = lambda *a, **k: False  # type: ignore[method-assign]
+    s.prover.check_prover_dead = lambda *a, **k: False  # type: ignore[method-assign]
+    s.prover.read_memory = lambda *a, **k: False  # type: ignore[method-assign]
     s.fill_queries.fill_check_at_command = lambda *a, **k: {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}  # type: ignore[method-assign]  # FILL2-10
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
@@ -317,6 +320,7 @@ CONJ = {"ok": True, "subgoals": 1, "goal": "C & D", "shape": "conj", "split": 2,
 
 
 class _FSess:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
     fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
     def __init__(self, probes: Optional[Dict[Any, Dict[str, Any]]] = None,
                  hammer: Optional[Callable[["_FSess", int, int, bool], Any]] = None,

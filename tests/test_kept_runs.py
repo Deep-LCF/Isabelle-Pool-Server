@@ -20,6 +20,7 @@ import pytest
 from server.app.core.config import Timeouts
 from server.app.smallstep import kept_runs, session_ops
 from server.app.memory.memory_policy import MemoryPolicy, session_facts_row
+from tests.prover_fakes import prover_of
 from server.app.sessions.session_manager import SessionManager
 
 from test_document_sync import _DOC_V1, _DOC_V2, _SYNC_OK_REPORT, _make_session
@@ -116,6 +117,7 @@ def test_stop_resets_and_the_next_load_says_why(monkeypatch):
 
 
 def _manager_with(session):
+    session.prover = prover_of(session)  # a pool's session carries its prover's memory (none)
     mgr = SessionManager()
     mgr._lru = {session.session_id: session}
     mgr.idle_timeout = 3600.0

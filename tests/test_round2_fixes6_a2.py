@@ -249,7 +249,7 @@ def test_a_prover_that_dies_of_memory_while_the_record_is_read_is_a_memory_error
         sess.dying = True
         raise RuntimeError("Isabelle session terminated")
 
-    sess.store_lines_since = store_lines_since  # type: ignore[method-assign]
+    sess.prover.store_lines_since = store_lines_since  # type: ignore[method-assign]
     monkeypatch.setattr(fill_lemmas, "lemma_records", dies)
     real = memory_hooks.check_prover_dead
     monkeypatch.setattr(memory_hooks, "check_prover_dead", lambda s: bool(getattr(s, "dying", False)) or real(s))

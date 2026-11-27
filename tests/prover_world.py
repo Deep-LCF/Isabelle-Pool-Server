@@ -206,7 +206,7 @@ def make_session(sm: Any, world: World, pid_known: bool = True, sid: str = SID,
                            backend=Backend(world), task_group="default")
     s.acquire_lease(lease)
     if pid_known:
-        s.record_pid(str(world.cur.pid))
+        s.prover.record_pid(str(world.cur.pid))
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
     return s

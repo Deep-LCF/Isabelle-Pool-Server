@@ -121,6 +121,6 @@ def test_a_session_is_seen_alive_at_its_start(monkeypatch: Any) -> None:
     sm.memory.oom_kills = lambda: 7  # type: ignore[method-assign]
     session = asyncio.run(sm._create_session(["Main"], "HOL", lease_id="L"))  # pylint: disable=protected-access
     try:
-        assert session.prover_end_state.oom_seen == 7
+        assert session.prover.prover_end_state.oom_seen == 7
     finally:
         session.close()

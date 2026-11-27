@@ -104,23 +104,23 @@ def _session():
 def test_note_and_clear_sledgehammer_rss():
     s = _session()
     assert (
-        s.memory_fields()["sledgehammer_mb"] == 0.0
-        and s.memory_fields()["sledgehammer_peak_mb"] == 0.0
+        s.prover.memory_fields()["sledgehammer_mb"] == 0.0
+        and s.prover.memory_fields()["sledgehammer_peak_mb"] == 0.0
     )
-    s.note_sledgehammer_rss(1500 * 1024**2, shared_with=1, now=5.0)
-    f = s.memory_fields()
+    s.prover.note_sledgehammer_rss(1500 * 1024**2, shared_with=1, now=5.0)
+    f = s.prover.memory_fields()
     assert (
         f["sledgehammer_mb"] == 1500.0
         and f["sledgehammer_peak_mb"] == 1500.0
         and f["sledgehammer_shared_with"] == 1
     )
-    s.note_sledgehammer_rss(700 * 1024**2, shared_with=0, now=6.0)
+    s.prover.note_sledgehammer_rss(700 * 1024**2, shared_with=0, now=6.0)
     assert (
-        s.memory_fields()["sledgehammer_mb"] == 700.0
-        and s.memory_fields()["sledgehammer_peak_mb"] == 1500.0
+        s.prover.memory_fields()["sledgehammer_mb"] == 700.0
+        and s.prover.memory_fields()["sledgehammer_peak_mb"] == 1500.0
     )
-    s.clear_sledgehammer_rss()
-    f = s.memory_fields()
+    s.prover.clear_sledgehammer_rss()
+    f = s.prover.memory_fields()
     assert (
         f["sledgehammer_mb"] == 0.0
         and f["sledgehammer_peak_mb"] == 1500.0
@@ -155,14 +155,14 @@ def test_tracker_attributes_samples_and_clears(monkeypatch):
     async def go():
         async with mgr.atp.track_sledgehammer(s):
             await asyncio.sleep(0.1)
-            mid = s.memory_fields()
+            mid = s.prover.memory_fields()
         return mid
 
     mid = asyncio.run(go())
     assert (
         mid["sledgehammer_peak_mb"] == 300.0 and mid["sledgehammer_shared_with"] == 1
     )  # two in flight
-    end = s.memory_fields()
+    end = s.prover.memory_fields()
     assert (
         end["sledgehammer_mb"] == 0.0
         and end["sledgehammer_peak_mb"] == 300.0
@@ -173,7 +173,7 @@ def test_tracker_attributes_samples_and_clears(monkeypatch):
 def test_sample_walks_the_gateway_tree_and_excludes_provers(tmp_path, monkeypatch):
     monkeypatch.setattr(mm, "_PROC_ROOT", str(_fake_proc(tmp_path, PROCS)))
     s = _session()
-    s.ml_pid = 654
+    s.prover.ml_pid = 654
     import threading
 
     mgr = SessionManager()
@@ -190,7 +190,7 @@ def test_facts_row_and_memory_route_fields():
     from server.app.memory.memory_policy import session_facts_row
 
     s = _session()
-    s.note_sledgehammer_rss(1234 * 1024**2, shared_with=1)
+    s.prover.note_sledgehammer_rss(1234 * 1024**2, shared_with=1)
     row = session_facts_row(s, now=0.0)
     assert row["sledgehammer_mb"] == 1234.0 and row["sledgehammer_shared_with"] == 1
     assert {
@@ -228,14 +228,14 @@ def test_cancelled_step_keeps_attribution_until_the_solvers_end(monkeypatch):
             provers="",
         )
         await asyncio.sleep(0.08)
-        assert s.memory_fields()["sledgehammer_mb"] == 50.0
+        assert s.prover.memory_fields()["sledgehammer_mb"] == 50.0
         mgr.fill.cancel_job_nowait(s.session_id)
         await asyncio.sleep(0.05)  # task cancelled, the 0.3 s "solver" still runs
         assert job.task.done() or job.task.cancelled() or job.cancelled
-        assert s.memory_fields()["sledgehammer_mb"] == 50.0  # still attributed
+        assert s.prover.memory_fields()["sledgehammer_mb"] == 50.0  # still attributed
         assert mgr.slots.running == 1  # and the slot still taken
         await asyncio.sleep(0.4)
-        assert s.memory_fields()["sledgehammer_mb"] == 0.0
+        assert s.prover.memory_fields()["sledgehammer_mb"] == 0.0
         assert mgr.slots.running == 0
 
     asyncio.run(go())

@@ -119,13 +119,13 @@ def _final_load_dies(monkeypatch: Any, via_discard: bool) -> Any:
         real = memory_hooks.check_prover_dead
         monkeypatch.setattr(memory_hooks, "check_prover_dead",
                             lambda s: bool(getattr(s, "pass2", False)) or real(s))
-        plain_lines = sess.store_lines_since
+        plain_lines = sess.prover.store_lines_since
 
         def lines(since: float) -> List[str]:
             order.append("store_line")
             return plain_lines(since)
 
-        sess.store_lines_since = lines  # type: ignore[method-assign]
+        sess.prover.store_lines_since = lines  # type: ignore[method-assign]
     else:
         real_hooks = fill_stages.run_with_memory_hooks
 
@@ -158,7 +158,7 @@ def test_mcp5_4_the_line_is_read_before_the_discard_and_the_job_names_it(monkeyp
     body = job.to_dict()
     assert discards == ["prover_died"]
     assert order.index("store_line") < order.index("discard")  # read before the discard
-    assert sess.store_lines_since(0.0)
+    assert sess.prover.store_lines_since(0.0)
     fc = body["final_check"]
     assert fc["cause"] == "memory_error" and "ran out of memory" in fc["reason"]
     assert STORE in fc["reason"] and fc["status"] == "not_confirmed"  # Poly/ML's line is named

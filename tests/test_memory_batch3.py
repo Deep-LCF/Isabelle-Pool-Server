@@ -7,6 +7,8 @@ No Isabelle: fake cgroup / meminfo files, stub sessions and managers.
 
 from __future__ import annotations
 
+import functools
+
 import contextlib
 from types import SimpleNamespace
 import asyncio
@@ -23,6 +25,7 @@ from server.app.memory import memory_monitor as mm
 from server.app.memory import memory_policy as mp
 from server.app.sessions.session_manager import SessionManager
 from server.app.memory import memory_plan
+from tests.prover_fakes import prover_of
 
 MB = 1024**2
 
@@ -72,6 +75,7 @@ def _manager(snap, enabled=True):
 
 
 class _S:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
     def __init__(self, rss_mb=None, leased=False, in_use=False):
         self.session_id = uuid.uuid4()
         self.rss_bytes = None if rss_mb is None else int(rss_mb * MB)
@@ -118,7 +122,7 @@ def test_relief_evicts_largest_first_and_never_leased(monkeypatch):
     sm.memory_management_enabled = True
     a, b, c, l = _S(300), _S(2000), _S(800), _S(9000, leased=True)
     for s in (a, b, c, l):
-        s.on_close = lambda s=s: reading.update(mb=reading["mb"] - (s.rss_bytes or 0) / MB)
+        s.on_close = lambda s=s: reading.update(mb=reading["mb"] - (s.prover.rss_bytes or 0) / MB)
         sm._lru[s.session_id] = s
     memory_plan.relieve_unless_running(sm, "test", "sweep")
     assert b.closed and c.closed and not a.closed and not l.closed

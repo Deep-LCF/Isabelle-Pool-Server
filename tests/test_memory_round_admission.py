@@ -17,6 +17,8 @@
 """
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import threading
 import time
@@ -28,6 +30,7 @@ import pytest
 from server.app.core.config import Memory
 from server.app.memory import memory_monitor as mm
 from server.app.memory import memory_plan, safety_net
+from tests.prover_fakes import prover_of
 
 MB = 1024 * 1024
 LIMIT_MB = 14336  # 85 %: 12185.6 MB; the floor 512 MB
@@ -70,6 +73,7 @@ class _Gateway:
 class _Idle:
     """An idle pool session whose close returns after its prover's exit: the reading has dropped
     by its RSS when ``close`` returns."""
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
 
     def __init__(self, rss_mb: float, reading: Dict[str, Any], log: Optional[List[str]] = None, *,
                  leased: bool = False, in_use: bool = False, fail_close: bool = False) -> None:

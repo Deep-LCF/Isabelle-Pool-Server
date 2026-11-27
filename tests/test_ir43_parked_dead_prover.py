@@ -6,6 +6,8 @@ sweep; only the /proc scan is stubbed (the prover's pid is gone)."""
 
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import threading
 import time
@@ -20,9 +22,11 @@ from server.app.smallstep import session_ops
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.memory.prover_records import ProverEndState
 from server.app.sessions.session_manager import SessionManager
+from tests.prover_fakes import prover_of
 
 
 class _Sess:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
     def __init__(self) -> None:
         self.session_id, self.ml_pid, self.n = "s1", 4242, 0
         self.waiting_for_slot = False  # an operation parked for a slot sets it (session_ops)

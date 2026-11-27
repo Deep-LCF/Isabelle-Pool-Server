@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import functools
+
 import asyncio
 from types import SimpleNamespace
 from typing import Any, List
@@ -18,6 +20,7 @@ import pytest
 from server.app.core.config import Server
 from server.app.errors import StrictRefused
 from server.app.fill import fill_sorries as fs
+from tests.prover_fakes import prover_of
 from server.app.fill import fill_splits
 from server.app.fill import fill_stages as st
 from server.app.smallstep import session_ops
@@ -37,6 +40,7 @@ def test_ir53_an_outdated_probe_skips_the_target_with_a_reason() -> None:
 
 def test_ir53_an_outdated_step_is_skipped_not_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     class S:
+        prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
         fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         def sledgehammer_at_command(self, *a: Any, **k: Any) -> Any:
             return OUTDATED

@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import threading
 from collections import OrderedDict
@@ -27,6 +29,7 @@ from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.sessions.session_manager import SessionManager
 
 from test_session_ops import _Counted, _op
+from tests.prover_fakes import prover_of
 
 
 def test_ir31_a_session_is_in_use_while_its_operation_waits_for_a_slot() -> None:
@@ -90,6 +93,7 @@ def test_ir31_the_interactive_slot_wait_is_bounded() -> None:
 
 def test_srv34_nit_a_pid_that_changed_during_the_scan_is_not_judged(monkeypatch: pytest.MonkeyPatch) -> None:
     class _S:
+        prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
         in_use = False
         ml_pid: Any = 111
 
@@ -103,7 +107,7 @@ def test_srv34_nit_a_pid_that_changed_during_the_scan_is_not_judged(monkeypatch:
 
     def scan(pids: Any) -> dict:
         assert pids == {111}
-        sess.ml_pid = 222  # a reset swaps the prover while /proc is scanned
+        sess.prover.ml_pid = 222  # a reset swaps the prover while /proc is scanned
         return {}  # 111 is gone
 
     mgr = SessionManager()  # the pool the death scan runs on

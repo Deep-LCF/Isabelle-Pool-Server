@@ -5,6 +5,8 @@ No Isabelle: fake backends and dependency overrides."""
 
 from __future__ import annotations
 
+import functools
+
 import contextlib
 from types import SimpleNamespace
 import concurrent.futures
@@ -20,6 +22,7 @@ from server.app.automation import sledgehammer_results as sc
 from server.app.fill.fill_queries import FillQueries
 from server.app.sessions.session_class import MemoryAwareSession
 from server.app.memory.prover_records import ProverEndState
+from tests.prover_fakes import prover_of
 
 SID = "11111111-1111-1111-1111-111111111111"
 LEASE = {"X-Lease-Id": "lease-1"}
@@ -152,6 +155,7 @@ class _Monitor:
 
 
 class _Session:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
     session_id = uuid.UUID(SID)
     field = "HOL"
     leased = True

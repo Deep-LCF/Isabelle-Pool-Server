@@ -43,7 +43,7 @@ class _Mon:
 
 def _setup(tier: str = "warning") -> Any:
     s = _session()
-    s.record_heap(HEAP)
+    s.prover.record_heap(HEAP)
     mgr = _Manager(s)
     mgr.memory = _Mon(tier)
     return s, mgr

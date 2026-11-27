@@ -129,7 +129,7 @@ class GatewayLife:
             for sid, held in list(self.pool._lru.items()):  # a job's last state to its lease (FILLEND6-5)
                 verdict = judge(Record(gateway_end="replaced", gateway_cause=cause,
                                        gateway_memory=memory, gateway_killed=killed,
-                                       oom_before=held.prover_end_state.oom_seen,
+                                       oom_before=held.prover.prover_end_state.oom_seen,
                                        oom_after=oom_now),
                                 Trigger("the gateway's replacement", ran=False), Facts())
                 self.pool.note_ended(sid, verdict.why, getattr(held, "lease_id", None),

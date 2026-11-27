@@ -164,7 +164,7 @@ def test_every_field_of_a_server_built_fill_404_reaches_the_agent(api: Any,  # n
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)
+    s.prover.prover_end_state.seen_alive(0)
     s.fill_queries.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
         "found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
     s.fill_queries.fill_check_at_command = lambda *a, **k: {  # type: ignore[method-assign]

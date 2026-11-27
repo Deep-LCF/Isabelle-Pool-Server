@@ -4,6 +4,8 @@ facts as fields; the Isar retry's own memory error is the row's;
 a split-pass reload that timed out ends the pass."""
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import time
 import uuid
@@ -21,6 +23,7 @@ from server.app.smallstep.internal_models import SmallStepExecuteResult
 from tests.test_fill_stages import _Manager, _Session, _job, run
 from tests.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
 from tests.test_prover_death_routes import EVENTS, Event, Prover, _manager, _session
+from tests.prover_fakes import prover_of
 
 
 def test_a_fill_helper_whose_prover_died_in_its_load_is_discarded_not_pooled() -> None:
@@ -102,6 +105,7 @@ def test_a_split_reload_that_timed_out_ends_the_pass(monkeypatch: Any) -> None:
     r.replacement = fill_splits.split_skeleton(2)
 
     class S:
+        prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
         last_chunk_report = None
 
         def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
@@ -139,6 +143,7 @@ def test_a_split_reload_that_timed_out_with_its_record_read_says_no_unread(
     r.replacement = fill_splits.split_skeleton(2)
 
     class S:
+        prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
         last_chunk_report = None
 
         def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
@@ -205,7 +210,7 @@ def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
                                 dependency_key="k", wrapper_theory=None, session_field="HOL",
                                 backend=W.Backend(help_world), task_group="default")
     helper.acquire_lease("lease-h")
-    helper.record_pid("2000")
+    helper.prover.record_pid("2000")
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[helper.session_id] = helper  # pylint: disable=protected-access
 
@@ -249,7 +254,7 @@ def _hosted(sm: Any, world: Any, sid: Any = None, lease: str = "lease-h") -> Any
                            loaded_theories=["x"], dependency_key="k", wrapper_theory=None,
                            session_field="HOL", backend=W.Backend(world), task_group="default")
     s.acquire_lease(lease)
-    s.record_pid(str(world.cur.pid))
+    s.prover.record_pid(str(world.cur.pid))
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
     return s

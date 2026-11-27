@@ -58,9 +58,7 @@ class AtpAttribution:
                 rss = await asyncio.to_thread(self.sample_sledgehammer_rss)
                 if rss:
                     running = max(1, int(slots.running))
-                    note = getattr(session, "note_sledgehammer_rss", None)
-                    if note is not None:
-                        note(int(rss), running - 1)
+                    session.prover.note_sledgehammer_rss(int(rss), running - 1)
                 try:
                     await asyncio.wait_for(stop.wait(), timeout=Memory.FILL_SAMPLE_S)
                 except asyncio.TimeoutError:
@@ -81,6 +79,4 @@ class AtpAttribution:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
             if not cancelled:
-                clear = getattr(session, "clear_sledgehammer_rss", None)
-                if clear is not None:
-                    clear()
+                session.prover.clear_sledgehammer_rss()

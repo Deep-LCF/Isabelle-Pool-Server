@@ -17,6 +17,7 @@ import pytest
 from server.app.api.v1 import deps
 from server.app.automation.sledgehammer_results import SH_PROVED
 from server.app.fill import fill_sorries as fs
+from tests.prover_fakes import prover_of
 from server.app.smallstep import session_ops
 
 
@@ -53,6 +54,7 @@ def _session() -> Any:
     s = SimpleNamespace(session_id="s1", **_OPS, sledgehammer_at_command=lambda *a, **k: {
         "subgoals": 1, "results": ["Try this: by simp (1 ms)", "outcome=some", "method=by simp"]})
     s.fill_queries = s  # the session and its fill queries, in one fake
+    s.prover = prover_of(s)  # its prover's memory (tests/prover_fakes.py)
     return s
 
 

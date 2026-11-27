@@ -53,8 +53,7 @@ POOL_WHY = "the server closed it to make room in the pool for a new session: it 
 def size_bytes(session: Any) -> int:
     """What closing ``session`` frees, as measured: its prover tree's RSS, else its ML heap from
     Isabelle's statistics stream (a host with no ``/proc``), else 0."""
-    for attr in ("rss_bytes", "heap_bytes"):
-        value = getattr(session, attr, None)
+    for value in (session.prover.rss_bytes, session.prover.heap_bytes):
         if isinstance(value, (int, float)) and value > 0:
             return int(value)
     return 0

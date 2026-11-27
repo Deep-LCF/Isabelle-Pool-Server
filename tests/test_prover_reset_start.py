@@ -35,7 +35,7 @@ def _setup(monkeypatch: Any, reset: Any = None, oom_rises: bool = False) -> Any:
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)  # seen alive before the call (its pid known)
+    s.prover.prover_end_state.seen_alive(0)  # seen alive before the call (its pid known)
 
     def start_fails() -> None:  # the old prover stops (rc 0), the new one's start raises
         world.cur.die(world.stop_rc)
@@ -109,7 +109,7 @@ def test_the_wire_reads_the_old_prover_after_a_failed_reset(monkeypatch: Any) ->
     world, _sm, s = _setup(monkeypatch)
     with pytest.raises(BackendError):
         s._call_backend(lambda: s.backend.raw.reset(), timeout=5)  # pylint: disable=protected-access
-    rec = prover_records.read(s, s.prover_end_state)
+    rec = prover_records.read(s, s.prover.prover_end_state)
     assert rec.rc == world.stop_rc == 0
 
 

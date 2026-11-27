@@ -1,5 +1,3 @@
 ScratchPoolMixin.client
 ScratchPoolMixin.registry
-SessionMemoryMixin.backend
-SessionMemoryMixin.status
 

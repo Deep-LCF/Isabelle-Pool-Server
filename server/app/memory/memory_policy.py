@@ -50,13 +50,10 @@ def session_facts_row(session: Any, now: float) -> Dict[str, Any]:
         "leased": bool(session.leased),
         "in_use": bool(session.in_use),
         "idle_s": round(max(0.0, now - float(session.last_activity)), 1),
-        "rss_mb": _mb(getattr(session, "rss_bytes", None)),
-        "heap_mb": _mb(getattr(session, "heap_bytes", None)),
-        "sledgehammer_mb": _mb(getattr(session, "sledgehammer_rss_bytes", 0) or 0)
-        or 0.0,
-        "sledgehammer_shared_with": int(
-            getattr(session, "sledgehammer_shared_with", 0) or 0
-        ),
+        "rss_mb": _mb(session.prover.rss_bytes),
+        "heap_mb": _mb(session.prover.heap_bytes),
+        "sledgehammer_mb": _mb(session.prover.sledgehammer_rss_bytes or 0) or 0.0,
+        "sledgehammer_shared_with": int(session.prover.sledgehammer_shared_with or 0),
         "background_since": getattr(session, "background_since", None),  # SRV-23 (C4)
     }
 
@@ -138,22 +135,22 @@ class MemoryPolicy:
                 refresh_memory(session, now)
             except Exception:  # pylint: disable=broad-exception-caught  # never fails the sweep
                 logger.exception("memory read failed session_id=%s", getattr(session, "session_id", "?"))
-        pairs = [(sid, s) for sid, s in self.host.pool_snapshot() if getattr(s, "ml_pid", None)]
-        scanned = {sid: s.ml_pid for sid, s in pairs}  # the pids the /proc scan looks at
+        pairs = [(sid, s) for sid, s in self.host.pool_snapshot() if s.prover.ml_pid]
+        scanned = {sid: s.prover.ml_pid for sid, s in pairs}  # the pids the /proc scan looks at
         tree = rss_tree(set(scanned.values()))
         oom = prover_records.oom_count(self.host)  # the count of this sweep's sightings
         dead = []
         for sid, session in pairs:
             if mid_operation(session):  # a reset replaces the prover (a parked step runs none),
                 continue  # so its old pid is gone (SRV-34); the request's own check judges it
-            if session.ml_pid is None or session.ml_pid != scanned[sid]:
+            if session.prover.ml_pid is None or session.prover.ml_pid != scanned[sid]:
                 continue  # a reset began and ended inside the scan (reviewer C): next sweep
             rss = tree.get(scanned[sid])
             # prover_alive is start-time aware: a reused pid is NOT the session's poly.
-            if rss is None or session.prover_alive() is False:
+            if rss is None or session.prover.prover_alive() is False:
                 dead.append(sid)
             else:
-                session.set_rss(rss, now)
+                session.prover.set_rss(rss, now)
                 memory_hooks.seen_alive(session, self.host, oom)
         dead = [sid for sid in dead if self.host.discard_dead(sid, idle_only=True)]
         return {"sampled": len(pairs) - len(dead), "dead": len(dead)}
@@ -163,7 +160,7 @@ class MemoryPolicy:
         """Pool RSS totals in MB, split by lease state (metrics S5)."""
         leased = unleased = 0
         for s in sessions:
-            rss = getattr(s, "rss_bytes", None) or 0
+            rss = s.prover.rss_bytes or 0
             if s.leased:
                 leased += rss
             else:

@@ -135,12 +135,12 @@ def _session(sm: SessionManager, p: Prover) -> MemoryAwareSession:
                            dependency_key="k", wrapper_theory=None, session_field="HOL",
                            backend=_Backend(), task_group="default")
     s.acquire_lease("lease-1")
-    s.ml_pid = 999  # the pid is known: /proc is the liveness read (here: the fake's)
-    s.prover_alive = lambda: p.alive  # type: ignore[method-assign]
-    s.prover_running = lambda: p.alive  # type: ignore[method-assign]  # never dying in this fake
-    s.store_lines_since = p.store_lines_since  # type: ignore[method-assign,assignment]
-    s.prover_end = p.prover_end  # type: ignore[method-assign,assignment]
-    s.read_memory = lambda now=None: False  # type: ignore[method-assign]
+    s.prover.ml_pid = 999  # the pid is known: /proc is the liveness read (here: the fake's)
+    s.prover.prover_alive = lambda: p.alive  # type: ignore[method-assign]
+    s.prover.prover_running = lambda: p.alive  # type: ignore[method-assign]  # never dying in this fake
+    s.prover.store_lines_since = p.store_lines_since  # type: ignore[method-assign,assignment]
+    s.prover.prover_end = p.prover_end  # type: ignore[method-assign,assignment]
+    s.prover.read_memory = lambda now=None: False  # type: ignore[method-assign]
     raw = s.backend.raw
     raw.current_thy_name_string = lambda: "T"
     ev = p.ev

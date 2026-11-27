@@ -6,6 +6,8 @@ No Isabelle backend needed.
 """
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import threading
 import types
@@ -15,6 +17,7 @@ import pytest
 
 from server.app.core.config import Server
 from server.app.sessions.session_manager import SessionManager
+from tests.prover_fakes import prover_of
 from mcp_servers.lsp.pool import LspPool
 from test_mcp_lsp_server import FakeClient
 
@@ -23,6 +26,7 @@ from test_mcp_lsp_server import FakeClient
 
 
 class _FakeSession:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
     def __init__(self, lease_id="lease-abc"):
         self.created_at = 0.0
         self.last_activity = 0.0

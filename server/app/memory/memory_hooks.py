@@ -76,7 +76,7 @@ class Call:
 def window(session: Any) -> Optional[float]:
     """The start of the session's last hooked call, taken inside its operation: the window of
     that call's own Poly/ML lines (None before any hooked call)."""
-    state: ProverEndState = session.prover_end_state
+    state: ProverEndState = session.prover.prover_end_state
     return state.call_began
 
 
@@ -93,7 +93,7 @@ def seen_alive(session: Any, manager: MonitorHost, oom_count: Optional[int] = No
     the kernel raises the count before its kill) is the baseline of a later kill."""
     count = prover_records.oom_count(manager) if oom_count is None else oom_count
     if prover_seen_alive(session):
-        session.prover_end_state.seen_alive(count)
+        session.prover.prover_end_state.seen_alive(count)
 
 
 #: ``Popen.returncode`` of a JVM killed by signal 9 (directly, or through its launcher's shell).
@@ -110,7 +110,7 @@ def gateway_ended(session: Any, manager: HookHost) -> Optional[Record]:
     rc = gw.process.returncode
     return Record(gateway_end="exited", gateway_cause=exit_cause(rc),
                   gateway_killed=rc in GATEWAY_KILLED_CODES,
-                  oom_before=session.prover_end_state.oom_seen,
+                  oom_before=session.prover.prover_end_state.oom_seen,
                   oom_after=prover_records.oom_count(manager))
 
 
@@ -118,7 +118,7 @@ def record_of(session: Any, manager: HookHost, window: Optional[float] = None) -
     """The session's end record, read once and kept on the session (the first read wins): the
     gateway's end when its process has exited, else the dead prover's records. Blocks (bounded):
     a worker thread, before the session is discarded."""
-    state: ProverEndState = session.prover_end_state
+    state: ProverEndState = session.prover.prover_end_state
     if state.record is None:
         try:
             state.record = gateway_ended(session, manager) or prover_records.read(
@@ -139,7 +139,7 @@ def judged(session: Any, manager: HookHost, trigger: Trigger) -> Verdict:
     memory = facts_now(manager)
     verdict = judge(record, trigger, Facts(tier=memory.get("state"), memory=memory,
                                            probe=probe_facts(session)))
-    session.prover_end_state.verdict = verdict  # the discard tells the same end
+    session.prover.prover_end_state.verdict = verdict  # the discard tells the same end
     return verdict
 
 
@@ -169,7 +169,7 @@ def run_with_memory_hooks(
     ``(result, override)`` where ``override`` is ``"session_poisoned"`` or None (``result`` None
     then); a prover found ended raises the judged answer. Call it in the operation's thread."""
     began, oom_start = time.time(), prover_records.oom_count(session_manager)
-    state: ProverEndState = session.prover_end_state
+    state: ProverEndState = session.prover.prover_end_state
     state.call_began = began
     trigger = Trigger(what=call.what, reports=call.reports, since=began, ran=False)
     if prover_dead(session):

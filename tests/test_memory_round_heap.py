@@ -67,29 +67,29 @@ def _session(raw: Any) -> Any:
 def test_a_session_has_its_heap_from_the_stream_with_no_theory_begun():
     s = _session(_Raw())
     now = time.time()
-    assert s.read_memory(now) is True
-    assert s.heap_bytes == 524288000 and s.heap_mb == 500.0
-    assert s.ml_heap["full_GCs"] == 3 and "age_ms" not in s.ml_heap
-    assert abs(s.heap_sampled_at - (now - 0.2)) < 1e-6  # the post's own time
-    assert s.ml_pid == 4242
+    assert s.prover.read_memory(now) is True
+    assert s.prover.heap_bytes == 524288000 and s.prover.heap_mb == 500.0
+    assert s.prover.ml_heap["full_GCs"] == 3 and "age_ms" not in s.prover.ml_heap
+    assert abs(s.prover.heap_sampled_at - (now - 0.2)) < 1e-6  # the post's own time
+    assert s.prover.ml_pid == 4242
 
 
 def test_the_pid_is_read_once_and_again_only_for_a_new_prover():
     raw = _Raw()
     s = _session(raw)
-    s.read_memory()
-    s.read_memory()
+    s.prover.read_memory()
+    s.prover.read_memory()
     assert raw.calls.count("ml_pid") == 1 and raw.calls.count("ml_heap") == 2
-    s.forget_prover()  # a reset started a new prover
-    assert s.ml_pid is None and s.heap_bytes is None
+    s.prover.forget()  # a reset started a new prover
+    assert s.prover.ml_pid is None and s.prover.heap_bytes is None
     raw.pid = "5151"
-    s.read_memory()
-    assert s.ml_pid == 5151 and raw.calls.count("ml_pid") == 2
+    s.prover.read_memory()
+    assert s.prover.ml_pid == 5151 and raw.calls.count("ml_pid") == 2
 
 
 def test_no_heap_posted_yet_is_no_sample():
     s = _session(_Raw(heap=""))
-    assert s.read_memory() is False and s.heap_bytes is None and s.mem_sampled_at == 0.0
+    assert s.prover.read_memory() is False and s.prover.heap_bytes is None and s.prover.mem_sampled_at == 0.0
 
 
 def test_the_overlay_probe_is_gone():
@@ -100,7 +100,7 @@ def test_the_overlay_probe_is_gone():
     assert not hasattr(Memory, "PROBE_MIN_INTERVAL_S")
     from server.app.memory import session_memory  # noqa: PLC0415
     for name in ("maybe_probe_mem", "record_mem_stats"):
-        assert not hasattr(session_memory.SessionMemoryMixin, name), name
+        assert not hasattr(session_memory.ProverMemory, name), name
     assert not hasattr(session_memory, "probe_memory")
     ml = (ROOT / "server/repl/src/ml/REPL.ML").read_text()
     assert "isabelle_pool_server_mem\"" not in ml and "mem_stats" not in ml
@@ -132,7 +132,7 @@ def test_a_create_reads_the_pid_and_the_heap_at_once():
         return await sm._create_session(["Main"], "HOL", lease_id="L1")  # pylint: disable=protected-access
 
     s = asyncio.run(go())
-    assert s.ml_pid == 4242 and s.heap_mb == 500.0
+    assert s.prover.ml_pid == 4242 and s.prover.heap_mb == 500.0
     rows = [r for r in sm.memory_policy.memory_facts(sm.memory.read())["leased"] if r["session_id"] == str(s.session_id)]
     assert rows and rows[0]["heap_mb"] == 500.0
 
@@ -144,14 +144,14 @@ def test_the_sweep_reads_every_idle_sessions_heap():
     for s in (a, b):
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
     sm.memory_policy.sample_sessions_rss()
-    assert a.heap_mb == 100.0 and b.heap_mb == 500.0
+    assert a.prover.heap_mb == 100.0 and b.prover.heap_mb == 500.0
 
 
 def test_the_relief_sizes_a_session_by_rss_else_its_heap():
     s = _session(_Raw(pid=""))
-    s.read_memory()
-    assert s.rss_bytes is None and memory_plan.size_bytes(s) == 524288000
-    s.set_rss(700 * MB)
+    s.prover.read_memory()
+    assert s.prover.rss_bytes is None and memory_plan.size_bytes(s) == 524288000
+    s.prover.set_rss(700 * MB)
     assert memory_plan.size_bytes(s) == 700 * MB
 
 
@@ -170,7 +170,7 @@ def test_a_create_reads_its_provers_rss_at_once(tmp_path, monkeypatch):
         return await sm._create_session(["Main"], "HOL", lease_id="L1")  # pylint: disable=protected-access
 
     s = asyncio.run(go())
-    assert s.rss_mb == 700.0
+    assert s.prover.rss_mb == 700.0
 
 
 def test_a_create_ranks_its_prover_once_its_lease_is_attached(monkeypatch):

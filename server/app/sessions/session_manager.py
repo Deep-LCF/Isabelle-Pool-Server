@@ -331,7 +331,7 @@ class SessionManager:
         # it to a closing thread with no await, so no prover is left running.
         try:
             await asyncio.to_thread(refresh_memory, session)
-            await asyncio.to_thread(session.read_rss)
+            await asyncio.to_thread(session.prover.read_rss)
             await asyncio.to_thread(memory_hooks.seen_alive, session, self)  # the first sighting
         except BaseException:
             self.reaper.close_unregistered_soon(session, tag)
@@ -429,7 +429,7 @@ class SessionManager:
         if reason in ("prover_died", "session_poisoned"):
             with self._lock:
                 held = self._lru.get(session_id)
-            verdict = held.prover_end_state.verdict if held is not None else None
+            verdict = held.prover.prover_end_state.verdict if held is not None else None
             if verdict is not None:  # a call judged this end: the next 404 says the same
                 why = verdict.why
             elif held is not None and not (idle_only and mid_operation(held)):
@@ -458,7 +458,7 @@ class SessionManager:
             "discarding dead session session_id=%s reason=%s pid=%s",
             session_id,
             reason,
-            getattr(session, "ml_pid", None),
+            session.prover.ml_pid,
         )
         try:
             session.close()
@@ -649,7 +649,7 @@ class SessionManager:
     def prover_pids(self) -> List[int]:
         """The known provers' pids, read under the pool's lock."""
         with self._lock:
-            return [pid for s in self._lru.values() if (pid := getattr(s, "ml_pid", None))]
+            return [pid for s in self._lru.values() if (pid := s.prover.ml_pid)]
 
     async def verify_big_step_build(
         self,

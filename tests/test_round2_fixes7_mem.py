@@ -13,6 +13,8 @@ behaviour before the replacement round and failed on ``ca3927d``, are kept as th
 """
 from __future__ import annotations
 
+import functools
+
 import time
 import uuid
 from typing import Any, Dict, Optional
@@ -20,6 +22,7 @@ from typing import Any, Dict, Optional
 from server.app.memory import memory_monitor as mm
 from server.app.memory import memory_plan
 from tests.test_memory_batch3 import _FakeGateway, _FakeRaw, _monitor
+from tests.prover_fakes import prover_of
 
 MB = 1024 * 1024
 LIMIT_MB = 14336  # 85 %: 12185.6 MB; floor 512 MB
@@ -34,6 +37,7 @@ class _NoWaitGateway(_FakeGateway):
 class _Idle:
     """An idle unleased pool session. ``rss_mb``: its counted RSS (None: never sampled).
     ``frees_mb``: what its close really frees (the prover's exit; the reading drops at once)."""
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
 
     def __init__(self, rss_mb: Optional[float], frees_mb: float, reading: Dict[str, float]) -> None:
         self.session_id = uuid.uuid4()

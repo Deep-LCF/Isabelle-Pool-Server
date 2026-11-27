@@ -4,6 +4,8 @@ its own schedule, Isabelle prunes old document versions (``headless_prune_delay`
 gateway JVM keeps only its launch-time uncommit delay. ``docs/MEMORY.md``, "No GC lever"."""
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import importlib
 import inspect
@@ -17,6 +19,7 @@ import pytest
 
 from server.app.gateway import repl_backend_gateway
 from server.app.smallstep.session import SessionStatus
+from tests.prover_fakes import prover_of
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -58,6 +61,7 @@ class _Raw:
 
 class _Idle:
     """An idle, unleased session that has been idle for a long time, with a large heap."""
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
 
     status = SessionStatus.ACTIVE
     leased = False

@@ -69,7 +69,7 @@ def client() -> Any:
                            dependency_key="k", wrapper_theory=None, session_field="HOL",
                            backend=backend, task_group="default")
     s.entered_thy = "T"
-    s.mem_sampled_at = float("inf")
+    s.prover.mem_sampled_at = float("inf")
     app.dependency_overrides[get_session_manager] = lambda: _Manager(s)
     app.dependency_overrides[get_heap_pool] = lambda: _HeapPool()
     yield TestClient(app, raise_server_exceptions=False)

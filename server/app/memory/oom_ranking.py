@@ -205,7 +205,7 @@ def session_class(session: Any) -> str:
 def rank_session(session: Any) -> bool:
     """The session's prover gets its class's value (no-op until the prover's pid is known)."""
     try:
-        return apply(getattr(session, "ml_pid", None), session_class(session))
+        return apply(session.prover.ml_pid, session_class(session))
     except Exception:  # pylint: disable=broad-exception-caught
         return False
 
@@ -246,7 +246,7 @@ def rank_pool(manager: RankHost) -> None:
         known = []
         for session in sessions:
             rank_session(session)
-            pid = getattr(session, "ml_pid", None)
+            pid = session.prover.ml_pid
             if isinstance(pid, int):
                 known.append(pid)
         if _state["gateway_pid"] is not None:

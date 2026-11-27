@@ -132,9 +132,8 @@ class StoreRead:
 def _lines(session: Any, since: float) -> Optional[List[PolyLine]]:
     """Poly/ML's lines at or after ``since`` (epoch s), with their own times; None when the
     record could not be read."""
-    read = getattr(session, "store_lines_since", None)
     try:
-        got = read(since) if callable(read) else None
+        got = session.prover.store_lines_since(since)
     except Exception:  # pylint: disable=broad-exception-caught
         got = None
     if got is None:
@@ -190,8 +189,7 @@ def read(session: Any, state: ProverEndState, manager: Optional["MonitorHost"] =
     the count of the prover's last sighting alive (``state.oom_seen``). ``window``: the start of
     the call that found the end. Blocks (bounded): call it in a worker thread, before the
     session is discarded."""
-    end = getattr(session, "prover_end", None)
-    got = end() if callable(end) else None
+    got = session.prover.prover_end()
     rc, text = got if got is not None else (None, "")
     lines = _lines(session, state.started_at)
     if rc == POLY_EXIT_RC and lines is not None and not any(EXIT_LINE in ln.text for ln in lines):
