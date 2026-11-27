@@ -62,8 +62,8 @@ Claude Desktop takes the same block under `mcpServers` in
 `%APPDATA%\Claude\claude_desktop_config.json` (Windows); Cursor in
 `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (global). For your own
 agent loop, spawn `python -m mcp_servers.stepwise.app` (or `.lsp.app`) over
-stdio with those two variables; `evaluation/MCP-comparison/common/mcp_client.py`
-is a minimal working example with the `mcp` Python SDK.
+stdio with those two variables; the evaluation repository's
+`evaluation/MCP-comparison/common/mcp_client.py` is a minimal working example with the `mcp` Python SDK.
 
 ## Option B: streamable-HTTP (remote server, several agents)
 

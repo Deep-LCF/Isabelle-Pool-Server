@@ -134,19 +134,18 @@ Async HTTP client for end-users. Provides high-level workflows for session creat
   - Big-step: verify_bigstep_text(), verify_bigstep_file()
   - Checkpointing: checkpoint_session(), rollback_to_checkpoint()
 
-### Evaluation & Benchmarking: evaluation/
+### Evaluation & Benchmarking: a repository of its own
 
-Suite of benchmarking scripts comparing server performance against an in-process baseline (code removed 2026-11-10; its runs remain in results/) and qIsabelle.
-
-**Scripts in evaluation/scripts/:**
-- process.py - Preprocessing: normalize Analysis-style imports to fully qualified HOL-Analysis.<Theory> imports
-- clean_example_dir.py - Remove documentation keywords (text, section, subsection) from theory files
-- eval_smallstep_server_client_1_worker_no_reuse.py - Server small-step with fresh session per theory
-- eval_smallstep_server_client_with_reuse.py - Server small-step with pooled session reuse and parallel workers
-- eval_smallstep_qisabelle.py - qIsabelle comparison
-- eval_bigstep_isabelle_build.py - Local isabelle build baseline
-- eval_bigstep_server_client_ver.py - Server big-step verification
-- eval_stats.py, theory_splitter.py - Helper modules for stats and theory splitting
+The benchmark scripts and their consolidated results, the cross-MCP comparison harness, the
+memory-scaling (`memscale`) and training-metrics (`trainmetrics`) experiments moved to a repository
+of their own on 2026-11-27 (round E; built locally beside this one, working name
+`../Isabelle-Pool-Server-evaluation`, with `evaluation/`'s history and the tests of that code). Its
+`README.md` holds the scripts and the evaluation workflow, its `ISSUES.md` the open EVAL rows. It
+imports IPS's client only, installed from an IPS checkout (a path, or a git URL at a commit), and one
+setting names that checkout (`IPS_CHECKOUT`, default `../Isabelle-Pool-Server`) where it starts
+IPS's server or MCP servers or reads its files. Nothing here imports it (`tests/test_dependency_rules.py`).
+A checkout from before the move keeps its untracked data in `evaluation/` (corpora, runs, results;
+ignored, `.gitignore`).
 
 ## Development Workflow
 
@@ -164,7 +163,7 @@ Docker container, Python is the image interpreter at `/usr/local/bin/python`
 python -m venv .venv
 source .venv/bin/activate  # or .venv\Scripts\activate on Windows
 
-# Install dependencies — pyproject.toml is the single list (extras: mcp, eval, dev)
+# Install dependencies — pyproject.toml is the single list (extras: mcp, dev)
 pip install --upgrade pip
 pip install -e ".[mcp,dev]" -e ./client
 
@@ -187,10 +186,10 @@ isabelle scala_build        # after changes under server/repl/src/, then restart
 
 **Python linting & formatting (dev dependencies):**
 ```bash
-pylint server client mcp_servers evaluation  # Lint (ignores venv, import-error, line-too-long)
-black server client mcp_servers evaluation   # Format (line-length=88)
-isort server client mcp_servers evaluation   # Sort imports (profile=black)
-mypy server client mcp_servers evaluation    # Type check (strict=true, disable import-untyped)
+pylint server client mcp_servers  # Lint (ignores venv, import-error, line-too-long)
+black server client mcp_servers   # Format (line-length=88)
+isort server client mcp_servers   # Sort imports (profile=black)
+mypy server client mcp_servers    # Type check (strict=true, disable import-untyped)
 ```
 
 **Tests** (`tests/`, ~380 unit tests, no Isabelle needed — they stub the backend/HTTP layer;
@@ -217,7 +216,7 @@ request, since the step-by-step strict mode is frozen (owner, 2026-11-19). Each 
 targets (strict tests use the main server when it is strict; mode-neutral ones run in the permissive pass). Tests that need a second server,
 an own gateway or a build are `heavy`, skipped unless `ISABELLE_LIVE_HEAVY=1`: an experiment, run only on
 the owner's request, never on the owner's Mac. Run it on an idle local container only. Seeds for pending fixes
-are `xfail(strict=True)` until their fix lands. A test fails when a session it used could not be closed (`LiveSession` asserts its close, waiting out a 409) or when it leaves a prover running (the poly guard kills it and fails the test; TEST-3). Two live modules are corpora: `test_verdict_corpora_live.py` (strict small-step and strict big-step must give every body of `tests/live/verdict_corpus.py` its label — honest, failing, cheats — and agree on agent-written runs; add a cheat there when a review finds one) and `test_features_notebook.py` (runs `examples/features.ipynb` headless against the main server; needs `pip install nbclient ipykernel` in the container, as for pytest). The fill job's deadline tests run on `tests/test_isolation_round.FakeClock` (`time.time` moves only when a fake advances it; round 2 fixes E3), so CPU load cannot change their verdict. One-off smoke scripts still live under
+are `xfail(strict=True)` until their fix lands. A test fails when a session it used could not be closed (`LiveSession` asserts its close, waiting out a 409) or when it leaves a prover running (the poly guard kills it and fails the test; TEST-3). Two live modules are corpora: `test_verdict_corpora_live.py` (strict small-step and strict big-step must give every body of `tests/live/verdict_corpus.py` its label — honest, failing, cheats — and agree on agent-written runs, read from the folder `ISABELLE_LIVE_AGENT_RUNS` names (the evaluation repository's `evaluation/MCP-comparison/runs`; none without it); add a cheat there when a review finds one) and `test_features_notebook.py` (runs `examples/features.ipynb` headless against the main server; needs `pip install nbclient ipykernel` in the container, as for pytest). The fill job's deadline tests run on `tests/test_isolation_round.FakeClock` (`time.time` moves only when a fake advances it; round 2 fixes E3), so CPU load cannot change their verdict. One-off smoke scripts still live under
 `claude-work/<task>/` and are not collected.
 
 ### Code organisation (owner, 2026-11-25)
@@ -443,60 +442,11 @@ server.app.main`) or Prometheus targets show DOWN until it is up.
 
 ### Evaluation Workflow
 
-**No automatic retry (owner, 2026-11-20, round 2 decision 3):** no harness under `evaluation/` sends a refused or failed IPS call again on its own. It records the server's `status`, `error`, `detail`, `state`, `retry` (`trainmetrics.replay.refusal_of`; fields `acquire_refusal`, `create_refusal`, `refusal`, `recovery_refusal`) and goes on; the retry count fields stay, always 0. Whether to retry is the caller's choice. Kept: polls of a running call, waits for a process to come up, T5's budget ladder (the measurement itself). memscale E3's recovery and T6's larger-budget advance wait for `GET /api/v1/memory` to say the call would be admitted (`memscale/admission.py`: poll every 5 s, at most 600 s; a bound reached is not tried), then try once (round 2 fixes B6); both series differ from the runs before `f74d582`. E3 reads `admission.sessions[<heap>].admit` (a heap with no row uses the `HOL` row, else `admission.build`; `recovery_gate.fact` names the row); T6's gate admits whenever the server gives its facts: a step is never refused for memory (the memory round, sub-decision ①; before it, T6 waited for a suspended session at critical). No word, no try: an IPS server without `admission` is refused before a T6 cell, an E3 run and an MCP-comparison run; a system with no memory endpoint gets one try, recorded `ungated` (D4).
-
-**MCP-comparison runs (decision 9, round 2 fixes D1–D6):** each runner start is a run in `runs/<system>[/<variant>]/<run_id>/` (`manifest.json` with status, stop reason, `GET /` facts, `ml_mode`, arbiter rule and config hash; `results.jsonl`, the final files, `logs/`). A preflight (`common/preflight.py`) checks the arbiter server once before the first attempt (`GET /` with `ml_mode`, a known-bad and a known-good probe, one build per distinct problem header; on a light build host only headers whose heaps exist there are probed) and refuses to start otherwise (exit 3); it asks the build host which heaps exist (`GET /api/v1/heaps/available`; `ARBITER_LIGHT_HOST=1|0` overrides, set `1` for a server in the Mac's container) and, on a light host, probes only headers whose heaps exist there (second fix round D6); it reads that listing once, after the two contract probes and before any header probe (HOL counts as there whatever the listing says, EVAL5-1), and on a light host it leaves out each problem whose heap is absent there (owner, 2026-11-23, Q4; fourth fix round C4): recorded in the manifest (`preflight.left_out`: problem, imports, heaps, reason; a resume in its own entry), the run goes on with the rest, `analyze.py` counts it apart (`left out`), never in pass@1, and a run with no problem left is refused (exit 3). Today's default problems: `imo_2019_p1` imports `Complex_Main`, `numbertheory_x5neqy2p4` also `HOL-Computational_Algebra`, whose heap a light host may lack (EVAL5-4). The final file is deleted when an attempt starts, and an attempt that crashes before the agent's first round is `setup_failed` (out of pass@1, counted apart). The arbiter stops a run (exit 2) only on a setup fault: no `retry`, a body that is not JSON, `retry: never`, a 422 on its own input (any error `loc` but `body.theory`), `theory_name_refused`; the stopped attempt is kept unscored (`pending.jsonl`) and `--resume <run_id>` scores it and runs only the missing attempts (refused when the server's facts or the config changed, unless `--allow-changed`; the config hash covers a prompt variant's text and the MCP launch config, hash only, D6), and runs again the attempts recorded `setup_failed` (their rows go to `setup_failed.jsonl`; D3). `analyze.py` shows one row per run and refuses an incomplete run unless `--include-incomplete`; rows with no manifest are "legacy". T4's cold verdict reads `retry` as the arbiter does; a cold `larger_timeout` counts in its own column (`cold_timed_out`), not as a rejection (D5).
-
-One-time setup:
-```bash
-cd /path/to/Isabelle-Pool-Server
-source .venv/bin/activate
-export PYTHONPATH="$PWD:${PYTHONPATH:-}"
-mkdir -p evaluation/results
-CORPUS="evaluation/HOL_corpus/Examples/processed"  # Small example corpus
-OUT="evaluation/results"
-```
-
-Small-step baseline (local):
-```bash
-python -m evaluation.scripts.eval_smallstep_isabelle-pool-server \
-  --repo-root . \
-  --corpus "$CORPUS" \
-  --output "$OUT/smallstep_isabelle_pool_server_aligned.json"
-```
-
-Small-step server (session reuse, parallel workers):
-```bash
-# Start server in another terminal first
-python -m evaluation.scripts.eval_smallstep_server_client_with_reuse \
-  --corpus "$CORPUS" \
-  --server http://localhost:8000 \
-  --field HOL \
-  --num-workers 4 \
-  --output "$OUT/smallstep_server_with_reuse.json"
-```
-
-Big-step baseline (local isabelle build):
-```bash
-python -m evaluation.scripts.eval_bigstep_isabelle_build \
-  --corpus "$CORPUS" \
-  --isabelle-bin "$(which isabelle)" \
-  --parent-session HOL \
-  --jobs 4 \
-  --output "$OUT/bigstep_isabelle_build.json"
-```
-
-Big-step server:
-```bash
-python -m evaluation.scripts.eval_bigstep_server_client_ver \
-  --corpus "$CORPUS" \
-  --server http://localhost:8000 \
-  --timeout 1800 \
-  --field HOL \
-  --output "$OUT/bigstep_server_client.json"
-```
-
-For HOL-Analysis corpus, use --field HOL-Analysis and adjust import paths via process.py.
+In the evaluation repository: its `README.md` states the harnesses' rules (no automatic retry: a
+refused or failed IPS call is recorded with the server's `status`, `error`, `detail`, `state`,
+`retry`, never sent again on its own; the MCP-comparison runs, their preflight, arbiter and
+`--resume`) and the benchmark scripts' commands. What they read from IPS is the caller contract
+below and `GET /api/v1/memory`'s `admission` facts.
 
 ## Key Architectural Decisions
 
@@ -520,7 +470,7 @@ The server maintains a pool of warm Isabelle sessions. Idle sessions (older than
 ### Small-step vs Big-step Verification
 - **Small-step** (execute_command): Interactive, maintains session state, allows checkpoints and rollback. Used for step-by-step proof development. The request `timeout` is a JVM wall budget: a command still running when it expires is ROLLED BACK and reported as `success=false` with a timeout error (retry with a larger timeout) — it never keeps running in the background (ISSUES.md Bug 15). The one exception, a timed-out incremental `PUT …/document`, keeps its command, shows it as `background_since` and is bounded by `ISABELLE_KEEP_MAX_S` (SRV-23).
   Every step, chunk and document reports `used_sorry` (a `sorry` in the text, or a fact it added that rests on one, also an earlier one; both modes) and `oracles` (U16, SRV-33). The strict mode below is best effort, with known holes (SRV-36: a step read after a document that ends inside an open literal; SRV-37: a theory imported by path), so it is not a guard against an adversarial agent; it is frozen (owner, 2026-11-19). In the strict mode a cheat word (`quick_and_dirty`, `skip_proof`, `smt_oracle`, `eval`, `normalization`, `inductify`) or an unnamed top-level goal (keyword kind `thy_goal_stmt`, names read with Isabelle's own statement grammar, so `lemma "":` is unnamed) is refused with 422 `strict_refused`: before the step runs, on its text, and again after it, on the step's own commands as PIDE parsed them (round 3 review IR-18, IR-19); `sorry` stays a flagged placeholder (owner O9); a fact resting on any other oracle, or on a proof that failed, fails the step; and every failed step is rolled back in the same call (owner O15 (a)), with Isabelle's own error. A step or chunk must start at a token boundary as PIDE reads the node: one whose text continues a comment, string or cartouche the earlier text left open fails with a plain error, in both modes (strict rolls it back; permissive keeps it as Isabelle reads it; IR-40, owner O21). Responses also carry `failed_proofs`, the facts the text added that rest on a proof that failed, with Isabelle's error (IR-44). A strict document keeps Isabelle's errors, also with `report: false` (IR-41), and is reset on a door finding, an oracle, a check that could not run or a load that timed out (owner Q1); the fill input is refused (IR-47), and a fill job whose split-pass reload is refused or times out (also reset) ends `status: "error"`, its `error` saying why and that the document was reset, its rows and `patched_text` kept with the splits reverted (IR-61, owner 2026-11-17). A failed proof is a row of the walk, never `probe_failed`. Cost: two overlay queries per step; the fact names stay in the prover (IR-37).
-- **Big-step** (verify_bigstep_text): Batch verification via isabelle build, no session reuse, good for whole-theory checking and parallelization. In the strict mode (`ISABELLE_ALLOW_ML_COMMANDS=false`) the build also runs a server-written check theory (`strict/strict_check.py`, ML in `server/repl/src/ml/IPS_Strict.ML`; S3f, SRV-25): it refuses `sorry`/`\<proof>`, the tokens `quick_and_dirty`, `skip_proof`, `smt_oracle`, `eval`, `normalization`, `inductify` (Isabelle's own lexer, every spelling), unnamed top-level goals, and any fact resting on any oracle (quickcheck's generator equations excepted), and the error says which. `field` and `theory_name` are validated (SRV-27), and in both modes a `theory_name` Isabelle declares global (`Main`, `Complex_Main`, `Pure`, …) is refused with 422 `theory_name_refused`: the build would check the library's theory, not the text (IR-20). In the permissive mode big-step is a plain `isabelle build` with its own verdict. Big-step runs no walk, so its answers carry `used_sorry`, `oracles` and `failed_proofs` as `null` (B4). A build the kernel killed (its exit by signal 9, 137 or −9, or Isabelle's build-log record of the session's return code 137) is no verdict on the text: it answers 503 `memory_pressure` (`state: unchanged`, `retry: unknown`) (round 2 decision 1, replacing B2's 200 `after_seconds`; that build's own error: nothing else stops); this is told by process facts only, never the log's text (second fix round B1, MEM3-1). A build whose prover reached its own heap cap (Poly/ML prints "Run out of store", then "Failed to recover", and exits 1) is a failed build: 200, `success: false`, `retry: change_input`, as a failed proof answers; the same text fails again at the same cap, and the MCP-comparison arbiter scores it unsolved (MEM4-3). The project's client waits for a big-step answer for the request's `timeout` plus `client.execution.BIGSTEP_ANSWER_GRACE_S` (60 s, at least the server's kill of a timed-out build), so the 200 `larger_timeout` and the 503 `bigstep_time_cut` reach the caller (round 2 fixes C1). Its `timeout` is bounded (`> 0`, at most `ISABELLE_REQUEST_TIMEOUT_CAP`, finite) and covers the whole request: the waits for a build slot and for the same text's earlier build count in it, and a request whose budget runs out while waiting answers 409 `bigstep_busy` (nothing was built, `retry: after_seconds`); the memory gate runs again once the build's slot is held, for heap builds too (B9). Both memory checks keep the request's deadline too (a check that cannot finish in time answers 409 `bigstep_busy` naming the memory check) and run on two threads of their own (`MemoryPolicy._admission_executor`), so a default thread pool full of session operations cannot hold a big-step or heap admission (isolation round 2 E1, BIG-2); the heap route's first check runs there too, bounded by `Heap.ADMISSION_WAIT_S` (30 s; past it 409 `heap_busy`, `retry: unknown`, nothing built; round 2 decision 4 (b)). A build that times out answers in one of two ways (owner Q2 = (c), isolation round 2 B3): when the waits before it started (a build slot, the same text's build, the memory admission, the first read of Isabelle's global-theory table) took at most max(`Timeouts.BIGSTEP_SETUP_ALLOWANCE_S` = 1 s, `BIGSTEP_SETUP_ALLOWANCE_FRACTION` = 5% of the timeout) (`build_verify.setup_allowance`; round 2 decision 2 (b)), the build had its full time and the answer is 200, `success: false`, `state: unchanged`, `retry: larger_timeout`; when they took more, the build did not have its full time and the answer is 503 `bigstep_time_cut` (`state: unchanged`, `retry: unknown`; `build_s`, `waited_s`, `timeout_s` in the body): nothing was verified, a server error, not a verdict. Its cache is keyed by the text, `theory_name`, the field, its dependencies and the mode, and capped (B3). The MCP-comparison arbiter records the server's `ml_mode` with every score (audit F7); it scores by the answer's `retry` (solved: `theory_verified`; unsolved: `change_input`, `larger_timeout`; no verdict: any other word, `unknown` included, or no answer at all), and it stops the run (exit 2) only on an answer that proves the setup wrong (no `retry`, as from a server older than the caller contract such as `main` at c723e06, a body that is not JSON, `retry: never`, a 422 on its own input, `theory_name_refused`; round 2 fixes D2), keeping the attempt unscored for `--resume` (`common/arbiter.py` `ArbiterStop`, `run_until_stopped`; see Evaluation Workflow); no check says whether a permissive score rests on ML in the text (the gate that tried was removed, owner 2026-11-19; a checker is designed and frozen, 2026-11-20). A timed-out build is killed with its Poly/ML process (each build carries a marker in its environment, SRV-38).
+- **Big-step** (verify_bigstep_text): Batch verification via isabelle build, no session reuse, good for whole-theory checking and parallelization. In the strict mode (`ISABELLE_ALLOW_ML_COMMANDS=false`) the build also runs a server-written check theory (`strict/strict_check.py`, ML in `server/repl/src/ml/IPS_Strict.ML`; S3f, SRV-25): it refuses `sorry`/`\<proof>`, the tokens `quick_and_dirty`, `skip_proof`, `smt_oracle`, `eval`, `normalization`, `inductify` (Isabelle's own lexer, every spelling), unnamed top-level goals, and any fact resting on any oracle (quickcheck's generator equations excepted), and the error says which. `field` and `theory_name` are validated (SRV-27), and in both modes a `theory_name` Isabelle declares global (`Main`, `Complex_Main`, `Pure`, …) is refused with 422 `theory_name_refused`: the build would check the library's theory, not the text (IR-20). In the permissive mode big-step is a plain `isabelle build` with its own verdict. Big-step runs no walk, so its answers carry `used_sorry`, `oracles` and `failed_proofs` as `null` (B4). A build the kernel killed (its exit by signal 9, 137 or −9, or Isabelle's build-log record of the session's return code 137) is no verdict on the text: it answers 503 `memory_pressure` (`state: unchanged`, `retry: unknown`) (round 2 decision 1, replacing B2's 200 `after_seconds`; that build's own error: nothing else stops); this is told by process facts only, never the log's text (second fix round B1, MEM3-1). A build whose prover reached its own heap cap (Poly/ML prints "Run out of store", then "Failed to recover", and exits 1) is a failed build: 200, `success: false`, `retry: change_input`, as a failed proof answers; the same text fails again at the same cap, and the MCP-comparison arbiter scores it unsolved (MEM4-3). The project's client waits for a big-step answer for the request's `timeout` plus `client.execution.BIGSTEP_ANSWER_GRACE_S` (60 s, at least the server's kill of a timed-out build), so the 200 `larger_timeout` and the 503 `bigstep_time_cut` reach the caller (round 2 fixes C1). Its `timeout` is bounded (`> 0`, at most `ISABELLE_REQUEST_TIMEOUT_CAP`, finite) and covers the whole request: the waits for a build slot and for the same text's earlier build count in it, and a request whose budget runs out while waiting answers 409 `bigstep_busy` (nothing was built, `retry: after_seconds`); the memory gate runs again once the build's slot is held, for heap builds too (B9). Both memory checks keep the request's deadline too (a check that cannot finish in time answers 409 `bigstep_busy` naming the memory check) and run on two threads of their own (`MemoryPolicy._admission_executor`), so a default thread pool full of session operations cannot hold a big-step or heap admission (isolation round 2 E1, BIG-2); the heap route's first check runs there too, bounded by `Heap.ADMISSION_WAIT_S` (30 s; past it 409 `heap_busy`, `retry: unknown`, nothing built; round 2 decision 4 (b)). A build that times out answers in one of two ways (owner Q2 = (c), isolation round 2 B3): when the waits before it started (a build slot, the same text's build, the memory admission, the first read of Isabelle's global-theory table) took at most max(`Timeouts.BIGSTEP_SETUP_ALLOWANCE_S` = 1 s, `BIGSTEP_SETUP_ALLOWANCE_FRACTION` = 5% of the timeout) (`build_verify.setup_allowance`; round 2 decision 2 (b)), the build had its full time and the answer is 200, `success: false`, `state: unchanged`, `retry: larger_timeout`; when they took more, the build did not have its full time and the answer is 503 `bigstep_time_cut` (`state: unchanged`, `retry: unknown`; `build_s`, `waited_s`, `timeout_s` in the body): nothing was verified, a server error, not a verdict. Its cache is keyed by the text, `theory_name`, the field, its dependencies and the mode, and capped (B3). The MCP-comparison arbiter records the server's `ml_mode` with every score (audit F7); it scores by the answer's `retry` (solved: `theory_verified`; unsolved: `change_input`, `larger_timeout`; no verdict: any other word, `unknown` included, or no answer at all), and it stops the run (exit 2) only on an answer that proves the setup wrong (no `retry`, as from a server older than the caller contract such as `main` at c723e06, a body that is not JSON, `retry: never`, a 422 on its own input, `theory_name_refused`; round 2 fixes D2), keeping the attempt unscored for `--resume` (the evaluation repository's `common/arbiter.py` `ArbiterStop`, `run_until_stopped`); no check says whether a permissive score rests on ML in the text (the gate that tried was removed, owner 2026-11-19; a checker is designed and frozen, 2026-11-20). A timed-out build is killed with its Poly/ML process (each build carries a marker in its environment, SRV-38).
 
 ### Sledgehammer Integration
 Sledgehammer is exposed end-to-end as a small-step automation primitive: the `isabelle_pool_server_sledgehammer` Query_Operation in server/repl/src/ml/IPS_Sledgehammer.ML runs Isabelle's sledgehammer as a PIDE overlay on a host command (Document_Utils.overlay_query), Backend_Probes.sledgehammer hosts it on the document's last command (the LSP-like sledgehammer_at hosts it on the command at a given line — same operation), and the FastAPI endpoint POST /api/v1/sessions/{session_id}/sledgehammer (routes/automation.py, schemas SledgehammerRequest/SledgehammerResponse) runs it on the current proof goal under a lease. Outside a proof it returns no suggestions. No text edit is made, so nothing can leak into the proof script. `success` (and `found` of `/sledgehammer_at`) is true only for a `Try this:` line; both carry `outcome`/`method` from success_checker.classify_sledgehammer. The server-side **fill_sorries job** (merged 2026-10-21 from impl-de-sorry) builds on the same mechanism: the `isabelle_pool_server_sledgehammer_fill` Query_Operation (max_proofs, optional prover list, a `subgoals=N` line) hosted on a command by chunk-report index (Document_Utils.sledgehammer_at_command_json, the session's `FillQueries` in fill/fill_queries.py); fill/fill_sorries.py runs it sequentially on every `sorry` of a submitted text, patches the proof, reports an ETA, and is started/polled/cancelled via routes/fill.py; automation/sledgehammer_slots.py is the one counter for interactive sledgehammers and fill steps (a fixed `ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER`; no new solver while a fresh reading says critical — jobs park, interactive calls are refused; with memory management off a wait for a slot is a queue, never a park); memory/atp_attribution.py walks the gateway JVM's descendants (the solvers run in their own sessions under `bash_process`) and attributes their RSS to the session whose step runs (`sledgehammer_mb` / `_peak_mb` / `_shared_with` in `GET /api/v1/memory`). The LSP MCP exposes it as `isabelle_fill_sorries` / `isabelle_fill_status` / `isabelle_fill_cancel`. Each interactive suggestion is checked the same way (owner ii (a); 10 s in all; design A: Isabelle's oracles of the suggestion's own closed theorem on its subgoal, no hypothesis read): `success` / `found` / `outcome: proved` only for one whose theorem holds no `skip_proof`; the others are listed only in `rests_on_sorry: [{method, lemmas, reason}]`, never in `suggestions`, `results` or `raw_output` (an unchecked one too; owner Q3, second fix round A5; both MCP sledgehammer tools filter the same way, `mcp_servers/common/proof_search.py`); their `Try this:` line, and the status line of a prover that is that proof's method ("simp found a proof...", "simp: Duplicate proof"; Isabelle2026 runs try0's methods as provers), are in none of `suggestions`, `results`, `raw_output` (fourth fix round R-1); an `apply` or `prefer i apply` suggestion (sledgehammer prints one for a goal with two or more subgoals) is checked on its subgoal like a `by` (owner, third fix round A2, SORRY4-2); a check that could not run is said apart from one that rests on sorry, with `retry: unknown` (`change_input` when every proof rests on sorry; never `safe`), and `/sledgehammer_at` carries `state` and `retry` then; when all rest on sorry, `outcome: rests_on_sorry`, `error` names the lemmas, `retry: change_input` (no `del:` there; FILL2-10). NOTE: the Query_Operation registrations are intentionally at the top level of each ML file, after its structure (the structure only holds the functions); see commit ca73379 for the original placement conflict.
@@ -660,17 +610,11 @@ repo_root/
 │                                  #   isabelle-pool-server.service (systemd template), export_turnkey.sh +
 │                                  #   Dockerfile.export (turnkey image), monitoring/ configs
 ├── docker-compose.yml             # root; build context . with dockerfile deploy/Dockerfile
-├── evaluation/                    # Benchmarking and analysis (imports client only)
-│   ├── scripts/                   # eval_smallstep_server_client_*, eval_bigstep_*, consolidate_runs, preprocess
-│   ├── results/                   # consolidated benchmark_runs.json/.csv (+ README); raw run files removed
-│   ├── MCP-comparison/            # cross-MCP harness
-│   ├── HOL_corpus/Examples/processed  # Small example corpus (safest for testing)
-│   └── runs_analysis.ipynb        # reads results/benchmark_runs.json
 ├── examples/                      # demo.ipynb (API walkthrough incl. sledgehammer), figs, heap_demo_project
 ├── docs/                          # MEMORY.md (the memory designs, one source), DESIGN_CHOICES.md, ISSUES.md, devnote.md, INSTALL_MANUAL.md
 ├── archive/                       # frozen material: rc0-image/ (how the RC0 image was built)
 ├── tests/                         # unit tests; the dependency-direction gate lives here
-├── pyproject.toml                 # package + ALL deps (extras mcp/eval/dev), tool config
+├── pyproject.toml                 # package + ALL deps (extras mcp/dev), tool config
 └── README.md                      # User documentation
 ```
 
@@ -678,7 +622,7 @@ repo_root/
 
 - **API Documentation**: the live spec at /openapi.json (Swagger UI at /docs)
 - **Isabelle Proof Engine**: See the official Isabelle 2026 documentation for proof state semantics
-- **Theory Corpus**: evaluation/HOL_corpus/Examples/processed/ - small example theories for smoke tests
+- **Evaluation**: the evaluation repository (benchmarks, the MCP comparison, memory scaling, training metrics; its `README.md`); the tracker rows it took are marked "moved to the evaluation repository" in docs/ISSUES.md
 - **History**: the two earlier REPL prototypes this server grew out of were removed from the repository on 2026-11-10 (unpublished); `archive/rc0-image/` keeps the RC0 image notes
 - **Demo**: examples/demo.ipynb walks through the API (including a sledgehammer-via-step example); examples/figs/ holds report write-up material
 - **Feature tour**: examples/features.ipynb, one section per caller-visible feature, raw HTTP (helpers in examples/features_support.py), each ending in an `assert`; light (owner, 2026-11-19: the one server it is pointed at, `IPS_URL`; one session; no build, no ATP; a mode-specific section shows the server's own mode). **Every new caller-visible feature adds a section there** (owner, 2026-11-17), as light as the feature allows, and the live layer runs it

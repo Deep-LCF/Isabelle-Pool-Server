@@ -40,7 +40,7 @@ The system has three layers:
 2. **FastAPI server** (`server/`) — HTTP service with session pooling, lease-based concurrency, big-step/small-step verification, sledgehammer, checkpoints, heap pool, Prometheus metrics.
 3. **Python client & MCP layer** (`client/`, `mcp_servers/`) — user-facing SDK and agent bridges.
 
-The repository also contains evaluation/benchmarking scripts and consolidated results (`evaluation/`, incl. the cross-MCP comparison harness `evaluation/MCP-comparison/`), the deployment files and monitoring stack (`deploy/`), a demo notebook (`examples/`), read-only history (`archive/`), and implementation notes/artifacts from prior agent sessions (`claude-work/`, gitignored).
+The evaluation and benchmarking scripts, their consolidated results, the cross-MCP comparison harness and the memory-scaling and training-metrics experiments live in a repository of their own (the evaluation repository, since 2026-11-27; it installs this repository's client and names an IPS checkout with `IPS_CHECKOUT`). This repository contains the deployment files and monitoring stack (`deploy/`), a demo notebook (`examples/`), read-only history (`archive/`), and implementation notes/artifacts from prior agent sessions (`claude-work/`, gitignored).
 
 Design rationale for the architecture lives in `docs/DESIGN_CHOICES.md`; the living bug log is `docs/ISSUES.md`.
 
@@ -60,7 +60,7 @@ Design rationale for the architecture lives in `docs/DESIGN_CHOICES.md`; the liv
 
 | File | Purpose |
 |------|---------|
-| `pyproject.toml` | setuptools package `isabelle-pool-server` (packages: `server*` only); the **single dependency list** — runtime deps (`fastapi[standard]`, `py4j`, prometheus) + extras `mcp`, `eval`, `dev`; tool config for black/isort/mypy/pylint/pytest/coverage. `[tool.pytest.ini_options] addopts = ""` — pytest adds no coverage flags by itself. |
+| `pyproject.toml` | setuptools package `isabelle-pool-server` (packages: `server*` only); the **single dependency list** — runtime deps (`fastapi[standard]`, `py4j`, prometheus) + extras `mcp`, `dev`; tool config for black/isort/mypy/pylint/pytest/coverage. `[tool.pytest.ini_options] addopts = ""` — pytest adds no coverage flags by itself. |
 | `client/pyproject.toml` | The async client is its own distribution (`pip install -e ./client`), httpx only. |
 | `deploy/Dockerfile` | `python:3.12-slim` + fontconfig (no JDK — Isabelle's bundled one compiles the backend via `isabelle scala_build`) + Isabelle tarball for the build arch (x86-64 or ARM, mirror fallback with a 1 MB/s floor); installs deps, runs `server/repl/Admin/init`, `gradlew build`. `CMD` is `server/repl/Admin/container_entrypoint.sh`, which **starts the server**. |
 | `docker-compose.yml` | Services `isabelle-pool-server` (builds natively for the host arch — do not pin `platform: linux/amd64`, qemu emulation makes Isabelle 5–20x slower), `prometheus`, `grafana`, `cadvisor`; `env_file: .env`; named volume `isabelle_user_data` → `/root/.isabelle`; `mem_limit: 14g` so the cgroup memory gate bites at a known ceiling. |
@@ -124,7 +124,7 @@ python -m server.app.main                                  # or: uvicorn server.
 
 ## Code organisation
 
-Dependency direction (enforced by `tests/test_dependency_rules.py`): `client` imports nothing from this repo; `mcp_servers` imports `client` only; `server` imports neither `client` nor `mcp_servers`; `evaluation` imports `client` only; nothing imports `archive/`. The client gets everything it needs from the server through HTTP endpoints (e.g. the canonical header parser at `POST /api/v1/parse_theory_header`), so the two stay consistent. Source files are capped at 600 lines (`tests/test_source_limits.py`, ratcheting allow-list for the two pre-existing offenders).
+Dependency direction (enforced by `tests/test_dependency_rules.py`): `client` imports nothing from this repo; `mcp_servers` imports `client` only; `server` imports neither `client` nor `mcp_servers`; nothing here imports the evaluation (its own repository, where `evaluation` imports `client` only); nothing imports `archive/`. The client gets everything it needs from the server through HTTP endpoints (e.g. the canonical header parser at `POST /api/v1/parse_theory_header`), so the two stay consistent. Source files are capped at 600 lines (`tests/test_source_limits.py`, ratcheting allow-list for the two pre-existing offenders).
 
 ```text
 repo_root/
@@ -196,13 +196,6 @@ repo_root/
 │       └── errors.py               # custom exceptions & HTTP status mapping
 ├── tests/                          # unit tests (no Isabelle needed) — see "Testing instructions"
 ├── deploy/                         # Dockerfile, setup.sh, turnkey-image scripts, monitoring/
-├── evaluation/                     # benchmarking & analysis (imports `client` only)
-│   ├── scripts/                    # eval_smallstep_server_client_*, eval_bigstep_*, consolidate_runs, preprocess
-│   ├── results/                    # consolidated benchmark_runs.json/.csv + README (raw runs removed 2026-09-27)
-│   ├── MCP-comparison/             # harness comparing this MCP vs other Isabelle MCPs (runs/, tokens gitignored)
-│   ├── HOL_corpus/                 # corpora (Examples/processed is the safe smoke corpus)
-│   ├── Server_Concurrency.thy      # formal lease-concurrency proof cited by DESIGN_CHOICES
-│   └── runs_analysis.ipynb         # rebuilds the dissertation tables from results/benchmark_runs.json
 ├── examples/                       # demo.ipynb (HTTP client + both MCP servers), figs/, heap_demo_project/, demo .thy files
 ├── docs/                           # DESIGN_CHOICES.md, ISSUES.md (bug + work log), devnote.md → experiments/
 ├── archive/                        # frozen material: rc0-image/ (how the RC0 image was built)
@@ -260,7 +253,7 @@ All variables are read from `server/app/core/config.py` unless noted; `.env.exam
 | `ISABELLE_SERVER_LOG_LEVEL` / `LOG_DIR` / `LOG_FILE` / `MAX_LOG_SIZE_BYTES` / `LOG_BACKUP_COUNT` / `ENABLE_FILE_LOGGING` | INFO / logs / server.log / 10 MB / 5 / true | Logging and rotation. |
 | `ISABELLE_SERVER_REQUEST_ID_HEADER` | X-Request-ID | Header used for request correlation. |
 
-MCP variables: `mcp_servers/stepwise/config.py` (prefix `ISABELLE_MCP_`: `SERVER_URL` (old name `GYM_URL` still read), `FIELD`, `CHUNK_TIMEOUT`, `HTTP_TIMEOUT`, `MAX_PARALLEL`, `TRANSPORT`, `HOST`/`PORT` 8848) and `mcp_servers/lsp/config.py` (prefix `ISABELLE_MCP_LSP_`: `GYM_URL`, `FIELD`, `TASK_GROUP`, `HTTP_TIMEOUT`, `LOAD_TIMEOUT`, `ATTEMPT_TIMEOUT`, `MAX_PARALLEL`, `SCRATCH_POOL_SIZE`, `SCRATCH_WAIT_TIMEOUT`, `CLOSE_DESTROYS`, `TRANSPORT`, `HOST`/`PORT` 8849). The `evaluation/MCP-comparison/` harness additionally uses `DEEPSEEK_API_KEY` or `KIMI_API_KEY` and, for the AutoCorrode I/Q runner, `IQ_AUTH_TOKEN` / `IQ_MCP_ALLOWED_ROOTS`.
+MCP variables: `mcp_servers/stepwise/config.py` (prefix `ISABELLE_MCP_`: `SERVER_URL` (old name `GYM_URL` still read), `FIELD`, `CHUNK_TIMEOUT`, `HTTP_TIMEOUT`, `MAX_PARALLEL`, `TRANSPORT`, `HOST`/`PORT` 8848) and `mcp_servers/lsp/config.py` (prefix `ISABELLE_MCP_LSP_`: `GYM_URL`, `FIELD`, `TASK_GROUP`, `HTTP_TIMEOUT`, `LOAD_TIMEOUT`, `ATTEMPT_TIMEOUT`, `MAX_PARALLEL`, `SCRATCH_POOL_SIZE`, `SCRATCH_WAIT_TIMEOUT`, `CLOSE_DESTROYS`, `TRANSPORT`, `HOST`/`PORT` 8849). The evaluation repository's MCP-comparison harness additionally uses `DEEPSEEK_API_KEY` or `KIMI_API_KEY` and, for the AutoCorrode I/Q runner, `IQ_AUTH_TOKEN` / `IQ_MCP_ALLOWED_ROOTS`.
 
 ## Code style guidelines
 
@@ -296,46 +289,24 @@ What the modules guard:
 | `test_heap_pool.py` | Heap pool with a faked `isabelle build`. |
 | `test_mcp_lsp_server.py`, `test_mcp_tools_smoke.py` | LSP pool logic (scratch bracket, single-flight bindings, clean-only reuse — Bugs 17, 19, 20, 21); both MCP servers spawned in-process with their full tool surface and descriptions (Bug 24). |
 | `test_client_paths.py` | The async client hits the server's real routes (httpx MockTransport). |
-| `test_phase2_phase3_fixes.py`, `test_mcp_comparison_fixes.py`, `test_lsp_runner.py` | Earlier audit fixes; MCP-comparison harness and its LSP runner. |
+| `test_phase2_phase3_fixes.py` | Earlier audit fixes (the MCP-comparison harness's tests moved with it to the evaluation repository). |
 
 Live smoke scripts against a running server live under `claude-work/<task>/` (gitignored) and are not collected. For Scala changes, `isabelle scala_build` is the compile check (it is also what the gateway start runs implicitly).
 
 Static checks:
 
 ```bash
-black server client mcp_servers evaluation
-isort server client mcp_servers evaluation
-mypy server client mcp_servers evaluation
-pylint server client mcp_servers evaluation
+black server client mcp_servers
+isort server client mcp_servers
+mypy server client mcp_servers
+pylint server client mcp_servers
 ```
 
 ## Evaluation / benchmarking workflow
 
-A small safe corpus for smoke tests:
-
-```bash
-export PYTHONPATH="$PWD:${PYTHONPATH:-}"
-CORPUS="evaluation/HOL_corpus/Examples/processed"
-OUT="evaluation/results"
-```
-
-```bash
-# Server small-step with session reuse (start server first)
-python -m evaluation.scripts.eval_smallstep_server_client_with_reuse \
-  --corpus "$CORPUS" --server http://localhost:8000 --field HOL \
-  --num-workers 4 --output "$OUT/smallstep_server.json"
-
-# Server big-step
-python -m evaluation.scripts.eval_bigstep_server_client_ver \
-  --corpus "$CORPUS" --server http://localhost:8000 --field HOL \
-  --timeout 1800 --output "$OUT/bigstep_server.json"
-
-# eval_bigstep_isabelle_build (--isabelle-bin "$(which isabelle)" --parent-session HOL --jobs 4)
-```
-
-Preprocessing helpers: `evaluation/scripts/process.py` (normalise Analysis imports) and `evaluation/scripts/clean_example_dir.py` (strip document keywords). Consolidated results: `evaluation/results/benchmark_runs.json` (+ README), analysed by `evaluation/runs_analysis.ipynb`.
-
-For the cross-MCP comparison harness, see `evaluation/MCP-comparison/README.md` (needs `pip install -e ".[mcp,eval]"` and a model API key); the experiment write-ups are `docs/experiments/*.md`, indexed by `docs/devnote.md`.
+In the evaluation repository (its `README.md`: the setup with this repository's client, the
+`IPS_CHECKOUT` setting, the benchmark scripts, the MCP comparison, memory scaling, training
+metrics). The experiment write-ups stay here: `docs/experiments/*.md`, indexed by `docs/devnote.md`.
 
 ## Deployment notes
 
@@ -358,7 +329,7 @@ For the cross-MCP comparison harness, see `evaluation/MCP-comparison/README.md` 
 - **The admin console (tracker SEC-1, fixed 2026-11-16, Bug 51):** `GET /admin` no longer carries `ISABELLE_ADMIN_TOKEN`; the console asks for the token and keeps it in the tab's sessionStorage. The page itself is unauthenticated, so keep the port on the trusted network; a real admin login is future work.
 - **Sledgehammer and big-step builds** can spawn external ATP provers and consume large amounts of memory/CPU. The sledgehammer slots and the cgroup memory gate limit abuse (`BuildVerifier` is *not* wired to the memory gate; the per-process `ML_OPTIONS --maxheap` cap is the only bound on builds), but resource exhaustion is still possible from trusted clients.
 - **MCP servers** run with the privileges of the user invoking them and have access to the underlying Isabelle session. Treat MCP connections as trusted; the streamable-HTTP transports bind 127.0.0.1 by default.
-- `.env` is not tracked; `.env.example` is. `evaluation/MCP-comparison/{deepseek_api,iq_token}.txt` are gitignored eval credentials — never commit them or reuse them as real credentials.
+- `.env` is not tracked; `.env.example` is. A checkout from before the evaluation moved may still hold `evaluation/MCP-comparison/{deepseek_api,iq_token}.txt` (eval credentials; `evaluation/` is ignored) — never commit them or reuse them as real credentials.
 
 ## Where to find more information
 
@@ -368,5 +339,5 @@ For the cross-MCP comparison harness, see `evaluation/MCP-comparison/README.md` 
 - Experiment logs: `docs/devnote.md` → `docs/experiments/`.
 - API reference: live at `/openapi.json` (Swagger UI at `/docs`).
 - MCP usage: `mcp_servers/stepwise/README.md` (chunk-centric) and `mcp_servers/lsp/README.md` (file-sync).
-- Cross-MCP comparison harness: `evaluation/MCP-comparison/README.md`.
+- Cross-MCP comparison harness: the evaluation repository's `evaluation/MCP-comparison/README.md`.
 - Per-task implementation artifacts: `claude-work/<task>/NOTES.md` (or `FINDINGS.md` for research tasks; gitignored, local only).

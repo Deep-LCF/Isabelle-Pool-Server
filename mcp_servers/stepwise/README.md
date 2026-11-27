@@ -112,7 +112,7 @@ Anthropic API (Claude calls the tools; the harness executes them via MCP and fee
 back), with options for single inline statements, repeats, model choice and miniF2F problem
 sets. That harness lives in the internal working notes and is not part of the repository; the
 tracked equivalent for comparing MCP servers with a model in the loop is the cross-MCP
-harness in `evaluation/MCP-comparison/`.
+harness in the evaluation repository's `evaluation/MCP-comparison/`.
 
 **Prerequisites for any such driver**
 - A running Isabelle Pool Server (default `http://localhost:8000`) — the MCP layer wraps it.
