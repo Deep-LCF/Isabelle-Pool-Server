@@ -41,13 +41,29 @@ def unprotect_group(pgid: int) -> None:
     _protected_groups.discard(pgid)
 
 
+def _handle(pid: int) -> Optional[psutil.Process]:
+    """psutil's handle of ``pid`` (it holds the process's start time, so the handle never
+    reaches a process that took the pid later), or None when ``pid`` is not listed."""
+    try:
+        return psutil.Process(pid)
+    except (psutil.Error, ValueError):
+        return None
+
+
+def _ended(proc: psutil.Process) -> bool:
+    """True once the process of ``proc`` is gone (its pid unlisted or taken by another) or is a
+    zombie: a zombie has ended, it only waits for its parent to collect it."""
+    try:
+        return not proc.is_running() or proc.status() in _ENDED
+    except psutil.Error:
+        return True
+
+
 def running(pid: int) -> bool:
     """True while ``pid`` exists and is not a zombie (a zombie has ended; it only
     waits for its parent to collect it)."""
-    try:
-        return psutil.Process(pid).status() not in _ENDED
-    except (psutil.Error, ValueError):
-        return False
+    proc = _handle(pid)
+    return proc is not None and not _ended(proc)
 
 
 def scan() -> Dict[int, Tuple[int, str]]:
@@ -148,17 +164,28 @@ def tree_root(pid: int) -> int:
     return pid
 
 
-def _signal_all(pids: Iterable[int], groups: Iterable[int], sig: int) -> None:
+def _signal_all(procs: Iterable[psutil.Process], groups: Iterable[int], sig: int) -> None:
     for g in groups:
         try:
             os.killpg(g, sig)
-        except (ProcessLookupError, PermissionError, OSError):
+        except OSError:
             pass
-    for p in pids:
+    for proc in procs:
         try:
-            os.kill(p, sig)
-        except (ProcessLookupError, PermissionError, OSError):
+            proc.send_signal(sig)  # never to a process that took the pid meanwhile
+        except psutil.Error:
             pass
+
+
+def _wait_ended(procs: Iterable[psutil.Process], timeout: float, poll: float) -> None:
+    """Wait up to ``timeout`` seconds until every one of ``procs`` has ended (``_ended``). A poll,
+    not psutil's ``wait_procs``: that collects the server's own children (``waitpid``), whose
+    exit status their owner reads (the gateway's ``Popen``, a build's asyncio watcher), and
+    counts another parent's zombie as alive until that parent collects it."""
+    procs = list(procs)
+    deadline = time.monotonic() + max(0.0, timeout)
+    while time.monotonic() < deadline and not all(_ended(p) for p in procs):
+        time.sleep(poll)
 
 
 def kill_trees(
@@ -183,7 +210,7 @@ def kill_trees(
     protected = {os.getpgrp(), 0, 1, *protect_pgids, *_protected_groups}
     me = os.getpid()
     children = children_map()
-    targets: List[int] = []
+    targets: Dict[int, psutil.Process] = {}
     for root in roots:
         if root in (None, 0, 1, me) or not running(root) or root in _protected_groups:
             continue
@@ -191,9 +218,10 @@ def kill_trees(
             g = pgid_of(a)
             if g is not None and g != root:
                 protected.add(g)
-        for p in [root, *descendants(root, children)]:
-            if p != me and p not in targets:
-                targets.append(p)
+        for pid in [root, *descendants(root, children)]:
+            proc = None if pid == me or pid in targets else _handle(pid)
+            if proc is not None:
+                targets[pid] = proc
     if not targets:
         return []
 
@@ -202,19 +230,19 @@ def kill_trees(
         return {g for g in found if g is not None and g not in protected}
 
     groups = groups_of(targets)
-    _signal_all(targets, groups, signal.SIGTERM)
-    deadline = time.monotonic() + max(0.0, grace)
-    while time.monotonic() < deadline and any(running(p) for p in targets):
-        time.sleep(poll)
+    _signal_all(targets.values(), groups, signal.SIGTERM)
+    _wait_ended(targets.values(), grace, poll)
 
-    survivors = [p for p in targets if running(p)]
+    survivors = {pid: proc for pid, proc in targets.items() if not _ended(proc)}
     if survivors:
         children = children_map()
-        late = [d for p in survivors for d in descendants(p, children)]
-        everyone = survivors + [d for d in late if d != me and d not in survivors]
-        _signal_all(everyone, groups | groups_of(everyone), signal.SIGKILL)
-        targets.extend(d for d in everyone if d not in targets)
-        deadline = time.monotonic() + 2.0
-        while time.monotonic() < deadline and any(running(p) for p in everyone):
-            time.sleep(poll)
-    return targets
+        everyone = dict(survivors)
+        for pid in (d for p in survivors for d in descendants(p, children)):
+            proc = None if pid == me or pid in everyone else targets.get(pid) or _handle(pid)
+            if proc is not None:
+                everyone[pid] = proc
+        _signal_all(everyone.values(), groups | groups_of(everyone), signal.SIGKILL)
+        for pid, proc in everyone.items():
+            targets.setdefault(pid, proc)
+        _wait_ended(everyone.values(), 2.0, poll)
+    return list(targets)
