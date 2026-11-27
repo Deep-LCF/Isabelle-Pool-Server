@@ -49,14 +49,14 @@ _ALLOWED_EXPLICIT: Final = frozenset(
 )
 
 # Denylist: code-execution / filesystem / setup keywords, and `axiomatization`
-# (report review 2026-10-27: a chunk that postulates an axiom and uses it is
-# "proved" in-session and accepted by a cold build alike; a candidate proof has
-# no business adding axioms). Rejected if they occur ANYWHERE as a standalone
+# (a chunk that postulates an axiom and uses it is "proved" in-session and
+# accepted by a cold build alike; a candidate proof has no business adding
+# axioms). Rejected if they occur ANYWHERE as a standalone
 # token. Word boundaries use Isar identifier chars (letters, digits,
 # underscore, prime) so "ML" inside "print_ML_antiquotations" does NOT match
 # (it is preceded by '_').
-# The 2026-11-15 census (tracker SRV-24) added two proof METHODS whose argument is ML
-# text, `tactic` and `raw_tactic` (Isabelle2026 Pure/Isar/method.ML:817,819), and
+# It also holds two proof METHODS whose argument is ML text, `tactic` and
+# `raw_tactic` (Isabelle2026 Pure/Isar/method.ML:817,819), and
 # `code_printing`, whose target-language text is spliced into generated code that
 # `value`, `eval`, `quickcheck` or `code_reflect` then compile and run.
 _DANGEROUS_RE: Final = re.compile(
@@ -73,7 +73,7 @@ _DANGEROUS_RE: Final = re.compile(
     r")(?![A-Za-z0-9_'])"
 )
 
-# ML-evaluating document antiquotations (census, SRV-24; widened in round 3, IR-2 and IR-15).
+# ML-evaluating document antiquotations.
 # `@{ML …}`, `@{ML_type …}`, `@{define_ML …}` and the others join the user's tokens into an ML
 # program and evaluate it, so closing the wrapper's parenthesis runs arbitrary ML. Isabelle2026
 # registers 21 of them: `ML`, `ML_infix`, `ML_type`, `ML_structure`, `ML_functor`, each also
