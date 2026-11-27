@@ -12,7 +12,7 @@ from server.app.core.config import Memory, Server, Timeouts
 from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
 from server.app.errors import GatewayUnavailable, SessionBusyError, SessionStartError
-from server.app.gateway.backend_reaper import BackendReaperMixin
+from server.app.gateway.backend_reaper import BackendReaper
 from server.app.memory import memory_hooks, memory_plan, oom_ranking
 from server.app.smallstep import clean_start
 from server.app.memory.memory_monitor import MemoryMonitor
@@ -34,7 +34,7 @@ from server.app.sessions.session_manager_helpers import (
 logger = get_logger(__name__)
 
 
-class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin, BackendReaperMixin):
+class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin):
 
     def __init__(
         self,
@@ -56,6 +56,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         self._lock = threading.Lock()
         # tags of the backend creations in flight (backend_reaper.py), under _lock
         self._creating_tags: Set[str] = set()
+        self.reaper = BackendReaper(self)  # tagged creation and the orphan reaper
         # one admission or relief at a time (memory_plan): held by the worker thread that runs
         # it; taken before _lock, never after
         self.relief_lock = threading.RLock()
@@ -234,7 +235,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                 # ALL Py4J traffic (including building the ArrayList) stays
                 # in this worker thread: a synchronous gateway call on the
                 # event loop froze the whole server when the JVM was busy.
-                return self.create_tracked_backend(
+                return self.reaper.create_tracked_backend(
                     tag, loaded_theories, session_dirs, normalized_field
                 )
 
@@ -244,7 +245,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
                     timeout=Timeouts.SESSION_CREATE,
                 )
             except BaseException:  # timeout, error, cancelled request: the JVM may
-                self.abandon_backend_soon(tag)  # still be starting this prover
+                self.reaper.abandon_backend_soon(tag)  # still be starting this prover
                 raise
             finally:
                 # the backend exists (or creation failed): release the reservation
@@ -269,7 +270,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         try:
             backend = ThreadedBackend(raw_backend, name=f"isabelle-{session_id.hex[:8]}")
         except Exception as e:
-            self.abandon_backend_soon(tag)
+            self.reaper.abandon_backend_soon(tag)
             logger.exception("failed to create threaded backend for session_id=%s", session_id)
             raise RuntimeError(f"{where}: failed to create threaded backend for session {session_id}: {e}") from e
 
@@ -299,7 +300,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
             await asyncio.to_thread(session.read_rss)
             await asyncio.to_thread(memory_hooks.seen_alive, session, self)  # the first sighting
         except BaseException:
-            self.close_unregistered_soon(session, tag)
+            self.reaper.close_unregistered_soon(session, tag)
             raise
 
         try:
@@ -326,6 +327,27 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         )
         metrics.sessions_created.inc()
         return session
+
+    # ----- creations in flight (backend_reaper.py) ------------------------------
+    def begin_backend_create(self, tag: str) -> None:
+        """A creation of the backend ``tag`` starts: the orphan reaper leaves it alone."""
+        with self._lock:
+            self._creating_tags.add(tag)
+
+    def end_backend_create(self, tag: str) -> None:
+        """The creation of ``tag`` is over (registered in ``_lru`` or failed)."""
+        with self._lock:
+            self._creating_tags.discard(tag)
+
+    def creating(self, tag: str) -> bool:
+        """The creation of ``tag`` is still in flight (not abandoned)."""
+        with self._lock:
+            return tag in self._creating_tags
+
+    def live_tags(self) -> List[str]:
+        """The registered sessions' ids and the creations in flight, read under one lock."""
+        with self._lock:
+            return [str(sid) for sid in self._lru] + list(self._creating_tags)
 
     async def verify_big_step_build(
         self,

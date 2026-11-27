@@ -16,7 +16,7 @@ import hmac
 import threading
 import time
 import uuid
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Protocol, Tuple, Union
 
 from server.app.gateway.backend_waits import (
     discard_if_poisoned, discard_state_unknown, effective_read_timeout_s, java_error_line)
@@ -36,6 +36,9 @@ from server.app.smallstep import kept_runs, session_ops
 from server.app.smallstep.session_ops import mid_operation
 from server.app.fill.fill_ends import StoppedBy
 from server.app.memory.session_memory import expiry_fields, memory_fields
+
+if TYPE_CHECKING:
+    from server.app.gateway.backend_reaper import BackendReaper
 
 # Single global lock guarding gateway (re)creation across all manager operations.
 _gateway_lock = threading.Lock()
@@ -70,6 +73,49 @@ ENDED_WHY = {
 }
 
 
+class _SweepPool(Protocol):
+    """What the sweep (``start_cleanup_task``, ``cleanup_idle_sessions``, ``cleanup_once``) reads
+    of the pool it runs on (``SessionManager``)."""
+
+    _lock: threading.Lock
+    _lru: Any
+    _cleanup_task: Optional["asyncio.Task[Any]"]
+    idle_timeout: float
+    max_lease_age: float
+    cleanup_interval: float
+    memory: Any
+    memory_management_enabled: bool
+
+    @property
+    def gateway(self) -> Any: ...
+
+    @property
+    def reaper(self) -> "BackendReaper": ...
+
+    def gateway_alive(self) -> bool: ...
+
+    def _ensure_gateway(self) -> Any: ...
+
+    def _where(self, func_name: str) -> str: ...
+
+    def sweep_interval(self) -> float: ...
+
+    async def cleanup_idle_sessions(self) -> None: ...
+
+    async def cleanup_once(self) -> List[uuid.UUID]: ...
+
+    async def _stop_overdue_kept_runs(self, now: float) -> None: ...
+
+    def sample_sessions_rss(self, now: Optional[float] = None) -> Dict[str, int]: ...
+
+    def _relieve_memory_pressure(self, where: str) -> Any: ...
+
+    def close_session(self, session_id: Union[str, uuid.UUID], *, lease_id: Optional[str] = None,
+                      require_lease: bool = True, reason: str = ...,
+                      fill_job: Optional[Dict[str, Any]] = None,
+                      still: Optional[Callable[[Any], bool]] = None) -> bool: ...
+
+
 class SessionManagerHelpersMixin:
     # Created in SessionManager.__init__ / provided by MemoryPolicyMixin; declared
     # here for the memory-aware listing and sweep code (mypy strict).
@@ -79,7 +125,6 @@ class SessionManagerHelpersMixin:
     _lru: Dict[uuid.UUID, Any]
     rss_totals: Callable[..., Dict[str, float]]
     sample_sessions_rss: Callable[..., Dict[str, int]]
-    reap_orphan_backends: Callable[[], List[str]]  # BackendReaperMixin
     cleanup_interval: float
 
     # ----- ended sessions (caller-reporting G22) ---------------------------
@@ -415,7 +460,7 @@ class SessionManagerHelpersMixin:
             return min(self.cleanup_interval, Memory.WARNING_SWEEP_INTERVAL_S)
         return self.cleanup_interval
 
-    async def cleanup_idle_sessions(self) -> None:
+    async def cleanup_idle_sessions(self: _SweepPool) -> None:
         while True:
             await asyncio.sleep(self.sweep_interval())
             try:
@@ -440,7 +485,7 @@ class SessionManagerHelpersMixin:
                     continue  # state unknown: discarded, not retried every sweep (SRV-28)
                 logger.exception("stopping a kept run failed session_id=%s", session.session_id)
 
-    async def cleanup_once(self) -> List[uuid.UUID]:
+    async def cleanup_once(self: _SweepPool) -> List[uuid.UUID]:
         """One idle/abandoned-lease sweep + memory relief + gateway recovery.
 
         EVERY blocking step runs in a worker thread (``asyncio.to_thread``): close, relief,
@@ -543,10 +588,10 @@ class SessionManagerHelpersMixin:
             # (the reaper's own calls are time-bounded too): stop every JVM backend
             # (and its prover) that no registered session or creation in flight
             # owns (backend_reaper.py).
-            await asyncio.to_thread(self.reap_orphan_backends)
+            await asyncio.to_thread(self.reaper.reap_orphan_backends)
         return closed
 
-    def start_cleanup_task(self) -> None:
+    def start_cleanup_task(self: _SweepPool) -> None:
         if self._cleanup_task is None:
             logger.info("starting idle session cleanup task")
             self._cleanup_task = asyncio.create_task(self.cleanup_idle_sessions())

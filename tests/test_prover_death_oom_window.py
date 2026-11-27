@@ -79,7 +79,7 @@ def test_an_oom_kill_of_another_process_while_the_prover_lived_is_not_its_own(
 def test_the_sweep_judges_a_kernel_kill_against_its_last_sighting(monkeypatch: Any) -> None:
     world, sm, s = _setup(monkeypatch)
     s.release_lease()
-    sm.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
+    sm.reaper.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
     asyncio.run(sm.cleanup_once())  # the sweep sees the prover alive
     assert uuid.UUID(W.SID) in sm._lru  # pylint: disable=protected-access
     world.cur.die(137, oom=True)

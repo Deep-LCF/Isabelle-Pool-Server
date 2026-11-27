@@ -58,7 +58,7 @@ def _gateway_dies(sm: Any, world: W.World, monkeypatch: Any) -> None:
     world.readable = False  # no JVM to read a record from
     sm.gateway = _DeadGateway(KILLED, memory=False, rc=-9)
     monkeypatch.setattr(helpers, "ReplBackendGatewayProcess", lambda **kw: _NewGateway("new", False))
-    sm.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
+    sm.reaper.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
 
 
 def test_an_idle_sessions_end_by_a_gateway_kill_names_the_gateway(monkeypatch: Any) -> None:
@@ -139,7 +139,7 @@ def _job_ended_by(monkeypatch: Any, gateway: _DeadGateway, sweep: bool) -> Any:
         await asyncio.sleep(0.05)
         sm.gateway = gateway
         monkeypatch.setattr(helpers, "ReplBackendGatewayProcess", lambda **kw: _NewGateway("new", False))
-        sm.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
+        sm.reaper.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
         if sweep:
             await sm.cleanup_once()  # the gateway first
         else:

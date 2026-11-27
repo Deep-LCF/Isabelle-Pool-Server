@@ -17,6 +17,7 @@ import threading
 import pytest
 
 from server.app.gateway import repl_backend_gateway as gw_mod
+from server.app.gateway.backend_reaper import BackendReaper
 from server.app.core.config import Timeouts
 from server.app.errors import GatewayUnavailable
 from server.app.sessions.session_manager import SessionManager
@@ -104,6 +105,7 @@ def _bare_manager(gateway):
     mgr._lock = threading.Lock()
     mgr._lru = {}
     mgr._creating_tags = set()
+    mgr.reaper = BackendReaper(mgr)  # tagged creation (backend_reaper.py)
     mgr.thy_init = object()
     return mgr
 
@@ -126,6 +128,7 @@ def test_backend_creation_wall_timeout(monkeypatch):
     mgr._lock = threading.Lock()
     mgr._lru = {}
     mgr._creating_tags = set()
+    mgr.reaper = BackendReaper(mgr)  # tagged creation (backend_reaper.py)
     mgr.thy_init = object()
     mgr.memory_management_enabled = False
     mgr.pool_size = 24  # the pool is checked before a prover starts (the replacement round, M3)

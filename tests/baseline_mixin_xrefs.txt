@@ -1,10 +1,5 @@
 AtpAttributionMixin._lock
 AtpAttributionMixin._lru
-BackendReaperMixin._creating_tags
-BackendReaperMixin._lock
-BackendReaperMixin._lru
-BackendReaperMixin.create_raw_backend
-BackendReaperMixin.gateway
 MemoryPolicyMixin._lock
 MemoryPolicyMixin._lru
 MemoryPolicyMixin.build_verifier
@@ -22,7 +17,6 @@ SessionManagerHelpersMixin._lru
 SessionManagerHelpersMixin.cleanup_interval
 SessionManagerHelpersMixin.idle_timeout
 SessionManagerHelpersMixin.max_lease_age
-SessionManagerHelpersMixin.reap_orphan_backends
 SessionManagerHelpersMixin.rss_totals
 SessionManagerHelpersMixin.sample_sessions_rss
 SessionMemoryMixin.backend

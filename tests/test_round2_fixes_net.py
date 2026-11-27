@@ -359,7 +359,7 @@ def test_f3_the_sweep_ranks_the_pool(proc: Path) -> None:
         sm, sess = _manager_with_prover()
         sm.gateway = type("G", (), {"process": type("P", (), {"pid": GW})()})()
         sm.gateway_alive = lambda: True  # type: ignore[method-assign]
-        sm.reap_orphan_backends = lambda: None  # type: ignore[method-assign]
+        sm.reaper.reap_orphan_backends = lambda: None  # type: ignore[method-assign]
         (proc / str(PROVER_A) / "oom_score_adj").write_text("0\n")  # as if never ranked
         oom_ranking.reset()
         sess.acquire_lease("lease-x")

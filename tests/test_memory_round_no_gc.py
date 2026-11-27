@@ -110,6 +110,7 @@ class _Memory:
 def test_the_sweep_sends_no_gc_at_any_tier():
     """At ``warning`` the old sweep sent every idle prover a full GC and asked the JVM for one;
     now it sends nothing."""
+    from server.app.gateway.backend_reaper import BackendReaper  # noqa: PLC0415
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
 
     log: List[str] = []
@@ -122,7 +123,8 @@ def test_the_sweep_sends_no_gc_at_any_tier():
     mgr.memory_management_enabled = True
     mgr.memory = _Memory()
     mgr.gateway = _Gateway(log)
-    mgr.reap_orphan_backends = lambda: []
+    mgr.reaper = BackendReaper(mgr)
+    mgr.reaper.reap_orphan_backends = lambda: []
     asyncio.run(mgr.cleanup_once())
     assert "full_gc" not in log and "jvm_release" not in log
 

@@ -35,6 +35,7 @@ from server.app.errors import GatewayUnavailable
 from server.app.memory.memory_monitor import read_starttime
 from server.app.sessions.session_manager import SessionManager
 from server.app.sessions.session_class import MemoryAwareSession
+from server.app.gateway.backend_reaper import BackendReaper
 from server.app.gateway.threaded_backend import ThreadedBackend
 from server.app.core import process_tree
 from server.app.gateway import repl_backend_gateway as gw_mod
@@ -388,14 +389,14 @@ def test_reaper_keeps_registered_and_in_flight_backends():
     sid = uuid.uuid4()
     sm._lru[sid] = object()
     sm.begin_backend_create("starting-tag")
-    assert sm.reap_orphan_backends() == ["orphan-tag"]
+    assert sm.reaper.reap_orphan_backends() == ["orphan-tag"]
     assert gw.calls == [("fence",), ("reap", sorted([str(sid), "starting-tag"]), 41)]
 
 
 def test_reaper_survives_an_old_gateway_without_the_methods():
     sm = SessionManager()
     sm.gateway = object()  # a JVM built before this fix
-    assert sm.reap_orphan_backends() == []
+    assert sm.reaper.reap_orphan_backends() == []
 
 
 def test_cleanup_sweep_runs_the_reaper():
@@ -485,9 +486,9 @@ def test_reaper_call_is_time_bounded(monkeypatch):
     """Review 2: a wedged JVM must not hold the sweep for the Py4J read timeout."""
     sm = SessionManager()
     sm.gateway = _HangingReapGateway(reaped=[])
-    monkeypatch.setattr(SessionManager, "REAP_CALL_TIMEOUT_S", 0.3)
+    monkeypatch.setattr(BackendReaper, "REAP_CALL_TIMEOUT_S", 0.3)
     start = time.monotonic()
-    assert sm.reap_orphan_backends() == []
+    assert sm.reaper.reap_orphan_backends() == []
     assert time.monotonic() - start < 2
 
 

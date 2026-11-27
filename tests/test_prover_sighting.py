@@ -167,7 +167,7 @@ def test_the_sweep_that_sees_the_dying_victim_keeps_the_old_baseline(proc: Path,
     """The same at the sweep: an idle session's only sightings are the sweep's."""
     _world, kernel, sm, s = _on_proc(proc)
     s.release_lease()
-    sm.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
+    sm.reaper.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
     asyncio.run(sm.cleanup_once())
     assert s.prover_end_state.oom_seen == 0
     kernel.oom_kill(phase)
@@ -316,7 +316,7 @@ def test_a_kernel_kill_of_an_idle_prover_is_told_by_the_sweep(monkeypatch: Any) 
     """The same at the sweep: a sweep that finds the idle victim dying makes no sighting."""
     world, sm, s = _world(monkeypatch)
     s.release_lease()
-    sm.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
+    sm.reaper.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
     asyncio.run(sm.cleanup_once())
     world.cur.kernel_kill()
     asyncio.run(sm.cleanup_once())

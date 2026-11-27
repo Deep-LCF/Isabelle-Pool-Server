@@ -15,6 +15,7 @@ import time
 import uuid
 
 from server.app.smallstep.session import SessionStatus
+from server.app.gateway.backend_reaper import BackendReaper
 from server.app.sessions.session_manager import SessionManager
 
 
@@ -48,6 +49,7 @@ def _bare_manager(n_sessions: int, close_seconds: float):
     mgr.memory_management_enabled = True
     mgr.memory = _AdmitsMemory()
     mgr.gateway = None  # skip the gateway-recovery branch
+    mgr.reaper = BackendReaper(mgr)
     closed = []
 
     def slow_close(sid, *, require_lease=True, reason="", **_):  # stands in for the blocking close
