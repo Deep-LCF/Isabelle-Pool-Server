@@ -104,8 +104,8 @@ def facts_now(manager: "HookHost") -> Dict[str, Any]:
 
 def probe_facts(session: Any) -> Dict[str, Any]:
     """What the failing prover used (``heap_mb`` with ``probe_age_s``, the age of the latest heap
-    figures from Isabelle's statistics stream; ``rss_mb`` with ``rss_age_s``, the last ``/proc``
-    reading; None where never read), and where to read the memory now (``check``)."""
+    figures from Isabelle's statistics stream; ``rss_mb`` with ``rss_age_s``, the last reading of
+    the process table; None where never read), and where to read the memory now (``check``)."""
     now = time.time()
     prover = session.prover if session is not None else None
 

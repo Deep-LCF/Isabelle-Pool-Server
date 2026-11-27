@@ -4,10 +4,10 @@ The numbers come from the session's own prover, as Isabelle reports them (Scala 
 its heap and GC figures from Isabelle's statistics stream (``Session.runtime_statistics``, a post
 every 0.5 s from the session's start, read while commands run; ``ReplBackend.ml_heap``), and its
 pid, asked once at the prover's start (``ReplBackend.ml_pid``). The server reads the resident size
-of that pid (plus its sledgehammer children) from ``/proc``. The cgroup stays the truth for the
-container total: this is attribution, not admission. Both reads are field reads in the JVM, made
-off the session's worker and bounded (``read_phase``), so they work while an operation runs and
-after the prover died.
+of that pid (plus its sledgehammer children) from the process table (psutil). The cgroup stays the
+truth for the container total: this is attribution, not admission. Both reads are field reads in
+the JVM, made off the session's worker and bounded (``read_phase``), so they work while an
+operation runs and after the prover died.
 
 ``ProverMemory`` is a component of the session class the pool creates
 (``sessions/session_class.MemoryAwareSession.prover``): the prover's pid, heap, RSS, solvers'
@@ -188,8 +188,8 @@ class ProverMemory:  # pylint: disable=too-many-instance-attributes
         return bool(got) and self.record_heap(got or "", now)
 
     def read_rss(self, now: Optional[float] = None) -> Optional[int]:
-        """Read the prover tree's RSS from ``/proc`` now, by the pid (the sweep does this for
-        every session; a create does it once, so a session's size is known from its start)."""
+        """Read the prover tree's RSS from the process table now, by the pid (the sweep does this
+        for every session; a create does it once, so a session's size is known from its start)."""
         if self.ml_pid is None:
             return None
         rss = rss_tree({self.ml_pid}).get(self.ml_pid)

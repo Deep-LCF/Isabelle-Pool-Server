@@ -49,7 +49,7 @@ class MemoryAwareSession(_Isabelle_Session):
             # the JVM's stop failed or timed out: the relief closes no second session
             self.close_failure = getattr(self.backend, "close_failure", None)
             # running(): a zombie (ended, not yet collected by its parent) is
-            # still listed in /proc but is not a prover left running.
+            # still listed in the process table but is not a prover left running.
             # Only with a known start time: a bare pid may have been reused by an
             # unrelated process since the prover ended.
             if (pid is not None and starttime is not None and proc_matches(pid, starttime)

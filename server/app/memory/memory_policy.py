@@ -124,7 +124,7 @@ class MemoryPolicy:
     # ----- size-aware eviction -----------------------------------------------
     def sample_sessions_rss(self, now: Optional[float] = None) -> Dict[str, int]:
         """Sweep-side attribution: every session's pid (while unknown) and heap figures read
-        from the JVM (``refresh_memory``), then one /proc scan for every session with a known
+        from the JVM (``refresh_memory``), then one scan of the process table for every session with a known
         pid; a pid that vanished means the prover died -> discard_dead."""
         now = time.time() if now is None else now
         every = [s for _sid, s in self.host.pool_snapshot()]
@@ -136,7 +136,7 @@ class MemoryPolicy:
             except Exception:  # pylint: disable=broad-exception-caught  # never fails the sweep
                 logger.exception("memory read failed session_id=%s", getattr(session, "session_id", "?"))
         pairs = [(sid, s) for sid, s in self.host.pool_snapshot() if s.prover.ml_pid]
-        scanned = {sid: s.prover.ml_pid for sid, s in pairs}  # the pids the /proc scan looks at
+        scanned = {sid: s.prover.ml_pid for sid, s in pairs}  # the pids the scan looks at
         tree = rss_tree(set(scanned.values()))
         oom = prover_records.oom_count(self.host)  # the count of this sweep's sightings
         dead = []
