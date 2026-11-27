@@ -1,4 +1,5 @@
-"""Ending whole process trees (Linux ``/proc``).
+"""The process table through psutil: trees, the processes an environment marker names, and
+ending whole trees.
 
 An Isabelle prover runs as ``bash_process -> bash -> poly`` (plus children such as
 ATPs). ``bash_process`` calls ``setsid``, so the prover lives in its own session and
@@ -7,30 +8,22 @@ does not reach it, and a signal to one pid leaves the rest of the tree running.
 ``kill_trees`` signals every process in the given trees AND their process groups,
 first SIGTERM, then SIGKILL for whatever is still running after the grace period.
 
-The server's own process group is never signalled.
+The server's own process group is never signalled. psutil reads the table on Linux and macOS
+alike; the records only Linux keeps (a process's start time, its dying state, its OOM score)
+are ``procfs``'s. The walks share one scan of the table (``scan``): psutil's own walk reads the
+whole table on every call, and the sweep and the solvers' sampler walk every prover's subtree.
 """
 from __future__ import annotations
 
 import os
 import signal
 import time
-from typing import Dict, Iterable, List, Optional, Set
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 
-PROC_ROOT = "/proc"
+import psutil
 
-
-def stat_fields(pid: int, proc_root: Optional[str] = None) -> Optional[List[str]]:
-    """Fields of /proc/<pid>/stat after the command name (state is [0], ppid [1],
-    pgid [2], starttime [19]); None when the process is gone."""
-    try:
-        with open(f"{proc_root or PROC_ROOT}/{pid}/stat", "r", encoding="utf-8") as fh:
-            _, _, rest = fh.read().rpartition(")")
-        return rest.split()
-    except (OSError, ValueError):
-        return None
-
-
-_stat_fields = stat_fields
+#: The states of an ended process: a zombie only waits for its parent to collect it.
+_ENDED = frozenset({psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD})
 
 
 #: Process groups that are never ended as a tree or signalled as a group: the
@@ -51,32 +44,38 @@ def unprotect_group(pgid: int) -> None:
 def running(pid: int) -> bool:
     """True while ``pid`` exists and is not a zombie (a zombie has ended; it only
     waits for its parent to collect it)."""
-    fields = _stat_fields(pid)
-    return bool(fields) and fields[0] not in ("Z", "X")
-
-
-def children_map() -> Dict[int, List[int]]:
-    """ppid -> child pids, from one scan of /proc."""
-    result: Dict[int, List[int]] = {}
     try:
-        entries = os.listdir(PROC_ROOT)
-    except OSError:
-        return result
-    for name in entries:
-        if not name.isdigit():
-            continue
-        fields = _stat_fields(int(name))
-        if fields and len(fields) > 1 and fields[1].isdigit():
-            result.setdefault(int(fields[1]), []).append(int(name))
+        return psutil.Process(pid).status() not in _ENDED
+    except (psutil.Error, ValueError):
+        return False
+
+
+def scan() -> Dict[int, Tuple[int, str]]:
+    """``pid -> (ppid, name)`` of every process, from one psutil scan of the table."""
+    found: Dict[int, Tuple[int, str]] = {}
+    for proc in psutil.process_iter(["ppid", "name"]):
+        ppid, name = proc.info.get("ppid"), proc.info.get("name")
+        if isinstance(ppid, int):
+            found[proc.pid] = (ppid, name or "")
+    return found
+
+
+def children_map(procs: Optional[Dict[int, Tuple[int, str]]] = None) -> Dict[int, List[int]]:
+    """ppid -> child pids, of ``procs`` (one ``scan``; a new scan when None)."""
+    result: Dict[int, List[int]] = {}
+    for pid, (ppid, _name) in (scan() if procs is None else procs).items():
+        result.setdefault(ppid, []).append(pid)
     return result
 
 
-def descendants(pid: int, children: Optional[Dict[int, List[int]]] = None) -> List[int]:
-    """All descendants of ``pid`` (not ``pid`` itself), parents before children."""
+def descendants(pid: int, children: Optional[Dict[int, List[int]]] = None,
+                exclude: Iterable[int] = ()) -> List[int]:
+    """All descendants of ``pid`` (not ``pid`` itself), parents before children; the subtrees
+    rooted at ``exclude`` are left out."""
     children = children_map() if children is None else children
     out: List[int] = []
     todo = list(children.get(pid, []))
-    seen: Set[int] = set()
+    seen: Set[int] = set(exclude)
     while todo:
         p = todo.pop(0)
         if p in seen:
@@ -87,28 +86,27 @@ def descendants(pid: int, children: Optional[Dict[int, List[int]]] = None) -> Li
     return out
 
 
+def rss(pid: int) -> Optional[int]:
+    """Resident set size of one process in bytes; None when it is gone or cannot be read."""
+    try:
+        return int(psutil.Process(pid).memory_info().rss)
+    except (psutil.Error, ValueError):
+        return None
+
+
 def marked(key: str, value: str) -> List[int]:
-    """Pids of the running processes whose environment has ``key=value`` (from
-    /proc/<pid>/environ, the environment at exec). A marker set on one process
-    is inherited by every descendant, whoever adopts it later, and no unrelated
-    process carries it, so a reused pid is never mistaken for one of them."""
-    needle = f"{key}={value}".encode()
+    """Pids of the running processes whose environment has ``key=value`` (the
+    environment at exec). A marker set on one process is inherited by every
+    descendant, whoever adopts it later, and no unrelated process carries it, so a
+    reused pid is never mistaken for one of them. A process whose environment cannot
+    be read (another user's; on macOS a system binary) is not found by it."""
     me = os.getpid()
     out: List[int] = []
-    try:
-        entries = os.listdir(PROC_ROOT)
-    except OSError:
-        return out
-    for name in entries:
-        if not name.isdigit() or int(name) == me:
-            continue
-        try:
-            with open(f"{PROC_ROOT}/{name}/environ", "rb") as fh:
-                env = fh.read()
-        except OSError:
-            continue
-        if needle in env.split(b"\0") and running(int(name)):
-            out.append(int(name))
+    for proc in psutil.process_iter(["environ", "status"]):
+        env = proc.info.get("environ")
+        if (proc.pid != me and isinstance(env, dict) and env.get(key) == value
+                and proc.info.get("status") not in _ENDED):
+            out.append(proc.pid)
     return out
 
 
@@ -119,18 +117,22 @@ def pgid_of(pid: int) -> Optional[int]:
         return None
 
 
+def parents(pid: int) -> List[int]:
+    """Parent, grandparent, ... of ``pid``, up to the table's first process (psutil's chain:
+    each parent's start time is checked, so a reused pid is never taken for a parent)."""
+    try:
+        return [p.pid for p in psutil.Process(pid).parents()]
+    except (psutil.Error, ValueError):
+        return []
+
+
 def ancestors(pid: int) -> List[int]:
     """Parent, grandparent, ... of ``pid`` (up to, not including, pid 1)."""
     out: List[int] = []
-    seen = {pid}
-    fields = _stat_fields(pid)
-    while fields and len(fields) > 1 and fields[1].isdigit():
-        ppid = int(fields[1])
-        if ppid <= 1 or ppid in seen:
+    for p in parents(pid):
+        if p <= 1:
             break
-        out.append(ppid)
-        seen.add(ppid)
-        fields = _stat_fields(ppid)
+        out.append(p)
     return out
 
 

@@ -90,19 +90,7 @@ def _supported() -> bool:
 
 def _ours(pid: int) -> bool:
     """The server is an ancestor of ``pid`` (provers, builds and solvers all are)."""
-    me, cur, seen = os.getpid(), pid, set()
-    for _ in range(64):
-        fields = process_tree.stat_fields(cur, procfs.PROC_ROOT)
-        if not fields or len(fields) < 2 or not fields[1].isdigit():
-            return False
-        ppid = int(fields[1])
-        if ppid == me:
-            return True
-        if ppid <= 1 or ppid in seen:
-            return False
-        seen.add(ppid)
-        cur = ppid
-    return False
+    return os.getpid() in process_tree.parents(pid)
 
 
 def _refused(pid: int, cls: str, value: int, start: int) -> None:

@@ -1,6 +1,7 @@
 """fill_sorries stage 1c (plan §1.6, review B4): ATP processes attributed to the
 session whose sledgehammer runs — the gateway's descendants minus the
-plumbing and the prover subtrees — shared between in-flight steps. Fake /proc."""
+plumbing and the prover subtrees — shared between in-flight steps. A fake process table
+(``tests/psutil_fake.py``)."""
 
 from __future__ import annotations
 
@@ -11,51 +12,40 @@ import pytest
 
 from server.app.memory.atp_attribution import AtpAttribution
 from server.app.sessions.session_manager import SessionManager
-from server.app.core import procfs
+from server.app.core import process_tree
 from server.app.memory import memory_monitor as mm
 from server.app.sessions.session_class import MemoryAwareSession
+from tests.psutil_fake import Proc, install
 
 
-def _fake_proc(tmp_path, procs):
-    """procs: {pid: (ppid, pgrp, rss_kb, comm)}"""
-    root = tmp_path / "proc"
-    root.mkdir()
-    for pid, (ppid, pgrp, rss_kb, comm) in procs.items():
-        d = root / str(pid)
-        d.mkdir()
-        (d / "stat").write_text(
-            f"{pid} ({comm}) S {ppid} {pgrp} 1 0 -1 4194560 0 0 0 0 0 0 0 0\n"
-        )
-        (d / "status").write_text(f"Name:\t{comm}\nVmRSS:\t   {rss_kb} kB\n")
-    (root / "self").mkdir()
-    return root
+def _procs():
+    """pid -> (ppid, name, rss in kB): the gateway's tree, as ``bash_process`` runs it."""
+    rows = {
+        1: (0, "python", 50),  # the server
+        161: (1, "bash", 3),  # gateway launcher (setsid: its own group)
+        276: (161, "bash", 3),
+        298: (276, "java", 3000),  # the JVM
+        650: (298, "bash_process", 1),  # each script runs in its OWN session
+        652: (650, "bash", 2),
+        654: (652, "poly", 500),  # session A's prover ...
+        655: (654, "Naproche", 36),  # ... and what it spawned: skipped whole
+        700: (298, "bash_process", 1),
+        702: (700, "bash", 2),
+        800: (702, "veriT", 1600),  # ATPs: under the JVM, other groups
+        801: (702, "SPASS", 90),
+        790: (298, "bash_process", 1),
+        792: (790, "bash", 2),
+        793: (792, "timeout", 1),
+        802: (793, "cvc5-bin", 77),
+        900: (1, "eprover", 400),  # an orphan / another server's solver
+    }
+    return {pid: Proc(ppid, name, rss=kb * 1024) for pid, (ppid, name, kb) in rows.items()}
 
 
-PROCS = {
-    1: (0, 1, 50, "python"),  # the server
-    161: (1, 161, 3, "bash"),  # gateway launcher (setsid -> pgrp 161)
-    276: (161, 161, 3, "bash"),
-    298: (276, 161, 3000, "java"),  # the JVM
-    650: (298, 161, 1, "bash_process"),  # each script runs in its OWN session
-    652: (650, 652, 2, "bash"),
-    654: (652, 652, 500, "poly"),  # session A's prover ...
-    655: (654, 652, 36, "Naproche"),  # ... and what it spawned: skipped whole
-    700: (298, 161, 1, "bash_process"),
-    702: (700, 702, 2, "bash"),
-    800: (702, 702, 1600, "veriT"),  # ATPs: under the JVM, other pgrps
-    801: (702, 702, 90, "SPASS"),
-    790: (298, 161, 1, "bash_process"),
-    792: (790, 792, 2, "bash"),
-    793: (792, 792, 1, "timeout"),
-    802: (793, 792, 77, "cvc5-bin"),
-    900: (1, 900, 400, "eprover"),  # an orphan / another server's solver
-}
-
-
-def test_pgrp_map_and_gateway_children(tmp_path, monkeypatch):
-    monkeypatch.setattr(procfs, "PROC_ROOT", str(_fake_proc(tmp_path, PROCS)))
-    m = mm.pgrp_map()
-    assert m[298] == (276, 161, "java") and m[800] == (702, 702, "veriT")
+def test_scan_and_gateway_children(monkeypatch):
+    install(monkeypatch, _procs())
+    m = process_tree.scan()
+    assert m[298] == (276, "java") and m[800] == (702, "veriT")
     total, count = mm.gateway_children_rss(161, exclude_pids=[654])
     assert (total, count) == (
         (1600 + 90 + 77) * 1024,
@@ -171,8 +161,8 @@ def test_tracker_attributes_samples_and_clears(monkeypatch):
     )
 
 
-def test_sample_walks_the_gateway_tree_and_excludes_provers(tmp_path, monkeypatch):
-    monkeypatch.setattr(procfs, "PROC_ROOT", str(_fake_proc(tmp_path, PROCS)))
+def test_sample_walks_the_gateway_tree_and_excludes_provers(monkeypatch):
+    install(monkeypatch, _procs())
     s = _session()
     s.prover.ml_pid = 654
     import threading

@@ -7,8 +7,9 @@ process the JVM cannot see. This monitor instead reads the **container cgroup**
 — gateway JVM, Python server, and all `poly` sessions — i.e. the exact figure
 the OOM killer watches.
 
-Pure stdlib, no psutil. Every file read is defensive: on any failure the
-monitor degrades to a safe fallback rather than raising into the request path.
+Every file read is defensive: on any failure the monitor degrades to a safe
+fallback rather than raising into the request path. The processes' resident sizes
+(attribution, not admission) come from psutil through ``process_tree``.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import os
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from server.app.core import procfs
+from server.app.core import process_tree, procfs
 from server.app.core.config import Memory
 from server.app.core.logging import get_logger
 
@@ -163,78 +164,6 @@ def _host_mem_used_bytes() -> Optional[int]:
     return max(0, fields["MemTotal"] - fields["MemAvailable"])
 
 
-def proc_alive(pid: int) -> bool:
-    """True while the process table lists ``pid`` (the ML process of a session)."""
-    return os.path.isdir(f"{procfs.PROC_ROOT}/{pid}")
-
-
-def read_rss(pid: int) -> Optional[int]:
-    """Resident set size of one process in bytes (``VmRSS`` from
-    /proc/<pid>/status); None when the process is gone or unreadable."""
-    try:
-        with open(f"{procfs.PROC_ROOT}/{pid}/status", "r", encoding="utf-8") as fh:
-            for line in fh:
-                if line.startswith("VmRSS:"):
-                    return int(line.split()[1]) * 1024
-    except (OSError, ValueError, IndexError):
-        return None
-    return None
-
-
-def _ppid_map() -> Dict[int, int]:
-    """pid -> parent pid for every process in the table (one scan)."""
-    result: Dict[int, int] = {}
-    try:
-        names = os.listdir(procfs.PROC_ROOT)
-    except OSError:
-        return result
-    for name in names:
-        if not name.isdigit():
-            continue
-        try:
-            with open(f"{procfs.PROC_ROOT}/{name}/stat", "r", encoding="utf-8") as fh:
-                stat = fh.read()
-        except OSError:
-            continue
-        # "pid (comm) state ppid ...": comm may hold spaces or parentheses, so
-        # split after the LAST ')' — then fields are [state, ppid, ...].
-        _, _, rest = stat.rpartition(")")
-        fields = rest.split()
-        if len(fields) >= 2:
-            try:
-                result[int(name)] = int(fields[1])
-            except ValueError:
-                continue
-    return result
-
-
-def pgrp_map() -> Dict[int, Tuple[int, int, str]]:
-    """pid -> (ppid, pgrp, comm) for every process (one /proc scan; comm may
-    contain spaces or parentheses, so the stat line is split after its last ')')."""
-    result: Dict[int, Tuple[int, int, str]] = {}
-    try:
-        names = os.listdir(procfs.PROC_ROOT)
-    except OSError:
-        return result
-    for name in names:
-        if not name.isdigit():
-            continue
-        try:
-            with open(f"{procfs.PROC_ROOT}/{name}/stat", "r", encoding="utf-8") as fh:
-                stat = fh.read()
-        except OSError:
-            continue
-        head, _, rest = stat.rpartition(")")
-        comm = head.partition("(")[2]
-        fields = rest.split()
-        if len(fields) >= 3:
-            try:
-                result[int(name)] = (int(fields[1]), int(fields[2]), comm)
-            except ValueError:
-                continue
-    return result
-
-
 ATP_EXCLUDED_COMMS = frozenset(
     {
         "bash",
@@ -254,30 +183,18 @@ ATP_EXCLUDED_COMMS = frozenset(
 def gateway_descendants(
     root_pid: int, exclude_pids: Iterable[int] = ()
 ) -> List[Tuple[int, str]]:
-    """``(pid, comm)`` of every descendant of ``root_pid`` (the gateway) outside the
+    """``(pid, name)`` of every descendant of ``root_pid`` (the gateway) outside the
     subtrees rooted at ``exclude_pids`` (the sessions' polys), the root left out. ML's
     bash goes through Scala, so the solvers hang off the JVM — `bash_process` runs each
     script in a NEW session (own pgrp/sid), so the walk follows parent links from
-    ``root_pid``, not the process group. One /proc scan."""
+    ``root_pid``, not the process group. One scan of the table."""
     excluded = set(int(p) for p in exclude_pids)
-    procs = pgrp_map()
-    children: Dict[int, List[int]] = {}
-    for pid, (ppid, _pgrp, _comm) in procs.items():
-        children.setdefault(ppid, []).append(pid)
+    procs = process_tree.scan()
     root_pid = int(root_pid)
-    if root_pid not in procs:
+    if root_pid not in procs or root_pid in excluded:
         return []
-    out: List[Tuple[int, str]] = []
-    stack, seen = [root_pid], set()
-    while stack:
-        pid = stack.pop()
-        if pid in seen or pid in excluded:
-            continue
-        seen.add(pid)
-        stack.extend(children.get(pid, []))
-        if pid != root_pid:
-            out.append((pid, procs[pid][2]))
-    return out
+    found = process_tree.descendants(root_pid, process_tree.children_map(procs), excluded)
+    return [(pid, procs[pid][1]) for pid in found]
 
 
 def atp_rss(tree: Iterable[Tuple[int, str]]) -> Tuple[int, int]:
@@ -287,9 +204,9 @@ def atp_rss(tree: Iterable[Tuple[int, str]]) -> Tuple[int, int]:
     for pid, comm in tree:
         if comm in ATP_EXCLUDED_COMMS:
             continue
-        rss = read_rss(pid)
-        if rss:
-            total += rss
+        size = process_tree.rss(pid)
+        if size:
+            total += size
             count += 1
     return total, count
 
@@ -307,28 +224,20 @@ def gateway_children_rss(
 def rss_tree(root_pids: Iterable[int]) -> Dict[int, Optional[int]]:
     """RSS in bytes of each root process PLUS its descendants (a session's poly
     and, during sledgehammer, the ATP children it forks). None for a root that
-    is no longer in the process table — the "prover died" signal."""
+    is no longer in the process table — the "prover died" signal. One scan of the
+    table for all the roots."""
     roots = list(root_pids)
     if not roots:
         return {}
-    parents = _ppid_map()
-    children: Dict[int, List[int]] = {}
-    for pid, parent in parents.items():
-        children.setdefault(parent, []).append(pid)
+    procs = process_tree.scan()
+    children = process_tree.children_map(procs)
     out: Dict[int, Optional[int]] = {}
     for root in roots:
-        if not proc_alive(root):
+        if root not in procs:
             out[root] = None
             continue
-        total, stack, seen = 0, [root], set()
-        while stack:
-            pid = stack.pop()
-            if pid in seen:
-                continue
-            seen.add(pid)
-            total += read_rss(pid) or 0
-            stack.extend(children.get(pid, []))
-        out[root] = total
+        out[root] = sum(process_tree.rss(pid) or 0
+                        for pid in [root, *process_tree.descendants(root, children)])
     return out
 
 

@@ -18,6 +18,9 @@ dependencies = [
     # The settings models of the server and of the MCP servers (server/app/core/config.py,
     # mcp_servers/*/config.py). 2.14 is the oldest release checked; it runs on Python 3.10.
     "pydantic-settings>=2.14,<3",
+    # The process table (server/app/core/process_tree.py): the trees, the environment markers,
+    # the resident sizes and the kills. 7.2.2 is the release checked (host and container).
+    "psutil>=7.2.2,<8",
 ]
 
 [project.optional-dependencies]

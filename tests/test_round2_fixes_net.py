@@ -3,7 +3,8 @@
 F6: ``GET /api/v1/memory`` lists the safety net's recent actions as facts (``safety_net``).
 F3: on Linux the server raises ``oom_score_adj`` of its own processes by the ladder's class;
 best effort, a logged no-op elsewhere.
-No Isabelle, no /proc of the host: a fake manager and a fake /proc directory.
+No Isabelle, no /proc of the host: a fake manager, the start times and scores as single /proc
+files, and the process tree as a fake table (``tests/psutil_fake.py``).
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from server.app.smallstep import session_ops
 from server.app.sessions.session_manager import SessionManager
 from tests import test_isolation_round as tir
 from tests.prover_fakes import prover_of
+from tests.psutil_fake import Proc, install
 
 
 class _Manager:
@@ -151,11 +153,12 @@ def proc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         d = root / str(pid)
         d.mkdir(parents=True)
         (d / "stat").write_text(_stat(pid, ppid, comm, 1000 + pid))
-        (d / "status").write_text(f"Name:\t{comm}\nVmRSS:\t   100 kB\n")
         (d / "oom_score_adj").write_text("0\n")
     (root / "self").mkdir()
     (root / "self" / "oom_score_adj").write_text("0\n")  # this OS has the file
     monkeypatch.setattr(procfs, "PROC_ROOT", str(root))
+    install(monkeypatch, {pid: Proc(ppid, comm, rss=100 * 1024)
+                          for pid, (ppid, comm) in PROCS.items()})
     oom_ranking.reset()
     yield root
     oom_ranking.reset()

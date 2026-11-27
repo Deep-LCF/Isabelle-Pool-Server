@@ -13,9 +13,10 @@ was last seen alive.
 - A reset keeps the last sighting's count: it is older than the new prover, so a later kill's
   window is wider, never narrower.
 
-Two fakes: a fake ``/proc`` tree of real ``stat`` and ``status`` files read by the real
-``proc_matches``, ``read_starttime`` and ``proc_running``; and ``tests/prover_world.py``, whose
-``Prover.kernel_kill`` and ``Prover.reaped`` follow the kernel's order."""
+Two fakes: a fake ``/proc`` of real ``stat`` and ``status`` files read by the real
+``proc_matches``, ``read_starttime`` and ``proc_running``, with the prover's row in a fake process
+table (``tests/psutil_fake.py``) where the sweep reads its size; and ``tests/prover_world.py``,
+whose ``Prover.kernel_kill`` and ``Prover.reaped`` follow the kernel's order."""
 from __future__ import annotations
 
 import asyncio
@@ -26,10 +27,11 @@ from typing import Any, Dict
 
 import pytest
 
-from server.app.core import procfs
+from server.app.core import process_tree, procfs
 from server.app.memory import prover_records, session_memory
 from server.app.smallstep.internal_models import SmallStepExecuteResult
 from tests import prover_world as W
+from tests.psutil_fake import Proc, install
 from tests.test_memory_api import FACTS, api  # noqa: F401  (fixture)
 
 OK = SmallStepExecuteResult(success=True, output="", subgoals=[], execution_time=0.1)
@@ -70,6 +72,7 @@ def proc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "proc"
     root.mkdir()
     monkeypatch.setattr(procfs, "PROC_ROOT", str(root))
+    install(monkeypatch, {})
     return root
 
 
@@ -104,12 +107,15 @@ def test_proc_running_is_false_for_a_pid_not_listed(proc: Path) -> None:
 
 
 class Kernel:
-    """The kernel side of one prover: its /proc entry and the cgroup's count (``world.oom``)."""
+    """The kernel side of one prover: its /proc entry, its row in the process table and the
+    cgroup's count (``world.oom``)."""
 
     def __init__(self, root: Path, world: W.World) -> None:
         self.root, self.world = root, world
         self.pid = world.cur.pid
         _write(root, self.pid)
+        self.table = process_tree.psutil.procs  # the fake's table (``proc`` installs it)
+        self.table[self.pid] = Proc(1, "poly", rss=204800 * 1024)
 
     def oom_kill(self, phase: str = "pending") -> None:
         """The count rises, then SIGKILL is queued; ``phase`` is how far the victim got when the
@@ -124,9 +130,11 @@ class Kernel:
             _write(self.root, self.pid, state="R", flags=FLAGS_RUNNING | 0x4, shdpnd=SIGKILL)
         else:
             _write(self.root, self.pid, state="Z", flags=FLAGS_ZOMBIE, shdpnd=SIGKILL)
+            self.table[self.pid].status = "zombie"
 
     def reaped(self, rc: int = 137) -> None:
         shutil.rmtree(self.root / str(self.pid))
+        self.table.pop(self.pid, None)
         self.world.cur.alive, self.world.cur.rc = False, rc
 
 
