@@ -1,15 +1,15 @@
-"""The server-side ``fill_sorries`` job (plan 2026-10-18 §1.2, §1.3; owner decision D-A).
+"""The server-side ``fill_sorries`` job.
 
 An agent submits a proof that still contains ``sorry``s; the server locates every
 ``sorry`` command in the chunk report, and a per-session asyncio task runs
-sledgehammer on the goal BEFORE each one — hosted by command index (stage 1a),
+sledgehammer on the goal BEFORE each one — hosted by command index,
 sequentially, one subgoal at a time, under the server's fixed sledgehammer slots
 (parked, not refused, at ``critical``). The job state lives in the pool's job registry
 (``FillJobs``, ``SessionManager.fill``) keyed by session id (one job per session), is polled
-through the routes, and is cancelled whenever the session is closed, released or discarded
-(review B2). The registry reads the pool through ``FillHost`` at call time.
+through the routes, and is cancelled whenever the session is closed, released or discarded.
+The registry reads the pool through ``FillHost`` at call time.
 The result carries the submitted text with every fully solved ``sorry`` replaced
-by its method (D-C; patch rule per review B5/B6).
+by its method (the patch rule of ``fill_patch``).
 
 Pure helpers (``extract_targets``, ``build_patch``, ``eta``) are kept free of
 asyncio so they can be unit-tested directly.
@@ -44,8 +44,8 @@ from server.app.fill.fill_patch import SorryTarget, build_patch, extract_targets
 
 logger = get_logger(__name__)
 
-STEP_OVERHEAD_S = 30.0  # the Scala overlay budget beyond timeout_s: the true wall bound of a step (review S1)
-TYPICAL_STEP_S = 6.0  # measured: proved steps answer in 2–6 s (research §2)
+STEP_OVERHEAD_S = 30.0  # the Scala overlay budget beyond timeout_s: the true wall bound of a step
+TYPICAL_STEP_S = 6.0  # measured: proved steps answer in 2–6 s
 
 # ------------------------------------------------------------------- job
 
@@ -60,7 +60,7 @@ class TargetResult:
     per_subgoal: List[StepResult] = field(default_factory=list)
     replacement: Optional[str] = None
     reason: Optional[str] = None
-    # staged fill (2026-11-10): which stage settled it and what the probe saw
+    # the staged fill: which stage settled it and what the probe saw
     stage: Optional[str] = None       # try0 | sledgehammer | isar | split | nitpick
     goal: str = ""                    # the subgoal, one line, for the model's verdict
     shape: str = "atom"
@@ -69,21 +69,21 @@ class TargetResult:
     nitpick: str = ""                 # genuine | quasi_genuine | potential | none | unknown | error
     nitpick_text: str = ""
     probe_ms: int = 0
-    rests_on: List[str] = field(default_factory=list)  # sorried theorems its refused proofs used (FILL2-10)
-    oracles: List[str] = field(default_factory=list)  # another oracle its used proof rests on (owner D3)
+    rests_on: List[str] = field(default_factory=list)  # sorried theorems its refused proofs used
+    oracles: List[str] = field(default_factory=list)  # another oracle its used proof rests on
     confirmed: Optional[bool] = None  # the final load accepted its proof (fill_final; null: no load)
-    untried_why: Optional[str] = None  # a split: why some of its leaves were not tried (FILL6-4)
-    cut_by: Any = None  # the end that cut some of its work (fill_ends word; fifth fix round C3)
+    untried_why: Optional[str] = None  # a split: why some of its leaves were not tried
+    cut_by: Any = None  # the end that cut some of its work (a fill_ends word)
     probe_store_line: Optional[str] = None  # Poly/ML's line in its probe, its prover alive
 
     def to_dict(self, running: bool = False) -> Dict[str, Any]:
-        """The §3.2 row for this target (``fill_results.row_body``)."""
+        """The status row for this target (``fill_results.row_body``)."""
         return fill_results.row_body(self, running)
 
 
 @dataclass
 class FillJob:  # pylint: disable=too-many-instance-attributes
-    """The per-session job: inputs, targets, progress and results (plan §1.2)."""
+    """The per-session job: inputs, targets, progress and results."""
 
     session_id: str
     text: str
@@ -91,7 +91,7 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     max_total_s: float
     provers: str
     targets: List[SorryTarget]
-    try0_s: int = 5            # staged fill (2026-11-10): cheap closers before the hammer; 0 = off
+    try0_s: int = 5            # the staged fill: cheap closers before the hammer; 0 = off
     nitpick_s: int = 10        # counterexample search when try0 fails; 0 = off
     isar: bool = True          # structured retry when a found proof did not reconstruct
     split: bool = True         # intro-split a failed splittable goal; second pass on the leaves
@@ -99,11 +99,11 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     load_timeout: float = 120.0
     n_commands: int = -1  # the first load's command count (a helper's load must match it)
     leaf_results: List["TargetResult"] = field(default_factory=list)   # the split pass's targets
-    leaves_by_split: Dict[int, List["TargetResult"]] = field(default_factory=dict)  # J4
-    pass2_text: Optional[str] = None  # the split pass's text; ``text`` stays the submitted (J3)
-    splits_closed: bool = False  # the split pass closed its rows; else the job's end does (FILL-1)
+    leaves_by_split: Dict[int, List["TargetResult"]] = field(default_factory=dict)  # each split's leaves
+    pass2_text: Optional[str] = None  # the split pass's text; ``text`` stays the submitted
+    splits_closed: bool = False  # the split pass closed its rows; else the job's end does
     split_started: bool = False  # the split pass's reload began: the document is not the text
-    stopping: bool = False  # a stop waits for its steps: the status stays until they left (A4)
+    stopping: bool = False  # a stop waits for its steps: the status stays until they left
     results: List[TargetResult] = field(default_factory=list)
     status: str = "queued"  # queued | running | done | cancelled | error
     current: int = 0  # index into targets of the step in progress
@@ -118,19 +118,19 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     peak_rss_bytes: int = 0
     task: Optional["asyncio.Task[None]"] = None
     inflight: Optional["asyncio.Future[Any]"] = None  # the step running in the executor
-    session: Any = None  # the job's own session: cancel_job waits until it is free (F11)
-    final_check: Optional[Dict[str, Any]] = None  # fill_final's answer (A2)
+    session: Any = None  # the job's own session: cancel_job waits until it is free
+    final_check: Optional[Dict[str, Any]] = None  # fill_final's answer
     final_phase: bool = False  # the final load runs (fill_final)
-    final_loaded: bool = False  # its load began: the document is not the text (pass 2, MCP-4)
+    final_loaded: bool = False  # its load began: the document is not the text (pass 2)
     final_loads: int = 0  # the final loads whose operation began (final_check.loads)
     lemmas: Optional[List[Dict[str, Any]]] = None  # the lemma verdicts of the final load (fill_lemmas)
-    ending: bool = False  # someone closes the job (its own end, or a cancel): others wait (C2)
+    ending: bool = False  # someone closes the job (its own end, or a cancel): others wait
     ended: Optional["asyncio.Event"] = None  # set once the status is terminal
     document_text: Optional[str] = None  # what the session's document holds (None: reset, unknown)
-    helper_lost: bool = False  # only a helper session was lost: the final check still runs (A4)
-    first_load_s: float = 0.0  # the POST's load of the text: the final check's typical load (A4)
-    stopped_by: Optional[StoppedBy] = None  # who stopped it (fill_ends, C1); None: it ended by itself
-    own_memory_error: Optional[str] = None  # its own prover died of memory (fill_memory; C2, FILLEND6-1)
+    helper_lost: bool = False  # only a helper session was lost: the final check still runs
+    first_load_s: float = 0.0  # the POST's load of the text: the final check's typical load
+    stopped_by: Optional[StoppedBy] = None  # who stopped it (fill_ends); None: it ended by itself
+    own_memory_error: Optional[str] = None  # its own prover died of memory (fill_memory)
     memory_scope: Optional[str] = None  # which memory ran out when a memory end stopped it
     split_end: Optional[Dict[str, Any]] = None  # the split pass's end, when its reload ended it
 
@@ -143,16 +143,16 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
         return fill_results.remaining_steps(self)
 
     def elapsed_s(self) -> float:
-        """Wall time since submission, parking included (plan review S7)."""
+        """Wall time since submission, parking included."""
         end = self.finished_at or time.time()
         return round(end - self.created_at, 1)
 
     def eta(self, queue_wait_s: float) -> Optional[Dict[str, float]]:
-        """Deterministic estimate (plan §1.2): worst = remaining × (timeout + 5)
+        """Deterministic estimate: worst = remaining × (timeout + 5)
         + queue wait; typical = remaining × 6 + queue wait; each plus the final check still to
-        run (``fill_final.eta_s``, FILL4-4). None while parked."""
+        run (``fill_final.eta_s``). None while parked."""
         if self.status in ("done", "cancelled", "error") or self.is_stopping():
-            return {"worst": 0.0, "typical": 0.0}  # a stopping job starts no step (Q7)
+            return {"worst": 0.0, "typical": 0.0}  # a stopping job starts no step
         if self.parked_reason:
             return None
         rem, (check_worst, check_typical) = self.remaining_steps(), fill_final.eta_s(self)
@@ -163,7 +163,7 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
 
     def is_stopping(self) -> bool:
         """A cancel or a stop by the server waits for the job's last step (helpers' too): no
-        step starts, and the status turns terminal once they left (owner Q7, C2)."""
+        step starts, and the status turns terminal once they left."""
         return self.status in ("queued", "running") and (self.stopping or self.cancelled)
 
     def stage_counts(self) -> Dict[str, int]:
@@ -177,7 +177,7 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     def split_pass_text(self) -> Tuple[str, List[int]]:
         """The split pass's text: the submitted text with only the split skeletons in. Every other
         target keeps its `sorry`, as in pass 1, so a leaf is checked where no other row's proof
-        stands in (owner D2, seventh round; LEMMA8-1): no row depends on another row's proof."""
+        stands in: no row depends on another row's proof."""
         reps = {r.target.index: r.replacement for r in self.results
                 if r.replacement and r.stage == fill_splits.STAGE_SPLIT}
         return build_patch(self.text, self.targets, reps)
@@ -185,12 +185,12 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     def to_dict(
         self, queue_wait_s: float = 0.0, extra: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
-        """The §3.2 status body (``fill_results``)."""
+        """The job's status body (``fill_results``)."""
         return fill_results.status_body(self, queue_wait_s, extra)
 
 
 def _ended(job: FillJob) -> None:
-    """The status is terminal: the time, the metric, and every caller waiting for the end (C2)."""
+    """The status is terminal: the time, the metric, and every caller waiting for the end."""
     job.finished_at = time.time()
     metrics.fill_jobs_total.labels(job.status).inc()
     if job.ended is None:
@@ -199,9 +199,9 @@ def _ended(job: FillJob) -> None:
 
 
 def _cancelled(job: FillJob) -> bool:
-    """The job's task was cancelled (J1). True when nobody closes the job (``cancel_job_nowait``: a
-    discard, also the job's own discard of a poisoned session, FILL6-3; or a bare task cancel): the
-    task ends it (A1), and the stop is ``session_lost`` (C1). Else the closer's rows say why."""
+    """The job's task was cancelled. True when nobody closes the job (``cancel_job_nowait``: a
+    discard, also the job's own discard of a poisoned session; or a bare task cancel): the task
+    ends it, and the stop is ``session_lost``. Else the closer's rows say why."""
     job.cancelled = True
     outside = not job.ending
     if outside:
@@ -212,7 +212,7 @@ def _cancelled(job: FillJob) -> bool:
 
 
 async def wait_ended(job: FillJob) -> None:
-    """Wait for a job's end (a second cancel, a release or a close during a stop; C2), bounded by
+    """Wait for a job's end (a second cancel, a release or a close during a stop), bounded by
     the longest a step of the job and its final check may take."""
     if job.ended is None:
         job.ended = asyncio.Event()
@@ -240,7 +240,7 @@ class FillHost(HookHost, Protocol):
 
 class FillJobs:
     """The pool's job registry: one ``FillJob`` per session id, and the jobs' runner (a step's
-    solvers are attributed to its session by the pool's ATP attribution, §1.6)."""
+    solvers are attributed to its session by the pool's ATP attribution)."""
 
     def __init__(self, host: FillHost) -> None:
         self.host = host
@@ -287,30 +287,30 @@ class FillJobs:
         job.ended = asyncio.Event()
         self._jobs[sid] = job
         job.task = asyncio.get_running_loop().create_task(self._run_fill(job, session))
-        session_ops.mark_fill_job(session, job.task)  # a 409 on the session names it (IR-31)
+        session_ops.mark_fill_job(session, job.task)  # a 409 on the session names it
         return job
 
     async def cancel_job(self, session_id: Any, session: Any = None, final: bool = False,
                          stopped_by: Optional[StoppedBy] = None) -> bool:
-        """Cancel (and await) the session's job, if any (review B2: before the backend is
-        stopped), then wait until its last step has left the session, so every caller (the
-        cancel, release and both closes) may release or close it at once. A step runs in a
-        worker thread and cannot be interrupted; the try0 probe and the split reload never set
-        ``inflight``, so the wait is on the session's lock, bounded by the longest wait a step
-        of this job has (audit F11). A call that meets a job someone already closes (a first
-        cancel, a stop by the server, or the job's own end: its helpers' release and its final
-        check) waits for that end as the first does, and answers then (owner Q7, C2). Returns True
-        when the call cancelled the job, or waited for its end. ``stopped_by`` names this end
-        (C1): a DELETE (``final``) is ``cancel``; any other caller names its own, else ``release``."""
+        """Cancel (and await) the session's job, if any (before the backend is stopped), then
+        wait until its last step has left the session, so every caller (the cancel, release and
+        both closes) may release or close it at once. A step runs in a worker thread and cannot
+        be interrupted; the try0 probe and the split reload never set ``inflight``, so the wait
+        is on the session's lock, bounded by the longest wait a step of this job has. A call that
+        meets a job someone already closes (a first cancel, a stop by the server, or the job's
+        own end: its helpers' release and its final check) waits for that end as the first
+        does, and answers then. Returns True when the call cancelled the job, or waited for its
+        end. ``stopped_by`` names this end: a DELETE
+        (``final``) is ``cancel``; any other caller names its own, else ``release``."""
         job = self._jobs.get(str(session_id))
         if job is None or job.status not in ("queued", "running"):
             return False
-        if job.ending:  # someone closes it: wait as it does (FILL3-2)
+        if job.ending:  # someone closes it: wait as it does
             await wait_ended(job)
             return True
         job.ending = True  # this call closes it (set before any await)
         fill_ends.mark_stopped(job, stopped_by or (StoppedBy.CANCEL if final else StoppedBy.RELEASE))
-        job.cancelled, job.stopping = True, True  # terminal only once its steps left (A4)
+        job.cancelled, job.stopping = True, True  # terminal only once its steps left
         if job.task is not None and not job.task.done():
             job.task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -323,21 +323,21 @@ class FillJobs:
         if sess is not None:
             await session_ops.wait_free(sess, wait_s)
         job.inflight = None
-        await asyncio.sleep(0)  # let the slot's done-callback run (review S2)
+        await asyncio.sleep(0)  # let the slot's done-callback run
         by = job.stopped_by or StoppedBy.CANCEL
-        if final and (by is StoppedBy.CANCEL or job.helper_lost):  # a DELETE: the final check (A2)
+        if final and (by is StoppedBy.CANCEL or job.helper_lost):  # a DELETE: the final check
             await fill_final.run(self, job, sess)  # of patched_text, as the job's own end runs it
         else:  # the server's stop, a release, a close, the reap: no load now (fill_final's docstring)
             fill_final.skip(job, (f"the job stopped ({job.error})" if job.error
                                   else fill_ends.STOP_REASONS[by]),
                             fill_ends.check_cause(by) or CheckCause.SESSION_LOST)
-        job.stopping = False  # every row's reason, then the status: one that never ran too (A6)
+        job.stopping = False  # every row's reason, then the status: one that never ran too
         close_rows(job)
         _ended(job)
         return True
 
     def forget_job(self, session_id: Any) -> None:
-        """Drop the session's registry entry (the session is gone — review S4).
+        """Drop the session's registry entry (the session is gone).
         A still-running task keeps its own reference and finishes on its own."""
         self._jobs.pop(str(session_id), None)
 
@@ -352,12 +352,12 @@ class FillJobs:
 
     def cancel_job_nowait(self, session_id: Any) -> None:
         """Thread-safe flag + task cancel for sync close paths (discard_dead). The task then ends
-        the job as ``_end_fill`` does, with no final check (third fix round A1)."""
+        the job as ``_end_fill`` does, with no final check."""
         job = self._jobs.get(str(session_id))
         if job is None or job.status not in ("queued", "running"):
             return
         job.cancelled = True
-        fill_ends.mark_stopped(job, StoppedBy.SESSION_LOST)  # a discard, or a session end (C1)
+        fill_ends.mark_stopped(job, StoppedBy.SESSION_LOST)  # a discard, or a session end
         job.error = job.error or "its session ended (the server discarded or closed it)"
         if job.task is not None and not job.task.done():
             loop = getattr(job.task, "get_loop", lambda: None)()
@@ -371,14 +371,14 @@ class FillJobs:
         return float(round(ahead * (job.timeout_s + STEP_OVERHEAD_S) / cap, 1))
 
     def fill_status(self, session_id: Any) -> Optional[Dict[str, Any]]:
-        """The §3.2 body for the session's job, or None without one."""
+        """The status body for the session's job, or None without one."""
         job = self.fill_job(session_id)
         if job is None:
             return None
         return job.to_dict(self.queue_wait_s(job), self.host.slots.snapshot())
     # --------------------------------------------------------------- runner
     async def _run_fill(self, job: FillJob, session: Any) -> None:
-        session_ops.no_request()  # the job's operations are its own, helpers included (ISO-2)
+        session_ops.no_request()  # the job's operations are its own, helpers included
         job.status, job.started_at = "running", time.time()
         slots = self.host.slots
         siblings: List[Tuple[Any, str]] = []
@@ -389,11 +389,11 @@ class FillJobs:
                 siblings = await fill_stages.acquire_siblings(
                     self, job, session, job.n_commands)
             sessions = [session] + [s for s, _ in siblings]
-            job.parallel = len(sessions)  # report the parallelism that actually ran (D5)
+            job.parallel = len(sessions)  # report the parallelism that actually ran
             await fill_stages.run_pass(self, job, job.results, sessions, slots, allow_split=True)
             if not job.cancelled and any(r.stage == fill_splits.STAGE_SPLIT for r in job.results):
                 await self._run_split_pass(job, session, slots)
-        except asyncio.CancelledError:  # a cancel closes the job; every untried row says why (J1)
+        except asyncio.CancelledError:  # a cancel closes the job; every untried row says why
             outside = _cancelled(job)
             raise
         except Exception as exc:  # pylint: disable=broad-exception-caught
@@ -401,34 +401,34 @@ class FillJobs:
             try:
                 await asyncio.to_thread(backend_waits.discard_if_poisoned, exc, session, self.host,
                                         "fill job")
-            except asyncio.CancelledError:  # its own discard cancelled it on this await (FILL6-3)
+            except asyncio.CancelledError:  # its own discard cancelled it on this await
                 outside = _cancelled(job)
                 raise
             failed = f"{type(exc).__name__}: {backend_waits.java_error_line(exc)}"
-        finally:  # each helper once its own step has ended (audit F5), before any status (C2)
+        finally:  # each helper once its own step has ended, before any status
             mine = not job.ending  # nobody closes it yet: its own end (set before any await)
             if mine:
                 job.ending = True
-                job.stopping = job.cancelled or failed is not None  # a stop shows `stopping` (Q7)
+                job.stopping = job.cancelled or failed is not None  # a stop shows `stopping`
             try:
                 await fill_stages.release_siblings(self, siblings, fill_stages.job_wait_s(job))
-            except asyncio.CancelledError:  # a discard during its own end (FILL5-6): close it
+            except asyncio.CancelledError:  # a discard during its own end: close it
                 if mine:  # here, as for an outside cancel, or its waiters wait their whole bound
                     job.cancelled, job.parked_reason, job.queue_position = True, None, -1
                     fill_ends.mark_stopped(job, StoppedBy.SESSION_LOST)
                     self._close_job(job, None, "the job stopped ({})")
                 raise
             job.parked_reason, job.queue_position = None, -1
-            if mine and outside:  # the same end as _end_fill's, with no load (FILL4-1, FILL4-5)
+            if mine and outside:  # the same end as _end_fill's, with no load
                 self._close_job(job, None, "the job stopped ({})")
         if mine:
             await self._end_fill(job, session, failed)
 
     async def _end_fill(self, job: FillJob, session: Any, failed: Optional[str]) -> None:
         """The job's own end, once its steps and helpers have left: the final check of
-        patched_text (A2), every row's reason, then the status (IR-61, G19, G30; C2). A cancel
-        from outside during the check (a discard) ends it the same way, with no check (A1)."""
-        if failed is None and (not job.cancelled or job.helper_lost):  # own session intact (A4)
+        patched_text, every row's reason, then the status. A cancel from outside during the check
+        (a discard) ends it the same way, with no check."""
+        if failed is None and (not job.cancelled or job.helper_lost):  # own session intact
             try:
                 await fill_final.run(self, job, session)
             except asyncio.CancelledError:
@@ -442,7 +442,7 @@ class FillJobs:
         reason, then the status and ``ended``."""
         if failed is not None:
             job.error = failed
-        if job.final_check is None:  # no check ran: say which end (A1) and why (C1)
+        if job.final_check is None:  # no check ran: say which end and why
             fill_final.skip(job, end.format(failed or job.error or "cancelled"),
                             CheckCause.JOB_ERROR if failed is not None else
                             fill_ends.check_cause(job.stopped_by) or CheckCause.SESSION_LOST)
@@ -455,7 +455,7 @@ class FillJobs:
         _ended(job)
 
     async def _run_split_pass(self, job: FillJob, session: Any, slots: Any) -> None:
-        """Second pass (2026-11-10): the split skeletons' leaves (fill_stages)."""
+        """Second pass: the split skeletons' leaves (fill_stages)."""
         await fill_stages.run_split_pass(self, job, session, slots, TargetResult)
 
     async def _run_step(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
@@ -475,21 +475,21 @@ class FillJobs:
                 job.parked_reason = None
 
         took: List[bool] = []
-        if past_deadline(job):  # no step starts after max_total_s (J12)
+        if past_deadline(job):  # no step starts after max_total_s
             return StepResult(subgoal, OUTCOME_SKIPPED, reason="max_total_s ran out before this step",
                               cut_by=CheckCause.MAX_TOTAL_S)
 
-        async def take_slot() -> None:  # FILL-4: only once the session's lock is ours
+        async def take_slot() -> None:  # only once the session's lock is ours
             if slots is not None:
                 await slots.acquire(parkable=True, on_wait=on_wait,
                                     deadline=job.created_at + job.max_total_s)
                 took.append(True)
-                if past_deadline(job):  # the lock wait used the rest (J12)
+                if past_deadline(job):  # the lock wait used the rest
                     took.clear()
                     await slots.release()
                     raise SlotWaitExpired(None)
 
-        def call() -> Any:  # a proof it finds is checked in the same operation (FILL2-10)
+        def call() -> Any:  # a proof it finds is checked in the same operation
             queries = session.fill_queries
             reply = (queries.sledgehammer_at_command(target.host_index, subgoal, job.timeout_s, 1,
                                                      job.provers, isar=True) if isar else
@@ -498,19 +498,19 @@ class FillJobs:
 
         t0 = time.time()
         watch = fill_memory.Watch(session)
-        try:  # the lock, then the slot; both held until the thread ends (SRV-26, FILL-4)
+        try:  # the lock, then the slot; both held until the thread ends
             fut: "asyncio.Future[Any]" = await session_ops.start_op(
                 session, watch.op(lambda: run_with_memory_hooks(call, session, self.host), living=True),
                 http_wait_at_s(job.timeout_s), take_slot)
         except (SlotWaitExpired, SessionBusyError) as exc:
-            # nothing ran and no slot is held (review ed2d751 B1): only this step is skipped
+            # nothing ran and no slot is held: only this step is skipped
             job.parked_reason, job.queue_position = None, -1
             parked = getattr(exc, "parked_reason", None)
             where = f"parked ({parked})" if parked else "queued"
             busy = isinstance(exc, SessionBusyError)
             return StepResult(subgoal, OUTCOME_SKIPPED, reason=(
                 "session busy: another operation held it" if busy else f"max_total_s while {where}"),
-                cut_by=None if busy else CheckCause.MAX_TOTAL_S)  # C3
+                cut_by=None if busy else CheckCause.MAX_TOTAL_S)
         except BaseException:  # the slot was taken but nothing started (executor shut down)
             if took and slots is not None:
                 await slots.release()
@@ -522,7 +522,7 @@ class FillJobs:
             async with track_atps(self.host, session):
                 # shield: cancelling the job task must not cancel the executor
                 # future (the thread keeps running) — cancel_job waits on it and
-                # the slot is released only when it completes (reviews B2, S2)
+                # the slot is released only when it completes
                 try:
                     await asyncio.shield(fut)
                 except PROVER_ENDED as exc:  # judged by the hooks: the session is gone
@@ -532,14 +532,14 @@ class FillJobs:
                                      int(session.prover.sledgehammer_peak_bytes or 0))
         finally:
             if fut is not None and not fut.done():
-                # cancelled while the worker still runs the overlay (reviews
-                # ebffafe S2, 260d78d S3): the slot stays taken and the ATP
-                # attribution stays on the session until that process ends
+                # cancelled while the worker still runs the overlay: the slot
+                # stays taken and the ATP attribution stays on the session until
+                # that process ends
                 def _done_later(_f: Any, s: Any = slots, sess: Any = session) -> None:
                     sess.prover.clear_sledgehammer_rss()
                     if s is not None:
                         asyncio.get_running_loop().create_task(s.release())
-                    fill_results.late_step(job, target, subgoal, isar, _f)  # its proof counts (J1)
+                    fill_results.late_step(job, target, subgoal, isar, _f)  # its proof counts
 
                 fut.add_done_callback(_done_later)
             elif slots is not None:
@@ -548,7 +548,7 @@ class FillJobs:
         ms = int((time.time() - t0) * 1000)
         if override or lost is not None:  # the job stops with an error, not as cancelled
             own = str(getattr(session, "session_id", "")) == str(job.session_id)
-            job.helper_lost = not own and (not job.cancelled or job.helper_lost)  # only a helper (A4)
+            job.helper_lost = not own and (not job.cancelled or job.helper_lost)  # only a helper
             memory = lost is not None and fill_memory.met_end(job, session, lost)
             verdict = lost.verdict if lost is not None else None
             what = (verdict.why if verdict is not None
@@ -560,7 +560,7 @@ class FillJobs:
             said = ("session poisoned (state unknown; discarded)"
                     if override == ERROR_KIND_SESSION_POISONED else f"the session ended: {what}")
             return StepResult(subgoal, SH_ERROR, lines=[said], ms=ms)
-        if (reply or {}).get("outdated"):  # not tried: no verdict, no goal count (IR-53)
+        if (reply or {}).get("outdated"):  # not tried: no verdict, no goal count
             return StepResult(subgoal, OUTCOME_SKIPPED, ms=ms, reason=fill_stages.OUTDATED_REASON)
         step = fill_checks.judge_step(job, target, _classify_step(reply or {}), reply, isar)
         step.subgoal, step.ms = subgoal, ms

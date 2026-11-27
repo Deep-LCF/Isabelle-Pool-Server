@@ -1,7 +1,6 @@
 """Patching a fill job's text: the replacement text of a proved ``sorry`` and the patch of the
-submitted text (review B5, B6), moved out of fill_sorries.py at its 600-line cap (second fix
-round), with the positions the final load needs: where each replacement starts in the patched
-text, and where a report's command starts (``command_start``)."""
+submitted text, with the positions the final load needs: where each replacement starts in the
+patched text, and where a report's command starts (``command_start``)."""
 
 from __future__ import annotations
 
@@ -25,7 +24,7 @@ def is_isar_proof(method: Optional[str]) -> bool:
 def _split_method(text: str) -> Optional[Tuple[Optional[str], str, str]]:
     """``(using-clause | None, keyword, method)`` for a single-method proof text
     (``by m``, ``using f by m``, ``apply m``); None for anything else — e.g. a
-    two-method ``by (m1) (m2)`` — which is left unpatched (review B5)."""
+    two-method ``by (m1) (m2)`` — which is left unpatched."""
     m = _SINGLE_METHOD_RE.match(text.strip())
     if not m:
         return None
@@ -37,7 +36,7 @@ def _split_method(text: str) -> Optional[Tuple[Optional[str], str, str]]:
 
 def _locate_sorry(line_text: str, col: int) -> Optional[Tuple[int, int]]:
     """Start/end offsets of the ``sorry`` token on a line: at the reported column
-    when the slice is literally ``sorry`` (review B6: the column unit may differ
+    when the slice is literally ``sorry`` (the column unit may differ
     for symbol-bearing lines), else the first ``sorry`` token at or after the
     column, else the first on the line."""
     tok = re.compile(r"(?<![A-Za-z0-9_'])sorry(?![A-Za-z0-9_'])")
@@ -52,7 +51,7 @@ def _locate_sorry(line_text: str, col: int) -> Optional[Tuple[int, int]]:
 
 def replacement_for(subgoals: int, methods: List[str]) -> Optional[str]:
     """The text that replaces a ``sorry`` once all its subgoals are proved, or
-    None when the methods are not patchable (review B5).
+    None when the methods are not patchable.
 
     - one subgoal and a ``by``/``using … by`` form: the method text verbatim;
     - otherwise an ``apply`` chain, one per subgoal, then ``done``: ``by m`` →
@@ -128,7 +127,6 @@ def command_start(cmd: Dict[str, Any]) -> Tuple[int, int]:
 
 
 # --------------------------------------------------------------- targets
-# (moved from fill_sorries.py at its 600-line cap, third fix round)
 
 
 @dataclass

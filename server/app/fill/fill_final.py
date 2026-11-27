@@ -1,5 +1,4 @@
-"""The fill job's final load (design A of the replacement round; owner, 2026-11-24, "Adapte A";
-CONTRACT §2, §3).
+"""The fill job's final load.
 
 When a job ends by itself (``done``, or ``error`` from its split pass's reload), by a DELETE, or
 with only a helper session lost, its ``patched_text`` is loaded once in the job's own session, as
@@ -17,13 +16,12 @@ caller gets (null when no load ran, or when the text it loaded is not ``patched_
 
 No load runs (``final_check.status: not_run``; every row keeps ``confirmed: null``) for a job
 whose prover died of memory, nor for one whose session is released, closed or reaped (the lease
-ends with the job). Before each load, with the session's lock held, ``why_not`` is read again
-(third fix round A4, FILL4-2): no load starts once the job's prover died of memory or past
-``max_total_s`` (FILL4-4; the job's ETA counts the load, ``eta_s``). A load that runs out of
-memory reads Poly/ML's own line from the load's start on (FILL4-3; a prover that died after that
-line, B1, ``fill_memory.Watch``); the error is the load's own. A load that times out, is refused in
-the strict mode or cannot run says why (``final_check.reason``, ``cause``: a word of
-``fill_ends.CheckCause``).
+ends with the job). Before each load, with the session's lock held, ``why_not`` is read again:
+no load starts once the job's prover died of memory or past ``max_total_s`` (the job's ETA counts
+the load, ``eta_s``). A load that runs out of memory reads Poly/ML's own line from the load's start
+on (also for a prover that died after that line, ``fill_memory.Watch``); the error is the load's
+own. A load that times out, is refused in the strict mode or cannot run says why
+(``final_check.reason``, ``cause``: a word of ``fill_ends.CheckCause``).
 """
 
 from __future__ import annotations
@@ -70,9 +68,9 @@ def wait_s(job: Any) -> float:
 
 
 def eta_s(job: Any) -> Tuple[float, float]:
-    """``(worst, typical)`` seconds of the final load still to run, for the job's ETA (third fix
-    round A4, FILL4-4): worst, its two loads at their wall bounds; typical, one load as long as the
-    job's first load. None to run (it ran, or it will not load): 0."""
+    """``(worst, typical)`` seconds of the final load still to run, for the job's ETA: worst, its
+    two loads at their wall bounds; typical, one load as long as the job's first load. None to run
+    (it ran, or it will not load): 0."""
     if getattr(job, "final_check", None) is not None or (not check_needed(job) and job.remaining_steps() == 0):
         return 0.0, 0.0
     return 2 * wait_s(job), float(getattr(job, "first_load_s", 0.0) or 0.0)
@@ -86,8 +84,8 @@ Span = Tuple[Pos, Pos]  # [start, end) of a row's proof in the loaded text
 
 
 class Plan(NamedTuple):
-    """One final load, fixed before it waits for the session (fourth fix round A2, FILL5-2): the
-    text, and each kept row with where its proof stands there. A result that lands after this is
+    """One final load, fixed before it waits for the session: the text, and each kept row with
+    where its proof stands there. A result that lands after this is
     fixed is no part of it (``after_end``)."""
 
     text: str
@@ -156,11 +154,11 @@ def rejections(plan: Plan, commands: List[Dict[str, Any]]) -> Tuple[Dict[int, st
 
 
 def why_not(session: Any, job: Any = None) -> Optional[Tuple[str, CheckCause]]:
-    """Why the final load must not run now, and its ``final_check.cause`` (C1), or None: the job's
-    prover died of memory, its session is gone, or the job's ``max_total_s`` ran out (FILL4-4).
-    Read before each load, with the session's lock held (``NotNow``; FILL4-2)."""
+    """Why the final load must not run now, and its ``final_check.cause``, or None: the job's
+    prover died of memory, its session is gone, or the job's ``max_total_s`` ran out. Read before
+    each load, with the session's lock held (``NotNow``)."""
     own = getattr(job, "own_memory_error", None) if job is not None else None
-    if own:  # its prover died of memory: nothing loads on it (a DELETE's load; C2, FILLEND6-1)
+    if own:  # its prover died of memory: nothing loads on it (also a DELETE's load)
         return f"the job's prover ran out of memory and died ({own})", CheckCause.MEMORY_ERROR
     if session is None:
         return "the job's session is gone", CheckCause.SESSION_LOST
@@ -188,9 +186,9 @@ class Loaded(NamedTuple):
 def _load(jobs: "FillJobs", job: Any, session: Any, plan: Plan, watch: fill_memory.Watch) -> Loaded:
     """In the operation's thread: load the plan's text as the split pass's reload does; when the
     load rejects no planned proof, read the text's record (``fill_lemmas.lemma_records``) in the
-    same operation, so a prover that dies there is judged by the hooks with the load
-    (FILLEND6-4's rule). Raises ``Failed`` when the load gives no report to read. Reads nothing of
-    the job that may change meanwhile: the plan holds it."""
+    same operation, so a prover that dies there is judged by the hooks with the load. Raises
+    ``Failed`` when the load gives no report to read. Reads nothing of the job that may change
+    meanwhile: the plan holds it."""
     result, override = fill_stages.reload_call(jobs, job, session, plan.text, watch)()
     unread = {"memory_record": "unreadable"} if watch.unread else {}  # said as a field
     if override:
@@ -230,15 +228,15 @@ def drop(job: Any, row: Any, why: str) -> None:
 
 
 #: why a split's leaves were not tried when no end cut its pass: each leaf's own reason (a busy
-#: session, an outdated snapshot), never the final load's (FILL7-2)
+#: session, an outdated snapshot), never the final load's
 UNTRIED_OWN = "each untried leaf says why"
 
 
 def _reclose_splits(job: Any, before: Dict[int, List[Optional[str]]], why: str) -> None:
     """A split whose leaf lost its proof here is closed again with the leaves it keeps; one with a
-    leaf never tried says so (re-audit FILL-2), never "none proved", with the leaves' own cause (a
-    cancel, the budget; else each leaf's own reason, FILL7-2), and adds why the load took a leaf's
-    proof (fifth fix round A4, FILL6-4). Its new skeleton is not confirmed until a load accepts it."""
+    leaf never tried says so, never "none proved", with the leaves' own cause (a cancel, the
+    budget; else each leaf's own reason), and adds why the load took a leaf's proof. Its new
+    skeleton is not confirmed until a load accepts it."""
     for r in job.results:
         leaves = (getattr(job, "leaves_by_split", None) or {}).get(r.target.index)
         if r.stage != fill_splits.STAGE_SPLIT or not leaves or r.outcome == fill_checks.OUTCOME_ERROR:
@@ -265,9 +263,9 @@ def _methods(job: Any) -> Dict[int, List[Optional[str]]]:
 
 def after_end(job: Any, row: Any) -> None:
     """A result that landed after the final check had fixed its text (a step that outlasted the
-    cancel's wait, J1; fourth fix round A2, FILL5-2). A result that is no proof changed nothing.
-    A late proof changed ``patched_text``: no load covered it, so its ``confirmed`` stays null, and
-    the one rule of ``_mark_late`` applies (owner, 2026-11-25: "a")."""
+    cancel's wait). A result that is no proof changed nothing. A late proof changed
+    ``patched_text``: no load covered it, so its ``confirmed`` stays null, and the one rule of
+    ``_mark_late`` applies."""
     if getattr(row, "outcome", None) != SH_PROVED or not getattr(row, "replacement", None):
         return
     fc = getattr(job, "final_check", None)
@@ -277,10 +275,10 @@ def after_end(job: Any, row: Any) -> None:
 
 
 def _mark_late(job: Any, lines: List[int], when: str) -> None:
-    """One rule for a proof (or proofs) at ``lines`` that no load covered (owner, 2026-11-25:
-    "a"; CLOSE-1, CLOSE-2): the lemma verdicts are gone and the document no longer holds
-    ``patched_text``, always; the late proof is the ``cause`` only when the record has none, and
-    never replaces one (a cause says why the check did not run or confirm, which still holds)."""
+    """One rule for a proof (or proofs) at ``lines`` that no load covered: the lemma verdicts are
+    gone and the document no longer holds ``patched_text``, always; the late proof is the ``cause``
+    only when the record has none, and never replaces one (a cause says why the check did not run
+    or confirm, which still holds)."""
     fc = job.final_check
     job.lemmas = None
     where = ", ".join(str(n) for n in lines)
@@ -297,7 +295,7 @@ def _mark_late(job: Any, lines: List[int], when: str) -> None:
 
 def _late_lines(job: Any, plan: Plan) -> List[int]:
     """The lines of the proofs ``patched_text`` holds that the load's plan did not (results that
-    landed while the load waited for the session's lock; FILL9-1)."""
+    landed while the load waited for the session's lock)."""
     planned = {id(r) for r, _span in plan.rows}
     return [r.target.line for r in fill_checks.rows(job)
             if getattr(r, "replacement", None) and r.outcome == SH_PROVED and id(r) not in planned]
@@ -319,14 +317,14 @@ def _set(job: Any, status: str, loads: int, reason: Optional[str],
 def provisional(job: Any) -> Optional[Dict[str, Any]]:
     """The body's ``final_check`` before the load has ended: ``running`` while it runs; once the
     job's own prover died of memory, its cause is ``memory_error`` already, whoever stopped the
-    job first (fifth fix round C2, FILLEND6-1; owner Q5): nothing loads on a dead prover, and the
-    discard's 404 record (``ended_record``) is built from this body. Else None."""
+    job first: nothing loads on a dead prover, and the discard's 404 record (``ended_record``) is
+    built from this body. Else None."""
     own = getattr(job, "own_memory_error", None)
     if not getattr(job, "final_phase", False) and not own:
         return None
     why = f"the job's prover ran out of memory and died ({own})" if own else None
     return {"status": "running" if getattr(job, "final_phase", False) else "not_run",
-            "loads": int(getattr(job, "final_loads", 0) or 0),  # the loads that began (FILL7-4, FILLEND7-3)
+            "loads": int(getattr(job, "final_loads", 0) or 0),  # the loads that began
             "reason": why, "cause": fill_ends.word(CheckCause.MEMORY_ERROR) if own else None,
             "document_holds_patched_text": None if not own else False,
             "note": "the final load of patched_text runs" if not own else
@@ -334,16 +332,15 @@ def provisional(job: Any) -> Optional[Dict[str, Any]]:
 
 
 def check_needed(job: Any) -> bool:
-    """The final load has something to confirm: a row kept in ``patched_text`` (fifth fix round
-    A4, RV6-2: else every end reads ``not_needed``)."""
+    """The final load has something to confirm: a row kept in ``patched_text`` (else every end
+    reads ``not_needed``)."""
     return any(kept(r) for r in fill_checks.rows(job))
 
 
 def skip(job: Any, why: str, cause: CheckCause) -> None:
     """The final load did not run: no row is confirmed (``confirmed`` stays null), and
-    ``final_check`` says why (``cause``, C1). With nothing kept it was not needed, whatever the end
-    (RV6-2), unless a memory error ended the job: that word stays, since after it no new job is
-    advised (owner Q5)."""
+    ``final_check`` says why (``cause``). With nothing kept it was not needed, whatever the end,
+    unless a memory error ended the job: that word stays, since after it no new job is advised."""
     if cause is not CheckCause.MEMORY_ERROR and not check_needed(job):
         _set(job, "not_needed", 0, None)
         return
@@ -352,7 +349,7 @@ def skip(job: Any, why: str, cause: CheckCause) -> None:
 
 def _load_check(job: Any, session: Any) -> Any:
     """``run_op``'s ``check`` for a final load: ``why_not`` again, with the session's lock held
-    (FILL4-2: the job's prover may die of memory during the first load)."""
+    (the job's prover may die of memory during the first load)."""
     def check() -> None:
         why = why_not(session, job)
         if why is not None:
@@ -370,21 +367,21 @@ async def run(jobs: "FillJobs", job: Any, session: Any) -> None:
         _set(job, "not_needed", 0, None)
         return
     job.final_phase = True
-    job.final_loaded = True  # the status says pass 2 from here: the document changes (MCP-4)
+    job.final_loaded = True  # the status says pass 2 from here: the document changes
     try:
         for n in (1, 2):
-            plan = plan_of(job)  # before the lock wait: a late result is no part (A2)
+            plan = plan_of(job)  # before the lock wait: a late result is no part
             watch = fill_memory.Watch(session)
 
             def call(p: Plan = plan, w: fill_memory.Watch = watch) -> Loaded:
-                job.final_loads += 1  # final_check.loads on any path (MCP6-1)
+                job.final_loads += 1  # final_check.loads on any path
                 return _load(jobs, job, session, p, w)
 
             try:
                 fut = await session_ops.start_op(session, call, wait_s(job),
                                                   check=_load_check(job, session))
                 loaded = await asyncio.shield(fut)
-            except NotNow as exc:  # nothing was loaded: the status says why (FILL4-2, -4, -8)
+            except NotNow as exc:  # nothing was loaded: the status says why
                 job.final_loaded = n == 2  # the document holds the text still, or the first load's
                 _set(job, "not_run" if n == 1 else "not_confirmed", n - 1, str(exc), exc.cause)
                 return
@@ -408,7 +405,7 @@ async def run(jobs: "FillJobs", job: Any, session: Any) -> None:
                 if id(r) not in rejected and r not in unseen:
                     r.confirmed = True
             if not rejected:
-                late = plan.text != job.patched_text()[0]  # a proof landed during the load (FILL9-1)
+                late = plan.text != job.patched_text()[0]  # a proof landed during the load
                 if loaded.records is not None and not late:
                     job.lemmas = fill_lemmas.verdicts(loaded.commands, loaded.records)
                 if unseen:

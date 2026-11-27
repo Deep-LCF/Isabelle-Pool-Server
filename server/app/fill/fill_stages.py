@@ -1,12 +1,9 @@
-"""The staged fill (2026-11-10): what happens to ONE ``sorry`` of a fill job.
+"""The staged fill: what happens to ONE ``sorry`` of a fill job.
 
-Pass 1 of the nearAI_Isabelle IMO 2026 experiment (six problems, 1 393 sorries
-tried) showed what the one-stage filler could and could not do: 73 % closed
-overall, above 90 % on well-stated leaves, and of the leaves it closed most
-were ``simp``/``linarith``/``blast``-class, each bought with a 30 s
-sledgehammer; a failed leaf reported nothing but ``none``; no structured Isar
-proof came back in 921 fills; and the model could not tell a false leaf from
-a hard one. The stages below answer each of these in turn, cheapest first:
+Most leaves a sledgehammer closes are ``simp``/``linarith``/``blast``-class, each bought with a
+30 s hammer; a failed leaf says nothing but ``none``; the one-liner rarely brings back a
+structured Isar proof; and a false leaf looks like a hard one. The stages below answer each of
+these in turn, cheapest first:
 
   probe   ``fill_probe_at_command``: the goal text, its shape, and a try0 pass
           (Isabelle's cheap closers, ``try0_s`` each). A try0 command closes
@@ -14,7 +11,7 @@ a hard one. The stages below answer each of these in turn, cheapest first:
           When try0 fails and ``nitpick_s`` > 0, nitpick runs on the subgoal:
           a ``genuine`` counterexample makes the target ``false`` and no
           hammer time is spent on it.
-  hammer  sledgehammer per subgoal, as before (``timeout_s`` each).
+  hammer  sledgehammer per subgoal (``timeout_s`` each).
   isar    when the hammer found a proof the one-liner could not reconstruct
           (``needs_isar_retry``), one more run with ``isar_proofs = true``;
           a structured proof is accepted verbatim for a one-subgoal target.
@@ -28,10 +25,8 @@ a hard one. The stages below answer each of these in turn, cheapest first:
           skeleton and the verdict per leaf.
 
 Everything here is pure or takes the pool's job registry (``FillJobs``) and the session as
-parameters, so it is
-unit-testable with the fakes of tests/test_fill_routes.py. The module exists
-because fill_sorries.py sits at the repository's 600-line cap; the split skeleton's helpers
-and the closing of a split row live in fill_splits.py (this module reached the cap too).
+parameters, so it is unit-testable with the fakes of tests/test_fill_routes.py. The split
+skeleton's helpers and the closing of a split row live in fill_splits.py.
 """
 
 from __future__ import annotations
@@ -102,7 +97,7 @@ def nitpick_verdict(raw: Optional[str]) -> Tuple[str, str]:
 
 # ------------------------------------------------------------- the stages
 
-#: A target whose probe or step met an outdated snapshot (round 3 review IR-53): not tried.
+#: A target whose probe or step met an outdated snapshot: not tried.
 OUTDATED_REASON = ("the document was still being updated (outdated snapshot); this sorry was "
                    "not tried, retry the job")
 
@@ -112,21 +107,21 @@ async def probe_target(jobs: "FillJobs", job: Any, result: Any, session: Any) ->
     Records goal / shape / split / nitpick on the result and returns the raw
     probe dict (``{}`` when probing is off or the backend declined)."""
     if (job.try0_s <= 0 and job.nitpick_s <= 0 and not job.split) or past_deadline(job):
-        return {}  # past max_total_s: the hammer step says why it did not run (J12)
+        return {}  # past max_total_s: the hammer step says why it did not run
     t0 = time.time()
 
-    def call() -> Any:  # a try0 proof is checked in the same operation (FILL2-10)
+    def call() -> Any:  # a try0 proof is checked in the same operation
         return fill_checks.with_try0_check(session, result.target.host_index, session.fill_queries.fill_probe_at_command(
             result.target.host_index, 1, job.try0_s, job.nitpick_s), job.timeout_s, try0_text)
 
     watch = fill_memory.Watch(session)
     try:
-        fut = await session_ops.start_op(  # one operation per session (SRV-26)
+        fut = await session_ops.start_op(  # one operation per session
             session, watch.op(lambda: run_with_memory_hooks(call, session, jobs.host), living=True),
-            probe_wait_s() + job.try0_s + job.nitpick_s, check=deadline_check(job))  # FILL-4
+            probe_wait_s() + job.try0_s + job.nitpick_s, check=deadline_check(job))  # refused past the budget
         try:
             reply, override = await asyncio.shield(fut)
-        except asyncio.CancelledError:  # the job was cancelled: a try0 proof still counts (J1)
+        except asyncio.CancelledError:  # the job was cancelled: a try0 proof still counts
             from server.app.fill.fill_results import late_probe  # noqa: PLC0415  (cycle)
             fut.add_done_callback(lambda f: late_probe(job, result, f))
             raise
@@ -144,7 +139,7 @@ async def probe_target(jobs: "FillJobs", job: Any, result: Any, session: Any) ->
         _probe_not_run(result, f"its prover ran out of memory (Poly/ML: {result.probe_store_line})")
         return reply if isinstance(reply, dict) else {}  # a try0 proof Isabelle checked stands
     if not override and isinstance(reply, dict) and reply.get("outdated"):
-        return reply  # run_target skips the target with OUTDATED_REASON (IR-53)
+        return reply  # run_target skips the target with OUTDATED_REASON
     if override or not isinstance(reply, dict) or not reply.get("ok"):
         why = override or str((reply or {}).get("error") or "no answer")
         return _probe_not_run(result, f"{why}; {prover_records.UNREAD_STORE}" if watch.unread else why)
@@ -172,8 +167,8 @@ def try0_text(command: str) -> str:
 
 def apply_try0(result: Any, reply: Dict[str, Any]) -> bool:
     """A try0 command closes every remaining goal of the host: it is the replacement, once its
-    check finds that its own theorem rests on no sorry (FILL2-10; refused, the next stages run
-    and the row's reason says why). Returns True when the target is settled here."""
+    check finds that its own theorem rests on no sorry (refused, the next stages run and the
+    row's reason says why). Returns True when the target is settled here."""
     cmd = try0_text(str(reply.get("try0") or ""))
     if not cmd:
         return False
@@ -209,11 +204,11 @@ async def run_target(jobs: "FillJobs", job: Any, result: Any, session: Any, slot
     per subgoal (-> isar retry) -> split marking. ``jobs._run_step`` is the
     existing slot-bounded sledgehammer step."""
     reply = await probe_target(jobs, job, result, session)
-    if job.cancelled:  # a try0 proof or a counterexample the probe found still counts (J1), whoever
+    if job.cancelled:  # a try0 proof or a counterexample the probe found still counts, whoever
         if reply and not reply.get("outdated") and not apply_try0(result, reply):  # stops
             apply_nitpick(result)  # the job (a cancel, or the server's stop seen by this loop)
         return
-    if reply.get("outdated"):  # not tried; a later job sees the settled document (IR-53)
+    if reply.get("outdated"):  # not tried; a later job sees the settled document
         result.reason = OUTDATED_REASON
         return
     if reply and apply_try0(result, reply):
@@ -242,7 +237,7 @@ async def run_target(jobs: "FillJobs", job: Any, result: Any, session: Any, slot
                 result.stage = STAGE_ISAR
             elif retry.cut_by is CheckCause.MEMORY_ERROR:  # the retry's own memory error
                 step, memory = retry, True  # the row says it, and is not split
-            elif retry.outcome == OUTCOME_SKIPPED and retry.reason:  # it never ran (FILL-2)
+            elif retry.outcome == OUTCOME_SKIPPED and retry.reason:  # it never ran
                 cut, cut_word = ("a prover found a proof that did not reconstruct; the isar retry was not "
                                  f"tried ({retry.reason})"), retry.cut_by
         result.per_subgoal.append(step)
@@ -252,11 +247,11 @@ async def run_target(jobs: "FillJobs", job: Any, result: Any, session: Any, slot
             result.outcome = step.outcome if subgoal == 1 else OUTCOME_PARTIAL
             if step.reason or cut:
                 result.reason = cut or step.reason
-            result.cut_by = cut_word if cut else step.cut_by  # the end that cut its work (C3)
-            fill_checks.keep_rests_note(result)  # a refused proof stays named (FILL2-10)
+            result.cut_by = cut_word if cut else step.cut_by  # the end that cut its work
+            fill_checks.keep_rests_note(result)  # a refused proof stays named
             if (result.outcome not in (OUTCOME_PARTIAL, OUTCOME_SKIPPED) and allow_split  # never a
-                    and job.split and result.stage != STAGE_ISAR and cut is None  # skipped target
-                    and not memory):  # (J2), one whose isar retry was cut (FILL-2), nor a memory error
+                    and job.split and result.stage != STAGE_ISAR and cut is None  # skipped target,
+                    and not memory):  # one whose isar retry was cut, nor a memory error
                 mark_split(result)
             if result.stage is None:
                 result.stage = STAGE_HAMMER
@@ -267,14 +262,14 @@ async def run_target(jobs: "FillJobs", job: Any, result: Any, session: Any, slot
         subgoal += 1
     rep = replacement_for(max(result.subgoals, 1), methods)
     if rep is not None:
-        base = job.text if allow_split else (job.pass2_text or job.text)  # a leaf: pass 2's (J3)
+        base = job.text if allow_split else (job.pass2_text or job.text)  # a leaf: pass 2's
         _text, bad = build_patch(base, [result.target], {result.target.index: rep})
         if bad:
             rep = None
     last = result.per_subgoal[-1].checked if result.per_subgoal else None
     if rep is None:
         result.outcome, result.reason = OUTCOME_PARTIAL, "unpatchable"
-    elif fill_checks.accept(result, rep, last,  # checked as this exact text (FILL2-10)
+    elif fill_checks.accept(result, rep, last,  # checked as this exact text
                             "the isar retry" if result.stage == STAGE_ISAR else "sledgehammer"):
         result.outcome, result.replacement = SH_PROVED, rep
     if result.stage is None:
@@ -285,7 +280,7 @@ async def run_pass(jobs: "FillJobs", job: Any, results: List[Any], sessions: Lis
                    *, allow_split: bool) -> None:
     """One pass over ``results`` with one worker per session (the primary and
     any siblings): targets are taken from a queue in document order, so a
-    pass with one session is exactly the old sequential loop."""
+    pass with one session is a sequential loop."""
     queue: "asyncio.Queue[Any]" = asyncio.Queue()
     for r in results:
         queue.put_nowait(r)
@@ -296,14 +291,14 @@ async def run_pass(jobs: "FillJobs", job: Any, results: List[Any], sessions: Lis
                 r = queue.get_nowait()
             except asyncio.QueueEmpty:
                 return
-            if results is job.results:  # an index into the job's targets, never a leaf's (J4)
+            if results is job.results:  # an index into the job's targets, never a leaf's
                 job.current = max(job.current, results.index(r))
             await run_target(jobs, job, r, sess, slots, allow_split=allow_split)
 
     tasks = [asyncio.ensure_future(worker(s)) for s in sessions]
     try:
         done, _pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
-    finally:  # one worker failed, or the pass was cancelled: stop the others (audit F5)
+    finally:  # one worker failed, or the pass was cancelled: stop the others
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -319,7 +314,7 @@ async def acquire_siblings(jobs: "FillJobs", job: Any, session: Any, n_commands:
     sibling whose load does not reproduce the command count is dropped.
     Bounded by the sledgehammer slots: a worker beyond the slot capacity
     would only wait. Returns ``[(session, lease_id)]``. Nothing starts after ``max_total_s``,
-    and a helper's load gets only the time that is left (re-audit FILL-3): a helper acquired
+    and a helper's load gets only the time that is left: a helper acquired
     once the budget is spent goes back unloaded."""
     want = max(0, int(job.parallel) - 1)
     want = min(want, max(0, jobs.host.slots.max_slots - 1))
@@ -335,7 +330,7 @@ async def acquire_siblings(jobs: "FillJobs", job: Any, session: Any, n_commands:
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 logger.info("fill: no sibling session (%s); continuing with %d", exc, 1 + len(out))
                 break
-            out.append((sib, lease))  # ours from here on: a cancel releases it too (audit F5)
+            out.append((sib, lease))  # ours from here on: a cancel releases it too
             budget = min(job.load_timeout, job.created_at + job.max_total_s - time.time())
 
             def load(s: Any = sib, t: float = budget) -> Any:
@@ -358,7 +353,7 @@ async def acquire_siblings(jobs: "FillJobs", job: Any, session: Any, n_commands:
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 logger.info("fill: sibling %s unusable (%s)", getattr(sib, "session_id", "?"), exc)
                 out.pop()
-                # a poisoned sibling leaves the pool instead of returning to it (SRV-28)
+                # a poisoned sibling leaves the pool instead of returning to it
                 if not await asyncio.to_thread(discard_if_poisoned, exc, sib, jobs.host, "fill sibling"):
                     await release_siblings(jobs, [(sib, lease)], job_wait_s(job))
     except asyncio.CancelledError:
@@ -369,10 +364,10 @@ async def acquire_siblings(jobs: "FillJobs", job: Any, session: Any, n_commands:
 
 def job_wait_s(job: Any) -> float:
     """The longest one operation of this job may hold a session, which bounds a cancel's wait for
-    it (audit F11) and a helper's release (F5): a sledgehammer step, the try0/nitpick probe, a
-    reload, or a first load, which resets the session, enters the theory, loads and seals
-    (re-audit G3: the probe and the reset were left out, so try0_s 30 and nitpick_s 60 outlasted
-    the bound). It is reached only by an operation that hangs; a free session ends the wait."""
+    it and a helper's release: a sledgehammer step, the try0/nitpick probe, a reload, or a first
+    load, which resets the session, enters the theory, loads and seals (each counts, so a long
+    ``try0_s`` or ``nitpick_s`` stays within the bound). It is reached only by an operation that
+    hangs; a free session ends the wait."""
     first_load = (reset_wait_s() + report_call_wait_s(job.load_timeout)
                   + 2 * read_wait_s(job.load_timeout, "enter_thy"))
     check = fill_check_wait_s(fill_check_s(job.timeout_s))  # a found proof's check, same operation
@@ -399,10 +394,10 @@ async def _release_when_free(jobs: "FillJobs", sib: Any, lease: str) -> None:
 
 async def release_siblings(jobs: "FillJobs", siblings: List[Tuple[Any, str]], wait_s: float) -> None:
     """Hand a parallel job's helper sessions back once each one's operation has ended (at most
-    ``wait_s`` each; audit F5: the release met a running step and its error was swallowed, so
-    the helper stayed leased until ISABELLE_MAX_LEASE_AGE). A helper whose operation outlasts
-    the wait is released later, by a task that waits for its lock; it is never closed, since a
-    close refuses a busy session too (re-audit G3)."""
+    ``wait_s`` each: a release that meets a running step fails, and the helper would stay leased
+    until ISABELLE_MAX_LEASE_AGE). A helper whose operation outlasts the wait is released later,
+    by a task that waits for its lock; it is never closed, since a close refuses a busy session
+    too."""
     for sib, lease in siblings:
         if await session_ops.wait_free(sib, wait_s):
             _release_helper(jobs, sib, lease)
@@ -430,11 +425,11 @@ def stage_counts(results: List[Any]) -> Dict[str, int]:
 
 
 async def run_split_pass(jobs: "FillJobs", job: Any, session: Any, slots: Any, result_cls: Any) -> None:
-    """Load the submitted text with only the split skeletons in (owner D2: every other target keeps
-    its `sorry`, as in pass 1, so no leaf rests on another row's proof; LEMMA8-1), attack
-    the skeletons' leaves with try0 and the hammer (no further split), then
-    close out each split target: kept with its proved leaves, or reverted. Nothing starts after
-    ``max_total_s`` (verify J12): a split whose leaves were not tried is the hammer's verdict."""
+    """Load the submitted text with only the split skeletons in (every other target keeps its
+    `sorry`, as in pass 1, so no leaf rests on another row's proof), attack the skeletons' leaves
+    with try0 and the hammer (no further split), then close out each split target: kept with its
+    proved leaves, or reverted. Nothing starts after ``max_total_s``: a split whose leaves were
+    not tried is the hammer's verdict."""
     if past_deadline(job):
         _unsplit_all(job)
         return
@@ -442,10 +437,10 @@ async def run_split_pass(jobs: "FillJobs", job: Any, session: Any, slots: Any, r
     watch = fill_memory.Watch(session)
     reload = reload_call(jobs, job, session, patched, watch)  # a memory error resets it
 
-    job.split_started = True  # the status says pass 2 from here: the document changes (MCP-4)
+    job.split_started = True  # the status says pass 2 from here: the document changes
     try:
         fut = await session_ops.start_op(session, reload, report_call_wait_s(job.load_timeout),
-                                         check=deadline_check(job))  # once the session is ours (FILL-4)
+                                         check=deadline_check(job))  # once the session is ours
         _result, override = await asyncio.shield(fut)
     except PastDeadline:
         job.split_started = False  # nothing was loaded
@@ -480,15 +475,15 @@ async def run_split_pass(jobs: "FillJobs", job: Any, session: Any, slots: Any, r
                         CheckCause.SESSION_LOST if override else CheckCause.LOAD_FAILED, facts)
         return
     job.document_text = patched
-    spans = skeleton_spans(job, bad)  # each split's own leaves, by line (audit F4)
+    spans = skeleton_spans(job, bad)  # each split's own leaves, by line
     leaves = split_leaves(new_leaf_targets(report.get("commands") or []), spans)
     job.leaf_results = [result_cls(target=t) for t in leaves]
-    job.pass2_text = patched  # leaf patches are located here; job.text stays the submitted (J3)
+    job.pass2_text = patched  # leaf patches are located here; job.text stays the submitted
     splits = [r for r in job.results if r.stage == STAGE_SPLIT]
-    job.leaves_by_split = group_leaves(splits, job.leaf_results, spans)  # reported per split (J4)
+    job.leaves_by_split = group_leaves(splits, job.leaf_results, spans)  # reported per split
     await run_pass(jobs, job, job.leaf_results, [session], slots, allow_split=False)
     grouped, cut = leaf_methods_by_split(splits, job.leaf_results, spans), cut_why(job)
-    for r in splits:  # not one leaf tried: the hammer's verdict (J12); some: says why (FILL-2)
+    for r in splits:  # not one leaf tried: the hammer's verdict; some: says why
         close_split(r, job.leaves_by_split.get(r.target.index, []), grouped.get(r.target.index, []), cut,
                     cut_by(job))
     job.splits_closed = True
@@ -497,13 +492,13 @@ async def run_split_pass(jobs: "FillJobs", job: Any, session: Any, slots: Any, r
 def reload_call(jobs: "FillJobs", job: Any, session: Any, text: str,
                 watch: Optional[fill_memory.Watch] = None) -> Callable[[], Any]:
     """The operation that loads ``text`` in the job's own session: the split pass's reload and the
-    final check's load. In the strict mode the load is checked as the fill input was (IR-47): a door
+    final check's load. In the strict mode the load is checked as the fill input was: a door
     finding, an oracle, a failed proof, a check that could not run or a timeout resets the document
-    and raises ``StrictRefused`` saying so; a timed-out load is discarded, never kept (IR-48).
+    and raises ``StrictRefused`` saying so; a timed-out load is discarded, never kept.
     ``watch``: a load that ran out of memory (its prover alive) resets the document and says so in
-    ``watch.living`` (``load_undone``), read before the strict check (a starved load's walk
-    could not run, and the memory error was refused as a strict
-    finding). A prover found dead is the hooks' (their judged answer)."""
+    ``watch.living`` (``load_undone``), read before the strict check (a starved load's walk cannot
+    run, and the memory error would read as a strict finding). A prover found dead is the hooks'
+    (their judged answer)."""
 
     def load() -> Any:
         began = time.time()
@@ -511,20 +506,20 @@ def reload_call(jobs: "FillJobs", job: Any, session: Any, text: str,
             out = run_with_memory_hooks(
                 lambda: session.load_document(text, None, None, job.load_timeout, True),
                 session, jobs.host)
-        except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
+        except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked
             strict_steps.ran_unchecked(session, exc)
         rep = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
         if watch is not None:
             got = memory_error.load_undone(session, out, rep, since=began)
             watch.unread = watch.unread or got.unread
-            if got.line is not None:  # reset: no strict walk on it (FILLEND6-3); the caller reads it
+            if got.line is not None:  # reset: no strict walk on it; the caller reads it
                 watch.living = got.line
                 return out
-        if out[1] is None and strict_steps.strict():  # checked as the fill input was (IR-47)
+        if out[1] is None and strict_steps.strict():  # checked as the fill input was
             try:
                 v = strict_steps.check_document(session, ok=bool(getattr(out[0], "success", False)),
                                                 timed_out=bool(rep.get("timed_out")))
-            except StrictRefused as exc:  # a door finding: refused, and the document reset (Q1)
+            except StrictRefused as exc:  # a door finding: refused, and the document reset
                 raise StrictRefused([f"the strict check refused the reload ({'; '.join(exc.findings)}); "
                                      "the document was reset"], State.RESET) from None
             if v.error:  # an oracle, a failed proof, a check that could not run or a timeout:
@@ -537,7 +532,7 @@ def reload_call(jobs: "FillJobs", job: Any, session: Any, text: str,
 def _end_split_pass(job: Any, why: str, by: CheckCause,
                     facts: Optional[Dict[str, Any]] = None) -> None:
     """The split reload failed or lost its session: the document is reset or not known, every
-    split reverts with its leaves never tried (``by`` cut them: the rows' ``cut_by``, C3), and the
+    split reverts with its leaves never tried (``by`` cut them: the rows' ``cut_by``), and the
     job ends ``error`` saying why. ``split_end`` says the same as fields, with ``facts``
     (a timed-out reload's memory facts, an unread memory record)."""
     job.split_end = {"cause": by.value, "reason": why, **(facts or {})}
@@ -562,7 +557,7 @@ class PastDeadline(Exception):
 
 def deadline_check(job: Any) -> Callable[[], None]:
     """``session_ops.start_op``'s ``check``: refuse to start once ``max_total_s`` has run out (the
-    probe and the reload, as ``take_slot`` does for a step; re-audit FILL-4)."""
+    probe and the reload, as ``take_slot`` does for a step)."""
     def check() -> None:
         if past_deadline(job):
             raise PastDeadline()
@@ -571,7 +566,7 @@ def deadline_check(job: Any) -> Callable[[], None]:
 
 def _probe_not_run(result: Any, why: str) -> Dict[str, Any]:
     """The try0/nitpick probe gave no answer: the row says so, so a missing try0 or nitpick
-    verdict is not read as "none" (caller-reporting G30)."""
+    verdict is not read as "none"."""
     result.nitpick, result.nitpick_text = "not_run", f"the try0 and nitpick probe did not run ({why})"
     return {}
 

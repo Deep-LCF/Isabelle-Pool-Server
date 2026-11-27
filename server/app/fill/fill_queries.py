@@ -19,12 +19,11 @@ logger = get_logger(__name__)
 
 
 class FillQueries:
-    """The backend calls of the server-side ``fill_sorries`` job (plan 2026-10-18
-    §1.1/§1.2) on one session: sledgehammer hosted on the command with a chunk-report INDEX —
-    the command before a ``sorry`` — with ``max_proofs`` and an optional prover
-    list, the probe, the check of a found proof and the theory's fact records. Each call is the
-    session's ``backend_call`` (the same busy/activity accounting and worker timeout as
-    ``sledgehammer_at``)."""
+    """The backend calls of the server-side ``fill_sorries`` job on one session: sledgehammer
+    hosted on the command with a chunk-report INDEX — the command before a ``sorry`` — with
+    ``max_proofs`` and an optional prover list, the probe, the check of a found proof and the
+    theory's fact records. Each call is the session's ``backend_call`` (the same busy/activity
+    accounting and worker timeout as ``sledgehammer_at``)."""
 
     def __init__(self, session: "_Isabelle_Session") -> None:
         self.session = session
@@ -43,7 +42,7 @@ class FillQueries:
         from the backend (JSON parsed); ``subgoals`` is the number of goals the
         ``sorry`` at that position would close (-1 when the op never ran).
         ``isar``: ask for a structured Isar proof (``isar_proofs = true``). Every fact that
-        rests on sorry is left out of sledgehammer's facts (``del:``, FILL2-10)."""
+        rests on sorry is left out of sledgehammer's facts (``del:``)."""
         logger.info(
             "running sledgehammer_at_command index=%s subgoal=%s timeout_s=%s max_proofs=%s isar=%s",
             index,
@@ -81,7 +80,7 @@ class FillQueries:
         self, index: int, subgoal: int = 1, try0_s: int = 5, nitpick_s: int = 0,
         http_timeout: Optional[float] = None,
     ) -> Dict[str, Any]:
-        """The fill job's probe before the hammer (2026-11-10): ``{ok, subgoals,
+        """The fill job's probe before the hammer: ``{ok, subgoals,
         goal, shape, split, try0, nitpick}`` -- try0's closing command if one of
         the cheap methods proves the goal, the goal's top connective and how
         many leaves `intro conjI impI allI ballI iffI` would make of it, and
@@ -105,12 +104,12 @@ class FillQueries:
 
     def fill_check_at_command(self, index: int, text: str, check_s: int = 10,
                               http_timeout: Optional[float] = None) -> Dict[str, Any]:
-        """The fill job's check of a proof it found (design A, Q1): ``text`` replayed at the
-        state of the command with report index ``index`` (the target's host), on a goal of its
-        own, and Isabelle's oracles of the theorem it closes read. ``{checked, skip_proof,
-        oracles, rests_on, error}`` (Scala ``Document_Utils.fill_check_at_command_json``; an
-        unparseable reply is ``checked`` false with ``error``). Runs in the caller's operation,
-        after the step that found the proof."""
+        """The fill job's check of a proof it found: ``text`` replayed at the state of the command
+        with report index ``index`` (the target's host), on a goal of its own, and Isabelle's
+        oracles of the theorem it closes read. ``{checked, skip_proof, oracles, rests_on, error}``
+        (Scala ``Document_Utils.fill_check_at_command_json``; an unparseable reply is ``checked``
+        false with ``error``). Runs in the caller's operation, after the step that found the
+        proof."""
         logger.info("running fill_check_at_command index=%s check_s=%s", index, check_s)
         result = self.session.backend_call(
             lambda: self.session.backend.raw.fill_check_at_command(int(index), str(text),
@@ -128,8 +127,8 @@ class FillQueries:
 
 
     def fact_records(self, budget_s: float, http_timeout: Optional[float] = None) -> Dict[str, Any]:
-        """Isabelle's record of every fact the theory stores (design A, Q3; the fill job's final
-        check), read on the document's last command before the theory's ``end``: ``{ok: True,
+        """Isabelle's record of every fact the theory stores (the fill job's final check), read
+        on the document's last command before the theory's ``end``: ``{ok: True,
         facts: [{fact, name, line, command, kind, oracles, rests_on, error}], statements: [{line,
         command, kind}]}`` or ``{ok: False, error}`` (Scala ``Document_Utils.fact_records_json``).
         Runs in the caller's operation; the JVM bounds the query by ``budget_s``."""
