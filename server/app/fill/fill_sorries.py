@@ -148,7 +148,7 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
         return round(end - self.created_at, 1)
 
     def eta(self, queue_wait_s: float) -> Optional[Dict[str, float]]:
-        """Deterministic estimate: worst = remaining × (timeout + 5)
+        """Deterministic estimate: worst = remaining × (timeout + STEP_OVERHEAD_S)
         + queue wait; typical = remaining × 6 + queue wait; each plus the final check still to
         run (``fill_final.eta_s``). None while parked."""
         if self.status in ("done", "cancelled", "error") or self.is_stopping():

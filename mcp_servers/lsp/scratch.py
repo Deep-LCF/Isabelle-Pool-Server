@@ -1,5 +1,5 @@
-"""The LSP MCP's warm scratch pool (for isabelle_multi_attempt / isabelle_run_code), a mixin of
-``LspPool``.
+"""The LSP MCP's warm scratch pool (for isabelle_multi_attempt / isabelle_run_code), a component
+``LspPool`` holds (``LspPool.scratch``).
 
 Scratch sessions are leased sessions keyed by context (task_group, heap_session, imports,
 field), kept warm and reused: each use is a load_document reset, so candidates never pollute

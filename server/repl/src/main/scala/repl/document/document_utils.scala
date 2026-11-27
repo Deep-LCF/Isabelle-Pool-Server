@@ -60,8 +60,8 @@ object Document_Utils {
    *  `promise.join` (Isabelle2026 session.scala:876-889), and so does `session.update`
    *  in the overlay's `finally`. The deadline is checked between polls, so the wait is
    *  bounded while Isabelle's session manager thread answers, and a dead prover ends it.
-   *  A wedged manager (a gateway out of memory) is not bounded here: the gateway's fatal
-   *  exit on its own out-of-memory error and the poisoning of a session whose Py4J call
+   *  A wedged manager (a gateway out of memory) is not bounded here: the gateway marking
+   *  itself dead on its own out-of-memory error (the Python side replaces it) and the poisoning of a session whose Py4J call
    *  outlived its read timeout are the backstops; bounding it would need a timed read on a
    *  helper thread. */
   private def bounded_stable_snapshot(

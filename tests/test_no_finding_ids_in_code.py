@@ -63,10 +63,16 @@ def tracker_ids() -> frozenset[str]:
 
 
 def product_files() -> list[Path]:
-    out = subprocess.run(
-        ["git", "ls-files", "-z", "--", *PRODUCT_ROOTS],
-        cwd=ROOT, capture_output=True, check=True,
-    ).stdout.decode("utf-8")
+    """The tracked files under the roots; outside a git checkout (a release archive), every file
+    under them, as the other gate tests walk their folders."""
+    try:
+        out = subprocess.run(
+            ["git", "ls-files", "-z", "--", *PRODUCT_ROOTS],
+            cwd=ROOT, capture_output=True, check=True,
+        ).stdout.decode("utf-8")
+    except (OSError, subprocess.CalledProcessError):
+        return [path for root in PRODUCT_ROOTS for path in sorted((ROOT / root).rglob("*"))
+                if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".md"]
     return [ROOT / p for p in out.split("\0") if p and not p.endswith(".md")]
 
 

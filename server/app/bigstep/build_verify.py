@@ -55,7 +55,7 @@ def _strip_mlval(text: str) -> str:
 # stderr pipes are inherited by all three. A kill of the wrapper alone leaves
 # the JVM and Poly/ML holding the pipes: communicate() never sees EOF, and the
 # handler keeps the bigstep semaphore (default 1) for ever, so every later
-# POST /api/v1/sessions/bigstep queues behind it until its client times out.
+# POST /api/v1/sessions/bigstep waits for it until its own budget runs out (409 bigstep_busy).
 # So builds start in their own session (process group) and are killed as a
 # group, with a bounded reap. The build's Poly/ML process is not in that group:
 # Isabelle starts it through `bash_process`, which calls setsid (process_tree.py),

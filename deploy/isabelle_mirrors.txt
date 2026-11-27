@@ -11,5 +11,5 @@ https://www.cl.cam.ac.uk/research/hvg/Isabelle/dist
 https://proofcraft.systems/isabelle/dist
 https://mirror.clarkson.edu/isabelle/dist
 https://isabelle.sketis.net/website-VERSION/dist
-# last: it redirects to a TUM host that has been unreachable
+# last: it redirects to a TUM host that was unreachable when last tried (2026-10-27)
 https://isabelle.in.tum.de/dist

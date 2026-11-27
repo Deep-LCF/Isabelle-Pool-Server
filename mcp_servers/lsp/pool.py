@@ -256,7 +256,7 @@ class LspPool(GymPool):
         self, canon: str, task_group: Optional[str], heap_session: Optional[str],
         label: Optional[str], conn: Any,
     ) -> FileBinding:
-        # Check the path BEFORE acquiring anything: only the later sync() notices a
+        # Check the path BEFORE acquiring anything: without it only the later sync() would notice a
         # missing file, so a binding created for any path would pin a leased session
         # under every typo or not-yet-written file until close / the lease reaper.
         if not os.path.isfile(canon):

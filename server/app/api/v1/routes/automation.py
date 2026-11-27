@@ -49,7 +49,7 @@ async def sledgehammer(
     # success means a proof was found ("Try this: ..."), not merely that
     # sledgehammer printed something: "No proof found" is no success.
     outcome, method = classify_sledgehammer(suggestions)
-    resting = sledgehammer_resting(suggestions)  # found, but not offered (rests on sorry)
+    resting = sledgehammer_resting(suggestions)  # found, but not offered (rests on sorry, or its check could not run)
     suggestions, fields = sledgehammer_fields(suggestions)  # structured lines are not shown
     found = outcome == SH_PROVED
     error = error_kind = state = retry = None  # the caller is told why nothing ran

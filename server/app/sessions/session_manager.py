@@ -92,8 +92,7 @@ class SessionManager:
         # the ended sessions' records (note_ended), the oldest forgotten past ENDED_KEEP
         self._ended: "OrderedDict[uuid.UUID, Tuple[Any, ...]]" = OrderedDict()
 
-        # Container-aware memory management (replaces the old Scala JVM-heap
-        # logic). Gated by ENABLE_MEMORY_MANAGEMENT; the monitor itself is cheap
+        # Container-aware memory management. Gated by ENABLE_MEMORY_MANAGEMENT; the monitor itself is cheap
         # and always constructed so reporting works even when gating is off.
         self.memory_management_enabled: bool = Server.ENABLE_MEMORY_MANAGEMENT
         self.memory: MemoryMonitor = MemoryMonitor()

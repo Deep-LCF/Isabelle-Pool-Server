@@ -70,7 +70,7 @@ class AtpAttribution:
             yield
         except asyncio.CancelledError:
             # the solvers of a cancelled step live on until their own timeout:
-            # the caller clears the attribution when the future completes
+            # the caller clears the attribution when the future completes;
             # the sampler stops here all the same
             cancelled = True
             raise
