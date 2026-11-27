@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from server.app.core.config import Memory
 from server.app.api.v1.deps import get_session_manager
 from server.app.main import app
+from server.app.core import procfs
 from server.app.memory import memory_monitor as mm
 from server.app.memory import oom_ranking, safety_net
 from server.app.smallstep import session_ops
@@ -154,7 +155,7 @@ def proc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         (d / "oom_score_adj").write_text("0\n")
     (root / "self").mkdir()
     (root / "self" / "oom_score_adj").write_text("0\n")  # this OS has the file
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(root))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(root))
     oom_ranking.reset()
     yield root
     oom_ranking.reset()
@@ -248,19 +249,19 @@ def _kernel(minimum: int, tries: Any = None) -> Any:
     """The kernel's rule for an unprivileged writer: a value below ``oom_score_adj_min`` is
     refused with EACCES, anything else is written (fs/proc/base.c, __set_oom_adj). Each try is
     appended to ``tries``."""
-    real = oom_ranking._write  # pylint: disable=protected-access
+    real = procfs.write_oom_score_adj
 
-    def write(root: str, pid: int, value: int) -> Any:
+    def write(pid: int, value: int) -> Any:
         if tries is not None:
             tries.append((pid, value))
-        return "denied" if value < minimum else real(root, pid, value)
+        return "denied" if value < minimum else real(pid, value)
     return write
 
 
 def test_f3_a_refused_lowering_switches_to_raise_only(proc: Path, log: _Log,
                                                       monkeypatch: pytest.MonkeyPatch) -> None:
     tries: List[Tuple[int, int]] = []
-    monkeypatch.setattr(oom_ranking, "_write", _kernel(600, tries))  # OOMScoreAdjust=600
+    monkeypatch.setattr(procfs, "write_oom_score_adj", _kernel(600, tries))  # OOMScoreAdjust=600
     s = _Sess(PROVER_A)
     assert oom_ranking.rank_session(s) and _adj(proc, PROVER_A) == 800
     s.leased = True
@@ -279,7 +280,7 @@ def test_f3_a_refused_lowering_switches_to_raise_only(proc: Path, log: _Log,
 def test_f3_a_new_process_above_its_class_keeps_its_value(proc: Path, log: _Log,
                                                           monkeypatch: pytest.MonkeyPatch) -> None:
     (proc / str(PROVER_A) / "oom_score_adj").write_text("900\n")  # inherited, minimum 900
-    monkeypatch.setattr(oom_ranking, "_write", _kernel(900))
+    monkeypatch.setattr(procfs, "write_oom_score_adj", _kernel(900))
     assert not oom_ranking.rank_session(_Sess(PROVER_A))
     assert _adj(proc, PROVER_A) == 900 and oom_ranking.table()["mode"] == "raise_only"
     assert oom_ranking.apply(PROVER_A, oom_ranking.SOLVER) and _adj(proc, PROVER_A) == 1000
@@ -297,20 +298,20 @@ def test_f3_a_failed_write_logs_once_and_never_raises(proc: Path, log: _Log,
             raise PermissionError(13, "Permission denied", target)
         return real_open(path, mode, *args, **kwargs)
 
-    monkeypatch.setattr(oom_ranking, "open", denied_open, raising=False)
+    monkeypatch.setattr(procfs, "open", denied_open, raising=False)
     for _ in range(3):
         assert not oom_ranking.rank_session(_Sess(PROVER_A))
-    monkeypatch.delattr(oom_ranking, "open")
+    monkeypatch.delattr(procfs, "open")
     assert _adj(proc, PROVER_A) == 0 and oom_ranking.table()["mode"] == "dynamic"
     assert len([line for line in log.lines if "permission denied" in line]) == 1
-    monkeypatch.setattr(oom_ranking, "_write", lambda *_a: "oserror:5")
+    monkeypatch.setattr(procfs, "write_oom_score_adj", lambda *_a: "oserror:5")
     for _ in range(3):
         assert not oom_ranking.apply(PROVER_B, oom_ranking.SESSION_UNLEASED)
     assert len([line for line in log.lines if "oserror:5" in line]) == 1
 
     def boom(_pid: int) -> int:
         raise RuntimeError("broken /proc")
-    monkeypatch.setattr(mm, "read_starttime", boom)
+    monkeypatch.setattr(procfs, "read_starttime", boom)
     for _ in range(3):
         assert not oom_ranking.apply(SOLVER_PID, oom_ranking.SOLVER)
         oom_ranking.rank_pool(SessionManager())  # a pool with nothing: never raises
@@ -325,7 +326,7 @@ def test_f3_another_os_is_a_logged_no_op(tmp_path: Path, log: _Log,
     if what == "no oom_score_adj":  # a /proc without the file (an old or foreign kernel)
         (root / str(PROVER_A)).mkdir(parents=True)
         (root / str(PROVER_A) / "stat").write_text(_stat(PROVER_A, ME, "poly", 7))
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(root))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(root))
     oom_ranking.reset()
     for _ in range(3):
         assert not oom_ranking.rank_session(_Sess(PROVER_A, leased=True))

@@ -128,9 +128,9 @@ def _load(client: Any) -> Any:
 
 
 def _dead_prover(s: Any, tmp_path: Any, monkeypatch: Any) -> None:
-    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
+    from server.app.core import procfs  # noqa: PLC0415
     (tmp_path / "proc-empty").mkdir()
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc-empty"))
     s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")  # pid known, process gone
 
 

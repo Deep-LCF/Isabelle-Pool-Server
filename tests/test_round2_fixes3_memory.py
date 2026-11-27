@@ -75,6 +75,7 @@ def test_b3_the_sweep_reads_the_tier_whatever_the_flag(monkeypatch, managed):
 # ---- B4: the mutants NET4-5 (N3, N4, N10) and MEM4-8 (B1d, B1e, the B5 test) named -------------
 
 
+from server.app.core import procfs  # noqa: E402
 from server.app.memory import oom_ranking, safety_net  # noqa: E402
 from server.app.memory import memory_plan
 from tests.test_isolation_round2_bigstep import fake_build  # noqa: E402,F401  (fixture)
@@ -84,7 +85,7 @@ from tests.test_round2_fixes_net import PROVER_A, _kernel, _Sess, proc  # noqa: 
 
 def test_b4_n10_the_raise_only_entry_shows_no_pid(proc, monkeypatch):  # noqa: F811
     safety_net.reset()
-    monkeypatch.setattr(oom_ranking, "_write", _kernel(600))  # OOMScoreAdjust=600
+    monkeypatch.setattr(procfs, "write_oom_score_adj", _kernel(600))  # OOMScoreAdjust=600
     s = _Sess(PROVER_A)
     assert oom_ranking.rank_session(s)
     s.leased = True

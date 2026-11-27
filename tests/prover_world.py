@@ -173,7 +173,8 @@ U = f"/api/v1/sessions/{SID}"
 def install(monkeypatch: Any, *worlds: World) -> None:
     """``/proc`` liveness by the worlds' pids: listed (``proc_matches``), and running, not dying
     (``proc_running``)."""
-    from server.app.memory import memory_monitor, memory_policy, session_memory  # noqa: PLC0415
+    from server.app.core import procfs  # noqa: PLC0415
+    from server.app.memory import memory_policy, session_memory  # noqa: PLC0415
 
     def alive(pid: int) -> bool:
         return any(w.alive(pid) for w in worlds)
@@ -182,7 +183,7 @@ def install(monkeypatch: Any, *worlds: World) -> None:
     monkeypatch.setattr(session_memory, "proc_running",
                         lambda pid, st: any(w.running(pid) for w in worlds))
     monkeypatch.setattr(session_memory, "read_starttime", lambda pid: 1)
-    monkeypatch.setattr(memory_monitor, "proc_matches", lambda pid, st: alive(pid))
+    monkeypatch.setattr(procfs, "proc_matches", lambda pid, st: alive(pid))
     monkeypatch.setattr(memory_policy, "rss_tree",
                         lambda pids: {p: 200 * 1024 * 1024 for p in pids if alive(p)})
 

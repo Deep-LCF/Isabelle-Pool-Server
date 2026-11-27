@@ -144,7 +144,7 @@ layers = [
     # core
     """server.app.core.config : server.app.core.logging : server.app.core.metrics : \
        server.app.core.uds : server.app.core.isabelle_env : server.app.core.validate : \
-       server.app.core.budgets : server.app.core.process_tree""",
+       server.app.core.budgets : server.app.core.process_tree : server.app.core.procfs""",
 ]
 # Today's imports against the order, each with the change that removes it
 # (claude-work/2026-11-25-plan-ips-restructure/STRUCTURE.md §6.3). An entry leaves this list only

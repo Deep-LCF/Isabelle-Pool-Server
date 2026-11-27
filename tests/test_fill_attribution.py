@@ -11,6 +11,7 @@ import pytest
 
 from server.app.memory.atp_attribution import AtpAttribution
 from server.app.sessions.session_manager import SessionManager
+from server.app.core import procfs
 from server.app.memory import memory_monitor as mm
 from server.app.sessions.session_class import MemoryAwareSession
 
@@ -52,7 +53,7 @@ PROCS = {
 
 
 def test_pgrp_map_and_gateway_children(tmp_path, monkeypatch):
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(_fake_proc(tmp_path, PROCS)))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(_fake_proc(tmp_path, PROCS)))
     m = mm.pgrp_map()
     assert m[298] == (276, 161, "java") and m[800] == (702, 702, "veriT")
     total, count = mm.gateway_children_rss(161, exclude_pids=[654])
@@ -171,7 +172,7 @@ def test_tracker_attributes_samples_and_clears(monkeypatch):
 
 
 def test_sample_walks_the_gateway_tree_and_excludes_provers(tmp_path, monkeypatch):
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(_fake_proc(tmp_path, PROCS)))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(_fake_proc(tmp_path, PROCS)))
     s = _session()
     s.prover.ml_pid = 654
     import threading

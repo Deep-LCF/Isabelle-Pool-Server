@@ -21,6 +21,7 @@ from server.app.core.config import Memory
 from server.app.api.v1.deps import get_session_manager
 from server.app.errors import MemoryPressure
 from server.app.main import app
+from server.app.core import procfs
 from server.app.memory import memory_monitor as mm
 from server.app.memory import memory_policy as mp
 from server.app.sessions.session_manager import SessionManager
@@ -210,7 +211,7 @@ def _cgroup(tmp_path, monkeypatch, used_mb, limit_mb, host_available_mb):
         monkeypatch.setattr(mm, name, str(tmp_path / "absent"))
     monkeypatch.setattr(mm, "_CG_V2_CURRENT", str(tmp_path / "current"))
     monkeypatch.setattr(mm, "_CG_V2_MAX", str(tmp_path / "max"))
-    monkeypatch.setattr(mm, "_PROC_MEMINFO", str(tmp_path / "meminfo"))
+    monkeypatch.setattr(procfs, "MEMINFO", str(tmp_path / "meminfo"))
 
 
 def test_external_pressure_flagged_when_host_is_short_but_container_is_not(
@@ -272,7 +273,7 @@ class _FakeCgroup:
             monkeypatch.setattr(mm, name, str(tmp_path / "absent"))
         monkeypatch.setattr(mm, "_CG_V2_CURRENT", str(self.current))
         monkeypatch.setattr(mm, "_CG_V2_MAX", str(tmp_path / "max"))
-        monkeypatch.setattr(mm, "_PROC_MEMINFO", str(tmp_path / "meminfo"))
+        monkeypatch.setattr(procfs, "MEMINFO", str(tmp_path / "meminfo"))
 
     def release(self, nbytes):
         self.current.write_text(str(int(self.current.read_text()) - nbytes))
@@ -385,7 +386,7 @@ def test_monitor_reads_its_own_cgroup_when_not_root(tmp_path, monkeypatch):
     self_cg = tmp_path / "self_cgroup"
     self_cg.write_text("0::/user.slice/exp.scope\n")
     monkeypatch.setattr(mm, "_CG_ROOT", str(cg_root))
-    monkeypatch.setattr(mm, "_PROC_SELF_CGROUP", str(self_cg))
+    monkeypatch.setattr(procfs, "SELF_CGROUP", str(self_cg))
     # the fixed root paths point at files that do NOT exist (native host)
     monkeypatch.setattr(mm, "_CG_V2_CURRENT", str(cg_root / "memory.current"))
     monkeypatch.setattr(mm, "_CG_V2_MAX", str(cg_root / "memory.max"))

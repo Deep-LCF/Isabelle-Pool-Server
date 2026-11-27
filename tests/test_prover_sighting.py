@@ -5,7 +5,7 @@ was last seen alive.
 - A sighting reads the count first, then ``/proc``: the kernel raises the count before it queues
   its SIGKILL (mm/oom_kill.c), so a prover seen running after the count was read was not yet the
   victim of a kill that count holds.
-- A sighting is a prover the kernel does not record as dying (``memory_monitor.proc_running``):
+- A sighting is a prover the kernel does not record as dying (``procfs.proc_running``):
   not a zombie or dead (state ``Z``, ``X``), not exiting (``PF_EXITING``), no SIGKILL pending
   (``SigPnd``, ``ShdPnd``). The death check is unchanged: a dying prover is still listed, so it is
   neither a sighting nor a death until it is reaped.
@@ -26,7 +26,8 @@ from typing import Any, Dict
 
 import pytest
 
-from server.app.memory import memory_monitor as mm, prover_records, session_memory
+from server.app.core import procfs
+from server.app.memory import prover_records, session_memory
 from server.app.smallstep.internal_models import SmallStepExecuteResult
 from tests import prover_world as W
 from tests.test_memory_api import FACTS, api  # noqa: F401  (fixture)
@@ -68,7 +69,7 @@ def _step(client: Any) -> Any:
 def proc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "proc"
     root.mkdir()
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(root))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(root))
     return root
 
 
@@ -90,13 +91,13 @@ def proc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_proc_running_reads_the_kernels_dying_records(proc: Path, kw: Dict[str, Any],
                                                       running: bool) -> None:
     _write(proc, 4242, **kw)
-    assert mm.proc_running(4242, START) is running
+    assert procfs.proc_running(4242, START) is running
     if kw.get("state") in ("Z", "X") or kw.get("sigpnd") == SIGKILL:
-        assert mm.proc_matches(4242, START) is True  # the death check: still listed
+        assert procfs.proc_matches(4242, START) is True  # the death check: still listed
 
 
 def test_proc_running_is_false_for_a_pid_not_listed(proc: Path) -> None:
-    assert mm.proc_running(4242, START) is False
+    assert procfs.proc_running(4242, START) is False
 
 
 # ---------------------------------------------------------------- end to end, real /proc reads

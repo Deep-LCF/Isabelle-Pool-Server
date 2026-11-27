@@ -5,13 +5,13 @@ session under the in-flight request, which then hung. No Isabelle: /proc is fake
 
 from __future__ import annotations
 
-from server.app.memory import memory_monitor as mm
+from server.app.core import procfs
 
 from test_session_memory import _manager_with, _session, _stats
 
 
 def test_the_sweep_skips_a_session_in_use_and_still_discards_an_idle_dead_one(tmp_path, monkeypatch):
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc"))  # no pid exists
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc"))  # no pid exists
     busy, idle = _session(), _session()
     _stats(busy, "300")
     _stats(idle, "400")
@@ -27,7 +27,7 @@ def test_the_sweep_skips_a_session_in_use_and_still_discards_an_idle_dead_one(tm
 
 
 def test_idle_only_refuses_a_session_that_became_busy(tmp_path, monkeypatch):
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc"))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc"))
     s = _session()
     sm = _manager_with([s])
     s._acquire_request()  # pylint: disable=protected-access  # a request began after the check

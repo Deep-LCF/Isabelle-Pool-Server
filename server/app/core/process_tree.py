@@ -21,8 +21,7 @@ PROC_ROOT = "/proc"
 
 def stat_fields(pid: int, proc_root: Optional[str] = None) -> Optional[List[str]]:
     """Fields of /proc/<pid>/stat after the command name (state is [0], ppid [1],
-    pgid [2], starttime [19]); None when the process is gone. The one parser of
-    this format (memory_monitor uses it too)."""
+    pgid [2], starttime [19]); None when the process is gone."""
     try:
         with open(f"{proc_root or PROC_ROOT}/{pid}/stat", "r", encoding="utf-8") as fh:
             _, _, rest = fh.read().rpartition(")")

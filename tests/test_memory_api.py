@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 from client.async_client import PoolAsyncClient
 from server.app.api.v1.deps import get_heap_pool, get_session_manager
 from server.app.main import app
-from server.app.memory import memory_monitor as mm
+from server.app.core import procfs
 from server.app.smallstep.internal_models import SmallStepExecuteResult
 from server.app.sessions.session_class import MemoryAwareSession
 from server.app.memory.memory_policy import MemoryPolicy
@@ -309,7 +309,7 @@ def test_command_ordinary_error_has_no_kind(api):
 
 
 def test_dead_prover_overrides_stale_success_and_discards(api, tmp_path, monkeypatch):
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s = _session()
     s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")  # pid known, process absent
@@ -362,7 +362,7 @@ def test_enter_theory_on_dead_prover_is_404(api):
 
 def test_known_dead_pid_skips_the_backend_call(api, tmp_path, monkeypatch):
     """review bb1ec6b S1: a corpse must not cost the subgoal budget."""
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s = _session()
     s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")
@@ -488,7 +488,7 @@ def test_chunk_timeout_is_never_relabelled(api):
 
 
 def test_chunk_dead_prover(api, tmp_path, monkeypatch):
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s = _session()
     s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")

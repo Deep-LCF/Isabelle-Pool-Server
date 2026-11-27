@@ -8,9 +8,9 @@ from typing import Any, Optional
 
 from server.app.core import process_tree
 from server.app.core.logging import get_logger
+from server.app.core.procfs import proc_matches
 from server.app.fill.fill_queries import FillQueries
 from server.app.memory import oom_ranking
-from server.app.memory.memory_monitor import proc_matches
 from server.app.memory.session_memory import ProverMemory
 from server.app.smallstep.session import _Isabelle_Session
 

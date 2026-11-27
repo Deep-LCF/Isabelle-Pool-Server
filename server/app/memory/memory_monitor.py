@@ -17,9 +17,9 @@ import os
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from server.app.core import procfs
 from server.app.core.config import Memory
 from server.app.core.logging import get_logger
-from server.app.core import process_tree
 
 logger = get_logger(__name__)
 
@@ -31,8 +31,7 @@ _CG_V2_EVENTS = "/sys/fs/cgroup/memory.events"  # its `oom_kill` count
 _CG_V1_USAGE = "/sys/fs/cgroup/memory/memory.usage_in_bytes"
 _CG_V1_LIMIT = "/sys/fs/cgroup/memory/memory.limit_in_bytes"
 _CG_V1_STAT = "/sys/fs/cgroup/memory/memory.stat"
-_PROC_MEMINFO = "/proc/meminfo"
-# The server's OWN cgroup (cgroup v2: `0::/path` in /proc/self/cgroup). Inside a
+# The server's OWN cgroup (cgroup v2: `0::/path` in /proc/self/cgroup, procfs.own_cgroup). Inside a
 # container that is the root (`/`), where the fixed paths above are the
 # container's files. On a native host the root cgroup has no memory.current /
 # memory.max, so a limit set with `systemd-run --scope -p MemoryMax=…` (or a
@@ -40,7 +39,6 @@ _PROC_MEMINFO = "/proc/meminfo"
 # gate must read that one or it is blind to the limit. Resolved once at monitor
 # start.
 _CG_ROOT = "/sys/fs/cgroup"
-_PROC_SELF_CGROUP = "/proc/self/cgroup"
 
 # cgroup v1 reports "unlimited" as a near-int64 sentinel; anything this large
 # means "no limit", so we fall back to host memory.
@@ -63,9 +61,6 @@ STATE_OK = "ok"
 STATE_WARNING = "warning"
 STATE_CRITICAL = "critical"
 STATE_UNKNOWN = "unknown"
-
-# Process table root (overridden by tests with a fake tree).
-_PROC_ROOT = "/proc"
 
 
 @dataclass(frozen=True)
@@ -112,17 +107,9 @@ class MemorySnapshot:
 def _own_cgroup_dir() -> Optional[str]:
     """``/sys/fs/cgroup<path>`` of this process's cgroup v2 membership, or None
     for the root cgroup (the container case) and when unreadable."""
-    try:
-        with open(_PROC_SELF_CGROUP, "r", encoding="utf-8") as fh:
-            lines = fh.read().splitlines()
-    except OSError:
-        return None
-    for line in lines:
-        if line.startswith("0::"):
-            rel = line[3:].strip()
-            if rel and rel != "/":
-                return _CG_ROOT.rstrip("/") + rel
-            return None
+    rel = procfs.own_cgroup()
+    if rel and rel != "/":
+        return _CG_ROOT.rstrip("/") + rel
     return None
 
 
@@ -160,29 +147,9 @@ def _read_cgroup_max(path: str) -> Optional[int]:
         return None
 
 
-def _meminfo_fields(*names: str) -> Dict[str, int]:
-    """Named fields of /proc/meminfo in BYTES (the file reports kB); missing or
-    unreadable fields are simply absent from the result."""
-    found: Dict[str, int] = {}
-    try:
-        with open(_PROC_MEMINFO, "r", encoding="utf-8") as fh:
-            for line in fh:
-                key, _, rest = line.partition(":")
-                if key in names:
-                    parts = rest.split()
-                    if parts:
-                        try:
-                            found[key] = int(parts[0]) * 1024
-                        except ValueError:
-                            continue
-    except OSError:
-        return found
-    return found
-
-
 def _host_mem_total_bytes() -> Optional[int]:
-    """MemTotal from /proc/meminfo (kB), as host/VM total memory."""
-    return _meminfo_fields("MemTotal").get("MemTotal")
+    """MemTotal from /proc/meminfo, as host/VM total memory."""
+    return procfs.meminfo("MemTotal").get("MemTotal")
 
 
 def _host_mem_used_bytes() -> Optional[int]:
@@ -190,76 +157,22 @@ def _host_mem_used_bytes() -> Optional[int]:
     in use once reclaimable cache is discounted. The `used` figure when no
     cgroup accounting is readable (native Linux installs — before this
     fallback the gate silently read 0 there and never fired)."""
-    fields = _meminfo_fields("MemTotal", "MemAvailable")
+    fields = procfs.meminfo("MemTotal", "MemAvailable")
     if "MemTotal" not in fields or "MemAvailable" not in fields:
         return None
     return max(0, fields["MemTotal"] - fields["MemAvailable"])
 
 
-def proc_root() -> str:
-    """The process table root (``/proc``; a fake tree in tests)."""
-    return _PROC_ROOT
-
-
 def proc_alive(pid: int) -> bool:
     """True while the process table lists ``pid`` (the ML process of a session)."""
-    return os.path.isdir(f"{_PROC_ROOT}/{pid}")
-
-
-def read_starttime(pid: int) -> Optional[int]:
-    """Process start time (clock ticks since boot, field 22 of /proc/<pid>/stat).
-    Together with the pid it identifies ONE process: a pid reused after a
-    prover death carries a different start time."""
-    fields = process_tree.stat_fields(pid, _PROC_ROOT)
-    try:
-        return int(fields[19]) if fields and len(fields) > 19 else None  # state is fields[0]
-    except ValueError:
-        return None
-
-
-def proc_matches(pid: int, starttime: Optional[int]) -> bool:
-    """True while ``pid`` exists AND (when known) still has ``starttime``."""
-    if not proc_alive(pid):
-        return False
-    if starttime is None:
-        return True
-    return read_starttime(pid) == starttime
-
-
-#: ``PF_EXITING`` in the flags field of /proc/<pid>/stat (include/linux/sched.h).
-_PF_EXITING = 0x4
-#: SIGKILL (signal 9) in the SigPnd/ShdPnd masks of /proc/<pid>/status (bit signal - 1).
-_SIGKILL_BIT = 1 << 8
-
-
-def proc_running(pid: int, starttime: Optional[int]) -> bool:
-    """True only while ``pid`` is listed with ``starttime`` and the kernel does not record it as
-    dying: not a zombie or dead (state ``Z``, ``X``), not exiting (``PF_EXITING``), no SIGKILL
-    pending (``SigPnd``, ``ShdPnd``). The kernel raises the cgroup's OOM-kill count before it
-    queues its SIGKILL (mm/oom_kill.c), so a process seen running after the count was read was
-    not yet the victim of a kill that count holds. Unreadable: False (no sighting)."""
-    fields = process_tree.stat_fields(pid, _PROC_ROOT)
-    try:
-        state, flags, start = fields[0], int(fields[6]), int(fields[19])  # type: ignore[index]
-    except (TypeError, IndexError, ValueError):
-        return False
-    if (starttime is not None and start != starttime) or state in ("Z", "X", "x") \
-            or flags & _PF_EXITING:
-        return False
-    try:
-        with open(f"{_PROC_ROOT}/{pid}/status", "r", encoding="utf-8") as fh:
-            masks = [int(v, 16) for k, _, v in (ln.partition(":") for ln in fh)
-                     if k in ("SigPnd", "ShdPnd")]
-    except (OSError, ValueError):
-        return False
-    return len(masks) == 2 and not any(m & _SIGKILL_BIT for m in masks)
+    return os.path.isdir(f"{procfs.PROC_ROOT}/{pid}")
 
 
 def read_rss(pid: int) -> Optional[int]:
     """Resident set size of one process in bytes (``VmRSS`` from
     /proc/<pid>/status); None when the process is gone or unreadable."""
     try:
-        with open(f"{_PROC_ROOT}/{pid}/status", "r", encoding="utf-8") as fh:
+        with open(f"{procfs.PROC_ROOT}/{pid}/status", "r", encoding="utf-8") as fh:
             for line in fh:
                 if line.startswith("VmRSS:"):
                     return int(line.split()[1]) * 1024
@@ -272,14 +185,14 @@ def _ppid_map() -> Dict[int, int]:
     """pid -> parent pid for every process in the table (one scan)."""
     result: Dict[int, int] = {}
     try:
-        names = os.listdir(_PROC_ROOT)
+        names = os.listdir(procfs.PROC_ROOT)
     except OSError:
         return result
     for name in names:
         if not name.isdigit():
             continue
         try:
-            with open(f"{_PROC_ROOT}/{name}/stat", "r", encoding="utf-8") as fh:
+            with open(f"{procfs.PROC_ROOT}/{name}/stat", "r", encoding="utf-8") as fh:
                 stat = fh.read()
         except OSError:
             continue
@@ -300,14 +213,14 @@ def pgrp_map() -> Dict[int, Tuple[int, int, str]]:
     contain spaces or parentheses, so the stat line is split after its last ')')."""
     result: Dict[int, Tuple[int, int, str]] = {}
     try:
-        names = os.listdir(_PROC_ROOT)
+        names = os.listdir(procfs.PROC_ROOT)
     except OSError:
         return result
     for name in names:
         if not name.isdigit():
             continue
         try:
-            with open(f"{_PROC_ROOT}/{name}/stat", "r", encoding="utf-8") as fh:
+            with open(f"{procfs.PROC_ROOT}/{name}/stat", "r", encoding="utf-8") as fh:
                 stat = fh.read()
         except OSError:
             continue
@@ -515,7 +428,7 @@ class MemoryMonitor:  # pylint: disable=too-many-instance-attributes
         others_used: Optional[int] = None
         external: Optional[bool] = None
         if self.last_source in (SOURCE_CGROUP_V2, SOURCE_CGROUP_V1):
-            fields = _meminfo_fields("MemTotal", "MemAvailable")
+            fields = procfs.meminfo("MemTotal", "MemAvailable")
             host_available = fields.get("MemAvailable")
             host_total = fields.get("MemTotal")
             if host_available is not None and host_total is not None and limit > 0:

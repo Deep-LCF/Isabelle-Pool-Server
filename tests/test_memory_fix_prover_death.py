@@ -54,8 +54,8 @@ def _dead(tmp_path: Any, monkeypatch: Any, tier: str = "ok",
           end: Optional[Tuple[int, str]] = KILLED, lines: Optional[List[str]] = None) -> Any:
     """A session whose prover is gone (its pid known, no process), with ``end`` as Isabelle's
     record of its end and ``lines`` as Poly/ML's out-of-store lines."""
-    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
+    from server.app.core import procfs  # noqa: PLC0415
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir(exist_ok=True)
     s, _other, mgr = _two_clients(tier)
     s.prover.record_pid("999")

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from server.app.core import procfs
 from server.app.memory import memory_monitor as mm
 
 GIB = 1024**3
@@ -26,9 +27,9 @@ def _absent_all(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         "_CG_V1_USAGE",
         "_CG_V1_LIMIT",
         "_CG_V1_STAT",
-        "_PROC_MEMINFO",
     ):
         monkeypatch.setattr(mm, name, str(tmp_path / f"absent-{name}"))
+    monkeypatch.setattr(procfs, "MEMINFO", str(tmp_path / "absent-meminfo"))
 
 
 def _meminfo(tmp_path: Path, total_kb: int, available_kb: int) -> Path:
@@ -71,7 +72,7 @@ def test_host_meminfo_fallback_when_no_cgroup(tmp_path, monkeypatch):
     _absent_all(monkeypatch, tmp_path)
     total_kb, avail_kb = 32 * 1024 * 1024, 20 * 1024 * 1024  # 32 GiB / 20 GiB
     monkeypatch.setattr(
-        mm, "_PROC_MEMINFO", str(_meminfo(tmp_path, total_kb, avail_kb))
+        procfs, "MEMINFO", str(_meminfo(tmp_path, total_kb, avail_kb))
     )
     snap = mm.MemoryMonitor().read()
     assert snap.used_bytes == (total_kb - avail_kb) * 1024
@@ -85,7 +86,7 @@ def test_host_fallback_can_trip_the_gate(tmp_path, monkeypatch):
     _absent_all(monkeypatch, tmp_path)
     total_kb = 16 * 1024 * 1024
     monkeypatch.setattr(
-        mm, "_PROC_MEMINFO", str(_meminfo(tmp_path, total_kb, 100 * 1024))
+        procfs, "MEMINFO", str(_meminfo(tmp_path, total_kb, 100 * 1024))
     )  # 100 MiB available
     monitor = mm.MemoryMonitor()
     assert monitor.can_admit() is False
@@ -108,7 +109,7 @@ def test_meminfo_missing_available_field_is_not_host_source(tmp_path, monkeypatc
     path.write_text(
         "MemTotal:  1000 kB\nMemFree:   10 kB\n"
     )  # old kernels: no MemAvailable
-    monkeypatch.setattr(mm, "_PROC_MEMINFO", str(path))
+    monkeypatch.setattr(procfs, "MEMINFO", str(path))
     snap = mm.MemoryMonitor().read()
     assert snap.source == mm.SOURCE_FALLBACK
     assert snap.used_bytes == 0
@@ -149,7 +150,7 @@ def _fake_proc(tmp_path, procs):
 
 def test_read_rss_and_proc_alive(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        mm, "_PROC_ROOT", str(_fake_proc(tmp_path, {41: (1, 2048, "poly")}))
+        procfs, "PROC_ROOT", str(_fake_proc(tmp_path, {41: (1, 2048, "poly")}))
     )
     assert mm.proc_alive(41) is True
     assert mm.proc_alive(42) is False
@@ -166,7 +167,7 @@ def test_rss_tree_sums_descendants_and_flags_dead_roots(tmp_path, monkeypatch):
         20: (1, 2000, "poly"),  # session B, no children
         30: (1, 700, "java"),  # unrelated
     }
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(_fake_proc(tmp_path, procs)))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(_fake_proc(tmp_path, procs)))
     out = mm.rss_tree([10, 20, 99])
     assert out[10] == (1000 + 300 + 500) * 1024
     assert out[20] == 2000 * 1024

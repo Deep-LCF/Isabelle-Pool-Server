@@ -170,9 +170,9 @@ def test_b3_the_facts_follow_the_pool_size(monkeypatch):
 
 
 def test_b4_a_prover_that_died_after_the_line_answers_retry_unknown(api, tmp_path, monkeypatch):
-    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
+    from server.app.core import procfs  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s, other, mgr = _two_clients("ok")
     s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")

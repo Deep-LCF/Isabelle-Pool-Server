@@ -44,9 +44,9 @@ import os
 import threading
 from typing import Any, Dict, Iterable, Optional, Set, Tuple
 
+from server.app.core import process_tree, procfs
 from server.app.core.logging import get_logger
 from server.app.memory import memory_monitor, safety_net
-from server.app.core import process_tree
 from server.app.memory.memory_host import RankHost
 
 logger = get_logger(__name__)
@@ -79,20 +79,20 @@ def _log_once(key: str, msg: str, *args: Any) -> None:
         logger.warning(msg, *args)
 
 
-def _supported(root: str) -> bool:
-    ok = os.path.exists(f"{root}/self/oom_score_adj")
+def _supported() -> bool:
+    ok = procfs.oom_score_adj_supported()
     _state["supported"] = ok
     if not ok:
         _log_once("unsupported", "oom_score_adj is not available here (no %s/self/oom_score_adj): "
-                  "the kernel ranking is off, nothing else changes", root)
+                  "the kernel ranking is off, nothing else changes", procfs.PROC_ROOT)
     return ok
 
 
-def _ours(pid: int, root: str) -> bool:
+def _ours(pid: int) -> bool:
     """The server is an ancestor of ``pid`` (provers, builds and solvers all are)."""
     me, cur, seen = os.getpid(), pid, set()
     for _ in range(64):
-        fields = process_tree.stat_fields(cur, root)
+        fields = process_tree.stat_fields(cur, procfs.PROC_ROOT)
         if not fields or len(fields) < 2 or not fields[1].isdigit():
             return False
         ppid = int(fields[1])
@@ -105,31 +105,9 @@ def _ours(pid: int, root: str) -> bool:
     return False
 
 
-def _read(root: str, pid: int) -> Optional[int]:
-    try:
-        with open(f"{root}/{pid}/oom_score_adj", "r", encoding="ascii") as fh:
-            return int(fh.read().strip())
-    except (OSError, ValueError):
-        return None
-
-
-def _write(root: str, pid: int, value: int) -> Optional[str]:
-    """None when written; else ``gone``, ``denied`` or ``oserror:<errno>``."""
-    try:
-        with open(f"{root}/{pid}/oom_score_adj", "w", encoding="ascii") as fh:
-            fh.write(str(value))
-        return None
-    except FileNotFoundError:
-        return "gone"
-    except PermissionError:
-        return "denied"
-    except OSError as exc:
-        return f"oserror:{exc.errno}"
-
-
-def _refused(root: str, pid: int, cls: str, value: int, start: int) -> None:
+def _refused(pid: int, cls: str, value: int, start: int) -> None:
     """A denied write: a lowering the kernel refuses switches to raise-only; anything else logs."""
-    current = _read(root, pid)
+    current = procfs.read_oom_score_adj(pid)
     if current is None or current <= value:
         _log_once("denied", "oom_score_adj of pid %s could not be set to %s (permission denied); "
                   "the kernel ranking goes on without it", pid, value)
@@ -146,20 +124,19 @@ def _refused(root: str, pid: int, cls: str, value: int, start: int) -> None:
 
 def _apply(pid: int, cls: str) -> bool:
     value = VALUES[cls]
-    root = memory_monitor.proc_root()
-    if not _supported(root):
+    if not _supported():
         return False
     with _lock:
         if pid in (os.getpid(), _state["gateway_pid"]):
             return False  # the server and the gateway JVM are never changed
-        start = memory_monitor.read_starttime(pid)
+        start = procfs.read_starttime(pid)
         prev = _written.get(pid)
         if start is None or (prev is not None and prev[2] != start):
             _written.pop(pid, None)  # gone, or a reused pid: a new process
             prev = None
             if start is None:
                 return False
-        if prev is None and not _ours(pid, root):
+        if prev is None and not _ours(pid):
             return False
         if prev is not None and prev[1] == value:
             _written[pid] = (cls, value, start)
@@ -167,7 +144,7 @@ def _apply(pid: int, cls: str) -> bool:
         if prev is not None and value < prev[1] and _state["mode"] == MODE_RAISE_ONLY:
             _written[pid] = (cls, prev[1], start)
             return False  # it keeps its higher value
-        failure = _write(root, pid, value)
+        failure = procfs.write_oom_score_adj(pid, value)
         if failure is None:
             _written[pid] = (cls, value, start)
             safety_net.record("oom_score_adj", cls=cls, value=value)  # no pid
@@ -175,7 +152,7 @@ def _apply(pid: int, cls: str) -> bool:
         if failure == "gone":
             _written.pop(pid, None)
         elif failure == "denied":
-            _refused(root, pid, cls, value, start)
+            _refused(pid, cls, value, start)
         else:
             _log_once(failure, "oom_score_adj of pid %s could not be set (%s); the kernel ranking goes on "
                       "without it", pid, failure)
@@ -230,7 +207,7 @@ def prune() -> None:
     """Forget every process that has ended (or whose pid was reused)."""
     with _lock:
         for pid, (_cls, _value, start) in list(_written.items()):
-            if not memory_monitor.proc_matches(pid, start):
+            if not procfs.proc_matches(pid, start):
                 del _written[pid]
 
 
@@ -240,7 +217,7 @@ def rank_pool(manager: RankHost) -> None:
     try:
         gw_pid = getattr(getattr(manager.gateway, "process", None), "pid", None)
         _state["gateway_pid"] = gw_pid if isinstance(gw_pid, int) else None
-        if not _supported(memory_monitor.proc_root()):
+        if not _supported():
             return
         sessions = [s for _sid, s in manager.pool_snapshot()]
         known = []
