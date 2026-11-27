@@ -1,12 +1,11 @@
-"""What an ``isabelle`` process started by the server sees of the server's environment
-(REPL-34; owner's choice V1, 2026-11-16).
+"""What an ``isabelle`` process started by the server sees of the server's environment.
 
-Isabelle expands ``$VAR`` in paths and prints the expansion in its errors, so before this
-module a theory could read any variable of the server's account through the API with no ML
-at all: the gateway's Py4J token (IR-4), and through lease-free big-step and the heap pool
-``ISABELLE_ADMIN_TOKEN`` or any key in the account's environment (IR-16).
+Isabelle expands ``$VAR`` in paths and prints the expansion in its errors, so a theory whose
+prover saw the server's environment could read any variable of the server's account through
+the API with no ML at all: the gateway's Py4J token, and through lease-free big-step and the
+heap pool ``ISABELLE_ADMIN_TOKEN`` or any key in the account's environment.
 
-Every ``isabelle`` child now gets only what Isabelle's launcher reads from the operating
+Every ``isabelle`` child therefore gets only what Isabelle's launcher reads from the operating
 system, copied when set: ``HOME`` (it becomes ``USER_HOME``, ``lib/scripts/getsettings``),
 ``PATH``, and ``USER`` / ``LOGNAME`` (``ISABELLE_TMP_PREFIX``, ``etc/settings``). Isabelle
 rebuilds every other setting from its own files. These are operating-system names, so no

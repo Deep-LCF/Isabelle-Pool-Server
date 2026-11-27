@@ -1,4 +1,4 @@
-"""The API on a Unix socket whose directory admits only its group (SRV-32; owner O7 (b)).
+"""The API on a Unix socket whose directory admits only its group.
 
 With ``ISABELLE_SERVER_UDS`` set, the server listens on that socket and on no TCP port, since
 a TCP port on 127.0.0.1 admits every local account. Access is set by the socket's DIRECTORY:

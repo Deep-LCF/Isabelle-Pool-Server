@@ -17,7 +17,7 @@ class Server:
     }
     INITIAL_SESSIONS: Final = int(os.getenv("ISABELLE_INITIAL_SESSIONS", "3"))
     MAX_CACHE_SIZE: Final = int(os.getenv("ISABELLE_MAX_CACHE_SIZE", "1"))
-    # Default true since Stage 2.2: goals_at_line (GET .../goals) REQUIRES state
+    # Default true: goals_at_line (GET .../goals) REQUIRES state
     # messages, which only exist with show_states on. Trade-off: one state message
     # per command, so small-step output grows; the chunk-centric MCP is
     # verify_chunk-based (JSON status reports, not state text) so impact is small.
@@ -40,28 +40,28 @@ class Server:
     # Optional admin credential (off when empty): required as X-Admin-Token on
     # /api/v1/admin/* endpoints (full session listing incl. lease ids, used by
     # the admin console's force-close). The first and only credential on an
-    # otherwise unauthenticated server — opt-in per the lease-leak fix.
+    # otherwise unauthenticated server — opt-in.
     ADMIN_TOKEN: Final = os.getenv("ISABELLE_ADMIN_TOKEN", "")
-    # The server's mode (owner MD0, 2026-11-16; SRV-32). true, the default, is the PERMISSIVE
+    # The server's mode. true, the default, is the PERMISSIVE
     # mode: client Isar text may run ML, as in Isabelle itself, so a theory can forge its
     # verdict and any client can run code as the server's account (security comes from
     # isolation: an API limited to its users, no secrets in a prover's environment). false is
-    # the STRICT mode, best effort with known holes (docs/ISSUES.md SRV-36, SRV-37; frozen, owner
-    # 2026-11-19): server.app.strict.input_guards refuses ML,
+    # the STRICT mode, best effort with known holes (listed in docs/ISSUES.md) and frozen:
+    # server.app.strict.input_guards refuses ML,
     # ML tactics and antiquotations, file IO, code_printing and axiomatization with 422, and
     # big-step refuses cheats, unnamed goals and oracles (strict_check.py). Responses report
-    # the mode as `ml_mode` (MD2).
+    # the mode as `ml_mode`.
     ALLOW_ML_COMMANDS: Final = os.getenv("ISABELLE_ALLOW_ML_COMMANDS", "true").lower() in {
         "1", "true", "yes", "on",
     }
-    # 127.0.0.1 by default (SRV-32, IR-17, owner O11): a fresh native install does not serve
+    # 127.0.0.1 by default: a fresh native install does not serve
     # its network; Docker sets 0.0.0.0 inside the container (docker-compose.yml).
     HOST: Final = os.getenv("ISABELLE_SERVER_HOST", "127.0.0.1")
     # Origins a browser may call the API from (comma-separated); none by default, so a page
-    # the user opens cannot drive the server (SRV-32, O11). `/admin` is same-origin.
+    # the user opens cannot drive the server. `/admin` is same-origin.
     CORS_ORIGINS: Final = tuple(o.strip() for o in os.getenv("ISABELLE_CORS_ORIGINS", "").split(",") if o.strip())
     PORT: Final = int(os.getenv("ISABELLE_SERVER_PORT", "8000"))
-    # A Unix socket to listen on INSTEAD of TCP (SRV-32, owner O7 (b); server/app/core/uds.py).
+    # A Unix socket to listen on INSTEAD of TCP (server/app/core/uds.py).
     # Its directory must be the server account's own with mode 0750 (the users' group) or 0700;
     # UDS_GROUP, when set, gives the directory that group at the start. Empty: TCP.
     UDS: Final = os.getenv("ISABELLE_SERVER_UDS", "")
@@ -70,14 +70,14 @@ class Server:
     # Bound concurrent sledgehammer (and other heavy ML) calls. sledgehammer is
     # itself a multi-prover parallel job; too many at once spikes memory and can
     # OOM-kill the shared gateway JVM. Defaults to an eighth of the cores, at least 1 and at most
-    # 8 (fifth fix round B3, RV6-3: this comment said "half the cores").
+    # 8.
     MAX_CONCURRENT_SLEDGEHAMMER: Final = int(
         os.getenv("ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER", str(max(1, min(8, (os.cpu_count() or 4) // 8))))
     )
     # Concurrent `isabelle build` processes for big-step verification
-    # (POST /api/v1/sessions/bigstep). Used to be derived from the session pool
-    # (pool_size // 2) with no memory consideration: with pool 6 that allowed
-    # three builds, each bounded only by the ML heap cap, inside one cgroup.
+    # (POST /api/v1/sessions/bigstep). Not derived from the session pool: with
+    # no memory consideration, pool_size // 2 builds (three at pool 6), each
+    # bounded only by the ML heap cap, would share one cgroup.
     # Sibling knob for heap-pool builds: ISABELLE_MAX_CONCURRENT_BUILDS (Heap).
     MAX_CONCURRENT_BIGSTEP_BUILDS: Final = int(
         os.getenv("ISABELLE_MAX_CONCURRENT_BIGSTEP_BUILDS", "1")
@@ -86,7 +86,7 @@ class Server:
 
 def _heap_env(name: str, default: str) -> str:
     """Heap-pool knob: `ISABELLE_HEAP_POOL_<name>`, falling back to the pre-rename
-    `ISABELLE_HEAP_<name>` (renamed 2026-10-05 so nothing in our namespace shadows
+    `ISABELLE_HEAP_<name>` (renamed so nothing in our namespace shadows
     Isabelle's own ISABELLE_HEAPS family). Fallback is kept for one release."""
     new, old = f"ISABELLE_HEAP_POOL_{name}", f"ISABELLE_HEAP_{name}"
     if new in os.environ:
@@ -108,7 +108,7 @@ _REPO_ROOT: Final = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirn
 
 
 class Heap:
-    # Heap pool (Stage 3): verified per-project heaps built with
+    # Heap pool: verified per-project heaps built with
     # `isabelle build -b`, shareable by every session of the owning task group.
     # State dir lives under the Isabelle user dir (the isabelle_user_data
     # volume in the container) so manifests survive container restarts.
@@ -117,15 +117,15 @@ class Heap:
     BUILD_TIMEOUT_S: Final = float(_heap_env("BUILD_TIMEOUT_S", "3600"))
     # The bound on a heap build request's first memory check (it runs on the admission
     # threads; a heap request has no timeout of its own): past it, 409 heap_busy, nothing was
-    # built (owner, round 2 decision 4 (b)).
+    # built.
     ADMISSION_WAIT_S: Final = 30.0
     DEFAULT_TASK_GROUP: Final = "default"
     # The Isabelle tool every server-run build uses (big-step, the heap pool): our
     # component's `ips_build`, Isabelle's `build` without the user's preferences file
-    # (server/repl/src/main/scala/repl/build/ips_build.scala; REPL-33). Same name there.
+    # (server/repl/src/main/scala/repl/build/ips_build.scala). Same name there.
     BUILD_TOOL: Final = "ips_build"
     # Our component's tool that prints the theory names Isabelle resolves to a global theory
-    # (`Main`, `Pure`, ...): big-step refuses them as `theory_name` (IR-20, SRV-27).
+    # (`Main`, `Pure`, ...): big-step refuses them as `theory_name`.
     GLOBAL_THEORIES_TOOL: Final = "ips_global_theories"
     # Remove the on-disk heap image + build logs when a heap record is deleted
     # and no other pool entry references the same session name.
@@ -155,7 +155,7 @@ class Repl:
     GATEWAY_TERMINATE_WAIT: Final   = float(os.getenv("ISABELLE_REPL_GATEWAY_TERMINATE_WAIT", "3.0"))
 
     # >= the JVM's shutdown bound (ISABELLE_REPL_SHUTDOWN_WAIT, 120 s): a second shutdown
-    # call waits that long, and the teardown's bounded steps can take longer than 60 s (D12).
+    # call waits that long, and the teardown's bounded steps can take longer than 60 s.
     BACKEND_EXIT_TIMEOUT: Final     = float(os.getenv("ISABELLE_BACKEND_EXIT_TIMEOUT", "120.0"))
     BACKEND_JOIN_TIMEOUT: Final     = float(os.getenv("ISABELLE_BACKEND_JOIN_TIMEOUT", "5.0"))
     BACKEND_QUEUE_POLL: Final       = float(os.getenv("ISABELLE_BACKEND_QUEUE_POLL", "0.1"))
@@ -164,7 +164,7 @@ class Repl:
     # future.result(timeout=...) abandons a future but leaves the worker
     # thread blocked on the Py4J read — a wedged JVM (alive, accepts, never
     # answers) then pins that thread forever and every later job queues
-    # behind it (the 2026-09-10 57-minute acquire hang). A generous bound
+    # behind it (an acquire hung 57 minutes this way). A generous bound
     # unblocks the thread with a proper exception. Must exceed the slowest
     # legitimate call (load_document under GC distress was ~500 s).
     PY4J_READ_TIMEOUT: Final        = float(os.getenv("ISABELLE_PY4J_READ_TIMEOUT", "900.0"))
@@ -175,19 +175,19 @@ class Memory:
     # available-memory floor, and the host-memory fallback are read from the
     # container cgroup by server.app.memory.memory_monitor.MemoryMonitor.
     PRESSURE_THRESHOLD: Final   = float(os.getenv("ISABELLE_MEMORY_PRESSURE_THRESHOLD", "85.0"))
-    # 512 (was 256): matches .env.example and the documented deployments.
+    # 512: matches .env.example and the documented deployments.
     MIN_AVAILABLE_MB: Final = int(os.getenv("ISABELLE_MEMORY_MIN_AVAILABLE_MB", "512"))
     FALLBACK_SYSTEM_MB: Final   = int(os.getenv("ISABELLE_MEMORY_FALLBACK_SYSTEM_MB", "4096"))
     # Run-time tiers (MemoryMonitor.state_for, reported as X-Memory-State on
     # every response): "warning" from this used-% on, "critical" once the
     # admission rule above refuses. Clients are REMINDED at warning/critical;
-    # leased sessions are never evicted (owner decision D3).
+    # leased sessions are never evicted.
     WARNING_THRESHOLD: Final = float(
         os.getenv("ISABELLE_MEMORY_WARNING_THRESHOLD", "70.0")
     )
     # Cap on the evictable / leased session lists in 503 bodies and /memory.
     FACTS_LIST_CAP: Final = int(os.getenv("ISABELLE_MEMORY_FACTS_LIST_CAP", "50"))
-    # fill_sorries (plan 2026-10-18): per-sorry sledgehammer budget, wall bound of
+    # fill_sorries: per-sorry sledgehammer budget, wall bound of
     # one job (incl. time parked), how often a parked job re-checks the tier, and
     # how often a running step samples the ATP processes' memory.
     FILL_TIMEOUT_S: Final = int(os.getenv("ISABELLE_FILL_TIMEOUT_S", "30"))
@@ -211,39 +211,39 @@ class Memory:
     GATEWAY_UNCOMMIT_DELAY_S: Final = int(os.getenv("ISABELLE_GATEWAY_UNCOMMIT_DELAY_S", "30"))
 
 class Timeouts:
-    # The largest request `timeout` any request model accepts (422 above it; REPL-23, D11).
+    # The largest request `timeout` any request model accepts (422 above it).
     # The derived Py4J read timeout is built from it (server/app/gateway/backend_waits.py).
     REQUEST_CAP_S: Final        = float(os.getenv("ISABELLE_REQUEST_TIMEOUT_CAP", "3600.0"))
     # The largest sledgehammer budget a request accepts (interactive and fill, 1-300 s), and
     # the fill probe's largest try0 / nitpick budgets: the request models and the backend wait
-    # table (backend_waits.jvm_budgets_s, round 3 review IR-32) read them from here.
+    # table (backend_waits.jvm_budgets_s) read them from here.
     SLEDGEHAMMER_MAX_S: Final   = 300
     FILL_TRY0_MAX_S: Final      = 60
     FILL_NITPICK_MAX_S: Final   = 120
     # The default request `timeout`. Pydantic applies `le=` to sent values, not to defaults,
-    # so a configured default above the cap is clamped to it here (SRV-30); the gateway
+    # so a configured default above the cap is clamped to it here; the gateway
     # start logs the clamp (backend_waits.effective_read_timeout_s).
     COMMAND_DEFAULT_CONFIGURED: Final = float(os.getenv("ISABELLE_TIMEOUT_COMMAND", "30.0"))
     COMMAND_DEFAULT: Final      = min(COMMAND_DEFAULT_CONFIGURED, REQUEST_CAP_S)
     # How long a run kept by an incremental document load may go on before the sweep resets
-    # the document (SRV-23, B-23 C2). 0 means the default, the request cap (REVIEW_V3 R6).
+    # the document. 0 means the default, the request cap.
     KEEP_MAX_S: Final           = float(os.getenv("ISABELLE_KEEP_MAX_S", "0")) or REQUEST_CAP_S
     # Added ABOVE a JVM-enforced wall budget (step / diagnostic) for the Python-side
     # future timeout, so the backend's own timeout result always arrives first.
     BACKEND_GRACE_S: Final      = float(os.getenv("ISABELLE_TIMEOUT_BACKEND_GRACE", "10.0"))
-    # Big-step's default `timeout`, clamped to the cap like COMMAND_DEFAULT (isolation B9, P3).
+    # Big-step's default `timeout`, clamped to the cap like COMMAND_DEFAULT.
     BIGSTEP_DEFAULT_CONFIGURED: Final = float(os.getenv("ISABELLE_TIMEOUT_BIGSTEP", "300.0"))
     BIGSTEP_DEFAULT: Final      = min(BIGSTEP_DEFAULT_CONFIGURED, REQUEST_CAP_S)
-    # How much of a big-step request's timeout its own setup may use before the build starts
-    # (owner Q2 = (c), isolation round 2 B3). The setup without a wait (the cached table of
-    # global theories, hashes, cache and lock lookups, two memory admission reads) takes
-    # milliseconds, a loaded host adds scheduling delays of up to some hundred: 1 s covers them.
+    # How much of a big-step request's timeout its own setup may use before the build starts.
+    # The setup without a wait (the cached table of global theories, hashes, cache and lock
+    # lookups, two memory admission reads) takes milliseconds, a loaded host adds scheduling
+    # delays of up to some hundred: 1 s covers them.
     # A real wait (a build slot, the same text's build, the first read of the global theories)
     # lasts seconds, as one `isabelle build` alone needs seconds to start. A build that times
     # out after waits longer than this did not have its full time: 503 bigstep_time_cut, not
-    # the 200 "retry with a larger timeout". The allowance grows with the timeout (owner, round 2
-    # decision 2 (b)): max(this, FRACTION x the timeout), so a 600 s build that waited 2 s for a
-    # slot had its full time in the owner's sense and keeps its verdict.
+    # the 200 "retry with a larger timeout". The allowance grows with the timeout:
+    # max(this, FRACTION x the timeout), so a 600 s build that waited 2 s for a slot counts as
+    # having had its full time and keeps its verdict.
     BIGSTEP_SETUP_ALLOWANCE_S: Final = 1.0
     BIGSTEP_SETUP_ALLOWANCE_FRACTION: Final = 0.05
     IDLE_DEFAULT: Final       = float(os.getenv("ISABELLE_TIMEOUT_STATUS", "300.0"))
@@ -254,7 +254,7 @@ class Timeouts:
     SESSION_IDLE_TIMEOUT: Final = int(os.getenv("ISABELLE_IDLE_TIMEOUT", "1800"))
     # Wall budget for creating a session's backend (acquire/create). Without
     # it a wedged gateway holds the request for as long as the Py4J read
-    # blocks (2026-09-10: 57-minute hung acquire). Must stay below
+    # blocks (an acquire hung 57 minutes this way). Must stay below
     # Repl.PY4J_READ_TIMEOUT so the client gets the clean timeout error.
     SESSION_CREATE: Final       = float(os.getenv("ISABELLE_TIMEOUT_SESSION_CREATE", "600.0"))
 
