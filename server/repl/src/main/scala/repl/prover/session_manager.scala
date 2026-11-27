@@ -238,7 +238,7 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
         // a session whose import silently lacks the theory.
         val loaded = session.use_theories(initial_thys)
         if (!loaded.ok) error(Session_Manager.failed_load_message(loaded))
-        Heap_Watch.ask_pid(session, Heap_Watch.PID_BUDGET_MS)  // once: REPL.ML is loaded now
+        Heap_Watch.ask_pid(session, Heap_Watch.PID_BUDGET_MS)  // once: IPS_Prover_Pid.ML is loaded now
       }
     } catch {
       case exn: Throwable =>

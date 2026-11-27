@@ -1,15 +1,15 @@
-(* The lemmas (Q3): Repl.fact_records, the final check's query, on each case's whole text (host,
-   found proof, rest), in every mode: the record of each of the case's facts ("<fact>: oracles=…
-   rests_on=…", or "failed=<error>", or "no record" when the theory stores no such fact). Each
-   record's oracles are checked against Isabelle's own Thm_Deps.all_oracles of the same fact
-   (thm_deps.ML:23-33; "DISAGREES isabelle=…" otherwise; a reading that raises must raise in
-   both). A case with no facts lists the facts its text stored ("stored: …"). The list must end
-   with "complete\t<n>", n the number of facts listed ("INCOMPLETE" otherwise). *)
+(* The lemmas (Q3): IPS_Sorry_Check.fact_records, the final check's query, on each case's whole
+   text (host, found proof, rest), in every mode: the record of each of the case's facts ("<fact>:
+   oracles=… rests_on=…", or "failed=<error>", or "no record" when the theory stores no such fact).
+   Each record's oracles are checked against Isabelle's own Thm_Deps.all_oracles of the same fact
+   (thm_deps.ML:23-33; "DISAGREES isabelle=…" otherwise; a reading that raises must raise in both).
+   A case with no facts lists the facts its text stored ("stored: …"). The list must end with
+   "complete\t<n>", n the number of facts listed ("INCOMPLETE" otherwise). *)
 
 fun lemma_answer (c: case_) st =
   let
     val thy = Proof_Context.theory_of (Toplevel.context_of st);
-    val (lines0, last) = split_last (Repl.fact_records st);
+    val (lines0, last) = split_last (IPS_Sorry_Check.fact_records st);
     val records =
       lines0 |> map (fn l =>
         (case space_explode "\t" l of
@@ -69,7 +69,7 @@ val statement_sources = [
 val _ = modes |> List.app (fn mode =>
   with_state "statement" "names of statement sources" mode "lemma sn: \"True\" by simp"
     (checking mode (fn st =>
-      Repl.goal_names st statement_sources
+      IPS_Sorry_Check.goal_names st statement_sources
       |> map (fn l => (case space_explode "\t" l of [_, k, ns] => k ^ ":" ^ ns | _ => "malformed"))
       |> space_implode " | ")));
 

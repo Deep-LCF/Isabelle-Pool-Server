@@ -2,7 +2,7 @@
 2026-11-23, Q3 = (a)).
 
 The reviewer's scratch tests (``r4audit_SORRY/snap/tests/test_r4audit_sorry.py``
-``test_sorry4_2…``), copied here and inverted. What REPL.ML answers is in the offline record
+``test_sorry4_2…``), copied here and inverted. What the ML side answers is in the offline record
 (``tests/fixtures/sorry_check_record.txt``, design A): a last ``apply`` and ``prefer i apply`` are
 checked on their subgoal. The routes answer a check that could not run apart from a proof that
 rests on sorry, with a ``retry`` other than ``safe``.
@@ -14,7 +14,8 @@ from typing import Any, Dict, List, Tuple
 from server.app.automation import sledgehammer_results as sc
 from tests.test_sorry_check_record import WORKER, answers
 
-#: what REPL.ML's tip query answers now for a clean ``apply`` suggestion (a goal with two subgoals)
+#: what the tip query (IPS_Sledgehammer.ML) answers now for a clean ``apply`` suggestion (a goal
+#: with two subgoals)
 APPLY_CLEAN = ["cvc5: Try this: apply (simp add: foo) (0.4 ms)", "outcome=some", "method=apply (simp add: foo)"]
 #: a suggestion whose check could not run (the reviewer's APPLY_LINES, as a `qed <method>` is)
 UNCHECKED = ["cvc5: Try this: proof - qed simp (0.4 ms)", "outcome=some",
@@ -43,9 +44,9 @@ def _both_routes(lines: List[str]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
 
 
 def test_sorry4_2_the_walk_checks_apply_and_prefer_apply_suggestions() -> None:
-    """REPL.ML (the record, design A, the server's mode): a last ``apply`` and ``prefer 2 apply``
-    are checked on their subgoal; one that rests on a ``[simp]`` sorry lemma names it; one that
-    does not close its subgoal is unchecked with Isabelle's line."""
+    """IPS_Sorry_Check.ML (the record, design A, the server's mode): a last ``apply`` and
+    ``prefer 2 apply`` are checked on their subgoal; one that rests on a ``[simp]`` sorry lemma
+    names it; one that does not close its subgoal is unchecked with Isabelle's line."""
     checked = answers("checked")["two subgoals: apply, prefer 2 apply, a method that fails"][WORKER]
     assert checked == ("rests_on_sorry=bad apply simp | clean= prefer 2 apply simp"
                        " | unchecked=Failed to apply proof method: apply (rule TrueI)")

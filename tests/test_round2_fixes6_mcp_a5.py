@@ -290,7 +290,7 @@ def test_a5_may_rest_on_is_not_read():
 
 
 def test_a5_the_server_s_own_resting_rows_are_dropped_from_the_printed_lists():
-    """The rows the server's own parser builds from REPL.ML's ``rests_on_sorry=`` and
+    """The rows the server's own parser builds from the ML side's ``rests_on_sorry=`` and
     ``unchecked=`` lines: their methods leave every printed list."""
     from server.app.automation import sledgehammer_results  # pylint: disable=import-outside-toplevel
     resting = sledgehammer_results.sledgehammer_resting(

@@ -1,7 +1,7 @@
 """The replacement round's joins of the MCP side (A5) with the server's own answers (A2, A3, A4),
 on real bodies: the LSP's lemma advice on a body the server's fill job built (its final load's
 records from ``fact_records``), and the interactive ``rests_on_sorry`` as the server parses
-REPL.ML's line, read by the MCP's Sledgehammer answer."""
+the ML side's line (IPS_Sorry_Check.checked_outcome_lines), read by the MCP's Sledgehammer answer."""
 from __future__ import annotations
 
 from typing import Any

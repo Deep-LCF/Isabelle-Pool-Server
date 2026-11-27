@@ -1,11 +1,11 @@
-(* The rows (Q1): Repl.fill_check, the fill job's check query, on each case's found proof at its
-   host, in every mode: the answer lines the Scala JSON is made of (Document_Utils.
-   fill_check_at_command_json). And the test that the check's own goal changes no found proof
-   ("wrap"): the found proof run as Isar commands at the host itself, as the document would run
-   it (no parallel proofs, as the check runs it): accepted or not, and, at an Isar host (`have`,
-   `show`), Isabelle's oracles of `this` after it (Thm_Deps.all_oracles). *)
+(* The rows (Q1): IPS_Sorry_Check.fill_check, the fill job's check query, on each case's found
+   proof at its host, in every mode: the answer lines the Scala JSON is made of
+   (Document_Utils.fill_check_at_command_json). And the test that the check's own goal changes no
+   found proof ("wrap"): the found proof run as Isar commands at the host itself, as the document
+   would run it (no parallel proofs, as the check runs it): accepted or not, and, at an Isar host
+   (`have`, `show`), Isabelle's oracles of `this` after it (Thm_Deps.all_oracles). *)
 
-fun row_answer text st = space_implode " | " (Repl.fill_check 20 text st);
+fun row_answer text st = space_implode " | " (IPS_Sorry_Check.fill_check 20 text st);
 
 fun direct_answer (c: case_) st =
   let

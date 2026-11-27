@@ -4,17 +4,23 @@
 lines, in their order, are the ML files every session loads. The sorry check's harness
 (``run_in_container.sh``) stages its base theory from it as the server writes the default theory
 (``ThyInit.generate_thy_file`` with ``DEFAULT_THEORY`` and ``DEFAULT_IMPORTS``), and the record's
-pin (``tests/test_sorry_check_record.py``) covers the same files.
+pin (``tests/test_sorry_check_record.py``) covers the same files, in the same order.
 
-    python3 tests/ml_harness/ml_template.py DIR
+    python3 tests/ml_harness/ml_template.py stage DIR
 
 writes ``DIR/thys/<DEFAULT_THEORY>.thy`` and each ML file at the place its ``ML_file`` line names
-(``DIR/src/ml/`` for ``../src/ml/``), and prints the theory's name. ``thy_init`` imports only the
-standard library, so this runs with any Python 3.10 or later, outside the project's environment.
+(``DIR/src/ml/`` for ``../src/ml/``), and prints the theory's name;
+
+    python3 tests/ml_harness/ml_template.py pin
+
+prints the record's pin, the first line of ``tests/fixtures/sorry_check_record.txt``.
+``thy_init`` imports only the standard library, so this runs with any Python 3.10 or later,
+outside the project's environment.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 import shutil
 import sys
@@ -45,6 +51,12 @@ def ml_files() -> List[Path]:
     return [(thy_init.default_filepath.parent / rel).resolve() for rel in ml_paths(template)]
 
 
+def pin() -> str:
+    """The record's pin: the sha256 of every ML file a session loads, in their order."""
+    return "# ML sha256 " + " ".join(
+        f"{f.name}={hashlib.sha256(f.read_bytes()).hexdigest()}" for f in ml_files())
+
+
 def stage(out: Path) -> str:
     """The default theory and its ML files under ``out``, laid out as in ``server/repl``."""
     init = thy_init.ThyInit()
@@ -60,4 +72,8 @@ def stage(out: Path) -> str:
 
 
 if __name__ == "__main__":
-    print(stage(Path(sys.argv[1])))
+    if sys.argv[1:2] == ["pin"]:
+        print(pin())
+    else:
+        assert sys.argv[1:2] == ["stage"] and len(sys.argv) == 3, sys.argv
+        print(stage(Path(sys.argv[2])))

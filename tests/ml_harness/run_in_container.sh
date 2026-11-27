@@ -17,7 +17,7 @@ C="${ISABELLE_CONTAINER:-isabelle-pool-server}"
 D="/tmp/sorry_check_harness_$$"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "${STAGE:?}"' EXIT
-python3 "$ROOT/tests/ml_harness/ml_template.py" "$STAGE" > /dev/null
+python3 "$ROOT/tests/ml_harness/ml_template.py" stage "$STAGE" > /dev/null
 cp "$ROOT"/tests/ml_harness/*.ML "$ROOT/tests/ml_harness/Sorry_Check_Harness.thy" "$STAGE/thys/"
 docker exec "$C" mkdir -p "$D"
 docker cp "$STAGE/." "$C:$D"
@@ -26,8 +26,8 @@ OUT="$(docker exec "$C" bash -lc "cd $D/thys && /opt/isabelle/bin/isabelle proce
 docker exec "$C" rm -rf "$D"
 echo "$OUT"
 if [ "${1:-}" = "--record" ]; then
-  SHA="$(shasum -a 256 "$ROOT/server/repl/src/ml/REPL.ML" | cut -d' ' -f1)"
-  { echo "# REPL.ML sha256 $SHA"; echo "$OUT"; } > "$ROOT/tests/fixtures/sorry_check_record.txt"
+  PIN="$(python3 "$ROOT/tests/ml_harness/ml_template.py" pin)"  # every ML file init.thy loads
+  { echo "$PIN"; echo "$OUT"; } > "$ROOT/tests/fixtures/sorry_check_record.txt"
   # the real answers of the rows in the server's mode, as the JSON Scala makes of them
   # (Document_Utils.fill_check_at_command_json; tests/test_sorry_check_record.py checks the copy)
   python3 - "$ROOT" <<'EOF'

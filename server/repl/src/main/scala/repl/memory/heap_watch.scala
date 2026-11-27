@@ -10,8 +10,8 @@
     The pid: the posts carry none, and Isabelle sends it once, at protocol start, to its statistics
     handler only. So it is asked once, when the prover has started and loaded IPS's wrapper theory:
     a protocol handler of IPS (Isabelle's own pattern, Print_Operation.Handler) sends the protocol
-    command REPL.ML defines and receives the pid the prover runs as (read from /proc/self; none on
-    a host without /proc).
+    command IPS_Prover_Pid.ML defines and receives the pid the prover runs as (read from
+    /proc/self; none on a host without /proc).
 */
 
 package repl
@@ -29,7 +29,7 @@ object Heap_Watch {
   val PID_BUDGET_MS: Long =
     Repl_Settings.get("ISABELLE_REPL_MEM_TIMEOUT").flatMap(_.toLongOption).getOrElse(5L) * 1000L
 
-  /** The protocol command REPL.ML defines, and the function name of its answer. */
+  /** The protocol command IPS_Prover_Pid.ML defines, and the function name of its answer. */
   val PID_COMMAND = "isabelle_pool_server.ml_pid"
   val PID_ANSWER = "isabelle_pool_server_ml_pid"
 
@@ -62,8 +62,8 @@ object Heap_Watch {
     override val functions: Session.Protocol_Functions = List(PID_ANSWER -> answer)
   }
 
-  /** Ask the prover's pid once, after its wrapper theory loaded (REPL.ML defines the command),
-   *  bounded by `budget_ms`; remembered for the session. "" when it gave none in time. */
+  /** Ask the prover's pid once, after its wrapper theory loaded (IPS_Prover_Pid.ML defines the
+   *  command), bounded by `budget_ms`; remembered for the session. "" when it gave none in time. */
   def ask_pid(session: Session, budget_ms: Long): String = {
     val handler = new Pid_Handler
     val got =

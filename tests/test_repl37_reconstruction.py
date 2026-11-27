@@ -1,9 +1,9 @@
 """REPL-37 (round 3, U6; IR-7, IR-13e): a Sledgehammer proof whose one-line reconstruction
 failed is not `proved`. Sledgehammer returns `SH_Some` whatever the preplay result (I26
 HOL/Tools/Sledgehammer/sledgehammer.ML:277), and a failed preplay prints "One-line proof
-reconstruction failed:" with no sendback (sledgehammer_proof_methods.ML:255-264), so REPL.ML
-reports `outcome=some` with no `method=` line. Before the fix `/sledgehammer` answered success
-with nothing to paste, and the fill job's Isar retry never ran."""
+reconstruction failed:" with no sendback (sledgehammer_proof_methods.ML:255-264), so
+IPS_Text.outcome_lines reports `outcome=some` with no `method=` line. Before the fix
+`/sledgehammer` answered success with nothing to paste, and the fill job's Isar retry never ran."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 from server.app.fill.fill_stages import needs_isar_retry
 from server.app.automation.sledgehammer_results import SH_NONE, SH_PROVED, classify_sledgehammer
 
-REPL_ML = Path(__file__).resolve().parents[1] / "server/repl/src/ml/REPL.ML"
+TEXT_ML = Path(__file__).resolve().parents[1] / "server/repl/src/ml/IPS_Text.ML"
 
 FAILED = ["Proof found...", "cvc5: One-line proof reconstruction failed: by (metis foo bar)",
           "outcome=some"]
@@ -38,9 +38,9 @@ def test_one_prover_failed_another_found() -> None:
 
 
 def test_the_preplay_flag_reads_the_reported_methods_own_line() -> None:
-    """IR-13e rests on the code (no live input reproduces it): REPL.ML sets
+    """IR-13e rests on the code (no live input reproduces it): IPS_Text.outcome_lines sets
     `preplay=timed_out` from the first "Try this:" line that carries the reported method,
     not from any timed-out line."""
-    ml = REPL_ML.read_text(encoding="utf-8")
-    body = ml[ml.index("fun outcome_lines"):ml.index("(* === Open subgoals")]
+    ml = TEXT_ML.read_text(encoding="utf-8")
+    body = ml[ml.index("fun outcome_lines"):ml.index("\nend;", ml.index("fun outcome_lines"))]
     assert "find_first" in body and "String.isSubstring m l" in body, body

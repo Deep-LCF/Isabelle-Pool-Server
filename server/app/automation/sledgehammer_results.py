@@ -16,16 +16,18 @@ _TRY_THIS_RE = re.compile(r"Try this:\s*(.+?)\s*(?:\(\s*[\d.]+\s*(?:ms|s)\s*\))?
 
 
 _SH_FIELDS = ("outcome=", "method=", "preplay=", "reason=")
-#: REPL.ML's checked suggestions (design A, CONTRACT §4): "rests_on_sorry=<names>\t<method>" (its
-#: own theorem holds `skip_proof`; the names the walk gives, comma-separated, possibly none) or
-#: "unchecked=<Isabelle's line>\t<method>" (it did not close its subgoal, or its reading raised)
+#: the checked suggestions (IPS_Sorry_Check.checked_outcome_lines; design A, CONTRACT §4):
+#: "rests_on_sorry=<names>\t<method>" (its own theorem holds `skip_proof`; the names the walk
+#: gives, comma-separated, possibly none) or "unchecked=<Isabelle's line>\t<method>" (it did not
+#: close its subgoal, or its reading raised)
 _SH_RESTING = ("rests_on_sorry=", "unchecked=")
 
 
 def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str, str]]:
     """Split a sledgehammer answer into the printed lines (what clients see) and the
-    structured ``key=value`` lines REPL.ML appends (REPL-29): outcome, method, preplay. The
-    checked suggestions' lines are neither (``sledgehammer_resting``), and the printed
+    structured ``key=value`` lines the ML side appends (IPS_Text.outcome_lines; REPL-29):
+    outcome, method, preplay. The checked suggestions' lines are neither
+    (``sledgehammer_resting``), and the printed
     ``Try this:`` line of a proof that rests on sorry, or could not be checked, is not shown
     either: it stays only in ``rests_on_sorry`` (owner Q3, second fix round A5; SORRY3-6).
     Nor is a status line of a prover that is that proof's method (R-1, fourth fix round A6):

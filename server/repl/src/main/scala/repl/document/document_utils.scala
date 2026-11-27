@@ -799,7 +799,7 @@ object Document_Utils {
   }
 
   /** Sledgehammer at a 1-based line via the `isabelle_pool_server_sledgehammer` overlay op
-   *  (REPL.ML). Host = the command containing the line (jEdit cursor semantics);
+   *  (IPS_Sledgehammer.ML). Host = the command containing the line (jEdit cursor semantics);
    *  the op normalizes Forward-mode proof states via Proof.enter_backward, so any
    *  in-proof position works. Clean {found:false, error} when the line has no open
    *  goal. Consumed via POST .../sledgehammer_at by both MCPs. */
@@ -838,7 +838,7 @@ object Document_Utils {
    *  `lemma … sorry` share one line (a line-based lookup resolves to the `sorry`).
    *  Runs the `isabelle_pool_server_sledgehammer_fill` op (max_proofs, provers, and a
    *  leading "subgoals=N" line). Every fact resting on sorry is sledgehammer's `del:`
-   *  (FILL2-10, REPL.ML `sorry_fact_override`).
+   *  (FILL2-10, IPS_Sorry_Check.sorry_fact_override).
    *  JSON: {found, subgoals, results:[str]} or {found:false, subgoals, error}. */
   def sledgehammer_at_command_json(
       session: Headless.Session,
@@ -948,7 +948,7 @@ object Document_Utils {
   /** The fill job's check of a found proof (Q1, design A; CONTRACT §1), hosted like
    *  `fill_probe_at_command_json`: runs the `isabelle_pool_server_fill_check` op, which replays
    *  `text` at the command's state on a goal of its own (`check_s` timeout) and reads Isabelle's
-   *  oracles of the theorem it closes (REPL.ML `fill_check`). JSON, always these five keys:
+   *  oracles of the theorem it closes (IPS_Sorry_Check.fill_check). JSON, always these five keys:
    *  checked (the found proof ran at its host and closed its goal), skip_proof (that theorem
    *  holds the `skip_proof` oracle: a sorry), oracles (every oracle of it, short names, sorted),
    *  rests_on (the sorried theorems the walk names, short names; [] when none can be named),
@@ -1001,7 +1001,7 @@ object Document_Utils {
       "rests_on" -> Nil, "error" -> error))
 
   /** Q3 (design A; the fill job's final check): Isabelle's record of every fact the theory
-   *  stores itself, read by REPL.ML `fact_records` on the node's last command before the
+   *  stores itself, read by IPS_Sorry_Check.fact_records on the node's last command before the
    *  theory's `end` (the state the theory closed with). JSON {ok: true, complete, facts,
    *  statements}: facts, one per stored fact, clean ones too: {fact (qualified name), name (short
    *  name), index (the report index of the command that bound its name: the chunk report's `i`,
@@ -1012,7 +1012,7 @@ object Document_Utils {
    *  is whole; statements: every command of the node of Isabelle's goal-statement kind
    *  (Keyword.THY_GOAL_STMT: `lemma`, `theorem`, …; the kind the fill job's lemma verdicts read
    *  from the report), {index, line, kind, names: the names its
-   *  source binds, read by Isabelle's own statement grammar (REPL.ML goal_names; [] for an
+   *  source binds, read by Isabelle's own statement grammar (IPS_Sorry_Check.goal_names; [] for an
    *  unnamed statement)}, so a statement that stores no fact (an unnamed lemma, a failed proof) is
    *  seen and named too (seventh round D4). {ok: false, error} when the
    *  query did not answer within `budget_ms`, or failed. */
@@ -1034,7 +1034,8 @@ object Document_Utils {
           indexed.filter { case (c, _) =>
             !c.is_ignored && kinds.get(c.span.name).contains(Keyword.THY_GOAL_STMT)
           }
-        // each statement's own source: REPL.ML reads the names it binds with Isabelle's grammar
+        // each statement's own source: IPS_Sorry_Check.goal_names reads the names it binds
+        // with Isabelle's grammar
         val (done, content, errors) = overlay_query(
           session, node_name, host, "isabelle_pool_server_fact_records_query",
           goals.map(_._1.source), budget_ms)
