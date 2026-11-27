@@ -22,7 +22,7 @@ a hard one. The stages below answer each of these in turn, cheapest first:
           shape (conjunction, universal, implication, equivalence, bounded
           universal), the sorry becomes ``apply (intro conjI impI allI ballI
           iffI)`` + K x ``subgoal sorry`` + ``done``; the job's second pass
-          (``fill_sorries.FillJobMixin._run_split_pass``) attacks the K leaves.
+          (``fill_sorries.FillJobs._run_split_pass``) attacks the K leaves.
           A split whose leaves all fail is reverted to the single sorry; one
           with some proved leaves is kept, so the model gets the finer
           skeleton and the verdict per leaf.

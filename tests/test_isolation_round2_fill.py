@@ -2,7 +2,7 @@
 ``BUILDER_BRIEF_ISOLATION_ROUND2.md``), Part C: the fill job's time limit and status. The tests
 are the reviewer's scratch tests (``reaudit_FILL/test_fill_reaudit.py``) with their assertions
 inverted, plus the pins of FILL-9; the fakes are the previous round's (``tests/test_isolation_round.py``,
-B5 section: ``FillJobMixin`` with the real tier-aware slots, a fake session that answers from
+B5 section: ``FillJobs`` with the real tier-aware slots, a fake session that answers from
 tables). No Isabelle, no server."""
 
 from __future__ import annotations
