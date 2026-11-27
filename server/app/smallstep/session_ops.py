@@ -1,10 +1,10 @@
-"""One operation per session at a time (SRV-26; owner 2026-11-15: L1-L4 (a)).
+"""One operation per session at a time.
 
 A session runs every backend call on one worker thread, so single JVM calls never overlap,
 but an operation made of several calls (``load_document``'s reset, ``enter_thy`` and step;
-``execute_command``'s step and subgoal read; the checkpoints) did: a second request on the
-same session landed between its calls, and both wrote the bookkeeping unguarded. Every
-caller that reaches a session's backend now goes through this module:
+``execute_command``'s step and subgoal read; the checkpoints) could: a second request on the
+same session would land between its calls, and both would write the bookkeeping unguarded.
+Every caller that reaches a session's backend goes through this module:
 
 - the routes (``run_op``), each with its own wait budget (``op_wait_s`` and the table below);
 - the fill job, per step (``start_op``, whose future the job may shield and wait on);
@@ -14,7 +14,7 @@ The lock is an ``asyncio.Lock`` per session, so a waiting request costs no threa
 until the operation's THREAD ends (a done-callback releases it), not until its awaiting
 coroutine stops: a cancelled fill step or an expired Python wait never frees the session while
 its call still runs. While held, the session counts as ``in_use``, so the idle reaper, LRU
-eviction and ``close`` see every operation, reads included (REPL-17's read-route path).
+eviction and ``close`` see every operation, reads included.
 A wait that expires answers 409 ``session_busy``: nothing ran, a retry is safe.
 """
 
@@ -35,23 +35,23 @@ from server.app.gateway.threaded_backend import T
 BUSY_TEXT = ("another operation is running on this session; nothing was run, retry when it "
              "has finished")
 BUSY_FILL_TEXT = ("a fill_sorries job is running on this session; nothing was run: retry when "
-                  "it has finished, or cancel it (DELETE …/fill_sorries)")  # IR-31 (U11's plan)
+                  "it has finished, or cancel it (DELETE …/fill_sorries)")
 
 
 def busy_text(session: Any) -> str:
-    """The 409 text: it names a fill job when one runs on the session (round 3 review IR-31)."""
+    """The 409 text: it names a fill job when one runs on the session."""
     return BUSY_FILL_TEXT if session.fill_job_active else BUSY_TEXT
 
 
 def _fill_job_ended(session: Any, task: Any) -> None:
-    if session.fill_job_task is task:  # not a newer job's flag (IR-56)
+    if session.fill_job_task is task:  # not a newer job's flag
         session.fill_job_active = False
 
 
 def fill_owns_document(session: Any) -> bool:
     """A fill job runs on the session, or its POST loads the text (``fill_loading``): a call that
-    changes the document is refused meanwhile (``deps.editing_session``, verify J10; and again
-    under the session's lock, ``check_request``, re-audit ISO-1)."""
+    changes the document is refused meanwhile (``deps.editing_session``; and again under the
+    session's lock, ``check_request``)."""
     own = vars(session) if hasattr(session, "__dict__") else {}
     return bool(own.get("fill_loading") or own.get("fill_job_active"))
 
@@ -101,7 +101,7 @@ def global_facts_wait_s() -> float:
 @dataclass(frozen=True)
 class RequestClaim:
     """The lease a request was resolved under (``deps.leased_session``). Its operations check it
-    again once they hold the session's lock (re-audit ISO-2): the dependency's check runs before
+    again once they hold the session's lock: the dependency's check runs before
     the lock wait, and a release and another client's acquire can land in between."""
 
     lease_id: str
@@ -121,7 +121,7 @@ def claim_request(lease_id: str, recheck: Callable[[], Any]) -> None:
 
 def claim_edits() -> None:
     """The request changes the session's document: its operations are refused while a fill job
-    owns the document, checked once they hold the lock (re-audit ISO-1)."""
+    owns the document, checked once they hold the lock."""
     claim = _REQUEST.get()
     if claim is not None:
         _REQUEST.set(RequestClaim(claim.lease_id, claim.recheck, edits=True))
@@ -169,23 +169,23 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
     ``fn`` in a thread and return its future. The lock and the claim are released when that
     future is done.
 
-    ``take_slot`` (FILL-4, owner O4): a sledgehammer slot is taken only once the session is
-    ours, so a call waiting for its session holds no global slot, and a fill step and an
-    interactive sledgehammer on one session can no longer take the two in opposite orders
-    and stall each other. If it raises (a refusal, an expired park), the lock is released
-    and nothing runs; the caller releases a slot it took after the operation. The session
-    counts as ``in_use`` from the lock on, a parked slot wait included (round 3 review
-    IR-31: it read as idle while a fill step parked for up to its ``max_total_s``). While it
-    waits for the slot, it is also ``waiting_for_slot``: nothing runs on its backend then, so
-    the sweep still judges its prover (``mid_operation``; IR-43).
+    ``take_slot``: a sledgehammer slot is taken only once the session is ours, so a call
+    waiting for its session holds no global slot, and a fill step and an interactive
+    sledgehammer on one session cannot take the two in opposite orders and stall each other.
+    If it raises (a refusal, an expired park), the lock is released and nothing runs; the
+    caller releases a slot it took after the operation. The session counts as ``in_use`` from
+    the lock on, a parked slot wait included (else a fill step parked for up to its
+    ``max_total_s`` would read as idle). While it waits for the slot, it is also
+    ``waiting_for_slot``: nothing runs on its backend then, so the sweep still judges its
+    prover (``mid_operation``).
 
     A session that went to a new lease owes a reset of its document: ``fn`` runs after it, in
-    the same operation, unless ``fn`` is a whole-document load (``resets``; ``clean_start``, A3).
+    the same operation, unless ``fn`` is a whole-document load (``resets``; ``clean_start``).
 
-    A request's operation checks its lease again here, with the lock held (``check_request``,
-    re-audit ISO-2): the old holder's late request never runs on the next holder's session.
+    A request's operation checks its lease again here, with the lock held (``check_request``):
+    the old holder's late request never runs on the next holder's session.
     ``check`` is the caller's own condition, also run once the lock is held: when it raises,
-    nothing runs (a fill job's probe or reload after ``max_total_s``, re-audit FILL-4)."""
+    nothing runs (a fill job's probe or reload after ``max_total_s``)."""
     lock = op_lock(session)
     try:
         await asyncio.wait_for(lock.acquire(), timeout=max(0.001, wait_s))
@@ -230,7 +230,7 @@ async def run_op(session: Any, fn: Callable[[], T], wait_s: float,
 async def wait_free(session: Any, wait_s: float) -> bool:
     """Wait at most ``wait_s`` until no operation holds the session (its thread has ended);
     True when it is free. Takes nothing: a cancelled fill job's caller waits here before it
-    releases or closes the session (audit F11)."""
+    releases or closes the session."""
     lock = op_lock(session)
     try:
         await asyncio.wait_for(lock.acquire(), timeout=max(0.001, wait_s))
@@ -242,8 +242,8 @@ async def wait_free(session: Any, wait_s: float) -> bool:
 
 def mid_operation(session: Any) -> bool:
     """An operation may be using the session's backend now (a reset replaces its prover; the
-    sweep leaves its dead-prover check to the request, SRV-34). A step parked for a slot runs
-    nothing, so it is not: a prover that dies meanwhile is the sweep's (round 3 review IR-43)."""
+    sweep leaves its dead-prover check to the request). A step parked for a slot runs
+    nothing, so it is not: a prover that dies meanwhile is the sweep's."""
     return bool(session.in_use) and not session.waiting_for_slot
 
 

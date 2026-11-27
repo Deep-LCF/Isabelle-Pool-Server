@@ -79,8 +79,8 @@ def ascii_output(text: Optional[str]) -> Optional[str]:
     gated by ``Server.ASCII_OUTPUT`` like every rendered output (the v1
     serializers do the same for goals and query results). Sledgehammer's
     rendered methods carry Unicode (`‹x ≤ a n›`); a client that re-types them
-    as `\\<le>` and compares bytes sees two different lines (nearAI_Isabelle
-    rep 1, 2026-11-11). Falls back to the raw text without a symbol table."""
+    as `\\<le>` and compares bytes sees two different lines. Falls back to the
+    raw text without a symbol table."""
     from server.app.core.config import Server  # noqa: PLC0415  (config is import-light)
 
     if text is None or not Server.ASCII_OUTPUT:

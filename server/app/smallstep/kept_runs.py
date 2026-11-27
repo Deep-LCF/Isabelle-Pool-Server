@@ -1,12 +1,12 @@
-"""The bound on runs kept by an incremental document load (SRV-23; decision B-23, C2 and C4).
+"""The bound on runs kept by an incremental document load.
 
-A `PUT …/document` that syncs incrementally keeps a command that times out (Bug 15's named
-exception: a replace has no single insert to discard). Such a run went on with no bound and
-showed nowhere. Now the session records when it started (``background_since``, cleared by the
-next settled report), the sweep resets the document of a session whose kept run is older
-than ``Timeouts.KEEP_MAX_S`` and that has no call in flight, and the next load says why it
-starts fresh. A reset is the stop primitive; it also applies to leased sessions (the session
-itself stays), an exception to "leased sessions are never evicted" (owner, O14).
+A `PUT …/document` that syncs incrementally keeps a command that times out (the one exception
+to the rollback of a timed-out command: a replace has no single insert to discard). The
+session records when such a run started (``background_since``, cleared by the next settled
+report), the sweep resets the document of a session whose kept run is older than
+``Timeouts.KEEP_MAX_S`` and that has no call in flight, and the next load says why it starts
+fresh. A reset is the stop primitive; it also applies to leased sessions (the session itself
+stays), an exception to "leased sessions are never evicted".
 """
 
 from __future__ import annotations
@@ -45,9 +45,9 @@ def overdue(session: Any, now: Optional[float] = None) -> bool:
 def stop_kept_run(session: Any) -> bool:
     """Reset the session's document (the stop primitive); the next load starts fresh.
 
-    The caller holds the session's operation lock (``session_ops.run_op``, SRV-26), so no
+    The caller holds the session's operation lock (``session_ops.run_op``), so no
     request runs beside the reset and the session shows busy meanwhile. False when there
-    was nothing to stop: no kept run, or one that has since finished by itself (SRV-29: the
+    was nothing to stop: no kept run, or one that has since finished by itself (the
     marker is cleared only by a later load, and an unchanged file is never reloaded, so
     the sweep asks the node first and clears the marker instead of resetting).
     """
@@ -64,7 +64,7 @@ def stop_kept_run(session: Any) -> bool:
     session._call_backend(lambda: session.backend.raw.reset(), timeout=reset_wait_s())  # pylint: disable=protected-access
     session._reset_bookkeeping()  # pylint: disable=protected-access  # settles a new lease's owed reset
     session.background_since = None
-    session.fresh_reason = (  # the reason only: each answer words its own end (CR-2)
+    session.fresh_reason = (  # the reason only: each answer words its own end
         f"the previous document's kept run outlived ISABELLE_KEEP_MAX_S "
         f"({Timeouts.KEEP_MAX_S:.0f} s), so the server reset the document")
     logger.warning("kept run stopped by a reset session_id=%s after %.0f s",

@@ -64,9 +64,9 @@ class _Isabelle_Session:
         self.created_at = time.time()
         self.last_activity = time.time()
         self.status = SessionStatus.ACTIVE
-        self.poisoned = False  # a Py4J network error: refused and discarded (REPL-23)
-        self.background_since: Optional[float] = None  # a kept sync run (SRV-23)
-        self.fresh_reason: Optional[str] = None  # why the next load starts fresh (SRV-23)
+        self.poisoned = False  # a Py4J network error: refused and discarded
+        self.background_since: Optional[float] = None  # a kept sync run
+        self.fresh_reason: Optional[str] = None  # why the next load starts fresh
         self.backend: ThreadedBackend = backend
 
         self.command_history: List[Dict[str, Any]] = []
@@ -82,7 +82,7 @@ class _Isabelle_Session:
         # Free-form observability label (e.g. the file path a file-synced
         # client is mirroring). Set at creation; no pooling behavior change.
         self.label: Optional[str] = None
-        # Task group (heap-pool tenancy, Stage 3): sessions may only use heaps
+        # Task group (heap-pool tenancy): sessions may only use heaps
         # of their own group. Echoed in session info/listings.
         self.task_group: Optional[str] = task_group
 
@@ -174,7 +174,7 @@ class _Isabelle_Session:
     def acquire_lease(self, lease_id: str) -> None:
         if not self.try_acquire_lease(lease_id):
             raise SessionLeaseError(
-                f"Session {self.session_id} is already leased"  # never the holder's id (CR-5)
+                f"Session {self.session_id} is already leased"  # never the holder's id
             )
 
     def require_lease(self, lease_id: Optional[str]) -> None:
@@ -195,10 +195,10 @@ class _Isabelle_Session:
         self.update_activity()
 
     def step(self, command: str, timeout: Optional[float] = None, *, rollback_failed: bool = False) -> ReplResult:
-        """``rollback_failed``: the backend discards a failed step (O15 (a)): the step route and the
-        header step only, since a document keeps Isabelle's errors (round 3 review IR-41)."""
+        """``rollback_failed``: the backend discards a failed step: the step route and the
+        header step only, since a document keeps Isabelle's errors."""
         if not isinstance(command, str) or command.strip() == "":
-            raise SessionError(error="empty command (nothing to run)", execution_time=0.0)  # D9-empty
+            raise SessionError(error="empty command (nothing to run)", execution_time=0.0)
         logger.debug("backend step submitted preview=%s", preview_text(command, Logging.COMMAND_PREVIEW_CHARS))
         budget_s = timeout if timeout is not None else Timeouts.COMMAND_DEFAULT  # JVM-enforced; rolls back on expiry
         return self._call_backend(lambda: self.backend.raw.step(command, int(budget_s * 1000), rollback_failed), timeout=budget_s + Timeouts.BACKEND_GRACE_S)
@@ -331,7 +331,7 @@ class _Isabelle_Session:
         # Busy/activity accounting: without this, in_use stays False during a
         # long sledgehammer, so release_session succeeds mid-run and the
         # session becomes eligible for idle/memory eviction with a job in
-        # flight (audit finding A4).
+        # flight.
         self.update_activity()
         self._acquire_request()
         try:
@@ -350,10 +350,10 @@ class _Isabelle_Session:
     def enter_thy(self, thy_name: str, timeout: Optional[float] = None,
                   imports: Optional[List[str]] = None) -> ReplResult:
         """Enter a theory node; with ``imports``, also begin it with a server-built header (rolled
-        back if refused). A node that already holds text is refused first (audit F14)."""
+        back if refused). A node that already holds text is refused first."""
         logger.info("entering theory theory_name=%s imports=%s", thy_name, imports)
         result = self._call_backend(lambda: self.backend.raw.enter_thy(thy_name), timeout=read_wait_s(timeout, "enter_thy"))
-        if self._result_error(result):  # the backend refused the name: nothing was entered (G2)
+        if self._result_error(result):  # the backend refused the name: nothing was entered
             raise Refused(422, "invalid_theory_name", f"{self._result_error(result)}: a theory name is "
                           "one Isabelle name (letters, digits, _ and '); nothing was entered",
                           State.UNCHANGED, Retry.CHANGE_INPUT)
@@ -362,9 +362,9 @@ class _Isabelle_Session:
             header = self._build_theory_header(thy_name, imports)
             if begun_with(self, thy_name, header, timeout):  # this very header: nothing to do
                 return result
-            hdr = self.step(header, timeout=timeout, rollback_failed=True)  # server text (F14)
+            hdr = self.step(header, timeout=timeout, rollback_failed=True)  # server text
             if not is_syntax_successful(hdr):
-                raise header_failure(self._result_error(hdr), hdr)  # with its timed_out (A2)
+                raise header_failure(self._result_error(hdr), hdr)  # with its timed_out
         return result
 
     def _reset_bookkeeping(self) -> None:
@@ -439,7 +439,7 @@ class _Isabelle_Session:
         return success, error_message, ""
 
     def _sync_document(self, text: str, timeout: float) -> Optional[Tuple[bool, Optional[str], str]]:
-        """INCREMENTAL fast path of ``load_document`` (Phase B1): the backend
+        """INCREMENTAL fast path of ``load_document``: the backend
         diffs ``text`` against the live node and submits ONE PIDE replace edit,
         so PIDE re-processes only from the first changed command onward
         (backend ``sync_document``).
@@ -502,7 +502,7 @@ class _Isabelle_Session:
     def _document_theory_name(text: str, thy_name: Optional[str],
                               imports: Optional[List[str]]) -> Optional[str]:
         """The theory name of a document load: ``thy_name``, else (full-file mode) the
-        header's name by the canonical parse; None when neither gives one (SRV-13)."""
+        header's name by the canonical parse; None when neither gives one."""
         if thy_name or imports:
             return thy_name or None
         return parse_theory_header(text)[0] or None
@@ -518,7 +518,7 @@ class _Isabelle_Session:
         the backend (the document model is append-only, so wholesale
         replacement = fresh Repl_Session), clears all bookkeeping, then
         re-enters the theory and issues ``text`` as a single edit. The
-        INCREMENTAL path (Phase B1, ``report=True`` full-file re-loads of the
+        INCREMENTAL path (``report=True`` full-file re-loads of the
         same theory): the backend diffs ``text`` against the live node and
         submits ONE PIDE replace edit, so PIDE re-processes only from the
         first changed command onward (``_sync_candidate`` /
@@ -540,7 +540,7 @@ class _Isabelle_Session:
         runaway commands; the incremental path keeps the replace (no single
         insert to discard) and reports timed_out.
         """
-        if timeout is None:  # a null budget means the default, before any backend call (SRV-22)
+        if timeout is None:  # a null budget means the default, before any backend call
             timeout = Timeouts.COMMAND_DEFAULT
         self.update_activity()
         self._acquire_request()
@@ -552,8 +552,8 @@ class _Isabelle_Session:
                     thy_name, imports, report, preview_text(text, Logging.COMMAND_PREVIEW_CHARS),
                 )
                 sync_used, flags = False, {}  # flags: the reset path's step (report=false)
-                # The name first, before any backend call: a nameless text used to reset
-                # the session and only then fail, emptying it (SRV-13).
+                # The name first, before any backend call: a nameless text must not reset
+                # the session and only then fail, emptying it.
                 name = self._document_theory_name(text, thy_name, imports)
                 if not name:
                     raise SessionError(
@@ -568,7 +568,7 @@ class _Isabelle_Session:
                             sync_used = True
                             execution_time = time.time() - start_time
                     if not sync_used:
-                        strict_steps.reset_document(self, "the load's reset", unrun_safe=True)  # G21, CR-6
+                        strict_steps.reset_document(self, "the load's reset", unrun_safe=True)
                         self.enter_thy(name, timeout=timeout, imports=imports)
                         if report:
                             success, error_message, output = self._step_with_report(text, timeout)
@@ -579,9 +579,9 @@ class _Isabelle_Session:
                             output = self._result_output(result)
                         execution_time = time.time() - start_time
                         self._loaded_text = text
-                        self._call_backend(lambda: self.backend.raw.seal_document_load(),  # G5
+                        self._call_backend(lambda: self.backend.raw.seal_document_load(),
                                            timeout=read_wait_s(timeout, "enter_thy"))
-                except SessionError:  # typed, or the header's own: the route answers it (G13)
+                except SessionError:  # typed, or the header's own: the route answers it
                     raise
                 except Exception as e:
                     execution_time = time.time() - start_time
@@ -648,7 +648,7 @@ class _Isabelle_Session:
                 )
                 try:
                     result = self.step(command, timeout=timeout,
-                                       rollback_failed=not Server.ALLOW_ML_COMMANDS)  # O15 (a)
+                                       rollback_failed=not Server.ALLOW_ML_COMMANDS)
                     execution_time = time.time() - start_time
                 except SessionError:
                     raise  # already typed (e.g. SessionNotFound) — keep its HTTP mapping
@@ -671,7 +671,7 @@ class _Isabelle_Session:
                         try:
                             subgoals = self.open_subgoals(timeout=probe_wait_s())
                         except Exception as exc:
-                            reraise_poisoned(exc)  # state unknown: discarded, not an error (SRV-28)
+                            reraise_poisoned(exc)  # state unknown: discarded, not an error
                             subgoals = []
                             subgoal_error = f"{exc.__class__.__name__}: {exc}"
                             logger.warning(
@@ -700,10 +700,10 @@ class _Isabelle_Session:
                         subgoals=subgoals,
                         execution_time=execution_time,
                         messages=result_messages(result),
-                        **step_flags(result),  # IR-60; what the step left (caller-reporting)
+                        **step_flags(result),  # what the step left
                     )
 
-                except SessionNotFound:  # SessionPoisoned from the subgoal read (IR-23): discarded
+                except SessionNotFound:  # SessionPoisoned from the subgoal read: discarded
                     raise
                 except Exception as e:
                     execution_time = time.time() - start_time
@@ -756,7 +756,7 @@ class _Isabelle_Session:
                     success=success,
                     output=output,
                     error=error_message if not success else None,
-                    subgoal_error=None, timed_out=step_flags(result)["timed_out"],  # CR-3
+                    subgoal_error=None, timed_out=step_flags(result)["timed_out"],
                     subgoals=[],
                     execution_time=execution_time,
                 )
@@ -840,7 +840,7 @@ class _Isabelle_Session:
                         current_theory=current_thy,
                     )
                 except Exception as e:
-                    if isinstance(e, SessionError):  # poisoned, outdated (409), timeout (504): G25
+                    if isinstance(e, SessionError):  # poisoned, outdated (409), timeout (504)
                         raise
                     msg = f"{type(e).__name__}: {java_error_line(e)}"
                     logger.exception("failed to fetch proof state: %s", msg)
@@ -862,7 +862,7 @@ class _Isabelle_Session:
                     logger.info("checkpoint saved checkpoint_id=%s", checkpoint_id)
                     return CheckPointInfo(checkpoint_id=checkpoint_id, timestamp=timestamp)
                 except Exception as e:
-                    if isinstance(e, SessionError):  # typed: its own answer (G26)
+                    if isinstance(e, SessionError):  # typed: its own answer
                         raise
                     logger.exception("failed to save checkpoint")
                     return SessionExecutionError(error=str(e), execution_time=time.time() - start_time)
@@ -886,7 +886,7 @@ class _Isabelle_Session:
                         )
                     if not self.restore_state(checkpoint_id, timeout=timeout):
                         # backend no longer holds it (document replace/reset): never report a
-                        # restore that applied nothing (Bug 22 / REPL-4)
+                        # restore that applied nothing
                         self.checkpoints.pop(checkpoint_id, None)
                         logger.warning("backend rejected checkpoint checkpoint_id=%s", checkpoint_id)
                         return CheckpointUnknown(

@@ -1,6 +1,5 @@
 """Success evaluation helpers with explicit warning separation (server-side
-classifier for small-step / bigstep results; formerly server_gym/, moved into
-the server package 2026-09-27 so the server has no dependency outside itself).
+classifier for small-step / bigstep results).
 The sledgehammer answers' classifier is ``server/app/automation/sledgehammer_results.py``.
 """
 import json
@@ -83,7 +82,7 @@ def split_error_and_warning_output(result: ReplResult) -> Tuple[str, str]:
 
 
 def result_messages(result: Optional[ReplResult]) -> List[Dict[str, str]]:
-    """The call's errors and warnings with their severity (REPL-25, D9):
+    """The call's errors and warnings with their severity:
     ``[{"sev": "error" | "warning", "text": ...}]``; [] for no result."""
     if result is None:
         return []
@@ -107,7 +106,7 @@ def result_statuses(result: Optional[ReplResult]) -> List[str]:
 
 def has_error_output(result: Optional[ReplResult]) -> bool:
     """A step fails on an error-severity message among its own commands, or an own
-    command whose PIDE status is ``failed`` (D9 with I-4 (d)); warnings never fail it.
+    command whose PIDE status is ``failed``; warnings never fail it.
     The text heuristics (``split_error_and_warning_output``) are off this path."""
     return (any(m.get("sev") == "error" for m in result_messages(result))
             or "failed" in result_statuses(result))
@@ -115,13 +114,13 @@ def has_error_output(result: Optional[ReplResult]) -> bool:
 
 def is_syntax_successful(result: Optional[ReplResult]) -> bool:
     """Check if syntax execution is successful (no error, no failed own command). No result
-    (the JVM returned null) is not a success: nothing vouches for the step (round 3, U13)."""
+    (the JVM returned null) is not a success: nothing vouches for the step."""
     return result is not None and not has_error_output(result)
 
 
 def get_error_message(result: Optional[ReplResult]) -> str:
     """The step's error messages (severity error), or a note when an own command failed
-    with no error message (D9 with I-4 (d))."""
+    with no error message."""
     errors = [m.get("text", "") for m in result_messages(result) if m.get("sev") == "error"]
     if errors:
         return "\n".join(errors).strip()
