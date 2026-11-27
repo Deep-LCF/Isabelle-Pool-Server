@@ -14,7 +14,7 @@ from server.app.errors import Refused, Retry, SessionError, SessionLeaseError, S
 from server.app.gateway.backend_waits import (
     budget_wait_s, call_backend, java_error_line, probe_budget_ms, probe_wait_s, read_wait_s,
     report_call_wait_s, reraise_poisoned)
-from server.app.smallstep import kept_runs
+from server.app.smallstep import clean_start, kept_runs
 from server.app.core import budgets
 from server.app.gateway.threaded_backend import T, ThreadedBackend
 from server.app.gateway.repl_backend_gateway import EnvStateID, ReplResult
@@ -348,7 +348,8 @@ class _Isabelle_Session:
         return result
 
     def _reset_bookkeeping(self) -> None:
-        """Clear all per-session Python-side bookkeeping after a backend reset."""
+        """Clear all per-session Python-side bookkeeping after a backend reset; the reset also
+        settles a new lease's owed reset (``clean_start.settled``)."""
         self.command_history.clear()
         self.checkpoints.clear()
         self.verified_theories.clear()
@@ -358,6 +359,7 @@ class _Isabelle_Session:
         forget = getattr(self, "forget_prover", None)  # new ML process after reset
         if forget is not None:
             forget()
+        clean_start.settled(self)
 
     @staticmethod
     def _ends_with_theory_end(text: str) -> bool:

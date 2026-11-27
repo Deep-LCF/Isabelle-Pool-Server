@@ -60,8 +60,8 @@ def owed(session: Any) -> bool:
 
 
 def settled(session: Any) -> None:
-    """A reset of the document ran: nothing is owed (the load's reset, the strict and the
-    kept-run resets call this after their bookkeeping)."""
+    """A reset of the document ran: nothing is owed (``_Isabelle_Session._reset_bookkeeping``
+    calls this, after every reset: the load's, the strict and the kept-run resets)."""
     vars(session).pop(_OWED, None)
 
 
