@@ -1,5 +1,4 @@
-"""Whether a failed big-step build ran out of memory: from process facts only (round 2 fixes A7,
-second fix round B1, re-audit MEM3-1).
+"""Whether a failed big-step build ran out of memory: from process facts only.
 
 A build's log carries the client's theory text (a failed goal printed after `***`, a literal fact
 printed at column 0), so no log text decides memory: the theory could make its own failure read
@@ -25,8 +24,8 @@ from typing import List, Optional
 
 #: Exit statuses of a process killed by signal 9 (128 + 9 from a shell; -9 from Python).
 KILL_CODES = (137, -9)
-#: The answer's words for a build killed by signal 9: the server's memory was short (B1:
-#: ``memory_scope: container``).
+#: The answer's words for a build killed by signal 9: the server's memory was short
+#: (``memory_scope: container``).
 KILLED_TEXT = ("the build's process was killed by signal 9 (exit 137), as the out-of-memory "
                "killer does")
 SESSION_KILLED_TEXT = ("Isabelle recorded the build's session as killed by signal 9 (return code "

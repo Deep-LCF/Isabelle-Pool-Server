@@ -227,7 +227,7 @@ def override_error(override: Optional[str], fallback: Optional[str]) -> Optional
 
 
 def track_atps(session_manager: HookHost, session: Any) -> Any:
-    """The pool's ATP-attribution tracker for ``session`` (fill_sorries §1.6)."""
+    """The pool's ATP-attribution tracker for ``session``."""
     return session_manager.atp.track_sledgehammer(session)
 
 

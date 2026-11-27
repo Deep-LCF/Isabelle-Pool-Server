@@ -1,5 +1,5 @@
-"""Admission and relief (the memory round, design (B); owner, 2026-11-25, sub-decision ③ "a"; the
-rules and their reasons: ``docs/MEMORY.md``, "Admission" and "Relief").
+"""Admission and relief (the rules and their reasons: ``docs/MEMORY.md``, "Admission" and
+"Relief").
 
 - **The pool**, by count, before any prover starts: the sessions in the pool, the create in flight
   and this one must fit ``pool_size``. Idle sessions with no lease are closed for it, the largest

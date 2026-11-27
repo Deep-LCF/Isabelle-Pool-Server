@@ -1,5 +1,4 @@
-"""A memory error: the failing call undone, and its 503 (owner, 2026-11-20, round 2 decision 1;
-its server-wide part removed by the memory round, sub-decision ①, owner 2026-11-25: "a").
+"""A memory error: the failing call undone, and its 503.
 
 - What counts as a memory error of a living prover, the prover's own records only
   (``prover_records``): Poly/ML's out-of-store line on the prover's stderr since the operation
@@ -65,7 +64,7 @@ def step_undone(session: Any, out: Any, verdict: Any, since: Optional[float] = N
     if got.line is None:
         return Reading(unread=not got.readable)
     if getattr(result, "in_node", False) and not getattr(verdict, "rolled_back", False):
-        _rolled_back(session, "a memory error")  # a failed rollback: poisoned, 404 (IR-38)
+        _rolled_back(session, "a memory error")  # a failed rollback: poisoned, 404
         return Reading(got.line, State.ROLLED_BACK)
     gone = getattr(result, "inserted", False) or getattr(verdict, "rolled_back", False)
     return Reading(got.line, State.ROLLED_BACK if gone else State.UNCHANGED)
@@ -82,8 +81,8 @@ def load_undone(session: Any, out: Any, report: Optional[Dict[str, Any]],
     got = prover_records.read_store(session, since)
     if got.line is None:
         return Reading(unread=not got.readable)
-    vars(session)["_memory_probe"] = probe_facts(session)  # before the reset forgets it (MEM3-4)
-    reset_document(session, "the reset after a memory error")  # failed: poisoned, 404 (IR-46)
+    vars(session)["_memory_probe"] = probe_facts(session)  # before the reset forgets it
+    reset_document(session, "the reset after a memory error")  # failed: poisoned, 404
     return Reading(got.line, State.RESET)
 
 

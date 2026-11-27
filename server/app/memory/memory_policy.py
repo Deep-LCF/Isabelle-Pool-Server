@@ -54,7 +54,7 @@ def session_facts_row(session: Any, now: float) -> Dict[str, Any]:
         "heap_mb": _mb(session.prover.heap_bytes),
         "sledgehammer_mb": _mb(session.prover.sledgehammer_rss_bytes or 0) or 0.0,
         "sledgehammer_shared_with": int(session.prover.sledgehammer_shared_with or 0),
-        "background_since": getattr(session, "background_since", None),  # SRV-23 (C4)
+        "background_since": getattr(session, "background_since", None),
     }
 
 
@@ -77,7 +77,7 @@ class MemoryPolicy:
         # the create turn's lock and build_admit's lock, each with the event loop it belongs to
         self._create_turn: Optional[Tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = None
         self._build_admission: Optional[Tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = None
-        # the threads build_admit's checks run on, made at the first check (round 2 E1)
+        # the threads build_admit's checks run on, made at the first check
         self._admission_pool: Optional[concurrent.futures.ThreadPoolExecutor] = None
 
     def create_lock(self) -> asyncio.Lock:
@@ -121,7 +121,7 @@ class MemoryPolicy:
         """The admission rule for one more `isabelle build` process: the fresh reading alone."""
         return self.host.memory.can_admit(snapshot)
 
-    # ----- size-aware eviction (batch 3) -------------------------------------
+    # ----- size-aware eviction -----------------------------------------------
     def sample_sessions_rss(self, now: Optional[float] = None) -> Dict[str, int]:
         """Sweep-side attribution: every session's pid (while unknown) and heap figures read
         from the JVM (``refresh_memory``), then one /proc scan for every session with a known
@@ -142,9 +142,9 @@ class MemoryPolicy:
         dead = []
         for sid, session in pairs:
             if mid_operation(session):  # a reset replaces the prover (a parked step runs none),
-                continue  # so its old pid is gone (SRV-34); the request's own check judges it
+                continue  # so its old pid is gone; the request's own check judges it
             if session.prover.ml_pid is None or session.prover.ml_pid != scanned[sid]:
-                continue  # a reset began and ended inside the scan (reviewer C): next sweep
+                continue  # a reset began and ended inside the scan: next sweep
             rss = tree.get(scanned[sid])
             # prover_alive is start-time aware: a reused pid is NOT the session's poly.
             if rss is None or session.prover.prover_alive() is False:
@@ -157,7 +157,7 @@ class MemoryPolicy:
 
     @staticmethod
     def rss_totals(sessions: List[Any]) -> Dict[str, float]:
-        """Pool RSS totals in MB, split by lease state (metrics S5)."""
+        """Pool RSS totals in MB, split by lease state."""
         leased = unleased = 0
         for s in sessions:
             rss = s.prover.rss_bytes or 0
@@ -189,14 +189,14 @@ class MemoryPolicy:
         self, snapshot: Optional[MemorySnapshot] = None, include_sessions: bool = True,
         field: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """The structured facts behind a memory 503 and ``GET /api/v1/memory``
-        (plan §3.1): snapshot + tier, builds in flight, and the pool's sessions
-        split into ``evictable`` (idle, unleased — the server may reclaim them)
-        and ``leased`` (client-owned — never evicted, only reported), each
-        capped at Memory.FACTS_LIST_CAP by RSS. Facts only, no advice.
+        """The structured facts behind a memory 503 and ``GET /api/v1/memory``:
+        snapshot + tier, builds in flight, and the pool's sessions split into ``evictable``
+        (idle, unleased — the server may reclaim them) and ``leased`` (client-owned — never
+        evicted, only reported), each capped at Memory.FACTS_LIST_CAP by RSS. Facts only, no
+        advice.
 
         Takes ``_lock`` (non-reentrant): NEVER call while holding it — compute
-        under the lock, call this outside (review a96f76d S2)."""
+        under the lock, call this outside."""
         monitor = self.host.memory
         snap = snapshot if snapshot is not None else monitor.read()
         now = time.time()
@@ -232,7 +232,7 @@ class MemoryPolicy:
                 leased_truncated=le_cut,
             )
         facts["admission"] = self.admission_facts(snap, field)
-        # the last relief that stopped because a close failed to stop its prover (M2)
+        # the last relief that stopped because a close failed to stop its prover
         facts["relief_stopped"] = safety_net.latest("relief_stopped")
         seen = monitor.oom_kills()  # the OOM-kill baseline, where readable
         if seen is not None:
@@ -316,9 +316,9 @@ class MemoryPolicy:
 
     def _admission_executor(self) -> concurrent.futures.ThreadPoolExecutor:
         """The threads the build admission checks run on, apart from the default pool: that
-        pool runs every session operation, and a full one held a check past the request's
-        deadline with the build slot and the admission lock held (isolation round 2 E1,
-        BIG-2). Two threads: the checks run one at a time (the admission lock); the second
+        pool runs every session operation, and a full one would hold a check past the
+        request's deadline with the build slot and the admission lock held. Two threads: the
+        checks run one at a time (the admission lock); the second
         thread serves the next check while an abandoned one still reads."""
         if self._admission_pool is None:
             self._admission_pool = concurrent.futures.ThreadPoolExecutor(
@@ -327,19 +327,18 @@ class MemoryPolicy:
 
     async def build_admit(self, kind: str, within: Optional[float] = None) -> None:
         """Async form of the gate for ``BuildVerifier.verify(admit=...)`` and
-        ``HeapPool.build(admit=...)``: runs the file reads off the event loop
-        (Bug 16 rule), on the admission threads (``_admission_executor``). One check
-        at a time, server-wide (isolation B9, P5): its caller counts its build
-        (``BuildVerifier.inflight``, a heap entry's ``building``) as soon as this
-        returns, with no await between, so the next check counts it and two builds
-        never pass on the same room.
+        ``HeapPool.build(admit=...)``: runs the file reads off the event loop, on the
+        admission threads (``_admission_executor``). One check at a time, server-wide: its
+        caller counts its build (``BuildVerifier.inflight``, a heap entry's ``building``) as
+        soon as this returns, with no await between, so the next check counts it and two
+        builds never pass on the same room.
 
         ``within`` (seconds; big-step passes what is left of the request's timeout)
         bounds the wait for the admission lock and the check together: past it this
-        raises ``asyncio.TimeoutError`` and admits nothing (round 2 E1, BIG-2). Heap
-        builds pass none (no request timeout). The bound is set on the lock wait and on
-        the check's future, never on this coroutine as a whole, so the return to the
-        caller stays in its task (a wrapping task let the next check run first)."""
+        raises ``asyncio.TimeoutError`` and admits nothing. Heap builds pass none (no
+        request timeout). The bound is set on the lock wait and on the check's future, never
+        on this coroutine as a whole, so the return to the caller stays in its task (a
+        wrapping task would let the next check run first)."""
         loop = asyncio.get_running_loop()
         held = self._build_admission
         if held is None or held[0] is not loop:  # one lock per event loop (tests run several)
