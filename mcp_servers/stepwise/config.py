@@ -1,7 +1,14 @@
-"""Configuration for the Isabelle Pool Server chunk-centric MCP server (all via env, prefix ISABELLE_MCP_)."""
+"""Configuration of the Isabelle Pool Server chunk-centric MCP server: a pydantic-settings model
+read once from the environment (prefix ISABELLE_MCP_) when this module is imported. A value a
+field does not accept stops the start with pydantic's error, which names the variable; a name
+the model does not declare is not read."""
 from __future__ import annotations
 
-from ..common.config import env_float, env_int, env_str
+from functools import cached_property
+
+from pydantic import AliasChoices, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
 from ..common.memory_advice import ToolNames
 
 _P = "ISABELLE_MCP_"
@@ -16,37 +23,58 @@ TOOLS = ToolNames(
 )
 
 
-class Config:
-    # Where the running Isabelle Pool Server lives.
-    # The Pool Server URL. `..._GYM_URL` is the older name and still read.
-    SERVER_URL: str = env_str(_P, "SERVER_URL", env_str(_P, "GYM_URL", "http://localhost:8000"))
-    GYM_URL: str = SERVER_URL
-    # The server's Unix socket, when it listens on one (ISABELLE_SERVER_UDS); requests
-    # then go through it and SERVER_URL only names the host. Empty: TCP to SERVER_URL.
-    SERVER_UDS: str = env_str(_P, "SERVER_UDS", "")
-    DEFAULT_FIELD: str = env_str(_P, "FIELD", "HOL")
+class StepwiseSettings(BaseSettings):
+    """STEPWISE MCP SERVER: the chunk-centric MCP server's settings."""
 
-    # Concurrency cap for verify_batch fan-out. Kept conservative to respect the server's
-    # memory admission gate. Never exceeds the server pool size in practice.
-    MAX_PARALLEL: int = env_int(_P, "MAX_PARALLEL", 4)
+    model_config = SettingsConfigDict(case_sensitive=True, extra="ignore")
 
-    # Default single wall budget (s) for verify_chunk / each verify_batch item.
-    CHUNK_TIMEOUT: float = env_float(_P, "CHUNK_TIMEOUT", 180.0)
-    # httpx timeout for the underlying client (must exceed CHUNK_TIMEOUT + server grace).
-    HTTP_TIMEOUT: float = env_float(_P, "HTTP_TIMEOUT", 600.0)
+    SERVER_URL: str = Field(
+        "http://localhost:8000", validation_alias=AliasChoices(_P + "SERVER_URL", _P + "GYM_URL"),
+        description="The Pool Server's URL (..._GYM_URL, the older name, is read when this "
+        "one is unset).")
+    SERVER_UDS: str = Field(
+        "", validation_alias=_P + "SERVER_UDS", examples=["/run/ips/ips.sock"],
+        description="The server's Unix socket, when it listens on one (ISABELLE_SERVER_UDS): "
+        "requests then go through it and the URL only names the host. Empty: TCP to the URL.")
+    DEFAULT_FIELD: str = Field(
+        "HOL", validation_alias=_P + "FIELD",
+        description="The session image of a theory this server enters.")
+    MAX_PARALLEL: int = Field(
+        4, validation_alias=_P + "MAX_PARALLEL",
+        description="The most verify_batch items run at once; kept small for the server's "
+        "memory admission, and never above its pool in practice.")
+    CHUNK_TIMEOUT: float = Field(
+        180.0, validation_alias=_P + "CHUNK_TIMEOUT",
+        description="The default wall budget (s) of verify_chunk and of each verify_batch "
+        "item.")
+    HTTP_TIMEOUT: float = Field(
+        600.0, validation_alias=_P + "HTTP_TIMEOUT",
+        description="The HTTP client's timeout (s); it must exceed the chunk timeout and the "
+        "server's grace.")
+    ADVICE_IDLE_S: int = Field(
+        120, validation_alias=_P + "ADVICE_IDLE_S",
+        description="A session this connection holds counts as idle for memory advice and "
+        "reminders after this many seconds without a tool call.")
+    IDLE_RELEASE_S: float = Field(
+        0.0, validation_alias=_P + "IDLE_RELEASE_S",
+        description="Idle release: a connection with no tool call for this many seconds has "
+        "its theory session closed, as when its MCP session ends; its next call says so. 0 "
+        "(the default): off, until a soft release with resume replaces it; a held lease then "
+        "lives until the server's lease reaper (ISABELLE_MAX_LEASE_AGE after its last use).")
+    TRANSPORT: str = Field(
+        "stdio", validation_alias=_P + "TRANSPORT",
+        description="The MCP transport: stdio (local) or streamable-http (remote).")
+    HOST: str = Field(
+        "127.0.0.1", validation_alias=_P + "HOST",
+        description="The streamable-http transport's address.")
+    PORT: int = Field(
+        8848, validation_alias=_P + "PORT",
+        description="The streamable-http transport's port.")
 
-    # A session this connection holds counts as "idle" for memory advice and
-    # reminders after this many seconds without a tool call.
-    ADVICE_IDLE_S: int = env_int(_P, "ADVICE_IDLE_S", 120)
+    @cached_property
+    def GYM_URL(self) -> str:  # pylint: disable=invalid-name
+        """The Pool Server URL under its earlier attribute name."""
+        return self.SERVER_URL
 
-    # Idle release: a connection with no tool call for this many seconds
-    # has its theory session closed (as when its MCP session ends); its next call says so.
-    # Default 0 = off, until a soft release with resume replaces it. Off, a held lease
-    # lives until the server's lease reaper (ISABELLE_MAX_LEASE_AGE after its last use,
-    # 7200 s by default).
-    IDLE_RELEASE_S: float = env_float(_P, "IDLE_RELEASE_S", 0.0)
 
-    # Transport: "stdio" (local) or "streamable-http" (remote).
-    TRANSPORT: str = env_str(_P, "TRANSPORT", "stdio")
-    HOST: str = env_str(_P, "HOST", "127.0.0.1")
-    PORT: int = env_int(_P, "PORT", 8848)
+Config = StepwiseSettings()

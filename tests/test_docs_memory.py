@@ -12,8 +12,10 @@ DOC = ROOT / "docs" / "MEMORY.md"
 
 
 def _models() -> list:
+    from mcp_servers.lsp.config import LspSettings  # noqa: PLC0415
+    from mcp_servers.stepwise.config import StepwiseSettings  # noqa: PLC0415
     from server.app.core.config import SETTINGS_MODELS  # noqa: PLC0415
-    return list(SETTINGS_MODELS)
+    return [*SETTINGS_MODELS, StepwiseSettings, LspSettings]  # §14 names the MCP servers' settings
 
 
 def _env_names(field) -> list:
@@ -23,13 +25,7 @@ def _env_names(field) -> list:
 
 def _code_names() -> set:
     """Every setting the settings models declare (the Scala gateway's are among them)."""
-    names = {n for model in _models() for f in model.model_fields.values() for n in _env_names(f)}
-    for cfg in ("mcp_servers/lsp/config.py", "mcp_servers/stepwise/config.py"):  # §14's settings
-        text = (ROOT / cfg).read_text()
-        prefix = re.search(r'^_P = "(ISABELLE_[A-Z0-9_]+)"', text, re.M)
-        assert prefix, cfg
-        names |= {prefix.group(1) + n for n in re.findall(r'env_\w+\(_P, "([A-Z0-9_]+)"', text)}
-    return names
+    return {n for model in _models() for f in model.model_fields.values() for n in _env_names(f)}
 
 
 def test_every_setting_named_in_docs_memory_exists_in_the_code():

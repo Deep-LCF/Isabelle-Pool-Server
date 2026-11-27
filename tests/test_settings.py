@@ -222,10 +222,10 @@ def test_a_test_may_patch_a_setting_and_a_constant(monkeypatch):
 
 def test_every_setting_is_read_through_a_model():
     """No product module reads a setting from the environment itself: ``os.getenv`` and
-    ``os.environ.get`` appear nowhere in the server (core/isabelle_env.py copies the
-    environment for the processes it starts, which reads no setting)."""
+    ``os.environ.get`` appear nowhere in the server or the MCP servers (core/isabelle_env.py
+    copies the environment for the processes it starts, which reads no setting)."""
     found = []
-    for pkg in ("server/app",):
+    for pkg in ("server/app", "mcp_servers"):
         for path in sorted((ROOT / pkg).rglob("*.py")):
             for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if re.search(r"\bos\.getenv\(|\bos\.environ\.get\(", line):
