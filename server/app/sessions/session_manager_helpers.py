@@ -37,6 +37,8 @@ from server.app.smallstep.session_ops import mid_operation
 from server.app.fill.fill_ends import StoppedBy
 from server.app.memory.session_memory import expiry_fields, memory_fields
 
+from server.app.memory.memory_host import HookHost, MemoryHost
+
 if TYPE_CHECKING:
     from server.app.gateway.backend_reaper import BackendReaper
 
@@ -73,9 +75,10 @@ ENDED_WHY = {
 }
 
 
-class _SweepPool(Protocol):
-    """What the sweep (``start_cleanup_task``, ``cleanup_idle_sessions``, ``cleanup_once``) reads
-    of the pool it runs on (``SessionManager``)."""
+class _Pool(MemoryHost, HookHost, Protocol):
+    """What the sweep (``start_cleanup_task``, ``cleanup_idle_sessions``, ``cleanup_once``), the
+    gateway's recovery, the dead-prover discard and the pool's info read of the pool they run on
+    (``SessionManager``): it is the host of the memory components too."""
 
     _lock: threading.Lock
     _lru: Any
@@ -83,11 +86,10 @@ class _SweepPool(Protocol):
     idle_timeout: float
     max_lease_age: float
     cleanup_interval: float
-    memory: Any
+    max_concurrent_sledgehammer: int
     memory_management_enabled: bool
-
-    @property
-    def gateway(self) -> Any: ...
+    gateway: Any
+    thy_init: Any
 
     @property
     def reaper(self) -> "BackendReaper": ...
@@ -95,6 +97,12 @@ class _SweepPool(Protocol):
     def gateway_alive(self) -> bool: ...
 
     def _ensure_gateway(self) -> Any: ...
+
+    def _recover_gateway_locked(self, cause: Optional[str] = None, memory: bool = False,
+                                killed: bool = False) -> None: ...
+
+    def note_ended(self, sid: uuid.UUID, reason: str, lease_id: Optional[str] = None, *,
+                   facts: Optional[Dict[str, Any]] = None, **extra: Any) -> None: ...
 
     def _where(self, func_name: str) -> str: ...
 
@@ -105,8 +113,6 @@ class _SweepPool(Protocol):
     async def cleanup_once(self) -> List[uuid.UUID]: ...
 
     async def _stop_overdue_kept_runs(self, now: float) -> None: ...
-
-    def sample_sessions_rss(self, now: Optional[float] = None) -> Dict[str, int]: ...
 
     def _relieve_memory_pressure(self, where: str) -> Any: ...
 
@@ -123,8 +129,6 @@ class SessionManagerHelpersMixin:
     max_lease_age: float
     _lock: threading.Lock  # SessionManager.__init__
     _lru: Dict[uuid.UUID, Any]
-    rss_totals: Callable[..., Dict[str, float]]
-    sample_sessions_rss: Callable[..., Dict[str, int]]
     cleanup_interval: float
 
     # ----- ended sessions (caller-reporting G22) ---------------------------
@@ -178,7 +182,7 @@ class SessionManagerHelpersMixin:
             {**facts, **({"call_ran": True} if ran and facts else {}), **(extra if own else {})}
             or None)
 
-    def discard_dead(self, session_id: Any, reason: str = "prover_died",
+    def discard_dead(self: _Pool, session_id: Any, reason: str = "prover_died",
                      idle_only: bool = False) -> bool:
         """Remove a session whose ML process is gone (plan-review B2).
 
@@ -257,7 +261,7 @@ class SessionManagerHelpersMixin:
     def _where(self, func_name: str) -> str:
         return f"{__name__}.{self.__class__.__name__}.{func_name}"
 
-    def _ensure_gateway(self):
+    def _ensure_gateway(self: _Pool):
         where = self._where("_ensure_gateway")
         try:
             with _gateway_lock:
@@ -308,7 +312,7 @@ class SessionManagerHelpersMixin:
         self._alive_probe, self._alive_probe_ts = alive, now
         return alive
 
-    def _recover_gateway_locked(self, cause: Optional[str] = None, memory: bool = False,
+    def _recover_gateway_locked(self: _Pool, cause: Optional[str] = None, memory: bool = False,
                                 killed: bool = False) -> None:
         """Tear down a dead gateway and its now-invalid sessions so the next
         ``_ensure_gateway`` rebuilds. Caller holds ``_gateway_lock``. ``cause``: why the server
@@ -399,7 +403,7 @@ class SessionManagerHelpersMixin:
         return f"wrap_{dep_key[:16]}"
 
     # ----- memory-pressure relief -----------------------------------------
-    def _relieve_memory_pressure(self, where: str) -> Any:
+    def _relieve_memory_pressure(self: _Pool, where: str) -> Any:
         """The sweep's relief at critical: the one procedure a create runs too
         (``memory_plan.relieve``: idle sessions with no lease closed one at a time, the largest
         first, a fresh reading after each, until the reading admits). Returns the last reading,
@@ -460,7 +464,7 @@ class SessionManagerHelpersMixin:
             return min(self.cleanup_interval, Memory.WARNING_SWEEP_INTERVAL_S)
         return self.cleanup_interval
 
-    async def cleanup_idle_sessions(self: _SweepPool) -> None:
+    async def cleanup_idle_sessions(self: _Pool) -> None:
         while True:
             await asyncio.sleep(self.sweep_interval())
             try:
@@ -485,7 +489,7 @@ class SessionManagerHelpersMixin:
                     continue  # state unknown: discarded, not retried every sweep (SRV-28)
                 logger.exception("stopping a kept run failed session_id=%s", session.session_id)
 
-    async def cleanup_once(self: _SweepPool) -> List[uuid.UUID]:
+    async def cleanup_once(self: _Pool) -> List[uuid.UUID]:
         """One idle/abandoned-lease sweep + memory relief + gateway recovery.
 
         EVERY blocking step runs in a worker thread (``asyncio.to_thread``): close, relief,
@@ -507,7 +511,7 @@ class SessionManagerHelpersMixin:
         # The death scan next: a dead prover is told as its end, never reaped as idle nor reset
         # as a kept run with a false reason (one /proc scan for the known pids; attribution too).
         try:
-            await asyncio.to_thread(self.sample_sessions_rss)
+            await asyncio.to_thread(self.memory_policy.sample_sessions_rss)
         except Exception:  # the sweep must never die
             logger.exception("rss sampling failed")
 
@@ -591,21 +595,21 @@ class SessionManagerHelpersMixin:
             await asyncio.to_thread(self.reaper.reap_orphan_backends)
         return closed
 
-    def start_cleanup_task(self: _SweepPool) -> None:
+    def start_cleanup_task(self: _Pool) -> None:
         if self._cleanup_task is None:
             logger.info("starting idle session cleanup task")
             self._cleanup_task = asyncio.create_task(self.cleanup_idle_sessions())
 
-    def get_lru_info(self) -> Dict[str, Any]:
+    def get_lru_info(self: _Pool) -> Dict[str, Any]:
         with self._lock:
             sessions = list(self._lru.values())
-            info = {
+            info: Dict[str, Any] = {
                 "active_sessions": len(sessions),
                 "max_pool_size": self.pool_size,
                 "busy_sessions": sum(1 for s in sessions if s.in_use),
                 "leased_sessions": sum(1 for s in sessions if s.leased),
             }
-            info.update(self.rss_totals(sessions))
+            info.update(self.memory_policy.rss_totals(sessions))
         # Read memory outside the lock (file reads, no shared state).
         info["memory_management_enabled"] = self.memory_management_enabled
         info.update(self.memory.status_dict())

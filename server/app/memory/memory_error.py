@@ -22,7 +22,7 @@ from __future__ import annotations
 import asyncio
 import time
 import dataclasses
-from typing import Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from server.app.core.logging import get_logger
 from server.app.errors import MEMORY_CHECK, MemoryPressure, Retry, State
@@ -31,20 +31,10 @@ from server.app.memory.prover_judge import LOCAL_TEXT, UNDONE, UNKNOWN_TEXT, sco
 from server.app.memory.session_memory import refresh_memory
 from server.app.strict.strict_steps import _rolled_back, reset_document
 
-logger = get_logger(__name__)
+if TYPE_CHECKING:  # memory_hooks imports this module; the hosts name the memory policy
+    from server.app.memory.memory_host import HookHost
 
-def _oom_rose(manager: Any) -> bool:
-    """The cgroup's OOM-kill count rose since the server last read it (``memory_facts``), where
-    it can be read; else False."""
-    read = getattr(getattr(manager, "memory", None), "oom_kills", None)
-    try:
-        now = read() if callable(read) else None
-    except Exception:  # pylint: disable=broad-exception-caught
-        now = None
-    prev = getattr(manager, "_oom_kills_seen", None)
-    if now is not None:
-        manager._oom_kills_seen = now  # pylint: disable=protected-access
-    return prev is not None and now is not None and now > prev
+logger = get_logger(__name__)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -63,13 +53,11 @@ def _failed(out: Any) -> bool:
     return not (override or result is None or getattr(result, "success", False))
 
 
-def step_undone(session: Any, manager: Any, out: Any, verdict: Any,
-                since: Optional[float] = None) -> Reading:
+def step_undone(session: Any, out: Any, verdict: Any, since: Optional[float] = None) -> Reading:
     """In a step's operation: a failed step whose prover printed Poly/ML's out-of-store line
     since ``since`` is rolled back when it stayed in the document (permissive keeps a failed
     step); returns the line and the state left, else no line (``unread`` when the record could
     not be read)."""
-    del manager
     result = out[0]
     if not _failed(out):
         return Reading()
@@ -83,12 +71,12 @@ def step_undone(session: Any, manager: Any, out: Any, verdict: Any,
     return Reading(got.line, State.ROLLED_BACK if gone else State.UNCHANGED)
 
 
-def load_undone(session: Any, manager: Any, out: Any, report: Optional[Dict[str, Any]],
+def load_undone(session: Any, out: Any, report: Optional[Dict[str, Any]],
                 since: Optional[float] = None) -> Reading:
     """In a document load's operation: a failed load whose prover printed Poly/ML's out-of-store
     line since ``since`` resets the document (a load cannot be rolled back); returns the line,
     else no line (``unread`` when the record could not be read)."""
-    del manager, report
+    del report
     if not _failed(out):
         return Reading()
     got = prover_records.read_store(session, since)
@@ -106,10 +94,10 @@ def with_unread(note: Optional[str], unread: bool) -> Optional[str]:
     return f"{note}; {prover_records.UNREAD_STORE}" if note else prover_records.UNREAD_STORE
 
 
-def facts_now(manager: Any) -> Dict[str, Any]:
+def facts_now(manager: "HookHost") -> Dict[str, Any]:
     """The memory facts read now (``memory_facts``), or none when they cannot be read."""
     try:
-        return dict(manager.memory_facts(None))
+        return dict(manager.memory_policy.memory_facts(None))
     except Exception:  # pylint: disable=broad-exception-caught
         logger.exception("memory facts unavailable for a memory answer")
         return {}
@@ -132,13 +120,13 @@ def probe_facts(session: Any) -> Dict[str, Any]:
             "rss_age_s": rss_age, "check": MEMORY_CHECK}
 
 
-async def failed(manager: Any, *, what: str, state: State, error_text: Optional[str],
+async def failed(manager: "HookHost", *, what: str, state: State, error_text: Optional[str],
                  scope_hint: Optional[str] = None, session: Any = None,
                  retry: Optional[Retry] = None) -> MemoryPressure:
     """The 503 for a call whose own work ran out of memory (its text already undone, as
     ``state`` says), with the memory facts read now and which memory ran out
     (``memory_scope``, ``prover_judge.scope_of``). Only this call is affected."""
-    rose = await asyncio.to_thread(_oom_rose, manager)
+    rose = await asyncio.to_thread(manager.memory_policy.oom_rose)
     facts = await asyncio.to_thread(facts_now, manager)
     facts["memory_scope"] = scope_of(facts.get("state"), rose or scope_hint == "container")
     held = vars(session).pop("_memory_probe", None) if hasattr(session, "__dict__") else None

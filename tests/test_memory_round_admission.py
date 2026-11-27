@@ -124,7 +124,7 @@ def _manager(reading: Dict[str, Any], log: Optional[List[str]] = None, pool_size
     sm.pool_size = pool_size
     sm.gateway = _Gateway(reading, log, grow_mb, delay_s)
     sm._ensure_gateway = lambda: None  # type: ignore[method-assign]  # pylint: disable=protected-access
-    sm.sample_sessions_rss = lambda now=None: {"sampled": 0, "dead": 0}  # type: ignore[method-assign]
+    sm.memory_policy.sample_sessions_rss = lambda now=None: {"sampled": 0, "dead": 0}  # type: ignore[method-assign]
 
     class _Thy:
         created_files: list = []  # type: ignore[type-arg]
@@ -167,7 +167,7 @@ def test_there_are_no_size_estimates():
     for name in ("estimate_session_mb", "SESSION_ESTIMATES_MB", "_parse_estimates"):
         assert not hasattr(memory_policy, name), name
     for name in ("reserved_bytes", "session_budget_bytes", "admits_session"):
-        assert not hasattr(memory_policy.MemoryPolicyMixin, name), name
+        assert not hasattr(memory_policy.MemoryPolicy, name), name
     assert not hasattr(mm.MemoryMonitor, "headroom_bytes")
 
 
@@ -191,10 +191,10 @@ def test_a_create_the_reading_refuses_with_nothing_idle_is_503_memory_pressure()
 def test_a_build_is_admitted_on_the_fresh_reading_alone():
     reading = {"mb": 0.80 * LIMIT_MB}
     sm = _manager(reading)
-    sm.require_memory_for_build("bigstep")  # the old rule added 4096 MB and refused
+    sm.memory_policy.require_memory_for_build("bigstep")  # the old rule added 4096 MB and refused
     reading["mb"] = 0.90 * LIMIT_MB
     with pytest.raises(Exception) as exc:
-        sm.require_memory_for_build("bigstep")
+        sm.memory_policy.require_memory_for_build("bigstep")
     assert type(exc.value).__name__ == "MemoryPressure"
 
 
@@ -204,7 +204,7 @@ def test_a_build_never_closes_a_session():
     idle = _Idle(3000, reading)
     _add(sm, idle)
     with pytest.raises(Exception):
-        sm.require_memory_for_build("bigstep")
+        sm.memory_policy.require_memory_for_build("bigstep")
     assert idle.closed is False
 
 
@@ -303,7 +303,7 @@ def test_a_close_that_failed_to_stop_its_prover_stops_the_relief():
     _add(sm, bad, other)
     got = _create(sm)
     assert type(got).__name__ == "MemoryPressure" and bad.closed and not other.closed, log
-    assert sm.memory_facts(sm.memory.read())["relief_stopped"]["reason"]
+    assert sm.memory_policy.memory_facts(sm.memory.read())["relief_stopped"]["reason"]
 
 
 def test_the_relief_closes_nothing_for_memory_others_hold():
@@ -338,7 +338,7 @@ def test_the_sweep_runs_the_same_relief_at_critical():
 def test_the_admission_facts_carry_admit_and_reason_only():
     reading = {"mb": 0.80 * LIMIT_MB}
     sm = _manager(reading)
-    facts = sm.memory_facts(sm.memory.read(), field="HOL-Number_Theory")
+    facts = sm.memory_policy.memory_facts(sm.memory.read(), field="HOL-Number_Theory")
     adm = facts["admission"]
     assert set(adm["sessions"]) >= {"HOL", "HOL-Number_Theory"}
     for row in adm["sessions"].values():
@@ -346,7 +346,7 @@ def test_the_admission_facts_carry_admit_and_reason_only():
     assert adm["build"] == {"admit": True, "reason": None}
     assert "reserved_mb" not in facts
     reading["mb"] = 0.90 * LIMIT_MB
-    adm = sm.memory_facts(sm.memory.read())["admission"]
+    adm = sm.memory_policy.memory_facts(sm.memory.read())["admission"]
     assert adm["sessions"]["HOL"] == {"admit": False, "reason": "memory"}
     assert adm["build"] == {"admit": False, "reason": "memory"}
 
@@ -355,13 +355,13 @@ def test_the_admission_facts_say_pool_full_by_count():
     reading = {"mb": 2000.0}
     sm = _manager(reading, pool_size=1)
     _add(sm, _Idle(800, reading, leased=True))
-    adm = sm.memory_facts(sm.memory.read())["admission"]
+    adm = sm.memory_policy.memory_facts(sm.memory.read())["admission"]
     assert adm["sessions"]["HOL"] == {"admit": False, "reason": "pool_full"}
 
 
 def test_the_startup_check_has_no_estimate_arithmetic():
     sm = _manager({"mb": 1000.0}, pool_size=24)
-    warnings = sm.log_capacity_warnings(mm.MemorySnapshot(used_bytes=1000 * MB,
+    warnings = sm.memory_policy.log_capacity_warnings(mm.MemorySnapshot(used_bytes=1000 * MB,
                                                           limit_bytes=LIMIT_MB * MB,
                                                           source=mm.SOURCE_CGROUP_V2))
     assert not any("per session" in w or "gateway JVM" in w for w in warnings), warnings

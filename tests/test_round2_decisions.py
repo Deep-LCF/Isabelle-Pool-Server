@@ -168,7 +168,7 @@ def _heap_client(check: Any) -> Any:
 
     sm = SessionManager()  # no gateway
     sm.memory_management_enabled = True
-    sm.require_memory_for_build = check  # type: ignore[method-assign]
+    sm.memory_policy.require_memory_for_build = check  # type: ignore[method-assign]
     started: list[str] = []
 
     class _Pool:

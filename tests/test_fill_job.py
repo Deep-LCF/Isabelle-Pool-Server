@@ -15,6 +15,7 @@ from server.app.fill import fill_sorries as fs
 from server.app.memory.session_memory import SessionMemoryMixin
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.memory.atp_attribution import AtpAttribution
+from server.app.memory.memory_policy import MemoryPolicy
 
 
 def _cmd(i, kind, line, node_line=None, col=1, end_col=6):
@@ -186,6 +187,8 @@ class _Mon:
 
 
 class _Mgr:
+    memory_policy = property(lambda self: self)  # the pool and its memory policy, in one fake
+
     def __init__(self, state="ok", enabled=True):
         self.memory = _Mon(state)
         self.memory_management_enabled = enabled
@@ -287,6 +290,8 @@ class _JobMgr(fs.FillJobMixin):
         self.memory_management_enabled = True
         self.slots = SledgehammerSlots(self, 2)
         self.atp = AtpAttribution(self)  # no gateway: no solver is sampled
+        self.memory_policy = MemoryPolicy(self)  # the pool's memory policy, with these facts
+        self.memory_policy.memory_facts = self.memory_facts
 
     def prover_pids(self):
         return []

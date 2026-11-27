@@ -4,7 +4,7 @@ import asyncio
 import threading
 import uuid
 from collections import OrderedDict
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple, Union
 
 from server.app.gateway.repl_backend_gateway import ReplBackend, ReplBackendGatewayProcess
 from server.app.gateway.thy_init import ThyInit
@@ -18,7 +18,7 @@ from server.app.memory.atp_attribution import AtpAttribution
 from server.app.smallstep import clean_start
 from server.app.memory.memory_monitor import MemoryMonitor
 from server.app.fill.fill_sorries import FillJobMixin
-from server.app.memory.memory_policy import MemoryPolicyMixin
+from server.app.memory.memory_policy import MemoryPolicy
 from server.app.smallstep.session import SessionStatus, _Isabelle_Session
 from server.app.sessions.session_class import MemoryAwareSession
 from server.app.memory.session_memory import refresh_memory
@@ -35,7 +35,7 @@ from server.app.sessions.session_manager_helpers import (
 logger = get_logger(__name__)
 
 
-class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin):
+class SessionManager(SessionManagerHelpersMixin, FillJobMixin):
 
     def __init__(
         self,
@@ -58,9 +58,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         # tags of the backend creations in flight (backend_reaper.py), under _lock
         self._creating_tags: Set[str] = set()
         self.reaper = BackendReaper(self)  # tagged creation and the orphan reaper
-        # one admission or relief at a time (memory_plan): held by the worker thread that runs
-        # it; taken before _lock, never after
-        self.relief_lock = threading.RLock()
+        self.creates_in_flight = 0  # backends being created right now (the pool's count)
         self._cleanup_task: Optional[asyncio.Task] = None
 
         # Container-aware memory management (replaces the old Scala JVM-heap
@@ -68,6 +66,9 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         # and always constructed so reporting works even when gating is off.
         self.memory_management_enabled = Server.ENABLE_MEMORY_MANAGEMENT
         self.memory = MemoryMonitor()
+        # the admission, the relief, the memory facts and the sweep's death scan
+        self.memory_policy = MemoryPolicy(self)
+        self.heap_pool: Any = None  # set by the app lifespan (builds-in-flight facts)
 
         # Bound concurrent sledgehammer (heavy ML) calls server-wide. Without
         # this, a burst of simultaneous sledgehammers spikes memory and can
@@ -94,7 +95,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         if initial_sessions == 0:
             logger.info("skipping pool pre-warming because initial_sessions=0")
 
-        self.log_capacity_warnings()
+        self.memory_policy.log_capacity_warnings()
 
         try:
             self._ensure_gateway()
@@ -351,6 +352,42 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         with self._lock:
             return [str(sid) for sid in self._lru] + list(self._creating_tags)
 
+    # ----- the pool's sessions, for its components (memory_host) ------------------
+    def pool_snapshot(self) -> List[Tuple[uuid.UUID, _Isabelle_Session]]:
+        """``(session id, session)`` of every session in the pool, read under its lock."""
+        with self._lock:
+            return list(self._lru.items())
+
+    def idle_and_excess(self, size: Callable[[Any], int],
+                        adding: int = 1) -> Tuple[List[Tuple[uuid.UUID, int]], int]:
+        """Under one hold of the pool's lock: every idle session with no lease, as ``(id,
+        size(session))`` in the pool's order, and how many sessions the pool is over
+        ``pool_size`` with ``adding`` more (``memory_plan``)."""
+        with self._lock:
+            idle = [(sid, size(s)) for sid, s in self._lru.items() if not s.in_use and not s.leased]
+            return idle, self._excess_locked(adding)
+
+    def pool_excess(self, adding: int = 1) -> int:
+        """How many sessions the pool is over ``pool_size`` with ``adding`` more."""
+        with self._lock:
+            return self._excess_locked(adding)
+
+    def _excess_locked(self, adding: int) -> int:
+        """The sessions in the pool, the creations in flight and ``adding``, over ``pool_size``.
+        Caller holds ``_lock``."""
+        return len(self._lru) + int(self.creates_in_flight) + adding - int(self.pool_size)
+
+    def take_if_idle(self, sid: uuid.UUID, why: str) -> Optional[_Isabelle_Session]:
+        """Under the pool's lock: take ``sid`` out of the pool, its end recorded with ``why``
+        (``pop_ended_locked``), when it is still idle with no lease; else None (a session taken
+        or busy meanwhile is left as it is)."""
+        with self._lock:
+            sess = self._lru.get(sid)
+            if sess is None or sess.in_use or sess.leased:
+                return None
+            self.pop_ended_locked(sid, why)
+            return sess
+
     def prover_pids(self) -> List[int]:
         """The known provers' pids, read under the pool's lock."""
         with self._lock:
@@ -366,6 +403,10 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         timeout: float,
     ):
         normalized_field = self._normalize_field(field)
+
+        def admit(within: Optional[float] = None) -> Awaitable[None]:  # bounded (E1)
+            return self.memory_policy.build_admit("bigstep", within)
+
         # The memory gate runs inside verify, only on a cache miss (a theory
         # already verified is served from the cache even under pressure).
         return await self.build_verifier.verify(
@@ -374,7 +415,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
             dependencies=dependencies,
             field=normalized_field,
             timeout=timeout,
-            admit=lambda within=None: self.build_admit("bigstep", within),  # bounded (E1)
+            admit=admit,
         )
 
     async def create_leased_session(

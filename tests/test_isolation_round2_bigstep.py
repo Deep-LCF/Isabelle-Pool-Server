@@ -28,6 +28,7 @@ from server.app.memory import memory_monitor as mm
 from server.app.bigstep.build_verify import BuildVerifier
 from server.app.heaps.heap_pool import HeapPool
 from server.app.sessions.session_manager import SessionManager
+from server.app.memory.memory_policy import MemoryPolicy
 
 GRACE = 0.25  # scheduling slack on a loaded host
 
@@ -102,6 +103,7 @@ class _BigStepManager:
     def __init__(self, tmp_path, verifier=None, memory_state: str = "ok"):
         self.memory = _Monitor(memory_state)
         self.verifier = verifier or BuildVerifier(isabelle_bin="isabelle", temp_parent=tmp_path)
+        self.memory_policy = MemoryPolicy(self)  # the pool's memory policy over this fake
 
     async def verify_big_step_build(self, *, theory_name, theory, dependencies=None, field,
                                     timeout):
@@ -340,7 +342,7 @@ def _slow_check(sm: SessionManager, slow_calls: set, seconds: float = 1.0) -> li
     """``require_memory_for_build`` with the calls in ``slow_calls`` (1-based) taking
     ``seconds``; returns the list of calls made."""
     calls: list = []
-    real = sm.require_memory_for_build
+    real = sm.memory_policy.require_memory_for_build
 
     def check(kind: str) -> None:
         calls.append(kind)
@@ -348,7 +350,7 @@ def _slow_check(sm: SessionManager, slow_calls: set, seconds: float = 1.0) -> li
             time.sleep(seconds)
         real(kind)
 
-    sm.require_memory_for_build = check  # type: ignore[method-assign]
+    sm.memory_policy.require_memory_for_build = check  # type: ignore[method-assign]
     return calls
 
 
@@ -381,7 +383,7 @@ def test_e1_a_heap_build_is_still_admitted(fake_build, tmp_path, monkeypatch):
     proj.mkdir()
     (proj / "Bar.thy").write_text("theory Bar imports Main begin\nend\n")
     entry = asyncio.run(pool.build("alpha", str(proj), "Hp0",
-                                   admit=lambda: sm.build_admit("heap")))
+                                   admit=lambda: sm.memory_policy.build_admit("heap")))
     assert entry["status"] == "ready" and calls == ["heap"] and len(fake_build["calls"]) == 1
 
 

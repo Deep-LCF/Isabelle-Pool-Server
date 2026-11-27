@@ -133,7 +133,7 @@ def test_a_create_reads_the_pid_and_the_heap_at_once():
 
     s = asyncio.run(go())
     assert s.ml_pid == 4242 and s.heap_mb == 500.0
-    rows = [r for r in sm.memory_facts(sm.memory.read())["leased"] if r["session_id"] == str(s.session_id)]
+    rows = [r for r in sm.memory_policy.memory_facts(sm.memory.read())["leased"] if r["session_id"] == str(s.session_id)]
     assert rows and rows[0]["heap_mb"] == 500.0
 
 
@@ -143,7 +143,7 @@ def test_the_sweep_reads_every_idle_sessions_heap():
     a, b = _session(_Raw(heap="age_ms=0\nsize_heap=104857600")), _session(_Raw(pid=""))
     for s in (a, b):
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
-    sm.sample_sessions_rss()
+    sm.memory_policy.sample_sessions_rss()
     assert a.heap_mb == 100.0 and b.heap_mb == 500.0
 
 

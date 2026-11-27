@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any, List, Optional, Tuple
 from server.app.memory import safety_net
 
 if TYPE_CHECKING:  # pragma: no cover  (prover_judge imports this module)
+    from server.app.memory.memory_host import MonitorHost
     from server.app.memory.prover_judge import Verdict
 
 #: 128 + 9: a process killed by signal 9 (SIGKILL); Isabelle's words: "KILL SIGNAL".
@@ -168,18 +169,19 @@ def _record_line(session: Any, line: PolyLine) -> None:
                       line=line.text[:300], line_at=line.at)
 
 
-def oom_count(manager: Any) -> Optional[int]:
+def oom_count(manager: Optional["MonitorHost"]) -> Optional[int]:
     """The cgroup's OOM-kill count where it can be read (``MemoryMonitor.oom_kills``), else
-    None."""
-    read = getattr(getattr(manager, "memory", None), "oom_kills", None)
+    None (also with no pool)."""
+    if manager is None:
+        return None
     try:
-        got = read() if callable(read) else None
+        got = manager.memory.oom_kills()
     except Exception:  # pylint: disable=broad-exception-caught
         return None
     return got if isinstance(got, int) else None
 
 
-def read(session: Any, state: ProverEndState, manager: Any = None,
+def read(session: Any, state: ProverEndState, manager: Optional["MonitorHost"] = None,
          window: Optional[float] = None) -> Record:
     """The records of a prover found dead, read once: Isabelle's return code and its words first
     (the JVM waits up to ``session_memory.END_WAIT_MS`` for them), then Poly/ML's lines since the

@@ -156,9 +156,9 @@ def test_b3_the_facts_follow_the_pool_size(monkeypatch):
     sm.pool_size = 1
     held = _IdleSession(500, lambda: None, leased=True)
     sm._lru[held.session_id] = held
-    assert sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["admit"] is False
+    assert sm.memory_policy.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["admit"] is False
     held.leased = False  # an idle unleased one: the create would evict it for the slot
-    assert sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["admit"] is True
+    assert sm.memory_policy.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["admit"] is True
 
 
 # ---- B4 (Q4 (a)): a prover that died at its own cap answers retry unknown ----------------------
@@ -247,7 +247,7 @@ def test_b6_b1b_a_rise_of_the_oom_kill_count_says_container(api):
     from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
     s, other, mgr = _two_clients("ok")
     mgr.memory.oom_kills = lambda: 5  # the kernel killed a process since the server last read 4
-    mgr._oom_kills_seen = 4
+    mgr.memory_policy.oom_kills_seen = 4
     poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error="Out of memory", subgoals=[],
                                            execution_time=0.1)

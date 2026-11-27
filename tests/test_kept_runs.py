@@ -19,7 +19,7 @@ import pytest
 
 from server.app.core.config import Timeouts
 from server.app.smallstep import kept_runs, session_ops
-from server.app.memory.memory_policy import session_facts_row
+from server.app.memory.memory_policy import MemoryPolicy, session_facts_row
 from server.app.sessions.session_manager import SessionManager
 
 from test_document_sync import _DOC_V1, _DOC_V2, _SYNC_OK_REPORT, _make_session
@@ -195,4 +195,4 @@ def test_the_bound_defaults_to_the_request_cap():
 
 @pytest.fixture(autouse=True)
 def _no_rss_scan(monkeypatch):
-    monkeypatch.setattr(SessionManager, "sample_sessions_rss", lambda self: None, raising=False)
+    monkeypatch.setattr(MemoryPolicy, "sample_sessions_rss", lambda self: None, raising=False)

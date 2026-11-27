@@ -148,7 +148,7 @@ def test_start_time_guard_detects_pid_reuse(tmp_path, monkeypatch):
     (d / "stat").write_text(_full_stat(4242, 5000))  # same pid, a NEW process
     assert s.prover_alive() is False and prover_dead(s) is True
     sm = _manager_with([s])
-    assert sm.sample_sessions_rss(now=1.0) == {"sampled": 0, "dead": 1}
+    assert sm.memory_policy.sample_sessions_rss(now=1.0) == {"sampled": 0, "dead": 1}
     assert s.session_id not in sm._lru
 
 
@@ -222,7 +222,7 @@ def test_sweep_sampling_sets_rss_and_discards_dead(tmp_path, monkeypatch):
     b.acquire_lease("L")
     _stats(gone, "300")  # not in /proc: died
     sm = _manager_with([a, b, gone, unknown])
-    out = sm.sample_sessions_rss(now=9.0)
+    out = sm.memory_policy.sample_sessions_rss(now=9.0)
     assert out == {"sampled": 2, "dead": 1}
     assert a.rss_bytes == 1000 * 1024 and b.rss_bytes == 2000 * 1024
     assert gone.session_id not in sm._lru and unknown.session_id in sm._lru

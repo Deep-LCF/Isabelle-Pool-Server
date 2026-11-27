@@ -101,8 +101,9 @@ def test_the_relief_closes_the_largest_unleased_first():
     for s in (small, big, leased_big, busy, unknown):
         sm._lru[s.session_id] = s
     from server.app.memory import memory_plan  # noqa: PLC0415  (the relief's order)
-    with sm._lock:  # the largest first (no size reads 0); leased / busy are never candidates
-        order = [sid for sid, _m in memory_plan._idle_in_order(sm)]  # pylint: disable=protected-access
+    # the largest first (no size reads 0); leased / busy are never candidates
+    idle, _excess = memory_plan._idle_in_order(sm)  # pylint: disable=protected-access
+    order = [sid for sid, _m in idle]
     assert order == [big.session_id, small.session_id, unknown.session_id]
 
 
@@ -163,6 +164,7 @@ def test_sledgehammer_route_refused_at_critical():
     from server.app.automation.sledgehammer_slots import SledgehammerSlots  # noqa: PLC0415
 
     class _Manager:
+        memory_policy = property(lambda self: self)  # the pool and its memory policy, in one fake
         memory = type("M", (), {"read": lambda self: None,
                                 "state_for": lambda self, snap: "critical"})()
         memory_management_enabled = True
@@ -234,7 +236,7 @@ def test_facts_carry_external_pressure_and_no_reservation(tmp_path, monkeypatch)
     sm = SessionManager()
     sm.memory = _monitor()
     sm.creates_in_flight = 2
-    facts = sm.memory_facts()
+    facts = sm.memory_policy.memory_facts()
     assert facts["external_pressure"] is True and facts["host_available_mb"] == 100.0
     assert "reserved_mb" not in facts  # no estimate is reserved (the memory round, ③)
 

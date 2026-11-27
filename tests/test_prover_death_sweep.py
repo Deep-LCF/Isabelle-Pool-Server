@@ -136,7 +136,7 @@ def test_a_call_and_the_sweep_find_one_death_with_one_verdict(api: Any, monkeypa
 
     t = threading.Thread(target=call)
     t.start()
-    sm.sample_sessions_rss()
+    sm.memory_policy.sample_sessions_rss()
     t.join(10)
     nxt = client.get(W.U, headers=W.LEASE).json()
     status, body = out["call"]

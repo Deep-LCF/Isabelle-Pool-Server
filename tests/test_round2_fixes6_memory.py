@@ -103,7 +103,7 @@ def _admitted(got: Any) -> bool:
 
 
 def _said(sm: Any, field: str = "HOL") -> Dict[str, Any]:
-    return sm.memory_facts(sm.memory.read())["admission"]["sessions"][field]
+    return sm.memory_policy.memory_facts(sm.memory.read())["admission"]["sessions"][field]
 
 
 # --- (1) M1: no credit anywhere; a completed close is already in the reading ---------------------

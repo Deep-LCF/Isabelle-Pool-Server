@@ -53,7 +53,7 @@ def _idle_pool(monkeypatch: Any, order: List[str], state: str, gc_s: float = 0.0
     for _ in range(3):
         s = tir._session(sm)  # pylint: disable=protected-access
         s.last_activity = time.time() - 5  # idle 5 s
-    sm.sample_sessions_rss = lambda: None  # type: ignore[method-assign]
+    sm.memory_policy.sample_sessions_rss = lambda: None  # type: ignore[method-assign]
     sm._relieve_memory_pressure = lambda *_a, **_k: order.append("relief")  # type: ignore
     sm.gateway = None
     return sm

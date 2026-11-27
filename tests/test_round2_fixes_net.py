@@ -28,6 +28,8 @@ from tests import test_isolation_round as tir
 
 
 class _Manager:
+    memory_policy = property(lambda self: self)  # the pool and its memory policy, in one fake
+
     def memory_facts(self, *a, **kw):
         return {"state": "ok", "memory": {"used_mb": 1.0, "limit_mb": 2.0}}
 
@@ -212,7 +214,7 @@ def test_f3_values_follow_the_session_state_and_each_change_is_recorded_once(pro
 
 
 def test_f3_the_gateway_the_server_and_strangers_are_never_written(proc: Path) -> None:
-    mgr = type("M", (), {})()
+    mgr = SessionManager()  # a pool with no session
     mgr.gateway = type("G", (), {"process": type("P", (), {"pid": GW})()})()
     oom_ranking.rank_pool(mgr)
     assert _adj(proc, GW) == 0 and not oom_ranking.apply(GW, oom_ranking.SOLVER)
@@ -307,7 +309,7 @@ def test_f3_a_failed_write_logs_once_and_never_raises(proc: Path, log: _Log,
     monkeypatch.setattr(mm, "read_starttime", boom)
     for _ in range(3):
         assert not oom_ranking.apply(SOLVER_PID, oom_ranking.SOLVER)
-        oom_ranking.rank_pool(object())  # a manager with nothing: never raises
+        oom_ranking.rank_pool(SessionManager())  # a pool with nothing: never raises
     assert len([line for line in log.lines if line.startswith("EXC")]) == 1
     assert not [a for a in safety_net.actions() if a["kind"] == "oom_score_adj"]
 
@@ -324,7 +326,7 @@ def test_f3_another_os_is_a_logged_no_op(tmp_path: Path, log: _Log,
     for _ in range(3):
         assert not oom_ranking.rank_session(_Sess(PROVER_A, leased=True))
         assert not oom_ranking.mark_build(PROVER_A)
-        oom_ranking.rank_pool(object())
+        oom_ranking.rank_pool(SessionManager())
     assert not (root / str(PROVER_A) / "oom_score_adj").exists()
     assert len([line for line in log.lines if "not available" in line]) == 1
     assert oom_ranking.table()["supported"] is False and not safety_net.actions()

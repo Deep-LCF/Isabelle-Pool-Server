@@ -18,7 +18,7 @@ def test_the_sweep_skips_a_session_in_use_and_still_discards_an_idle_dead_one(tm
     sm = _manager_with([busy, idle])
     busy._acquire_request()  # pylint: disable=protected-access  # an operation runs (mid-reset)
     try:
-        out = sm.sample_sessions_rss(now=1.0)
+        out = sm.memory_policy.sample_sessions_rss(now=1.0)
     finally:
         busy._release_request()  # pylint: disable=protected-access
     assert busy.session_id in sm._lru  # pylint: disable=protected-access

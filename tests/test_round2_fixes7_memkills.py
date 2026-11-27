@@ -43,6 +43,6 @@ def test_k20_a_stopped_relief_is_in_the_memory_facts() -> None:
     sm = _manager(None, reading)
     _add(sm, _Idle(2000, reading, fail_close=True))
     sm._relieve_memory_pressure("test")  # pylint: disable=protected-access
-    stopped = sm.memory_facts(sm.memory.read())["relief_stopped"]
+    stopped = sm.memory_policy.memory_facts(sm.memory.read())["relief_stopped"]
     assert stopped and stopped["kind"] == "relief_stopped" and "Failed to stop" in stopped["reason"]
     assert safety_net.latest("relief_stopped") == stopped

@@ -423,6 +423,8 @@ def test_b9_a_heap_build_is_admitted_again_with_its_slot_held(fake_build, tmp_pa
     state = {"critical": False, "checks": []}
 
     class _Gate:
+        memory_policy = property(lambda self: self)  # the pool and its memory policy, in one fake
+
         async def build_admit(self, kind, within=None):
             if within is not None:  # the route's first check, bounded (round 2 decision 4 (b))
                 state["checks"].append(("first", kind))

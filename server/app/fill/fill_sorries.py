@@ -34,6 +34,7 @@ from server.app.sorry_check import fill_checks
 from server.app.fill.fill_ends import CheckCause, StoppedBy
 from server.app.core.budgets import http_wait_at_s
 from server.app.memory.memory_hooks import run_with_memory_hooks, track_atps
+from server.app.memory.memory_host import HookHost
 from server.app.automation.sledgehammer_slots import SlotWaitExpired
 from server.app.automation.sledgehammer_results import SH_ERROR, SH_PROVED
 from server.app.fill.fill_cuts import close_rows, past_deadline
@@ -449,7 +450,7 @@ class FillJobMixin:
         await fill_stages.run_split_pass(self, job, session, slots, TargetResult)
 
     async def _run_step(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
-        self,
+        self: HookHost,  # the pool the step's memory hooks and ATP attribution read
         job: FillJob,
         target: SorryTarget,
         subgoal: int,

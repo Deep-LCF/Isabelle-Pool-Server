@@ -138,7 +138,7 @@ def test_b1_a_200_answer_that_is_no_verdict_is_recorded_as_no_verdict(world: Any
             "theory_name": "P", "theory": OK_TEXT, "field": "HOL", "timeout": 60})
         monkeypatch.setattr(build_verify, "global_theories", _frozen)
         monkeypatch.setattr(build_verify.BuildVerifier, "_run_build", oom)
-        monkeypatch.setattr(sm, "build_admit", no_admit, raising=False)
+        monkeypatch.setattr(sm.memory_policy, "build_admit", no_admit, raising=False)
         seen["memory"] = client.post("/api/v1/sessions/bigstep", json={
             "theory_name": "P", "theory": OK_TEXT, "field": "HOL", "timeout": 60})
     for name, resp in seen.items():

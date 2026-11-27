@@ -24,6 +24,7 @@ from server.app.errors import SessionBusyError
 from server.app.memory import memory_policy
 from server.app.smallstep import session_ops
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
+from server.app.sessions.session_manager import SessionManager
 
 from test_session_ops import _Counted, _op
 
@@ -105,13 +106,12 @@ def test_srv34_nit_a_pid_that_changed_during_the_scan_is_not_judged(monkeypatch:
         sess.ml_pid = 222  # a reset swaps the prover while /proc is scanned
         return {}  # 111 is gone
 
-    mgr = memory_policy.MemoryPolicyMixin.__new__(memory_policy.MemoryPolicyMixin)  # type: ignore[call-arg]
-    mgr._lock = threading.Lock()  # pylint: disable=protected-access
+    mgr = SessionManager()  # the pool the death scan runs on
     mgr._lru = OrderedDict({"s": sess})  # pylint: disable=protected-access
     discarded: List[str] = []
     mgr.discard_dead = lambda sid, idle_only=False: discarded.append(sid) or True  # type: ignore[assignment]
     monkeypatch.setattr(memory_policy, "rss_tree", scan)
-    mgr.sample_sessions_rss()
+    mgr.memory_policy.sample_sessions_rss()
     assert discarded == []
 
 

@@ -243,10 +243,10 @@ def test_a7_a_memory_line_in_the_log_alone_is_no_memory_error(api, fake_build, t
 # ---- B1 (M1): which memory ran out: memory_scope ---------------------------------------------
 
 
-def _scope_of_step(api: Any, tier: str, **mgr_attrs: Any) -> dict:
+def _scope_of_step(api: Any, tier: str, memory_facts: Any = None) -> dict:
     s, other, mgr = _two_clients(tier)
-    for k, v in mgr_attrs.items():
-        setattr(mgr, k, v)
+    if memory_facts is not None:  # the pool's memory policy reads its facts here
+        mgr.memory_policy.memory_facts = memory_facts
     poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
                                            execution_time=0.1)
@@ -401,7 +401,7 @@ def test_b3_with_room_the_endpoint_says_admit():
     snap = sm.memory.read()
     for field, fact in adm["sessions"].items():
         assert fact == {"admit": True, "reason": None}, (field, fact)
-    assert adm["build"]["admit"] is sm.admits_build(snap) is True
+    assert adm["build"]["admit"] is sm.memory_policy.admits_build(snap) is True
     assert "HOL" in adm["sessions"], adm
 
 

@@ -79,7 +79,7 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
         except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
             strict_steps.ran_unchecked(session, exc)
         rep = (session.last_chunk_report or {}).get("report")
-        memory = memory_error.load_undone(session, session_manager, out, rep,  # reset
+        memory = memory_error.load_undone(session, out, rep,  # reset
                                           since=window(session))  # Poly/ML's own line
         if memory.line is not None:
             return out, (rep, memory.line, False)

@@ -304,6 +304,7 @@ from server.app.fill import fill_sorries as fs  # noqa: E402
 from server.app.smallstep import session_ops  # noqa: E402
 from server.app.automation.sledgehammer_slots import SledgehammerSlots  # noqa: E402
 from server.app.memory.atp_attribution import AtpAttribution  # noqa: E402
+from server.app.memory.memory_policy import MemoryPolicy  # noqa: E402
 
 
 def _cmd(i: int, kind: str, line: int, col: int = 1) -> Dict[str, Any]:
@@ -387,6 +388,8 @@ class _FMgr(fs.FillJobMixin):
         self.memory_management_enabled = True
         self.slots = SledgehammerSlots(self, n_slots)
         self.atp = AtpAttribution(self)  # no gateway: no solver is sampled
+        self.memory_policy = MemoryPolicy(self)  # the pool's memory policy, with these facts
+        self.memory_policy.memory_facts = self.memory_facts
 
     def prover_pids(self) -> List[int]:
         return []

@@ -21,23 +21,24 @@ from typing import Any, Dict, Optional
 from server.app.core.logging import get_logger
 from server.app.errors import Retry
 from server.app.memory.memory_error import probe_facts
+from server.app.memory.memory_host import MonitorHost
 
 logger = get_logger(__name__)
 
 FIELDS = ("memory_state", "heap_mb", "probe_age_s")
 
 
-def tier_now(manager: Any) -> str:
+def tier_now(manager: MonitorHost) -> str:
     """The tier on a fresh reading, or ``unknown``. Blocks on file reads: a worker thread."""
-    monitor: Any = getattr(manager, "memory", None)
     try:
+        monitor = manager.memory
         return str(monitor.state_for(monitor.read()))
     except Exception:  # pylint: disable=broad-exception-caught
         logger.debug("memory reading for a timed-out answer failed", exc_info=True)
         return "unknown"
 
 
-async def timeout_facts(manager: Any, session: Any, retry: Optional[str]) -> Dict[str, Any]:
+async def timeout_facts(manager: MonitorHost, session: Any, retry: Optional[str]) -> Dict[str, Any]:
     """The memory fields of an answer: filled when ``retry`` is ``larger_timeout``, else all
     None (the fields are on the answer's model either way)."""
     if retry != Retry.LARGER_TIMEOUT.value:

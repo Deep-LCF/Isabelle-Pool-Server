@@ -513,7 +513,7 @@ def reload_call(manager: Any, job: Any, session: Any, text: str,
             strict_steps.ran_unchecked(session, exc)
         rep = (getattr(session, "last_chunk_report", None) or {}).get("report") or {}
         if watch is not None:
-            got = memory_error.load_undone(session, manager, out, rep, since=began)
+            got = memory_error.load_undone(session, out, rep, since=began)
             watch.unread = watch.unread or got.unread
             if got.line is not None:  # reset: no strict walk on it (FILLEND6-3); the caller reads it
                 watch.living = got.line

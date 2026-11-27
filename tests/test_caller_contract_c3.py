@@ -16,13 +16,12 @@ from server.app.errors import SessionGone, SessionPoisoned
 from server.app.fill import fill_cuts
 from server.app.fill import fill_sorries as fs
 from server.app.fill import fill_stages as st
-from server.app.memory.memory_policy import MemoryPolicyMixin
 from server.app.memory.prover_records import ProverEndState
 from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
 from tests.test_fill_stages import _job
 
 
-class _Mgr(SessionManagerHelpersMixin, MemoryPolicyMixin):  # type: ignore[misc]
+class _Mgr(SessionManagerHelpersMixin):  # type: ignore[misc]
     def __init__(self, job_body: Dict[str, Any]) -> None:  # pylint: disable=super-init-not-called
         self._lock, self._lru, self.body = threading.Lock(), {}, job_body
         self.cancelled: List[Any] = []

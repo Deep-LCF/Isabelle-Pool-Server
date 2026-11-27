@@ -39,6 +39,8 @@ class _Monitor:
 
 
 class _Mgr:
+    memory_policy = property(lambda self: self)  # the pool and its memory policy, in one fake
+
     def __init__(self, tier: str, cached: str = "ok", managed: bool = True) -> None:
         self.memory = _Monitor(tier, cached)
         self.memory_management_enabled = managed
@@ -104,6 +106,6 @@ def test_management_off_a_wait_is_a_queue_only():
 
 def test_the_critical_refusal_is_in_one_place():
     from server.app.api.v1 import deps  # noqa: PLC0415
-    from server.app.memory.memory_policy import MemoryPolicyMixin  # noqa: PLC0415
-    assert not hasattr(MemoryPolicyMixin, "refuse_heavy_if_critical")
+    from server.app.memory.memory_policy import MemoryPolicy  # noqa: PLC0415
+    assert not hasattr(MemoryPolicy, "refuse_heavy_if_critical")
     assert "refuse_heavy_if_critical" not in inspect.getsource(deps)
