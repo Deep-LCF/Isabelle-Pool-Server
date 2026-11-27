@@ -22,7 +22,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Protocol, Tuple
 
 import httpx
 
@@ -63,13 +63,21 @@ def scratch_gone(exc: BaseException, tools: ToolNames) -> Dict[str, Any]:
     return out
 
 
-class ScratchPoolMixin:
-    """The scratch pool; ``LspPool`` provides ``client()`` and ``registry``."""
+class ScratchHost(Protocol):
+    """What the scratch pool reads of the LSP pool (``LspPool``), at call time: the shared gym
+    client and the registry of what this process holds on the server."""
 
-    registry: SessionRegistry
-    client: Callable[[], Awaitable[Any]]
+    @property
+    def registry(self) -> SessionRegistry: ...
 
-    def _init_scratch(self) -> None:
+    async def client(self) -> Any: ...
+
+
+class ScratchPool:
+    """The LSP pool's warm scratch sessions (``LspPool.scratch``)."""
+
+    def __init__(self, host: ScratchHost) -> None:
+        self.host = host
         # scratch pool: context key -> (queue of idle sessions, created count)
         self._scratch: Dict[Tuple, asyncio.Queue] = {}
         self._scratch_counts: Dict[Tuple, int] = {}
@@ -112,7 +120,7 @@ class ScratchPoolMixin:
                 # can free it — review f1fb31a / plan G4).
                 await self.drop_scratch(key, sid, lease)
                 continue
-            self.registry.touch(sid)
+            self.host.registry.touch(sid)
             return sid, lease
         async with self._scratch_lock:
             count = self._scratch_counts.get(key, 0)
@@ -126,7 +134,7 @@ class ScratchPoolMixin:
                 sid, lease, _ = await asyncio.wait_for(
                     queue.get(), Config.SCRATCH_WAIT_TIMEOUT
                 )
-                self.registry.touch(sid)
+                self.host.registry.touch(sid)
                 return sid, lease
             except asyncio.TimeoutError:
                 raise RuntimeError(
@@ -137,7 +145,7 @@ class ScratchPoolMixin:
                 ) from None
         task_group, heap_session, imports, field = key
         try:
-            c = await self.client()
+            c = await self.host.client()
             resp = await c.create_session(
                 theories=list(imports) or None,
                 field=field,
@@ -145,7 +153,7 @@ class ScratchPoolMixin:
                 heap_session=heap_session or None,
                 label=f"scratch:{task_group}:{heap_session or 'plain'}",
             )
-            self.registry.register(
+            self.host.registry.register(
                 resp["session_id"],
                 resp["lease_id"],
                 KIND_SCRATCH,
@@ -203,18 +211,18 @@ class ScratchPoolMixin:
         async with self.scratch_session(key) as (session_id, lease_id):
             out = await fn(session_id, lease_id)
             if is_discarded(out):  # the server discarded it: no close, no requeue
-                self.registry.unregister(session_id)
+                self.host.registry.unregister(session_id)
             return out
 
     async def release_scratch(self, key: Tuple, session_id: str, lease_id: str) -> None:
         """Back to the warm queue, unless the pool let the session go meanwhile (no longer
         registered: dropped, or closed at the process's end)."""
-        if self.registry.get(session_id) is None:
+        if self.host.registry.get(session_id) is None:
             async with self._scratch_lock:
                 self._scratch_counts[key] = max(0, self._scratch_counts.get(key, 1) - 1)
             return
         queue = self._scratch.get(key)
-        self.registry.touch(session_id)
+        self.host.registry.touch(session_id)
         if queue is not None:
             queue.put_nowait((session_id, lease_id, time.time()))
 
@@ -250,9 +258,9 @@ class ScratchPoolMixin:
         self._retiring[session_id] = lease_id  # before any await: a cut drop is closed at the end
         async with self._scratch_lock:
             self._scratch_counts[key] = max(0, self._scratch_counts.get(key, 1) - 1)
-        self.registry.unregister(session_id)
+        self.host.registry.unregister(session_id)
         try:
-            c = await self.client()
+            c = await self.host.client()
             await c.close_session(session_id, lease_id=lease_id)
             self._retiring.pop(session_id, None)
         except Exception as e:  # pylint: disable=broad-exception-caught
@@ -272,7 +280,7 @@ class ScratchPoolMixin:
         while asyncio.get_running_loop().time() < deadline:
             await asyncio.sleep(every_s)
             try:
-                c = await self.client()
+                c = await self.host.client()
                 await c.close_session(session_id, lease_id=lease_id)
             except Exception as e:  # noqa: BLE001
                 if not is_not_found(e):
@@ -295,9 +303,9 @@ class ScratchPoolMixin:
                     break
                 held[sid] = lease
                 self._scratch_counts[key] = max(0, self._scratch_counts.get(key, 1) - 1)
-        for entry in [e for e in self.registry.all() if e.kind == KIND_SCRATCH]:
+        for entry in [e for e in self.host.registry.all() if e.kind == KIND_SCRATCH]:
             held.setdefault(entry.session_id, entry.lease_id)  # in use: its release drops it
-            self.registry.unregister(entry.session_id)
+            self.host.registry.unregister(entry.session_id)
         for task in list(self._retire_tasks):  # the end's close replaces their slow loop
             task.cancel()
         held.update({sid: lease for sid, lease in self._retiring.items() if sid not in held})
@@ -306,7 +314,7 @@ class ScratchPoolMixin:
 
     async def _end_close(self, session_id: str, lease_id: Optional[str]) -> None:
         try:
-            c = await self.client()
+            c = await self.host.client()
             await c.close_session(session_id, lease_id=lease_id)
         except httpx.HTTPStatusError as e:
             if not is_not_found(e) and e.response is not None and e.response.status_code == 409:

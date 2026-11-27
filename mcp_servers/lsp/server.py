@@ -60,7 +60,7 @@ _guard = make_guard(
     idle_s=Config.ADVICE_IDLE_S,
     # Retire idle warm scratch sessions by tier (review d2bc679 S1): at
     # warning only those idle >= ADVICE_IDLE_S, at critical every idle one.
-    on_reminder=lambda state: pool.retire_idle_scratch(
+    on_reminder=lambda state: pool.scratch.retire_idle_scratch(
         0.0 if state == "critical" else float(Config.ADVICE_IDLE_S)
     ),
     # counts each connection's calls in flight for the idle release, and tells its next call

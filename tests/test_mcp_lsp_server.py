@@ -262,14 +262,14 @@ def test_close_binding_releases(tmp_path):
 
 def test_scratch_pool_reuse_and_cap():
     pool = _pool_with_fake()
-    key = pool.scratch_key("default", None, ["Main"], None)
+    key = pool.scratch.scratch_key("default", None, ["Main"], None)
 
     async def run():
-        a = await pool.acquire_scratch(key)
-        b = await pool.acquire_scratch(key)
+        a = await pool.scratch.acquire_scratch(key)
+        b = await pool.scratch.acquire_scratch(key)
         # at cap (default 4? set explicitly) — release and re-acquire reuses
-        await pool.release_scratch(key, *a)
-        c = await pool.acquire_scratch(key)
+        await pool.scratch.release_scratch(key, *a)
+        c = await pool.scratch.acquire_scratch(key)
         return a, b, c
 
     a, b, c = asyncio.run(run())
@@ -283,12 +283,12 @@ def test_scratch_pool_reuse_and_cap():
 
 def test_scratch_drop_decrements_count():
     pool = _pool_with_fake()
-    key = pool.scratch_key("g", "Hp1", ["Main"], None)
+    key = pool.scratch.scratch_key("g", "Hp1", ["Main"], None)
 
     async def run():
-        a = await pool.acquire_scratch(key)
-        await pool.drop_scratch(key, *a)
-        b = await pool.acquire_scratch(key)
+        a = await pool.scratch.acquire_scratch(key)
+        await pool.scratch.drop_scratch(key, *a)
+        b = await pool.scratch.acquire_scratch(key)
         return a, b
 
     a, b = asyncio.run(run())
@@ -389,13 +389,13 @@ def test_scratch_slot_returned_when_holder_is_cancelled(monkeypatch):
     monkeypatch.setattr(Config, "SCRATCH_POOL_SIZE", 1)
     monkeypatch.setattr(Config, "SCRATCH_WAIT_TIMEOUT", 5.0)
     pool = _pool_with_fake()
-    key = pool.scratch_key("default", None, ["Main"], None)
+    key = pool.scratch.scratch_key("default", None, ["Main"], None)
 
     async def run():
         entered = asyncio.Event()
 
         async def holder():
-            async with pool.scratch_session(key):
+            async with pool.scratch.scratch_session(key):
                 entered.set()
                 await asyncio.sleep(3600)  # "verification in flight"
 
@@ -405,7 +405,7 @@ def test_scratch_slot_returned_when_holder_is_cancelled(monkeypatch):
         with pytest.raises(asyncio.CancelledError):
             await task
         # slot is free again: this must not hang (bounded anyway) and must succeed
-        return await asyncio.wait_for(pool.acquire_scratch(key), 2.0)
+        return await asyncio.wait_for(pool.scratch.acquire_scratch(key), 2.0)
 
     sid, _ = asyncio.run(run())
     assert pool._client.closed == ["s1"]  # the cancelled holder's session was dropped
@@ -414,22 +414,22 @@ def test_scratch_slot_returned_when_holder_is_cancelled(monkeypatch):
 
 def test_scratch_bracket_drops_on_404_and_releases_otherwise():
     pool = _pool_with_fake()
-    key = pool.scratch_key("default", None, ["Main"], None)
+    key = pool.scratch.scratch_key("default", None, ["Main"], None)
 
     async def run():
         # ordinary exception → released (warm) and reused next time
         with pytest.raises(ValueError):
-            async with pool.scratch_session(key):
+            async with pool.scratch.scratch_session(key):
                 raise ValueError("candidate failed to parse")
-        reused, _ = await pool.acquire_scratch(key)
-        await pool.release_scratch(key, reused, "L1")
+        reused, _ = await pool.scratch.acquire_scratch(key)
+        await pool.scratch.release_scratch(key, reused, "L1")
         # 404 → dropped and closed; next acquire creates a fresh session
         with pytest.raises(httpx.HTTPStatusError):
-            async with pool.scratch_session(key):
+            async with pool.scratch.scratch_session(key):
                 raise httpx.HTTPStatusError(
                     "404", request=httpx.Request("PUT", "http://test"),
                     response=httpx.Response(404))
-        fresh, _ = await pool.acquire_scratch(key)
+        fresh, _ = await pool.scratch.acquire_scratch(key)
         return reused, fresh
 
     reused, fresh = asyncio.run(run())
@@ -442,12 +442,12 @@ def test_scratch_wait_is_bounded(monkeypatch):
     monkeypatch.setattr(Config, "SCRATCH_POOL_SIZE", 1)
     monkeypatch.setattr(Config, "SCRATCH_WAIT_TIMEOUT", 0.2)
     pool = _pool_with_fake()
-    key = pool.scratch_key("default", None, ["Main"], None)
+    key = pool.scratch.scratch_key("default", None, ["Main"], None)
 
     async def run():
-        await pool.acquire_scratch(key)  # slot taken and never returned
+        await pool.scratch.acquire_scratch(key)  # slot taken and never returned
         with pytest.raises(RuntimeError, match="scratch pool exhausted"):
-            await pool.acquire_scratch(key)
+            await pool.scratch.acquire_scratch(key)
 
     asyncio.run(run())
 
@@ -516,9 +516,9 @@ def test_registry_tracks_bindings_and_scratch(tmp_path):
 
     async def run():
         b = await pool.get_binding(str(f))
-        key = pool.scratch_key("default", None, ["Main"], None)
-        s = await pool.acquire_scratch(key)
-        await pool.release_scratch(key, *s)
+        key = pool.scratch.scratch_key("default", None, ["Main"], None)
+        s = await pool.scratch.acquire_scratch(key)
+        await pool.scratch.release_scratch(key, *s)
         kinds = sorted((e.kind, e.session_id) for e in pool.registry.all())
         await pool.close_binding(str(f))
         left = [e.kind for e in pool.registry.all()]
@@ -537,13 +537,13 @@ def test_scratch_idle_ttl_closes_stale_sessions(monkeypatch):
         Config, "SCRATCH_IDLE_S", 0.0
     )  # everything released is stale at once
     pool = _pool_with_fake()
-    key = pool.scratch_key("default", None, ["Main"], None)
+    key = pool.scratch.scratch_key("default", None, ["Main"], None)
 
     async def run():
-        a = await pool.acquire_scratch(key)
-        await pool.release_scratch(key, *a)
+        a = await pool.scratch.acquire_scratch(key)
+        await pool.scratch.release_scratch(key, *a)
         await asyncio.sleep(0.01)
-        b = await pool.acquire_scratch(
+        b = await pool.scratch.acquire_scratch(
             key
         )  # the stale one is dropped, a fresh one created
         return a, b
@@ -560,10 +560,10 @@ def test_retire_idle_scratch_and_release_idle_bindings(tmp_path):
 
     async def run():
         b = await pool.get_binding(str(f))
-        key = pool.scratch_key("default", None, ["Main"], None)
-        s = await pool.acquire_scratch(key)
-        await pool.release_scratch(key, *s)
-        dropped = await pool.retire_idle_scratch(0.0)
+        key = pool.scratch.scratch_key("default", None, ["Main"], None)
+        s = await pool.scratch.acquire_scratch(key)
+        await pool.scratch.release_scratch(key, *s)
+        dropped = await pool.scratch.retire_idle_scratch(0.0)
         pool.registry.touch(
             b.session_id, now=0.0
         )  # pretend the file was last used long ago
@@ -672,8 +672,8 @@ def test_scratch_sessions_start_on_the_same_image(tmp_path, monkeypatch):
     lsp_app, fake = _lsp_app_with_fake()
     pool = lsp_server.pool
     pool._bindings.clear()
-    pool._scratch.clear()
-    pool._scratch_counts.clear()
+    pool.scratch._scratch.clear()
+    pool.scratch._scratch_counts.clear()
     f = tmp_path / "Primes.thy"
     f.write_text(
         'theory Primes imports "HOL-Computational_Algebra.Primes" begin\n'
@@ -703,8 +703,8 @@ def _fresh_scratch_pool():
     from mcp_servers.lsp import server as lsp_server
     pool = lsp_server.pool
     pool._bindings.clear()
-    pool._scratch.clear()
-    pool._scratch_counts.clear()
+    pool.scratch._scratch.clear()
+    pool.scratch._scratch_counts.clear()
     return pool
 
 

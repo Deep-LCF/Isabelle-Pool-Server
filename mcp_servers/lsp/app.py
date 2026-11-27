@@ -394,7 +394,7 @@ async def isabelle_multi_attempt(
     prefix = attempt_prefix(text, line)
     c = await pool.client()
     imports, suggested = await header_fields(c, text)
-    key = pool.scratch_key(
+    key = pool.scratch.scratch_key(
         binding.task_group, binding.heap_session, imports, field_for(suggested))
     budget = timeout or Config.ATTEMPT_TIMEOUT
     cap = max(1, min(Config.MAX_PARALLEL, len(candidates)))
@@ -404,8 +404,8 @@ async def isabelle_multi_attempt(
         async with sem:
             try:
                 # The bracket ALWAYS returns the scratch slot (also on cancellation)
-                # — see LspPool.scratch_session (Bug 17 / audit MCP-1).
-                rep_result = await pool.with_scratch(
+                # — see ScratchPool.scratch_session (Bug 17 / audit MCP-1).
+                rep_result = await pool.scratch.with_scratch(
                     key, lambda sid, lease: c.load_document(
                         sid, prefix + candidate, report=True, timeout=budget, lease_id=lease))
                 rep = rep_result.get("report") or {}
@@ -472,15 +472,15 @@ async def isabelle_run_code(
     else:
         imports, suggested = await header_fields(c, chunk)
         imports = imports or ["Main"]
-    key = pool.scratch_key(task_group, heap_session, imports, field_for(suggested))
+    key = pool.scratch.scratch_key(task_group, heap_session, imports, field_for(suggested))
     budget = timeout or Config.ATTEMPT_TIMEOUT
     try:
         # The bracket ALWAYS returns the scratch slot (also on cancellation).
         if chunk.lstrip().startswith("theory"):
-            result = await pool.with_scratch(key, lambda sid, lease: c.load_document(
+            result = await pool.scratch.with_scratch(key, lambda sid, lease: c.load_document(
                 sid, chunk, report=True, timeout=budget, lease_id=lease))
         else:
-            result = await pool.with_scratch(key, lambda sid, lease: c.load_document(
+            result = await pool.scratch.with_scratch(key, lambda sid, lease: c.load_document(
                 sid, chunk, thy_name="Scratch", imports=imports or ["Main"],
                 report=True, timeout=budget, lease_id=lease))
         rep = result.get("report") or {}

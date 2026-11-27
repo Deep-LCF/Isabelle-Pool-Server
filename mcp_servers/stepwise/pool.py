@@ -19,7 +19,7 @@ from client.async_client import PoolAsyncClient
 from ..common import (
     KIND_BATCH,
     KIND_THEORY,
-    GymClientMixin,
+    GymPool,
     SessionRegistry,
     is_not_found,
     translate_http_error,
@@ -36,7 +36,7 @@ class Current:
     theory: str
 
 
-class SessionPool(GymClientMixin):
+class SessionPool(GymPool):
     def __init__(self) -> None:
         self._init_client(Config.GYM_URL, Config.HTTP_TIMEOUT, Config.SERVER_UDS)
         # Keyed by the connection's handle (common.connections.Conn), which holds the MCP
