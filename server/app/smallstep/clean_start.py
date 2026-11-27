@@ -32,12 +32,10 @@ def used(session: Any) -> bool:
     return bool(getattr(session, "command_history", None) or vars(session).get("used"))
 
 
-def clear_records(manager: Any, session: Any) -> None:
-    """At acquire, under the manager's lock: the previous holder's records go, and a reset of
-    the document is owed (``first``)."""
-    forget = getattr(manager, "forget_job", None)
-    if forget is not None:
-        forget(session.session_id)
+def clear_records(session: Any, forget_job: Callable[[Any], None]) -> None:
+    """At acquire, under the pool's lock: the previous holder's records go (its fill job too:
+    ``forget_job``, the pool's job registry's), and a reset of the document is owed (``first``)."""
+    forget_job(session.session_id)
     session.command_history.clear()
     session.checkpoints.clear()
     session.verified_theories.clear()
@@ -48,11 +46,11 @@ def clear_records(manager: Any, session: Any) -> None:
     vars(session)[_OWED] = True
 
 
-def new_lease(manager: Any, session: Any) -> None:
-    """At acquire, under the manager's lock, for the session's new lease: a used session's records
-    go (``clear_records``)."""
+def new_lease(session: Any, forget_job: Callable[[Any], None]) -> None:
+    """At acquire, under the pool's lock, for the session's new lease: a used session's records
+    go (``clear_records``; ``forget_job`` forgets its fill job)."""
     if used(session):  # the previous holder's state never reaches this one (A3)
-        clear_records(manager, session)
+        clear_records(session, forget_job)
 
 
 def owed(session: Any) -> bool:
@@ -60,8 +58,8 @@ def owed(session: Any) -> bool:
 
 
 def settled(session: Any) -> None:
-    """A reset of the document ran: nothing is owed (the load's reset, the strict and the
-    kept-run resets call this after their bookkeeping)."""
+    """A reset of the document ran: nothing is owed (``_Isabelle_Session._reset_bookkeeping``
+    calls this, after every reset: the load's, the strict and the kept-run resets)."""
     vars(session).pop(_OWED, None)
 
 

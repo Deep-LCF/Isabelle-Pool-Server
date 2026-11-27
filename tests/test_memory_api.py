@@ -13,6 +13,8 @@ No Isabelle: dependency overrides + a fake /proc.
 
 from __future__ import annotations
 
+import contextlib
+from types import SimpleNamespace
 import asyncio
 import concurrent.futures
 import uuid
@@ -27,6 +29,7 @@ from server.app.main import app
 from server.app.memory import memory_monitor as mm
 from server.app.smallstep.internal_models import SmallStepExecuteResult
 from server.app.sessions.session_class import MemoryAwareSession
+from server.app.memory.memory_policy import MemoryPolicy
 
 SID = "11111111-1111-1111-1111-111111111111"
 LEASE = {"X-Lease-Id": "lease-1"}
@@ -164,6 +167,7 @@ def _session():
 
 class _Manager:
     gateway = None  # the pool's gateway JVM: none in this fake
+    fill = property(lambda self: self)  # the pool and its fill job registry, in one fake
 
     def __init__(self, session=None, admit=True):
         self.memory = _Monitor()
@@ -171,6 +175,11 @@ class _Manager:
         self.discarded = []
         self.admit = admit
         self.idle_timeout, self.max_lease_age = 1800.0, 7200.0
+        self.atp = SimpleNamespace(track_sledgehammer=lambda _s: contextlib.nullcontext())  # no solver to attribute
+        # the pool's memory policy over this fake, with its canned facts and build gate
+        self.memory_policy = MemoryPolicy(self)
+        self.memory_policy.memory_facts = self.memory_facts
+        self.memory_policy.require_memory_for_build = self.require_memory_for_build
 
     def get_session(self, session_id, lease_id=None, require_lease=True):
         if self.session is None:
@@ -196,6 +205,12 @@ class _Manager:
     def discard_dead(self, session_id, reason="prover_died"):
         self.discarded.append(str(session_id))
         return True
+
+    async def cancel_job(self, *_a, **_k):  # no fill job on the session
+        return False
+
+    def fill_status(self, session_id):
+        return None
 
     def require_memory_for_build(self, kind):
         if not self.admit:
@@ -297,7 +312,7 @@ def test_dead_prover_overrides_stale_success_and_discards(api, tmp_path, monkeyp
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s = _session()
-    s.record_pid("999"); s.record_heap("size_heap=1")  # pid known, process absent
+    s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")  # pid known, process absent
     mgr = _Manager(s)
     body = (
         api(mgr)
@@ -350,7 +365,7 @@ def test_known_dead_pid_skips_the_backend_call(api, tmp_path, monkeypatch):
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s = _session()
-    s.record_pid("999"); s.record_heap("size_heap=1")
+    s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")
     calls = []
     s.execute_command = lambda *a, **kw: calls.append(1) or s.canned_step  # type: ignore[method-assign]
     s.verify_chunk = lambda *a, **kw: calls.append(1) or s.canned_chunk  # type: ignore[method-assign]
@@ -476,7 +491,7 @@ def test_chunk_dead_prover(api, tmp_path, monkeypatch):
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s = _session()
-    s.record_pid("999"); s.record_heap("size_heap=1")
+    s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")
     mgr = _Manager(s)
     body = (
         api(mgr)

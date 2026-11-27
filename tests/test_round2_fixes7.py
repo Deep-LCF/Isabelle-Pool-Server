@@ -261,6 +261,7 @@ def test_a_fact_with_no_binding_place_is_never_placed_by_matching_the_text() -> 
 
 def test_the_record_carries_each_statements_names() -> None:
     class _S:
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         def fact_records(self, _budget: float) -> Any:
             return {"ok": True, "complete": True,
                     "facts": [{"fact": "Scratch.a", "name": "a", "index": 0, "oracles": [], "rests_on": [],
@@ -320,6 +321,7 @@ from tests.test_round2_fixes6_a3 import hammer  # noqa: E402
 
 def test_l9_a_reply_that_is_not_complete_is_read_as_not_complete() -> None:
     class _S:
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         def fact_records(self, _budget: float) -> Any:
             return {"ok": True, "complete": False, "facts": [], "statements": []}
     assert fill_lemmas.lemma_records(_S()).complete is False
@@ -331,6 +333,7 @@ def test_f1_a_proof_that_lands_during_the_final_load_keeps_the_lemmas_null() -> 
     box: dict = {}
 
     class _Late(Sess):  # type: ignore[misc,valid-type]
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         def load_document(self, text: str, *a: Any, **k: Any) -> Any:
             out = super().load_document(text, *a, **k)
             box["job"].results[1].replacement = "by auto"  # a late result lands meanwhile

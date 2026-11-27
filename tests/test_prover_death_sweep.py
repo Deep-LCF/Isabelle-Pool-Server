@@ -33,7 +33,7 @@ def test_a_kept_run_whose_prover_died_is_told_as_its_death_not_reset() -> None:
     s = _session(sm, p)
     s.background_since = time.time() - Timeouts.KEEP_MAX_S - 60.0  # overdue
     s.backend.raw.node_settled = lambda _ms: False
-    _run(sm.cleanup_once())
+    _run(sm.sweep.cleanup_once())
     assert uuid.UUID(SID) not in sm._lru  # pylint: disable=protected-access
     why = _why(sm)
     assert "ran out of memory" in why and "kept run" not in why, why
@@ -45,7 +45,7 @@ def test_an_idle_session_whose_prover_died_is_told_as_its_death_not_idle() -> No
     s = _session(sm, p)
     s.release_lease()
     s.last_activity = time.time() - sm.idle_timeout - 60.0
-    _run(sm.cleanup_once())
+    _run(sm.sweep.cleanup_once())
     why = str(sm.missing(uuid.UUID(SID)))
     assert "killed by signal 9" in why and "idle" not in why, why
     assert "cannot tell who sent it" in why, why  # a bare kill: no memory word
@@ -58,12 +58,12 @@ def test_known_limit_the_sweep_misses_a_pid_unknown_death_its_next_call_tells_it
     p = Prover(EVENTS["E6_rc1"])
     sm = _manager(p)
     s = _session(sm, p)
-    s.ml_pid = None  # its pid was never read: only Isabelle's record knows
-    s.prover_alive = lambda: None  # type: ignore[method-assign]
-    s.prover_running = lambda: None  # type: ignore[method-assign]
+    s.prover.ml_pid = None  # its pid was never read: only Isabelle's record knows
+    s.prover.prover_alive = lambda: None  # type: ignore[method-assign]
+    s.prover.prover_running = lambda: None  # type: ignore[method-assign]
     p.alive = False
     s.backend.raw.phase = "Terminated(Process_Result(1,List(),List(),1.0s elapsed time))"
-    _run(sm.cleanup_once())
+    _run(sm.sweep.cleanup_once())
     assert uuid.UUID(SID) in sm._lru  # pylint: disable=protected-access  # the limit
     body = api(sm).post(f"/api/v1/sessions/{SID}/commands", json={"command": "by auto"},
                         headers=LEASE).json()
@@ -99,7 +99,7 @@ def test_known_limit_a_snapshot_read_with_the_pid_unknown_answers_the_last_snaps
 def test_the_sweep_finds_a_pid_unknown_death_through_the_kept_pid(monkeypatch: Any) -> None:
     _world, sm, s = _dead_after_reset(monkeypatch)
     s.release_lease()
-    _run(sm.cleanup_once())
+    _run(sm.sweep.cleanup_once())
     assert uuid.UUID(W.SID) not in sm._lru  # pylint: disable=protected-access
     why = str(sm.missing(uuid.UUID(W.SID)))
     assert "killed by signal 9" in why and "cannot tell who sent it" in why, why
@@ -136,7 +136,7 @@ def test_a_call_and_the_sweep_find_one_death_with_one_verdict(api: Any, monkeypa
 
     t = threading.Thread(target=call)
     t.start()
-    sm.sample_sessions_rss()
+    sm.memory_policy.sample_sessions_rss()
     t.join(10)
     nxt = client.get(W.U, headers=W.LEASE).json()
     status, body = out["call"]

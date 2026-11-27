@@ -1,11 +1,12 @@
-"""Memory policy shared by the session manager: capacity sanity checks and the
-admission check for non-session work (big-step and heap-pool `isabelle build`).
+"""The pool's memory policy: capacity sanity checks, the memory facts, the sweep's death scan
+and attribution, and the admission check for non-session work (big-step and heap-pool
+`isabelle build`).
 
-Mixed into ``SessionManager`` (server/app/sessions/session_manager.py) like
-``SessionManagerHelpersMixin``; every method reads ``self.memory`` /
-``self.memory_management_enabled`` / ``self.pool_size`` created in
-``SessionManager.__init__``. Split off the manager by size under the former 600-line gate (removed
-2026-11-25); the restructure moves it into the memory package.
+``MemoryPolicy`` is a component of the pool (``SessionManager.memory_policy``). It reads the
+pool through ``memory_host.MemoryHost`` at call time (the monitor ``memory`` and the flag
+``memory_management_enabled`` stay the pool's configuration), and it owns the state of the
+admission: the lock of one admission or relief at a time (``relief_lock``), the create turn, the
+build admission's lock and threads, and the OOM-kill baseline that ``memory_facts`` sets.
 """
 
 from __future__ import annotations
@@ -15,18 +16,18 @@ import concurrent.futures
 import contextvars
 import threading
 import time
-from typing import Any, Dict, List, Optional, Protocol, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from server.app.core import metrics
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
 from server.app.memory import memory_hooks, memory_plan, prover_records, safety_net
+from server.app.memory.memory_host import MemoryHost
 from server.app.smallstep.session_ops import mid_operation
 from server.app.memory.session_memory import refresh_memory
 from server.app.memory.memory_monitor import (
     SOURCE_FALLBACK,
-    MemoryMonitor,
     MemorySnapshot,
     rss_tree,
 )
@@ -49,13 +50,10 @@ def session_facts_row(session: Any, now: float) -> Dict[str, Any]:
         "leased": bool(session.leased),
         "in_use": bool(session.in_use),
         "idle_s": round(max(0.0, now - float(session.last_activity)), 1),
-        "rss_mb": _mb(getattr(session, "rss_bytes", None)),
-        "heap_mb": _mb(getattr(session, "heap_bytes", None)),
-        "sledgehammer_mb": _mb(getattr(session, "sledgehammer_rss_bytes", 0) or 0)
-        or 0.0,
-        "sledgehammer_shared_with": int(
-            getattr(session, "sledgehammer_shared_with", 0) or 0
-        ),
+        "rss_mb": _mb(session.prover.rss_bytes),
+        "heap_mb": _mb(session.prover.heap_bytes),
+        "sledgehammer_mb": _mb(session.prover.sledgehammer_rss_bytes or 0) or 0.0,
+        "sledgehammer_shared_with": int(session.prover.sledgehammer_shared_with or 0),
         "background_since": getattr(session, "background_since", None),  # SRV-23 (C4)
     }
 
@@ -65,33 +63,43 @@ def _capped(rows: List[Dict[str, Any]], cap: int) -> Tuple[List[Dict[str, Any]],
     return rows[:cap], len(rows) > cap
 
 
-class _DeathScanPool(Protocol):
-    """What the sweep's death scan needs of the pool it runs on (``SessionManager``): its
-    sessions under its lock, and the pool's own end of a dead session (``discard_dead``,
-    sessions/session_manager_helpers.py)."""
+class MemoryPolicy:
+    """Capacity warnings, memory facts and build admission on top of the pool's
+    ``MemoryMonitor`` (see the module docstring)."""
 
-    _lock: threading.Lock
-    _lru: Any
+    def __init__(self, host: MemoryHost) -> None:
+        self.host = host
+        # one admission or relief at a time (memory_plan): held by the worker thread that runs
+        # it; taken before the pool's lock, never after
+        self.relief_lock = threading.RLock()
+        # the cgroup's OOM-kill count at the last memory facts (oom_rose compares with it)
+        self.oom_kills_seen: Optional[int] = None
+        # the create turn's lock and build_admit's lock, each with the event loop it belongs to
+        self._create_turn: Optional[Tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = None
+        self._build_admission: Optional[Tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = None
+        # the threads build_admit's checks run on, made at the first check (round 2 E1)
+        self._admission_pool: Optional[concurrent.futures.ThreadPoolExecutor] = None
 
-    def discard_dead(self, session_id: Any, reason: str = ..., idle_only: bool = ...) -> bool:
-        ...
+    def create_lock(self) -> asyncio.Lock:
+        """The lock of one create at a time (``memory_plan.create_turn``), one per event loop
+        (the tests run several)."""
+        loop = asyncio.get_running_loop()
+        held = self._create_turn
+        if held is None or held[0] is not loop:
+            held = self._create_turn = (loop, asyncio.Lock())
+        return held[1]
 
-
-class MemoryPolicyMixin:
-    """Capacity warnings, memory facts and build admission on top of
-    ``MemoryMonitor``."""
-
-    memory: MemoryMonitor
-    memory_management_enabled: bool
-    _lru: Any
-    _lock: threading.Lock
-    build_verifier: Any
-    heap_pool: Any = None  # set by the app lifespan (builds-in-flight facts)
-    creates_in_flight: int = 0  # backends being created right now (the pool's count)
-    # build_admit's lock, with the event loop it belongs to (isolation B9)
-    _build_admission: Optional[Tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = None
-    # the threads build_admit's checks run on, made at the first check (round 2 E1)
-    _admission_pool: Optional[concurrent.futures.ThreadPoolExecutor] = None
+    def oom_rose(self) -> bool:
+        """The cgroup's OOM-kill count rose since the server last read it (``memory_facts``),
+        where it can be read; else False. Blocks on a file read: a worker thread."""
+        try:
+            now = self.host.memory.oom_kills()
+        except Exception:  # pylint: disable=broad-exception-caught
+            now = None
+        prev = self.oom_kills_seen
+        if now is not None:
+            self.oom_kills_seen = now
+        return prev is not None and now is not None and now > prev
 
     def admission_facts(self, snapshot: MemorySnapshot, field: Optional[str] = None) -> Dict[str, Any]:
         """Whether a new session would be admitted now, for the default field and ``field`` if
@@ -99,8 +107,8 @@ class MemoryPolicyMixin:
         or ``memory``; None when admitted), read from this reading alone, closing nothing
         (``memory_plan.refusal_reason``). Facts, no advice: a create decides on its own fresh
         reading, and when that refuses it runs the relief first (``memory_plan.relieve``)."""
-        on = self.memory_management_enabled
-        reason = memory_plan.refusal_reason(self, snapshot)
+        on = self.host.memory_management_enabled
+        reason = memory_plan.refusal_reason(self.host, snapshot)
         fields = sorted({Server.DEFAULT_FIELD, *([field] if field else [])})
         build_ok = (not on) or self.admits_build(snapshot)
         return {
@@ -111,16 +119,15 @@ class MemoryPolicyMixin:
 
     def admits_build(self, snapshot: MemorySnapshot) -> bool:
         """The admission rule for one more `isabelle build` process: the fresh reading alone."""
-        return self.memory.can_admit(snapshot)
+        return self.host.memory.can_admit(snapshot)
 
     # ----- size-aware eviction (batch 3) -------------------------------------
-    def sample_sessions_rss(self: _DeathScanPool, now: Optional[float] = None) -> Dict[str, int]:
+    def sample_sessions_rss(self, now: Optional[float] = None) -> Dict[str, int]:
         """Sweep-side attribution: every session's pid (while unknown) and heap figures read
         from the JVM (``refresh_memory``), then one /proc scan for every session with a known
         pid; a pid that vanished means the prover died -> discard_dead."""
         now = time.time() if now is None else now
-        with self._lock:
-            every = list(self._lru.values())
+        every = [s for _sid, s in self.host.pool_snapshot()]
         for session in every:
             if mid_operation(session):  # a reset may be replacing its prover: its request reads
                 continue                # the new prover's pid and heap after the operation
@@ -128,27 +135,24 @@ class MemoryPolicyMixin:
                 refresh_memory(session, now)
             except Exception:  # pylint: disable=broad-exception-caught  # never fails the sweep
                 logger.exception("memory read failed session_id=%s", getattr(session, "session_id", "?"))
-        with self._lock:
-            pairs = [
-                (sid, s) for sid, s in self._lru.items() if getattr(s, "ml_pid", None)
-            ]
-        scanned = {sid: s.ml_pid for sid, s in pairs}  # the pids the /proc scan looks at
+        pairs = [(sid, s) for sid, s in self.host.pool_snapshot() if s.prover.ml_pid]
+        scanned = {sid: s.prover.ml_pid for sid, s in pairs}  # the pids the /proc scan looks at
         tree = rss_tree(set(scanned.values()))
-        oom = prover_records.oom_count(self)  # the count of this sweep's sightings
+        oom = prover_records.oom_count(self.host)  # the count of this sweep's sightings
         dead = []
         for sid, session in pairs:
             if mid_operation(session):  # a reset replaces the prover (a parked step runs none),
                 continue  # so its old pid is gone (SRV-34); the request's own check judges it
-            if session.ml_pid is None or session.ml_pid != scanned[sid]:
+            if session.prover.ml_pid is None or session.prover.ml_pid != scanned[sid]:
                 continue  # a reset began and ended inside the scan (reviewer C): next sweep
             rss = tree.get(scanned[sid])
             # prover_alive is start-time aware: a reused pid is NOT the session's poly.
-            if rss is None or session.prover_alive() is False:
+            if rss is None or session.prover.prover_alive() is False:
                 dead.append(sid)
             else:
-                session.set_rss(rss, now)
-                memory_hooks.seen_alive(session, self, oom)
-        dead = [sid for sid in dead if self.discard_dead(sid, idle_only=True)]
+                session.prover.set_rss(rss, now)
+                memory_hooks.seen_alive(session, self.host, oom)
+        dead = [sid for sid in dead if self.host.discard_dead(sid, idle_only=True)]
         return {"sampled": len(pairs) - len(dead), "dead": len(dead)}
 
     @staticmethod
@@ -156,7 +160,7 @@ class MemoryPolicyMixin:
         """Pool RSS totals in MB, split by lease state (metrics S5)."""
         leased = unleased = 0
         for s in sessions:
-            rss = getattr(s, "rss_bytes", None) or 0
+            rss = s.prover.rss_bytes or 0
             if s.leased:
                 leased += rss
             else:
@@ -170,14 +174,14 @@ class MemoryPolicyMixin:
     def builds_in_flight(self) -> Dict[str, int]:
         """Running big-step builds and heap builds (facts + reservations)."""
         heap = 0
-        pool = getattr(self, "heap_pool", None)
+        pool = self.host.heap_pool
         if pool is not None:
             try:
                 heap = sum(1 for e in pool.list() if e.get("status") == "building")
             except Exception:  # pylint: disable=broad-exception-caught
                 heap = 0
         return {
-            "bigstep": int(getattr(self.build_verifier, "inflight", 0)),
+            "bigstep": int(self.host.build_verifier.inflight),
             "heap": heap,
         }
 
@@ -193,10 +197,11 @@ class MemoryPolicyMixin:
 
         Takes ``_lock`` (non-reentrant): NEVER call while holding it — compute
         under the lock, call this outside (review a96f76d S2)."""
-        snap = snapshot if snapshot is not None else self.memory.read()
+        monitor = self.host.memory
+        snap = snapshot if snapshot is not None else monitor.read()
         now = time.time()
         facts: Dict[str, Any] = {
-            "state": self.memory.state_for(snap),
+            "state": monitor.state_for(snap),
             "memory": {
                 "used_mb": round(snap.used_mb, 1),
                 "limit_mb": round(snap.limit_mb, 1),
@@ -211,8 +216,7 @@ class MemoryPolicyMixin:
             "host_others_used_mb": _mb(snap.host_others_used_bytes),
         }
         if include_sessions:
-            with self._lock:
-                sessions = list(self._lru.values())
+            sessions = [s for _sid, s in self.host.pool_snapshot()]
             rows = [session_facts_row(s, now) for s in sessions]
             evictable, ev_cut = _capped(
                 [r for r in rows if not r["leased"] and not r["in_use"]],
@@ -230,10 +234,9 @@ class MemoryPolicyMixin:
         facts["admission"] = self.admission_facts(snap, field)
         # the last relief that stopped because a close failed to stop its prover (M2)
         facts["relief_stopped"] = safety_net.latest("relief_stopped")
-        oom = getattr(self.memory, "oom_kills", None)  # the OOM-kill baseline, where readable
-        seen = oom() if callable(oom) else None
+        seen = monitor.oom_kills()  # the OOM-kill baseline, where readable
         if seen is not None:
-            self._oom_kills_seen = seen  # memory_error._oom_rose compares with it
+            self.oom_kills_seen = seen  # oom_rose compares with it
         return facts
 
     def create_refused(self, where: str, snap: MemorySnapshot) -> MemoryPressure:
@@ -262,7 +265,7 @@ class MemoryPolicyMixin:
         """
         warnings: List[str] = []
         try:
-            snap = snapshot if snapshot is not None else self.memory.read()
+            snap = snapshot if snapshot is not None else self.host.memory.read()
         except Exception:  # pylint: disable=broad-exception-caught
             # never stop startup
             logger.exception("capacity check could not read memory")
@@ -280,7 +283,7 @@ class MemoryPolicyMixin:
                 f"ISABELLE_MEMORY_PRESSURE_THRESHOLD={Memory.PRESSURE_THRESHOLD}: the "
                 f"'warning' tier can never be reported"
             )
-        if self.memory_management_enabled and snap.source == SOURCE_FALLBACK:
+        if self.host.memory_management_enabled and snap.source == SOURCE_FALLBACK:
             warnings.append(
                 "memory management is enabled but neither cgroup accounting nor "
                 "/proc/meminfo is readable: memory_used_mb reads 0 and the admission "
@@ -295,9 +298,9 @@ class MemoryPolicyMixin:
         reading refuses (the admission rule, nothing estimated; the builds' own slots bound how
         many run). Idle sessions are NOT closed for a build (a build is transient). Raises
         ``MemoryPressure`` -> HTTP 503 with the facts."""
-        if not self.memory_management_enabled:
+        if not self.host.memory_management_enabled:
             return
-        snap = self.memory.read()
+        snap = self.host.memory.read()
         if self.admits_build(snap):
             return
         metrics.pool_exhausted.labels("memory_build").inc()

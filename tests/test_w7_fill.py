@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import functools
+
 import asyncio
 from types import SimpleNamespace
 from typing import Any, List
@@ -18,6 +20,7 @@ import pytest
 from server.app.core.config import Server
 from server.app.errors import StrictRefused
 from server.app.fill import fill_sorries as fs
+from tests.prover_fakes import prover_of
 from server.app.fill import fill_splits
 from server.app.fill import fill_stages as st
 from server.app.smallstep import session_ops
@@ -37,6 +40,8 @@ def test_ir53_an_outdated_probe_skips_the_target_with_a_reason() -> None:
 
 def test_ir53_an_outdated_step_is_skipped_not_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     class S:
+        prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         def sledgehammer_at_command(self, *a: Any, **k: Any) -> Any:
             return OUTDATED
 
@@ -47,11 +52,17 @@ def test_ir53_an_outdated_step_is_skipped_not_an_error(monkeypatch: pytest.Monke
 
     monkeypatch.setattr(session_ops, "start_op", start_op)
     monkeypatch.setattr(fs, "run_with_memory_hooks", lambda call, sess, mgr: (call(), None))
-    mgr = fs.FillJobMixin.__new__(fs.FillJobMixin)  # type: ignore[call-arg]
-    mgr.track_sledgehammer = lambda sess: _Null()  # type: ignore[attr-defined]
+    # the registry over a pool with no ATP attribution
+    mgr = fs.FillJobs(SimpleNamespace(atp=SimpleNamespace(track_sledgehammer=lambda sess: _Null())))
     job = _job(); r = job.results[0]
     step = run(mgr._run_step(job, r.target, 1, S(), None))  # pylint: disable=protected-access
     assert step.outcome == "skipped" and step.reason == st.OUTDATED_REASON and step.subgoals == -1
+
+
+# what session_ops reads of a session: its request count and the hook of an operation's start
+# and end (nothing to count or rank here)
+_OPS = dict(_acquire_request=lambda: None, _release_request=lambda: None,
+            in_use_changed=lambda: None)
 
 
 class _Null:
@@ -80,7 +91,7 @@ def test_ir47_a_strict_refusal_of_the_reload_reverts_the_splits(monkeypatch: pyt
     monkeypatch.setattr(st, "run_with_memory_hooks", lambda call, sess, mgr: (call(), None))
     job, r = _split_job()
     sess = SimpleNamespace(last_chunk_report={"report": {"commands": []}},
-                           load_document=lambda *a: SimpleNamespace(success=True))
+                           load_document=lambda *a: SimpleNamespace(success=True), **_OPS)
     run(st.run_split_pass(_Manager([]), job, sess, None, fs.TargetResult))
     assert checked == [False]  # every strict refusal of the reload is raised by load() (IR-61)
     assert "the strict check refused the reload" in (r.reason or ""), r.reason
@@ -92,7 +103,7 @@ def test_ir47_permissive_reloads_are_not_checked(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(st, "run_with_memory_hooks", lambda call, sess, mgr: (call(), None))
     job, r = _split_job()
     sess = SimpleNamespace(last_chunk_report={"report": {"commands": []}},
-                           load_document=lambda *a: SimpleNamespace(success=True))
+                           load_document=lambda *a: SimpleNamespace(success=True), **_OPS)
     run(st.run_split_pass(_Manager([]), job, sess, None, fs.TargetResult))
     assert "refused the reload" not in (r.reason or "") and job.error is None
 

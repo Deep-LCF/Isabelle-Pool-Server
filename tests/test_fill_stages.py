@@ -6,6 +6,8 @@ manager with the mixin's ``_run_step`` replaced by a recording stub.
 """
 from __future__ import annotations
 
+import functools
+
 import asyncio
 from types import SimpleNamespace
 
@@ -15,6 +17,7 @@ from server.app.fill import fill_sorries as fs
 from server.app.fill import fill_stages as st
 from server.app.fill import fill_splits
 from server.app.memory.prover_records import ProverEndState
+from tests.prover_fakes import prover_of
 
 
 def _target(index=3, host=2, line=2, host_kind="have"):
@@ -29,7 +32,10 @@ def _job(**kw):
 
 
 class _Manager:
-    """``_run_step`` scripted per (subgoal, isar): returns StepResults in order."""
+    """The job registry for the stage functions: ``_run_step`` scripted per (subgoal, isar),
+    returning StepResults in order; the fake is its own pool."""
+
+    host = property(lambda self: self)
 
     def __init__(self, steps):
         self.steps, self.calls = list(steps), []
@@ -43,6 +49,17 @@ class _Manager:
 
 
 class _Session:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+    fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
+    def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+        pass
+
+    def _release_request(self) -> None:
+        pass
+
+    def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+        pass
+
     def __init__(self, probe):
         self.probe, self.probes = probe, []
         self.prover_end_state = ProverEndState()  # the prover's end state, as a session keeps it
@@ -186,7 +203,17 @@ def test_run_split_pass_reloads_and_closes_out(monkeypatch):
     assert "subgoal sorry" in patched
 
     class S:
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         last_chunk_report = None
+        def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+            pass
+
+        def _release_request(self) -> None:
+            pass
+
+        def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+            pass
+
         def load_document(self, text, thy, imports, timeout, report):
             # the reloaded document: two subgoal-hosted sorries on lines 3 and 4
             self.last_chunk_report = {"report": {"commands": [

@@ -12,9 +12,13 @@ Rule 1: no mixin declares a name it never uses. Rule 2, a ratchet: the cross-ref
 ones of ``baseline_mixin_xrefs.txt``, which may only shrink (a new one fails; one gone from the
 code fails until it is dropped from the baseline).
 
+Rule 3: no class named ``*Mixin`` in ``server/`` or ``mcp_servers/`` (composition: a component
+held by its host, typed by the host's Protocol). The client SDK's four parts (``client/``) are
+one HTTP API split by file, each a ``ClientBase`` subclass that declares no host attribute; they
+stay, as the public client API.
+
 Residual: a class not named ``*Mixin`` is not checked (a host-interface annotation on any other
-class passes), and the baseline's cross-references stay until the restructure replaces them by
-Protocol self-types."""
+class passes)."""
 from __future__ import annotations
 
 import ast
@@ -57,3 +61,12 @@ def test_no_new_mixin_cross_reference() -> None:
     assert now <= BASELINE, ("a new cross-reference", sorted(now - BASELINE))
     assert now == BASELINE, ("gone from the code: drop it from the baseline",
                              sorted(BASELINE - now))
+
+
+def test_no_mixin_class_in_the_server_or_the_mcp_servers() -> None:
+    found = [f"{path.relative_to(ROOT)}:{cls.lineno} {cls.name}"
+             for pkg in ("server", "mcp_servers")
+             for path in sorted((ROOT / pkg).rglob("*.py"))
+             for cls in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+             if isinstance(cls, ast.ClassDef) and MIXIN.fullmatch(cls.name)]
+    assert not found, found

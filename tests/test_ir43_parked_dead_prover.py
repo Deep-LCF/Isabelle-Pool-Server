@@ -6,11 +6,13 @@ sweep; only the /proc scan is stubbed (the prover's pid is gone)."""
 
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import threading
 import time
 from collections import OrderedDict
-from types import MethodType, SimpleNamespace
+from types import SimpleNamespace
 from typing import Any, List
 
 import pytest
@@ -19,12 +21,15 @@ from server.app.memory import memory_policy
 from server.app.smallstep import session_ops
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.memory.prover_records import ProverEndState
-from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
+from server.app.sessions.session_manager import SessionManager
+from tests.prover_fakes import prover_of
 
 
 class _Sess:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
     def __init__(self) -> None:
         self.session_id, self.ml_pid, self.n = "s1", 4242, 0
+        self.waiting_for_slot = False  # an operation parked for a slot sets it (session_ops)
         self._l = threading.Lock()
         self.prover_end_state = ProverEndState()  # the prover's end state, as a session keeps it
 
@@ -41,6 +46,9 @@ class _Sess:
         with self._l:
             self.n -= 1
 
+    def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+        pass
+
     def prover_alive(self) -> bool:
         return False
 
@@ -55,13 +63,12 @@ class _Sess:
 
 
 def _manager(sess: _Sess) -> Any:
-    mgr = memory_policy.MemoryPolicyMixin.__new__(memory_policy.MemoryPolicyMixin)  # type: ignore[call-arg]
-    mgr._lock = threading.Lock()  # pylint: disable=protected-access
-    mgr.discard_dead = MethodType(SessionManagerHelpersMixin.discard_dead, mgr)  # the pool's
+    """The pool holding the one session; the end of its fill job is recorded in ``cancelled``."""
+    mgr = SessionManager()
     mgr._lru = OrderedDict({sess.session_id: sess})  # pylint: disable=protected-access
     mgr.cancelled: List[str] = []
-    mgr.cancel_job_nowait = mgr.cancelled.append
-    mgr.forget_job = lambda sid: None
+    mgr.fill.cancel_job_nowait = mgr.cancelled.append
+    mgr.fill.forget_job = lambda sid: None
     return mgr
 
 
@@ -85,7 +92,7 @@ def test_a_dead_prover_under_a_parked_step_is_discarded() -> None:
         step = asyncio.ensure_future(session_ops.start_op(sess, lambda: None, 5.0, take_slot))
         await asyncio.sleep(0.2)
         assert sess.in_use  # the claim stays (IR-31)
-        assert mgr.sample_sessions_rss()["dead"] == 1
+        assert mgr.memory_policy.sample_sessions_rss()["dead"] == 1
         assert "s1" not in mgr._lru and mgr.cancelled == ["s1"]  # pylint: disable=protected-access
         assert session_ops.mid_operation(sess) is False
         step.cancel()  # what cancelling the job does to its parked step
@@ -102,4 +109,4 @@ def test_a_running_operation_is_still_left_to_its_request() -> None:
     sess._acquire_request()  # pylint: disable=protected-access  (an operation runs: SRV-34)
     mgr = _manager(sess)
     assert session_ops.mid_operation(sess) is True
-    assert mgr.sample_sessions_rss()["dead"] == 0 and "s1" in mgr._lru  # pylint: disable=protected-access
+    assert mgr.memory_policy.sample_sessions_rss()["dead"] == 0 and "s1" in mgr._lru  # pylint: disable=protected-access

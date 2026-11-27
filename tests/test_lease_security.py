@@ -6,6 +6,8 @@ No Isabelle backend needed.
 """
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import threading
 import types
@@ -15,6 +17,7 @@ import pytest
 
 from server.app.core.config import Server
 from server.app.sessions.session_manager import SessionManager
+from tests.prover_fakes import prover_of
 from mcp_servers.lsp.pool import LspPool
 from test_mcp_lsp_server import FakeClient
 
@@ -23,6 +26,7 @@ from test_mcp_lsp_server import FakeClient
 
 
 class _FakeSession:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
     def __init__(self, lease_id="lease-abc"):
         self.created_at = 0.0
         self.last_activity = 0.0
@@ -43,8 +47,7 @@ class _FakeSession:
 
 
 def _bare_manager():
-    mgr = SessionManager.__new__(SessionManager)
-    mgr._lock = threading.Lock()
+    mgr = SessionManager()
     mgr._lru = {"sid-1": _FakeSession()}
     mgr.idle_timeout = 1800.0  # the listing reports expiry (memory-awareness, batch 2)
     mgr.max_lease_age = 7200.0
@@ -108,8 +111,13 @@ def test_admin_endpoint_serves_with_token(monkeypatch):
 
 def _recording_manager():
     class M:
+        fill = property(lambda self: self)  # the pool and its fill job registry, in one fake
+
         def __init__(self):
             self.calls = []
+
+        async def cancel_job(self, *_a, **_k):  # no fill job on the session
+            return False
 
         def close_session(self, sid, **kwargs):
             self.calls.append((sid, kwargs))

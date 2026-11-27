@@ -71,13 +71,13 @@ def test_fill_check_at_command_passes_the_text_and_parses_the_walk():
     reply = {"checked": True, "skip_proof": True, "oracles": ["skip_proof"], "rests_on": ["m2_false"],
              "error": None}  # CONTRACT §1's five keys
     s = _session(json.dumps(reply))
-    out = s.fill_check_at_command(7, "using m2_false by auto", 30)
+    out = s.fill_queries.fill_check_at_command(7, "using m2_false by auto", 30)
     assert out == reply
     assert s.backend.raw.calls == [(7, "using m2_false by auto", 30)]
 
 
 def test_fill_check_at_command_bad_reply_is_no_check():
-    out = _session("not json").fill_check_at_command(1, "by simp", 10)
+    out = _session("not json").fill_queries.fill_check_at_command(1, "by simp", 10)
     assert out["checked"] is False and out["error"]
 
 
@@ -126,6 +126,7 @@ class _CheckSess(tir._FSess):  # pylint: disable=protected-access
     """The isolation round's fill fake, whose check answers from a table keyed by (host, text):
     what Isabelle's walk would say of that proof there. It records each check and whether the
     session's operation was held while it ran."""
+    fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
 
     def __init__(self, checks: Dict[Any, Dict[str, Any]], final: Optional[Dict[Any, Dict[str, Any]]] = None,
                  **kw: Any) -> None:
@@ -231,7 +232,7 @@ def test_a_late_proof_after_a_cancel_is_judged_by_its_own_check():
         mgr = tir._FMgr()  # pylint: disable=protected-access
         job = tir._start(mgr, sess, text, cmds)  # pylint: disable=protected-access
         await asyncio.sleep(0.1)
-        await mgr.cancel_job(sess.session_id, sess)
+        await mgr.fill.cancel_job(sess.session_id, sess)
         await asyncio.sleep(0.05)
         return job
 

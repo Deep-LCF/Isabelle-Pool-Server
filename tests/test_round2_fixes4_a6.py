@@ -64,7 +64,7 @@ def test_fill5_6_a_cancel_during_the_own_end_s_helper_release_closes_the_job(mon
         mgr = tir._FMgr()  # pylint: disable=protected-access
         job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
         await _until(lambda: bool(entered))
-        mgr.cancel_job_nowait(sess.session_id)  # a discard
+        mgr.fill.cancel_job_nowait(sess.session_id)  # a discard
         t0 = time.monotonic()
         await asyncio.wait_for(job.ended.wait(), 0.5)
         return job, time.monotonic() - t0

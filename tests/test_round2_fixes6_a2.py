@@ -107,6 +107,7 @@ def test_a_report_without_keyword_kinds_gives_no_lemmas() -> None:
 class _Recorded:
     """A session whose backend answers ``fact_records`` as the Scala query does (CONTRACT §2;
     the SORRY helper's CONTRACT_NOTES sample)."""
+    fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
 
     def __init__(self, answer: Any) -> None:
         self.answer, self.budgets = answer, []
@@ -176,7 +177,7 @@ def test_no_final_load_no_lemmas(monkeypatch: Any) -> None:
         job = tir._start(mgr, sess, TWO, TWO_CMDS)  # pylint: disable=protected-access
         while not job.results[0].per_subgoal:
             await asyncio.sleep(0.01)
-        await mgr.cancel_job(sess.session_id, sess, stopped_by=StoppedBy.RELEASE)
+        await mgr.fill.cancel_job(sess.session_id, sess, stopped_by=StoppedBy.RELEASE)
         return job
 
     body = asyncio.run(go()).to_dict()
@@ -248,7 +249,7 @@ def test_a_prover_that_dies_of_memory_while_the_record_is_read_is_a_memory_error
         sess.dying = True
         raise RuntimeError("Isabelle session terminated")
 
-    sess.store_lines_since = store_lines_since  # type: ignore[method-assign]
+    sess.prover.store_lines_since = store_lines_since  # type: ignore[method-assign]
     monkeypatch.setattr(fill_lemmas, "lemma_records", dies)
     real = memory_hooks.check_prover_dead
     monkeypatch.setattr(memory_hooks, "check_prover_dead", lambda s: bool(getattr(s, "dying", False)) or real(s))
@@ -286,6 +287,7 @@ def test_join_the_job_body_reads_the_real_record_call() -> None:
     answers ``fact_records`` as the Scala query does, and the body holds one verdict per lemma."""
 
     class _Sess(Sess):  # type: ignore[misc,valid-type]
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         def fact_records(self, budget_s: float) -> Any:
             return {"ok": True, "complete": True, "facts": [
                 {"fact": "T.a", "name": "a", "index": 0, "oracles": [], "rests_on": [], "error": None},

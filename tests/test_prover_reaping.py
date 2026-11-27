@@ -35,6 +35,7 @@ from server.app.errors import GatewayUnavailable
 from server.app.memory.memory_monitor import read_starttime
 from server.app.sessions.session_manager import SessionManager
 from server.app.sessions.session_class import MemoryAwareSession
+from server.app.gateway.backend_reaper import BackendReaper
 from server.app.gateway.threaded_backend import ThreadedBackend
 from server.app.core import process_tree
 from server.app.gateway import repl_backend_gateway as gw_mod
@@ -220,8 +221,8 @@ def _memory_session(raw) -> MemoryAwareSession:
 
 def test_session_close_ends_known_prover_the_backend_left_running(prover):
     session = _memory_session(_NoopExitRaw())
-    session.ml_pid = prover.poly
-    session.ml_starttime = read_starttime(prover.poly)
+    session.prover.ml_pid = prover.poly
+    session.prover.ml_starttime = read_starttime(prover.poly)
     session.close()
     assert prover.wait_gone() == []
 
@@ -235,8 +236,8 @@ def test_session_close_without_known_pid_kills_nothing(prover):
 def test_session_close_ignores_a_reused_pid(prover):
     """A recorded pid whose start time differs is another process: untouched."""
     session = _memory_session(_NoopExitRaw())
-    session.ml_pid = prover.poly
-    session.ml_starttime = (read_starttime(prover.poly) or 0) + 1
+    session.prover.ml_pid = prover.poly
+    session.prover.ml_starttime = (read_starttime(prover.poly) or 0) + 1
     session.close()
     assert prover.running() == prover.tree
 
@@ -303,7 +304,7 @@ def _manager(gateway) -> SessionManager:
     sm = SessionManager()
     sm.memory_management_enabled = False
     sm.gateway = gateway
-    sm._ensure_gateway = lambda: None  # type: ignore[method-assign]
+    sm.gateway_life.ensure = lambda: None  # type: ignore[method-assign]
     sm.thy_init = _Thy()
     return sm
 
@@ -388,14 +389,14 @@ def test_reaper_keeps_registered_and_in_flight_backends():
     sid = uuid.uuid4()
     sm._lru[sid] = object()
     sm.begin_backend_create("starting-tag")
-    assert sm.reap_orphan_backends() == ["orphan-tag"]
+    assert sm.reaper.reap_orphan_backends() == ["orphan-tag"]
     assert gw.calls == [("fence",), ("reap", sorted([str(sid), "starting-tag"]), 41)]
 
 
 def test_reaper_survives_an_old_gateway_without_the_methods():
     sm = SessionManager()
     sm.gateway = object()  # a JVM built before this fix
-    assert sm.reap_orphan_backends() == []
+    assert sm.reaper.reap_orphan_backends() == []
 
 
 def test_cleanup_sweep_runs_the_reaper():
@@ -403,7 +404,7 @@ def test_cleanup_sweep_runs_the_reaper():
     sm = SessionManager()
     sm.memory_management_enabled = False
     sm.gateway = gw
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     assert ("fence",) in gw.calls and any(c[0] == "reap" for c in gw.calls)
 
 
@@ -485,9 +486,9 @@ def test_reaper_call_is_time_bounded(monkeypatch):
     """Review 2: a wedged JVM must not hold the sweep for the Py4J read timeout."""
     sm = SessionManager()
     sm.gateway = _HangingReapGateway(reaped=[])
-    monkeypatch.setattr(SessionManager, "REAP_CALL_TIMEOUT_S", 0.3)
+    monkeypatch.setattr(BackendReaper, "REAP_CALL_TIMEOUT_S", 0.3)
     start = time.monotonic()
-    assert sm.reap_orphan_backends() == []
+    assert sm.reaper.reap_orphan_backends() == []
     assert time.monotonic() - start < 2
 
 
@@ -500,8 +501,8 @@ def test_sweep_checks_liveness_before_reaping():
     sm.memory_management_enabled = False
     sm.gateway = gw
     recovered = []
-    sm._ensure_gateway = lambda: recovered.append(True)  # type: ignore[method-assign]
-    asyncio.run(sm.cleanup_once())
+    sm.gateway_life.ensure = lambda: recovered.append(True)  # type: ignore[method-assign]
+    asyncio.run(sm.sweep.cleanup_once())
     assert recovered == [True]
     assert gw.calls == []
 
@@ -515,9 +516,9 @@ def test_session_close_ignores_a_zombie_prover(monkeypatch, caplog):
     monkeypatch.setattr(process_tree, "kill_trees", lambda *a, **k: called.append(a) or [])
     try:
         session = _memory_session(_NoopExitRaw())
-        session.ml_pid = child.pid
-        session.ml_starttime = read_starttime(child.pid)
-        assert session.ml_starttime is not None  # the zombie is still listed
+        session.prover.ml_pid = child.pid
+        session.prover.ml_starttime = read_starttime(child.pid)
+        assert session.prover.ml_starttime is not None  # the zombie is still listed
         session.close()
         assert called == []
         assert "still ran after the backend closed" not in caplog.text

@@ -189,7 +189,7 @@ def test_the_next_calls_404_after_a_line_then_a_kill_is_not_self_contradictory(
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)
+    s.prover.prover_end_state.seen_alive(0)
 
     def step(*_a: Any, **_k: Any) -> Any:
         world.cur.die(137, lines=(W.ROS,))  # the line, then the kill (no OOM-kill count rise)

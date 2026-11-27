@@ -164,9 +164,9 @@ def _real(sm: Any, lease: str) -> Any:
                            dependency_key="k", wrapper_theory=None, session_field="HOL",
                            backend=_Backend(), task_group="default")
     s.acquire_lease(lease)
-    s.fill_probe_at_command = lambda *a, **k: (time.sleep(1.0) or {  # type: ignore[method-assign]
+    s.fill_queries.fill_probe_at_command = lambda *a, **k: (time.sleep(1.0) or {  # type: ignore[method-assign]
         "ok": True, "subgoals": 1, "goal": "A", "shape": "atom", "split": 1, "try0": ""})
-    s.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
         "found": True, "subgoals": 1, "results": ["No proof found"]}
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
@@ -204,7 +204,7 @@ def test_g3_a_probe_past_the_cancel_wait_is_said_and_its_helper_released_later(m
 
         monkeypatch.setattr(fill_stages, "acquire_siblings", one_helper)
         cmds = [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, col=12), _cmd(2, "lemma", 2), _cmd(3, "sorry", 2, col=12)]
-        sm.start_fill(primary, text="lemma a: A sorry\nlemma b: B sorry\n", commands=cmds, timeout_s=30,
+        sm.fill.start_fill(primary, text="lemma a: A sorry\nlemma b: B sorry\n", commands=cmds, timeout_s=30,
                       max_total_s=600, provers="", try0_s=30, nitpick_s=60, parallel=2)
         await asyncio.sleep(0.2)
         assert primary.in_use and helper.in_use  # both probes run
@@ -239,6 +239,7 @@ def _split_session(replies: Dict[Any, Any], probes: Dict[int, Dict[str, Any]], r
     from test_fill_job import _Session  # pylint: disable=import-outside-toplevel
 
     class _SplitSession(_Session):
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         def __init__(self) -> None:
             super().__init__(replies)
             self.loaded: list = []
@@ -250,6 +251,9 @@ def _split_session(replies: Dict[Any, Any], probes: Dict[int, Dict[str, Any]], r
 
         def _release_request(self) -> None:
             self.active -= 1
+
+        def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+            pass
 
         @property
         def in_use(self) -> bool:
@@ -282,10 +286,10 @@ def run_split_job(session: Any, text: str, cmds: list) -> Dict[str, Any]:
     mgr = _JobMgr()
 
     async def go() -> Any:
-        job = mgr.start_fill(session, text=text, commands=cmds, timeout_s=20, max_total_s=600,
+        job = mgr.fill.start_fill(session, text=text, commands=cmds, timeout_s=20, max_total_s=600,
                              provers="", try0_s=5, nitpick_s=0)
         await asyncio.wait_for(job.task, 10.0)
-        return mgr.fill_status(session.session_id)
+        return mgr.fill.fill_status(session.session_id)
 
     return asyncio.run(go())
 

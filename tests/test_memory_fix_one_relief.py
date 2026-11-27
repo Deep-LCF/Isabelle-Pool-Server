@@ -103,7 +103,7 @@ def test_the_sweeps_relief_skips_while_a_create_relieves():
     t1.start()
     time.sleep(0.1)
     t0 = time.time()
-    got = sm._relieve_memory_pressure("sweep")
+    got = memory_plan.relieve_unless_running(sm, "sweep", "sweep")
     took = time.time() - t0
     t1.join()
     assert got is None and took < 0.1 and big.closed and not small.closed, (got, took, log)
@@ -115,9 +115,9 @@ def test_the_sweeps_relief_runs_when_nothing_else_does():
     sm = _manager(reading, log)
     big, small = _Idle(3000, reading, log), _Idle(2000, reading, log)
     _add(sm, big, small)
-    got = sm._relieve_memory_pressure("sweep")
+    got = memory_plan.relieve_unless_running(sm, "sweep", "sweep")
     assert got is not None and big.closed and not small.closed, log
-    assert not sm.relief_lock._is_owned()  # released after the pass
+    assert not sm.memory_policy.relief_lock._is_owned()  # released after the pass
 
 
 def test_a_create_cancelled_before_the_lock_was_free_does_nothing_once_it_has_it():
@@ -128,13 +128,13 @@ def test_a_create_cancelled_before_the_lock_was_free_does_nothing_once_it_has_it
     _add(sm, big)
 
     async def go() -> None:
-        sm.relief_lock.acquire()  # another admission or relief holds it
+        sm.memory_policy.relief_lock.acquire()  # another admission or relief holds it
         a = asyncio.create_task(sm._create_session(["Main"], "HOL", lease_id="A"))
         await asyncio.sleep(0.2)
         a.cancel()
         with pytest.raises(asyncio.CancelledError):
             await a
-        sm.relief_lock.release()
+        sm.memory_policy.relief_lock.release()
         await asyncio.sleep(0.3)  # the cancelled create's thread gets the lock now
 
     asyncio.run(go())
@@ -144,7 +144,7 @@ def test_a_create_cancelled_before_the_lock_was_free_does_nothing_once_it_has_it
 def test_the_relief_lock_is_a_public_reentrant_lock_of_the_manager():
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
     sm = SessionManager()
-    lock = sm.relief_lock
+    lock = sm.memory_policy.relief_lock
     assert lock.acquire(blocking=False)
     try:
         assert lock.acquire(blocking=False)  # reentrant: the admission's relief takes it again

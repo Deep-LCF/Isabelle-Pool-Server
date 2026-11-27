@@ -6,6 +6,8 @@ GC and JVM-step tests went with the plan's counted closes, L1 and the JVM step.)
 """
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import time
 import uuid
@@ -14,7 +16,9 @@ from typing import Any, Dict, List, Optional
 import pytest
 
 from server.app.memory import memory_monitor as mm
+from server.app.memory import memory_plan
 from tests.test_memory_batch3 import _FakeGateway, _FakeRaw, _monitor
+from tests.prover_fakes import prover_of
 
 MB = 1024 * 1024
 LIMIT_MB = 14336  # 85 %: 12185.6 MB; the floor 512 MB
@@ -31,6 +35,7 @@ class _NoWaitGateway(_FakeGateway):
 class _Idle:
     """An idle pool session whose close returns after its prover's exit: the reading has dropped
     by its RSS when ``close`` returns (measured, MEASURE.md; M1)."""
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
 
     def __init__(self, rss_mb: float, reading: Dict[str, float], *, leased: bool = False,
                  in_use: bool = False, fail_close: bool = False) -> None:
@@ -70,7 +75,7 @@ def _manager(monkeypatch: Any, reading: Dict[str, Any], pool_size: int = 24) -> 
     sm.memory_management_enabled = True
     sm.pool_size = pool_size
     sm.gateway = _NoWaitGateway()
-    sm._ensure_gateway = lambda: None  # type: ignore[method-assign]  # pylint: disable=protected-access
+    sm.gateway_life.ensure = lambda: None  # type: ignore[method-assign]  # pylint: disable=protected-access
 
     class _Thy:
         created_files: list = []
@@ -103,7 +108,7 @@ def _admitted(got: Any) -> bool:
 
 
 def _said(sm: Any, field: str = "HOL") -> Dict[str, Any]:
-    return sm.memory_facts(sm.memory.read())["admission"]["sessions"][field]
+    return sm.memory_policy.memory_facts(sm.memory.read())["admission"]["sessions"][field]
 
 
 # --- (1) M1: no credit anywhere; a completed close is already in the reading ---------------------
@@ -117,7 +122,7 @@ def test_b0_1_a_create_right_after_a_completed_close_decides_on_the_fresh_readin
     reading: Dict[str, Any] = {"mb": 12000.0}
     sm = _manager(monkeypatch, reading)
     s = _Idle(2500, reading, leased=True)  # rss_bytes kept from before the reset (MEM7-1)
-    s.rss_bytes = 2500 * MB
+    s.prover.rss_bytes = 2500 * MB
     _add(sm, s)
     reading["mb"] = 12000.0  # the old prover left at the reset; the new one holds 1000 MB
     with sm._lock:  # pylint: disable=protected-access
@@ -183,7 +188,7 @@ def test_b2_mem7_3_a_close_that_fails_to_stop_its_prover_means_no_second_close(m
     s2 = _Idle(1500, reading)
     s1.last_activity, s2.last_activity = time.time() - 60, time.time() - 30
     _add(sm, s1, s2)
-    sm._relieve_memory_pressure("test")  # pylint: disable=protected-access
+    memory_plan.relieve_unless_running(sm, "test", "sweep")  # pylint: disable=protected-access
     assert s1.closed and not s2.closed
 
 
@@ -196,7 +201,7 @@ def test_b2_the_relief_waits_for_the_close_and_reads_once_after_it(monkeypatch):
     s1, s2 = _Idle(2000, reading), _Idle(1500, reading)
     s1.last_activity, s2.last_activity = time.time() - 60, time.time() - 30
     _add(sm, s1, s2)
-    sm._relieve_memory_pressure("test")  # pylint: disable=protected-access
+    memory_plan.relieve_unless_running(sm, "test", "sweep")  # pylint: disable=protected-access
     assert s1.closed and not s2.closed  # 11000 MB after s1: admitted (85 % is 12185.6)
     assert (importlib.util.find_spec("server.app.services") is None  # the package went too
             or importlib.util.find_spec("server.app.services.prover_exit") is None)

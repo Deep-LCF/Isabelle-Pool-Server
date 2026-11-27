@@ -4,6 +4,8 @@ facts as fields; the Isar retry's own memory error is the row's;
 a split-pass reload that timed out ends the pass."""
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import time
 import uuid
@@ -21,6 +23,7 @@ from server.app.smallstep.internal_models import SmallStepExecuteResult
 from tests.test_fill_stages import _Manager, _Session, _job, run
 from tests.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
 from tests.test_prover_death_routes import EVENTS, Event, Prover, _manager, _session
+from tests.prover_fakes import prover_of
 
 
 def test_a_fill_helper_whose_prover_died_in_its_load_is_discarded_not_pooled() -> None:
@@ -49,7 +52,7 @@ def test_a_fill_helper_whose_prover_died_in_its_load_is_discarded_not_pooled() -
                          "max_total_s": 60.0, "text": "theory T imports Main begin\nend\n",
                          "cancelled": False, "session_id": SID, "stopped_by": None,
                          "error": None, "own_memory_error": None, "memory_scope": None})()
-    out = asyncio.run(st.acquire_siblings(sm, job, own, 1))
+    out = asyncio.run(st.acquire_siblings(sm.fill, job, own, 1))
     assert out == [] and released == [], released
     assert helper.session_id not in sm._lru  # pylint: disable=protected-access
     assert "killed by signal 9" in str(sm.missing(helper.session_id)), str(sm.missing(helper.session_id))
@@ -102,7 +105,17 @@ def test_a_split_reload_that_timed_out_ends_the_pass(monkeypatch: Any) -> None:
     r.replacement = fill_splits.split_skeleton(2)
 
     class S:
+        prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
         last_chunk_report = None
+
+        def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+            pass
+
+        def _release_request(self) -> None:
+            pass
+
+        def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+            pass
 
         def load_document(self, text: str, thy: Any, imports: Any, timeout: Any, report: Any) -> Any:
             self.last_chunk_report = {"report": {"timed_out": True, "commands": [
@@ -130,7 +143,17 @@ def test_a_split_reload_that_timed_out_with_its_record_read_says_no_unread(
     r.replacement = fill_splits.split_skeleton(2)
 
     class S:
+        prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
         last_chunk_report = None
+
+        def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+            pass
+
+        def _release_request(self) -> None:
+            pass
+
+        def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+            pass
 
         def store_lines_since(self, _since: float) -> Any:
             return []  # Poly/ML's record read: no out-of-store line
@@ -151,15 +174,15 @@ def test_a_split_pass_that_ran_says_no_end() -> None:
 
 
 def _fill_methods(s: Any) -> None:
-    s.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
         "found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
-    s.fill_check_at_command = lambda *a, **k: {  # type: ignore[method-assign]
+    s.fill_queries.fill_check_at_command = lambda *a, **k: {  # type: ignore[method-assign]
         "checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}
 
     def no_probe(*_a: Any, **_k: Any) -> Any:
         raise RuntimeError("no probe in this fake")
 
-    s.fill_probe_at_command = no_probe  # type: ignore[method-assign]
+    s.fill_queries.fill_probe_at_command = no_probe  # type: ignore[method-assign]
 
 
 def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
@@ -187,7 +210,7 @@ def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
                                 dependency_key="k", wrapper_theory=None, session_field="HOL",
                                 backend=W.Backend(help_world), task_group="default")
     helper.acquire_lease("lease-h")
-    helper.record_pid("2000")
+    helper.prover.record_pid("2000")
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[helper.session_id] = helper  # pylint: disable=protected-access
 
@@ -206,13 +229,13 @@ def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
     sm.slots.max_slots = 4
 
     async def go() -> Any:
-        job = sm.start_fill(own, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        job = sm.fill.start_fill(own, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                             max_total_s=60, provers="", parallel=2, isar=False, split=False)
         for _ in range(300):
             await asyncio.sleep(0.02)
             if job.status not in ("queued", "running"):
                 break
-        return sm.fill_status(own.session_id)
+        return sm.fill.fill_status(own.session_id)
 
     body = asyncio.run(go())
     assert helper.session_id not in sm._lru  # pylint: disable=protected-access  # dropped
@@ -231,7 +254,7 @@ def _hosted(sm: Any, world: Any, sid: Any = None, lease: str = "lease-h") -> Any
                            loaded_theories=["x"], dependency_key="k", wrapper_theory=None,
                            session_field="HOL", backend=W.Backend(world), task_group="default")
     s.acquire_lease(lease)
-    s.record_pid(str(world.cur.pid))
+    s.prover.record_pid(str(world.cur.pid))
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
     return s
@@ -255,12 +278,12 @@ def _on_step(s: Any, then: Any) -> None:
         then()
         return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
 
-    s.sledgehammer_at_command = hammer  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = hammer  # type: ignore[method-assign]
 
 
 def _until_over(sm: Any, own: Any, **kw: Any) -> Any:
     async def go() -> Any:
-        job = sm.start_fill(own, timeout_s=5, max_total_s=60, provers="", isar=False,
+        job = sm.fill.start_fill(own, timeout_s=5, max_total_s=60, provers="", isar=False,
                             split=False, **kw)
         for _ in range(300):
             await asyncio.sleep(0.02)
@@ -343,7 +366,7 @@ def test_a_helpers_memory_death_in_a_step_stops_the_job_memory_error(monkeypatch
     _on_step(own, lambda: time.sleep(0.3))  # the own session's step lives
     _on_step(helper, lambda: help_world.cur.die(1, (W.ROS, W.FTR)))  # the helper's dies of memory
     _until_over(sm, own, text=text, commands=commands, parallel=2)
-    body = sm.fill_status(own.session_id)
+    body = sm.fill.fill_status(own.session_id)
     assert body["stopped_by"] == "memory_error" and body.get("memory_scope") == "prover_cap", body
 
 

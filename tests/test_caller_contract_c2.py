@@ -20,13 +20,11 @@ from server.app.errors import (GatewayUnavailable, PoolExhausted, Retry, Session
                                SessionNotFound, SessionStartError, State)
 from server.app.gateway.backend_waits import java_error_line
 from server.app.smallstep.import_coverage import HEADER_FAILED_PREFIX, as_header_failed
-from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
+from server.app.sessions.session_manager import SessionManager
 
 
 def _mgr() -> Any:
-    m = SessionManagerHelpersMixin.__new__(SessionManagerHelpersMixin)
-    m._lock, m._lru = threading.Lock(), {}  # pylint: disable=protected-access
-    return m
+    return SessionManager()
 
 
 def test_g22_an_ended_session_says_when_and_why() -> None:

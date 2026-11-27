@@ -60,7 +60,7 @@ def test_f12_a_split_leaf_dropped_by_the_final_load_closes_its_split_again() -> 
 
     from tests.test_round2_fixes6_a3 import Sess  # pylint: disable=import-outside-toplevel
     sess = Sess({}, [SPLIT_LOADED, SPLIT_AGAIN])
-    asyncio.run(fill_final.run(tir._FMgr(), job, sess))  # pylint: disable=protected-access
+    asyncio.run(fill_final.run(tir._FMgr().fill, job, sess))  # pylint: disable=protected-access
     body = job.to_dict()
     assert leaves[1].outcome == "error" and leaves[1].confirmed is False
     assert "Failed to finish proof" in str(leaves[1].reason)

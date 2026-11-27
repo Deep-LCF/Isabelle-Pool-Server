@@ -65,7 +65,7 @@ async def build_heap(
                 f"was started: poll GET /api/v1/heaps/{request.task_group}/{request.project}"
             )
         try:  # on the admission threads, bounded (round 2 decision 4 (b))
-            await session_manager.build_admit("heap", within=Heap.ADMISSION_WAIT_S)
+            await session_manager.memory_policy.build_admit("heap", within=Heap.ADMISSION_WAIT_S)
         except asyncio.TimeoutError:
             raise Refused(409, "heap_busy", (
                 f"the memory admission check (is there room for another build?) did not finish "
@@ -75,7 +75,8 @@ async def build_heap(
                 check=MEMORY_CHECK) from None  # B2
         entry = await heap_pool.build(
             request.task_group, request.project, request.session_name,
-            built_by=request.task_group, admit=lambda: session_manager.build_admit("heap"),
+            built_by=request.task_group,
+            admit=lambda: session_manager.memory_policy.build_admit("heap"),
         )
         return heap_entry_response(entry)
 

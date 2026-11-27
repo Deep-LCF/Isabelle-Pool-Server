@@ -12,6 +12,8 @@ a release, a close, the reap, a memory stop) leaves each row's verdict as it was
 """
 from __future__ import annotations
 
+import collections
+
 import asyncio
 import concurrent.futures
 import threading
@@ -20,7 +22,7 @@ from typing import Any, Dict, List
 
 from server.app.fill import fill_final, fill_results, fill_stages
 from server.app.fill import fill_sorries as fs
-from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
+from server.app.sessions.session_manager import SessionManager
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job
 from tests.test_fill_sorry_fix2 import _ans, _chain
@@ -41,21 +43,22 @@ class _GoneMgr(tir._FMgr):  # pylint: disable=protected-access
     """The fill fake manager with the real discard_dead / note_ended / missing (G18, J11b)."""
 
     ENDED_KEEP = 2000
-    discard_dead = SessionManagerHelpersMixin.discard_dead
-    note_ended = SessionManagerHelpersMixin.note_ended
-    missing = SessionManagerHelpersMixin.missing
+    discard_dead = SessionManager.discard_dead
+    note_ended = SessionManager.note_ended
+    missing = SessionManager.missing
 
     def __init__(self) -> None:
         super().__init__()
         self._lock = threading.Lock()
         self._lru: Dict[Any, Any] = {}
+        self._ended: Dict[Any, Any] = collections.OrderedDict()  # the pool's ended records
         self.gateway = None  # the pool's gateway (the poisoned discard reads its end)
 
 
 def _register(mgr: _GoneMgr, sess: Any) -> None:
     sess.lease_id = "L"
     sess.close = lambda: None
-    sess.ml_pid = None
+    sess.prover.ml_pid = None
     mgr._lru[sess.session_id] = sess  # pylint: disable=protected-access
 
 
@@ -108,7 +111,7 @@ def test_r1b_a_prover_death_in_the_final_load_confirms_nothing() -> None:
 
     def load(text: str, *a: Any, **k: Any) -> Any:
         out = plain(text, *a, **k)
-        mids.append(holder["mgr"].fill_status(sess.session_id))  # during the final load
+        mids.append(holder["mgr"].fill.fill_status(sess.session_id))  # during the final load
         holder["mgr"].discard_dead(sess.session_id, "prover_died")  # the hook's discard (dead prover)
         return out
 
@@ -154,7 +157,7 @@ def test_r10_a_delete_waiting_for_the_job_s_end_returns_once_a_discard_ended_it(
         job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
         await _until(lambda: job.final_phase)
         t0 = time.time()
-        cancelled = await mgr.cancel_job(sess.session_id, sess, final=True)
+        cancelled = await mgr.fill.cancel_job(sess.session_id, sess, final=True)
         return time.time() - t0, cancelled, job
 
     fill_stages.job_wait_s = lambda job: 0.5  # type: ignore[assignment]

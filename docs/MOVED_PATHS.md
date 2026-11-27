@@ -37,6 +37,26 @@ split `API_models.py` by route module.
 | `server/app/dependencies.py` (`get_session_manager`, `get_heap_pool`) | `server/app/api/v1/deps.py` (step 11) |
 | `server/app/api/v1/schemas/API_models.py` | split by route module (step 11), in `server/app/api/v1/schemas/`: `session_models.py` (`SessionCreateRequest`, `SessionAcquireRequest`, `SessionResponse`, `SessionAcquireResponse`), `execution_models.py` (`CommandRequest`, `EnterTheoryRequest`, `DocumentLoadRequest`, `DocumentLoadResponse`, `OracleRow`, `FailedProofRow`, `CommandResponse`, `CommandMessage`, `CommandStatus`, `ChunkVerifyRequest`, `ChunkVerifyResponse`, `BigStepTheoryRequest`, `ParseTheoryHeaderRequest`, `ParseTheoryHeaderResponse`, and the shared descriptions `_USED_SORRY`, `_FAILED_PROOFS`, `_ORACLES`, `_ML_MODE`, `PROVER_*`), `inspection_models.py` (`ProofStateResponse`, `FactsResponse`, `DiagnosticRequest`, `DiagnosticResponse`), `positional_models.py` (`Position`, `CommandRange`, `LocatedCommand`, `CommandAtLineResponse`, `GoalsResponse`, `HoverResponse`, `DefinitionTarget`, `DefinitionResponse`), `checkpoint_models.py` (`StateCheckpoint`); its validators `_opt_safe_name`, `_opt_project`, `_opt_imports`, `_opt_theory_name`: `field_validators.py` (`opt_safe_name`, ...); its re-exports of the heap and sledgehammer models removed (they are in `heap_models.py`, `automation_models.py`) |
 
+## Python: members moved to components (phase 2, branch `restructure-phase2`)
+
+Phase 2 replaced the mixins by components held by their host (CLAUDE.md, "Code organisation":
+composition, not mixins). File names stayed; a moved member keeps its name unless the table says
+otherwise, and is reached through its component.
+
+| Old | New |
+|---|---|
+| `BackendReaperMixin` (`server/app/gateway/backend_reaper.py`): `create_tracked_backend`, `abandon_backend`, `abandon_backend_soon`, `close_unregistered_soon`, `reap_orphan_backends`, `REAP_CALL_TIMEOUT_S` | `BackendReaper`, `SessionManager.reaper` (`begin_backend_create`, `end_backend_create` stay pool methods, with `creating`, `live_tags`) |
+| `AtpAttributionMixin` (`server/app/memory/atp_attribution.py`): `sample_sledgehammer_rss`, `track_sledgehammer` | `AtpAttribution`, `SessionManager.atp` |
+| `MemoryPolicyMixin` (`server/app/memory/memory_policy.py`): `memory_facts`, `admission_facts`, `admits_build`, `sample_sessions_rss`, `rss_totals`, `builds_in_flight`, `create_refused`, `log_capacity_warnings`, `require_memory_for_build`, `build_admit`, `_admission_executor`; the manager's `relief_lock`; `memory_plan`'s `_create_turn`; `memory_error._oom_rose` and the manager's `_oom_kills_seen` | `MemoryPolicy`, `SessionManager.memory_policy` (`relief_lock`, `create_lock()`, `oom_rose()`, `oom_kills_seen`); the hosts' Protocols: `server/app/memory/memory_host.py` |
+| `FillJobMixin` (`server/app/fill/fill_sorries.py`): `fill_job`, `start_fill`, `cancel_job`, `forget_job`, `mark_job_memory_error`, `cancel_job_nowait`, `queue_wait_s`, `fill_status`, `_run_fill`, `_end_fill`, `_close_job`, `_run_split_pass`, `_run_step`; `_fill_jobs` | `FillJobs`, `SessionManager.fill` (`_jobs`); its host: `FillHost` |
+| `SessionManagerHelpersMixin` (`server/app/sessions/session_manager_helpers.py`, removed): `sweep_interval`, `cleanup_idle_sessions`, `_stop_overdue_kept_runs`, `cleanup_once`, `start_cleanup_task`; the manager's `_cleanup_task` | `Sweep` (`server/app/sessions/sweep.py`), `SessionManager.sweep`: `interval`, `run`, `_stop_overdue_kept_runs`, `cleanup_once`, `start`, `stop` (`_task`) |
+| `SessionManagerHelpersMixin`: `_ensure_gateway`, `create_raw_backend`, `gateway_alive`, `_recover_gateway_locked`, `_ALIVE_PROBE_CACHE_S`, `_alive_probe`, `_alive_probe_ts`; `_gateway_lock`, `_factory_call` | `GatewayLife` (`server/app/sessions/gateway_life.py`), `SessionManager.gateway_life`: `ensure`, `create_raw_backend`, `alive`, `recover_locked` |
+| `SessionManagerHelpersMixin`: `note_ended`, `pop_ended_locked`, `missing`, `discard_dead`, `ENDED_WHY`, `start_failed`, `_where`, the normalizers, `build_dependency_key`, `_build_wrapper_theory_name`, `list_sessions`, `get_lru_info`; `_relieve_memory_pressure` | `SessionManager` itself (`server/app/sessions/session_manager.py`); `_relieve_memory_pressure` removed (the sweep calls `memory_plan.relieve_unless_running`) |
+| `SessionFillMixin` (`server/app/fill/fill_queries.py`): `sledgehammer_at_command`, `fill_probe_at_command`, `fill_check_at_command`, `fact_records` | `FillQueries`, `MemoryAwareSession.fill_queries` (each a `_Isabelle_Session.backend_call`) |
+| `SessionMemoryMixin` (`server/app/memory/session_memory.py`): the prover's fields (`ml_pid` … `prover_end_state`) and methods (`record_pid` … `memory_fields`); `forget_prover`; `_init_memory` | `ProverMemory`, `MemoryAwareSession.prover` (`forget`; `__init__`) |
+| `ScratchPoolMixin` (`mcp_servers/lsp/scratch.py`): `scratch_key`, `acquire_scratch`, `scratch_session`, `with_scratch`, `release_scratch`, `retire_idle_scratch`, `drop_scratch`, `end_scratch` and their state | `ScratchPool`, `LspPool.scratch`; its host: `ScratchHost` |
+| `GymClientMixin` (`mcp_servers/common/client.py`) | `GymPool`, the base class of `LspPool` and `SessionPool` |
+
 ## Scala (`server/repl/src/main/scala/repl/`, `package repl` kept)
 
 | Old file | New folder |

@@ -16,7 +16,7 @@ from typing import Any, Optional
 import pytest
 
 from server.app.gateway.repl_backend_gateway import ReplBackendGatewayProcess
-from server.app.sessions import session_manager_helpers as helpers
+from server.app.sessions import gateway_life
 from server.app.sessions.session_manager import SessionManager
 
 
@@ -117,8 +117,8 @@ def test_the_cause_reaches_every_ended_sessions_why(monkeypatch):
     s = tir._session(sm)  # pylint: disable=protected-access
     cause = "the gateway JVM ran out of memory (thread \"x\" died: java.lang.OutOfMemoryError)"
     sm.gateway = _Dead(cause)
-    monkeypatch.setattr(helpers, "ReplBackendGatewayProcess", lambda **kw: _Dead("new"))
-    sm._ensure_gateway()  # pylint: disable=protected-access
+    monkeypatch.setattr(gateway_life, "ReplBackendGatewayProcess", lambda **kw: _Dead("new"))
+    sm.gateway_life.ensure()  # pylint: disable=protected-access
     why = str(sm.missing(s.session_id))
     assert f"the server restarted its gateway ({cause})" in why, why
     assert "out of memory or unresponsive" not in why
@@ -129,11 +129,11 @@ def test_the_cause_reaches_a_fill_jobs_record():
     sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
 
     async def go() -> None:
-        sm.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                       max_total_s=60, provers="")
         await asyncio.sleep(0.05)
         sm.gateway = None
-        sm._recover_gateway_locked("the gateway JVM exited with code 3")  # pylint: disable=protected-access
+        sm.gateway_life.recover_locked("the gateway JVM exited with code 3")  # pylint: disable=protected-access
         await asyncio.sleep(0.5)
 
     asyncio.run(go())

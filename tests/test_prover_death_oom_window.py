@@ -79,11 +79,11 @@ def test_an_oom_kill_of_another_process_while_the_prover_lived_is_not_its_own(
 def test_the_sweep_judges_a_kernel_kill_against_its_last_sighting(monkeypatch: Any) -> None:
     world, sm, s = _setup(monkeypatch)
     s.release_lease()
-    sm.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
-    asyncio.run(sm.cleanup_once())  # the sweep sees the prover alive
+    sm.reaper.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
+    asyncio.run(sm.sweep.cleanup_once())  # the sweep sees the prover alive
     assert uuid.UUID(W.SID) in sm._lru  # pylint: disable=protected-access
     world.cur.die(137, oom=True)
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     assert uuid.UUID(W.SID) not in sm._lru  # pylint: disable=protected-access
     gone = sm.missing(uuid.UUID(W.SID))
     assert "OOM-kill count" in str(gone), str(gone)
@@ -121,6 +121,6 @@ def test_a_session_is_seen_alive_at_its_start(monkeypatch: Any) -> None:
     sm.memory.oom_kills = lambda: 7  # type: ignore[method-assign]
     session = asyncio.run(sm._create_session(["Main"], "HOL", lease_id="L"))  # pylint: disable=protected-access
     try:
-        assert session.prover_end_state.oom_seen == 7
+        assert session.prover.prover_end_state.oom_seen == 7
     finally:
         session.close()

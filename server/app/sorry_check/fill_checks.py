@@ -28,7 +28,7 @@ lemma verdicts of the final load). The known limits: ``client.fill_limits.FILL_C
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, NamedTuple, Optional, TypeVar
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Protocol, TypeVar
 
 from server.app.gateway.backend_waits import java_error_line, reraise_poisoned
 from server.app.core.budgets import fill_check_s
@@ -41,6 +41,13 @@ UNNAMED_SORRY = "a sorry that Isabelle's record cannot name (for example `f.simp
 S = TypeVar("S")  # fill_model.StepResult (the fill job is a layer above the sorry check)
 
 
+class _CheckQuery(Protocol):  # pylint: disable=too-few-public-methods
+    """The session's check of a found proof (``fill.fill_queries.FillQueries``, a layer above)."""
+
+    def fill_check_at_command(self, index: int, text: str, check_s: int = 10,
+                              http_timeout: Optional[float] = None) -> Dict[str, Any]: ...
+
+
 # --------------------------------------------------------- in the operation's thread
 
 
@@ -49,7 +56,8 @@ def run_check(session: Any, host_index: int, text: str, timeout_s: float) -> Dic
     after the step that found the proof. A poisoned session still ends the job (SRV-28); any
     other failure is a check that could not run."""
     try:
-        return dict(session.fill_check_at_command(int(host_index), str(text), fill_check_s(timeout_s)))
+        queries: _CheckQuery = session.fill_queries
+        return dict(queries.fill_check_at_command(int(host_index), str(text), fill_check_s(timeout_s)))
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
         return {"checked": False, "error": java_error_line(exc)}

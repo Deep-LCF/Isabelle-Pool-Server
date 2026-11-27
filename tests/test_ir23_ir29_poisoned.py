@@ -19,10 +19,11 @@ from typing import Any, List
 import pytest
 
 from server.app.errors import SessionPoisoned
-from server.app.sessions import session_manager_helpers
+from server.app.sessions import sweep
 from server.app.fill import fill_sorries
 from server.app.gateway.backend_waits import POISONED_TEXT
 from server.app.errors import ERROR_KIND_SESSION_POISONED
+from server.app.fill.fill_sorries import FillJobs
 from server.app.sessions.session_manager import SessionManager
 from server.app.sessions.session_class import MemoryAwareSession
 
@@ -67,8 +68,7 @@ def test_ir23_the_route_discards_the_session_on_that_call(api: Any) -> None:  # 
 
 
 def _manager(*sessions: Any) -> Any:
-    mgr = SessionManager.__new__(SessionManager)
-    mgr._lock = threading.Lock()  # pylint: disable=protected-access
+    mgr = SessionManager()
     mgr._lru = OrderedDict((s.session_id, s) for s in sessions)  # pylint: disable=protected-access
     mgr.idle_timeout, mgr.max_lease_age = 3600.0, 3600.0
     mgr.memory_management_enabled = False
@@ -92,9 +92,9 @@ def test_ir29_the_sweep_discards_a_released_poisoned_session(monkeypatch: pytest
     s = _session(MemoryAwareSession)
     s.poisoned = True
     seen: List[str] = []
-    monkeypatch.setattr(session_manager_helpers, "discard_state_unknown",
+    monkeypatch.setattr(sweep, "discard_state_unknown",
                         lambda sess, m, why: seen.append(why))
-    asyncio.run(_manager(s).cleanup_once())
+    asyncio.run(_manager(s).sweep.cleanup_once())
     assert seen == ["poisoned and released"]
 
 

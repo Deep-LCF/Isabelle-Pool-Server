@@ -2,6 +2,8 @@
 tests (F1-F3, F6 M6c) went with the GC pass (the memory round, sub-decision ②)."""
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import asyncio
 import time
 from typing import Any, List
@@ -56,9 +58,10 @@ class _RawLines:
 
 
 def test_f4_the_entry_keeps_the_lines_own_time_and_is_recorded_once():
-    from server.app.memory.session_memory import SessionMemoryMixin  # noqa: PLC0415
+    from server.app.memory.session_memory import ProverMemory  # noqa: PLC0415
     safety_net.reset()
-    s = SessionMemoryMixin.__new__(SessionMemoryMixin)
+    s = SimpleNamespace(status=None)  # a session stand-in, with its prover's memory
+    s.prover = ProverMemory(s)
     s.session_id = "sess-1"
     s.backend = type("B", (), {"raw": _RawLines("1700000000000\tRun out of store - interrupting threads")})()
     assert prover_records.read_store(s, 1.0).line == "Run out of store - interrupting threads"
@@ -127,24 +130,25 @@ def _dead_prover(s: Any, tmp_path: Any, monkeypatch: Any) -> None:
     from server.app.memory import memory_monitor as mm  # noqa: PLC0415
     (tmp_path / "proc-empty").mkdir()
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
-    s.record_pid("999"); s.record_heap("size_heap=1")  # pid known, process gone
+    s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")  # pid known, process gone
 
 
 def test_f6_m2a_a_line_from_before_the_call_does_not_count(api):  # noqa: F811
     s, _other, mgr = _two_clients("ok")
     before = time.time() - 60
-    s.store_lines_since = lambda since: [STORE] if since <= before else []  # type: ignore
+    s.prover.store_lines_since = lambda since: [STORE] if since <= before else []  # type: ignore
     s.canned_step = PLAIN
     r = _step(api(mgr))
     assert r.status_code == 200 and r.json()["success"] is False, r.json()  # a plain failure
 
 
 def test_f6_m2b_the_jvm_is_asked_in_milliseconds():
-    from server.app.memory.session_memory import SessionMemoryMixin  # noqa: PLC0415
-    s = SessionMemoryMixin.__new__(SessionMemoryMixin)
+    from server.app.memory.session_memory import ProverMemory  # noqa: PLC0415
+    s = SimpleNamespace(status=None)  # a session stand-in, with its prover's memory
+    s.prover = ProverMemory(s)
     raw = _RawLines("")
     s.backend = type("B", (), {"raw": raw})()
-    assert s.store_lines_since(1700000000.5) == [] and raw.asked == [1700000000500]
+    assert s.prover.store_lines_since(1700000000.5) == [] and raw.asked == [1700000000500]
 
 
 def test_f6_m2c_a_failed_chunk_whose_prover_printed_the_line_is_a_memory_error(api):  # noqa: F811

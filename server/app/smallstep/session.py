@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 import time
@@ -14,7 +15,7 @@ from server.app.errors import Refused, Retry, SessionError, SessionLeaseError, S
 from server.app.gateway.backend_waits import (
     budget_wait_s, call_backend, java_error_line, probe_budget_ms, probe_wait_s, read_wait_s,
     report_call_wait_s, reraise_poisoned)
-from server.app.smallstep import kept_runs
+from server.app.smallstep import clean_start, kept_runs
 from server.app.core import budgets
 from server.app.gateway.threaded_backend import T, ThreadedBackend
 from server.app.gateway.repl_backend_gateway import EnvStateID, ReplResult
@@ -89,6 +90,11 @@ class _Isabelle_Session:
         self.entered_thy = ""
         self._active_requests = 0
         self._active_requests_lock = threading.Lock()
+        # an operation waits for a sledgehammer slot (session_ops.start_op; mid_operation)
+        self.waiting_for_slot = False
+        # a fill job runs on the session until its task ends (session_ops.mark_fill_job)
+        self.fill_job_active = False
+        self.fill_job_task: Optional["asyncio.Task[Any]"] = None
 
         # Exclusive-lease support: when a session is leased, only the
         # holder (identified by lease_id) may use it. The pool's lookup
@@ -107,7 +113,17 @@ class _Isabelle_Session:
     def _call_backend(self, fn: Callable[[], T], timeout: Optional[float] = None) -> T:
         return call_backend(self.backend, self.session_id, fn, timeout, session=self)  # backend_waits.py
 
-    def update_activity(self):
+    def backend_call(self, fn: Callable[[], T], timeout: Optional[float] = None) -> T:
+        """One backend call as a request on this session: its activity time, its request count
+        (``in_use``) while it runs, and the worker's bounded wait (``_call_backend``)."""
+        self.update_activity()
+        self._acquire_request()
+        try:
+            return self._call_backend(fn, timeout=timeout)
+        finally:
+            self._release_request()
+
+    def update_activity(self) -> None:
         self.last_activity = time.time()
 
     def is_idle(self, timeout: float = Timeouts.IDLE_DEFAULT, now: Optional[float] = None) -> bool:
@@ -131,6 +147,10 @@ class _Isabelle_Session:
     def _release_request(self) -> None:
         with self._active_requests_lock:
             self._active_requests = max(0, self._active_requests - 1)
+
+    def in_use_changed(self) -> None:
+        """An operation started or ended on the session (``session_ops``). The pool's session
+        class ranks its prover for the OOM killer here (``MemoryAwareSession``)."""
 
     @property
     def leased(self) -> bool:
@@ -348,16 +368,15 @@ class _Isabelle_Session:
         return result
 
     def _reset_bookkeeping(self) -> None:
-        """Clear all per-session Python-side bookkeeping after a backend reset."""
+        """Clear all per-session Python-side bookkeeping after a backend reset; the reset also
+        settles a new lease's owed reset (``clean_start.settled``)."""
         self.command_history.clear()
         self.checkpoints.clear()
         self.verified_theories.clear()
         self.entered_thy = ""
         self.last_chunk_report = None
         self._loaded_text = None
-        forget = getattr(self, "forget_prover", None)  # new ML process after reset
-        if forget is not None:
-            forget()
+        clean_start.settled(self)
 
     @staticmethod
     def _ends_with_theory_end(text: str) -> bool:
@@ -882,7 +901,7 @@ class _Isabelle_Session:
         finally:
             self._release_request()
 
-    def close(self):
+    def close(self) -> None:
         if not self._closed:
             with logging_context(session_id=self.session_id, field=self.field):
                 try:

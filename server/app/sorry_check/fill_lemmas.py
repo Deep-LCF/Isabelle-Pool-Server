@@ -32,7 +32,7 @@ read once, after the final load.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Protocol, Tuple
 
 from server.app.strict import strict_steps
 from server.app.gateway.backend_waits import java_error_line, probe_budget_ms, reraise_poisoned
@@ -72,14 +72,22 @@ class Records(NamedTuple):
     names: Optional[Dict[int, List[str]]] = None
 
 
+class _RecordQuery(Protocol):  # pylint: disable=too-few-public-methods
+    """The session's read of the facts' record (``fill.fill_queries.FillQueries``, a layer
+    above)."""
+
+    def fact_records(self, budget_s: float, http_timeout: Optional[float] = None) -> Dict[str, Any]: ...
+
+
 def lemma_records(session: Any) -> Records:
     """The per-fact record of the session's document, read in the final load's own operation (the
     one place IPS asks the backend for it): Isabelle's record of every fact the theory stores
-    (``session.fact_records``, Scala ``Backend_Probes.fact_records``; CONTRACT §2), each placed on
+    (``session.fill_queries.fact_records``, Scala ``Backend_Probes.fact_records``; CONTRACT §2), each placed on
     its statement by the report index of the command that bound it, and ``complete`` when the list
     holds every stored fact. A failed read proves nothing (``error``)."""
     try:
-        raw = session.fact_records(probe_budget_ms() / 1000.0)
+        queries: _RecordQuery = session.fill_queries
+        raw = queries.fact_records(probe_budget_ms() / 1000.0)
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
         return Records([], False, java_error_line(exc))

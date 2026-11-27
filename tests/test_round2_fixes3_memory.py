@@ -53,8 +53,9 @@ def _idle_pool(monkeypatch: Any, order: List[str], state: str, gc_s: float = 0.0
     for _ in range(3):
         s = tir._session(sm)  # pylint: disable=protected-access
         s.last_activity = time.time() - 5  # idle 5 s
-    sm.sample_sessions_rss = lambda: None  # type: ignore[method-assign]
-    sm._relieve_memory_pressure = lambda *_a, **_k: order.append("relief")  # type: ignore
+    sm.memory_policy.sample_sessions_rss = lambda: None  # type: ignore[method-assign]
+    monkeypatch.setattr(memory_plan, "relieve_unless_running",  # the sweep's relief
+                        lambda *_a, **_k: order.append("relief"))
     sm.gateway = None
     return sm
 
@@ -65,9 +66,9 @@ def test_b3_the_sweep_reads_the_tier_whatever_the_flag(monkeypatch, managed):
     the tier too (its interval follows it); only the relief depends on management."""
     order: List[str] = []
     sm = _idle_pool(monkeypatch, order, "warning", managed=managed)
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     assert order.count("read") == 1 and sm.memory.last_state == "warning", order
-    assert sm.sweep_interval() < sm.cleanup_interval or sm.cleanup_interval <= 10
+    assert sm.sweep.interval() < sm.cleanup_interval or sm.cleanup_interval <= 10
     assert "relief" not in order  # warning: the relief's rule admits; with it off, never
 
 
@@ -75,6 +76,7 @@ def test_b3_the_sweep_reads_the_tier_whatever_the_flag(monkeypatch, managed):
 
 
 from server.app.memory import oom_ranking, safety_net  # noqa: E402
+from server.app.memory import memory_plan
 from tests.test_isolation_round2_bigstep import fake_build  # noqa: E402,F401  (fixture)
 from tests.test_memory_api import api  # noqa: E402,F401  (fixture)
 from tests.test_round2_fixes_net import PROVER_A, _kernel, _Sess, proc  # noqa: E402,F401

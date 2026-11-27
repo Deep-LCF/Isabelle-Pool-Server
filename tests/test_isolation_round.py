@@ -5,6 +5,8 @@ item, each test failing before its fix. The fake is the reviewer's (verify J11):
 
 from __future__ import annotations
 
+import functools
+
 import contextlib
 import time
 import uuid
@@ -18,6 +20,7 @@ from server.app.main import app
 from server.app.memory.prover_records import ProverEndState
 from server.app.sessions.session_manager import SessionManager
 from server.app.sessions.session_class import MemoryAwareSession
+from tests.prover_fakes import prover_of
 
 A_TEXT = 'lemma secret_of_A: "A" sorry\n'
 B_TEXT = 'lemma b: "True" by simp\n'
@@ -71,11 +74,11 @@ def _session(sm: SessionManager) -> MemoryAwareSession:
         return type("R", (), {"success": True, "error": None})()
 
     s.load_document = load_document  # type: ignore[method-assign]
-    s.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
         "found": True, "subgoals": 1, "results": ["Try this: by (simp add: A_private_fact) (1 ms)"]}
-    s.check_prover_dead = lambda *a, **k: False  # type: ignore[method-assign]
-    s.read_memory = lambda *a, **k: False  # type: ignore[method-assign]
-    s.fill_check_at_command = lambda *a, **k: {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}  # type: ignore[method-assign]  # FILL2-10
+    s.prover.check_prover_dead = lambda *a, **k: False  # type: ignore[method-assign]
+    s.prover.read_memory = lambda *a, **k: False  # type: ignore[method-assign]
+    s.fill_queries.fill_check_at_command = lambda *a, **k: {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}  # type: ignore[method-assign]  # FILL2-10
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
     return s
@@ -135,7 +138,7 @@ def test_a1_the_next_holder_never_reads_the_previous_holder_s_fill_job(world: An
         assert st["status"] == "done" and "A_private_fact" in st["patched_text"]
         assert client.post(f"/api/v1/sessions/{sid}/release",
                            headers={"X-Lease-Id": lease_a}).status_code == 200
-        assert sm.fill_job(sid) is None  # forgotten with the lease
+        assert sm.fill.fill_job(sid) is None  # forgotten with the lease
 
         b = _acquire(client)  # client B, the default reuse_dirty=True: the same session
         hb = {"X-Lease-Id": b["lease_id"]}
@@ -271,10 +274,10 @@ def test_a4_a_gateway_restart_prunes_the_fill_registry(world: Any) -> None:
         a = _acquire(client)
         sid = a["session_id"]
         _fill_and_wait(client, sid, a["lease_id"], A_TEXT)  # still leased: no release
-        assert sm.fill_job(sid) is not None
-        sm._recover_gateway_locked()  # pylint: disable=protected-access
+        assert sm.fill.fill_job(sid) is not None
+        sm.gateway_life.recover_locked()  # pylint: disable=protected-access
         assert sess.session_id not in sm._lru  # pylint: disable=protected-access
-        assert sm.fill_job(sid) is None
+        assert sm.fill.fill_job(sid) is None
 
 
 def test_a4_an_eviction_prunes_the_fill_registry(world: Any) -> None:
@@ -289,11 +292,11 @@ def test_a4_an_eviction_prunes_the_fill_registry(world: Any) -> None:
     from server.app.memory import memory_plan  # noqa: PLC0415
     memory_plan.close_one(sm, sess.session_id, "evicted (test)", "memory")  # the relief's close
     assert sess.session_id not in sm._lru  # pylint: disable=protected-access
-    assert sm.fill_job(sid) is None
+    assert sm.fill.fill_job(sid) is None
 
 
 # --- B5 (J1–J4): the fill status says what happened -------------------------------------------
-# The reviewer's minimal manager (FillJobMixin + the real tier-aware slots) and a fake session
+# The reviewer's minimal manager (a real FillJobs + the real tier-aware slots) and a fake session
 # whose probe, hammer and load answer from tables.
 
 import asyncio  # noqa: E402
@@ -303,6 +306,8 @@ from typing import Callable, List, Optional  # noqa: E402
 from server.app.fill import fill_sorries as fs  # noqa: E402
 from server.app.smallstep import session_ops  # noqa: E402
 from server.app.automation.sledgehammer_slots import SledgehammerSlots  # noqa: E402
+from server.app.memory.atp_attribution import AtpAttribution  # noqa: E402
+from server.app.memory.memory_policy import MemoryPolicy  # noqa: E402
 
 
 def _cmd(i: int, kind: str, line: int, col: int = 1) -> Dict[str, Any]:
@@ -315,6 +320,8 @@ CONJ = {"ok": True, "subgoals": 1, "goal": "C & D", "shape": "conj", "split": 2,
 
 
 class _FSess:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+    fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
     def __init__(self, probes: Optional[Dict[Any, Dict[str, Any]]] = None,
                  hammer: Optional[Callable[["_FSess", int, int, bool], Any]] = None,
                  reload_report: Optional[Dict[str, Any]] = None) -> None:
@@ -338,6 +345,9 @@ class _FSess:
 
     def _release_request(self) -> None:
         self.active -= 1
+
+    def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+        pass
 
     @property
     def in_use(self) -> bool:
@@ -375,13 +385,20 @@ class _Monitor:
         return "ok"
 
 
-class _FMgr(fs.FillJobMixin):
+class _FMgr:
     gateway = None  # the pool's gateway JVM: none in this fake
 
     def __init__(self, n_slots: int = 2) -> None:
         self.memory = _Monitor()
         self.memory_management_enabled = True
         self.slots = SledgehammerSlots(self, n_slots)
+        self.atp = AtpAttribution(self)  # no gateway: no solver is sampled
+        self.memory_policy = MemoryPolicy(self)  # the pool's memory policy, with these facts
+        self.memory_policy.memory_facts = self.memory_facts
+        self.fill = fs.FillJobs(self)  # the pool's fill job registry over this fake
+
+    def prover_pids(self) -> List[int]:
+        return []
 
     def memory_facts(self, snap: Any = None) -> Dict[str, Any]:
         return {"state": "ok", "retry_after_s": 5}
@@ -429,7 +446,7 @@ def _start(mgr: _FMgr, sess: _FSess, text: str, cmds: List[Dict[str, Any]], **kw
     args: Dict[str, Any] = dict(timeout_s=5, max_total_s=60, provers="", try0_s=0, nitpick_s=0,
                                 split=False)
     args.update(kw)
-    return mgr.start_fill(sess, text=text, commands=cmds, **args)
+    return mgr.fill.start_fill(sess, text=text, commands=cmds, **args)
 
 
 THREE = 'lemma a: "A" sorry\nlemma b: "B" sorry\nlemma c: "C" sorry\n'
@@ -447,7 +464,7 @@ def test_b5_j1_a_cancel_gives_every_untried_row_a_reason_and_keeps_the_step_s_pr
         job = _start(mgr, sess, THREE, THREE_CMDS)
         await asyncio.sleep(0.1)  # the first step runs now
         assert sess.in_use
-        cancelled = await mgr.cancel_job(sess.session_id, sess)  # returns once the step ended
+        cancelled = await mgr.fill.cancel_job(sess.session_id, sess)  # returns once the step ended
         return cancelled, job.to_dict(), sess
 
     cancelled, body, sess = asyncio.run(go())
@@ -564,7 +581,7 @@ def test_b6_a_call_that_changes_the_document_is_refused_while_a_fill_job_runs(wo
         return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
 
     sess.load_document = load_document  # type: ignore[method-assign]
-    sess.sledgehammer_at_command = slow_hammer  # type: ignore[method-assign]
+    sess.fill_queries.sledgehammer_at_command = slow_hammer  # type: ignore[method-assign]
     with TestClient(app, raise_server_exceptions=False) as client:
         a = _acquire(client)
         sid, h = a["session_id"], {"X-Lease-Id": a["lease_id"]}

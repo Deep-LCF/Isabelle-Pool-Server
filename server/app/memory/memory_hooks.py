@@ -37,7 +37,6 @@ read unless the prover is gone or the call raised (``Call.read_only``).
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import time
 from typing import Any, Callable, Optional, Tuple, TypeVar
@@ -49,6 +48,7 @@ from server.app.gateway.backend_waits import POISONED_TEXT, discard_state_unknow
 from server.app.gateway.repl_backend_gateway import exit_cause
 from server.app.memory import prover_records
 from server.app.memory.memory_error import facts_now, probe_facts
+from server.app.memory.memory_host import HookHost, MonitorHost
 from server.app.memory.prover_judge import Facts, Trigger, Verdict, judge
 from server.app.memory.prover_records import ProverEndState, Record
 from server.app.memory.session_memory import (
@@ -76,7 +76,7 @@ class Call:
 def window(session: Any) -> Optional[float]:
     """The start of the session's last hooked call, taken inside its operation: the window of
     that call's own Poly/ML lines (None before any hooked call)."""
-    state: ProverEndState = session.prover_end_state
+    state: ProverEndState = session.prover.prover_end_state
     return state.call_began
 
 
@@ -87,20 +87,20 @@ def answer(verdict: Verdict) -> SessionError:
     return ProverEnded(verdict.detail, verdict=verdict)
 
 
-def seen_alive(session: Any, manager: Any, oom_count: Optional[int] = None) -> None:
+def seen_alive(session: Any, manager: MonitorHost, oom_count: Optional[int] = None) -> None:
     """The prover is seen alive now (``/proc``, running and not dying): the cgroup's OOM-kill
     count of this sighting (``oom_count``, read now when None, always before the ``/proc`` check:
     the kernel raises the count before its kill) is the baseline of a later kill."""
     count = prover_records.oom_count(manager) if oom_count is None else oom_count
     if prover_seen_alive(session):
-        session.prover_end_state.seen_alive(count)
+        session.prover.prover_end_state.seen_alive(count)
 
 
 #: ``Popen.returncode`` of a JVM killed by signal 9 (directly, or through its launcher's shell).
 GATEWAY_KILLED_CODES = (-9, 137)
 
 
-def gateway_ended(session: Any, manager: Any) -> Optional[Record]:
+def gateway_ended(session: Any, manager: HookHost) -> Optional[Record]:
     """The gateway's end, when its JVM process has exited: every session on it ended with it, so
     this is the session's end record (its kill by signal 9 judged against the session's last
     sighting alive). None while the process runs."""
@@ -110,15 +110,15 @@ def gateway_ended(session: Any, manager: Any) -> Optional[Record]:
     rc = gw.process.returncode
     return Record(gateway_end="exited", gateway_cause=exit_cause(rc),
                   gateway_killed=rc in GATEWAY_KILLED_CODES,
-                  oom_before=session.prover_end_state.oom_seen,
+                  oom_before=session.prover.prover_end_state.oom_seen,
                   oom_after=prover_records.oom_count(manager))
 
 
-def record_of(session: Any, manager: Any, window: Optional[float] = None) -> Record:
+def record_of(session: Any, manager: HookHost, window: Optional[float] = None) -> Record:
     """The session's end record, read once and kept on the session (the first read wins): the
     gateway's end when its process has exited, else the dead prover's records. Blocks (bounded):
     a worker thread, before the session is discarded."""
-    state: ProverEndState = session.prover_end_state
+    state: ProverEndState = session.prover.prover_end_state
     if state.record is None:
         try:
             state.record = gateway_ended(session, manager) or prover_records.read(
@@ -129,7 +129,7 @@ def record_of(session: Any, manager: Any, window: Optional[float] = None) -> Rec
     return state.record
 
 
-def judged(session: Any, manager: Any, trigger: Trigger) -> Verdict:
+def judged(session: Any, manager: HookHost, trigger: Trigger) -> Verdict:
     """The prover's end, judged for this call from its record, with the memory facts now."""
     record = record_of(session, manager, trigger.since)
     try:
@@ -139,11 +139,11 @@ def judged(session: Any, manager: Any, trigger: Trigger) -> Verdict:
     memory = facts_now(manager)
     verdict = judge(record, trigger, Facts(tier=memory.get("state"), memory=memory,
                                            probe=probe_facts(session)))
-    session.prover_end_state.verdict = verdict  # the discard tells the same end
+    session.prover.prover_end_state.verdict = verdict  # the discard tells the same end
     return verdict
 
 
-def ended(session: Any, manager: Any, trigger: Trigger) -> SessionError:
+def ended(session: Any, manager: HookHost, trigger: Trigger) -> SessionError:
     """The session's prover ended: judge it, discard the session, return the answer. A session
     the server had already ended (its gateway replaced, or a discard by another path) answers
     that end: its ended record, the 404 every later call gets (``manager.missing``), with this
@@ -163,13 +163,13 @@ def ended(session: Any, manager: Any, trigger: Trigger) -> SessionError:
 
 
 def run_with_memory_hooks(
-    fn: Callable[[], T], session: Any, session_manager: Any, call: Call = Call()
+    fn: Callable[[], T], session: Any, session_manager: HookHost, call: Call = Call()
 ) -> Tuple[Optional[T], Optional[str]]:
     """Run ``fn`` (a blocking backend call) bracketed by the hooks (module docstring). Returns
     ``(result, override)`` where ``override`` is ``"session_poisoned"`` or None (``result`` None
     then); a prover found ended raises the judged answer. Call it in the operation's thread."""
     began, oom_start = time.time(), prover_records.oom_count(session_manager)
-    state: ProverEndState = session.prover_end_state
+    state: ProverEndState = session.prover.prover_end_state
     state.call_began = began
     trigger = Trigger(what=call.what, reports=call.reports, since=began, ran=False)
     if prover_dead(session):
@@ -208,7 +208,8 @@ def run_with_memory_hooks(
     return result, None
 
 
-def checked(fn: Callable[[], T], session: Any, session_manager: Any, what: str) -> Callable[[], T]:
+def checked(fn: Callable[[], T], session: Any, session_manager: HookHost,
+            what: str) -> Callable[[], T]:
     """``fn`` (a read of the prover) under the death check only, for ``session_ops.run_op``."""
     def run() -> T:
         result, _override = run_with_memory_hooks(fn, session, session_manager,
@@ -225,13 +226,9 @@ def override_error(override: Optional[str], fallback: Optional[str]) -> Optional
     return fallback
 
 
-def track_atps(session_manager: Any, session: Any) -> Any:
-    """The manager's ATP-attribution tracker for ``session`` (fill_sorries §1.6),
-    or a null context for managers without one (tests, stubs)."""
-    track = getattr(session_manager, "track_sledgehammer", None)
-    if track is None:
-        return contextlib.nullcontext()
-    return track(session)
+def track_atps(session_manager: HookHost, session: Any) -> Any:
+    """The pool's ATP-attribution tracker for ``session`` (fill_sorries §1.6)."""
+    return session_manager.atp.track_sledgehammer(session)
 
 
 def first_error_text(commands: Any) -> Optional[str]:

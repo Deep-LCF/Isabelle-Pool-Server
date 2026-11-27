@@ -8,6 +8,8 @@ No Isabelle, no /proc of the host: a fake manager and a fake /proc directory.
 
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import os
 import threading
@@ -25,9 +27,12 @@ from server.app.memory import oom_ranking, safety_net
 from server.app.smallstep import session_ops
 from server.app.sessions.session_manager import SessionManager
 from tests import test_isolation_round as tir
+from tests.prover_fakes import prover_of
 
 
 class _Manager:
+    memory_policy = property(lambda self: self)  # the pool and its memory policy, in one fake
+
     def memory_facts(self, *a, **kw):
         return {"state": "ok", "memory": {"used_mb": 1.0, "limit_mb": 2.0}}
 
@@ -183,6 +188,7 @@ def _oom_records() -> List[Tuple[Any, Any]]:
 
 
 class _Sess:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
     def __init__(self, pid: int, leased: bool = False, in_use: bool = False) -> None:
         self.ml_pid, self.leased, self.in_use = pid, leased, in_use
 
@@ -212,7 +218,7 @@ def test_f3_values_follow_the_session_state_and_each_change_is_recorded_once(pro
 
 
 def test_f3_the_gateway_the_server_and_strangers_are_never_written(proc: Path) -> None:
-    mgr = type("M", (), {})()
+    mgr = SessionManager()  # a pool with no session
     mgr.gateway = type("G", (), {"process": type("P", (), {"pid": GW})()})()
     oom_ranking.rank_pool(mgr)
     assert _adj(proc, GW) == 0 and not oom_ranking.apply(GW, oom_ranking.SOLVER)
@@ -307,7 +313,7 @@ def test_f3_a_failed_write_logs_once_and_never_raises(proc: Path, log: _Log,
     monkeypatch.setattr(mm, "read_starttime", boom)
     for _ in range(3):
         assert not oom_ranking.apply(SOLVER_PID, oom_ranking.SOLVER)
-        oom_ranking.rank_pool(object())  # a manager with nothing: never raises
+        oom_ranking.rank_pool(SessionManager())  # a pool with nothing: never raises
     assert len([line for line in log.lines if line.startswith("EXC")]) == 1
     assert not [a for a in safety_net.actions() if a["kind"] == "oom_score_adj"]
 
@@ -324,7 +330,7 @@ def test_f3_another_os_is_a_logged_no_op(tmp_path: Path, log: _Log,
     for _ in range(3):
         assert not oom_ranking.rank_session(_Sess(PROVER_A, leased=True))
         assert not oom_ranking.mark_build(PROVER_A)
-        oom_ranking.rank_pool(object())
+        oom_ranking.rank_pool(SessionManager())
     assert not (root / str(PROVER_A) / "oom_score_adj").exists()
     assert len([line for line in log.lines if "not available" in line]) == 1
     assert oom_ranking.table()["supported"] is False and not safety_net.actions()
@@ -335,7 +341,7 @@ def _manager_with_prover() -> Tuple[SessionManager, Any]:
     sm = SessionManager()
     sm.memory_management_enabled = False
     sess = tir._session(sm)  # pylint: disable=protected-access
-    sess.record_pid(str(PROVER_A))  # the prover first seen: unleased
+    sess.prover.record_pid(str(PROVER_A))  # the prover first seen: unleased
     return sm, sess
 
 
@@ -358,12 +364,12 @@ def test_f3_the_sweep_ranks_the_pool(proc: Path) -> None:
     async def go() -> None:
         sm, sess = _manager_with_prover()
         sm.gateway = type("G", (), {"process": type("P", (), {"pid": GW})()})()
-        sm.gateway_alive = lambda: True  # type: ignore[method-assign]
-        sm.reap_orphan_backends = lambda: None  # type: ignore[method-assign]
+        sm.gateway_life.alive = lambda: True  # type: ignore[method-assign]
+        sm.reaper.reap_orphan_backends = lambda: None  # type: ignore[method-assign]
         (proc / str(PROVER_A) / "oom_score_adj").write_text("0\n")  # as if never ranked
         oom_ranking.reset()
         sess.acquire_lease("lease-x")
-        await sm.cleanup_once()
+        await sm.sweep.cleanup_once()
 
     asyncio.run(go())
     assert _adj(proc, PROVER_A) == 500 and _adj(proc, PROVER_B) == 800
@@ -400,11 +406,9 @@ def test_f3_builds_are_marked_when_they_start(monkeypatch: pytest.MonkeyPatch, t
 
 
 def test_f3_solvers_are_ranked_by_the_sledgehammer_sampler(proc: Path) -> None:
-    from server.app.fill import fill_sorries as fs  # pylint: disable=import-outside-toplevel
-
-    mgr = fs.FillJobMixin.__new__(fs.FillJobMixin)
+    mgr = SessionManager()
     mgr.gateway = type("G", (), {"process": type("P", (), {"pid": GW})()})()
     mgr._lru = {"a": _Sess(PROVER_A, leased=True, in_use=True)}  # pylint: disable=protected-access
     mgr._lock = threading.Lock()  # pylint: disable=protected-access
-    assert mgr.sample_sledgehammer_rss() == 100 * 1024  # the solver's RSS, as before
+    assert mgr.atp.sample_sledgehammer_rss() == 100 * 1024  # the solver's RSS, as before
     assert _adj(proc, SOLVER_PID) == 1000 and _adj(proc, 70031) == 0

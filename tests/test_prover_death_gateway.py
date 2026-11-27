@@ -15,7 +15,7 @@ import pytest
 
 from mcp_servers.common.memory_facts import prover_end_lines
 from server.app.errors import SessionPoisoned
-from server.app.sessions import session_manager_helpers as helpers
+from server.app.sessions import gateway_life
 from tests import prover_world as W
 from tests import test_fill_routes as tfr
 from tests.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
@@ -57,8 +57,8 @@ def _gateway_dies(sm: Any, world: W.World, monkeypatch: Any) -> None:
     world.cur.die(0)  # the prover read EOF on its stdin when the JVM exited
     world.readable = False  # no JVM to read a record from
     sm.gateway = _DeadGateway(KILLED, memory=False, rc=-9)
-    monkeypatch.setattr(helpers, "ReplBackendGatewayProcess", lambda **kw: _NewGateway("new", False))
-    sm.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
+    monkeypatch.setattr(gateway_life, "ReplBackendGatewayProcess", lambda **kw: _NewGateway("new", False))
+    sm.reaper.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
 
 
 def test_an_idle_sessions_end_by_a_gateway_kill_names_the_gateway(monkeypatch: Any) -> None:
@@ -67,7 +67,7 @@ def test_an_idle_sessions_end_by_a_gateway_kill_names_the_gateway(monkeypatch: A
     sm = W.make_manager(FACTS)
     W.make_session(sm, world)
     _gateway_dies(sm, world, monkeypatch)
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     why = str(sm.missing(uuid.UUID(W.SID), "lease-1"))
     assert "gateway" in why and HEDGED in why, why
 
@@ -77,18 +77,18 @@ def test_a_parked_fill_jobs_end_names_the_gateway(monkeypatch: Any) -> None:
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS)
     s = W.make_session(sm, world)
-    s.sledgehammer_at_command = lambda *a, **k: {"found": False, "results": []}  # type: ignore[method-assign]
-    s.fill_probe_at_command = lambda *a, **k: {}  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = lambda *a, **k: {"found": False, "results": []}  # type: ignore[method-assign]
+    s.fill_queries.fill_probe_at_command = lambda *a, **k: {}  # type: ignore[method-assign]
     sm.slots.running = sm.slots.max_slots  # every slot is held: the job's step parks
 
     async def go() -> None:
-        sm.start_fill(s, text=TEXT, commands=COMMANDS, timeout_s=5, max_total_s=60, provers="")
+        sm.fill.start_fill(s, text=TEXT, commands=COMMANDS, timeout_s=5, max_total_s=60, provers="")
         for _ in range(100):
             await asyncio.sleep(0.02)
             if s.waiting_for_slot:
                 break
         _gateway_dies(sm, world, monkeypatch)
-        await sm.cleanup_once()
+        await sm.sweep.cleanup_once()
         await asyncio.sleep(0.3)
 
     asyncio.run(go())
@@ -114,11 +114,11 @@ def test_a_running_fill_steps_end_names_the_gateway(monkeypatch: Any) -> None:
         s.poisoned = True
         raise SessionPoisoned("Py4J network error")
 
-    s.sledgehammer_at_command = hammer  # type: ignore[method-assign]
-    s.fill_probe_at_command = lambda *a, **k: {}  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = hammer  # type: ignore[method-assign]
+    s.fill_queries.fill_probe_at_command = lambda *a, **k: {}  # type: ignore[method-assign]
 
     async def go() -> None:
-        sm.start_fill(s, text=TEXT, commands=COMMANDS, timeout_s=5, max_total_s=60, provers="")
+        sm.fill.start_fill(s, text=TEXT, commands=COMMANDS, timeout_s=5, max_total_s=60, provers="")
         for _ in range(200):
             await asyncio.sleep(0.02)
             if uuid.UUID(W.SID) not in sm._lru:  # pylint: disable=protected-access
@@ -134,16 +134,16 @@ def _job_ended_by(monkeypatch: Any, gateway: _DeadGateway, sweep: bool) -> Any:
     sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
 
     async def go() -> None:
-        sm.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                       max_total_s=60, provers="")
         await asyncio.sleep(0.05)
         sm.gateway = gateway
-        monkeypatch.setattr(helpers, "ReplBackendGatewayProcess", lambda **kw: _NewGateway("new", False))
-        sm.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
+        monkeypatch.setattr(gateway_life, "ReplBackendGatewayProcess", lambda **kw: _NewGateway("new", False))
+        sm.reaper.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
         if sweep:
-            await sm.cleanup_once()  # the gateway first
+            await sm.sweep.cleanup_once()  # the gateway first
         else:
-            sm._ensure_gateway()  # pylint: disable=protected-access
+            sm.gateway_life.ensure()  # pylint: disable=protected-access
         await asyncio.sleep(0.5)
 
     asyncio.run(go())
@@ -228,7 +228,7 @@ def test_a_call_after_the_gateway_was_killed_names_the_gateway(api: Any, monkeyp
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)  # its last sighting alive, the count 0
+    s.prover.prover_end_state.seen_alive(0)  # its last sighting alive, the count 0
     s.execute_command = lambda *a, **k: None  # type: ignore[method-assign]  # never reached
     _gateway_killed_now(sm, world, oom)
     client = api(sm)
@@ -252,7 +252,7 @@ def test_a_running_fill_step_at_a_gateway_kill_ends_by_the_kill_rule(monkeypatch
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)
+    s.prover.prover_end_state.seen_alive(0)
 
     def hammer(*_a: Any, **_k: Any) -> Any:
         time.sleep(0.1)
@@ -260,11 +260,11 @@ def test_a_running_fill_step_at_a_gateway_kill_ends_by_the_kill_rule(monkeypatch
         s.poisoned = True
         raise SessionPoisoned("Py4J network error")  # the in-flight call's connection broke
 
-    s.sledgehammer_at_command = hammer  # type: ignore[method-assign]
-    s.fill_probe_at_command = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no probe"))  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = hammer  # type: ignore[method-assign]
+    s.fill_queries.fill_probe_at_command = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no probe"))  # type: ignore[method-assign]
 
     async def go() -> None:
-        job = sm.start_fill(s, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        job = sm.fill.start_fill(s, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                             max_total_s=60, provers="", isar=False, split=False)
         for _ in range(200):
             await asyncio.sleep(0.02)
@@ -291,9 +291,9 @@ def test_the_gateway_kill_is_not_named_out_of_memory(monkeypatch: Any) -> None:
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)
+    s.prover.prover_end_state.seen_alive(0)
     _gateway_dies(sm, world, monkeypatch)
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     extra = sm.missing(uuid.UUID(W.SID), "lease-1").extra() or {}
     assert extra.get("memory_cause") == "unknown", extra
     assert extra.get("killed_by") is None and extra.get("gateway_killed_by") == "signal_9", extra
@@ -306,7 +306,7 @@ def test_a_calls_answer_after_a_gateway_kill_names_the_gateways_kill(api: Any, m
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)
+    s.prover.prover_end_state.seen_alive(0)
     s.execute_command = lambda *a, **k: None  # type: ignore[method-assign]
     _gateway_killed_now(sm, world, oom)
     client = api(sm)
@@ -332,10 +332,10 @@ def test_the_sweeps_replacement_judges_a_gateway_kill_by_the_count(monkeypatch: 
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)
+    s.prover.prover_end_state.seen_alive(0)
     world.oom += 1  # the kernel's OOM killer killed the gateway JVM
     _gateway_dies(sm, world, monkeypatch)
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     extra = sm.missing(uuid.UUID(W.SID), "lease-1").extra() or {}
     assert extra.get("memory_cause") == "kernel_oom_kill", extra
 
@@ -350,7 +350,7 @@ def _gateway_kill_told(api: Any, monkeypatch: Any, oom: bool) -> str:
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)
+    s.prover.prover_end_state.seen_alive(0)
     s.execute_command = lambda *a, **k: None  # type: ignore[method-assign]  # never reached
     _gateway_killed_now(sm, world, oom)
     body = api(sm).post(f"{W.U}/commands", json={"command": "by auto"}, headers=W.LEASE).json()
@@ -383,7 +383,7 @@ def test_a_call_in_flight_at_the_gateways_replacement_answers_that_end(
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)
+    s.prover.prover_end_state.seen_alive(0)
     sm.gateway = _DeadGateway("the gateway JVM ran out of memory (x)", memory=True,
                               rc=-9 if exited else None)
     started, replaced = threading.Event(), threading.Event()
@@ -415,7 +415,7 @@ def test_a_call_in_flight_at_the_gateways_replacement_answers_that_end(
     t.start()
     started.wait(5)
     gw = sm.gateway
-    sm._recover_gateway_locked(gw.death_cause, gw.death_memory, gw.death_killed)  # pylint: disable=protected-access
+    sm.gateway_life.recover_locked(gw.death_cause, gw.death_memory, gw.death_killed)  # pylint: disable=protected-access
     replaced.set()
     t.join(10)
     status, body = out["call"]
@@ -435,21 +435,21 @@ def test_a_fill_step_in_flight_at_the_gateways_replacement(monkeypatch: Any) -> 
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)
+    s.prover.prover_end_state.seen_alive(0)
 
     def hammer(*_a: Any, **_k: Any) -> Any:
         time.sleep(0.05)
         gw = sm.gateway = _DeadGateway("the gateway JVM ran out of memory (x)", memory=True,
                                        rc=None)
-        sm._recover_gateway_locked(gw.death_cause, gw.death_memory, gw.death_killed)  # pylint: disable=protected-access
+        sm.gateway_life.recover_locked(gw.death_cause, gw.death_memory, gw.death_killed)  # pylint: disable=protected-access
         s.poisoned = True
         raise SessionPoisoned("Py4J network error")
 
-    s.sledgehammer_at_command = hammer  # type: ignore[method-assign]
-    s.fill_probe_at_command = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no probe"))  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = hammer  # type: ignore[method-assign]
+    s.fill_queries.fill_probe_at_command = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no probe"))  # type: ignore[method-assign]
 
     async def go() -> None:
-        job = sm.start_fill(s, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        job = sm.fill.start_fill(s, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                             max_total_s=60, provers="", isar=False, split=False)
         for _ in range(200):
             await asyncio.sleep(0.02)

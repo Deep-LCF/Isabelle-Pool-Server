@@ -1,7 +1,7 @@
 """Shared pieces of the two MCP servers: env-driven config, the gym-client
 mixin, the session registry, memory advice and the per-tool guard."""
 
-from .client import GymClientMixin, dump_json, is_discarded, is_lost, is_not_found
+from .client import GymPool, dump_json, is_discarded, is_lost, is_not_found
 from .config import env_bool, env_float, env_int, env_str
 from .guard import make_guard
 from .memory_advice import (
@@ -23,7 +23,7 @@ from .registry import (
 )
 
 __all__ = [
-    "GymClientMixin",
+    "GymPool",
     "dump_json",
     "is_discarded",
     "is_lost",

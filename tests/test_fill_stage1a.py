@@ -5,6 +5,10 @@ No Isabelle: fake backends and dependency overrides."""
 
 from __future__ import annotations
 
+import functools
+
+import contextlib
+from types import SimpleNamespace
 import concurrent.futures
 import json
 import uuid
@@ -15,9 +19,10 @@ from fastapi.testclient import TestClient
 from server.app.api.v1.deps import get_session_manager
 from server.app.main import app
 from server.app.automation import sledgehammer_results as sc
-from server.app.fill.fill_queries import SessionFillMixin
+from server.app.fill.fill_queries import FillQueries
 from server.app.sessions.session_class import MemoryAwareSession
 from server.app.memory.prover_records import ProverEndState
+from tests.prover_fakes import prover_of
 
 SID = "11111111-1111-1111-1111-111111111111"
 LEASE = {"X-Lease-Id": "lease-1"}
@@ -110,7 +115,7 @@ def _session(reply):
 
 
 def test_session_is_fill_capable():
-    assert issubclass(MemoryAwareSession, SessionFillMixin)
+    assert isinstance(_session(json.dumps({})).fill_queries, FillQueries)
 
 
 def test_sledgehammer_at_command_parses_and_accounts():
@@ -118,7 +123,7 @@ def test_sledgehammer_at_command_parses_and_accounts():
         {"found": True, "subgoals": 2, "results": ["Try this: by simp (1 ms)"]}
     )
     s = _session(reply)
-    out = s.sledgehammer_at_command(
+    out = s.fill_queries.sledgehammer_at_command(
         7, subgoal=2, timeout_s=20, max_proofs=1, provers="e vampire"
     )
     assert out == {
@@ -132,14 +137,14 @@ def test_sledgehammer_at_command_parses_and_accounts():
 
 def test_sledgehammer_at_command_bad_reply():
     s = _session("not json")
-    out = s.sledgehammer_at_command(0)
+    out = s.fill_queries.sledgehammer_at_command(0)
     assert (
         out["found"] is False
         and out["subgoals"] == -1
         and "unparseable" in out["error"]
     )
     s2 = _session(json.dumps({"found": False, "error": "no open goal at command 0"}))
-    assert s2.sledgehammer_at_command(0)["subgoals"] == -1  # header missing -> -1
+    assert s2.fill_queries.sledgehammer_at_command(0)["subgoals"] == -1  # header missing -> -1
 
 
 # ---------------------------------------------------------------- routes
@@ -150,11 +155,21 @@ class _Monitor:
 
 
 class _Session:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
     session_id = uuid.UUID(SID)
     field = "HOL"
     leased = True
     in_use = False
     ml_pid = None
+
+    def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+        pass
+
+    def _release_request(self) -> None:
+        pass
+
+    def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+        pass
 
     def __init__(self, lines, at=None):
         self.lines = lines
@@ -184,6 +199,7 @@ class _Manager:
         self.memory = _Monitor()
         self.session = session
         self.memory_management_enabled = False
+        self.atp = SimpleNamespace(track_sledgehammer=lambda _s: contextlib.nullcontext())  # no solver to attribute
 
     def get_session(self, session_id, lease_id=None, require_lease=True):
         return self.session

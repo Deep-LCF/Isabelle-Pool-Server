@@ -214,27 +214,27 @@ def test_e1_the_scratch_end_closes_warm_in_use_and_deferred_sessions(doc):
     pool, _ = doc
     fake = _ScratchFake()
     pool._client = fake  # pylint: disable=protected-access
-    getattr(pool, "_retiring", {}).clear()  # nothing of another test's drops
-    key = pool.scratch_key(None, None, ["Main"], None)
+    getattr(pool.scratch, "_retiring", {}).clear()  # nothing of another test's drops
+    key = pool.scratch.scratch_key(None, None, ["Main"], None)
 
     async def run():
-        warm = await pool.acquire_scratch(key)
-        used = await pool.acquire_scratch(key)
-        dropped = await pool.acquire_scratch(key)
-        await pool.release_scratch(key, *warm)
+        warm = await pool.scratch.acquire_scratch(key)
+        used = await pool.scratch.acquire_scratch(key)
+        dropped = await pool.scratch.acquire_scratch(key)
+        await pool.scratch.release_scratch(key, *warm)
         fake.busy = {used[0], dropped[0]}
         fake.refusals = 1  # the drop's own close is refused: its close is deferred
-        await pool.drop_scratch(key, *dropped)
+        await pool.scratch.drop_scratch(key, *dropped)
         fake.refusals = 2  # the end's first offer for the one in use is refused
-        await asyncio.wait_for(pool.end_scratch(), 10.0)
-        await pool.release_scratch(key, *used)  # the call that used it ends late
+        await asyncio.wait_for(pool.scratch.end_scratch(), 10.0)
+        await pool.scratch.release_scratch(key, *used)  # the call that used it ends late
         return warm[0], used[0], dropped[0]
 
     warm, used, dropped = asyncio.run(run())
     print("E1 end_scratch: closes", fake.close_calls, "closed", fake.closed)
     assert {warm, used, dropped} <= set(fake.closed)
     assert [e for e in pool.registry.all() if e.kind == "scratch"] == []
-    assert all(q.empty() for q in pool._scratch.values())  # pylint: disable=protected-access
+    assert all(q.empty() for q in pool.scratch._scratch.values())  # pylint: disable=protected-access
 
 
 def test_e1_a_stdio_run_end_releases_the_shared_pool_with_the_connections_at_once():

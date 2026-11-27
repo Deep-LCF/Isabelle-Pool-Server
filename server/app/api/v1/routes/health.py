@@ -66,7 +66,7 @@ async def readyz(request: Request):
     instance)."""
     sm = getattr(request.app.state, "session_manager", None)
     # Probe off the loop: a stale cache means a Py4J round-trip of up to 5 s.
-    alive = bool(sm is not None and await asyncio.to_thread(sm.gateway_alive))
+    alive = bool(sm is not None and await asyncio.to_thread(sm.gateway_life.alive))
     if alive:
         return {"status": "ready", "gateway_alive": True}
     return failure_response(503, "not_ready", "the REPL gateway is not alive (it is starting, "

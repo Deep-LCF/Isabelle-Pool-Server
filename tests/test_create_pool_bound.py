@@ -39,7 +39,7 @@ def _manager(pool_size: int, memory_on: bool) -> SessionManager:
     sm.memory.read = lambda: _snap(1000, 14336)  # type: ignore[method-assign]  # ample memory
     sm.memory_management_enabled = memory_on
     sm.gateway = _FakeGateway()
-    sm._ensure_gateway = lambda: None  # type: ignore[method-assign]
+    sm.gateway_life.ensure = lambda: None  # type: ignore[method-assign]
     sm.thy_init = _Thy()
     sm._lru = _Registry()
     _Registry.largest = 0

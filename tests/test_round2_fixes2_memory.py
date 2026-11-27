@@ -8,6 +8,8 @@ database), never from log text that a client's theory can shape.
 """
 from __future__ import annotations
 
+import functools
+
 import sqlite3
 import time
 from pathlib import Path
@@ -22,6 +24,7 @@ from server.app.main import app
 from tests.test_isolation_round2_bigstep import fake_build  # noqa: F401  (fixture)
 from tests.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
 from tests.test_round2_fixes_memory import _big_mgr, _two_clients, _untouched
+from tests.prover_fakes import prover_of
 
 MB = 1024 * 1024
 
@@ -112,6 +115,7 @@ def test_b1_no_log_text_reader_is_left_on_the_big_step_path():
 
 class _IdleSession:
     """An idle unleased pool session: what the relief loop and the facts read."""
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
 
     def __init__(self, rss_mb: float, on_close: Any, leased: bool = False) -> None:
         import uuid  # noqa: PLC0415
@@ -138,7 +142,7 @@ def _create_manager(monkeypatch: Any, reading: dict) -> Any:
     sm.memory.read = lambda: _snap(reading["mb"], 14336)  # type: ignore[method-assign]
     sm.memory_management_enabled = True
     sm.gateway = _FakeGateway()
-    sm._ensure_gateway = lambda: None  # type: ignore[method-assign]
+    sm.gateway_life.ensure = lambda: None  # type: ignore[method-assign]
 
     class _Thy:
         created_files: list = []
@@ -156,9 +160,9 @@ def test_b3_the_facts_follow_the_pool_size(monkeypatch):
     sm.pool_size = 1
     held = _IdleSession(500, lambda: None, leased=True)
     sm._lru[held.session_id] = held
-    assert sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["admit"] is False
+    assert sm.memory_policy.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["admit"] is False
     held.leased = False  # an idle unleased one: the create would evict it for the slot
-    assert sm.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["admit"] is True
+    assert sm.memory_policy.memory_facts(sm.memory.read())["admission"]["sessions"]["HOL"]["admit"] is True
 
 
 # ---- B4 (Q4 (a)): a prover that died at its own cap answers retry unknown ----------------------
@@ -170,8 +174,8 @@ def test_b4_a_prover_that_died_after_the_line_answers_retry_unknown(api, tmp_pat
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s, other, mgr = _two_clients("ok")
-    s.record_pid("999"); s.record_heap("size_heap=1")
-    s.store_lines_since = lambda since: ["Failed to recover - exiting"]  # type: ignore[method-assign]
+    s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")
+    s.prover.store_lines_since = lambda since: ["Failed to recover - exiting"]  # type: ignore[method-assign]
     body = _step(api(mgr)).json()
     assert body["error"] == "memory_pressure" and body["state"] == "discarded", body
     assert body["retry"] == "unknown" and body["memory_scope"] == "prover_cap", body
@@ -203,8 +207,8 @@ def test_b5_with_management_off_a_memory_error_at_critical_suspends_nothing(api)
 
 def test_b6_a_load_memory_error_keeps_the_probe_facts_read_before_its_reset(api):
     s, other, mgr = _two_clients("ok")
-    s.record_heap(f"size_heap={1536 * MB}", now=time.time() - 5)
-    s.set_rss(2048 * MB, now=time.time() - 5)
+    s.prover.record_heap(f"size_heap={1536 * MB}", now=time.time() - 5)
+    s.prover.set_rss(2048 * MB, now=time.time() - 5)
     from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
     poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error="Out of memory", subgoals=[],
@@ -222,9 +226,9 @@ def test_b6_a_read_with_no_post_keeps_the_old_readings_age():
     from server.app.memory import memory_error  # noqa: PLC0415
     from tests.test_round2_decisions_memory import _undo_session  # noqa: PLC0415
     s = _undo_session()
-    s.record_heap(f"size_heap={1536 * MB}", now=time.time() - 600)
-    s.set_rss(2048 * MB, now=time.time() - 900)
-    s.record_heap("")  # a read after the step that found no post: the old figures stay
+    s.prover.record_heap(f"size_heap={1536 * MB}", now=time.time() - 600)
+    s.prover.set_rss(2048 * MB, now=time.time() - 900)
+    s.prover.record_heap("")  # a read after the step that found no post: the old figures stay
     facts = memory_error.probe_facts(s)
     assert facts["heap_mb"] == 1536.0 and facts["probe_age_s"] >= 599, facts
     assert facts["rss_mb"] == 2048.0 and facts["rss_age_s"] >= 899, facts
@@ -247,7 +251,7 @@ def test_b6_b1b_a_rise_of_the_oom_kill_count_says_container(api):
     from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
     s, other, mgr = _two_clients("ok")
     mgr.memory.oom_kills = lambda: 5  # the kernel killed a process since the server last read 4
-    mgr._oom_kills_seen = 4
+    mgr.memory_policy.oom_kills_seen = 4
     poly_line(s)
     s.canned_step = SmallStepExecuteResult(success=False, error="Out of memory", subgoals=[],
                                            execution_time=0.1)
@@ -265,10 +269,10 @@ def test_b6_a1f_a_fill_steps_memory_error_below_critical_stops_no_other_job():
     sess = _Session({(2, 1): {"found": False, "error": "Out of memory", "results": []}})
 
     async def go() -> Any:
-        job = mgr.start_fill(sess, text='lemma a: "A" sorry\n',
+        job = mgr.fill.start_fill(sess, text='lemma a: "A" sorry\n',
                              commands=[_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=11)],
                              timeout_s=20, max_total_s=600, provers="", try0_s=0, nitpick_s=0)
-        mgr._jobs()["other"] = other_job
+        mgr.fill._jobs["other"] = other_job  # pylint: disable=protected-access
         with contextlib.suppress(asyncio.CancelledError):
             await asyncio.wait_for(job.task, 5.0)
         return job

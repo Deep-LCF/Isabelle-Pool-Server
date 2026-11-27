@@ -100,8 +100,8 @@ async def execute_command(
             kept=lambda out: bool(getattr(out[0], "success", False)), ran=lambda out: out[1] is None,
             ok=lambda out: bool(getattr(out[0], "success", False)),
             in_node=lambda out: bool(getattr(out[0], "in_node", False)))
-        return out, verdict, memory_error.step_undone(session, session_manager, out, verdict,
-                                                           since=window(session))
+        return out, verdict, memory_error.step_undone(session, out, verdict,
+                                                      since=window(session))
 
     try:
         (result, override), verdict, memory = await run_op(session, step, op_wait_s(request.timeout))
@@ -266,7 +266,7 @@ async def load_document(
                 raise
             return None, None, None, (exc, prover_records.read_store(session, window(session))), None
         rep = (session.last_chunk_report or {}).get("report")
-        memory = memory_error.load_undone(session, session_manager, out, rep,
+        memory = memory_error.load_undone(session, out, rep,
                                           since=window(session))
         if memory.line is not None:  # Poly/ML's line: reset, 503 (owner, round 2 decision 1)
             return out, rep, session.entered_thy, memory.line, memory

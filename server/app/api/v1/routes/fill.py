@@ -54,7 +54,7 @@ async def fill_sorries(
     the initial state; 409 ``fill_in_flight`` while a job runs on this session."""
     sid = str(session.session_id)
     check_request(session)  # a late POST of the previous holder marks nothing (ISO-2)
-    old = session_manager.fill_job(session.session_id)
+    old = session_manager.fill.fill_job(session.session_id)
     if sid in _LOADING or (old is not None and old.status in ("queued", "running")):
         return _in_flight()
     _LOADING.add(sid)
@@ -79,7 +79,7 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
         except BackendRunningTimeout as exc:  # strict: discarded, never kept unchecked (IR-48)
             strict_steps.ran_unchecked(session, exc)
         rep = (session.last_chunk_report or {}).get("report")
-        memory = memory_error.load_undone(session, session_manager, out, rep,  # reset
+        memory = memory_error.load_undone(session, out, rep,  # reset
                                           since=window(session))  # Poly/ML's own line
         if memory.line is not None:
             return out, (rep, memory.line, False)
@@ -122,7 +122,7 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
         report.get("error") or first_error_text(report.get("commands")) or "the text did not load",
         unread)
     if not any(c.get("kind") == "sorry" for c in commands):
-        session_manager.forget_job(session.session_id)  # a GET never shows an older job (J11)
+        session_manager.fill.forget_job(session.session_id)  # a GET never shows an older job (J11)
         return JSONResponse(
             status_code=200,
             content={
@@ -139,7 +139,7 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
             },
         )
     try:
-        job = session_manager.start_fill(
+        job = session_manager.fill.start_fill(
             session,
             text=request.text,
             commands=commands,
@@ -157,7 +157,7 @@ async def _load_and_start(request: FillSorriesRequest, session: Any, session_man
         session.session_id,
         len(job.targets),
     )
-    body = session_manager.fill_status(session.session_id) or {}
+    body = session_manager.fill.fill_status(session.session_id) or {}
     body["load_success"] = bool(report.get("success"))
     body["load_error"] = load_error  # the job runs on a text that did not load cleanly (H13)
     return body
@@ -169,8 +169,8 @@ async def fill_status(
 ) -> Any:
     """Current job state (plan §3.2). Polling counts as activity so the idle
     sweep does not reap a session whose only traffic is the poll (review B2)."""
-    session.update_activity()  # type: ignore[no-untyped-call]
-    body = session_manager.fill_status(session.session_id)
+    session.update_activity()
+    body = session_manager.fill.fill_status(session.session_id)
     if body is None:  # top-level `error` like the 409/503 bodies (review aa96c6d S3)
         return failure_response(
             404, "no_fill_job", "no fill_sorries job on this session (none was started under "
@@ -188,9 +188,9 @@ async def fill_cancel(
     record (``fill_job``) for this lease (fifth fix round C2, FILLEND6-1; owner Q5). The job's body
     is read before the thread hop that reads the session: a release or a close by this lease, which
     waits for the end the DELETE runs (owner Q7), may forget the job meanwhile (FILLEND7-2)."""
-    cancelled = await session_manager.cancel_job(  # returns once free (F11), its final load run (A2)
+    cancelled = await session_manager.fill.cancel_job(  # returns once free (F11), its final load run (A2)
         session.session_id, session, final=True, stopped_by=StoppedBy.CANCEL)
-    body: Optional[Dict[str, Any]] = session_manager.fill_status(session.session_id)  # no await since
+    body: Optional[Dict[str, Any]] = session_manager.fill.fill_status(session.session_id)  # no await since
     gone = await concurrency.run_in_threadpool(_gone, session_manager, session)  # the manager's lock
     if gone is not None:
         raise _with_record(gone, body)

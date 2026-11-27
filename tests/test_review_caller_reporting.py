@@ -226,7 +226,7 @@ def test_cr5_a_bad_session_id_names_no_internal_function() -> None:
     from server.app.sessions.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
 
     with pytest.raises(SessionNotFound) as exc:
-        SessionManager._normalize_session_id(SessionManager.__new__(SessionManager), "not-a-uuid")
+        SessionManager()._normalize_session_id("not-a-uuid")
     assert "server.app" not in str(exc.value) and "not-a-uuid" in str(exc.value)
 
 

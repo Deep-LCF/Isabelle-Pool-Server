@@ -36,7 +36,7 @@ import httpx
 
 from ..common import (  # noqa: F401  (is_not_found re-exported)
     KIND_BINDING,
-    GymClientMixin,
+    GymPool,
     SessionRegistry,
     is_discarded,
     is_lost,
@@ -52,7 +52,7 @@ from .headers import (  # noqa: F401  (re-exported: they lived here until the si
     header_imports,
     header_text,
 )
-from .scratch import ScratchPoolMixin
+from .scratch import ScratchPool
 
 
 def canonical_path(file_path: str) -> str:
@@ -179,12 +179,13 @@ class FileBinding:
         self.fill_job, self.cached_text = False, None
 
 
-class LspPool(GymClientMixin, ScratchPoolMixin):
+class LspPool(GymPool):
     def __init__(self) -> None:
         self._init_client(Config.GYM_URL, Config.HTTP_TIMEOUT, Config.SERVER_UDS)
         self._bindings: Dict[Tuple[Any, str], FileBinding] = {}  # (connection, canonical path)
         self._bindings_lock = asyncio.Lock()
         self._creating: Dict[Tuple[Any, str], asyncio.Future] = {}  # in-flight creations (single-flight)
+        self.scratch = ScratchPool(self)  # the warm scratch pool (scratch.py)
         # The callers' connections, each a handle that holds its MCP session object only weakly
         # (M7): no record here keeps a session object alive; one collected without on_end is
         # released (or, without its loop, dropped and recorded as residue).
@@ -193,9 +194,8 @@ class LspPool(GymClientMixin, ScratchPoolMixin):
             setting="ISABELLE_MCP_LSP_IDLE_RELEASE_S",
             hint=("A file call opens its file again on a new session; call isabelle_open first "
                   "to choose its task_group or heap_session again."),
-            release_shared=self.end_scratch)  # the warm scratch pool, at a stdio end (MCP3-1)
+            release_shared=self.scratch.end_scratch)  # the warm scratch pool, at a stdio end (MCP3-1)
         self._default_conn = self.connections.default  # a call without ctx (direct calls, tests)
-        self._init_scratch()  # the warm scratch pool (scratch.py)
         # What this process holds on the server (bindings + scratch; session and
         # lease kept here, never shown to the agent) — plan §2.C.
         self.registry = SessionRegistry()

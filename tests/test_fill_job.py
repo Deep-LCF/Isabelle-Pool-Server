@@ -12,8 +12,10 @@ import pytest
 
 from server.app.errors import MemoryPressure
 from server.app.fill import fill_sorries as fs
-from server.app.memory.session_memory import SessionMemoryMixin
+from server.app.memory.session_memory import ProverMemory
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
+from server.app.memory.atp_attribution import AtpAttribution
+from server.app.memory.memory_policy import MemoryPolicy
 
 
 def _cmd(i, kind, line, node_line=None, col=1, end_col=6):
@@ -185,6 +187,8 @@ class _Mon:
 
 
 class _Mgr:
+    memory_policy = property(lambda self: self)  # the pool and its memory policy, in one fake
+
     def __init__(self, state="ok", enabled=True):
         self.memory = _Mon(state)
         self.memory_management_enabled = enabled
@@ -233,16 +237,27 @@ def test_slots_interactive_refused_at_critical_and_parked_job_resumes(monkeypatc
 # ---------------------------------------------------------------------- job
 
 
-class _Session(SessionMemoryMixin):
+class _Session(ProverMemory):
     """Fake memory-aware session: canned `sledgehammer_at_command` replies keyed
     by (host, subgoal); `delay` keeps a step running so cancellation is observable."""
+    prover = property(lambda self: self)  # the session and its prover's memory, in one fake
+    fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
+
+    def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+        pass
+
+    def _release_request(self) -> None:
+        pass
+
+    def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+        pass
 
     def __init__(self, replies, delay=0.0, dead=False):
         self.session_id = uuid.uuid4()
         self.replies, self.calls, self.activity = replies, [], 0
         self.delay, self.dead = delay, dead
         self.status = "active"
-        self._init_memory()
+        ProverMemory.__init__(self, self)  # the fake is its own session
         self.mem_sampled_at = float(
             "inf"
         )  # never due: the fake has no backend to probe
@@ -269,13 +284,20 @@ class _Session(SessionMemoryMixin):
         return self.dead
 
 
-class _JobMgr(fs.FillJobMixin):
+class _JobMgr:
     gateway = None  # the pool's gateway JVM: none in this fake
 
     def __init__(self):
         self.memory = _Mon("ok")
         self.memory_management_enabled = True
         self.slots = SledgehammerSlots(self, 2)
+        self.atp = AtpAttribution(self)  # no gateway: no solver is sampled
+        self.memory_policy = MemoryPolicy(self)  # the pool's memory policy, with these facts
+        self.memory_policy.memory_facts = self.memory_facts
+        self.fill = fs.FillJobs(self)  # the pool's fill job registry over this fake
+
+    def prover_pids(self):
+        return []
 
     def memory_facts(self, snap=None):
         return {"state": "ok", "retry_after_s": 5}
@@ -288,7 +310,7 @@ def _run_job(session, commands, text, **kw):
     mgr = _JobMgr()
 
     async def go():
-        job = mgr.start_fill(
+        job = mgr.fill.start_fill(
             session,
             text=text,
             commands=commands,
@@ -385,7 +407,7 @@ def test_job_cancel_between_steps_and_max_total():
     mgr = _JobMgr()
 
     async def go():
-        job = mgr.start_fill(
+        job = mgr.fill.start_fill(
             s,
             text="lemma a: A sorry\nlemma b: B sorry\n",
             commands=cmds,
@@ -395,7 +417,7 @@ def test_job_cancel_between_steps_and_max_total():
         )
         await asyncio.sleep(0.05)
         with pytest.raises(ValueError):  # a second job cannot start while one runs
-            mgr.start_fill(
+            mgr.fill.start_fill(
                 s,
                 text="x",
                 commands=cmds,
@@ -404,16 +426,16 @@ def test_job_cancel_between_steps_and_max_total():
                 provers="",
             )
         t = time.time()
-        assert await mgr.cancel_job(s.session_id) is True
+        assert await mgr.fill.cancel_job(s.session_id) is True
         assert time.time() - t >= 0.2  # waited for the in-flight 0.3 s step (B2)
         assert job.inflight is None and len(s.calls) == 1
         assert (
             job.status == "cancelled"
-            and mgr.fill_status(s.session_id)["status"] == "cancelled"
+            and mgr.fill.fill_status(s.session_id)["status"] == "cancelled"
         )
-        assert await mgr.cancel_job(s.session_id) is False
+        assert await mgr.fill.cancel_job(s.session_id) is False
         assert mgr.slots.running == 0
-        j3 = mgr.start_fill(
+        j3 = mgr.fill.start_fill(
             s,
             text="lemma a: A sorry\nlemma b: B sorry\n",
             commands=cmds,
@@ -444,7 +466,7 @@ def test_job_prover_death_marks_error():
             }
         }
     )
-    s.check_prover_dead = lambda: True  # the hook sees a corpse after the call
+    s.prover.check_prover_dead = lambda: True  # the hook sees a corpse after the call
     _, job = _run_job(s, cmds, "lemma a: A sorry\n")
     d = job.to_dict()
     assert d["results"][0]["outcome"] == "error" and "prover_died" in job.error  # a sentence (G19)
@@ -495,7 +517,7 @@ def test_parked_job_ends_when_max_total_s_runs_out(monkeypatch):
     mgr.memory.last_state = "critical"  # capacity 0: every step parks
 
     async def go():
-        job = mgr.start_fill(
+        job = mgr.fill.start_fill(
             s,
             text="lemma a: A sorry\nlemma b: B sorry\n",
             commands=cmds,
@@ -509,7 +531,7 @@ def test_parked_job_ends_when_max_total_s_runs_out(monkeypatch):
                 break
             await asyncio.sleep(0.05)
         assert job.status == "done" and time.time() - t < 1.5
-        body = mgr.fill_status(s.session_id)
+        body = mgr.fill.fill_status(s.session_id)
         assert [r["outcome"] for r in body["results"]] == ["skipped", "skipped"]
         assert body["results"][0]["reason"] == "max_total_s while parked (critical)"
         assert body["results"][1]["reason"] == "max_total_s"

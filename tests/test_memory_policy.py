@@ -12,6 +12,8 @@ No Isabelle: the manager is built without a gateway and the monitor is stubbed.
 
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import logging
 from pathlib import Path
@@ -26,10 +28,13 @@ from server.app.errors import PoolExhausted
 from server.app.main import app
 from server.app.memory import memory_monitor as mm
 from server.app.sessions.session_manager import SessionManager
+from tests.prover_fakes import prover_of
 
 
 class _Monitor:
     """MemoryMonitor stand-in with a fixed verdict and snapshot."""
+
+    min_available_bytes = 0  # the host's floor: none
 
     def __init__(
         self,
@@ -54,10 +59,15 @@ class _Monitor:
     def state_for(self, snapshot):
         return mm.STATE_OK if self._admit else mm.STATE_CRITICAL
 
+    def oom_kills(self):  # the cgroup's OOM-kill count: not readable here
+        return None
+
 
 class _ExplodingVerifier:
     """Honours the admit hook (the gate runs inside verify, after a cache
     miss) and explodes if a build would actually start."""
+
+    inflight = 0  # no build runs
 
     async def verify(self, *, admit=None, **kwargs):
         if admit is not None:
@@ -118,7 +128,7 @@ def test_bigstep_build_proceeds_when_memory_ok():
 
 def test_build_gate_is_off_when_management_disabled():
     sm = _manager(admit=False, enabled=False)
-    sm.require_memory_for_build("bigstep")  # no raise
+    sm.memory_policy.require_memory_for_build("bigstep")  # no raise
 
 
 def test_bigstep_concurrency_comes_from_its_own_knob():
@@ -169,21 +179,21 @@ def test_heap_build_route_refused_under_pressure(pressured_client):
 def test_capacity_warning_when_ml_heap_cap_over_half_limit():
     sm = _manager(admit=True, limit_mb=float(Memory.ML_MAXHEAP_MB))  # cap == limit
     sm.pool_size = 1
-    warnings = sm.log_capacity_warnings()
+    warnings = sm.memory_policy.log_capacity_warnings()
     assert any("ISABELLE_ML_MAXHEAP_MB" in w for w in warnings)
 
 
 def test_capacity_warning_when_monitor_is_blind():
     sm = _manager(admit=True, used_mb=0.0, limit_mb=10**6, source=mm.SOURCE_FALLBACK)
     sm.pool_size = 1
-    warnings = sm.log_capacity_warnings()
+    warnings = sm.memory_policy.log_capacity_warnings()
     assert any("never fires" in w for w in warnings)
 
 
 def test_no_capacity_warnings_for_a_sane_setup():
     sm = _manager(admit=True, limit_mb=10**6)  # 1 TB: nothing to complain about
     sm.pool_size = 3
-    assert sm.log_capacity_warnings() == []
+    assert sm.memory_policy.log_capacity_warnings() == []
 
 
 # ------------------------------------------------ batch 2: facts + build hook
@@ -193,6 +203,7 @@ from server.app.errors import MemoryPressure  # noqa: E402
 
 class _Row:
     """Minimal session for the facts payload (no backend)."""
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
 
     def __init__(self, sid, leased=False, in_use=False, rss_mb=None, label=None):
         self.session_id = sid
@@ -210,7 +221,7 @@ class _Row:
 def test_build_refusal_is_memory_pressure_with_facts():
     sm = _manager(admit=False, used_mb=1900.0, limit_mb=2000.0)
     with pytest.raises(MemoryPressure) as exc:
-        sm.require_memory_for_build("heap")
+        sm.memory_policy.require_memory_for_build("heap")
     facts = exc.value.facts
     assert facts["state"] == "critical"
     assert facts["memory"]["limit_mb"] == 2000.0
@@ -226,7 +237,7 @@ def test_memory_facts_split_cap_and_never_leak_leases(monkeypatch):
             sm._lru[f"idle{i}"] = _Row(f"idle{i}", rss_mb=100.0 * i, label=f"L{i}")
         sm._lru["busy"] = _Row("busy", in_use=True, rss_mb=50.0)
         sm._lru["mine"] = _Row("mine", leased=True, rss_mb=900.0)
-    facts = sm.memory_facts()
+    facts = sm.memory_policy.memory_facts()
     assert [r["session_id"] for r in facts["evictable"]] == ["idle4", "idle3", "idle2"]
     assert facts["evictable_truncated"] is True
     assert [r["session_id"] for r in facts["leased"]] == ["mine"]
@@ -244,11 +255,13 @@ def test_memory_facts_counts_heap_builds_in_flight():
     sm = _manager(admit=True)
     sm.heap_pool = _HeapPool()
     sm.build_verifier.inflight = 2
-    assert sm.builds_in_flight() == {"bigstep": 2, "heap": 2}
+    assert sm.memory_policy.builds_in_flight() == {"bigstep": 2, "heap": 2}
 
 
 class _CountingVerifier:
     """BuildVerifier stand-in honouring the admit hook contract."""
+
+    inflight = 0  # the facts' count of builds in flight
 
     def __init__(self, cached=False):
         self.cached = cached

@@ -205,6 +205,7 @@ def _lost(helper_lost: bool) -> Any:
                           C(4, "lemma", 3), C(5, "using", 3, 14), C(6, "by", 3, 22)]})
 
     class _Slow(tir._FSess):  # pylint: disable=protected-access
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         def fill_probe_at_command(self, *a: Any) -> Any:
             time.sleep(0.6)
             return tir.ATOM

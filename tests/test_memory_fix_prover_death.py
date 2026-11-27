@@ -19,6 +19,10 @@ The discard's ``why`` (the next call's 404 ``session_gone``) carries the same ca
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import functools
+
 import asyncio
 import threading
 import uuid
@@ -40,6 +44,7 @@ from tests.test_round2_decisions_memory import _step
 from tests.test_round2_fixes3_a1 import _register
 from tests.test_round2_fixes4_b1 import NONE, STORE, _CriticalGone, _DyingSess, _until
 from tests.test_round2_fixes_memory import _two_clients
+from tests.prover_fakes import prover_of
 
 KILLED = (137, "Return code: 137 (KILL SIGNAL)")
 ERROR_END = (1, "Return code: 1 (ERROR)")
@@ -53,10 +58,10 @@ def _dead(tmp_path: Any, monkeypatch: Any, tier: str = "ok",
     monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir(exist_ok=True)
     s, _other, mgr = _two_clients(tier)
-    s.record_pid("999")
-    s.record_heap("size_heap=1")
-    s.store_lines_since = lambda since: list(lines or [])  # type: ignore[method-assign]
-    s.prover_end = lambda: end  # type: ignore[method-assign]
+    s.prover.record_pid("999")
+    s.prover.record_heap("size_heap=1")
+    s.prover.store_lines_since = lambda since: list(lines or [])  # type: ignore[method-assign]
+    s.prover.prover_end = lambda: end  # type: ignore[method-assign]
     return s, mgr
 
 
@@ -79,7 +84,7 @@ def test_a_bare_kill_is_a_death_whose_sender_is_unknown(api, tmp_path, monkeypat
 
 def test_a_kill_after_which_the_oom_kill_count_rose_is_the_containers(api, tmp_path, monkeypatch):
     s, mgr = _dead(tmp_path, monkeypatch, "ok")
-    s.prover_end_state.seen_alive(4)  # the count when the prover was last seen alive
+    s.prover.prover_end_state.seen_alive(4)  # the count when the prover was last seen alive
     mgr.memory.oom_kills = lambda: 5  # the kernel counted a kill since
     body = _step(api(mgr)).json()
     assert body["error"] == "memory_pressure" and body["memory_scope"] == "container", body
@@ -155,8 +160,9 @@ class _Raw:
 
 
 def _with_raw(raw: Any) -> Any:
-    from server.app.memory.session_memory import SessionMemoryMixin  # noqa: PLC0415
-    s = SessionMemoryMixin.__new__(SessionMemoryMixin)
+    from server.app.memory.session_memory import ProverMemory  # noqa: PLC0415
+    s = SimpleNamespace(status=None)  # a session stand-in, with its prover's memory
+    s.prover = ProverMemory(s)
     s.backend = type("B", (), {"raw": raw})()
     return s
 
@@ -164,13 +170,13 @@ def _with_raw(raw: Any) -> Any:
 def test_the_end_is_isabelles_return_code_and_words():
     from server.app.memory import session_memory  # noqa: PLC0415
     raw = _Raw(137)
-    assert _with_raw(raw).prover_end() == KILLED
+    assert _with_raw(raw).prover.prover_end() == KILLED
     assert raw.asked == [session_memory.END_WAIT_MS]  # the JVM waits for the Terminated phase
 
 
 @pytest.mark.parametrize("raw", [_Raw(-1), _Raw(137, fail=True)], ids=["running", "unreadable"])
 def test_no_end_while_running_or_unreadable(raw):
-    assert _with_raw(raw).prover_end() is None
+    assert _with_raw(raw).prover.prover_end() is None
 
 
 def test_the_discard_without_a_call_reads_the_end_and_says_why():
@@ -179,13 +185,12 @@ def test_the_discard_without_a_call_reads_the_end_and_says_why():
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
     sm = SessionManager()
     s = tir._session(sm)  # pylint: disable=protected-access
-    s.prover_end = lambda: KILLED  # type: ignore[attr-defined]
+    s.prover.prover_end = lambda: KILLED  # type: ignore[attr-defined]
     job = type("J", (), {"status": "running", "session_id": str(s.session_id), "stopped_by": None,
                          "error": None, "own_memory_error": None, "task": None,
                          "cancelled": False, "memory_scope": None})()
-    sm.__dict__["_fill_jobs"] = {str(s.session_id): job}
-    sm._jobs = lambda: sm.__dict__["_fill_jobs"]  # type: ignore[method-assign]
-    sm.fill_status = lambda sid: None  # type: ignore[method-assign]
+    sm.fill._jobs[str(s.session_id)] = job  # pylint: disable=protected-access
+    sm.fill.fill_status = lambda sid: None  # type: ignore[method-assign]
     assert sm.discard_dead(s.session_id, idle_only=True)
     why = str(sm.missing(s.session_id))
     assert "killed by signal 9" in why and HEDGED in why, why
@@ -199,6 +204,7 @@ def test_the_death_record_is_read_before_the_discard(monkeypatch):
     order: List[str] = []
 
     class _Sess:
+        prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
         session_id = uuid.uuid4()
         prover_end_state = ProverEndState()
 
@@ -285,7 +291,7 @@ def test_a_fill_step_whose_prover_is_killed_ends_the_job_by_the_kill_rule(monkey
 
         mgr.memory.oom_kills = oom_kills  # type: ignore[attr-defined]
         _register(mgr, sess)
-        sess.prover_end_state.seen_alive(0)  # a sighting before the job: the kill rule's baseline
+        sess.prover.prover_end_state.seen_alive(0)  # a sighting before the job: the kill rule's baseline
         job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
         await _until(lambda: job.task.done())
         return mgr
@@ -337,7 +343,7 @@ def test_the_fill_post_whose_prover_is_killed_answers_the_death(monkeypatch):
     assert r.status_code == 404 and body["error"] == "session_gone", body
     assert body["state"] == "discarded" and "killed by signal 9" in body["detail"], body
     assert body["killed_by"] == "signal_9" and body["memory_cause"] == "unknown", body
-    assert mgr.fill_job(tfr.SID) is None
+    assert mgr.fill.fill_job(tfr.SID) is None
 
 
 def test_the_fill_post_whose_prover_died_otherwise_says_how(monkeypatch):

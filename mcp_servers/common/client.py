@@ -11,8 +11,8 @@ import httpx
 from client.async_client import PoolAsyncClient
 
 
-class GymClientMixin:
-    """Lazily creates ONE shared ``PoolAsyncClient`` per pool.
+class GymPool:
+    """The base of both MCP pools: lazily creates ONE shared ``PoolAsyncClient`` per pool.
 
     httpx is safe for concurrent requests on distinct sessions/leases, so one
     client serves every MCP connection. Subclasses call ``_init_client(url,

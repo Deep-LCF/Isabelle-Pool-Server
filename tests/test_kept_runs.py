@@ -19,7 +19,8 @@ import pytest
 
 from server.app.core.config import Timeouts
 from server.app.smallstep import kept_runs, session_ops
-from server.app.memory.memory_policy import session_facts_row
+from server.app.memory.memory_policy import MemoryPolicy, session_facts_row
+from tests.prover_fakes import prover_of
 from server.app.sessions.session_manager import SessionManager
 
 from test_document_sync import _DOC_V1, _DOC_V2, _SYNC_OK_REPORT, _make_session
@@ -90,7 +91,7 @@ def test_the_sweep_skips_a_session_whose_lock_is_held(monkeypatch):
         lock = session_ops.op_lock(s)
         await lock.acquire()
         try:
-            await mgr.cleanup_once()
+            await mgr.sweep.cleanup_once()
         finally:
             lock.release()
 
@@ -116,8 +117,8 @@ def test_stop_resets_and_the_next_load_says_why(monkeypatch):
 
 
 def _manager_with(session):
-    mgr = SessionManager.__new__(SessionManager)
-    mgr._lock = threading.Lock()
+    session.prover = prover_of(session)  # a pool's session carries its prover's memory (none)
+    mgr = SessionManager()
     mgr._lru = {session.session_id: session}
     mgr.idle_timeout = 3600.0
     mgr.max_lease_age = 3600.0
@@ -151,10 +152,10 @@ def test_the_sweep_stops_an_overdue_run_and_only_that(monkeypatch):
     s.update_activity()  # not idle: the idle reaper leaves it alone
     mgr = _manager_with(s)
     resets = s.backend.raw.reset_calls
-    asyncio.run(mgr.cleanup_once())  # inside the bound
+    asyncio.run(mgr.sweep.cleanup_once())  # inside the bound
     assert s.background_since is not None and s.backend.raw.reset_calls == resets
     s.background_since = time.time() - 21
-    asyncio.run(mgr.cleanup_once())
+    asyncio.run(mgr.sweep.cleanup_once())
     assert s.background_since is None and s.backend.raw.reset_calls == resets + 1
     assert s.session_id in mgr._lru  # reset, not closed
 
@@ -165,7 +166,7 @@ def test_a_leased_session_is_stopped_too(monkeypatch):
     s.update_activity()
     assert s.try_acquire_lease("L1")
     s.background_since = time.time() - 21
-    asyncio.run(_manager_with(s).cleanup_once())
+    asyncio.run(_manager_with(s).sweep.cleanup_once())
     assert s.background_since is None and s.leased
 
 
@@ -195,4 +196,4 @@ def test_the_bound_defaults_to_the_request_cap():
 
 @pytest.fixture(autouse=True)
 def _no_rss_scan(monkeypatch):
-    monkeypatch.setattr(SessionManager, "sample_sessions_rss", lambda self: None, raising=False)
+    monkeypatch.setattr(MemoryPolicy, "sample_sessions_rss", lambda self: None, raising=False)

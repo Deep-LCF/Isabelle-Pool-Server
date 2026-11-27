@@ -424,6 +424,8 @@ def test_build_endpoint_stays_open_without_token(tmp_path, monkeypatch):
     req = HeapBuildRequest(task_group="alpha", project=str(proj), session_name="Hp1")
 
     class _NoPressure:  # the memory gate (batch 1) admits; tested in test_memory_policy.py
+        memory_policy = property(lambda self: self)  # the pool and its memory policy, in one fake
+
         def require_memory_for_build(self, kind):
             return None
 

@@ -193,7 +193,7 @@ def make_manager(facts: Dict[str, Any], world: Optional[World] = None) -> Any:
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
     sm = SessionManager()
     sm.memory_management_enabled = False
-    sm.memory_facts = lambda *a, **k: dict(facts)  # type: ignore[method-assign]
+    sm.memory_policy.memory_facts = lambda *a, **k: dict(facts)  # type: ignore[method-assign]
     sm.memory.oom_kills = (lambda: world.oom) if world is not None else (lambda: None)  # type: ignore[method-assign]
     return sm
 
@@ -206,7 +206,7 @@ def make_session(sm: Any, world: World, pid_known: bool = True, sid: str = SID,
                            backend=Backend(world), task_group="default")
     s.acquire_lease(lease)
     if pid_known:
-        s.record_pid(str(world.cur.pid))
+        s.prover.record_pid(str(world.cur.pid))
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
     return s

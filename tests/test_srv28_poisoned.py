@@ -98,7 +98,8 @@ def test_callers_without_a_request_discard_a_poisoned_session() -> None:
 def test_the_kept_run_sweep_discards_a_poisoned_session(monkeypatch) -> None:
     """The sweep resets an overdue kept run under the lock; a poisoned reset used to be
     logged and retried every sweep (IR-8 via A7)."""
-    from server.app.sessions import session_manager_helpers  # pylint: disable=import-outside-toplevel
+    from server.app.sessions import sweep  # pylint: disable=import-outside-toplevel
+    from server.app.sessions.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
     from server.app.smallstep import kept_runs  # pylint: disable=import-outside-toplevel
 
     sess, seen = _session(), []
@@ -108,11 +109,9 @@ def test_the_kept_run_sweep_discards_a_poisoned_session(monkeypatch) -> None:
 
     monkeypatch.setattr(kept_runs, "overdue", lambda s, now=None: True)
     monkeypatch.setattr(kept_runs, "stop_kept_run", _poisoned_stop)
-    monkeypatch.setattr(session_manager_helpers, "discard_if_poisoned",
+    monkeypatch.setattr(sweep, "discard_if_poisoned",
                         lambda exc, s, m, why: seen.append((type(exc).__name__, why)) or True)
-    helper = session_manager_helpers.SessionManagerHelpersMixin.__new__(
-        session_manager_helpers.SessionManagerHelpersMixin)
+    helper = SessionManager()
     helper._lru = {sess.session_id: sess}  # pylint: disable=protected-access
-    helper._lock = threading.Lock()  # pylint: disable=protected-access
-    asyncio.run(helper._stop_overdue_kept_runs(0.0))  # pylint: disable=protected-access
+    asyncio.run(helper.sweep._stop_overdue_kept_runs(0.0))  # pylint: disable=protected-access
     assert seen == [("SessionPoisoned", "kept-run reset")]

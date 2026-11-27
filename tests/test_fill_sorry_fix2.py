@@ -140,7 +140,7 @@ def _cancel_after_b(final: bool) -> Any:
         job = tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1)  # pylint: disable=protected-access
         while not any(c[1] == 4 for c in sess.calls):
             await asyncio.sleep(0.01)
-        cancelled = await mgr.cancel_job(sess.session_id, sess, final=final)
+        cancelled = await mgr.fill.cancel_job(sess.session_id, sess, final=final)
         return cancelled, job.to_dict()
 
     return asyncio.run(go()), sess

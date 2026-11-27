@@ -14,52 +14,69 @@ not have:
   without stopping its prover.
 - Race freedom of the reaper: the JVM numbers registrations; the sweep reads the
   fence (the current number) BEFORE it reads the live set, and the JVM reaps only
-  registrations at or before the fence. A creation adds its tag to
-  ``_creating_tags`` before the factory call registers it, and the tag leaves
-  that set only after it is in ``_lru`` (or the creation failed), so a live
+  registrations at or before the fence. A creation adds its tag to the pool's
+  creations in flight before the factory call registers it, and the tag leaves
+  them only after it is in the pool's registry (or the creation failed), so a live
   backend is never reaped.
 
-Mixed into ``SessionManager``; uses ``self._lock``, ``self._lru``, ``self.gateway``.
+``BackendReaper`` is a component of the pool (``SessionManager.reaper``); it reads the pool
+through ``ReaperHost`` at call time.
 """
 from __future__ import annotations
 
 import concurrent.futures
 import threading
-from typing import Any, List, Optional, Set
+from typing import Any, List, Optional, Protocol, runtime_checkable
 
 from server.app.core.logging import get_logger
+from server.app.gateway.repl_backend_gateway import ReplBackendGatewayProcess
 
 logger = get_logger(__name__)
 
 
-class BackendReaperMixin:
+@runtime_checkable
+class BackendFactory(Protocol):  # pylint: disable=too-few-public-methods
+    """The factory call that starts one tagged session backend (the pool's gateway life)."""
+
+    def create_raw_backend(self, loaded_theories: Any, session_dirs: Any, field: str,
+                           tag: str) -> Any: ...
+
+
+@runtime_checkable
+class ReaperHost(Protocol):
+    """What the reaper reads of the pool (``SessionManager``): its gateway, the factory call
+    (``gateway_life``), and the creations in flight with the registered sessions, each read
+    under the pool's lock."""
+
+    @property
+    def gateway(self) -> Optional[ReplBackendGatewayProcess]: ...
+
+    @property
+    def gateway_life(self) -> BackendFactory: ...
+
+    def end_backend_create(self, tag: str) -> None: ...
+
+    def creating(self, tag: str) -> bool: ...
+
+    def live_tags(self) -> List[str]: ...
+
+
+class BackendReaper:
+    """Tagged creation and the orphan reaper (see the module docstring)."""
+
     #: Bound on the reaper's Py4J round trip (seconds).
     REAP_CALL_TIMEOUT_S: float = 10.0
 
-    _lock: threading.Lock
-    _lru: Any
-    gateway: Any
-    create_raw_backend: Any
-
-    _creating_tags: Set[str]  # initialized by SessionManager.__init__
-
-    def begin_backend_create(self, tag: str) -> None:
-        with self._lock:
-            self._creating_tags.add(tag)
-
-    def end_backend_create(self, tag: str) -> None:
-        """The creation of ``tag`` is over (registered in ``_lru`` or failed)."""
-        with self._lock:
-            self._creating_tags.discard(tag)
+    def __init__(self, host: ReaperHost) -> None:
+        self.host = host
 
     def create_tracked_backend(self, tag: str, loaded_theories, session_dirs, field: str):
         """Worker-thread body of a session creation: the tagged factory call. When
         the server gave up on this creation meanwhile (``abandon_backend``), the
         backend that arrives late is exited here and the call fails."""
-        raw = self.create_raw_backend(loaded_theories, session_dirs, field, tag=tag)
-        with self._lock:
-            abandoned = tag not in self._creating_tags
-        if abandoned:
+        raw = self.host.gateway_life.create_raw_backend(loaded_theories, session_dirs, field,
+                                                        tag=tag)
+        if not self.host.creating(tag):  # abandoned
             logger.warning("backend %s arrived after its creation was abandoned; exiting it", tag)
             try:
                 raw.exit()
@@ -71,8 +88,8 @@ class BackendReaperMixin:
     def abandon_backend(self, tag: str) -> None:
         """Give up on the creation of ``tag``: forget it and stop it in the JVM
         (also while it is still starting). Best effort; blocking (Py4J)."""
-        self.end_backend_create(tag)
-        gw = self.gateway
+        self.host.end_backend_create(tag)
+        gw = self.host.gateway
         if gw is None:
             return
         try:
@@ -85,7 +102,7 @@ class BackendReaperMixin:
         """``abandon_backend`` without blocking the caller (an event-loop path,
         possibly a cancelled request): the tag is forgotten at once, the JVM call
         runs on a daemon thread."""
-        self.end_backend_create(tag)
+        self.host.end_backend_create(tag)
         threading.Thread(
             target=self.abandon_backend, args=(tag,), name=f"abandon-{tag[:8]}", daemon=True
         ).start()
@@ -102,20 +119,19 @@ class BackendReaperMixin:
             except Exception:  # pylint: disable=broad-exception-caught
                 logger.exception("closing an unregistered session failed tag=%s", tag)
             finally:
-                self.end_backend_create(tag)
+                self.host.end_backend_create(tag)
 
         threading.Thread(target=run, name=f"close-{tag[:8]}", daemon=True).start()
 
     def reap_orphan_backends(self) -> List[str]:
         """Stop every JVM backend that no registered session and no creation in
         flight owns. Blocking (Py4J); the sweep runs it in a worker thread."""
-        gw = self.gateway
+        gw = self.host.gateway
         if gw is None:
             return []
         def reap() -> List[str]:
             fence = gw.reap_fence()  # BEFORE the live set (see module docstring)
-            with self._lock:
-                live = [str(sid) for sid in self._lru] + list(self._creating_tags)
+            live = self.host.live_tags()
             return list(gw.reap_backends(live, fence))
 
         # Bounded: a wedged JVM answers a Py4J call only at PY4J_READ_TIMEOUT

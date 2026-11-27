@@ -7,9 +7,12 @@ theory checked without its imports. The coverage answer comes from the backend
 
 from __future__ import annotations
 
+import functools
+
 import concurrent.futures
 
 import pytest
+from tests.prover_fakes import prover_of
 
 pytest.importorskip("fastapi", reason="fastapi not installed (container-only test)")
 
@@ -50,8 +53,18 @@ class _Backend:
 
 
 class _Session:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
     session_id = SID
     field = "HOL"
+
+    def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+        pass
+
+    def _release_request(self) -> None:
+        pass
+
+    def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+        pass
 
     def __init__(self, theories, answer, fail=None):
         self.theories = theories

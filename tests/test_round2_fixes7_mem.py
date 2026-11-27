@@ -13,12 +13,16 @@ behaviour before the replacement round and failed on ``ca3927d``, are kept as th
 """
 from __future__ import annotations
 
+import functools
+
 import time
 import uuid
 from typing import Any, Dict, Optional
 
 from server.app.memory import memory_monitor as mm
+from server.app.memory import memory_plan
 from tests.test_memory_batch3 import _FakeGateway, _FakeRaw, _monitor
+from tests.prover_fakes import prover_of
 
 MB = 1024 * 1024
 LIMIT_MB = 14336  # 85 %: 12185.6 MB; floor 512 MB
@@ -33,6 +37,7 @@ class _NoWaitGateway(_FakeGateway):
 class _Idle:
     """An idle unleased pool session. ``rss_mb``: its counted RSS (None: never sampled).
     ``frees_mb``: what its close really frees (the prover's exit; the reading drops at once)."""
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
 
     def __init__(self, rss_mb: Optional[float], frees_mb: float, reading: Dict[str, float]) -> None:
         self.session_id = uuid.uuid4()
@@ -64,7 +69,7 @@ def _manager(reading: Dict[str, Any], pool_size: int = 24) -> Any:
     sm.memory_management_enabled = True
     sm.pool_size = pool_size
     sm.gateway = _NoWaitGateway()
-    sm._ensure_gateway = lambda: None  # type: ignore[method-assign]
+    sm.gateway_life.ensure = lambda: None  # type: ignore[method-assign]
 
     class _Thy:
         created_files: list = []
@@ -90,7 +95,7 @@ def test_l2a_critical_sweep_relief_closes_idle_sessions_even_when_not_enough():
     a, b = _Idle(500, 500, reading), _Idle(500, 500, reading)
     _add(sm, a, b)
     assert sm.memory.state_for(sm.memory.read()) == "critical"
-    sm._relieve_memory_pressure("scratch")
+    memory_plan.relieve_unless_running(sm, "scratch", "sweep")
     print("L2a closed:", a.closed, b.closed, "reading now", reading["mb"])
     assert a.closed and b.closed, "the relief closed no idle session at critical"
 
@@ -102,7 +107,7 @@ def test_l2b_critical_sweep_relief_closes_unsized_idle_sessions():
     sm = _manager(reading)
     a, b = _Idle(None, 900, reading), _Idle(None, 900, reading)
     _add(sm, a, b)
-    sm._relieve_memory_pressure("scratch")
+    memory_plan.relieve_unless_running(sm, "scratch", "sweep")
     print("L2b closed:", a.closed, b.closed, "reading now", reading["mb"],
           "state", sm.memory.state_for(sm.memory.read()))
     assert a.closed or b.closed, "the relief closed no unsized idle session at critical"
@@ -129,7 +134,7 @@ def test_the_relief_keeps_the_host_floor_rule():
     a = _Idle(100, 100, reading)
     _add(sm, a)
     assert not sm.memory.can_admit(sm.memory.read())
-    sm._relieve_memory_pressure("scratch")
+    memory_plan.relieve_unless_running(sm, "scratch", "sweep")
     assert not a.closed
 
 

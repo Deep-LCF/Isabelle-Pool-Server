@@ -57,7 +57,7 @@ def _answer(api: Any, monkeypatch: Any, route: str, case: str) -> Any:  # noqa: 
         raise _err(text, flag)
 
     if not readable:
-        s.store_lines_since = lambda *_a, **_k: None  # type: ignore[method-assign,assignment]
+        s.prover.store_lines_since = lambda *_a, **_k: None  # type: ignore[method-assign,assignment]
     s.theories = ["Main"]
     s.enter_thy = header_step_fails  # type: ignore[method-assign]
     monkeypatch.setattr(execution, "uncovered_imports", lambda *_a, **_k: [])

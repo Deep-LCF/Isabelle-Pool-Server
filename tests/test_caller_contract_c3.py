@@ -16,17 +16,21 @@ from server.app.errors import SessionGone, SessionPoisoned
 from server.app.fill import fill_cuts
 from server.app.fill import fill_sorries as fs
 from server.app.fill import fill_stages as st
-from server.app.memory.memory_policy import MemoryPolicyMixin
 from server.app.memory.prover_records import ProverEndState
-from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
+from server.app.sessions.session_manager import SessionManager
+from tests.prover_fakes import prover_of
 from tests.test_fill_stages import _job
 
 
-class _Mgr(SessionManagerHelpersMixin, MemoryPolicyMixin):  # type: ignore[misc]
-    def __init__(self, job_body: Dict[str, Any]) -> None:  # pylint: disable=super-init-not-called
-        self._lock, self._lru, self.body = threading.Lock(), {}, job_body
+class _Mgr(SessionManager):
+    """The pool, whose fill job registry is this fake (``fill_status``, ``cancel_job_nowait``,
+    ``forget_job``)."""
+
+    def __init__(self, job_body: Dict[str, Any]) -> None:
+        super().__init__()
+        self.fill = self  # type: ignore[assignment]
+        self.body = job_body
         self.cancelled: List[Any] = []
-        self.gateway = None  # the pool's gateway JVM: none in this fake
 
     def fill_status(self, sid: Any) -> Dict[str, Any]:
         return dict(self.body)
@@ -41,8 +45,10 @@ class _Mgr(SessionManagerHelpersMixin, MemoryPolicyMixin):  # type: ignore[misc]
 def test_g18_a_discarded_session_s_404_carries_its_fill_job() -> None:
     sid = uuid.uuid4()
     mgr = _Mgr({"status": "running", "results": [{"outcome": "proved"}], "patched_text": "by simp"})
-    mgr._lru[sid] = SimpleNamespace(close=lambda: None, ml_pid=1, lease_id="L", session_id=sid,  # pylint: disable=protected-access
-                                    prover_end_state=ProverEndState())
+    held = SimpleNamespace(close=lambda: None, ml_pid=1, lease_id="L", session_id=sid,
+                           prover_end_state=ProverEndState())
+    held.prover = prover_of(held)  # its prover's memory (tests/prover_fakes.py)
+    mgr._lru[sid] = held  # pylint: disable=protected-access
     assert mgr.discard_dead(sid, "prover_died") is True
     assert "fill_job" not in mgr.missing(sid).extra()  # another caller: no job (J11b)
     gone = mgr.missing(sid, "L")  # the lease that held the session

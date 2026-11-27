@@ -21,7 +21,7 @@ def test_b2_mem5_3_management_off_a_queued_step_is_not_parked(monkeypatch):
     order: List[str] = []
     sm = _idle_pool(monkeypatch, order, "critical", managed=False, cached="unknown")
 
-    asyncio.run(sm.cleanup_once())  # the sweep reads the tier whatever the setting (B3)
+    asyncio.run(sm.sweep.cleanup_once())  # the sweep reads the tier whatever the setting (B3)
     assert sm.memory.last_state == "critical"
     slots = SledgehammerSlots(sm, max_slots=1)
 
@@ -78,7 +78,7 @@ def test_b6_r3c_a_tier_read_that_raises_does_not_stop_the_sweep(monkeypatch):
         raise OSError("cgroup file gone")
 
     sm.memory.read = broken  # type: ignore[method-assign]
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     assert order[0] == "read" and order[-1] == "relief", order  # the relief still runs
 
 
@@ -112,12 +112,12 @@ def test_c1_the_reapers_404_carries_the_jobs_last_state_for_its_lease():
     sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
 
     async def go() -> None:
-        sm.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                       max_total_s=60, provers="")
         await asyncio.sleep(0.01)
         sm.max_lease_age = 0.0
         sess.last_activity = 0.0
-        await sm.cleanup_once()
+        await sm.sweep.cleanup_once()
 
     asyncio.run(go())
     gone = sm.missing(sess.session_id, "lease-1").extra()

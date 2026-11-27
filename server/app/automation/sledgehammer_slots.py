@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import time
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Protocol, Set, Tuple, runtime_checkable
 
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
@@ -39,11 +39,33 @@ class SlotWaitExpired(Exception):
         self.parked_reason = parked_reason
 
 
-class SledgehammerSlots:
-    """See the module docstring. ``manager`` provides ``memory`` (the monitor, read fresh here),
-    ``memory_management_enabled`` and ``memory_facts`` (for the refusal body)."""
+class _Facts(Protocol):  # pylint: disable=too-few-public-methods
+    """The memory facts of a refusal's body (``memory.memory_policy.MemoryPolicy``)."""
 
-    def __init__(self, manager: Any, max_slots: Optional[int] = None) -> None:
+    def memory_facts(self, snapshot: Any = None, include_sessions: bool = True,
+                     field: Optional[str] = None) -> Dict[str, Any]: ...
+
+
+@runtime_checkable
+class SlotHost(Protocol):
+    """What the slots read of the pool (``SessionManager``), at call time: the monitor (a fresh
+    reading and its tier), the memory-management flag, and the memory policy's facts. Structural
+    only: the memory package sits above this one."""
+
+    @property
+    def memory(self) -> Any: ...
+
+    @property
+    def memory_management_enabled(self) -> bool: ...
+
+    @property
+    def memory_policy(self) -> _Facts: ...
+
+
+class SledgehammerSlots:
+    """See the module docstring. ``manager`` is the pool (``SlotHost``)."""
+
+    def __init__(self, manager: SlotHost, max_slots: Optional[int] = None) -> None:
         self._manager = manager
         self.max_slots = max(1, int(max_slots or Server.MAX_CONCURRENT_SLEDGEHAMMER))
         self.running = 0
@@ -54,13 +76,13 @@ class SledgehammerSlots:
 
     # ------------------------------------------------------------- the memory rule
     def _managed(self) -> bool:
-        return bool(getattr(self._manager, "memory_management_enabled", True))
+        return bool(self._manager.memory_management_enabled)
 
     def _critical_reading(self) -> Tuple[bool, Any]:
         """A fresh reading: (it says critical, the snapshot). An unreadable reading admits
         (``(False, None)``). Blocks on file reads: call it in a worker thread."""
-        monitor: Any = getattr(self._manager, "memory", None)
         try:
+            monitor = self._manager.memory
             snap = monitor.read()
             return str(monitor.state_for(snap)) == "critical", snap
         except Exception:  # pylint: disable=broad-exception-caught
@@ -170,7 +192,7 @@ class SledgehammerSlots:
         """The 503 with the facts of the reading that refused (``snap``)."""
         facts: Dict[str, Any] = {}
         try:
-            facts = self._manager.memory_facts(snap)
+            facts = self._manager.memory_policy.memory_facts(snap)
         except Exception:  # pylint: disable=broad-exception-caught
             facts = {"state": "critical"}
         return MemoryPressure(

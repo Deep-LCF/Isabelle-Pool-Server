@@ -134,7 +134,7 @@ def _on_proc(proc: Path) -> Any:
     kernel = Kernel(proc, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)  # record_pid reads the start time from the fake stat
-    assert s.ml_starttime == START
+    assert s.prover.ml_starttime == START
     s.execute_command = lambda *a, **k: OK  # type: ignore[method-assign]
     return world, kernel, sm, s
 
@@ -153,7 +153,7 @@ def test_a_calls_end_that_sees_the_dying_victim_keeps_the_old_baseline(api: Any,
     s.execute_command = step  # type: ignore[method-assign]
     client = api(sm)
     assert _step(client).json()["success"] is True
-    assert s.prover_end_state.oom_seen == 0  # the call's start: the end saw no running prover
+    assert s.prover.prover_end_state.oom_seen == 0  # the call's start: the end saw no running prover
     kernel.reaped()
     s.execute_command = lambda *a, **k: OK  # type: ignore[method-assign]
     body = _step(client).json()
@@ -167,14 +167,14 @@ def test_the_sweep_that_sees_the_dying_victim_keeps_the_old_baseline(proc: Path,
     """The same at the sweep: an idle session's only sightings are the sweep's."""
     _world, kernel, sm, s = _on_proc(proc)
     s.release_lease()
-    sm.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
-    asyncio.run(sm.cleanup_once())
-    assert s.prover_end_state.oom_seen == 0
+    sm.reaper.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
+    asyncio.run(sm.sweep.cleanup_once())
+    assert s.prover.prover_end_state.oom_seen == 0
     kernel.oom_kill(phase)
-    asyncio.run(sm.cleanup_once())  # still listed: neither a sighting nor a death
-    assert uuid.UUID(W.SID) in sm._lru and s.prover_end_state.oom_seen == 0  # pylint: disable=protected-access
+    asyncio.run(sm.sweep.cleanup_once())  # still listed: neither a sighting nor a death
+    assert uuid.UUID(W.SID) in sm._lru and s.prover.prover_end_state.oom_seen == 0  # pylint: disable=protected-access
     kernel.reaped()
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     gone = str(sm.missing(uuid.UUID(W.SID)))
     assert NO_KILL not in gone and "OOM-kill count in this container rose" in gone, gone
 
@@ -202,7 +202,7 @@ def test_a_sighting_after_another_processes_oom_kill_still_moves_the_baseline(
     client = api(sm)
     world.oom += 1  # a solver (oom_score_adj 1000) was the kernel's victim
     assert _step(client).json()["success"] is True
-    assert s.prover_end_state.oom_seen == 1
+    assert s.prover.prover_end_state.oom_seen == 1
     kernel.dying("pending")
     kernel.reaped()
     body = _step(client).json()
@@ -234,7 +234,7 @@ def test_the_count_is_read_before_the_proc_check(api: Any, proc: Path,
     s.execute_command = step  # type: ignore[method-assign]
     client = api(sm)
     assert _step(client).json()["success"] is True
-    assert s.prover_end_state.oom_seen == 0
+    assert s.prover.prover_end_state.oom_seen == 0
     kernel.reaped()
     s.execute_command = lambda *a, **k: OK  # type: ignore[method-assign]
     body = _step(client).json()
@@ -316,13 +316,13 @@ def test_a_kernel_kill_of_an_idle_prover_is_told_by_the_sweep(monkeypatch: Any) 
     """The same at the sweep: a sweep that finds the idle victim dying makes no sighting."""
     world, sm, s = _world(monkeypatch)
     s.release_lease()
-    sm.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
-    asyncio.run(sm.cleanup_once())
+    sm.reaper.reap_orphan_backends = lambda: []  # type: ignore[method-assign]
+    asyncio.run(sm.sweep.cleanup_once())
     world.cur.kernel_kill()
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     assert uuid.UUID(W.SID) in sm._lru  # pylint: disable=protected-access
     world.cur.reaped(137)
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     gone = sm.missing(uuid.UUID(W.SID))
     assert NO_KILL not in str(gone), str(gone)
 
@@ -346,7 +346,7 @@ def test_a_reset_keeps_the_last_sightings_count(api: Any, monkeypatch: Any) -> N
     client = api(sm)
     assert _step(client).json()["success"] is True  # seen alive at the count 0
     world.reset()
-    s.forget_prover()  # the reset's bookkeeping: a new prover, its pid not asked yet
+    s.prover.forget()  # the reset's bookkeeping: a new prover, its pid not asked yet
     world.cur.die(137, oom=True)
     s.execute_command = lambda *a, **k: GONE  # type: ignore[method-assign]
     body = _step(client).json()

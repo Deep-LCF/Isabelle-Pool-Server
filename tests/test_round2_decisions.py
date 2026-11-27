@@ -82,7 +82,7 @@ def test_r3_a_refused_create_reads_memory_once_and_never_waits(monkeypatch):
     sm.memory = _monitor()
     sm.memory.read = lambda: _snap(13900, 14336)  # type: ignore[method-assign]  # 97 %: no room
     sm.gateway = _FakeGateway()
-    sm._ensure_gateway = lambda: None  # type: ignore[method-assign]
+    sm.gateway_life.ensure = lambda: None  # type: ignore[method-assign]
     reads: list[int] = []
     real_read = sm.memory.read
 
@@ -168,7 +168,7 @@ def _heap_client(check: Any) -> Any:
 
     sm = SessionManager()  # no gateway
     sm.memory_management_enabled = True
-    sm.require_memory_for_build = check  # type: ignore[method-assign]
+    sm.memory_policy.require_memory_for_build = check  # type: ignore[method-assign]
     started: list[str] = []
 
     class _Pool:

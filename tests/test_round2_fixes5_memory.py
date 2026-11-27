@@ -27,5 +27,5 @@ def test_b3_r3c_a_tier_read_that_raises_any_error_does_not_stop_the_sweep(monkey
         raise RuntimeError("the monitor's file parser broke")
 
     sm.memory.read = broken  # type: ignore[method-assign]
-    asyncio.run(sm.cleanup_once())
+    asyncio.run(sm.sweep.cleanup_once())
     assert order[0] == "read" and order[-1] == "relief", order  # the relief still runs

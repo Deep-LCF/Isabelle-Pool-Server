@@ -35,7 +35,7 @@ def _setup(monkeypatch: Any, reset: Any = None, oom_rises: bool = False) -> Any:
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
-    s.prover_end_state.seen_alive(0)  # seen alive before the call (its pid known)
+    s.prover.prover_end_state.seen_alive(0)  # seen alive before the call (its pid known)
 
     def start_fails() -> None:  # the old prover stops (rc 0), the new one's start raises
         world.cur.die(world.stop_rc)
@@ -109,7 +109,7 @@ def test_the_wire_reads_the_old_prover_after_a_failed_reset(monkeypatch: Any) ->
     world, _sm, s = _setup(monkeypatch)
     with pytest.raises(BackendError):
         s._call_backend(lambda: s.backend.raw.reset(), timeout=5)  # pylint: disable=protected-access
-    rec = prover_records.read(s, s.prover_end_state)
+    rec = prover_records.read(s, s.prover.prover_end_state)
     assert rec.rc == world.stop_rc == 0
 
 
@@ -139,7 +139,7 @@ def test_a_reset_that_fails_during_the_gateways_replacement_answers_that_end(
         world.cur.die(world.stop_rc)
         gw = sm.gateway = _DeadGateway("the gateway JVM ran out of memory (x)", memory=True,
                                        rc=None)
-        sm._recover_gateway_locked(gw.death_cause, gw.death_memory, gw.death_killed)  # pylint: disable=protected-access
+        sm.gateway_life.recover_locked(gw.death_cause, gw.death_memory, gw.death_killed)  # pylint: disable=protected-access
         raise BackendError("the backend failed: Session manager is shut down")
 
     _w, sm, _s = _setup(monkeypatch, reset)
@@ -188,6 +188,6 @@ def test_the_kept_run_reset_that_times_out_keeps_the_session(monkeypatch: Any) -
     world, sm, s = _setup(monkeypatch, reset)
     world.node_settled = lambda _ms: False  # type: ignore[attr-defined]  # the kept run still runs
     s.background_since = time.time() - 10_000  # past ISABELLE_KEEP_MAX_S
-    asyncio.run(sm._stop_overdue_kept_runs(time.time()))  # pylint: disable=protected-access
+    asyncio.run(sm.sweep._stop_overdue_kept_runs(time.time()))  # pylint: disable=protected-access
     with sm._lock:  # pylint: disable=protected-access
         assert uuid.UUID(W.SID) in sm._lru  # pylint: disable=protected-access

@@ -4,6 +4,8 @@ its own schedule, Isabelle prunes old document versions (``headless_prune_delay`
 gateway JVM keeps only its launch-time uncommit delay. ``docs/MEMORY.md``, "No GC lever"."""
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import importlib
 import inspect
@@ -17,6 +19,7 @@ import pytest
 
 from server.app.gateway import repl_backend_gateway
 from server.app.smallstep.session import SessionStatus
+from tests.prover_fakes import prover_of
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -58,6 +61,7 @@ class _Raw:
 
 class _Idle:
     """An idle, unleased session that has been idle for a long time, with a large heap."""
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
 
     status = SessionStatus.ACTIVE
     leased = False
@@ -110,11 +114,11 @@ class _Memory:
 def test_the_sweep_sends_no_gc_at_any_tier():
     """At ``warning`` the old sweep sent every idle prover a full GC and asked the JVM for one;
     now it sends nothing."""
+    from server.app.gateway.backend_reaper import BackendReaper  # noqa: PLC0415
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
 
     log: List[str] = []
-    mgr = SessionManager.__new__(SessionManager)
-    mgr._lock = threading.Lock()
+    mgr = SessionManager()
     s = _Idle(log)
     mgr._lru = {s.session_id: s}
     mgr.idle_timeout = mgr.max_lease_age = 3600.0
@@ -122,8 +126,8 @@ def test_the_sweep_sends_no_gc_at_any_tier():
     mgr.memory_management_enabled = True
     mgr.memory = _Memory()
     mgr.gateway = _Gateway(log)
-    mgr.reap_orphan_backends = lambda: []
-    asyncio.run(mgr.cleanup_once())
+    mgr.reaper.reap_orphan_backends = lambda: []
+    asyncio.run(mgr.sweep.cleanup_once())
     assert "full_gc" not in log and "jvm_release" not in log
 
 

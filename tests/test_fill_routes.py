@@ -5,6 +5,8 @@ interactive slot dependency uses the tier-aware slots. No Isabelle."""
 
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import contextlib
 import uuid
@@ -20,6 +22,9 @@ from server.app.smallstep import session_ops
 from server.app.memory.prover_records import ProverEndState
 from server.app.sessions.session_manager import SessionManager
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
+from server.app.memory.atp_attribution import AtpAttribution
+from server.app.memory.memory_policy import MemoryPolicy
+from tests.prover_fakes import prover_of
 
 SID = "11111111-1111-1111-1111-111111111111"
 LEASE = {"X-Lease-Id": "lease-1"}
@@ -50,6 +55,17 @@ REPORT = {
 class _Session:
     """A session whose load returns a report with one sorry and whose
     sledgehammer step answers after a short delay (so a job is observable)."""
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+    fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
+
+    def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+        pass
+
+    def _release_request(self) -> None:
+        pass
+
+    def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+        pass
 
     def __init__(self, delay=0.2):
         self.session_id = uuid.UUID(SID)
@@ -102,7 +118,7 @@ class _Monitor:
         return self.last_state
 
 
-class _Manager(fs.FillJobMixin):
+class _Manager:
     gateway = None  # the pool's gateway JVM: none in this fake
 
     def __init__(self, session):
@@ -110,6 +126,13 @@ class _Manager(fs.FillJobMixin):
         self.memory_management_enabled = True
         self.session = session
         self.slots = SledgehammerSlots(self, 2)
+        self.atp = AtpAttribution(self)  # no gateway: no solver is sampled
+        self.memory_policy = MemoryPolicy(self)  # the pool's memory policy, with these facts
+        self.memory_policy.memory_facts = self.memory_facts
+        self.fill = fs.FillJobs(self)  # the pool's fill job registry over this fake
+
+    def prover_pids(self):
+        return []
 
     def get_session(self, session_id, lease_id=None, require_lease=True):
         return self.session
@@ -284,7 +307,7 @@ def _real_manager_with_job():
         task_group="default",
     )
     sess.acquire_lease("lease-1")
-    sess.sledgehammer_at_command = lambda *a, **k: (__import__("time").sleep(0.3) or {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]})  # type: ignore[method-assign]
+    sess.fill_queries.sledgehammer_at_command = lambda *a, **k: (__import__("time").sleep(0.3) or {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]})  # type: ignore[method-assign]
     with sm._lock:
         sm._lru[sess.session_id] = sess
     return sm, sess
@@ -298,12 +321,12 @@ class _RecordingManager(_Manager):
         self.events = []
 
     def close_session(self, session_id, lease_id=None, require_lease=True):
-        job = self.fill_job(session_id)
+        job = self.fill.fill_job(session_id)
         self.events.append(("close", job.status if job else None))
         return True
 
     def release_session(self, session_id, lease_id):
-        job = self.fill_job(session_id)
+        job = self.fill.fill_job(session_id)
         self.events.append(("release", job.status if job else None))
         return True
 
@@ -350,7 +373,7 @@ def test_release_and_reaper_cancel_the_job():
     sm, sess = _real_manager_with_job()
 
     async def go():
-        job = sm.start_fill(
+        job = sm.fill.start_fill(
             sess,
             text=TEXT,
             commands=REPORT["commands"],
@@ -362,7 +385,7 @@ def test_release_and_reaper_cancel_the_job():
         # the reaper path: cleanup_once force-closes an abandoned lease -> cancel_job first
         sm.max_lease_age = 0.0
         sess.last_activity = 0.0
-        closed = await sm.cleanup_once()
+        closed = await sm.sweep.cleanup_once()
         assert (
             str(sess.session_id) in [str(c) for c in closed]
             or job.status == "cancelled"
@@ -376,7 +399,7 @@ def test_release_and_reaper_cancel_the_job():
     async def go2():
         # SRV-26: a running step holds the session (in_use), so a release then is refused,
         # as it always was for a real session (its sledgehammer_at_command claims in_use).
-        job = sm2.start_fill(
+        job = sm2.fill.start_fill(
             sess2, text=TEXT, commands=REPORT["commands"], timeout_s=5, max_total_s=60,
             provers="")
         await asyncio.sleep(0.05)
@@ -393,7 +416,7 @@ def test_release_and_reaper_cancel_the_job():
         # its sync safety net sets the flag and cancels the task.
         lock = session_ops.op_lock(sess3)
         await lock.acquire()
-        job = sm3.start_fill(
+        job = sm3.fill.start_fill(
             sess3, text=TEXT, commands=REPORT["commands"], timeout_s=5, max_total_s=60,
             provers="")
         await asyncio.sleep(0.05)
@@ -479,7 +502,7 @@ def test_wrong_or_missing_lease_cannot_cancel_the_job():
                         r.status_code,
                         r.text,
                     )
-                    assert mgr.fill_job(SID).status in ("queued", "running"), (
+                    assert mgr.fill.fill_job(SID).status in ("queued", "running"), (
                         route,
                         headers,
                     )
@@ -494,7 +517,7 @@ def test_registry_pruned_when_the_session_closes():
     sm, sess = _real_manager_with_job()
 
     async def go():
-        job = sm.start_fill(
+        job = sm.fill.start_fill(
             sess,
             text=TEXT,
             commands=REPORT["commands"],
@@ -503,12 +526,12 @@ def test_registry_pruned_when_the_session_closes():
             provers="",
         )
         await asyncio.sleep(0.01)
-        await sm.cancel_job(sess.session_id)
+        await sm.fill.cancel_job(sess.session_id)
         sm.close_session(sess.session_id, lease_id="lease-1")
         assert (
             job.status == "cancelled"
-            and sm.fill_job(sess.session_id) is None
-            and sm.fill_status(sess.session_id) is None
+            and sm.fill.fill_job(sess.session_id) is None
+            and sm.fill.fill_status(sess.session_id) is None
         )
 
     asyncio.run(go())

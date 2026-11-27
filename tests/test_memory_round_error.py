@@ -77,10 +77,10 @@ def test_a_fill_steps_memory_error_at_critical_stops_nothing_else():
                (6, 1): {"found": True, "subgoals": 1, "results": ["Try this: by auto (1 ms)"]}}
     s = _Session(replies)
     mgr = _JobMgr()
-    mgr.memory_facts = lambda snap=None: {"state": "critical"}  # type: ignore[method-assign]
+    mgr.memory_policy.memory_facts = lambda snap=None: {"state": "critical"}  # type: ignore[method-assign]
 
     async def go() -> Any:
-        job = mgr.start_fill(s, text='lemma a: "A" sorry\nlemma b: "B" sorry\n', commands=cmds,
+        job = mgr.fill.start_fill(s, text='lemma a: "A" sorry\nlemma b: "B" sorry\n', commands=cmds,
                              timeout_s=20, max_total_s=600, provers="", try0_s=0)
         with contextlib.suppress(asyncio.CancelledError):
             await asyncio.wait_for(job.task, 5.0)

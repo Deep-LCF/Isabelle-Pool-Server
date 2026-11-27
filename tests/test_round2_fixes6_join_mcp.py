@@ -18,6 +18,7 @@ from tests.test_round2_fixes6_a2 import FINAL, TWO, TWO_CMDS, Sess, clean, hamme
 
 def test_join_the_lsp_words_the_lemma_verdicts_of_a_body_the_server_built() -> None:
     class _Sess(Sess):  # type: ignore[misc,valid-type]
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         def fact_records(self, budget_s: float) -> Any:
             return {"ok": True, "complete": True, "facts": [
                 {"fact": "T.a", "name": "a", "index": 0, "oracles": [], "rests_on": [], "error": None},

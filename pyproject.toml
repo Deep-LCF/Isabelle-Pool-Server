@@ -150,9 +150,4 @@ layers = [
 # (claude-work/2026-11-25-plan-ips-restructure/STRUCTURE.md §6.3). An entry leaves this list only
 # when the code changes; an entry that matches no import fails the gate.
 ignore_imports = [
-    # a strict step settles a new lease's owed reset (clean_start.settled): a method on the
-    # session object
-    "server.app.strict.strict_steps -> server.app.smallstep.clean_start",
-    # the per-session lock ranks the session for the OOM killer: a callback the pool passes in
-    "server.app.smallstep.session_ops -> server.app.memory.oom_ranking",
 ]

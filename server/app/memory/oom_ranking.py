@@ -42,11 +42,12 @@ from __future__ import annotations
 
 import os
 import threading
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, Optional, Set, Tuple
 
 from server.app.core.logging import get_logger
 from server.app.memory import memory_monitor, safety_net
 from server.app.core import process_tree
+from server.app.memory.memory_host import RankHost
 
 logger = get_logger(__name__)
 
@@ -204,7 +205,7 @@ def session_class(session: Any) -> str:
 def rank_session(session: Any) -> bool:
     """The session's prover gets its class's value (no-op until the prover's pid is known)."""
     try:
-        return apply(getattr(session, "ml_pid", None), session_class(session))
+        return apply(session.prover.ml_pid, session_class(session))
     except Exception:  # pylint: disable=broad-exception-caught
         return False
 
@@ -233,24 +234,19 @@ def prune() -> None:
                 del _written[pid]
 
 
-def rank_pool(manager: Any) -> None:
+def rank_pool(manager: RankHost) -> None:
     """The sweep's pass: every session by its state, the gateway's other provers and solvers,
     then forget the ended processes. Never raises."""
     try:
-        gw_pid = getattr(getattr(getattr(manager, "gateway", None), "process", None), "pid", None)
+        gw_pid = getattr(getattr(manager.gateway, "process", None), "pid", None)
         _state["gateway_pid"] = gw_pid if isinstance(gw_pid, int) else None
         if not _supported(memory_monitor.proc_root()):
             return
-        lru, lock = getattr(manager, "_lru", None), getattr(manager, "_lock", None)
-        if lru is None or lock is None:
-            sessions: List[Any] = []
-        else:
-            with lock:
-                sessions = list(lru.values())
+        sessions = [s for _sid, s in manager.pool_snapshot()]
         known = []
         for session in sessions:
             rank_session(session)
-            pid = getattr(session, "ml_pid", None)
+            pid = session.prover.ml_pid
             if isinstance(pid, int):
                 known.append(pid)
         if _state["gateway_pid"] is not None:

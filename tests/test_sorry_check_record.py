@@ -461,8 +461,8 @@ def test_the_session_reads_the_fact_records_with_its_budget() -> None:
                                     "oracles": ["skip_proof"], "rests_on": ["ha"], "error": None}],
              "statements": [{"index": 3, "line": 10, "kind": "thy_goal_stmt", "names": ["hc"]}]}
     s = _records_session(json.dumps(reply))
-    assert s.fact_records(2.5) == reply and s.backend.raw.calls == [2500]
-    assert _records_session("not json").fact_records(1.0) == {"ok": False, "error": "unparseable backend reply"}
+    assert s.fill_queries.fact_records(2.5) == reply and s.backend.raw.calls == [2500]
+    assert _records_session("not json").fill_queries.fact_records(1.0) == {"ok": False, "error": "unparseable backend reply"}
 
 
 # --- A4: the interactive check --------------------------------------------------------------------
@@ -497,8 +497,8 @@ def test_keep_is_gone() -> None:
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert not re.search(r"\bkeep: |, keep\)|`keep`", text), rel
     import inspect  # pylint: disable=import-outside-toplevel
-    from server.app.fill.fill_queries import SessionFillMixin  # pylint: disable=import-outside-toplevel
-    assert "keep" not in inspect.signature(SessionFillMixin.sledgehammer_at_command).parameters
+    from server.app.fill.fill_queries import FillQueries  # pylint: disable=import-outside-toplevel
+    assert "keep" not in inspect.signature(FillQueries.sledgehammer_at_command).parameters
 
 
 def test_the_interactive_wrap_follows_the_check() -> None:

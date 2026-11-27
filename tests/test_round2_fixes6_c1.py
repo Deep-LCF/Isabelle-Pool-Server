@@ -54,7 +54,7 @@ def test_c1_u1_inverted_a_lease_used_after_the_judgment_keeps_its_session(monkey
         sm.max_lease_age = 100.0
         one.last_activity = two.last_activity = time.time() - 200.0
         monkeypatch.setattr(sm, "close_session", queued_close)
-        return await sm.cleanup_once()
+        return await sm.sweep.cleanup_once()
 
     closed = asyncio.run(go())
     assert closed == [one.session_id]  # A1 was idle and is closed
@@ -72,15 +72,15 @@ def test_c1_u2_inverted_a_new_job_of_the_judged_lease_survives_the_sweep(monkeyp
         return real_close(sid, **kw)
 
     async def go() -> Any:
-        old = sm.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        old = sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                             max_total_s=60, provers="")
         await _until(lambda: old.status in TERMINAL)
         sm.max_lease_age = 100.0
         sess.last_activity = time.time() - 200.0
         monkeypatch.setattr(sm, "close_session", queued_close)
-        sweep = asyncio.create_task(sm.cleanup_once())
+        sweep = asyncio.create_task(sm.sweep.cleanup_once())
         await _until(entered.is_set)
-        new = sm.start_fill(sess, text=TEXT2, commands=tfr.REPORT["commands"], timeout_s=5,
+        new = sm.fill.start_fill(sess, text=TEXT2, commands=tfr.REPORT["commands"], timeout_s=5,
                             max_total_s=60, provers="")
         sess.update_activity()
         go_on.set()
@@ -101,12 +101,12 @@ def test_c3_fillend7_4_a_reaped_sessions_done_job_says_its_document_is_gone(monk
     sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
 
     async def go() -> Any:
-        job = sm.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        job = sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                             max_total_s=60, provers="")
         await _until(lambda: job.status in TERMINAL)
         sm.max_lease_age = 100.0
         sess.last_activity = time.time() - 200.0
-        return await sm.cleanup_once()
+        return await sm.sweep.cleanup_once()
 
     assert asyncio.run(go()) == [sess.session_id]
     rec = sm.missing(sess.session_id, "lease-1").extra()["fill_job"]

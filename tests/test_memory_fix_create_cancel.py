@@ -39,7 +39,7 @@ def test_a_create_cancelled_after_its_prover_started_leaves_no_prover(monkeypatc
     if slow == "refresh_memory":
         monkeypatch.setattr(smod, "refresh_memory", slow_fn)
     else:
-        monkeypatch.setattr(session_class.MemoryAwareSession, "read_rss", slow_fn)
+        monkeypatch.setattr(session_class.ProverMemory, "read_rss", slow_fn)
 
     async def go() -> None:
         task = asyncio.create_task(sm._create_session(["Main"], "HOL", lease_id="L"))

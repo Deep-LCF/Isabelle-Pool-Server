@@ -7,6 +7,10 @@ No Isabelle: fake cgroup / meminfo files, stub sessions and managers.
 
 from __future__ import annotations
 
+import functools
+
+import contextlib
+from types import SimpleNamespace
 import asyncio
 import uuid
 
@@ -20,6 +24,8 @@ from server.app.main import app
 from server.app.memory import memory_monitor as mm
 from server.app.memory import memory_policy as mp
 from server.app.sessions.session_manager import SessionManager
+from server.app.memory import memory_plan
+from tests.prover_fakes import prover_of
 
 MB = 1024**2
 
@@ -69,6 +75,7 @@ def _manager(snap, enabled=True):
 
 
 class _S:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
     def __init__(self, rss_mb=None, leased=False, in_use=False):
         self.session_id = uuid.uuid4()
         self.rss_bytes = None if rss_mb is None else int(rss_mb * MB)
@@ -99,8 +106,9 @@ def test_the_relief_closes_the_largest_unleased_first():
     for s in (small, big, leased_big, busy, unknown):
         sm._lru[s.session_id] = s
     from server.app.memory import memory_plan  # noqa: PLC0415  (the relief's order)
-    with sm._lock:  # the largest first (no size reads 0); leased / busy are never candidates
-        order = [sid for sid, _m in memory_plan._idle_in_order(sm)]  # pylint: disable=protected-access
+    # the largest first (no size reads 0); leased / busy are never candidates
+    idle, _excess = memory_plan._idle_in_order(sm)  # pylint: disable=protected-access
+    order = [sid for sid, _m in idle]
     assert order == [big.session_id, small.session_id, unknown.session_id]
 
 
@@ -114,9 +122,9 @@ def test_relief_evicts_largest_first_and_never_leased(monkeypatch):
     sm.memory_management_enabled = True
     a, b, c, l = _S(300), _S(2000), _S(800), _S(9000, leased=True)
     for s in (a, b, c, l):
-        s.on_close = lambda s=s: reading.update(mb=reading["mb"] - (s.rss_bytes or 0) / MB)
+        s.on_close = lambda s=s: reading.update(mb=reading["mb"] - (s.prover.rss_bytes or 0) / MB)
         sm._lru[s.session_id] = s
-    sm._relieve_memory_pressure("test")
+    memory_plan.relieve_unless_running(sm, "test", "sweep")
     assert b.closed and c.closed and not a.closed and not l.closed
     assert set(sm._lru) == {a.session_id, l.session_id}
 
@@ -127,14 +135,14 @@ def test_relief_evicts_largest_first_and_never_leased(monkeypatch):
 def test_sweep_interval_tiers():
     sm = SessionManager(cleanup_interval=60.0)
     sm.memory.last_state = "ok"
-    assert sm.sweep_interval() == 60.0
+    assert sm.sweep.interval() == 60.0
     sm.memory.last_state = "warning"
-    assert sm.sweep_interval() == Memory.WARNING_SWEEP_INTERVAL_S
+    assert sm.sweep.interval() == Memory.WARNING_SWEEP_INTERVAL_S
     sm.memory.last_state = "critical"
-    assert sm.sweep_interval() == Memory.WARNING_SWEEP_INTERVAL_S
+    assert sm.sweep.interval() == Memory.WARNING_SWEEP_INTERVAL_S
     sm2 = SessionManager(cleanup_interval=5.0)
     sm2.memory.last_state = "critical"
-    assert sm2.sweep_interval() == 5.0  # never slower than the configured interval
+    assert sm2.sweep.interval() == 5.0  # never slower than the configured interval
 
 
 # -------------------------------------------- heavy work refused at critical (in the slots)
@@ -146,18 +154,29 @@ def test_sledgehammer_route_refused_at_critical():
         field = "HOL"
         leased = True
 
+        def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+            pass
+
+        def _release_request(self) -> None:
+            pass
+
+        def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+            pass
+
         def sledgehammer(self, timeout_s):
             raise AssertionError("must not run at critical")
 
     from server.app.automation.sledgehammer_slots import SledgehammerSlots  # noqa: PLC0415
 
     class _Manager:
+        memory_policy = property(lambda self: self)  # the pool and its memory policy, in one fake
         memory = type("M", (), {"read": lambda self: None,
                                 "state_for": lambda self, snap: "critical"})()
         memory_management_enabled = True
 
         def __init__(self):
             self.slots = SledgehammerSlots(self, 2)
+            self.atp = SimpleNamespace(track_sledgehammer=lambda _s: contextlib.nullcontext())  # no solver to attribute
 
         def get_session(self, sid, lease_id=None, require_lease=True):
             return _Session()
@@ -222,7 +241,7 @@ def test_facts_carry_external_pressure_and_no_reservation(tmp_path, monkeypatch)
     sm = SessionManager()
     sm.memory = _monitor()
     sm.creates_in_flight = 2
-    facts = sm.memory_facts()
+    facts = sm.memory_policy.memory_facts()
     assert facts["external_pressure"] is True and facts["host_available_mb"] == 100.0
     assert "reserved_mb" not in facts  # no estimate is reserved (the memory round, ③)
 
@@ -278,7 +297,7 @@ def test_plain_relief_still_stops_at_plain_rule(tmp_path, monkeypatch):
     a, b = _Evictable(cg, 300), _Evictable(cg, 2000)
     for s in (a, b):
         sm._lru[s.session_id] = s
-    sm._relieve_memory_pressure("sweep")  # the plain rule
+    memory_plan.relieve_unless_running(sm, "sweep", "sweep")  # the plain rule
     assert b.closed and not a.closed  # largest first; 11000/14336 = 76.7 % admits again
 
 

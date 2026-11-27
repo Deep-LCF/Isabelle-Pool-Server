@@ -66,7 +66,7 @@ async def isabelle_release_idle(max_idle_s: int = 0, ctx: Optional[Context] = No
     REMINDER or memory_pressure advice; then decide whether to repeat the failed
     call (nothing repeats it for you). Only your own files are released, never
     another agent's."""
-    scratch = await pool.retire_idle_scratch(0.0)
+    scratch = await pool.scratch.retire_idle_scratch(0.0)
     files = (
         await pool.release_idle_bindings(float(max_idle_s), ctx=ctx) if max_idle_s > 0 else []
     )

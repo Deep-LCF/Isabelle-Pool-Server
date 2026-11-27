@@ -16,6 +16,7 @@ from typing import Any, Dict, List
 import pytest
 
 from server.app.smallstep.internal_models import SmallStepExecuteResult
+from server.app.memory.memory_policy import MemoryPolicy
 from tests.test_memory_api import (FACTS, LEASE, POLY_LINE, SID, _Raw, _session, api,  # noqa: F401
                                    poly_line)
 
@@ -50,7 +51,7 @@ class _Manager:
     fill job registry, the memory facts (``tier`` switches them) and a recorded cancel."""
 
     gateway = None  # the pool's gateway JVM: none in this fake
-
+    fill = property(lambda self: self)  # the pool and its fill job registry, in one fake
 
     def __init__(self, *sessions: Any) -> None:
         from tests.test_memory_api import _Monitor  # noqa: PLC0415
@@ -62,6 +63,8 @@ class _Manager:
         self.cancelled: List[str] = []
         self.idle_timeout, self.max_lease_age = 1800.0, 7200.0
         self.discarded: List[str] = []
+        self.memory_policy = MemoryPolicy(self)  # the pool's memory policy, with these facts
+        self.memory_policy.memory_facts = self.memory_facts
 
     def _jobs(self) -> Dict[str, _Job]:
         return self.jobs

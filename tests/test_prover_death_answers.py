@@ -11,6 +11,8 @@ fake JVM of ``tests/prover_world.py``:
 - the window of a call's own Poly/ML lines starts inside its operation."""
 from __future__ import annotations
 
+import functools
+
 import time
 import uuid
 from typing import Any, List
@@ -26,6 +28,7 @@ from server.app.strict import strict_steps
 from tests import prover_world as W
 from tests.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
 from tests.test_prover_death_routes import Event, Prover, _manager, _session
+from tests.prover_fakes import prover_of
 
 TEXT = "theory T imports Main begin\nend\n"
 FILL_TEXT = "theory T imports Main begin\nlemma \"True\" sorry\nend\n"
@@ -256,7 +259,7 @@ def test_a_kept_runs_memory_death_found_before_the_call(api: Any, monkeypatch: A
     s.background_since = time.time()  # a kept run (an incremental PUT …/document that timed out)
     time.sleep(0.005)
     t = time.time()
-    assert t > s.prover_end_state.started_at  # the lines come after the prover's start
+    assert t > s.prover.prover_end_state.started_at  # the lines come after the prover's start
     world.cur.lines = [(t, W.ROS), (t, W.FTR)]
     world.cur.alive, world.cur.rc = False, 1
     time.sleep(0.005)
@@ -318,6 +321,7 @@ def _line(text: str, at: float) -> _Line:
 
 
 class _LivingSess:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
     def __init__(self, lines: List[_Line]) -> None:
         self.session_id = uuid.uuid4()
         self.prover_end_state = ProverEndState(started_at=0.0)

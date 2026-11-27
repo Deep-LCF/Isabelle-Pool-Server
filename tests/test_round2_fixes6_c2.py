@@ -33,7 +33,7 @@ def test_u4_a_delete_with_a_release_of_the_same_lease_keeps_the_jobs_body() -> N
     sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
 
     async def go() -> Any:
-        job = sm.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+        job = sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
                             max_total_s=60, provers="")
         await _until(lambda: sess.in_use)  # its step runs
         delete = asyncio.create_task(rf.fill_cancel(session=sess, session_manager=sm))
@@ -63,7 +63,7 @@ def test_a_delete_with_a_close_of_the_same_lease_answers_404_with_the_jobs_recor
     monkeypatch.setattr(rf, "_gone", gone_after_a_close)
 
     async def go() -> Any:
-        sm.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5, max_total_s=60,
+        sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5, max_total_s=60,
                       provers="")
         await _until(lambda: sess.in_use)
         with pytest.raises(SessionGone) as raised:
