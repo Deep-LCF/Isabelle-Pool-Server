@@ -34,6 +34,7 @@ from server.app.gateway.repl_backend_gateway import ReplBackendGatewayProcess
 logger = get_logger(__name__)
 
 
+@runtime_checkable
 class BackendFactory(Protocol):  # pylint: disable=too-few-public-methods
     """The factory call that starts one tagged session backend (the pool's gateway life)."""
 

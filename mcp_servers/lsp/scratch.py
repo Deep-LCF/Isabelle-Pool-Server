@@ -22,7 +22,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from typing import Any, Dict, List, Optional, Protocol, Tuple
+from typing import Any, Dict, List, Optional, Protocol, Tuple, runtime_checkable
 
 import httpx
 
@@ -63,6 +63,7 @@ def scratch_gone(exc: BaseException, tools: ToolNames) -> Dict[str, Any]:
     return out
 
 
+@runtime_checkable
 class ScratchHost(Protocol):
     """What the scratch pool reads of the LSP pool (``LspPool``), at call time: the shared gym
     client and the registry of what this process holds on the server."""

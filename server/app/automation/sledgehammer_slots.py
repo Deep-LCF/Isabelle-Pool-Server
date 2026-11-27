@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import time
-from typing import Any, Dict, List, Optional, Protocol, Set, Tuple
+from typing import Any, Dict, List, Optional, Protocol, Set, Tuple, runtime_checkable
 
 from server.app.core.config import Memory, Server
 from server.app.core.logging import get_logger
@@ -46,6 +46,7 @@ class _Facts(Protocol):  # pylint: disable=too-few-public-methods
                      field: Optional[str] = None) -> Dict[str, Any]: ...
 
 
+@runtime_checkable
 class SlotHost(Protocol):
     """What the slots read of the pool (``SessionManager``), at call time: the monitor (a fresh
     reading and its tier), the memory-management flag, and the memory policy's facts. Structural
