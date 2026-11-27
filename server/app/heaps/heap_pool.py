@@ -1,7 +1,7 @@
-"""Heap pool (Stage 3): verified per-project Isabelle heaps built with
+"""Heap pool: verified per-project Isabelle heaps built with
 ``isabelle build -b``, shareable by every REPL session of the owning task group.
 
-Design (import-sync plan, internal working notes):
+Design:
 - Registry keyed by ``(task_group, project_dir)``; entries carry session_name,
   root_dir, fingerprint (sha256 over the ROOT text + sorted theory-file
   contents), status (building/ready/stale/failed), build_log_tail, built_at,
@@ -19,7 +19,7 @@ Design (import-sync plan, internal working notes):
 
 NOTE: the HTTP API has no authentication — task groups are namespace isolation
 for workflow organization and accident-proofing, NOT a security boundary.
-Input hardening (2026-09-22): ``task_group`` / ``session_name`` / image
+Input hardening: ``task_group`` / ``session_name`` / image
 ``session`` / ``platform`` must be path-segment-safe identifiers, ``project``
 must resolve under ``Heap.ALLOWED_ROOTS`` (constructor ``allowed_roots``
 overrides, for tests), manifest and image paths are containment-checked before
@@ -278,7 +278,7 @@ class HeapPool:
         admit: Optional[Callable[[], Awaitable[None]]] = None,
     ) -> Dict[str, Any]:
         """Build (or rebuild) the heap for (task_group, project). ``admit`` (the memory gate)
-        runs once the build slot is held, before anything is written (isolation B9, P5).
+        runs once the build slot is held, before anything is written.
 
         Raises HeapBuildInProgress (409) if a build for this key is running,
         HeapBuildFailed on a failed isabelle build (entry recorded as failed).
@@ -346,21 +346,21 @@ class HeapPool:
         logger.info("heap build started group=%s project=%s session=%s", task_group, project, name)
         started = time.time()
         from server.app.bigstep.build_verify import build_env, kill_build_tree  # local import: no cycle
-        env, mark = build_env()  # isabelle_env.child_env with the build's marker (audit F9)
+        env, mark = build_env()  # isabelle_env.child_env with the build's marker
         try:
             proc = await asyncio.create_subprocess_exec(
                 self.isabelle, Heap.BUILD_TOOL, "-b", "-d", root_dir, name,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env,
                 start_new_session=True,   # its own process group: killed whole on timeout
             )
-            oom_ranking.mark_build(proc)  # 900, inherited by its JVM and Poly/ML (L10, F3)
+            oom_ranking.mark_build(proc)  # 900, inherited by its JVM and Poly/ML
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=Heap.BUILD_TIMEOUT_S)
             log = (stdout + stderr).decode("utf-8", errors="replace")
             ok = proc.returncode == 0
         except asyncio.TimeoutError:          # only wait_for raises it, so `proc` is bound
             ok = False
             log = f"isabelle build timed out after {Heap.BUILD_TIMEOUT_S}s"
-            await kill_build_tree(proc, mark)  # until 2026-11-14 the build was left running for ever
+            await kill_build_tree(proc, mark)  # else the build would run for ever
         except Exception as e:
             ok = False
             log = f"failed to run isabelle build: {e}"
@@ -376,7 +376,7 @@ class HeapPool:
             entry["status"], task_group, project, name, elapsed,
         )
         if not ok:
-            raise HeapBuildFailed(  # the entry is now `failed`: an older ready heap is gone (G20)
+            raise HeapBuildFailed(  # the entry is now `failed`: an older ready heap is gone
                 f"isabelle build failed for {task_group}:{project} (session {name}); this "
                 "project's heap is no longer offered to new sessions (a ready one from an earlier "
                 f"build included): fix the sources and build again. {entry['build_log_tail'][-1000:]}"
