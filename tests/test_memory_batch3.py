@@ -19,7 +19,7 @@ from server.app.errors import MemoryPressure
 from server.app.main import app
 from server.app.memory import memory_monitor as mm
 from server.app.memory import memory_policy as mp
-from server.app.services.session_manager import SessionManager
+from server.app.sessions.session_manager import SessionManager
 
 MB = 1024**2
 

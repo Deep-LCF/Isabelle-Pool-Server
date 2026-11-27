@@ -13,7 +13,7 @@ import asyncio
 from typing import Any, List, Tuple
 
 from server.app.memory import memory_plan
-from server.app.services.session_manager import SessionManager
+from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep.session import SessionStatus
 
 from tests.test_memory_round_admission import LIMIT_MB, _Idle, _add, _manager

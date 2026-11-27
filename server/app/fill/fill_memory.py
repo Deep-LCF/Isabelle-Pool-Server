@@ -4,7 +4,7 @@ Every operation of a fill job (a sledgehammer step, the try0 and nitpick probe, 
 reload, the final load and the read of its record, a helper's load) runs its backend call under
 the memory hooks (``memory.memory_hooks``): a prover found dead there is judged once, its session
 discarded, and the judged answer raised (``errors.PROVER_ENDED``). The discard marks the job's
-end from the verdict where it reads the job's record (``services.reap.ended_job``, then
+end from the verdict where it reads the job's record (``sessions.reap.ended_job``, then
 ``job_died_of_memory``: ``stopped_by: memory_error`` for a memory death or a gateway that ran
 out of memory), so the 404 ``fill_job`` record of the job's own session names it. A helper's
 death in a step stops the job, marked by the step that met it (``met_end``); a helper that dies

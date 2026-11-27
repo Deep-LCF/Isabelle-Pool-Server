@@ -65,7 +65,8 @@ def test_g1_no_gate_anywhere_and_the_arbiter_keeps_the_mode(monkeypatch, tmp_pat
     problems = []
     if "gate" in CommandResponse.model_fields:
         problems.append("big-step's schema still has `gate`")
-    if importlib.util.find_spec("server.app.services.gate_scan") is not None:
+    if (importlib.util.find_spec("server.app.services") is not None  # the package went too
+            and importlib.util.find_spec("server.app.services.gate_scan") is not None):
         problems.append("services/gate_scan.py is still there")
 
     arbiter = _arbiter(monkeypatch, {"theory_verified": True, "ml_mode": "permissive"})
@@ -157,7 +158,7 @@ def _real(sm: Any, lease: str) -> Any:
     import time  # pylint: disable=import-outside-toplevel
     import uuid  # pylint: disable=import-outside-toplevel
 
-    from server.app.services.session_class import MemoryAwareSession  # pylint: disable=import-outside-toplevel
+    from server.app.sessions.session_class import MemoryAwareSession  # pylint: disable=import-outside-toplevel
 
     s = MemoryAwareSession(session_id=uuid.uuid4(), session_theories=[], loaded_theories=["x"],
                            dependency_key="k", wrapper_theory=None, session_field="HOL",
@@ -180,7 +181,7 @@ def test_g3_a_probe_past_the_cancel_wait_is_said_and_its_helper_released_later(m
     from server.app.api.v1.routes.fill import fill_cancel  # pylint: disable=import-outside-toplevel
     from server.app.fill import fill_stages  # pylint: disable=import-outside-toplevel
     from server.app.gateway.backend_waits import report_call_wait_s, reset_wait_s  # pylint: disable=import-outside-toplevel
-    from server.app.services.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
+    from server.app.sessions.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
     from server.app.core.budgets import fill_probe_wait_s  # pylint: disable=import-outside-toplevel
     from test_fill_job import _cmd  # pylint: disable=import-outside-toplevel
 

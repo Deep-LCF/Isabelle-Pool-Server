@@ -19,12 +19,12 @@ from typing import Any, List
 import pytest
 
 from server.app.errors import SessionPoisoned
-from server.app.services import session_manager_helpers
+from server.app.sessions import session_manager_helpers
 from server.app.fill import fill_sorries
 from server.app.gateway.backend_waits import POISONED_TEXT
 from server.app.errors import ERROR_KIND_SESSION_POISONED
-from server.app.services.session_manager import SessionManager
-from server.app.services.session_class import MemoryAwareSession
+from server.app.sessions.session_manager import SessionManager
+from server.app.sessions.session_class import MemoryAwareSession
 
 from test_memory_api import LEASE, SID, _Backend, _Manager
 from test_memory_api import api  # noqa: F401  pylint: disable=unused-import

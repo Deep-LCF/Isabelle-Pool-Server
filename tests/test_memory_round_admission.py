@@ -105,7 +105,7 @@ def _monitor() -> Any:
 
 def _manager(reading: Dict[str, Any], log: Optional[List[str]] = None, pool_size: int = 24,
              grow_mb: float = 0.0, delay_s: float = 0.0) -> Any:
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
     log = [] if log is None else log
     sm = SessionManager()
     sm.memory = _monitor()

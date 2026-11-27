@@ -1,7 +1,7 @@
 """The prover-end state's organisation (CLAUDE.md, "Code organisation"): every session keeps its
 prover's end state as a required typed field, so a session without it is refused, never served a
 throwaway state; a gateway end marks a fill job through the one place that reads the job's
-record (``services.reap.ended_job``), with no cross-reference of the fill mixin on the manager's
+record (``sessions.reap.ended_job``), with no cross-reference of the fill mixin on the manager's
 helpers."""
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Any, List
 import pytest
 
 from server.app.memory import memory_hooks
-from server.app.services.session_manager_helpers import SessionManagerHelpersMixin
+from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
 
 
 class _NoState:

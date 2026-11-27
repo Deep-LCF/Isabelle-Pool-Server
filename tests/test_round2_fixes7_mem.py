@@ -51,7 +51,7 @@ class _Idle:
 
 
 def _manager(reading: Dict[str, Any], pool_size: int = 24) -> Any:
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
     sm = SessionManager()
     sm.memory = _monitor()
 
@@ -136,7 +136,7 @@ def test_the_relief_keeps_the_host_floor_rule():
 # --- item 9, END8-3 (owner D5): every call under a lease counts as use for the reaper ------------
 
 def _leased_session_with_old_activity() -> Any:
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
     from tests import test_isolation_round as tir  # noqa: PLC0415
     sm = SessionManager()
     s = tir._session(sm)  # pylint: disable=protected-access

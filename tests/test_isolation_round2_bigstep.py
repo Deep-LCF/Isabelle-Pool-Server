@@ -27,7 +27,7 @@ from server.app.bigstep import build_verify
 from server.app.memory import memory_monitor as mm
 from server.app.bigstep.build_verify import BuildVerifier
 from server.app.heaps.heap_pool import HeapPool
-from server.app.services.session_manager import SessionManager
+from server.app.sessions.session_manager import SessionManager
 
 GRACE = 0.25  # scheduling slack on a loaded host
 

@@ -16,8 +16,8 @@ from typing import Any, Optional
 import pytest
 
 from server.app.gateway.repl_backend_gateway import ReplBackendGatewayProcess
-from server.app.services import session_manager_helpers as helpers
-from server.app.services.session_manager import SessionManager
+from server.app.sessions import session_manager_helpers as helpers
+from server.app.sessions.session_manager import SessionManager
 
 
 class _Proc:

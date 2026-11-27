@@ -29,8 +29,7 @@ from server.app.dependencies import get_session_manager
 from server.app.main import app
 from server.app.memory import memory_hooks
 from server.app.fill.fill_ends import StoppedBy
-from server.app.memory.memory_policy import MemoryPolicyMixin
-from server.app.services.session_manager_helpers import SessionManagerHelpersMixin
+from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
 from tests import test_fill_routes as tfr
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _hammer
@@ -197,7 +196,7 @@ class _RouteMgr(tfr._Manager):  # pylint: disable=protected-access
     get_session answers the 404 of a session it no longer holds."""
 
     ENDED_KEEP = 2000
-    discard_dead = MemoryPolicyMixin.discard_dead
+    discard_dead = SessionManagerHelpersMixin.discard_dead
     note_ended = SessionManagerHelpersMixin.note_ended
     missing = SessionManagerHelpersMixin.missing
 

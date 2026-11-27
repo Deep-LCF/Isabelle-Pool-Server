@@ -20,7 +20,7 @@ from server.app.errors import (GatewayUnavailable, PoolExhausted, Retry, Session
                                SessionNotFound, SessionStartError, State)
 from server.app.gateway.backend_waits import java_error_line
 from server.app.smallstep.import_coverage import HEADER_FAILED_PREFIX, as_header_failed
-from server.app.services.session_manager_helpers import SessionManagerHelpersMixin
+from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
 
 
 def _mgr() -> Any:

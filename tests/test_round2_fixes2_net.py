@@ -6,7 +6,7 @@ import asyncio
 import time
 from typing import Any, List
 
-from server.app.services.session_manager import SessionManager
+from server.app.sessions.session_manager import SessionManager
 from tests import test_isolation_round as tir
 
 

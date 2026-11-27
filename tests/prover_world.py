@@ -190,7 +190,7 @@ def install(monkeypatch: Any, *worlds: World) -> None:
 def make_manager(facts: Dict[str, Any], world: Optional[World] = None) -> Any:
     """A real manager whose memory facts are ``facts``; the cgroup's OOM-kill count is
     ``world.oom`` (None: the count cannot be read, as on cgroup v1)."""
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
     sm = SessionManager()
     sm.memory_management_enabled = False
     sm.memory_facts = lambda *a, **k: dict(facts)  # type: ignore[method-assign]
@@ -200,7 +200,7 @@ def make_manager(facts: Dict[str, Any], world: Optional[World] = None) -> Any:
 
 def make_session(sm: Any, world: World, pid_known: bool = True, sid: str = SID,
                  lease: str = "lease-1") -> Any:
-    from server.app.services.session_class import MemoryAwareSession  # noqa: PLC0415
+    from server.app.sessions.session_class import MemoryAwareSession  # noqa: PLC0415
     s = MemoryAwareSession(session_id=uuid.UUID(sid), session_theories=[], loaded_theories=["x"],
                            dependency_key="k", wrapper_theory=None, session_field="HOL",
                            backend=Backend(world), task_group="default")

@@ -176,7 +176,7 @@ def test_no_end_while_running_or_unreadable(raw):
 def test_the_discard_without_a_call_reads_the_end_and_says_why():
     """The sweep finds an idle session's prover gone: the discard reads the end itself, before
     the close, and its why names the kill; a bare kill is no memory end of its fill job."""
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
     sm = SessionManager()
     s = tir._session(sm)  # pylint: disable=protected-access
     s.prover_end = lambda: KILLED  # type: ignore[attr-defined]

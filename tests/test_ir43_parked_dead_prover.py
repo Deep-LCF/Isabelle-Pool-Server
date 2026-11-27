@@ -10,7 +10,7 @@ import asyncio
 import threading
 import time
 from collections import OrderedDict
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 from typing import Any, List
 
 import pytest
@@ -19,6 +19,7 @@ from server.app.memory import memory_policy
 from server.app.smallstep import session_ops
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.memory.prover_records import ProverEndState
+from server.app.sessions.session_manager_helpers import SessionManagerHelpersMixin
 
 
 class _Sess:
@@ -56,6 +57,7 @@ class _Sess:
 def _manager(sess: _Sess) -> Any:
     mgr = memory_policy.MemoryPolicyMixin.__new__(memory_policy.MemoryPolicyMixin)  # type: ignore[call-arg]
     mgr._lock = threading.Lock()  # pylint: disable=protected-access
+    mgr.discard_dead = MethodType(SessionManagerHelpersMixin.discard_dead, mgr)  # the pool's
     mgr._lru = OrderedDict({sess.session_id: sess})  # pylint: disable=protected-access
     mgr.cancelled: List[str] = []
     mgr.cancel_job_nowait = mgr.cancelled.append

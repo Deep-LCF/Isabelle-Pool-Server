@@ -10,7 +10,7 @@ import pytest
 
 from server.app.errors import ProverEnded
 from server.app.memory.memory_hooks import run_with_memory_hooks
-from server.app.services.session_class import MemoryAwareSession
+from server.app.sessions.session_class import MemoryAwareSession
 
 
 class _Raw:

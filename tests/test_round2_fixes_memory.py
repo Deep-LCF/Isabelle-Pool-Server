@@ -373,7 +373,7 @@ def test_b5_the_slot_and_lock_reasons_keep_after_seconds():
 
 
 def _memory_manager(used_mb: float, limit_mb: float = 14336.0) -> Any:
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
     from tests.test_memory_batch3 import _monitor, _snap  # noqa: PLC0415
     sm = SessionManager()
     sm.memory = _monitor()

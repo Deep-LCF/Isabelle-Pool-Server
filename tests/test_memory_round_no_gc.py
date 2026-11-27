@@ -110,7 +110,7 @@ class _Memory:
 def test_the_sweep_sends_no_gc_at_any_tier():
     """At ``warning`` the old sweep sent every idle prover a full GC and asked the JVM for one;
     now it sends nothing."""
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
 
     log: List[str] = []
     mgr = SessionManager.__new__(SessionManager)

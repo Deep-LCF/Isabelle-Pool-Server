@@ -32,8 +32,8 @@ import pytest
 
 from server.app.errors import BackendError
 from server.app.memory.session_memory import StoreLine
-from server.app.services.session_class import MemoryAwareSession
-from server.app.services.session_manager import SessionManager
+from server.app.sessions.session_class import MemoryAwareSession
+from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep.internal_models import CheckPointInfo, ProofState, SmallStepExecuteResult
 from tests.test_memory_api import FACTS, LEASE, SID, _Backend, api  # noqa: F401  (fixture)
 

@@ -18,7 +18,7 @@ from server.app.errors import SessionBusyError
 from server.app.fill import fill_sorries as fs
 from server.app.smallstep import session_ops
 from server.app.memory.prover_records import ProverEndState
-from server.app.services.session_manager import SessionManager
+from server.app.sessions.session_manager import SessionManager
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 
 SID = "11111111-1111-1111-1111-111111111111"
@@ -269,7 +269,7 @@ class _Backend:
 def _real_manager_with_job():
     """A real SessionManager (no gateway) holding one leased MemoryAwareSession
     with a slow fill job in flight."""
-    from server.app.services.session_class import MemoryAwareSession
+    from server.app.sessions.session_class import MemoryAwareSession
 
     sm = SessionManager()
     sm.memory_management_enabled = False

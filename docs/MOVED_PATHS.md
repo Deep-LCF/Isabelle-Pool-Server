@@ -4,7 +4,8 @@ The records in `docs/ISSUES.md` and `claude-work/` name files by the paths they 
 names stayed; this table gives each old path its new place. Phase 0 and phase 1 part 1 (branch
 `restructure-phase01`): every component moved into a package of its own under `server/app/`,
 except the session pool and memory. Memory moved with the memory design (B) (restructure step 9,
-branch `memory-round`); the session pool stays in `server/app/services/` until step 10.
+branch `memory-round`); the session pool moved in step 10 (branch `restructure-steps-10-11`), and
+`server/app/services/` is gone.
 
 ## Python
 
@@ -28,8 +29,10 @@ branch `memory-round`); the session pool stays in `server/app/services/` until s
 | `server/repl/src/python/isabelle_client.py`, `isabelle_repl.py`; `server/app/api/v1/memory_hooks.py` (a re-export) | removed (phase 0, dead code) |
 | `server/app/services/memory_monitor.py`, `memory_plan.py`, `memory_policy.py`, `memory_hooks.py`, `oom_ranking.py`, `safety_net.py`, `atp_attribution.py`, `build_memory.py` | `server/app/memory/` (step 9) |
 | `server/app/services/memory_suspension.py` (what stayed of it: a memory error's undo and 503) | `server/app/memory/memory_error.py` (step 9; the suspension removed) |
-| `server/app/services/session_memory.py` | `server/app/memory/session_memory.py` (`SessionMemoryMixin` and helpers); its `SessionFillMixin`: `server/app/fill/fill_queries.py`; its `MemoryAwareSession`: `server/app/services/session_class.py` (step 9) |
+| `server/app/services/session_memory.py` | `server/app/memory/session_memory.py` (`SessionMemoryMixin` and helpers); its `SessionFillMixin`: `server/app/fill/fill_queries.py`; its `MemoryAwareSession`: `server/app/services/session_class.py` (step 9), then `server/app/sessions/session_class.py` (step 10) |
 | `server/app/services/memory_gc.py` | removed (step 9: no GC lever, sub-decision ②) |
+| `server/app/services/session_manager.py`, `session_manager_helpers.py`, `reap.py`, `session_class.py` | `server/app/sessions/` (step 10) |
+| `discard_dead` and its `ENDED_WHY` table, of `MemoryPolicyMixin` in `server/app/memory/memory_policy.py` | `SessionManagerHelpersMixin` in `server/app/sessions/session_manager_helpers.py` (step 10: the pool's end of a dead session) |
 
 ## Scala (`server/repl/src/main/scala/repl/`, `package repl` kept)
 

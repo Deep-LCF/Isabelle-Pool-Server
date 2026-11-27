@@ -184,9 +184,10 @@ repo_root/
 │       ├── fill/                   # the fill job: fill_sorries.py, fill_model.py, fill_stages.py, fill_results.py, ...
 │       ├── memory/                 # the memory design (B) (docs/MEMORY.md): memory_monitor.py, memory_plan.py (admission, the relief),
 │       │                           #   memory_policy.py, memory_hooks.py, memory_error.py, session_memory.py, oom_ranking.py, ...
-│       ├── services/               # not moved yet (step 10):
-│       │   ├── session_manager.py + session_manager_helpers.py   # LRU pool, leases, cleanup_once(), gateway recovery
+│       ├── sessions/               # the session pool (restructure step 10):
+│       │   ├── session_manager.py + session_manager_helpers.py   # LRU pool, leases, discard_dead, cleanup_once(), gateway recovery
 │       │   ├── session_class.py    # MemoryAwareSession (the session, its memory facts, the fill queries)
+│       │   ├── reap.py             # the reaper's re-check; the fill job record of an end with no check
 │       ├── static/admin.html       # admin console
 │       ├── dependencies.py         # shared SessionManager / HeapPool
 │       └── errors.py               # custom exceptions & HTTP status mapping
@@ -211,7 +212,7 @@ The former top-level `mcp_lsp_server/` / `mcp_stepwise_server/` shim packages we
 ## Runtime architecture
 
 - **FastAPI lifespan** (`server/app/main.py`) constructs `SessionManager`, warms `ISABELLE_INITIAL_SESSIONS` sessions, starts the background cleanup task, and registers Prometheus pool gauges. An HTTP middleware attaches a request id (`X-Request-ID` header or generated) to the logging context and logs request start/finish.
-- **Session pool** (`services/session_manager.py`) keeps warm Isabelle sessions in an `OrderedDict` LRU. Each session wraps a `ThreadedBackend`, which serialises all Py4J calls on a single worker thread. The cleanup sweep (`cleanup_once()`) runs every blocking step in `asyncio.to_thread`; `/` and `/readyz` probe the gateway off the loop (Bug 16).
+- **Session pool** (`sessions/session_manager.py`) keeps warm Isabelle sessions in an `OrderedDict` LRU. Each session wraps a `ThreadedBackend`, which serialises all Py4J calls on a single worker thread. The cleanup sweep (`cleanup_once()`) runs every blocking step in `asyncio.to_thread`; `/` and `/readyz` probe the gateway off the loop (Bug 16).
 - **Gateway** (`server/app/gateway/repl_backend_gateway.py`) spawns one shared Scala JVM via `isabelle scala` and calls the tagged factory on `repl.ReplBackendGateway`; JVM stdout/stderr go to `logs/gateway-jvm.log`, Py4J reads are bounded by `ISABELLE_PY4J_READ_TIMEOUT` (900 s), backend creation by `ISABELLE_TIMEOUT_SESSION_CREATE` (600 s).
 - **Gateway recovery**: if the shared JVM dies or wedges (Bug 9 `Event_Timer` detection), `SessionManager` rebuilds the gateway on the next request; `GET /readyz` returns 503 meanwhile.
 - **Lease model**: clients acquire a session with a `lease_id` (`X-Lease-Id` header). A session has at most one lease, held by one client (a second acquire is refused); releasing it returns the session to the pool. Abandoned leased sessions are force-closed after `ISABELLE_MAX_LEASE_AGE`. Lease ids are never published (Bug 10); the admin listing is behind `X-Admin-Token`.

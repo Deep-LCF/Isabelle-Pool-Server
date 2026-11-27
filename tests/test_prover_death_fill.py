@@ -168,7 +168,7 @@ def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
     session lives and runs every row: the helper is dropped, and the job ended by itself
     (``stopped_by`` null), as for a helper's death of anything else."""
     from server.app.fill import fill_final  # noqa: PLC0415
-    from server.app.services.session_class import MemoryAwareSession  # noqa: PLC0415
+    from server.app.sessions.session_class import MemoryAwareSession  # noqa: PLC0415
     from tests import prover_world as W  # noqa: PLC0415
     from tests import test_fill_routes as tfr  # noqa: PLC0415
     from tests.test_memory_api import FACTS  # noqa: PLC0415
@@ -225,7 +225,7 @@ def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
 
 # --- the job's end words on a death in a step -------------------------------------------------------
 def _hosted(sm: Any, world: Any, sid: Any = None, lease: str = "lease-h") -> Any:
-    from server.app.services.session_class import MemoryAwareSession  # noqa: PLC0415
+    from server.app.sessions.session_class import MemoryAwareSession  # noqa: PLC0415
     from tests import prover_world as W  # noqa: PLC0415
     s = MemoryAwareSession(session_id=sid or uuid.uuid4(), session_theories=[],
                            loaded_theories=["x"], dependency_key="k", wrapper_theory=None,

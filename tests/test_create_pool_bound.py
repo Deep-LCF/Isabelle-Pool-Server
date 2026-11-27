@@ -12,7 +12,7 @@ from typing import Any, List
 import pytest
 
 from server.app.errors import PoolExhausted
-from server.app.services.session_manager import SessionManager
+from server.app.sessions.session_manager import SessionManager
 from tests.test_memory_batch3 import _FakeGateway, _monitor, _snap
 
 

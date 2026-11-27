@@ -131,7 +131,7 @@ class _IdleSession:
 
 def _create_manager(monkeypatch: Any, reading: dict) -> Any:
     from server.app.core.config import Memory  # noqa: PLC0415
-    from server.app.services.session_manager import SessionManager  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
     from tests.test_memory_batch3 import _FakeGateway, _monitor, _snap  # noqa: PLC0415
     sm = SessionManager()
     sm.memory = _monitor()

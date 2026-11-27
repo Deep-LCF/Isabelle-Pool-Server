@@ -216,7 +216,7 @@ def test_cr5_the_session_s_lease_refusals_say_what_helps() -> None:
 
 
 def test_cr5_a_bad_session_id_names_no_internal_function() -> None:
-    from server.app.services.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
+    from server.app.sessions.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
 
     with pytest.raises(SessionNotFound) as exc:
         SessionManager._normalize_session_id(SessionManager.__new__(SessionManager), "not-a-uuid")

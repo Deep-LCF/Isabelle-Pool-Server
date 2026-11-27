@@ -1,7 +1,7 @@
 """Helper/lifecycle methods split out of session_manager.py to keep files modular.
 
 `SessionManagerHelpersMixin` is mixed into `SessionManager`
-(server/app/services/session_manager.py): gateway lifecycle/recovery, value
+(server/app/sessions/session_manager.py): gateway lifecycle/recovery, value
 normalizers, dependency-key builders, memory-pressure relief, idle-cleanup loop, and
 read-only info/reporting. All methods reference `self.*` (instance state created in
 `SessionManager.__init__`) and are resolved via the MRO at runtime.
@@ -27,11 +27,13 @@ from server.app.core import metrics
 from server.app.errors import (
     GatewayUnavailable, PoolExhausted, Retry, SessionError, SessionGone, SessionNotFound, SessionStartError)
 from server.app.smallstep.session import SessionStatus
-from server.app.services import reap
-from server.app.memory import memory_plan, oom_ranking, prover_records
+from server.app.sessions import reap
+from server.app.memory import memory_hooks, memory_plan, oom_ranking, prover_records
+from server.app.memory.memory_error import facts_now
 from server.app.memory.prover_judge import Facts, Trigger, judge
 from server.app.memory.prover_records import Record
 from server.app.smallstep import kept_runs, session_ops
+from server.app.smallstep.session_ops import mid_operation
 from server.app.fill.fill_ends import StoppedBy
 from server.app.memory.session_memory import expiry_fields, memory_fields
 
@@ -57,6 +59,15 @@ def _factory_call(gw, loaded_theories, session_dirs, field: str, tag: str):
         tag, Server.SHOW_STATES, Server.ENABLE_CACHE, Server.MAX_CACHE_SIZE,
         java_list, field, java_dirs,
     )
+
+
+# Why ``discard_dead`` ended a session, for its next caller (caller-reporting G22).
+ENDED_WHY = {
+    "prover_died": "its prover process died (error_kind prover_died), so the server discarded it",
+    "session_poisoned": ("its state became unknown (error_kind session_poisoned: a backend "
+                         "connection failed, or a rollback or reset failed), so the server "
+                         "discarded it"),
+}
 
 
 class SessionManagerHelpersMixin:
@@ -121,6 +132,70 @@ class SessionManagerHelpersMixin:
             f"checkpoints are gone, {done}: open a new session",
             {**facts, **({"call_ran": True} if ran and facts else {}), **(extra if own else {})}
             or None)
+
+    def discard_dead(self, session_id: Any, reason: str = "prover_died",
+                     idle_only: bool = False) -> bool:
+        """Remove a session whose ML process is gone (plan-review B2).
+
+        Marking it CLOSED is not enough: a CLOSED session left in the LRU is
+        skipped by the sweep, refused by close_session, keeps its lease and its
+        pool slot. Pops under the lock, closes outside it (best effort — the
+        backend has nothing to talk to), counts the eviction. Returns False
+        when the id is unknown (already gone), or with ``idle_only`` (the sweep) when an
+        operation runs on it: its request's own dead-prover check judges it (SRV-34).
+
+        A dead prover's ``why`` is the judge's: the verdict of the call whose hooks found the end
+        (``ProverEndState.verdict``), else judged here from its records (``memory_hooks.record_of``,
+        read before the close: the sweep's own finding); a prover that died of memory marks its
+        fill job's end ``memory_error`` (``mark_job_memory_error``), and every caller's next 404
+        carries the judge's fields. A session whose state became unknown while its gateway's
+        process had ended is the gateway's end."""
+        why = ENDED_WHY.get(reason, f"the server discarded it ({reason})")
+        verdict = None
+        if reason in ("prover_died", "session_poisoned"):
+            with self._lock:
+                held = self._lru.get(session_id)
+            verdict = held.prover_end_state.verdict if held is not None else None
+            if verdict is not None:  # a call judged this end: the next 404 says the same
+                why = verdict.why
+            elif held is not None and not (idle_only and mid_operation(held)):
+                record = (memory_hooks.record_of(held, self) if reason == "prover_died" else
+                          memory_hooks.gateway_ended(held, self))  # unknown, unless the gateway ended
+                if record is not None:
+                    memory = facts_now(self)
+                    verdict = judge(record, Trigger(what="the server's sweep",
+                                                    ran=record.window is not None),
+                                    Facts(tier=memory.get("state"), memory=memory))
+                    why = verdict.why
+        with self._lock:
+            held = self._lru.get(session_id)
+            if held is None or (idle_only and mid_operation(held)):
+                return False
+            # its fill job's last state outlives it, read before the end forgets the job, a
+            # memory end marked on it first; no final check ran
+            extra = reap.ended_job(self, session_id, why, verdict)
+            session = self._lru.pop(session_id)
+            if hasattr(self, "note_ended"):  # its next caller learns why (G22); the job stops and
+                # is forgotten there (B2, J-N2); the job goes to the holder's lease only (J11b)
+                facts = {**verdict.fields(), "call_ran": False} if verdict is not None else None
+                self.note_ended(session_id, why, getattr(session, "lease_id", None), facts=facts,
+                                **extra)
+            else:  # a manager without the ended record still stops and forgets the job
+                for end_job in ("cancel_job_nowait", "forget_job"):
+                    getattr(self, end_job, lambda _sid: None)(session_id)
+        logger.error(
+            "discarding dead session session_id=%s reason=%s pid=%s",
+            session_id,
+            reason,
+            getattr(session, "ml_pid", None),
+        )
+        try:
+            session.close()
+        except Exception:  # pylint: disable=broad-exception-caught
+            logger.warning("close of dead session %s raised (ignored)", session_id)
+        metrics.sessions_evicted.labels(reason).inc()
+        metrics.memory_failures.labels(reason).inc()
+        return True
 
     def start_failed(self, where: str, exc: Exception) -> SessionError:
         """A creation that failed: the pool-full and gateway answers keep their 503 (G24); any

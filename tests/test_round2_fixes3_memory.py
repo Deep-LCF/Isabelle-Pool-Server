@@ -19,7 +19,7 @@ from typing import List  # noqa: E402
 
 import pytest  # noqa: E402
 
-from server.app.services.session_manager import SessionManager  # noqa: E402
+from server.app.sessions.session_manager import SessionManager  # noqa: E402
 from tests import test_isolation_round as tir  # noqa: E402
 
 

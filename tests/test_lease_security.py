@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from server.app.core.config import Server
-from server.app.services.session_manager import SessionManager
+from server.app.sessions.session_manager import SessionManager
 from mcp_servers.lsp.pool import LspPool
 from test_mcp_lsp_server import FakeClient
 

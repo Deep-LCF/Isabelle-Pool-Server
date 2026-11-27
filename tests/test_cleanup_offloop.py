@@ -15,7 +15,7 @@ import time
 import uuid
 
 from server.app.smallstep.session import SessionStatus
-from server.app.services.session_manager import SessionManager
+from server.app.sessions.session_manager import SessionManager
 
 
 class _IdleSession:

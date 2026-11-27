@@ -8,8 +8,8 @@ import threading
 
 import pytest
 
-from server.app.services import session_manager_helpers as helpers
-from server.app.services.session_manager import SessionManager
+from server.app.sessions import session_manager_helpers as helpers
+from server.app.sessions.session_manager import SessionManager
 
 
 class _FakeGateway:
