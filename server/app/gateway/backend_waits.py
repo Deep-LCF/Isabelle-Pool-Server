@@ -313,12 +313,15 @@ def discard_if_poisoned(exc: BaseException, session: Any, session_manager: Any, 
     return True
 
 
-def discard_state_unknown(session: Any, session_manager: Any, why: str) -> None:
+def discard_state_unknown(session: Any, session_manager: Any, why: str) -> bool:
     """The session's state is unknown (a failed rollback; later also a Py4J error, D11):
     discard it on the prover-died path, so the next call gets 404. The response carries
-    error_kind ``session_poisoned`` (owner, 2026-11-15)."""
+    error_kind ``session_poisoned`` (owner, 2026-11-15). False when the session had already left
+    the pool (the server ended it first: its ended record says why)."""
     logger.error("session state unknown session_id=%s (%s); discarding", session.session_id, why)
     try:
-        session_manager.discard_dead(session.session_id, reason=ERROR_KIND_SESSION_POISONED)
+        return session_manager.discard_dead(session.session_id,
+                                            reason=ERROR_KIND_SESSION_POISONED) is not False
     except Exception:  # pylint: disable=broad-exception-caught
         logger.exception("discard of session %s failed", session.session_id)
+        return True

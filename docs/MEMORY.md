@@ -334,7 +334,9 @@ by decision 1, the kill rule below.)
     session's last sighting) a fill job on it ends `stopped_by: memory_error`,
     `memory_scope: gateway`; any other gateway end ends it `session_lost`. A call or a fill step
     that meets the exited gateway before the sweep (its Py4J call fails) is told the gateway's end
-    too.
+    too. A call whose session the server had already ended while it ran (the gateway's
+    replacement, or a discard by another path) answers that end, the 404 every later call gets,
+    whatever branch of the hooks found it (`memory_hooks.ended`).
   - **The fill job.** Its own prover's death stops it (`stopped_by: memory_error` for a memory
     death, else `session_lost`), marked where the discard reads the job's record
     (`services/reap.py`); a helper whose prover dies in a step stops it too; a helper that dies in

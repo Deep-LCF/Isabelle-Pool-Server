@@ -371,7 +371,6 @@ def test_a_gateway_kill_with_the_count_risen_names_the_count(api: Any, monkeypat
     assert HEDGED not in detail, detail
 
 
-@pytest.mark.xfail(strict=True, reason="a call in flight at a replacement says state unknown")
 @pytest.mark.parametrize("exited", [False, True], ids=["wedged_alive", "exited_rc_minus9"])
 def test_a_call_in_flight_at_the_gateways_replacement_answers_that_end(
         api: Any, monkeypatch: Any, exited: bool) -> None:

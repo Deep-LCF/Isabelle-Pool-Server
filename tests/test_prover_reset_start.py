@@ -136,7 +136,6 @@ def test_a_reset_that_fails_when_the_gateway_exited_names_the_gateway(api: Any,
     assert "did not start" not in _text(body), body
 
 
-@START
 def test_a_reset_that_fails_during_the_gateways_replacement_answers_that_end(
         api: Any, monkeypatch: Any) -> None:
     """The sweep replaces a wedged gateway while a load's reset runs; the JVM's reset then raises

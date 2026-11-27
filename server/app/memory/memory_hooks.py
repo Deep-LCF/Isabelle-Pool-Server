@@ -23,7 +23,9 @@ beside the record for the discard to reuse, the session is discarded, and the an
 (404, or the 200 a report route builds from it). The gateway is asked first: when its JVM process
 has exited, every session on it ended with it, and the record is the gateway's end
 (``gateway_ended``), not the prover's own. A Py4J network error on a living gateway leaves the
-session's state unknown: it is discarded at once and the call answers ``session_poisoned``.
+session's state unknown: it is discarded at once and the call answers ``session_poisoned``. A
+call whose session the server had already ended (the gateway's replacement, or a discard by
+another path) answers that end, on every branch (``ended``).
 
 The routes that only read the prover (the proof state, the facts, the positional reads, the
 diagnostic, ``sledgehammer_at``, the checkpoints) use the same checks with no heap read and no JVM
@@ -139,13 +141,19 @@ def judged(session: Any, manager: Any, trigger: Trigger) -> Verdict:
 
 
 def ended(session: Any, manager: Any, trigger: Trigger) -> SessionError:
-    """The session's prover ended: judge it, discard the session, return the answer."""
+    """The session's prover ended: judge it, discard the session, return the answer. A session
+    the server had already ended (its gateway replaced, or a discard by another path) answers
+    that end: its ended record, the 404 every later call gets (``manager.missing``)."""
     verdict = judged(session, manager, trigger)
     logger.error("prover died session_id=%s (%s); discarding", session.session_id, verdict.why)
     try:
-        manager.discard_dead(session.session_id)
+        discarded = manager.discard_dead(session.session_id)
     except Exception:  # pylint: disable=broad-exception-caught
         logger.exception("discard_dead failed for %s", session.session_id)
+        discarded = True
+    if discarded is False:  # it had left the pool already: the server's end answers
+        gone: SessionError = manager.missing(session.session_id, session.lease_id)
+        return gone
     return answer(verdict)
 
 
@@ -166,12 +174,13 @@ def run_with_memory_hooks(
     try:
         result = fn()
     except SessionPoisoned:  # a Py4J network error
-        if gateway_ended(session, session_manager) is not None:  # the gateway's end, not unknown
-            raise ended(session, session_manager, trigger) from None
-        if call.read_only:
-            raise  # state unknown: the app's handler discards it
-        discard_state_unknown(session, session_manager, "Py4J network error")
-        return None, ERROR_KIND_SESSION_POISONED
+        if gateway_ended(session, session_manager) is None:  # a living gateway: state unknown
+            if call.read_only:
+                raise  # the app's handler discards it
+            if discard_state_unknown(session, session_manager, "Py4J network error"):
+                return None, ERROR_KIND_SESSION_POISONED
+        # the gateway's end, or the server had ended the session first (``ended``)
+        raise ended(session, session_manager, trigger) from None
     except Exception:
         if check_prover_dead(session):
             raise ended(session, session_manager, trigger) from None
