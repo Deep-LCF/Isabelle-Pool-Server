@@ -22,7 +22,7 @@ import isabelle._
  *  (own poly process, own PIDE document), so no per-backend routing of ML
  *  replies is needed: query results are read from that document's own
  *  command_results (see Backend_Probes). */
-class ReplBackend(show_states: Boolean, enable_cache: Boolean = false, max_cache_size: Int = 10, protected val initial_thys: List[String] = List("$ISABELLE_REPL_HOME/thys/IsabelleREPL"), session_manager: Option[Session_Manager] = None, protected val field: String = "HOL", protected val session_dirs: List[String] = Nil)
+class ReplBackend(show_states: Boolean, enable_cache: Boolean = false, max_cache_size: Int = 10, protected val initial_thys: List[String], session_manager: Option[Session_Manager] = None, protected val field: String = "HOL", protected val session_dirs: List[String] = Nil)
     extends Backend_Lifecycle
     with Backend_Probes
     with Backend_Memory

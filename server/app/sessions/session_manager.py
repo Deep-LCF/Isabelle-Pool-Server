@@ -10,7 +10,7 @@ from collections import OrderedDict
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple, Union
 
 from server.app.gateway.repl_backend_gateway import ReplBackend, ReplBackendGatewayProcess
-from server.app.gateway.thy_init import ThyInit
+from server.app.gateway.thy_init import DEFAULT_THEORY, Failure, ThyInit
 from server.app.core.config import Memory, Server, Timeouts
 from server.app.core.logging import get_logger, logging_context
 from server.app.core import metrics
@@ -221,8 +221,11 @@ class SessionManager:
         with logging_context(field=normalized_field):
             try:
                 if not dependency_theories:
-                    loaded_theories = ["$ISABELLE_REPL_HOME/thys/IsabelleREPL"]
-                    logger.info("creating base session with default IsabelleREPL theory")
+                    logger.info("creating base session with default %s theory", DEFAULT_THEORY)
+                    default_result = self.thy_init.gen_default()
+                    if isinstance(default_result, Failure):
+                        raise RuntimeError(default_result.err)
+                    loaded_theories = [f"$ISABELLE_REPL_HOME/thys/{DEFAULT_THEORY}"]
                 else:
                     wrapper_name = self._build_wrapper_theory_name(dependency_theories, normalized_field)
                     logger.info(

@@ -1,0 +1,63 @@
+"""The ML files a session loads, read from the one list of them, ``server/repl/thys/init.thy``.
+
+``init.thy`` is the template of every theory a session starts on (``ThyInit``): its ``ML_file``
+lines, in their order, are the ML files every session loads. The sorry check's harness
+(``run_in_container.sh``) stages its base theory from it as the server writes the default theory
+(``ThyInit.generate_thy_file`` with ``DEFAULT_THEORY`` and ``DEFAULT_IMPORTS``), and the record's
+pin (``tests/test_sorry_check_record.py``) covers the same files.
+
+    python3 tests/ml_harness/ml_template.py DIR
+
+writes ``DIR/thys/<DEFAULT_THEORY>.thy`` and each ML file at the place its ``ML_file`` line names
+(``DIR/src/ml/`` for ``../src/ml/``), and prints the theory's name. ``thy_init`` imports only the
+standard library, so this runs with any Python 3.10 or later, outside the project's environment.
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import sys
+from pathlib import Path
+from typing import List
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from server.app.gateway import thy_init  # noqa: E402  pylint: disable=wrong-import-position
+
+#: one ``ML_file`` line of the template: its path, relative to the template's folder
+_ML_FILE = re.compile(r"^ML_file \\<open>([^\\]+)\\<close>$", re.MULTILINE)
+
+
+def ml_paths(template: str) -> List[str]:
+    """The paths of the template's ``ML_file`` lines, in order, as written (relative to the
+    template's folder). Every ``ML_file`` of the template must be of the one form read here."""
+    paths = _ML_FILE.findall(template)
+    assert paths and len(paths) == template.count("ML_file"), template
+    return paths
+
+
+def ml_files() -> List[Path]:
+    """The ML files every session loads, in their order."""
+    template = thy_init.default_filepath.read_text(encoding="utf-8")
+    return [(thy_init.default_filepath.parent / rel).resolve() for rel in ml_paths(template)]
+
+
+def stage(out: Path) -> str:
+    """The default theory and its ML files under ``out``, laid out as in ``server/repl``."""
+    init = thy_init.ThyInit()
+    thys = out / "thys"
+    thys.mkdir(parents=True, exist_ok=True)
+    text = init.generate_thy_file(list(thy_init.DEFAULT_IMPORTS), thy_init.DEFAULT_THEORY)
+    (thys / f"{thy_init.DEFAULT_THEORY}.thy").write_bytes(text.encode("utf-8"))
+    for rel in ml_paths(init.template):
+        target = thys / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(thy_init.default_filepath.parent / rel, target)
+    return thy_init.DEFAULT_THEORY
+
+
+if __name__ == "__main__":
+    print(stage(Path(sys.argv[1])))

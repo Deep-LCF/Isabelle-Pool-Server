@@ -117,14 +117,17 @@ def test_probe_exception_is_logged_not_swallowed(caplog):
 
 # ---------------------------------------------------------------- Rec 3: create timeout
 
-def test_backend_creation_wall_timeout(monkeypatch):
+def test_backend_creation_wall_timeout(monkeypatch, tmp_path):
     """A wedged gateway must turn into GatewayUnavailable within the budget."""
     import asyncio
+
+    from server.app.gateway import thy_init
 
     mgr = SessionManager()
     mgr.gateway = object()
     mgr._lru = {}
-    mgr.thy_init = object()
+    monkeypatch.setattr(thy_init, "thys_pool_dir", tmp_path)  # the default theory is written there
+    mgr.thy_init = thy_init.ThyInit()
     mgr.memory_management_enabled = False
     mgr.pool_size = 24  # the pool is checked before a prover starts (the replacement round, M3)
 
