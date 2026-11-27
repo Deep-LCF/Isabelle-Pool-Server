@@ -15,7 +15,8 @@ gateway JVM. Causes fixed here, one test group each:
 
 The fake provers here are real process trees shaped like Isabelle's
 ``bash_process -> bash (setsid) -> poly -> child``, so "ended" means no process
-of the tree runs any more.
+of the tree runs any more. The trees are read through psutil, so these tests run on any POSIX
+host; the ones that read a prover's start time (``procfs``) need Linux.
 """
 from __future__ import annotations
 
@@ -40,8 +41,9 @@ from server.app.gateway.threaded_backend import ThreadedBackend
 from server.app.core import process_tree
 from server.app.gateway import repl_backend_gateway as gw_mod
 
-pytestmark = pytest.mark.skipif(
-    not sys.platform.startswith("linux"), reason="process trees are read from /proc"
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
+needs_proc = pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="a prover's start time is read from /proc"
 )
 
 # A poly stand-in that ignores SIGTERM and SIGINT (only SIGKILL ends it), with one child.
@@ -52,6 +54,8 @@ _STUBBORN_POLY = (
     "subprocess.Popen(['sleep', '600'])\n"
     "time.sleep(600)\n"
 )
+# ``setsid CMD...`` where no setsid(1) is installed (macOS): a new session, then exec.
+_SETSID = "import os, sys\nos.setsid()\nos.execvp(sys.argv[1], sys.argv[1:])\n"
 
 
 class FakeProver:
@@ -60,10 +64,11 @@ class FakeProver:
 
     def __init__(self, preexec_fn=None, outer_tail: str = "wait", extra_env=None):
         env = dict(os.environ, FAKE_POLY_PY=sys.executable, FAKE_POLY_CODE=_STUBBORN_POLY,
-                   **(extra_env or {}))
+                   FAKE_SETSID=_SETSID, **(extra_env or {}))
         self.outer = subprocess.Popen(
             ["bash", "-c",
-             f"setsid bash -c '\"$FAKE_POLY_PY\" -c \"$FAKE_POLY_CODE\" & wait' & {outer_tail}"],
+             "\"$FAKE_POLY_PY\" -c \"$FAKE_SETSID\" "
+             f"bash -c '\"$FAKE_POLY_PY\" -c \"$FAKE_POLY_CODE\" & wait' & {outer_tail}"],
             preexec_fn=preexec_fn, env=env,
         )
         deadline = time.monotonic() + 10
@@ -219,6 +224,7 @@ def _memory_session(raw) -> MemoryAwareSession:
     )
 
 
+@needs_proc
 def test_session_close_ends_known_prover_the_backend_left_running(prover):
     session = _memory_session(_NoopExitRaw())
     session.prover.ml_pid = prover.poly
@@ -233,6 +239,7 @@ def test_session_close_without_known_pid_kills_nothing(prover):
     assert prover.running() == prover.tree
 
 
+@needs_proc
 def test_session_close_ignores_a_reused_pid(prover):
     """A recorded pid whose start time differs is another process: untouched."""
     session = _memory_session(_NoopExitRaw())
@@ -507,6 +514,7 @@ def test_sweep_checks_liveness_before_reaping():
     assert gw.calls == []
 
 
+@needs_proc
 def test_session_close_ignores_a_zombie_prover(monkeypatch, caplog):
     """Review 5: an ended prover not yet collected by its parent (a zombie) is
     still listed in /proc; it is not "still running", so no kill and no ERROR."""

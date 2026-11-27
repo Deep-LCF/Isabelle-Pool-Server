@@ -3,12 +3,18 @@ given as data: a tree test needs no real processes and no ``/proc``. ``install``
 ``process_tree``'s place of psutil; the exceptions and the status words are psutil's own.
 
     fake = install(monkeypatch, {10: Proc(1, "poly", rss=1000 * 1024), 11: Proc(10, "bash")})
+
+A row's ``start`` is its start time: a handle keeps the start time it saw, so a row replaced under
+the same pid (a reused pid) is another process, as for psutil. A signal in ``ends_on`` makes the
+row a zombie; ``on_signal`` runs on each signal the row takes (``(pid, sig)``).
 """
 
 from __future__ import annotations
 
+import signal
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple
+from typing import (Any, Callable, Dict, FrozenSet, Iterable, Iterator, List, NamedTuple,
+                    Optional, Tuple)
 
 import psutil
 
@@ -22,7 +28,10 @@ class Proc:
     rss: int = 0
     status: str = psutil.STATUS_SLEEPING
     environ: Optional[Dict[str, str]] = None  # None: it cannot be read (AccessDenied)
-    signals: List[int] = field(default_factory=list)  # every signal sent to it, in order
+    start: int = 0
+    ends_on: FrozenSet[int] = frozenset({signal.SIGTERM, signal.SIGKILL})
+    on_signal: Optional[Callable[[int, int], None]] = None
+    signals: List[int] = field(default_factory=list)  # every signal it took, in order
 
 
 class _Mem(NamedTuple):
@@ -36,6 +45,7 @@ class Process:
         if pid not in table.procs:
             raise psutil.NoSuchProcess(pid)
         self._table, self.pid = table, pid
+        self._start = table.procs[pid].start
         self.info: Dict[str, Any] = {}
 
     def _row(self) -> Proc:
@@ -63,7 +73,8 @@ class Process:
         return dict(env)
 
     def is_running(self) -> bool:
-        return self.pid in self._table.procs
+        row = self._table.procs.get(self.pid)
+        return row is not None and row.start == self._start
 
     def parents(self) -> List["Process"]:
         out: List[Process] = []
@@ -74,8 +85,15 @@ class Process:
         return out
 
     def send_signal(self, sig: int) -> None:
-        self._row().signals.append(sig)
+        if not self.is_running():  # psutil: never to a process that took the pid meanwhile
+            raise psutil.NoSuchProcess(self.pid)
+        row = self._row()
+        row.signals.append(sig)
         self._table.signalled.append((self.pid, sig))
+        if sig in row.ends_on:
+            row.status = psutil.STATUS_ZOMBIE
+        if row.on_signal is not None:
+            row.on_signal(self.pid, sig)
 
 
 class FakePsutil:
