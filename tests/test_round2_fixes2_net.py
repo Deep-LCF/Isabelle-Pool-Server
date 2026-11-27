@@ -96,10 +96,11 @@ def test_f5_the_turnkey_image_keeps_the_code_defaults_lease_age():
     import re  # noqa: PLC0415
     from pathlib import Path  # noqa: PLC0415
     root = Path(__file__).resolve().parents[1]
-    code = re.search(r'ISABELLE_MAX_LEASE_AGE", "(\d+)"', (root / "server/app/core/config.py").read_text())
+    from server.app.core.config import ServerSettings  # noqa: PLC0415
+    code = str(ServerSettings.model_fields["MAX_LEASE_AGE"].default)
     for place in ("deploy/Dockerfile.export", ".env.example"):
         got = re.findall(r"ISABELLE_MAX_LEASE_AGE=(\d+)", (root / place).read_text())
-        assert code and got and all(v == code.group(1) for v in got), (place, got)
+        assert got and all(v == code for v in got), (place, got)
 
 
 # ---- F6: F2's seven surviving mutants (NET3-8) ---------------------------------------------

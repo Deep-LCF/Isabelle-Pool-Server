@@ -199,7 +199,7 @@ def test_b3_a_build_cut_by_the_slot_wait_answers_bigstep_time_cut(fake_build, tm
     """B waits about 0.5 s of its 1.0 s for the slot (more than the allowance, 0.2 s here),
     then its build times out: 503 bigstep_time_cut, not the 200 "retry with a larger
     timeout"."""
-    monkeypatch.setattr(Timeouts, "BIGSTEP_SETUP_ALLOWANCE_S", 0.2, raising=False)
+    monkeypatch.setattr(type(Timeouts), "BIGSTEP_SETUP_ALLOWANCE_S", 0.2, raising=False)
     fake_build["delays"] = [0.6, 5.0]  # A holds the slot 0.6 s; B's build would need 5 s
     a, b = _two_requests(_one_slot(tmp_path), 1.0)
     assert a.status_code == 200 and a.json()["success"] is True
@@ -221,7 +221,7 @@ def test_b3_the_global_theory_read_counts_as_a_wait(fake_build, tmp_path, monkey
     failed under CPU load): the table read is in ``waited_s``, and the build got only what the
     1.2 s left, never its full time after the read (1.2 s: a margin of 0.8 s for a stalled
     event loop before the waits use the whole timeout)."""
-    monkeypatch.setattr(Timeouts, "BIGSTEP_SETUP_ALLOWANCE_S", 0.2, raising=False)
+    monkeypatch.setattr(type(Timeouts), "BIGSTEP_SETUP_ALLOWANCE_S", 0.2, raising=False)
     builds: list = []
 
     async def slow_table(_bin: str):

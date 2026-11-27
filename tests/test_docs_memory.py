@@ -11,11 +11,19 @@ ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs" / "MEMORY.md"
 
 
+def _models() -> list:
+    from server.app.core.config import SETTINGS_MODELS  # noqa: PLC0415
+    return list(SETTINGS_MODELS)
+
+
+def _env_names(field) -> list:
+    alias = field.validation_alias
+    return [str(n) for n in getattr(alias, "choices", [alias])]
+
+
 def _code_names() -> set:
-    texts = [ROOT / "server/app/core/config.py",
-             ROOT / "server/repl/src/main/scala/repl/gateway/repl_settings.scala",
-             ROOT / "server/repl/src/main/scala/repl/gateway/repl_backend_gateway.scala"]
-    names = {n for t in texts for n in re.findall(r"ISABELLE_[A-Z0-9_]+", t.read_text())}
+    """Every setting the settings models declare (the Scala gateway's are among them)."""
+    names = {n for model in _models() for f in model.model_fields.values() for n in _env_names(f)}
     for cfg in ("mcp_servers/lsp/config.py", "mcp_servers/stepwise/config.py"):  # §14's settings
         text = (ROOT / cfg).read_text()
         prefix = re.search(r'^_P = "(ISABELLE_[A-Z0-9_]+)"', text, re.M)
@@ -41,9 +49,9 @@ def test_claude_md_points_to_docs_memory():
 
 
 def _defaults() -> dict:
-    """The default each setting has in core/config.py (``os.getenv("ISABELLE_X", "<default>")``)."""
-    text = (ROOT / "server/app/core/config.py").read_text()
-    return dict(re.findall(r'os\.getenv\(\s*"(ISABELLE_[A-Z0-9_]+)",\s*"([^"]*)"', text))
+    """The default each setting has in its model (a computed default has none to compare)."""
+    return {_env_names(f)[0]: f.default for model in _models() for f in model.model_fields.values()
+            if f.default_factory is None and isinstance(f.default, (int, float))}
 
 
 def test_every_default_docs_memory_states_is_the_codes():
@@ -52,6 +60,7 @@ def test_every_default_docs_memory_states_is_the_codes():
     stated = re.findall(r"`(ISABELLE_[A-Z0-9_]+)` \((\d+(?:\.\d+)?)", DOC.read_text())
     assert stated, "docs/MEMORY.md states no default"
     code = _defaults()
+    assert {name for name, _ in stated} & set(code), "no stated default is compared"
     wrong = [(name, n, code.get(name)) for name, n in stated
              if name in code and float(code[name]) != float(n)]
     assert not wrong, wrong

@@ -88,22 +88,18 @@ def test_isabelle_binary_follows_isabelle_home(tmp_path, monkeypatch):
     assert HeapPool(state_dir=str(tmp_path), isabelle="/x/isabelle").isabelle == "/x/isabelle"
 
 
-def test_heap_env_prefers_new_name_and_falls_back_to_old(monkeypatch):
-    """ISABELLE_HEAP_* → ISABELLE_HEAP_POOL_* (2026-10-05, so nothing shadows Isabelle's
-    own ISABELLE_HEAPS family); the old name keeps working for one release."""
-    import warnings
-    from server.app.core.config import _heap_env
+def test_heap_settings_prefer_the_new_name_and_read_the_old_one(monkeypatch):
+    """ISABELLE_HEAP_* became ISABELLE_HEAP_POOL_* so nothing shadows Isabelle's own
+    ISABELLE_HEAPS family; the old name is still read when the new one is unset."""
+    from server.app.core.config import HeapSettings
 
     monkeypatch.delenv("ISABELLE_HEAP_POOL_GC_IMAGES", raising=False)
     monkeypatch.delenv("ISABELLE_HEAP_GC_IMAGES", raising=False)
-    assert _heap_env("GC_IMAGES", "dflt") == "dflt"
-    monkeypatch.setenv("ISABELLE_HEAP_GC_IMAGES", "old")
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter("always")
-        assert _heap_env("GC_IMAGES", "dflt") == "old"
-    assert any(issubclass(x.category, DeprecationWarning) for x in w)
-    monkeypatch.setenv("ISABELLE_HEAP_POOL_GC_IMAGES", "new")
-    assert _heap_env("GC_IMAGES", "dflt") == "new"
+    assert HeapSettings().GC_IMAGES is True
+    monkeypatch.setenv("ISABELLE_HEAP_GC_IMAGES", "false")
+    assert HeapSettings().GC_IMAGES is False
+    monkeypatch.setenv("ISABELLE_HEAP_POOL_GC_IMAGES", "true")
+    assert HeapSettings().GC_IMAGES is True
 
 
 def test_available_heaps_lists_base_images(tmp_path, monkeypatch):

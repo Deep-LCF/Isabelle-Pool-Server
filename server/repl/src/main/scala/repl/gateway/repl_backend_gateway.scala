@@ -41,10 +41,12 @@ object ReplBackendGateway {
       Output.error_message(s"Gateway marked dead: ${fatal.get}")
     }
 
-  /** ISABELLE_GATEWAY_FATAL_ON_OOM=false keeps the old behaviour (diagnostics). */
+  /** ISABELLE_GATEWAY_FATAL_ON_OOM=false keeps a JVM that ran out of memory (diagnostics).
+   *  The false words are those of the server's bool rule (pydantic's), which the server
+   *  checks at its start. */
   private val fatal_on_oom: Boolean =
     !Repl_Settings.get("ISABELLE_GATEWAY_FATAL_ON_OOM").map(_.trim.nn.toLowerCase).exists(
-      Set("0", "false", "no", "off"))
+      Set("0", "f", "false", "n", "no", "off"))
 
   /** Records a thread that died of an OutOfMemoryError; prints every uncaught
    *  exception as the JVM default handler does. */
