@@ -46,6 +46,7 @@ class _Manager:
 
 
 class _Session:
+    fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
     def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
         pass
 
@@ -198,6 +199,7 @@ def test_run_split_pass_reloads_and_closes_out(monkeypatch):
     assert "subgoal sorry" in patched
 
     class S:
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         last_chunk_report = None
         def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
             pass

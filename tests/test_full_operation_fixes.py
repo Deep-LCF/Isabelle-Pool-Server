@@ -24,6 +24,7 @@ from test_review_caller_reporting import _Releasing
 
 class _ProbeSession(_Session):
     """The fill fake with a slow try0 probe and the ``in_use`` bookkeeping ``start_op`` uses."""
+    fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
 
     def __init__(self, replies: Dict[Any, Any], probe_delay: float) -> None:
         super().__init__(replies)
@@ -348,6 +349,7 @@ def test_f4_two_splits_each_get_their_own_leaves() -> None:
 
 class _Helper(_ProbeSession):
     """A fill fake whose sledgehammer step takes ``delay`` s (or raises), with ``in_use``."""
+    fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
 
     def __init__(self, delay: float = 0.0, fail: bool = False) -> None:
         super().__init__(_PAR_REPLIES, 0.0)
@@ -678,13 +680,13 @@ def test_g5_f5_after_an_error_the_helper_takes_no_new_target(monkeypatch) -> Non
     """Agent F (mutation M5a: an error waits for the other workers instead of cancelling them)."""
     async def go() -> Any:
         helper = _Helper()
-        plain = helper.sledgehammer_at_command
+        plain = helper.fill_queries.sledgehammer_at_command
 
         def slow(*a: Any, **k: Any) -> Any:
             time.sleep(0.3)
             return plain(*a, **k)
 
-        helper.sledgehammer_at_command = slow  # type: ignore[method-assign]
+        helper.fill_queries.sledgehammer_at_command = slow  # type: ignore[method-assign]
         _mgr, job = _parallel_job(monkeypatch, _Helper(fail=True), helper)
         await asyncio.wait_for(job.task, 10.0)
         return job, helper

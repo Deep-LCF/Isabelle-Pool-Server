@@ -113,7 +113,17 @@ class _Isabelle_Session:
     def _call_backend(self, fn: Callable[[], T], timeout: Optional[float] = None) -> T:
         return call_backend(self.backend, self.session_id, fn, timeout, session=self)  # backend_waits.py
 
-    def update_activity(self):
+    def backend_call(self, fn: Callable[[], T], timeout: Optional[float] = None) -> T:
+        """One backend call as a request on this session: its activity time, its request count
+        (``in_use``) while it runs, and the worker's bounded wait (``_call_backend``)."""
+        self.update_activity()
+        self._acquire_request()
+        try:
+            return self._call_backend(fn, timeout=timeout)
+        finally:
+            self._release_request()
+
+    def update_activity(self) -> None:
         self.last_activity = time.time()
 
     def is_idle(self, timeout: float = Timeouts.IDLE_DEFAULT, now: Optional[float] = None) -> bool:

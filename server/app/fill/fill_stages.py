@@ -116,7 +116,7 @@ async def probe_target(jobs: "FillJobs", job: Any, result: Any, session: Any) ->
     t0 = time.time()
 
     def call() -> Any:  # a try0 proof is checked in the same operation (FILL2-10)
-        return fill_checks.with_try0_check(session, result.target.host_index, session.fill_probe_at_command(
+        return fill_checks.with_try0_check(session, result.target.host_index, session.fill_queries.fill_probe_at_command(
             result.target.host_index, 1, job.try0_s, job.nitpick_s), job.timeout_s, try0_text)
 
     watch = fill_memory.Watch(session)

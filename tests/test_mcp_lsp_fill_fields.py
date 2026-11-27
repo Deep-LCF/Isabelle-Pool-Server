@@ -165,11 +165,11 @@ def test_every_field_of_a_server_built_fill_404_reaches_the_agent(api: Any,  # n
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
     s.prover_end_state.seen_alive(0)
-    s.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
         "found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
-    s.fill_check_at_command = lambda *a, **k: {  # type: ignore[method-assign]
+    s.fill_queries.fill_check_at_command = lambda *a, **k: {  # type: ignore[method-assign]
         "checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}
-    s.fill_probe_at_command = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no probe"))  # type: ignore[method-assign]
+    s.fill_queries.fill_probe_at_command = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no probe"))  # type: ignore[method-assign]
 
     async def go() -> None:
         job = sm.fill.start_fill(s, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,

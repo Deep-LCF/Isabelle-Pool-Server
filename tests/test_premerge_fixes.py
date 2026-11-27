@@ -164,9 +164,9 @@ def _real(sm: Any, lease: str) -> Any:
                            dependency_key="k", wrapper_theory=None, session_field="HOL",
                            backend=_Backend(), task_group="default")
     s.acquire_lease(lease)
-    s.fill_probe_at_command = lambda *a, **k: (time.sleep(1.0) or {  # type: ignore[method-assign]
+    s.fill_queries.fill_probe_at_command = lambda *a, **k: (time.sleep(1.0) or {  # type: ignore[method-assign]
         "ok": True, "subgoals": 1, "goal": "A", "shape": "atom", "split": 1, "try0": ""})
-    s.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
         "found": True, "subgoals": 1, "results": ["No proof found"]}
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
@@ -239,6 +239,7 @@ def _split_session(replies: Dict[Any, Any], probes: Dict[int, Dict[str, Any]], r
     from test_fill_job import _Session  # pylint: disable=import-outside-toplevel
 
     class _SplitSession(_Session):
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         def __init__(self) -> None:
             super().__init__(replies)
             self.loaded: list = []

@@ -52,6 +52,7 @@ REPORT = {
 class _Session:
     """A session whose load returns a report with one sorry and whose
     sledgehammer step answers after a short delay (so a job is observable)."""
+    fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
 
     def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
         pass
@@ -302,7 +303,7 @@ def _real_manager_with_job():
         task_group="default",
     )
     sess.acquire_lease("lease-1")
-    sess.sledgehammer_at_command = lambda *a, **k: (__import__("time").sleep(0.3) or {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]})  # type: ignore[method-assign]
+    sess.fill_queries.sledgehammer_at_command = lambda *a, **k: (__import__("time").sleep(0.3) or {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]})  # type: ignore[method-assign]
     with sm._lock:
         sm._lru[sess.session_id] = sess
     return sm, sess

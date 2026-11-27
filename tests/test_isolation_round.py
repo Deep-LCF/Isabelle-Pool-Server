@@ -71,11 +71,11 @@ def _session(sm: SessionManager) -> MemoryAwareSession:
         return type("R", (), {"success": True, "error": None})()
 
     s.load_document = load_document  # type: ignore[method-assign]
-    s.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
         "found": True, "subgoals": 1, "results": ["Try this: by (simp add: A_private_fact) (1 ms)"]}
     s.check_prover_dead = lambda *a, **k: False  # type: ignore[method-assign]
     s.read_memory = lambda *a, **k: False  # type: ignore[method-assign]
-    s.fill_check_at_command = lambda *a, **k: {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}  # type: ignore[method-assign]  # FILL2-10
+    s.fill_queries.fill_check_at_command = lambda *a, **k: {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}  # type: ignore[method-assign]  # FILL2-10
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
     return s
@@ -317,6 +317,7 @@ CONJ = {"ok": True, "subgoals": 1, "goal": "C & D", "shape": "conj", "split": 2,
 
 
 class _FSess:
+    fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
     def __init__(self, probes: Optional[Dict[Any, Dict[str, Any]]] = None,
                  hammer: Optional[Callable[["_FSess", int, int, bool], Any]] = None,
                  reload_report: Optional[Dict[str, Any]] = None) -> None:
@@ -576,7 +577,7 @@ def test_b6_a_call_that_changes_the_document_is_refused_while_a_fill_job_runs(wo
         return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
 
     sess.load_document = load_document  # type: ignore[method-assign]
-    sess.sledgehammer_at_command = slow_hammer  # type: ignore[method-assign]
+    sess.fill_queries.sledgehammer_at_command = slow_hammer  # type: ignore[method-assign]
     with TestClient(app, raise_server_exceptions=False) as client:
         a = _acquire(client)
         sid, h = a["session_id"], {"X-Lease-Id": a["lease_id"]}

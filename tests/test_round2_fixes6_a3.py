@@ -49,6 +49,7 @@ class Sess(tir._FSess):  # pylint: disable=protected-access
     """The isolation round's fill fake with a check table keyed by (host, text) (CONTRACT §1) and a
     report per load, in order (the job starts on its commands: no POST load here); the last one
     stands for any later load."""
+    fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
 
     def __init__(self, checks: Dict[Any, Dict[str, Any]], reports: List[Dict[str, Any]], **kw: Any) -> None:
         super().__init__(**kw)

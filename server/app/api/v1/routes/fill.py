@@ -169,7 +169,7 @@ async def fill_status(
 ) -> Any:
     """Current job state (plan §3.2). Polling counts as activity so the idle
     sweep does not reap a session whose only traffic is the poll (review B2)."""
-    session.update_activity()  # type: ignore[no-untyped-call]
+    session.update_activity()
     body = session_manager.fill.fill_status(session.session_id)
     if body is None:  # top-level `error` like the 409/503 bodies (review aa96c6d S3)
         return failure_response(

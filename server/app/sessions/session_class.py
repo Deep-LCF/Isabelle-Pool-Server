@@ -1,6 +1,6 @@
 """The session class the manager creates: a small-step session (``smallstep.session``) with its
 memory facts (``memory.session_memory``) and the fill job's backend calls
-(``fill.fill_queries``)."""
+(``fill.fill_queries.FillQueries``, a component)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 from server.app.core import process_tree
 from server.app.core.logging import get_logger
-from server.app.fill.fill_queries import SessionFillMixin
+from server.app.fill.fill_queries import FillQueries
 from server.app.memory import oom_ranking
 from server.app.memory.memory_monitor import proc_matches
 from server.app.memory.session_memory import SessionMemoryMixin
@@ -17,12 +17,14 @@ from server.app.smallstep.session import _Isabelle_Session
 logger = get_logger(__name__)
 
 
-class MemoryAwareSession(SessionMemoryMixin, SessionFillMixin, _Isabelle_Session):
-    """The session class the manager creates: a plain session + memory facts."""
+class MemoryAwareSession(SessionMemoryMixin, _Isabelle_Session):
+    """The session class the manager creates: a plain session + memory facts + the fill job's
+    backend calls (``fill_queries``)."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._init_memory()
+        self.fill_queries = FillQueries(self)
 
     def in_use_changed(self) -> None:
         """An operation started or ended: the prover's OOM class follows (leased with an

@@ -212,6 +212,7 @@ def test_c3_a_probe_that_waited_for_the_lock_past_the_deadline_does_not_run() ->
     clock = FakeClock()
 
     class _Sess(_FSess):
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         def fill_probe_at_command(self, *a: Any) -> Any:
             probe_starts.append(time.time())
             return super().fill_probe_at_command(*a)

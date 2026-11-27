@@ -170,6 +170,7 @@ def test_a_helpers_memory_death_is_not_the_jobs_own(monkeypatch: Any) -> None:
 
 class _RouteSess(tfr._Session):  # pylint: disable=protected-access
     """The route fake whose sledgehammer step dies of memory once ``die`` is set."""
+    fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
 
     def __init__(self) -> None:
         super().__init__(delay=0.4)

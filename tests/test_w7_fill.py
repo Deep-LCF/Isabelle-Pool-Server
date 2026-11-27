@@ -37,6 +37,7 @@ def test_ir53_an_outdated_probe_skips_the_target_with_a_reason() -> None:
 
 def test_ir53_an_outdated_step_is_skipped_not_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     class S:
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         def sledgehammer_at_command(self, *a: Any, **k: Any) -> Any:
             return OUTDATED
 

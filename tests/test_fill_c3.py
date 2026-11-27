@@ -32,6 +32,7 @@ def test_n7_a_stop_waits_for_a_probe_in_flight_its_try0_proof_is_in_the_first_te
     """A4b: the probe (no ``inflight``) runs 0.5 s and finds a try0 proof; a cancel stops the job
     while it runs. The stop waits for the session: the first terminal answer has the proof."""
     class _Slow(_FSess):
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         def fill_probe_at_command(self, index: int, subgoal: int, try0_s: int, nitpick_s: int) -> Any:
             self.probing = True  # pylint: disable=attribute-defined-outside-init
             time.sleep(0.5)
@@ -81,6 +82,7 @@ def test_n7b_a_stop_its_own_loop_sees_first_still_keeps_the_probe_s_try0_proof()
     the job's own loop may see the cancel when the probe returns. The try0 proof
     the probe found still counts (J1), as when a cancel interrupts the probe (``late_probe``)."""
     class _Slow(_FSess):
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         def fill_probe_at_command(self, index: int, subgoal: int, try0_s: int, nitpick_s: int) -> Any:
             self.probing = True  # pylint: disable=attribute-defined-outside-init
             time.sleep(0.3)

@@ -490,9 +490,10 @@ class FillJobs:
                     raise SlotWaitExpired(None)
 
         def call() -> Any:  # a proof it finds is checked in the same operation (FILL2-10)
-            reply = (session.sledgehammer_at_command(target.host_index, subgoal, job.timeout_s, 1,
+            queries = session.fill_queries
+            reply = (queries.sledgehammer_at_command(target.host_index, subgoal, job.timeout_s, 1,
                                                      job.provers, isar=True) if isar else
-                     session.sledgehammer_at_command(target.host_index, subgoal, job.timeout_s, 1, job.provers))
+                     queries.sledgehammer_at_command(target.host_index, subgoal, job.timeout_s, 1, job.provers))
             return fill_checks.with_step_check(session, job, target, subgoal, reply, replacement_for, _classify_step)
 
         t0 = time.time()

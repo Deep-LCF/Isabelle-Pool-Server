@@ -77,8 +77,8 @@ def test_a_parked_fill_jobs_end_names_the_gateway(monkeypatch: Any) -> None:
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS)
     s = W.make_session(sm, world)
-    s.sledgehammer_at_command = lambda *a, **k: {"found": False, "results": []}  # type: ignore[method-assign]
-    s.fill_probe_at_command = lambda *a, **k: {}  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = lambda *a, **k: {"found": False, "results": []}  # type: ignore[method-assign]
+    s.fill_queries.fill_probe_at_command = lambda *a, **k: {}  # type: ignore[method-assign]
     sm.slots.running = sm.slots.max_slots  # every slot is held: the job's step parks
 
     async def go() -> None:
@@ -114,8 +114,8 @@ def test_a_running_fill_steps_end_names_the_gateway(monkeypatch: Any) -> None:
         s.poisoned = True
         raise SessionPoisoned("Py4J network error")
 
-    s.sledgehammer_at_command = hammer  # type: ignore[method-assign]
-    s.fill_probe_at_command = lambda *a, **k: {}  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = hammer  # type: ignore[method-assign]
+    s.fill_queries.fill_probe_at_command = lambda *a, **k: {}  # type: ignore[method-assign]
 
     async def go() -> None:
         sm.fill.start_fill(s, text=TEXT, commands=COMMANDS, timeout_s=5, max_total_s=60, provers="")
@@ -260,8 +260,8 @@ def test_a_running_fill_step_at_a_gateway_kill_ends_by_the_kill_rule(monkeypatch
         s.poisoned = True
         raise SessionPoisoned("Py4J network error")  # the in-flight call's connection broke
 
-    s.sledgehammer_at_command = hammer  # type: ignore[method-assign]
-    s.fill_probe_at_command = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no probe"))  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = hammer  # type: ignore[method-assign]
+    s.fill_queries.fill_probe_at_command = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no probe"))  # type: ignore[method-assign]
 
     async def go() -> None:
         job = sm.fill.start_fill(s, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
@@ -445,8 +445,8 @@ def test_a_fill_step_in_flight_at_the_gateways_replacement(monkeypatch: Any) -> 
         s.poisoned = True
         raise SessionPoisoned("Py4J network error")
 
-    s.sledgehammer_at_command = hammer  # type: ignore[method-assign]
-    s.fill_probe_at_command = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no probe"))  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = hammer  # type: ignore[method-assign]
+    s.fill_queries.fill_probe_at_command = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no probe"))  # type: ignore[method-assign]
 
     async def go() -> None:
         job = sm.fill.start_fill(s, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,

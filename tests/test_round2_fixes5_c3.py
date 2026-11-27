@@ -138,14 +138,14 @@ def test_mcp6_3_a_step_the_budget_skipped_after_its_probe_says_max_total_s() -> 
     ran: not tried (as its reason says), cut by ``max_total_s``."""
     clock = FakeClock()
     sess = _CheckSess({}, probes={0: tir.ATOM, 2: tir.ATOM, 4: tir.ATOM}, hammer=_hammer({}))
-    plain = sess.fill_probe_at_command
+    plain = sess.fill_queries.fill_probe_at_command
 
     def probe(index: int, *a: Any) -> Any:
         if index == 0:
             clock.advance(0.7)
         return plain(index, *a)
 
-    sess.fill_probe_at_command = probe  # type: ignore[method-assign]
+    sess.fill_queries.fill_probe_at_command = probe  # type: ignore[method-assign]
 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access

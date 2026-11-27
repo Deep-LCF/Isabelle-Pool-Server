@@ -50,8 +50,10 @@ _OPS = dict(_acquire_request=lambda: None, _release_request=lambda: None,
 
 
 def _session() -> Any:
-    return SimpleNamespace(session_id="s1", **_OPS, sledgehammer_at_command=lambda *a, **k: {
+    s = SimpleNamespace(session_id="s1", **_OPS, sledgehammer_at_command=lambda *a, **k: {
         "subgoals": 1, "results": ["Try this: by simp (1 ms)", "outcome=some", "method=by simp"]})
+    s.fill_queries = s  # the session and its fill queries, in one fake
+    return s
 
 
 def _mixin(monkeypatch: pytest.MonkeyPatch) -> Any:

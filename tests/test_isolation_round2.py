@@ -150,7 +150,7 @@ def test_a2_a_put_that_passed_its_check_before_the_fill_post_runs_nothing() -> N
             return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
 
         sess.load_document = load_document  # type: ignore[method-assign]
-        sess.sledgehammer_at_command = hammer  # type: ignore[method-assign]
+        sess.fill_queries.sledgehammer_at_command = hammer  # type: ignore[method-assign]
 
         # PUT …/document: its dependencies pass now (no job, no fill_loading); its own context
         put_sess = deps.editing_session(deps.leased_session(str(sess.session_id), lease, sm))
@@ -206,7 +206,7 @@ def test_a3_every_document_route_is_refused_while_a_fill_job_runs(
         release.wait(5)
         return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
 
-    sess.sledgehammer_at_command = held_hammer  # type: ignore[method-assign]
+    sess.fill_queries.sledgehammer_at_command = held_hammer  # type: ignore[method-assign]
     with TestClient(app, raise_server_exceptions=False) as client:
         a = tir._acquire(client)  # pylint: disable=protected-access
         sid, h = a["session_id"], {"X-Lease-Id": a["lease_id"]}

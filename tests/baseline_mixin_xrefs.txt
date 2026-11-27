@@ -1,10 +1,5 @@
 ScratchPoolMixin.client
 ScratchPoolMixin.registry
-SessionFillMixin._acquire_request
-SessionFillMixin._call_backend
-SessionFillMixin._release_request
-SessionFillMixin.backend
-SessionFillMixin.update_activity
 SessionMemoryMixin.backend
 SessionMemoryMixin.status
 

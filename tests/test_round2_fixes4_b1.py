@@ -199,14 +199,14 @@ def _dies_in(monkeypatch: Any, where: str) -> Any:
                       probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
                       hammer=hammer)
     if where == "probe":
-        plain = sess.fill_probe_at_command
+        plain = sess.fill_queries.fill_probe_at_command
 
         def probe(index: int, *a: Any) -> Any:
             if index == 2:
                 sess.dying = True
             return plain(index, *a)
 
-        sess.fill_probe_at_command = probe  # type: ignore[method-assign]
+        sess.fill_queries.fill_probe_at_command = probe  # type: ignore[method-assign]
 
     async def go() -> Any:
         mgr = _CriticalGone()

@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from server.app.api.v1.deps import get_session_manager
 from server.app.main import app
 from server.app.automation import sledgehammer_results as sc
-from server.app.fill.fill_queries import SessionFillMixin
+from server.app.fill.fill_queries import FillQueries
 from server.app.sessions.session_class import MemoryAwareSession
 from server.app.memory.prover_records import ProverEndState
 
@@ -112,7 +112,7 @@ def _session(reply):
 
 
 def test_session_is_fill_capable():
-    assert issubclass(MemoryAwareSession, SessionFillMixin)
+    assert isinstance(_session(json.dumps({})).fill_queries, FillQueries)
 
 
 def test_sledgehammer_at_command_parses_and_accounts():
@@ -120,7 +120,7 @@ def test_sledgehammer_at_command_parses_and_accounts():
         {"found": True, "subgoals": 2, "results": ["Try this: by simp (1 ms)"]}
     )
     s = _session(reply)
-    out = s.sledgehammer_at_command(
+    out = s.fill_queries.sledgehammer_at_command(
         7, subgoal=2, timeout_s=20, max_proofs=1, provers="e vampire"
     )
     assert out == {
@@ -134,14 +134,14 @@ def test_sledgehammer_at_command_parses_and_accounts():
 
 def test_sledgehammer_at_command_bad_reply():
     s = _session("not json")
-    out = s.sledgehammer_at_command(0)
+    out = s.fill_queries.sledgehammer_at_command(0)
     assert (
         out["found"] is False
         and out["subgoals"] == -1
         and "unparseable" in out["error"]
     )
     s2 = _session(json.dumps({"found": False, "error": "no open goal at command 0"}))
-    assert s2.sledgehammer_at_command(0)["subgoals"] == -1  # header missing -> -1
+    assert s2.fill_queries.sledgehammer_at_command(0)["subgoals"] == -1  # header missing -> -1
 
 
 # ---------------------------------------------------------------- routes

@@ -240,6 +240,7 @@ def test_slots_interactive_refused_at_critical_and_parked_job_resumes(monkeypatc
 class _Session(SessionMemoryMixin):
     """Fake memory-aware session: canned `sledgehammer_at_command` replies keyed
     by (host, subgoal); `delay` keeps a step running so cancellation is observable."""
+    fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
 
     def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
         pass

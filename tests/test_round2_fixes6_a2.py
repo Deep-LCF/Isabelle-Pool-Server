@@ -107,6 +107,7 @@ def test_a_report_without_keyword_kinds_gives_no_lemmas() -> None:
 class _Recorded:
     """A session whose backend answers ``fact_records`` as the Scala query does (CONTRACT §2;
     the SORRY helper's CONTRACT_NOTES sample)."""
+    fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
 
     def __init__(self, answer: Any) -> None:
         self.answer, self.budgets = answer, []
@@ -286,6 +287,7 @@ def test_join_the_job_body_reads_the_real_record_call() -> None:
     answers ``fact_records`` as the Scala query does, and the body holds one verdict per lemma."""
 
     class _Sess(Sess):  # type: ignore[misc,valid-type]
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         def fact_records(self, budget_s: float) -> Any:
             return {"ok": True, "complete": True, "facts": [
                 {"fact": "T.a", "name": "a", "index": 0, "oracles": [], "rests_on": [], "error": None},

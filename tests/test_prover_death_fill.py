@@ -169,15 +169,15 @@ def test_a_split_pass_that_ran_says_no_end() -> None:
 
 
 def _fill_methods(s: Any) -> None:
-    s.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
         "found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
-    s.fill_check_at_command = lambda *a, **k: {  # type: ignore[method-assign]
+    s.fill_queries.fill_check_at_command = lambda *a, **k: {  # type: ignore[method-assign]
         "checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}
 
     def no_probe(*_a: Any, **_k: Any) -> Any:
         raise RuntimeError("no probe in this fake")
 
-    s.fill_probe_at_command = no_probe  # type: ignore[method-assign]
+    s.fill_queries.fill_probe_at_command = no_probe  # type: ignore[method-assign]
 
 
 def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
@@ -273,7 +273,7 @@ def _on_step(s: Any, then: Any) -> None:
         then()
         return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
 
-    s.sledgehammer_at_command = hammer  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = hammer  # type: ignore[method-assign]
 
 
 def _until_over(sm: Any, own: Any, **kw: Any) -> Any:

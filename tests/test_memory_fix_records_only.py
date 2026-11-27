@@ -161,13 +161,13 @@ def _fill(where: str) -> Any:
                        probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
                        hammer=hammer)
     if where == "probe":
-        plain = sess.fill_probe_at_command
+        plain = sess.fill_queries.fill_probe_at_command
 
         def probe(index: int, *a: Any) -> Any:
             sess.dying = index == 2
             return plain(index, *a)
 
-        sess.fill_probe_at_command = probe  # type: ignore[method-assign]
+        sess.fill_queries.fill_probe_at_command = probe  # type: ignore[method-assign]
 
     async def go() -> Any:
         mgr = _CriticalGone()
