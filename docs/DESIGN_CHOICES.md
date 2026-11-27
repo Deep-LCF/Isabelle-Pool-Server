@@ -43,7 +43,7 @@ exposed to Python through a single Py4J gateway JVM.
   inside a document, no transient probes, limited document-edit control; exactly the
   capabilities `verify_chunk`/`diagnostic` are built on.
 - *(b) pros:* faster start. *cons:* third-party maintenance risk, and we still would have
-  needed custom ML plumbing (subgoal/fact extraction in `REPL.ML`).
+  needed custom ML plumbing (subgoal/fact extraction in `server/repl/src/ml/`).
 - *(c) pros:* trivially simple. *cons:* scraping stdout of a console is fragile, has no
   document model at all, and cannot express rollback/checkpoint semantics.
 
@@ -346,7 +346,8 @@ blocked on that queue, waited for the probe to consolidate ("settle"), then remo
 edit (`discard_last_edit`). Finished theories needed a second path that inserted the probe
 *before* the trailing `end`.
 **Chosen:** every state query is a PIDE **overlay query**: a `Query_Operation` registered in
-`REPL.ML` (`isabelle_pool_server_goals`, `_in_proof`, `_local_facts`, `_global_facts`, `_state`,
+`REPL.ML` (since restructure step 13 in `IPS_State_Queries.ML`, the sledgehammer one in
+`IPS_Sledgehammer.ML`, 1.17) (`isabelle_pool_server_goals`, `_in_proof`, `_local_facts`, `_global_facts`, `_state`,
 `_sledgehammer`) is attached as a temporary overlay to the document's **last command**
 (`Document_Utils.current_state_host`; the command before `end` for the fact queries on a
 finished theory), runs against that command's result state — which IS the current toplevel
@@ -449,6 +450,27 @@ MCP's parallel reads would get "busy"); lock only mutating operations (reads wou
 half-done states and stay invisible to the reaper); hold the lock for a whole fill job (the
 client is shut out for minutes). **Given up:** a request's worst case is now its wait plus its
 run (CLI-2); the memory probe and the death check stay outside the lock.
+
+### 1.17 The ML files: one per function, `init.thy` their one list (2026-11-27, restructure step 13)
+
+**Old:** one file, `REPL.ML` (834 lines), held the ML half of every query (the sorry check, the state
+queries, Sledgehammer, the fill probe, the pid, the strict registrations), and three theories listed
+the ML files by hand: `IsabelleREPL.thy` (a session with no imports), `init.thy` (the template of every
+generated wrapper) and the sorry-check harness's theory. A one-line change to the fill probe changed
+the sha256 the sorry check's record is pinned to. **Chosen** (owner, 1a = M1 and 1b = (c)): one file
+per function (`IPS_Text`, `IPS_Sorry_Check`, `IPS_State_Queries`, `IPS_Sledgehammer`,
+`IPS_Fill_Probe`, `IPS_Prover_Pid`, `IPS_Strict_Queries`, after `IPS_Strict`), each query's
+registration beside the code it calls, at the top level after the file's structure, the strict
+registrations outside `IPS_Strict.ML` (big-step embeds it); and no base theory: `init.thy` is the one
+list, the default theory `IsabelleREPL` is generated from it under the same name and path (the owner:
+"The init.thy and IsabelleREPL.thy are actually the same except import has a placeholder"), and the
+harness builds its base from it with `ThyInit`'s own substitution. The record's pin covers every file
+`init.thy` loads. A wrapper is written only when its text differs, through a temporary file and
+`os.replace`. Behaviour-preserving: the harness printed the record's 489 lines unchanged before and
+after the split, and the prover sees the same theories in the same order. **Alternatives:** one file
+(M0); all registrations in one last file; a base theory `IPS_Base.thy` that loads the ML and that
+each wrapper imports (sheet 1b (a): checked equal in the harness, but one more theory node and name).
+**Given up:** the ML structure `Repl` (each file's structure is named after the file).
 
 ---
 
@@ -759,7 +781,7 @@ recorded with a manifest of source fingerprints; a mismatch returns a stale-heap
 
 **Where to look.** Session start in `server/repl/src/main/scala/repl/prover/session_manager.scala`; document
 edits in `repl_session.scala` and `edit_utils.scala`; overlay queries in `document_utils.scala` and
-`src/ml/REPL.ML`; the per-command report in `document_utils.scala`; the HTTP layer in `server/app`; the
+`src/ml/` (1.17); the per-command report in `document_utils.scala`; the HTTP layer in `server/app`; the
 pool in `server/app/sessions`; the memory monitor in `server/app/memory`; the guards in
 `server/app/strict` and `server/app/core/validate.py`; the MCP servers in
 `mcp_servers/stepwise` and `mcp_servers/lsp`; the experiments in `evaluation/memory_scaling` and

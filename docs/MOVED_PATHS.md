@@ -68,3 +68,12 @@ otherwise, and is reached through its component.
 | `ips_build.scala`, `ips_global_theories.scala` | `build/` |
 | `jvm_memory.scala` | `memory/`, then removed (step 9: no JVM step, sub-decision ②) |
 | `vector_env.scala` | removed (phase 0, dead code) |
+
+## ML and theories (`server/repl/`, restructure step 13, branch `restructure-step13`)
+
+| Old | New |
+|---|---|
+| `src/ml/REPL.ML`, structure `Repl` | split by function, each structure named after its file: `src/ml/IPS_Text.ML` (`clean_string`, `sendback_texts`, `outcome_lines`), `IPS_Sorry_Check.ML` (`fill_check`, `checked_methods`, `checked_outcome_lines`, `fact_records`, `goal_names`, `sorry_fact_override`, and the sorry check's own `local_facts thy ctxt`; the queries `fill_check`, `fact_records`), `IPS_State_Queries.ML` (`open_subgoals`, `local_facts state`, `global_facts`, `proof_state`; the queries `goals`, `in_proof`, `local_facts`, `global_facts`, `state`), `IPS_Sledgehammer.ML` (`sledgehammer_results`, `sledgehammer_fill`; the queries `sledgehammer`, `sledgehammer_fill`), `IPS_Fill_Probe.ML` (`fill_probe`; its query), `IPS_Prover_Pid.ML` (`ml_pid`; the protocol command `isabelle_pool_server.ml_pid`), `IPS_Strict_Queries.ML` (the queries `strict_before`, `strict_after`) |
+| `thys/IsabelleREPL.thy` (tracked) | generated from `thys/init.thy` by `ThyInit.gen_default` (`server/app/gateway/thy_init.py`, `DEFAULT_THEORY`, `DEFAULT_IMPORTS`), same name and path, untracked |
+| the ML lists of `IsabelleREPL.thy` and `tests/ml_harness/Sorry_Check_Harness.thy` | `thys/init.thy` only (the harness: `tests/ml_harness/ml_template.py`) |
+| the record's pin `# REPL.ML sha256 …` (`tests/fixtures/sorry_check_record.txt`) | `# ML sha256 <file>=<sha> …`, every file `init.thy` loads, in its order |

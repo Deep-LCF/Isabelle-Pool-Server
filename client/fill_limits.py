@@ -5,7 +5,7 @@ The check reads Isabelle's own two records: per filled hole (a fill row, an inte
 Sledgehammer suggestion), the oracles of the found proof's own closed theorem; per lemma, after
 the final load of ``patched_text``, the lemma's record plus any ``sorry`` left in its text. What
 those records cannot show is listed here, once. The LSP MCP's ``isabelle_fill_sorries``
-description is generated from this list at import; the server's REPL.ML, CLAUDE.md,
+description is generated from this list at import; the server's IPS_Sorry_Check.ML, CLAUDE.md,
 ``client/execution.py`` and the docs point here. No other copy is kept.
 
 Standard library only: the client package stays httpx-only and imports no server code."""
