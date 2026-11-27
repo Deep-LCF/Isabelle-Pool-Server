@@ -595,7 +595,11 @@ server. Their memory mechanisms (`mcp_servers/common/guard.py`, `memory_advice.p
   or a cancel's 404 `session_gone` passes the 404's own fields (`contract_answer`) with one advice
   source: the job's lines, the end's fields in words with no `call_ran` words (a poll is not the
   call that ran), then one line that the session ended. The stepwise batch item passes the
-  chunk's fields the same way and words a dead prover's fields.
+  chunk's fields the same way and words a dead prover's fields. The LSP's load tools
+  (`isabelle_open`, `isabelle_sync`, `isabelle_diagnostic_messages`, `isabelle_multi_attempt`,
+  `isabelle_run_code`) pass every field of the load's answer the server set but `report`
+  (`app.LOAD_HIDDEN`; each tool reshapes it), so the timeout facts and a dead prover's fields
+  reach the agent with no list of their names; the contract test reads the server's load model.
 - **Reminders.** After a successful call, while the client's last `X-Memory-State` is `warning`
   or `critical`, a `memory_reminder` is attached to the answer. *Why:* the agent learns of the
   pressure before a refusal.

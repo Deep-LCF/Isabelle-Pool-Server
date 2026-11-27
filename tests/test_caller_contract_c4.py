@@ -68,4 +68,4 @@ def test_g43_the_lsp_caches_only_text_the_document_holds() -> None:
 
     src = open(lp.__file__, encoding="utf-8").read()  # the rule, as written
     assert 'binding.cached_text = text if result.get("state") in (None, "kept") else None' in src
-    assert set(lp.LOAD_FIELDS) >= {"success", "error", "state", "retry", "note"}
+    assert "binding.last_load = dict(result)" in src  # every field of the load's answer

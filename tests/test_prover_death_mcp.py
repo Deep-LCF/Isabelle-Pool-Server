@@ -114,9 +114,10 @@ def test_a_bare_kill_claims_no_memory_on_a_report_route() -> None:
 
 
 def test_the_lsp_keeps_the_judges_fields_of_a_load() -> None:
-    from mcp_servers.lsp.pool import LOAD_FIELDS  # noqa: PLC0415
+    from mcp_servers.lsp.app import _verdict  # noqa: PLC0415
+    out = _verdict({name: "x" for name in memory_facts.PROVER_END_FIELDS})
     for name in memory_facts.PROVER_END_FIELDS:
-        assert name in LOAD_FIELDS, name
+        assert out.get(name) == "x", (name, out)
 
 
 def test_a_death_found_before_the_call_says_its_text_never_ran() -> None:

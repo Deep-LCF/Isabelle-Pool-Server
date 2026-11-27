@@ -92,6 +92,14 @@ firewall or SSH tunnel, never expose the port publicly.
 
 ## Tools
 
+**What a load's answer shows.** The tools that load a text (`isabelle_open`, `isabelle_sync` and
+`isabelle_diagnostic_messages` from the file's load; `isabelle_multi_attempt` and
+`isabelle_run_code` from a scratch load) show every field of the server's answer to
+`PUT …/document` (`DocumentLoadResponse` in `/openapi.json`) that the server set, leaving out
+null, an empty text and an empty list, and except `report`, which each tool reshapes (its
+diagnostics, failed commands, `proof_open`). The load's own value wins over a field of the same
+name the tool reads from the report: a strict refusal can follow a clean report.
+
 Lifecycle:
 | Tool | What it does |
 |---|---|

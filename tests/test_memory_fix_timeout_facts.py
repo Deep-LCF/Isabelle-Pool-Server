@@ -171,12 +171,10 @@ def test_the_stepwise_chunk_lines_name_the_facts_and_the_critical_line():
 
 def test_the_lsp_verdict_passes_the_fields_and_the_critical_line():
     from mcp_servers.lsp.app import _verdict  # noqa: PLC0415
-    from mcp_servers.lsp.pool import LOAD_FIELDS  # noqa: PLC0415
     load = {"success": False, "error": "timed out", "state": "reset", "retry": "larger_timeout",
             "memory_state": "critical", "heap_mb": 300.0, "probe_age_s": 2.0}
-    for name in ("memory_state", "heap_mb", "probe_age_s"):
-        assert name in LOAD_FIELDS
     out = _verdict(load)
+    assert out["probe_age_s"] == 2.0, out
     assert out["memory_state"] == "critical" and out["heap_mb"] == 300.0, out
     assert any("isabelle_memory_status" in a for a in out.get("advice", [])), out
 

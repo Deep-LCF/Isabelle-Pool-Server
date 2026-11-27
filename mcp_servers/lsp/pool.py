@@ -43,7 +43,6 @@ from ..common import (  # noqa: F401  (is_not_found re-exported)
     is_not_found,
 )
 from ..common.connections import Connections, close_when_free
-from ..common.memory_facts import PROVER_END_FIELDS
 from .config import Config
 from .headers import (  # noqa: F401  (re-exported: they lived here until the size gate)
     attempt_prefix,
@@ -75,8 +74,6 @@ def _busy_refusal(exc: httpx.HTTPStatusError) -> Optional[Dict[str, Any]]:
                        "isabelle_close again in a few seconds."]}
 
 
-LOAD_FIELDS = ("success", "error", "error_kind", "state", "retry", "note", "used_sorry", "oracles",
-               "failed_proofs", "memory_state", "heap_mb", "probe_age_s", *PROVER_END_FIELDS)
 FILL_TERMINAL = ("done", "cancelled", "error")  # a fill job in these states runs no more steps
 
 
@@ -163,8 +160,8 @@ class FileBinding:
     conn: Any = None  # the MCP connection that holds it (LspPool.conn_key)
     cached_text: Optional[str] = None
     last_report: Optional[Dict[str, Any]] = None
-    # the load's own verdict (success, error, error_kind, state, retry, note, flags): the report
-    # alone said success after a strict reset (caller-reporting M6)
+    # the load's own answer, every field the server sent (its report is also last_report): the
+    # report alone said success after a strict reset (caller-reporting M6)
     last_load: Dict[str, Any] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # a fill job was started and not yet seen to end: it owns the session's document (M8)
@@ -419,7 +416,7 @@ class LspPool(GymPool):
                     binding.cached_text = None  # the next sync loads the file again (MCP2-2)
                 raise
             binding.last_report = result.get("report") or {}
-            binding.last_load = {k: result.get(k) for k in LOAD_FIELDS if k in result}
+            binding.last_load = dict(result)
             # cache the text only while the document holds it: a strict refusal or a reset-path
             # timeout left it empty, so the next sync must load again (M7)
             binding.cached_text = text if result.get("state") in (None, "kept") else None
