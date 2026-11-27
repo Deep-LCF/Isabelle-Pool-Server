@@ -90,18 +90,21 @@ def test_isabelle_binary_follows_isabelle_home(tmp_path, monkeypatch):
     assert HeapPool(state_dir=str(tmp_path), isabelle="/x/isabelle").isabelle == "/x/isabelle"
 
 
-def test_heap_settings_prefer_the_new_name_and_read_the_old_one(monkeypatch):
+def test_the_heap_settings_read_their_pool_names_only(monkeypatch):
     """ISABELLE_HEAP_* became ISABELLE_HEAP_POOL_* so nothing shadows Isabelle's own
-    ISABELLE_HEAPS family; the old name is still read when the new one is unset."""
+    ISABELLE_HEAPS family; the old names are no longer read."""
     from server.app.core.config import HeapSettings
 
-    monkeypatch.delenv("ISABELLE_HEAP_POOL_GC_IMAGES", raising=False)
-    monkeypatch.delenv("ISABELLE_HEAP_GC_IMAGES", raising=False)
-    assert HeapSettings().GC_IMAGES is True
+    for name in ("GC_IMAGES", "BUILD_TIMEOUT_S", "ALLOWED_ROOTS"):
+        monkeypatch.delenv(f"ISABELLE_HEAP_POOL_{name}", raising=False)
     monkeypatch.setenv("ISABELLE_HEAP_GC_IMAGES", "false")
+    monkeypatch.setenv("ISABELLE_HEAP_BUILD_TIMEOUT_S", "12")
+    monkeypatch.setenv("ISABELLE_HEAP_ALLOWED_ROOTS", "/x")
+    heap = HeapSettings()
+    assert (heap.GC_IMAGES, heap.BUILD_TIMEOUT_S) == (True, 3600.0)
+    assert heap.ALLOWED_ROOTS != ["/x"]
+    monkeypatch.setenv("ISABELLE_HEAP_POOL_GC_IMAGES", "false")
     assert HeapSettings().GC_IMAGES is False
-    monkeypatch.setenv("ISABELLE_HEAP_POOL_GC_IMAGES", "true")
-    assert HeapSettings().GC_IMAGES is True
 
 
 def test_available_heaps_lists_base_images(tmp_path, monkeypatch):

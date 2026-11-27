@@ -20,7 +20,7 @@ import re
 from functools import cached_property
 from typing import Annotated, Any, ClassVar, Dict, Final, Iterator, List, Optional, Tuple, TypeVar
 
-from pydantic import AfterValidator, AliasChoices, BeforeValidator, Field, ValidationError
+from pydantic import AfterValidator, BeforeValidator, Field, ValidationError
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 class API:
@@ -228,14 +228,14 @@ class HeapSettings(_Settings):
         1, validation_alias="ISABELLE_MAX_CONCURRENT_BUILDS",
         description="Concurrent heap-pool builds (POST /api/v1/heaps/build).")
     BUILD_TIMEOUT_S: float = Field(
-        3600.0, validation_alias=AliasChoices("ISABELLE_HEAP_POOL_BUILD_TIMEOUT_S", "ISABELLE_HEAP_BUILD_TIMEOUT_S"),
+        3600.0, validation_alias="ISABELLE_HEAP_POOL_BUILD_TIMEOUT_S",
         description="Wall budget of one heap build (s).")
     GC_IMAGES: bool = Field(
-        True, validation_alias=AliasChoices("ISABELLE_HEAP_POOL_GC_IMAGES", "ISABELLE_HEAP_GC_IMAGES"),
+        True, validation_alias="ISABELLE_HEAP_POOL_GC_IMAGES",
         description="Remove the heap image and build logs of a deleted heap when no other "
         "pool entry uses its session name.")
     ALLOWED_ROOTS: Annotated[List[str], NoDecode, BeforeValidator(_heap_roots)] = Field(
-        default_factory=_default_roots, validation_alias=AliasChoices("ISABELLE_HEAP_POOL_ALLOWED_ROOTS", "ISABELLE_HEAP_ALLOWED_ROOTS"),
+        default_factory=_default_roots, validation_alias="ISABELLE_HEAP_POOL_ALLOWED_ROOTS",
         examples=["/app:/root/.isabelle"],
         description="The directories under which a heap's `project` directory may lie, "
         "colon-separated absolute paths. `isabelle build -d <project>` runs whatever theories "
