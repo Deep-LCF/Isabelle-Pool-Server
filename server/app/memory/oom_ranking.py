@@ -84,7 +84,7 @@ def _supported(root: str) -> bool:
     _state["supported"] = ok
     if not ok:
         _log_once("unsupported", "oom_score_adj is not available here (no %s/self/oom_score_adj): "
-                  "L10 is off, nothing else changes", root)
+                  "the kernel ranking is off, nothing else changes", root)
     return ok
 
 
@@ -132,7 +132,7 @@ def _refused(root: str, pid: int, cls: str, value: int, start: int) -> None:
     current = _read(root, pid)
     if current is None or current <= value:
         _log_once("denied", "oom_score_adj of pid %s could not be set to %s (permission denied); "
-                  "L10 goes on without it", pid, value)
+                  "the kernel ranking goes on without it", pid, value)
         return
     _written[pid] = (cls, current, start)  # it keeps its higher value
     if _state["mode"] != MODE_RAISE_ONLY:
@@ -177,7 +177,7 @@ def _apply(pid: int, cls: str) -> bool:
         elif failure == "denied":
             _refused(root, pid, cls, value, start)
         else:
-            _log_once(failure, "oom_score_adj of pid %s could not be set (%s); L10 goes on "
+            _log_once(failure, "oom_score_adj of pid %s could not be set (%s); the kernel ranking goes on "
                       "without it", pid, failure)
         return False
 

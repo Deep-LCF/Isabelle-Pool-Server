@@ -336,7 +336,7 @@ class BuildVerifier:
             return BigStepExecuteResult(
                 success=False, execution_time=0.0, mode=build_mode(), theory_verified=False,
                 error=f"cannot check theory_name against Isabelle's global theories ({exc}); "
-                      "nothing was checked, so this is no verdict on the text: retry later (G41)",
+                      "nothing was checked, so this is no verdict on the text: retry later",
                 error_kind="check_unavailable", retry="safe")
         if theory_name in reserved:
             raise TheoryNameRefused(

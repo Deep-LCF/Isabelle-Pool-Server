@@ -16,8 +16,7 @@ class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
     )
     mode: Literal["document"] = Field(
         default="document",
-        description="document: load the text as the whole document. Chunk mode was removed "
-        "(D5, FILL-1): it started a job on a chunk verify_chunk had discarded.",
+        description="document: load the text as the whole document (the only mode).",
     )
     timeout_s: int = Field(
         default=Memory.FILL_TIMEOUT_S,
@@ -33,7 +32,7 @@ class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
     )
     load_timeout: float = Field(
         default=120.0, ge=1.0, le=Timeouts.REQUEST_CAP_S,
-        description="Budget for loading/verifying the text (capped like every request budget, D11)."
+        description="Budget for loading/verifying the text (capped like every request budget)."
     )
     provers: Optional[str] = Field(
         default=None,

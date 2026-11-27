@@ -256,7 +256,7 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
         if strict() and is_kept:
             _rolled_back(sess, "a check that could not run")
             v.error = (f"the strict check could not run ({_first_line(exc)}); the step was rolled back: "
-                       "retry it (G41)")
+                       "retry it")
             v.rolled_back = True
             v.error_kind = ERROR_KIND_PROBE_FAILED
         return out, v

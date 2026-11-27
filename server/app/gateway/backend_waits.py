@@ -103,13 +103,13 @@ WAITS: Dict[str, str] = {
     "subgoals": "Repl.SUBGOALS_TIMEOUT_S (GET probe; the JVM budget bounds it)",
     "local_facts": "Repl.LOCAL_FACTS_TIMEOUT_S (GET probe; the JVM budget bounds it)",
     "global_facts": "Repl.GLOBAL_FACTS_TIMEOUT_MIN (GET probe; the JVM budget bounds it)",
-    "header_imports": "NO JVM BUDGET (edit_utils.scala:158; deferred, D12)",
+    "header_imports": "NO JVM BUDGET (edit_utils.scala:158; deferred)",
     "rollback": "Repl.SETTLE_TIMEOUT_S (the rollback's settle wait)",
-    "strict_walk": "Repl.SUBGOALS_TIMEOUT_S (U16: strict_before / strict_after, one probe each)",
+    "strict_walk": "Repl.SUBGOALS_TIMEOUT_S (strict_before / strict_after, one probe each)",
     "node_settled": "budgets.SETTLED_CHECK_MS (the kept-run sweep's settled check)",
     "sledgehammer_at_command": "Timeouts.SLEDGEHAMMER_MAX_S + grace (a fill step, Isar retry too)",
     "fill_probe_at_command": "budgets.fill_probe_wait_s at the request maxima",
-    "fill_check_at_command": "budgets.fill_check_wait_s at the step maximum (FILL2-10)",
+    "fill_check_at_command": "budgets.fill_check_wait_s at the step maximum",
     "enter_thy": "none: bookkeeping and a perspective edit, no wait in the JVM",
     "store_lines_since": "none: a list read in the JVM, off the worker, bounded as the phase read",
     "prover_end": ("session_memory.END_WAIT_MS in the JVM (the wait for Isabelle's Terminated "
@@ -166,7 +166,7 @@ ROW_OF_METHOD: Dict[str, str] = {
 NOT_CALLED: Dict[str, str] = {
     "get_proof_state": "the route reads open_subgoals (Session.get_proof_state)",
     "is_session_valid": "session health is session_phase and the dead-prover check",
-    "recreate_session_if_needed": "a dead session is discarded, never recreated (B2)",
+    "recreate_session_if_needed": "a dead session is discarded, never recreated",
 }
 
 
@@ -225,12 +225,12 @@ def effective_read_timeout_s() -> float:
     """``ISABELLE_PY4J_READ_TIMEOUT``, raised to the derived value with a warning."""
     if Timeouts.COMMAND_DEFAULT_CONFIGURED > Timeouts.REQUEST_CAP_S:
         logger.warning("ISABELLE_TIMEOUT_COMMAND=%.0f is above ISABELLE_REQUEST_TIMEOUT_CAP=%.0f; "
-                       "using %.0f (SRV-30)", Timeouts.COMMAND_DEFAULT_CONFIGURED,
+                       "using %.0f", Timeouts.COMMAND_DEFAULT_CONFIGURED,
                        Timeouts.REQUEST_CAP_S, Timeouts.COMMAND_DEFAULT)
     configured, derived = float(Repl.PY4J_READ_TIMEOUT), derived_read_timeout_s()
     if configured < derived:
-        logger.warning("ISABELLE_PY4J_READ_TIMEOUT=%.0f is below the derived %.0f s "
-                       "(REPL-23, D11); using %.0f", configured, derived, derived)
+        logger.warning("ISABELLE_PY4J_READ_TIMEOUT=%.0f is below the derived %.0f s; "
+                       "using %.0f", configured, derived, derived)
         return derived
     return configured
 
@@ -272,7 +272,7 @@ def call_backend(backend: ThreadedBackend, session_id: Any, fn: Callable[[], T],
             f"Backend call timed out after {timeout:.1f}s while running; it may still "
             "finish in the backend, so the session state is unknown. The session stays open "
             "and queues the next call behind this one: read GET …/source or …/state before "
-            "repeating a call that changes the document (G35)") from None
+            "repeating a call that changes the document") from None
     except RuntimeError as e:
         # A session looked up via get_session can be closed/evicted before the
         # operation reaches the worker; report that truthfully as a retryable 404.

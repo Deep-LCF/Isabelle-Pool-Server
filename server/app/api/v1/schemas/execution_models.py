@@ -39,7 +39,7 @@ class EnterTheoryRequest(BaseModel):
                     "supply the header itself (e.g. a corpus .thy file).",
     )
     timeout: Optional[float] = Field(default=None, gt=0, le=Timeouts.REQUEST_CAP_S, description=(
-        "Wall budget (s) for loading the header's imports; default: the command default (G37)."))
+        "Wall budget (s) for loading the header's imports; default: the command default."))
 
     check_imports = field_validator("imports")(classmethod(opt_imports))
 
@@ -101,13 +101,13 @@ class FailedProofRow(BaseModel):
 
 
 _USED_SORRY = ("True if a `sorry`/`oops` command is in the text, or a fact it added rests on "
-               "`sorry` (also one made earlier: the walk follows dependencies; U16, both modes), "
+               "`sorry` (also one made earlier: the walk follows dependencies; both modes), "
                "or, in the permissive mode, on a proof that failed (listed in failed_proofs). "
                "Such a theorem is NOT proved: genuinely proved means success, no open proof and "
                f"used_sorry false. {NO_WALK}")
 _FAILED_PROOFS = ("The facts the text added that rest on a proof that failed (an earlier one "
                   "a permissive step or a document kept, or the text's own), each with "
-                  f"Isabelle's error (round 3 review IR-44). {NO_WALK}")
+                  f"Isabelle's error. {NO_WALK}")
 _ORACLES = ("The facts the text added that rest on an oracle, with the oracles' names "
             "(`skip_proof` is sorry's); quickcheck's generator equations excluded. In the strict "
             f"mode any oracle but sorry's fails the text (error_kind 'oracle'). {NO_WALK} A walk "
@@ -193,7 +193,7 @@ class CommandResponse(BaseModel):
     failed_proofs: Optional[List[FailedProofRow]] = Field(default_factory=list,
                                                           description=_FAILED_PROOFS)
     messages: List["CommandMessage"] = Field(
-        default_factory=list, description="The step's own errors and warnings, each with its severity (D9).")
+        default_factory=list, description="The step's own errors and warnings, each with its severity.")
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)
     retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)
     note: Optional[str] = Field(default=None, description=ANSWER_NOTE)
@@ -296,7 +296,7 @@ class ChunkVerifyResponse(BaseModel):
         default=False,
         description="True if the chunk contains a `sorry` or `oops` command (detected on the "
                     "PARSED commands, so occurrences in comments/strings don't count), or a fact "
-                    "it added rests on `sorry`, also one made in an earlier chunk (U16), or, in "
+                    "it added rests on `sorry`, also one made in an earlier chunk, or, in "
                     "the permissive mode, on a proof that failed (failed_proofs). Such a "
                     "theorem is NOT actually proved. A genuinely proved chunk has success=True, "
                     "proof_open=False, and used_sorry=False. Null when no check ran (the chunk's "

@@ -325,7 +325,7 @@ class ReplBackendGatewayProcess:
                     reason = ""
                 logger.error(
                     "gateway liveness probe answered false: %s",
-                    reason or "Event_Timer wedged (docs/ISSUES.md Bug 9)",
+                    reason or "Event_Timer wedged",
                 )
                 self.death_cause = (
                     f"the gateway JVM ran out of memory ({str(reason)[:300]})" if reason else

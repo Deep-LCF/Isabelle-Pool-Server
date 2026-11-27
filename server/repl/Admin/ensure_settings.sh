@@ -64,8 +64,8 @@ else
 
 # Isabelle Pool Server (Admin/ensure_settings.sh): GC logging for every
 # Isabelle-launched JVM (gateway, build tools). The JVM's own output is the only
-# source of truth for GC storms — the 2026-09-10 slowdown was undiagnosable
-# without it.
+# source of truth for GC storms; without it a GC slowdown cannot be
+# diagnosed.
 ISABELLE_TOOL_JAVA_OPTIONS="\$ISABELLE_TOOL_JAVA_OPTIONS -Xlog:gc*:file=${LOG_DIR}/isabelle-jvm-gc-%p.log:time,uptime,level,tags:filecount=3,filesize=10M"
 EOT
   echo "ensure_settings: wrote JVM GC logging (-Xlog:gc, ${LOG_DIR}/isabelle-jvm-gc-%p.log) to $SETTINGS"

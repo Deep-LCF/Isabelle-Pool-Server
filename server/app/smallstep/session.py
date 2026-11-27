@@ -881,7 +881,7 @@ class _Isabelle_Session:
                         logger.warning("checkpoint not found checkpoint_id=%s", checkpoint_id)
                         return CheckpointUnknown(
                             error=f"checkpoint {checkpoint_id} is unknown: never saved here, or dropped by a "
-                                  "document load or reset since; nothing was restored (G8)",
+                                  "document load or reset since; nothing was restored",
                             execution_time=time.time() - start_time,
                         )
                     if not self.restore_state(checkpoint_id, timeout=timeout):
