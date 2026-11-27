@@ -21,8 +21,6 @@ DIR_ROOT = (Path(__file__).resolve().parents[2] / "repl").resolve()  # the Isabe
 thys_pool_dir = DIR_ROOT / "thys"
 default_filepath = thys_pool_dir / "init.thy"
 
-thys_pool = ["Analysis_init", "Complex_Main_init", "Pure_init"]
-
 class ThyInit:
     def __init__(self, init_filepath: Path = default_filepath) -> None:
         self.filepath = init_filepath
@@ -47,10 +45,6 @@ class ThyInit:
         return content
 
     def gen_file(self, filename: str, thys: List[str]) -> Success | Failure:
-        # if the target is already in the pool, no generation needed
-        if filename in thys_pool:
-            return Success(msg="No generation needed for pool theories.", data=filename)
-
         output_filepath = thys_pool_dir / f"{filename}.thy"
         content = self.generate_thy_file(thys, filename)
 
@@ -65,8 +59,6 @@ class ThyInit:
     def cleanup(self, filename: str) -> Success | Failure:
         if filename not in self.created_files:
             return Failure(err="No cleanup needed for untracked files.")
-        if filename in thys_pool:
-            return Success(msg="No cleanup needed for pool theories.")
 
         output_filepath = thys_pool_dir / f"{filename}.thy"
         try:
