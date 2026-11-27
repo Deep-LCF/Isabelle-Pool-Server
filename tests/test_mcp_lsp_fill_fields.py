@@ -146,6 +146,7 @@ def test_every_field_of_a_finished_job_reaches_the_agent_but_the_hidden_ones(
     body = _final_body(fill_api)
     out = shape(body, continuing=False)
     assert not _lost(out, body), _lost(out, body)
+    assert "current" not in out, sorted(out)  # an index into the job's targets: left out
     assert all("index" not in r for r in out["results"])  # rows: the agent acts by line
 
 
