@@ -337,6 +337,15 @@ by decision 1, the kill rule below.)
     too. A call whose session the server had already ended while it ran (the gateway's
     replacement, or a discard by another path) answers that end, the 404 every later call gets,
     whatever branch of the hooks found it (`memory_hooks.ended`).
+  - **A reset whose new prover did not start** (a whole-document load, the fill POST's load and
+    the fill job's reloads reset first, inside the hooks): the reset stopped the old prover and
+    the JVM failed to start the new one, so no prover runs. It is that prover's death, judged by
+    the one judge: `prover_died` (200 on a document load, else 404), "the reset's new prover did
+    not start", with Isabelle's line, `memory_cause: unknown`, `state: discarded`,
+    `retry: new_session`. Isabelle records return code 127 for a prover that ends before its
+    start completes, not its exit, so the server cannot tell why; when the cgroup's OOM-kill count
+    rose during the call the words say so, as a fact, never as a memory error. The record is built
+    with no wire call (the wire still names the old, stopped prover); the gateway is asked first.
   - **The fill job.** Its own prover's death stops it (`stopped_by: memory_error` for a memory
     death, else `session_lost`), marked where the discard reads the job's record
     (`services/reap.py`); a helper whose prover dies in a step stops it too; a helper that dies in
@@ -389,12 +398,12 @@ by decision 1, the kill rule below.)
   - a chunk whose prover printed Poly/ML's line, lived, and whose rollback then failed answers
     `session_poisoned`; the memory line is not named;
   - a whole-document load (or the fill POST's load, or any reset) whose new prover is killed
-    while it starts: when the start fails at once, the reset fails and the load answers
-    `session_poisoned` (`discarded`, `new_session`, as a failed reset does; its text names a
-    backend failure, not the kill); when the prover is killed while it loads its theories,
-    Isabelle's `use_theories` waits on, and the call answers only when the reset's budget runs
-    out (`ISABELLE_TIMEOUT_SESSION_CREATE` + grace, 610 s), with the judged death (both seen live
-    in the prover-death round; a fix would be in the Scala backend, outside this design);
+    while it starts: when the start fails at once, the answer is the reset's start failure above
+    (`memory_cause: unknown`: Isabelle records 127, not the kill); when the prover is killed while
+    it loads its theories, Isabelle's `use_theories` waits on, and the call answers only when the
+    reset's budget runs out (`ISABELLE_TIMEOUT_SESSION_CREATE` + grace, 610 s), with the judged
+    death (both seen live in the prover-death round; a fix would be in the Scala backend, outside
+    this design);
   - a step that returns between Poly/ML's "Run out of store" and its exit gets the living memory
     error (503 `rolled_back`: the prover lived when it answered), and the next call is told the
     death; both answers are true at their time;

@@ -204,14 +204,13 @@ def test_a_line_in_the_call_then_rc1_names_no_kill() -> None:
 START_LINE = "Session start failed for session='HOL': Session startup failed:"
 
 
-@pytest.mark.xfail(strict=True, reason="the record has no start failure yet")
 @pytest.mark.parametrize("rose", [False, True], ids=["no_rise", "count_rose"])
 def test_a_reset_start_failure_is_a_death_whose_cause_is_unknown(rose: bool) -> None:
     """The reset stopped the old prover and the JVM failed to start the new one: no prover runs.
     Isabelle records no exit for a prover that ends before its start completes, so the server
     cannot tell why: a death (never memory), ``memory_cause: unknown``, no kill; the count's rise
     during the call is said as a fact."""
-    record = Record(start_failed=START_LINE, **(ROSE if rose else {}))  # type: ignore[call-arg]
+    record = Record(start_failed=START_LINE, **(ROSE if rose else {}))
     for trigger, status in ((STEP, 200), (READ, 404)):
         got = judge(record, trigger, CRIT if rose else WARN)
         assert (got.memory, got.status, got.error_kind) == (False, status, "prover_died"), got

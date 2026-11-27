@@ -24,7 +24,10 @@ beside the record for the discard to reuse, the session is discarded, and the an
 has exited, every session on it ended with it, and the record is the gateway's end
 (``gateway_ended``), not the prover's own. A Py4J network error on a living gateway leaves the
 session's state unknown: it is discarded at once and the call answers ``session_poisoned``. A
-call whose session the server had already ended (the gateway's replacement, or a discard by
+reset whose new prover did not start (``ResetStartFailed``: the reset stopped the old prover and
+the JVM failed to start the new one) is that prover's death: its record is Isabelle's line and the
+OOM-kill count against the last sighting, read with no wire call (the wire still names the old
+prover), and the one judge answers it. A call whose session the server had already ended (the gateway's replacement, or a discard by
 another path) answers that end, on every branch (``ended``).
 
 The routes that only read the prover (the proof state, the facts, the positional reads, the
@@ -41,7 +44,7 @@ from typing import Any, Callable, Optional, Tuple, TypeVar
 
 from server.app.core.logging import get_logger
 from server.app.errors import (ERROR_KIND_SESSION_POISONED, ProverDiedOfMemory, ProverEnded,
-                               SessionError, SessionPoisoned)
+                               ResetStartFailed, SessionError, SessionPoisoned)
 from server.app.gateway.backend_waits import POISONED_TEXT, discard_state_unknown
 from server.app.gateway.repl_backend_gateway import exit_cause
 from server.app.memory import prover_records
@@ -173,6 +176,12 @@ def run_with_memory_hooks(
     trigger = dataclasses.replace(trigger, ran=True)
     try:
         result = fn()
+    except ResetStartFailed as exc:  # the reset stopped the old prover; the new one did not start
+        if state.record is None:  # the gateway first; the wire still names the old prover
+            state.record = gateway_ended(session, session_manager) or Record(
+                start_failed=exc.line, oom_before=state.oom_seen,
+                oom_after=prover_records.oom_count(session_manager), window=began)
+        raise ended(session, session_manager, trigger) from None
     except SessionPoisoned:  # a Py4J network error
         if gateway_ended(session, session_manager) is None:  # a living gateway: state unknown
             if call.read_only:

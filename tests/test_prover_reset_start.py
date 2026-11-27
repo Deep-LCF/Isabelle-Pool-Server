@@ -25,9 +25,6 @@ from tests import prover_world as W
 from tests.test_memory_api import FACTS, api  # noqa: F401  (fixture)
 from tests.test_prover_death_gateway import _DeadGateway
 
-#: Until a reset's start failure reaches the one judge.
-START = pytest.mark.xfail(strict=True, reason="a reset's start failure is not judged yet")
-
 TEXT = "theory T imports Main begin\nend\n"
 FILL_TEXT = "theory T imports Main begin\nlemma \"True\" sorry\nend\n"
 ISABELLE_LINE = "Session start failed for session='HOL': Session startup failed:"
@@ -56,7 +53,6 @@ def _text(body: Dict[str, Any]) -> str:
     return " ".join(str(body.get(k) or "") for k in ("error", "detail", "note"))
 
 
-@START
 def test_a_document_load_whose_reset_failed(api: Any, monkeypatch: Any) -> None:
     _world, sm, _s = _setup(monkeypatch)
     client = api(sm)
@@ -72,7 +68,6 @@ def test_a_document_load_whose_reset_failed(api: Any, monkeypatch: Any) -> None:
     assert "did not start" in nxt["detail"], nxt  # the next call: the same end
 
 
-@START
 def test_a_fill_posts_load_whose_reset_failed(api: Any, monkeypatch: Any) -> None:
     _world, sm, _s = _setup(monkeypatch)
     r = api(sm).post(f"{W.U}/fill_sorries", json={"text": FILL_TEXT}, headers=W.LEASE)
@@ -82,7 +77,6 @@ def test_a_fill_posts_load_whose_reset_failed(api: Any, monkeypatch: Any) -> Non
     assert body["memory_cause"] == "unknown", body
 
 
-@START
 def test_the_oom_count_that_rose_during_the_failed_reset_is_named_as_a_fact(
         api: Any, monkeypatch: Any) -> None:
     _world, sm, _s = _setup(monkeypatch, oom_rises=True)
@@ -94,7 +88,6 @@ def test_the_oom_count_that_rose_during_the_failed_reset_is_named_as_a_fact(
 
 @pytest.mark.parametrize("line", ["Session manager is shut down",
                                   "Bad heap file: HOL-Library"], ids=["shut_down", "no_heap"])
-@START
 def test_the_words_hold_for_any_backend_error_of_the_reset(api: Any, monkeypatch: Any,
                                                           line: str) -> None:
     """The words claim no return code: they say the JVM failed to start the new prover, with
@@ -106,7 +99,8 @@ def test_the_words_hold_for_any_backend_error_of_the_reset(api: Any, monkeypatch
     _world, sm, _s = _setup(monkeypatch, reset)
     body = api(sm).put(f"{W.U}/document", json={"text": TEXT}, headers=W.LEASE).json()
     assert body["error_kind"] == "prover_died" and line in body["error"], body
-    assert "127" not in body["error"].split(line)[0], body  # no code claimed for this error
+    assert "it records return code 127" not in body["error"], body  # no code claimed for it
+    assert "when a prover ends before its start completes" in body["error"], body
 
 
 def test_the_wire_reads_the_old_prover_after_a_failed_reset(monkeypatch: Any) -> None:
@@ -157,7 +151,6 @@ def test_a_reset_that_fails_during_the_gateways_replacement_answers_that_end(
     assert "did not start" not in _text(body), body
 
 
-@START
 def test_a_load_with_imports_whose_reset_fails(api: Any, monkeypatch: Any) -> None:
     """A load with a server-built header resets first; its reset's start failure is the death,
     not a header failure."""

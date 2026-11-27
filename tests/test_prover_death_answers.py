@@ -135,7 +135,6 @@ def test_a_poisoned_step_says_session_poisoned(api: Any, monkeypatch: Any, stop_
     assert r.status_code == 200 and body.get("error_kind") == "session_poisoned", body
 
 
-@pytest.mark.xfail(strict=True, reason="the reset start failure is not judged yet")
 def test_a_load_whose_reset_failed_says_why(api: Any, monkeypatch: Any) -> None:
     """A whole-document load resets first; the old prover stops and the JVM fails to start the
     new one (``call_backend`` makes the JVM's exception a ``BackendError``): no prover runs, so the

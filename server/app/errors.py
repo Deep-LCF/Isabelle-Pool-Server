@@ -184,6 +184,20 @@ class SessionPoisoned(SessionNotFound):
         return {"error_kind": "session_poisoned"}
 
 
+class ResetStartFailed(SessionPoisoned):
+    """A reset stopped the old prover and the JVM raised while it started the new one: no prover
+    runs. ``line`` is Isabelle's line of the failure. Inside the memory hooks it is judged as the
+    prover's death (``memory_hooks``); outside them it answers as ``SessionPoisoned``."""
+    status = 404
+    error_word = "session_poisoned"
+    state = State.DISCARDED
+    retry = Retry.NEW_SESSION
+
+    def __init__(self, message: str, line: str = "") -> None:
+        super().__init__(message)
+        self.line = line
+
+
 class BackendTimeout(SessionError, TimeoutError):
     """A backend call did not answer within its wall budget (the Py4J future
     wait in `Session._call_backend`). Also a `TimeoutError`, so callers that

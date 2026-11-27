@@ -19,7 +19,11 @@ The memory verdict, from records only:
    read a bare 137 as memory).
 4. The record could not be read: a death, and the answer says the server cannot tell whether it
    was memory.
-5. Any other code: a death, told with Isabelle's words for the code.
+5. A reset's new prover did not start (``start_failed``): a death, ``memory_cause: unknown``, and
+   the words say why the server cannot tell the cause (Isabelle records no exit for a prover that
+   ends before its start completes); a rise of the OOM-kill count during the call is said as a
+   fact, never as a memory death.
+6. Any other code: a death, told with Isabelle's words for the code.
 
 The answer has three shapes, by kind: a memory death is 503 ``memory_pressure``; another death is
 a 200 ``error_kind: prover_died`` on a route that reports failed runs in its result (step, chunk,
@@ -137,7 +141,18 @@ def hedged_kill(subject: str, record: Record) -> str:
     return f"{subject} was killed by signal 9; {count}, so the server cannot tell who sent it ({SENDERS})"
 
 
+#: A reset whose new prover did not start, whatever the JVM's error.
+START_FAILED = ("the reset's new prover did not start: the reset stopped the old prover and the "
+                "JVM failed to start the new one (Isabelle: {line}); when a prover ends before its "
+                "start completes, Isabelle records return code 127, not its exit, so the server "
+                "cannot tell why")
+START_OOM = "the kernel's OOM-kill count in this container rose during this call"
+
+
 def _how(record: Record) -> str:
+    if record.start_failed is not None:
+        how = START_FAILED.format(line=record.start_failed)
+        return f"{how}; {START_OOM}" if record.oom_rose else how
     how = f"Isabelle: {record.rc_text}" if record.rc is not None else UNREAD_END
     return how if record.readable else f"{how}; {UNREAD_STORE}"
 
@@ -176,7 +191,8 @@ def judge(record: Record, trigger: Trigger, facts: Facts) -> Verdict:
         memory=False, status=200 if trigger.reports else 404, state=State.DISCARDED, retry=Retry.NEW_SESSION, error_kind=ERROR_KIND_PROVER_DIED,
         memory_scope=None, detail=detail, why=why, cause=how, killed=killed,
         stopped_by="session_lost", call_ran=trigger.ran, memory_record=unread,
-        killed_by="signal_9" if killed else None, memory_cause="unknown" if killed else None)
+        killed_by="signal_9" if killed else None,
+        memory_cause="unknown" if killed or record.start_failed is not None else None)
 
 
 def _memory(trigger: Trigger, facts: Facts, cause: str, killed: bool, scope: str,

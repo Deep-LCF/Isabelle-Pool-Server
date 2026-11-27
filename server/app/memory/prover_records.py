@@ -69,6 +69,7 @@ class Record:  # pylint: disable=too-many-instance-attributes
     oom_before: Optional[int] = None  # the cgroup's OOM-kill count when last seen alive
     oom_after: Optional[int] = None  # ... and when the end was found (None: not readable)
     window: Optional[float] = None  # the start of the call that found the end (its own lines)
+    start_failed: Optional[str] = None  # a reset's new prover did not start: Isabelle's line
 
     def since(self, at: Optional[float]) -> Tuple[PolyLine, ...]:
         """The lines printed at or after ``at`` (none when ``at`` is None)."""
