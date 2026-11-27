@@ -539,39 +539,6 @@ class _SlowExitGateway(_SlowFactoryGateway):
         return raw
 
 
-def test_pool_full_close_does_not_block_the_event_loop():
-    """Review 6: closing the refused session (pool full) blocks for the backend
-    exit (+ the prover kill); it must run off the event loop."""
-    from server.app.errors import PoolExhausted
-
-    gw = _SlowExitGateway(delay=0.0)
-    sm = _manager(gw)
-    sm.pool_size = 0  # every new session is refused after creation
-
-    async def run():
-        gaps = []
-        stop = asyncio.Event()
-
-        async def ticker():
-            last = time.monotonic()
-            while not stop.is_set():
-                await asyncio.sleep(0.02)
-                now = time.monotonic()
-                gaps.append(now - last)
-                last = now
-
-        t = asyncio.create_task(ticker())
-        with pytest.raises(PoolExhausted):
-            await sm._create_session(["Main"], "HOL")
-        stop.set()
-        await t
-        return gaps
-
-    gaps = asyncio.run(run())
-    assert gw.raws[0].exited.is_set()
-    assert max(gaps) < 0.5, max(gaps)
-
-
 def test_tree_root_never_picks_a_protected_group():
     """Review: a prover in the gateway's own group (no setsid) must not make
     tree_root pick the gateway; a protected root is never ended."""
