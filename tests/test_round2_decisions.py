@@ -132,8 +132,8 @@ def _two_builds(tmp_path, monkeypatch, b_timeout: float) -> Any:
     times out. Scaled: a 0.1 s floor and 50 % of the timeout."""
     from server.app.core.config import Timeouts  # noqa: PLC0415
     from tests.test_isolation_round2_bigstep import _one_slot, _two_requests  # noqa: PLC0415
-    monkeypatch.setattr(Timeouts, "BIGSTEP_SETUP_ALLOWANCE_S", 0.1, raising=False)
-    monkeypatch.setattr(Timeouts, "BIGSTEP_SETUP_ALLOWANCE_FRACTION", 0.5, raising=False)
+    monkeypatch.setattr(type(Timeouts), "BIGSTEP_SETUP_ALLOWANCE_S", 0.1, raising=False)
+    monkeypatch.setattr(type(Timeouts), "BIGSTEP_SETUP_ALLOWANCE_FRACTION", 0.5, raising=False)
     return _two_requests(_one_slot(tmp_path), b_timeout)
 
 
@@ -207,7 +207,7 @@ def test_r4_a_first_heap_check_that_does_not_finish_in_time_is_refused(monkeypat
     import time  # noqa: PLC0415
 
     from server.app.core.config import Heap  # noqa: PLC0415
-    monkeypatch.setattr(Heap, "ADMISSION_WAIT_S", 0.2, raising=False)
+    monkeypatch.setattr(type(Heap), "ADMISSION_WAIT_S", 0.2, raising=False)
     client, started, app = _heap_client(lambda kind: time.sleep(1.0))
     try:
         t0 = time.monotonic()

@@ -12,6 +12,7 @@ versions of what the scripts do are in [docs/INSTALL_MANUAL.md](../docs/INSTALL_
 | `lib.sh` | Shared helpers (status lines, logged runs, health wait, smoke test) |
 | `monitoring/` | Prometheus, Grafana and cAdvisor configuration used by `docker-compose.yml` |
 | `apt_packages.txt`, `isabelle_mirrors.txt` | Package list and Isabelle download mirrors |
+| `env_example.py` | Writes `../.env.example` from the settings models' field descriptions (`python -m deploy.env_example`; `--check` says whether the file is current) |
 
 ## Sizing
 
@@ -24,8 +25,9 @@ user-data directory or volume between two Isabelle versions.
 
 - **Tune `.env`**: `ISABELLE_POOL_SIZE`, `ISABELLE_INITIAL_SESSIONS`,
   `ISABELLE_MEMORY_PRESSURE_THRESHOLD`, `ISABELLE_ML_MAXHEAP_MB`,
-  `ISABELLE_ADMIN_TOKEN`; apply with
-  `docker compose up -d --force-recreate isabelle-pool-server`.
+  `ISABELLE_ADMIN_TOKEN` (every setting, with its default: `.env.example`); apply with
+  `docker compose up -d --force-recreate isabelle-pool-server`. A value a setting does
+  not accept stops the start with an error that names it (`docker compose logs`).
 - **Logs**: `docker compose logs -f isabelle-pool-server` (also `logs/server.log`);
   natively `logs/server.stdout.log` and `logs/gateway-jvm.log`.
 - **Upgrade**: `git pull && ./deploy/setup.sh` (Docker) or re-run

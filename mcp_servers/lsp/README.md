@@ -154,6 +154,8 @@ parser (client wrapper: `async_client.parse_theory_header`).
 
 ## Configuration (`ISABELLE_MCP_LSP_*` env vars)
 
+The settings are a pydantic-settings model (`config.py`), read once at the start; a bad value stops it with pydantic's error naming the variable (`mcp_servers/README.md`, Configuration).
+
 | Var | Default | Meaning |
 |---|---|---|
 | `..._SERVER_URL` | `http://localhost:8000` | Isabelle Pool Server (`..._GYM_URL`, the old name, is still read) |

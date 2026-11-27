@@ -9,19 +9,18 @@ canonical Isabelle-ASCII format.
 """
 from __future__ import annotations
 
-import os
 import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
+from server.app.core.config import Isabelle
+
 
 def _isabelle_home() -> Path:
-    # Respect the ISABELLE_HOME environment variable; fall back to the path
-    # used inside the Docker container.
-    env = os.environ.get("ISABELLE_HOME")
-    if env:
-        return Path(env)
+    # ISABELLE_HOME when set; else the container's path or a common install location.
+    if Isabelle.HOME:
+        return Path(Isabelle.HOME)
     # Fallbacks for Docker (docker-compose.yml) and common install locations.
     for candidate in ("/opt/isabelle", "/usr/local/isabelle", "/home/isabelle/isabelle"):
         p = Path(candidate)

@@ -64,7 +64,7 @@ Design rationale for the architecture lives in `docs/DESIGN_CHOICES.md`; the liv
 | `client/pyproject.toml` | The async client is its own distribution (`pip install -e ./client`), httpx only. |
 | `deploy/Dockerfile` | `python:3.12-slim` + fontconfig (no JDK — Isabelle's bundled one compiles the backend via `isabelle scala_build`) + Isabelle tarball for the build arch (x86-64 or ARM, mirror fallback with a 1 MB/s floor); installs deps, runs `server/repl/Admin/init`, `gradlew build`. `CMD` is `server/repl/Admin/container_entrypoint.sh`, which **starts the server**. |
 | `docker-compose.yml` | Services `isabelle-pool-server` (builds natively for the host arch — do not pin `platform: linux/amd64`, qemu emulation makes Isabelle 5–20x slower), `prometheus`, `grafana`, `cadvisor`; `env_file: .env`; named volume `isabelle_user_data` → `/root/.isabelle`; `mem_limit: 14g` so the cgroup memory gate bites at a known ceiling. |
-| `.env.example` / `.env` | Every server knob, annotated. `.env` is **not** tracked — `./deploy/setup.sh` creates it (with a random `ISABELLE_ADMIN_TOKEN`), or `cp .env.example .env`. Value lines must not carry inline `#` comments (`int()` parsing in `core/config.py` fails on them). |
+| `.env.example` / `.env` | Every setting with its description and default, generated from the settings models by `python -m deploy.env_example` (never edit it by hand; `tests/test_env_example.py` fails on drift). `.env` is **not** tracked — `./deploy/setup.sh` creates it (with a random `ISABELLE_ADMIN_TOKEN`), or `cp .env.example .env`. Value lines must not carry inline `#` comments: the value would include them, and the start refuses it. |
 | `deploy/setup.sh` | Docker path in one command (`--install-docker`, `--verify`, `--build-heaps "..."`, `--no-build`, `--isabelle-version`; refuses a stale image, checks the container's `isabelle version`); noisy output to `logs/setup.log`. Shares `deploy/lib.sh` (status lines, `run_logged`, `wait_healthz`, `smoke_test`) with `native_setup.sh`. |
 | `deploy/native_setup.sh` | Native path in one command (`--system` apt + Isabelle under `/opt/<version>` with `/opt/isabelle` a symlink, `--systemd`, `--verify`, `--no-venv`, `--isabelle-version` switches versions side by side); output to `logs/native_setup.log`. By-hand steps: `docs/INSTALL_MANUAL.md`. |
 | `deploy/export_turnkey.sh` / `Dockerfile.export` | Turnkey image: the regular image + the heaps/settings of the running deployment baked in (`--save` for a `docker load` tarball). The RC0-era hand-assembly lives in `archive/rc0-image/`. |
@@ -169,7 +169,7 @@ repo_root/
 │       ├── api/v1/routes/          # one module per concern: health, sessions, execution, inspection,
 │       │                           #   positional, automation (sledgehammer), checkpoints, heaps
 │       ├── api/v1/schemas/         # Pydantic request/response models, one *_models.py per route module
-│       ├── core/                   # config.py (all env), logging.py (contextvars), metrics.py (Prometheus),
+│       ├── core/                   # config.py (the settings models), logging.py (contextvars), metrics.py (Prometheus),
 │       │                           #   validate.py (safe names, import names, heap roots), budgets.py (wall budgets),
 │       │                           #   process_tree.py (/proc trees), isabelle_env.py, uds.py
 │       ├── gateway/                # repl_backend_gateway.py (spawns the JVM, Py4J bridge, JVM logs), thy_init.py
@@ -222,38 +222,9 @@ The former top-level `mcp_lsp_server/` / `mcp_stepwise_server/` shim packages we
 
 ## Important environment variables
 
-All variables are read from `server/app/core/config.py` unless noted; `.env.example` documents every knob. Code defaults below; `.env.example` is tuned smaller (e.g. `ISABELLE_POOL_SIZE=3`).
+Every setting is declared once, in a pydantic-settings model: the server's in `server/app/core/config.py` (`Server`, `Heap`, `Repl`, `Memory`, `Timeouts`, `Logging`; `Gateway` for the settings only the Scala gateway reads, such as `ISABELLE_PARALLEL_PROOFS` and `ISABELLE_SESSION_THREADS`; `Isabelle` for `ISABELLE_HOME` and `ISABELLE_HEAPS`), the MCP servers' in `mcp_servers/stepwise/config.py` (prefix `ISABELLE_MCP_`, HTTP port 8848; `..._GYM_URL` is still read when `..._SERVER_URL` is unset) and `mcp_servers/lsp/config.py` (prefix `ISABELLE_MCP_LSP_`, port 8849). Each field names its variable and describes itself; `.env.example` lists every setting with its description and default, generated from the models — read it there, not here. Code defaults; `.env.example` is tuned smaller for one deployment (e.g. `ISABELLE_POOL_SIZE=3`).
 
-| Variable | Default | Meaning |
-|----------|---------|---------|
-| `ISABELLE_POOL_SIZE` | 24 | Max concurrent sessions. |
-| `ISABELLE_INITIAL_SESSIONS` | 3 | Sessions pre-warmed at startup. |
-| `ISABELLE_IDLE_TIMEOUT` | 1800 | Seconds before an idle session is evicted. |
-| `ISABELLE_MAX_LEASE_AGE` | 7200 | Seconds before an abandoned leased session is force-closed. |
-| `ISABELLE_CLEANUP_INTERVAL` | 60 | Seconds between background pool cleanup sweeps. |
-| `ISABELLE_ENABLE_CACHE` / `ISABELLE_MAX_CACHE_SIZE` | false / 1 | Reuse sessions keyed by import dependencies. |
-| `ISABELLE_SHOW_STATES` | true | Include raw proof states in responses. |
-| `ISABELLE_ASCII_OUTPUT` | true | Convert Isabelle symbols to ASCII in responses. |
-| `ISABELLE_DEFAULT_FIELD` | HOL | Default Isabelle session (HOL, HOL-Analysis, ...). |
-| `ISABELLE_ADMIN_TOKEN` | (empty = disabled) | `X-Admin-Token` for the admin listing, force-close, heap deletes; the server's only credential. |
-| `ISABELLE_ALLOW_ML_COMMANDS` | true | The mode (owner MD0, 2026-11-16; `ml_mode` in responses). true = permissive, the default: **any client runs arbitrary code as the server's account**, and a theory can forge its verdict. false = strict, best effort, with known holes (docs/ISSUES.md SRV-36, SRV-37), so not a guard against an adversarial agent; frozen since 2026-11-19 (owner: no further hardening, code and tests kept): the ML-execution denylist (Bug 12, SRV-24) and big-step's cheat, unnamed-goal and oracle checks (SRV-25); small-step refuses the same words and unnamed goals, rolls back every failed step and fails a step resting on an oracle (SRV-33). |
-| `ISABELLE_ENABLE_MEMORY_MANAGEMENT` | true | Enable the cgroup memory admission gate. |
-| `ISABELLE_MEMORY_PRESSURE_THRESHOLD` / `_MIN_AVAILABLE_MB` / `_FALLBACK_SYSTEM_MB` | 85.0 / 512 / 4096 | Block new sessions above this used %, below this free MB; assumed total when cgroup info is unavailable. |
-| `ISABELLE_GATEWAY_UNCOMMIT_DELAY_S` | 30 | The gateway JVM's ZGC uncommit delay, set in IPS's own gateway launch options: free heap goes back to the OS this long after the JVM's own GC (IPS requests none; `docs/MEMORY.md` §10). |
-| `ISABELLE_HOME` | /opt/isabelle | Where the gateway (`repl_backend_gateway.py`) and the heap pool (`heap_pool.default_isabelle()`) find `bin/isabelle`; `Admin/init` and the entrypoint read it too. Set it on native installs. |
-| `ISABELLE_ML_MAXHEAP_MB` | 9216 | Per-process Poly/ML `--maxheap` written into the user settings by the container entrypoint (not read by config.py). |
-| `ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER` | max(1, min(8, cpu//8)) | Server-wide sledgehammer cap. |
-| `ISABELLE_PARALLEL_PROOFS` | 2 | Isabelle `parallel_proofs` per session (Scala side, `session_manager.scala`). `ISABELLE_SESSION_THREADS` exists but is a no-op (see CLAUDE.md). |
-| `ISABELLE_TIMEOUT_COMMAND` / `_BIGSTEP` / `_STATUS` / `_PROOF_STATE` / `_CHECKPOINT_SAVE` / `_CHECKPOINT_RESTORE` / `_SESSION_CREATE` | 30 / 300 / 300 / 30 / 30 / 30 / 600 | Per-operation wall budgets (seconds). |
-| `ISABELLE_TIMEOUT_BACKEND_GRACE` | 10 | Python future timeout = request timeout + this, so the JVM's own timeout result (with rollback) arrives first. |
-| `ISABELLE_REPL_SUBGOALS_TIMEOUT` / `_LOCAL_FACTS_TIMEOUT` / `_GLOBAL_FACTS_TIMEOUT_MINUTES` / `ISABELLE_REPL_SETTLE_TIMEOUT` | 20 / 20 / 5 / 60 | Overlay-query and settle budgets (read by both Python and the Scala gateway; ENV-1 in ISSUES.md notes a case where a command-line value did not reach the JVM). |
-| `ISABELLE_REPL_GATEWAY_POLL_INTERVAL` / `_POLL_TIMEOUT` / `_TERMINATE_WAIT`, `ISABELLE_BACKEND_EXIT_TIMEOUT` / `_JOIN_TIMEOUT` / `_QUEUE_POLL`, `ISABELLE_PY4J_READ_TIMEOUT` | 0.1 / 20 / 3, 60 / 5 / 0.1, 900 | Gateway spawn/exit and Py4J plumbing. |
-| `ISABELLE_HEAP_POOL_DIR` / `ISABELLE_HEAP_POOL_ALLOWED_ROOTS` / `ISABELLE_HEAP_POOL_BUILD_TIMEOUT_S` / `ISABELLE_MAX_CONCURRENT_BUILDS` / `ISABELLE_HEAP_POOL_GC_IMAGES` | /root/.isabelle/heap_pool / /app:/root/.isabelle / 3600 / 1 / true | Heap pool. |
-| `ISABELLE_SERVER_HOST` / `PORT` | 0.0.0.0 / 8000 | Uvicorn bind address/port. |
-| `ISABELLE_SERVER_LOG_LEVEL` / `LOG_DIR` / `LOG_FILE` / `MAX_LOG_SIZE_BYTES` / `LOG_BACKUP_COUNT` / `ENABLE_FILE_LOGGING` | INFO / logs / server.log / 10 MB / 5 / true | Logging and rotation. |
-| `ISABELLE_SERVER_REQUEST_ID_HEADER` | X-Request-ID | Header used for request correlation. |
-
-MCP variables: `mcp_servers/stepwise/config.py` (prefix `ISABELLE_MCP_`: `SERVER_URL` (old name `GYM_URL` still read), `FIELD`, `CHUNK_TIMEOUT`, `HTTP_TIMEOUT`, `MAX_PARALLEL`, `TRANSPORT`, `HOST`/`PORT` 8848) and `mcp_servers/lsp/config.py` (prefix `ISABELLE_MCP_LSP_`: `GYM_URL`, `FIELD`, `TASK_GROUP`, `HTTP_TIMEOUT`, `LOAD_TIMEOUT`, `ATTEMPT_TIMEOUT`, `MAX_PARALLEL`, `SCRATCH_POOL_SIZE`, `SCRATCH_WAIT_TIMEOUT`, `CLOSE_DESTROYS`, `TRANSPORT`, `HOST`/`PORT` 8849). The evaluation repository's MCP-comparison harness additionally uses `DEEPSEEK_API_KEY` or `KIMI_API_KEY` and, for the AutoCorrode I/Q runner, `IQ_AUTH_TOKEN` / `IQ_MCP_ALLOWED_ROOTS`.
+The rules, checked when the server (or an MCP server) starts: a boolean is pydantic's (`1`/`true`/`yes`/`on`/`t`/`y` or `0`/`false`/`no`/`off`/`f`/`n`, any case); a number is pydantic's; a setting the Scala gateway also reads takes the gateway's spelling (digits for a whole number); a path is not empty; a heap root is absolute. A bad value stops the start with an error that names the setting, its value and what it accepts. A misspelt name is ignored (a known limit). The evaluation repository's MCP-comparison harness additionally uses `DEEPSEEK_API_KEY` or `KIMI_API_KEY` and, for the AutoCorrode I/Q runner, `IQ_AUTH_TOKEN` / `IQ_MCP_ALLOWED_ROOTS`.
 
 ## Code style guidelines
 
@@ -262,7 +233,7 @@ MCP variables: `mcp_servers/stepwise/config.py` (prefix `ISABELLE_MCP_`: `SERVER
 - **Scala formatting**: `scalafmt` 3.8.3, Scala 3 dialect, max column 100.
 - Most server files start with `from __future__ import annotations`.
 - Use the logging helpers in `server/app/core/logging.py` and the `logging_context(session_id=..., field=...)` context manager for structured logs.
-- Prefer environment-based config in `server/app/core/config.py` rather than hard-coding values; document new knobs in `.env.example`.
+- A new setting is a field of a settings model (`server/app/core/config.py`, or the MCP server's `config.py`) with its variable (`validation_alias`) and a `description`; then run `python -m deploy.env_example` to regenerate `.env.example`. No module reads a setting with `os.getenv` (`tests/test_settings.py`).
 - Code organisation (owner, 2026-11-25): no line cap, but a huge file is bad practice. Organise by function (one package or Scala folder per component), split by function, never by size; composition, not mixins; no re-export shims; history in `docs/ISSUES.md`, not in comments; reuse maintained work before building. The rules in full: CLAUDE.md, "Code organisation".
 
 ## Testing instructions

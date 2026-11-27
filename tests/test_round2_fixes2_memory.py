@@ -88,8 +88,9 @@ def _session_db(heaps: Path, session: str, rc: int) -> Path:
 
 
 def test_b1_the_sessions_own_return_code_in_isabelles_build_db_is_read(tmp_path, monkeypatch):
+    from server.app.core.config import Isabelle  # noqa: PLC0415
     from server.app.memory import build_memory  # noqa: PLC0415
-    monkeypatch.setenv("ISABELLE_HEAPS", str(tmp_path / "heaps"))
+    monkeypatch.setattr(Isabelle, "HEAPS", str(tmp_path / "heaps"))
     _session_db(tmp_path / "heaps", "Build_x", 137)
     since = time.time() - 5
     assert build_memory.session_return_code("Build_x", since) == 137

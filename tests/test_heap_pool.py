@@ -81,29 +81,30 @@ def test_isabelle_binary_follows_isabelle_home(tmp_path, monkeypatch):
     """Native installs put Isabelle anywhere; the heap pool must resolve the
     launcher from ISABELLE_HOME exactly like the gateway does, with the
     container path as the fallback (2026-10-05, native-install README)."""
-    monkeypatch.setenv("ISABELLE_HOME", "/srv/Isabelle2026")
+    from server.app.core.config import Isabelle
+
+    monkeypatch.setattr(Isabelle, "HOME", "/srv/Isabelle2026")
     assert HeapPool(state_dir=str(tmp_path)).isabelle == "/srv/Isabelle2026/bin/isabelle"
-    monkeypatch.delenv("ISABELLE_HOME")
+    monkeypatch.setattr(Isabelle, "HOME", None)
     assert HeapPool(state_dir=str(tmp_path)).isabelle == "/opt/isabelle/bin/isabelle"
     assert HeapPool(state_dir=str(tmp_path), isabelle="/x/isabelle").isabelle == "/x/isabelle"
 
 
-def test_heap_env_prefers_new_name_and_falls_back_to_old(monkeypatch):
-    """ISABELLE_HEAP_* → ISABELLE_HEAP_POOL_* (2026-10-05, so nothing shadows Isabelle's
-    own ISABELLE_HEAPS family); the old name keeps working for one release."""
-    import warnings
-    from server.app.core.config import _heap_env
+def test_the_heap_settings_read_their_pool_names_only(monkeypatch):
+    """ISABELLE_HEAP_* became ISABELLE_HEAP_POOL_* so nothing shadows Isabelle's own
+    ISABELLE_HEAPS family; the old names are no longer read."""
+    from server.app.core.config import HeapSettings
 
-    monkeypatch.delenv("ISABELLE_HEAP_POOL_GC_IMAGES", raising=False)
-    monkeypatch.delenv("ISABELLE_HEAP_GC_IMAGES", raising=False)
-    assert _heap_env("GC_IMAGES", "dflt") == "dflt"
-    monkeypatch.setenv("ISABELLE_HEAP_GC_IMAGES", "old")
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter("always")
-        assert _heap_env("GC_IMAGES", "dflt") == "old"
-    assert any(issubclass(x.category, DeprecationWarning) for x in w)
-    monkeypatch.setenv("ISABELLE_HEAP_POOL_GC_IMAGES", "new")
-    assert _heap_env("GC_IMAGES", "dflt") == "new"
+    for name in ("GC_IMAGES", "BUILD_TIMEOUT_S", "ALLOWED_ROOTS"):
+        monkeypatch.delenv(f"ISABELLE_HEAP_POOL_{name}", raising=False)
+    monkeypatch.setenv("ISABELLE_HEAP_GC_IMAGES", "false")
+    monkeypatch.setenv("ISABELLE_HEAP_BUILD_TIMEOUT_S", "12")
+    monkeypatch.setenv("ISABELLE_HEAP_ALLOWED_ROOTS", "/x")
+    heap = HeapSettings()
+    assert (heap.GC_IMAGES, heap.BUILD_TIMEOUT_S) == (True, 3600.0)
+    assert heap.ALLOWED_ROOTS != ["/x"]
+    monkeypatch.setenv("ISABELLE_HEAP_POOL_GC_IMAGES", "false")
+    assert HeapSettings().GC_IMAGES is False
 
 
 def test_available_heaps_lists_base_images(tmp_path, monkeypatch):

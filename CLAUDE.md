@@ -119,7 +119,7 @@ FastAPI application providing HTTP endpoints for session management (create, acq
 - server/app/smallstep/session.py - Per-session state, small-step command execution, checkpoints, rollback
 - server/app/bigstep/build_verify.py - Big-step verification via isabelle build CLI
 - server/app/gateway/threaded_backend.py - Thread pool wrapper for concurrent backend operations
-- server/app/core/config.py - Configuration via environment variables (pool size, timeouts, caching, logging, field selection)
+- server/app/core/config.py - The settings: one pydantic-settings model per group (`Server`, `Heap`, `Repl`, `Memory`, `Timeouts`, `Logging`; `Gateway`, the settings only the Scala gateway reads; `Isabelle`, `ISABELLE_HOME` and `ISABELLE_HEAPS`), each field naming its variable and describing itself, read once at the server's start (no other module reads a setting from the environment). `deploy/env_example.py` writes `.env.example` from the field descriptions (`python -m deploy.env_example`; `tests/test_env_example.py` fails when the committed file differs). The MCP servers' settings are typed the same way, each in its own `config.py`
 
 ### Client Layer: client/ (Async Python)
 
@@ -272,7 +272,19 @@ asyncio.run(main())
 
 ### Environment Variables for Server Configuration
 
-Set before starting the server:
+Every setting is declared once, in a settings model (`server/app/core/config.py`, and each MCP
+server's `config.py`), with its type, default and description; `.env.example` lists every one,
+generated from the models (`python -m deploy.env_example`). The rules of the values, checked at
+the start: a boolean is pydantic's (`1`, `true`, `yes`, `on`, `t`, `y` or `0`, `false`, `no`,
+`off`, `f`, `n`, any case; anything else, the empty value included, is refused); a number is
+pydantic's (`30.0` is a whole number, a blank-padded value is not); a setting the Scala gateway
+also reads takes the gateway's spelling (digits for a whole number); a path setting is not
+empty; a heap root is absolute. A value a setting does not accept stops the server's start with
+one error that names every such setting, its value and what it accepts (`SettingsError`); an MCP
+server's start stops with pydantic's error, which names the variable and its value. Known limit:
+a name no model declares is not read, so a misspelt setting name is ignored. The old heap-pool
+names (`ISABELLE_HEAP_BUILD_TIMEOUT_S`, `_GC_IMAGES`, `_ALLOWED_ROOTS`) are no longer read: use
+`ISABELLE_HEAP_POOL_*`. A selection, set before starting the server:
 
 ```bash
 # Pool and concurrency
@@ -496,7 +508,7 @@ Session caching can be enabled to reuse initialized sessions for the same import
 
 **pip install -e . fails with dependency issues**
 - Ensure pip is upgraded: pip install --upgrade pip.
-- Runtime deps (pyproject.toml): fastapi[standard] (brings uvicorn, httpx, watchfiles), py4j, prometheus-client, prometheus-fastapi-instrumentator.
+- Runtime deps (pyproject.toml): fastapi[standard] (brings uvicorn, httpx, watchfiles), py4j, prometheus-client, prometheus-fastapi-instrumentator, pydantic-settings (>=2.14,<3; 2.14 runs on Python 3.10, later releases need 3.11).
 - Extras: `mcp` (`mcp>=1.14.1,<2` — mcp 2.0 removed `mcp.server.fastmcp`; older versions do not pass `Optional[Context]` to a tool, MCP-2), `dev` (pytest, black, isort, pylint, mypy, pre-commit).
 
 ## File Structure Summary
@@ -528,7 +540,7 @@ repo_root/
 │       │                          #   deps.py (+ the app's manager and heap pool), serializers.py, answers.py, outcomes.py,
 │       │                          #   schemas/ (one *_models.py per route module, field_validators.py, answer_fields.py)
 │       ├── core/
-│       │   ├── config.py          # Environment-based config
+│       │   ├── config.py          # the settings models (pydantic-settings), read once at the start
 │       │   ├── logging.py         # Structured logging setup
 │       │   ├── metrics.py         # Prometheus counters/gauges
 │       │   ├── validate.py        # names and paths a request carries: safe names, import names, heap roots (422)
@@ -608,7 +620,8 @@ repo_root/
 │                                  #   native_setup.sh (--system/--systemd), lib.sh (shared status/smoke helpers),
 │                                  #   apt_packages.txt + isabelle_mirrors.txt (shared by image and host install),
 │                                  #   isabelle-pool-server.service (systemd template), export_turnkey.sh +
-│                                  #   Dockerfile.export (turnkey image), monitoring/ configs
+│                                  #   Dockerfile.export (turnkey image), monitoring/ configs, env_example.py
+│                                  #   (writes .env.example from the settings models)
 ├── docker-compose.yml             # root; build context . with dockerfile deploy/Dockerfile
 ├── examples/                      # demo.ipynb (API walkthrough incl. sledgehammer), figs, heap_demo_project
 ├── docs/                          # MEMORY.md (the memory designs, one source), DESIGN_CHOICES.md, ISSUES.md, devnote.md, INSTALL_MANUAL.md

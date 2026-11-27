@@ -131,6 +131,8 @@ its reason: [docs/MEMORY.md](../docs/MEMORY.md) §14 (the one source for memory 
 
 ## Configuration (stepwise; the lsp server uses the `ISABELLE_MCP_LSP_` prefix)
 
+Each server's settings are a pydantic-settings model in its own `config.py`, read once at its start; `.env.example` lists every one with its description and default. A value a setting does not accept stops the start with pydantic's error, which names the variable and its value; a boolean is `1`/`true`/`yes`/`on`/`t`/`y` or `0`/`false`/`no`/`off`/`f`/`n` (any case); a misspelt name is ignored.
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `ISABELLE_MCP_SERVER_URL` | `http://localhost:8000` | The Pool Server (`ISABELLE_MCP_GYM_URL` still read) |

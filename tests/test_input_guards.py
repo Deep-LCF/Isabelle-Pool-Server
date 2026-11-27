@@ -248,7 +248,7 @@ def test_default_allowed_roots_are_repo_and_isabelle_user_dir():
     """Host-aware defaults: this checkout + ~/.isabelle, which inside the container
     are exactly /app and /root/.isabelle (no .env override needed either way)."""
     import os
-    env = os.getenv("ISABELLE_HEAP_POOL_ALLOWED_ROOTS") or os.getenv("ISABELLE_HEAP_ALLOWED_ROOTS")
+    env = os.getenv("ISABELLE_HEAP_POOL_ALLOWED_ROOTS")
     if env:
         assert Heap.ALLOWED_ROOTS == [r for r in env.split(":") if r]
     else:

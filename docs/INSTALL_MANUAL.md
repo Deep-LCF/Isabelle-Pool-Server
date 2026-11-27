@@ -52,7 +52,7 @@ cp .env.example .env
 python3 -c 'import secrets; print("ISABELLE_ADMIN_TOKEN=" + secrets.token_hex(16))'   # paste into .env
 ```
 
-`.env` is loaded into the container via `env_file`; `.env.example` documents every knob.
+`.env` is loaded into the container via `env_file`; `.env.example` documents every setting (it is generated from the settings models, `python -m deploy.env_example`). A value a setting does not accept stops the server's start with an error that names it; a misspelt name is ignored.
 The ones to check first:
 
 ```bash

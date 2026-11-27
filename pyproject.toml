@@ -15,6 +15,9 @@ dependencies = [
     "py4j",
     "prometheus-client",
     "prometheus-fastapi-instrumentator",
+    # The settings models of the server and of the MCP servers (server/app/core/config.py,
+    # mcp_servers/*/config.py). 2.14 is the oldest release checked; it runs on Python 3.10.
+    "pydantic-settings>=2.14,<3",
 ]
 
 [project.optional-dependencies]

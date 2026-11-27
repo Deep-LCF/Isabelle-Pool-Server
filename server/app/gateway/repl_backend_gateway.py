@@ -27,7 +27,7 @@ logger = get_logger(__name__)
 # never via a hard-coded /app/repl: it must keep working wherever the repo is mounted.
 REPL_ROOT = Path(__file__).resolve().parents[2] / "repl"
 repl_gateway_path = REPL_ROOT / "src" / "main" / "scala" / "repl" / "gateway" / "repl_backend_gateway.scala"
-isabelle_executable = Path(os.environ.get("ISABELLE_HOME", "/opt/isabelle")) / "bin" / "isabelle"
+isabelle_executable = Path(isabelle_env.isabelle_executable())
 
 # The per-start Py4J auth token and IPS's settings reach the gateway JVM as one JSON line
 # on its stdin (Scala `Repl_Settings`):

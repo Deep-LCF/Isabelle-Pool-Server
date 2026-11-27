@@ -296,7 +296,7 @@ def test_b1_heap_busy_says_unknown(monkeypatch):
 
     from server.app.core.config import Heap  # noqa: PLC0415
     from tests.test_round2_decisions import _heap_client, _heap_post  # noqa: PLC0415
-    monkeypatch.setattr(Heap, "ADMISSION_WAIT_S", 0.2, raising=False)
+    monkeypatch.setattr(type(Heap), "ADMISSION_WAIT_S", 0.2, raising=False)
     client, _started, app = _heap_client(lambda kind: _t.sleep(1.0))
     try:
         body = _heap_post(client).json()
