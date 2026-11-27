@@ -20,6 +20,7 @@ from server.app.smallstep import session_ops
 from server.app.memory.prover_records import ProverEndState
 from server.app.sessions.session_manager import SessionManager
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
+from server.app.memory.atp_attribution import AtpAttribution
 
 SID = "11111111-1111-1111-1111-111111111111"
 LEASE = {"X-Lease-Id": "lease-1"}
@@ -119,6 +120,10 @@ class _Manager(fs.FillJobMixin):
         self.memory_management_enabled = True
         self.session = session
         self.slots = SledgehammerSlots(self, 2)
+        self.atp = AtpAttribution(self)  # no gateway: no solver is sampled
+
+    def prover_pids(self):
+        return []
 
     def get_session(self, session_id, lease_id=None, require_lease=True):
         return self.session

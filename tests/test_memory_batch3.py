@@ -7,6 +7,8 @@ No Isabelle: fake cgroup / meminfo files, stub sessions and managers.
 
 from __future__ import annotations
 
+import contextlib
+from types import SimpleNamespace
 import asyncio
 import uuid
 
@@ -167,6 +169,7 @@ def test_sledgehammer_route_refused_at_critical():
 
         def __init__(self):
             self.slots = SledgehammerSlots(self, 2)
+            self.atp = SimpleNamespace(track_sledgehammer=lambda _s: contextlib.nullcontext())  # no solver to attribute
 
         def get_session(self, sid, lease_id=None, require_lease=True):
             return _Session()

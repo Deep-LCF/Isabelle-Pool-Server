@@ -303,6 +303,7 @@ from typing import Callable, List, Optional  # noqa: E402
 from server.app.fill import fill_sorries as fs  # noqa: E402
 from server.app.smallstep import session_ops  # noqa: E402
 from server.app.automation.sledgehammer_slots import SledgehammerSlots  # noqa: E402
+from server.app.memory.atp_attribution import AtpAttribution  # noqa: E402
 
 
 def _cmd(i: int, kind: str, line: int, col: int = 1) -> Dict[str, Any]:
@@ -385,6 +386,10 @@ class _FMgr(fs.FillJobMixin):
         self.memory = _Monitor()
         self.memory_management_enabled = True
         self.slots = SledgehammerSlots(self, n_slots)
+        self.atp = AtpAttribution(self)  # no gateway: no solver is sampled
+
+    def prover_pids(self) -> List[int]:
+        return []
 
     def memory_facts(self, snap: Any = None) -> Dict[str, Any]:
         return {"state": "ok", "retry_after_s": 5}

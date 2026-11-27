@@ -13,6 +13,8 @@ No Isabelle: dependency overrides + a fake /proc.
 
 from __future__ import annotations
 
+import contextlib
+from types import SimpleNamespace
 import asyncio
 import concurrent.futures
 import uuid
@@ -171,6 +173,7 @@ class _Manager:
         self.discarded = []
         self.admit = admit
         self.idle_timeout, self.max_lease_age = 1800.0, 7200.0
+        self.atp = SimpleNamespace(track_sledgehammer=lambda _s: contextlib.nullcontext())  # no solver to attribute
 
     def get_session(self, session_id, lease_id=None, require_lease=True):
         if self.session is None:

@@ -61,7 +61,7 @@ def _mixin(monkeypatch: pytest.MonkeyPatch) -> Any:
     async def _no_track(_s: Any) -> AsyncIterator[None]:
         yield
 
-    m.track_sledgehammer = _no_track  # type: ignore[method-assign]
+    m.atp = SimpleNamespace(track_sledgehammer=_no_track)  # the pool's ATP attribution: none
     monkeypatch.setattr(fs, "run_with_memory_hooks", lambda fn, s, mgr: (fn(), None))
     return m
 

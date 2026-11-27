@@ -14,6 +14,7 @@ from server.app.errors import MemoryPressure
 from server.app.fill import fill_sorries as fs
 from server.app.memory.session_memory import SessionMemoryMixin
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
+from server.app.memory.atp_attribution import AtpAttribution
 
 
 def _cmd(i, kind, line, node_line=None, col=1, end_col=6):
@@ -285,6 +286,10 @@ class _JobMgr(fs.FillJobMixin):
         self.memory = _Mon("ok")
         self.memory_management_enabled = True
         self.slots = SledgehammerSlots(self, 2)
+        self.atp = AtpAttribution(self)  # no gateway: no solver is sampled
+
+    def prover_pids(self):
+        return []
 
     def memory_facts(self, snap=None):
         return {"state": "ok", "retry_after_s": 5}

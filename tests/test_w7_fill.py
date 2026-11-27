@@ -48,7 +48,7 @@ def test_ir53_an_outdated_step_is_skipped_not_an_error(monkeypatch: pytest.Monke
     monkeypatch.setattr(session_ops, "start_op", start_op)
     monkeypatch.setattr(fs, "run_with_memory_hooks", lambda call, sess, mgr: (call(), None))
     mgr = fs.FillJobMixin.__new__(fs.FillJobMixin)  # type: ignore[call-arg]
-    mgr.track_sledgehammer = lambda sess: _Null()  # type: ignore[attr-defined]
+    mgr.atp = SimpleNamespace(track_sledgehammer=lambda sess: _Null())  # no ATP attribution
     job = _job(); r = job.results[0]
     step = run(mgr._run_step(job, r.target, 1, S(), None))  # pylint: disable=protected-access
     assert step.outcome == "skipped" and step.reason == st.OUTDATED_REASON and step.subgoals == -1

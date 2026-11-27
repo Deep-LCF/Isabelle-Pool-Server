@@ -37,7 +37,6 @@ read unless the prover is gone or the call raised (``Call.read_only``).
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import time
 from typing import Any, Callable, Optional, Tuple, TypeVar
@@ -226,12 +225,8 @@ def override_error(override: Optional[str], fallback: Optional[str]) -> Optional
 
 
 def track_atps(session_manager: Any, session: Any) -> Any:
-    """The manager's ATP-attribution tracker for ``session`` (fill_sorries §1.6),
-    or a null context for managers without one (tests, stubs)."""
-    track = getattr(session_manager, "track_sledgehammer", None)
-    if track is None:
-        return contextlib.nullcontext()
-    return track(session)
+    """The pool's ATP-attribution tracker for ``session`` (fill_sorries §1.6)."""
+    return session_manager.atp.track_sledgehammer(session)
 
 
 def first_error_text(commands: Any) -> Optional[str]:

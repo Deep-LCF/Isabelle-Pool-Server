@@ -5,6 +5,8 @@ No Isabelle: fake backends and dependency overrides."""
 
 from __future__ import annotations
 
+import contextlib
+from types import SimpleNamespace
 import concurrent.futures
 import json
 import uuid
@@ -193,6 +195,7 @@ class _Manager:
         self.memory = _Monitor()
         self.session = session
         self.memory_management_enabled = False
+        self.atp = SimpleNamespace(track_sledgehammer=lambda _s: contextlib.nullcontext())  # no solver to attribute
 
     def get_session(self, session_id, lease_id=None, require_lease=True):
         return self.session

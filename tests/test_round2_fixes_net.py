@@ -400,11 +400,9 @@ def test_f3_builds_are_marked_when_they_start(monkeypatch: pytest.MonkeyPatch, t
 
 
 def test_f3_solvers_are_ranked_by_the_sledgehammer_sampler(proc: Path) -> None:
-    from server.app.fill import fill_sorries as fs  # pylint: disable=import-outside-toplevel
-
-    mgr = fs.FillJobMixin.__new__(fs.FillJobMixin)
+    mgr = SessionManager()
     mgr.gateway = type("G", (), {"process": type("P", (), {"pid": GW})()})()
     mgr._lru = {"a": _Sess(PROVER_A, leased=True, in_use=True)}  # pylint: disable=protected-access
     mgr._lock = threading.Lock()  # pylint: disable=protected-access
-    assert mgr.sample_sledgehammer_rss() == 100 * 1024  # the solver's RSS, as before
+    assert mgr.atp.sample_sledgehammer_rss() == 100 * 1024  # the solver's RSS, as before
     assert _adj(proc, SOLVER_PID) == 1000 and _adj(proc, 70031) == 0

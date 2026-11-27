@@ -9,7 +9,8 @@ import uuid
 
 import pytest
 
-from server.app.fill import fill_sorries as fs
+from server.app.memory.atp_attribution import AtpAttribution
+from server.app.sessions.session_manager import SessionManager
 from server.app.memory import memory_monitor as mm
 from server.app.sessions.session_class import MemoryAwareSession
 
@@ -127,13 +128,20 @@ def test_note_and_clear_sledgehammer_rss():
     )
 
 
-class _Mgr(fs.FillJobMixin):
+class _Mgr:
+    """The ATP attribution's host (``AtpHost``): its samples come from a list."""
+
     def __init__(self, samples, running=1):
         self.samples = list(samples)
         self.slots = type("S", (), {"running": running})()
         self.gateway = None
+        self.atp = AtpAttribution(self)
+        self.atp.sample_sledgehammer_rss = self.sample
 
-    def sample_sledgehammer_rss(self):
+    def prover_pids(self):
+        return []
+
+    def sample(self):
         return self.samples.pop(0) if self.samples else None
 
 
@@ -145,7 +153,7 @@ def test_tracker_attributes_samples_and_clears(monkeypatch):
     mgr = _Mgr([100 * 1024**2, 300 * 1024**2, 200 * 1024**2], running=2)
 
     async def go():
-        async with mgr.track_sledgehammer(s):
+        async with mgr.atp.track_sledgehammer(s):
             await asyncio.sleep(0.1)
             mid = s.memory_fields()
         return mid
@@ -168,13 +176,13 @@ def test_sample_walks_the_gateway_tree_and_excludes_provers(tmp_path, monkeypatc
     s.ml_pid = 654
     import threading
 
-    mgr = fs.FillJobMixin.__new__(fs.FillJobMixin)
+    mgr = SessionManager()
     mgr.gateway = type("G", (), {"process": type("P", (), {"pid": 161})()})()
     mgr._lru = {s.session_id: s}
     mgr._lock = threading.Lock()
-    assert mgr.sample_sledgehammer_rss() == (1600 + 90 + 77) * 1024
+    assert mgr.atp.sample_sledgehammer_rss() == (1600 + 90 + 77) * 1024
     mgr.gateway = None
-    assert mgr.sample_sledgehammer_rss() is None
+    assert mgr.atp.sample_sledgehammer_rss() is None
 
 
 def test_facts_row_and_memory_route_fields():
@@ -208,7 +216,7 @@ def test_cancelled_step_keeps_attribution_until_the_solvers_end(monkeypatch):
     }
     s = _Session(replies, delay=0.3)
     mgr = _JobMgr()
-    mgr.sample_sledgehammer_rss = lambda: 50 * 1024**2
+    mgr.atp.sample_sledgehammer_rss = lambda: 50 * 1024**2
 
     async def go():
         job = mgr.start_fill(

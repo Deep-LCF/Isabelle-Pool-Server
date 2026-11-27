@@ -26,7 +26,6 @@ from server.app.core import metrics
 from server.app.core.logging import get_logger
 from server.app.errors import (ERROR_KIND_SESSION_POISONED, PROVER_ENDED, ProverDiedOfMemory,
                                ProverEnded, SessionBusyError)
-from server.app.memory.atp_attribution import AtpAttributionMixin
 from server.app.memory.prover_judge import Verdict
 from server.app.smallstep import session_ops
 from server.app.gateway import backend_waits
@@ -34,7 +33,7 @@ from server.app.fill import fill_ends, fill_final, fill_memory, fill_results, fi
 from server.app.sorry_check import fill_checks
 from server.app.fill.fill_ends import CheckCause, StoppedBy
 from server.app.core.budgets import http_wait_at_s
-from server.app.memory.memory_hooks import run_with_memory_hooks
+from server.app.memory.memory_hooks import run_with_memory_hooks, track_atps
 from server.app.automation.sledgehammer_slots import SlotWaitExpired
 from server.app.automation.sledgehammer_results import SH_ERROR, SH_PROVED
 from server.app.fill.fill_cuts import close_rows, past_deadline
@@ -220,9 +219,9 @@ async def wait_ended(job: FillJob) -> None:
         await asyncio.wait_for(job.ended.wait(), bound)
 
 
-class FillJobMixin(AtpAttributionMixin):
-    """Manager-side job registry: one ``FillJob`` per session id (the ATP
-    attribution tracker comes from ``AtpAttributionMixin``, §1.6)."""
+class FillJobMixin:
+    """Manager-side job registry: one ``FillJob`` per session id (a step's solvers are attributed
+    to its session by the pool's ATP attribution, ``memory_hooks.track_atps``, §1.6)."""
 
     _fill_jobs: Dict[str, FillJob]
 
@@ -509,7 +508,7 @@ class FillJobMixin(AtpAttributionMixin):
         lost: Optional[Union[ProverEnded, ProverDiedOfMemory]] = None
         try:
             job.inflight = fut
-            async with self.track_sledgehammer(session):
+            async with track_atps(self, session):
                 # shield: cancelling the job task must not cancel the executor
                 # future (the thread keeps running) — cancel_job waits on it and
                 # the slot is released only when it completes (reviews B2, S2)

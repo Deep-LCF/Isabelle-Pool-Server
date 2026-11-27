@@ -14,6 +14,7 @@ from server.app.core import metrics
 from server.app.errors import GatewayUnavailable, SessionBusyError, SessionStartError
 from server.app.gateway.backend_reaper import BackendReaper
 from server.app.memory import memory_hooks, memory_plan, oom_ranking
+from server.app.memory.atp_attribution import AtpAttribution
 from server.app.smallstep import clean_start
 from server.app.memory.memory_monitor import MemoryMonitor
 from server.app.fill.fill_sorries import FillJobMixin
@@ -73,6 +74,7 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         # OOM-kill the shared gateway JVM (see docs/ISSUES.md).
         self.max_concurrent_sledgehammer = Server.MAX_CONCURRENT_SLEDGEHAMMER
         self.slots = SledgehammerSlots(self, Server.MAX_CONCURRENT_SLEDGEHAMMER)
+        self.atp = AtpAttribution(self)  # the solvers' memory, attributed to their session
 
         # Big-step builds: bounded by their own knob (default 1) and gated by
         # memory in verify_big_step_build — not derived from the session pool.
@@ -348,6 +350,11 @@ class SessionManager(SessionManagerHelpersMixin, MemoryPolicyMixin, FillJobMixin
         """The registered sessions' ids and the creations in flight, read under one lock."""
         with self._lock:
             return [str(sid) for sid in self._lru] + list(self._creating_tags)
+
+    def prover_pids(self) -> List[int]:
+        """The known provers' pids, read under the pool's lock."""
+        with self._lock:
+            return [pid for s in self._lru.values() if (pid := getattr(s, "ml_pid", None))]
 
     async def verify_big_step_build(
         self,

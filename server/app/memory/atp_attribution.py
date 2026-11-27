@@ -7,6 +7,9 @@ step (or an interactive sledgehammer) runs for a session, a sampler walks the
 gateway's descendants, skips the plumbing and the sessions' poly subtrees, and
 attributes the rest to that session; with several steps in flight the children cannot be told apart, so
 the sum goes to each with ``shared_with`` = the other in-flight steps.
+
+``AtpAttribution`` is a component of the pool (``SessionManager.atp``); it reads the pool through
+``memory_host.AtpHost`` at call time.
 """
 
 from __future__ import annotations
@@ -17,34 +20,28 @@ from typing import Any, Optional
 
 from server.app.core.config import Memory
 from server.app.memory import oom_ranking
+from server.app.memory.memory_host import AtpHost
 from server.app.memory.memory_monitor import atp_rss, gateway_descendants
 
 
-class AtpAttributionMixin:
-    """Mixed into the manager through ``FillJobMixin``."""
+class AtpAttribution:
+    """The pool's ATP attribution (see the module docstring)."""
 
-    _lru: Any
-    _lock: Any
+    def __init__(self, host: AtpHost) -> None:
+        self.host = host
 
     def sample_sledgehammer_rss(self) -> Optional[int]:
         """Bytes held right now by the gateway's descendants that are neither
         plumbing nor a session's poly (the ATPs); None without a gateway. The
         same walk ranks them for the kernel (L10: solvers 1000, ``oom_ranking``)."""
-        gw = getattr(self, "gateway", None)
+        gw = self.host.gateway
         proc = getattr(gw, "process", None)
         if proc is None:
             return None
         root = getattr(proc, "pid", None)
         if root is None:
             return None
-        try:
-            with self._lock:
-                provers = [
-                    s.ml_pid for s in self._lru.values() if getattr(s, "ml_pid", None)
-                ]
-        except AttributeError:
-            provers = []
-        tree = gateway_descendants(int(root), provers)
+        tree = gateway_descendants(int(root), self.host.prover_pids())
         oom_ranking.rank_gateway_tree(tree)  # best effort, never raises (F3)
         total, _count = atp_rss(tree)
         return total
@@ -53,14 +50,14 @@ class AtpAttributionMixin:
     async def track_sledgehammer(self, session: Any) -> Any:
         """Sample the ATP memory every FILL_SAMPLE_S while the body runs and
         attribute it to ``session`` (shared with the other in-flight steps)."""
-        slots = getattr(self, "slots", None)
+        slots = self.host.slots
         stop = asyncio.Event()
 
         async def loop() -> None:
             while not stop.is_set():
                 rss = await asyncio.to_thread(self.sample_sledgehammer_rss)
                 if rss:
-                    running = max(1, int(getattr(slots, "running", 1)))
+                    running = max(1, int(slots.running))
                     note = getattr(session, "note_sledgehammer_rss", None)
                     if note is not None:
                         note(int(rss), running - 1)
