@@ -202,6 +202,10 @@ container first):
 pytest                       # whole suite
 pytest tests/test_mcp_lsp_server.py -q
 ```
+The tests that read `/proc` (the process trees, the prover's dying records) run only on Linux and
+are skipped on a Mac, so **every round's gates include one run of the unit suite in the container**
+beside the host run (owner, 2026-11-27; about 3 minutes; the container runs it as root):
+`docker exec isabelle-pool-server bash -lc 'cd /app && PYTHONDONTWRITEBYTECODE=1 python -m pytest -q -p no:cacheprovider --ignore=tests/live'`.
 One of them is a repository gate, not a feature test: `tests/test_dependency_rules.py`
 (package import direction). The 600-line cap (`tests/test_source_limits.py`) was removed on
 2026-11-25 (owner; see Code organisation). The opt-in live layer `tests/live/` runs against the

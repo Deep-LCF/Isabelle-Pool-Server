@@ -281,13 +281,20 @@ def test_f3_a_new_process_above_its_class_keeps_its_value(proc: Path, log: _Log,
 
 def test_f3_a_failed_write_logs_once_and_never_raises(proc: Path, log: _Log,
                                                       monkeypatch: pytest.MonkeyPatch) -> None:
-    target = proc / str(PROVER_A) / "oom_score_adj"
-    os.chmod(target, 0o444)  # denied, and not a lowering
-    try:
-        for _ in range(3):
-            assert not oom_ranking.rank_session(_Sess(PROVER_A))
-    finally:
-        os.chmod(target, 0o644)
+    # denied, and not a lowering: the kernel's EACCES as ``open`` raises it (a file mode would
+    # not stop root, which the container's test run is)
+    target = str(proc / str(PROVER_A) / "oom_score_adj")
+    real_open = open
+
+    def denied_open(path: Any, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        if str(path) == target and "w" in mode:
+            raise PermissionError(13, "Permission denied", target)
+        return real_open(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(oom_ranking, "open", denied_open, raising=False)
+    for _ in range(3):
+        assert not oom_ranking.rank_session(_Sess(PROVER_A))
+    monkeypatch.delattr(oom_ranking, "open")
     assert _adj(proc, PROVER_A) == 0 and oom_ranking.table()["mode"] == "dynamic"
     assert len([line for line in log.lines if "permission denied" in line]) == 1
     monkeypatch.setattr(oom_ranking, "_write", lambda *_a: "oserror:5")

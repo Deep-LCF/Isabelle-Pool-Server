@@ -140,3 +140,38 @@ async def _run_off_loop():
     main = threading.main_thread()
     assert relief_thread and relief_thread[0] is not main
     assert probe_thread and probe_thread[0] is not main
+
+
+def test_a_full_pools_close_of_an_idle_session_does_not_block_the_event_loop():
+    """A create at a full pool closes an idle session with no lease to make room (the pool rule,
+    ``memory_plan``), before its own prover starts. That close waits for the backend's exit (the
+    prover's kill), so it must run off the event loop: the loop keeps ticking while the idle
+    session's backend takes a second to exit, and the create is then admitted."""
+    from tests.test_prover_reaping import _SlowExitGateway, _manager  # noqa: PLC0415
+
+    gw = _SlowExitGateway(delay=0.0)  # every backend's exit takes 1 s
+    sm = _manager(gw)
+    sm.pool_size = 1
+
+    async def run():
+        first = await sm._create_session(["Main"], "HOL")  # idle, no lease
+        gaps, stop = [], asyncio.Event()
+
+        async def ticker():
+            last = time.monotonic()
+            while not stop.is_set():
+                await asyncio.sleep(0.02)
+                now = time.monotonic()
+                gaps.append(now - last)
+                last = now
+
+        t = asyncio.create_task(ticker())
+        second = await sm._create_session(["Main"], "HOL")
+        stop.set()
+        await t
+        return first, second, gaps
+
+    first, second, gaps = asyncio.run(run())
+    assert gw.raws[0].exited.is_set()  # the idle session was closed for the create
+    assert first.session_id not in sm._lru and second.session_id in sm._lru
+    assert max(gaps) < 0.5, max(gaps)
