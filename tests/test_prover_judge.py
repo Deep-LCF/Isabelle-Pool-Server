@@ -2,7 +2,7 @@
 records, the trigger and the memory facts to the caller's answer, tested as a table. No I/O, no
 session. ``docs/MEMORY.md``, "A prover's death".
 
-The kill rule (owner, 2026-11-26, decision 1, "the common procedure"): a kill by signal 9 is a
+The kill rule (the common procedure of supervisors): a kill by signal 9 is a
 memory death only when the cgroup's OOM-kill count rose since the prover was last seen alive;
 otherwise a death with ``killed_by: signal_9``, ``memory_cause: unknown`` and words that say the
 server cannot tell who sent it."""

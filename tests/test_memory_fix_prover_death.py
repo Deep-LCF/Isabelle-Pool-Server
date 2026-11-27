@@ -8,7 +8,7 @@ phase), before the session is discarded:
   alive: a memory error, 503 ``memory_pressure``, ``state: discarded``, ``retry: unknown``,
   ``memory_scope: container``; a fill job whose prover it was ends ``stopped_by: memory_error``
   and its final check's cause is ``memory_error``;
-- 137 with no such rise (owner, 2026-11-26, decision 1, "the common procedure"): a death,
+- 137 with no such rise (the common procedure of supervisors): a death,
   ``prover_died`` (or 404 ``session_gone``), ``killed_by: signal_9``, ``memory_cause: unknown``,
   and words that say the server cannot tell who sent the signal; a fill job ends
   ``session_lost``;

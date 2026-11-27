@@ -1,13 +1,14 @@
 """The server's memory facts in words, for both MCP servers (owner decision 3, Part B,
 2026-11-21; split out of memory_advice.py at the source-size gate).
 
-- ``scope_lines``: which memory ran out (``memory_scope``: ``prover_cap``, ``container``,
-  ``gateway`` or ``unknown``) and the failing prover's last probe (``heap_mb``, ``rss_mb``,
-  ``probe_age_s``) of a memory answer: the 503 ``memory_pressure`` of a step, chunk, load,
-  ``enter_theory``, fill POST or big-step, 409 ``bigstep_busy`` for its memory check, 409
-  ``heap_busy``; before them, a dead prover's fields in words (``prover_end_lines``), on the
-  memory 503, the 404 ``session_gone`` and the 200 ``prover_died`` alike. No line claims
-  memory for a kill by signal 9 that the kernel's OOM-kill count does not show.
+- ``scope_lines``: which memory ran out (``memory_scope``: ``prover_cap``, ``container`` or
+  ``unknown``) and the failing prover's last probe (``heap_mb``, ``rss_mb``, ``probe_age_s``) of a
+  memory answer: the 503 ``memory_pressure`` of a step, chunk, load, ``enter_theory``, fill POST
+  or big-step, 409 ``bigstep_busy`` for its memory check, 409 ``heap_busy``; ``gateway`` is on a
+  fill job's body only (its gateway ran out of memory: a gateway's end is a 404 on every route);
+  before them, a dead prover's fields in words (``prover_end_lines``), on the memory 503, the 404
+  ``session_gone`` and the 200 ``prover_died`` alike. No line claims memory for a kill by signal 9
+  that the kernel's OOM-kill count does not show.
 - ``admission_lines``: ``GET /api/v1/memory``'s ``admission`` (would the server admit a new
   session per field, or a build, on its reading now, and why not). ``admission`` is about a new session or
   a build only; a call on a session the caller holds is never refused for memory, except a

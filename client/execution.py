@@ -387,7 +387,11 @@ class ExecutionMixin(ClientBase):
         ``release``, ``close``, ``reap`` or ``session_lost``; ``final_check.cause``, null when the
         load confirmed or was not needed, else ``max_total_s``, ``memory_error``, ``release``, ``close``, ``reap``,
         ``session_lost``, ``job_error``, ``load_failed``, ``second_check`` or ``late_proof`` (a proof
-        that landed after the final load: the lemma verdicts were for the text that load read)."""
+        that landed after the final load: the lemma verdicts were for the text that load read).
+        A job a memory error stopped carries ``memory_scope`` (``prover_cap``, ``container``, or
+        ``gateway`` after its gateway's memory end); ``split_end`` is null, or why the split pass
+        ended early (``cause``, ``reason``, a timed-out reload's ``memory_state``, ``heap_mb``,
+        ``probe_age_s``, ``memory_record``)."""
         return await self._get_json(
             f"{BASE_URL}/{session_id}/fill_sorries", lease_id=lease_id
         )

@@ -228,9 +228,10 @@ part; `server/app/memory/memory_error.py`): the failing call is undone in its ow
 step rolled back, a load's document reset; a dead prover's session is discarded, §8) and answers 503
 `memory_pressure` with `state`, `retry: unknown`, `memory_scope` (`prover_cap`: this prover reached
 its own limit while the server had room, the same text fails again; `container`: the server was
-short, at critical or after the kernel's OOM killer acted; `gateway`: the gateway JVM ran out of
-memory, §8; `unknown`), the prover's last heap and
-RSS readings with their ages, and `check`. **That call only:** no other session is marked, no fill
+short, at critical or after the kernel's OOM killer acted; `unknown`), the prover's last heap and
+RSS readings with their ages, and `check`. A gateway's end is a 404 on every route (§8); a fill
+job's body also carries `memory_scope`, and there it can be `gateway` (the job's gateway ran out of
+memory). **That call only:** no other session is marked, no fill
 job is stopped, no kept run is reset, and the same session's next call runs as any call does. In a
 fill job: a sledgehammer step or the try0 and nitpick probe whose prover lives but printed Poly/ML's
 line since it began is that row's memory error (`outcome: error`, `cut_by: memory_error`; a proof
@@ -302,13 +303,17 @@ by decision 1, the kill rule below.)
     the call's start, since the kernel's usual victim (the `oom_score_adj` ranking, §9) is an idle
     session, killed between calls.
   - **The life window and its switch-back** (owner, decision 2: "Lets try over the prover's
-    life, but if it continues to produce holes, then we have to switch back to safer approach").
-    Poly/ML's memory exit anywhere in a dead prover's life makes its death a memory death, so a
-    kept run that died between calls is told as memory. The living memory error keeps "since the
-    call began" (§7). *Switch-back rule:* if a review, attack or live check finds the life window
-    giving a wrong verdict (a memory death the prover did not have, or a death it hides or
-    misnames), set `prover_judge.DEAD_PROVER_WINDOW = "call"` (only lines since the call began),
-    record the finding and tell the owner.
+    life, but if it continues to produce holes, then we have to switch back to safer approach";
+    and Q1 of the fixes round, 2026-11-26: "keep stricter life window"). Poly/ML's memory exit
+    "Failed to recover - exiting" anywhere in a dead prover's life makes its death a memory death
+    only when it is followed by Poly/ML's own exit code 1, or by an end Isabelle could not read;
+    so a kept run that died between calls is told as memory, and exit words followed by a kill
+    are not. The living memory error keeps "since the call began" (§7). The life window's first
+    hole, found and closed by the code-1 rule: forged Poly/ML words (permissive ML), then a kill.
+    *Switch-back rule:* if a review, attack or live check finds another wrong verdict from the
+    life window (a memory death the prover did not have, or a death it hides or misnames), set
+    `prover_judge.DEAD_PROVER_WINDOW = "call"` (only lines since the call began), record the
+    finding and tell the owner.
   - **Three answer shapes**, by kind, never by path: a memory death is 503 `memory_pressure`
     (`state: discarded`, `retry: unknown`, `memory_scope`, the facts); another death is a 200
     with `error_kind: prover_died` on the three routes that report a failed run in their result
@@ -318,7 +323,8 @@ by decision 1, the kill rule below.)
     `signal_9`, also when Poly/ML's line of the call makes the death a memory death),
     `gateway_killed_by` (the gateway JVM),
     `memory_cause` (`poly_ml_out_of_store`, `kernel_oom_kill`, `gateway_out_of_memory`, or
-    `unknown` for a kill whose sender the server cannot tell), `memory_record` and `call_ran`
+    `unknown`: the server cannot tell whether memory caused the end, as for a kill whose sender it
+    cannot tell or a reset's new prover that did not start), `memory_record` and `call_ran`
     (false when the prover had ended before the call ran: the answer says so and names no text
     of the call). A death 200 says no check of the text ran: its `used_sorry`, `oracles` and
     `failed_proofs` are null. The theory entry, the fill POST and the tip Sledgehammer answer the
@@ -382,8 +388,54 @@ by decision 1, the kill rule below.)
 - **Kept-run bound.** A run kept by an incremental `PUT …/document` that outlives
   `ISABELLE_KEEP_MAX_S` is stopped by a reset of that session's document, leased or not (owner,
   decision B-23).
-- **Known limits** (the round's stopping rule: a rare or platform-hidden case is written down
-  here, and nothing is built for it):
+- **Known limits.** This is the one list (CLAUDE.md points here). The stopping rule: a rare or
+  platform-hidden case is written down here, and nothing is built for it.
+  - **The wait of a reset or create whose new prover dies while it loads its theories.** Isabelle's
+    `use_theories` watches no phase: it ends the wait only by its own watchdog, 600 s after the
+    last status change (`headless_watchdog_timeout`). The reset then reports success with a dead
+    prover, and the load's own check tells the judged death, after about 609 s. This races the
+    server's budget for the reset (`ISABELLE_TIMEOUT_SESSION_CREATE` + grace, 610 s): when that
+    runs out first, the call answers `session_poisoned` (`discarded`, `new_session`). A create
+    waits the same way and holds the create turn meanwhile. The owner, 2026-11-26: "if it turn
+    out to be not rare we can still fix it later". To see whether it is rare, look in the server
+    log for `load_document finished … execution_time=6xx` followed by "prover died", or a reset or
+    create that waits about 600 s. The fix would tie Isabelle's own `progress.stopped` to the
+    session's end in IPS's Scala.
+  - **A prover killed before its start-up handshake** (the usual case of a reset's new prover
+    killed while it starts): Isabelle records "Session startup failed" with return code 127, not
+    the prover's exit, and does not expose the real code. The answer is the reset's start failure
+    above, `memory_cause: unknown`, with the OOM-kill count's rise said as a fact.
+  - **The resets outside the memory hooks** answer their start failure as `session_poisoned`
+    ("state unknown"; `state` and `retry` are right): the new lease's owed reset (before the
+    hooked call), and the fill split pass's undo and strict resets. The sweep's kept-run reset
+    gets the JVM's error, logs it and keeps the session (by reading, its next death scan reads
+    the old prover's record).
+  - **A sighting inside the kernel's kill.** A sighting whose count read falls after the kernel
+    raised the OOM-kill count and whose `/proc` reads fall before the kernel queued its SIGKILL
+    (two adjacent statements of the kernel's kill, microseconds) takes the risen count, and that
+    death is told as a kill the kernel did not count. A prover whose leader thread is a zombie
+    while its other threads run, or a `/proc` with no `SigPnd`/`ShdPnd`, gives no sighting: the
+    window stays at the last sighting (wider, never narrower). A call that ends while its prover
+    is dying answers as a living call, and the next call tells the death.
+  - **A read-only route during the gateway's replacement.** A read in flight while the server
+    replaces the gateway (its JVM still running) answers `session_poisoned` (state unknown); the
+    next call's 404 names the gateway.
+  - **The pid not known yet.** A session whose pid is not known (after every reset, until the
+    next hooked call that is not a read, or the sweep, reads it): the snapshot reads (command at
+    line, goals, hover, definition, the checkpoints, rollback) answer the dead prover's last
+    snapshot (200) until the sweep finds the death through the pid Scala kept (at most one sweep
+    interval); until then the state and subgoal reads answer 502 `backend_error` with Scala's
+    timeout text, and the diagnostic a timed-out 200 whose `retry: larger_timeout` is false in
+    that window.
+  - **Poly/ML's exit cut short by a kill.** Poly/ML's memory exit words followed by a kill by
+    signal 9 with no OOM-kill count rise (an operator, or a kernel whose count cannot be read) is
+    no memory exit (Poly/ML's own ends with code 1): a death, `memory_cause: unknown`. The "since
+    the call began" window would miss it too.
+  - **Two sessions, one gateway kill.** Each session's end is judged against its own last
+    sighting, so two sessions on one killed gateway can read the kill differently (one sighted
+    after the count rose, one before).
+  - **A create killed while it starts** holds the create turn until its wait ends (above), and the
+    sweep's own kept-run reset of a dead prover stalls that sweep the same way.
   - a kept run whose prover dies between calls is answered from the lines since that prover
     started, but cannot be checked live: Isabelle hides process exit from Isabelle/ML;
   - the routes that read only the server's own records or the JVM's document model (`GET` the
@@ -391,19 +443,9 @@ by decision 1, the kill rule below.)
     reaches the prover, or the sweep (so a dead session's `source` text is not lost);
   - a gateway JVM out of memory but still running, with a call in flight: that call answers
     `session_poisoned` (state unknown) until the gateway is replaced;
-  - a session whose pid is not known yet (after every reset, until the next hooked call that is
-    not a read, or the sweep, reads it): the snapshot reads (command at line, goals, hover,
-    definition, the checkpoints, rollback) answer the dead prover's last snapshot (200) until the
-    sweep finds the death through the pid Scala kept (at most one sweep interval);
   - a chunk whose prover printed Poly/ML's line, lived, and whose rollback then failed answers
-    `session_poisoned`; the memory line is not named;
-  - a whole-document load (or the fill POST's load, or any reset) whose new prover is killed
-    while it starts: when the start fails at once, the answer is the reset's start failure above
-    (`memory_cause: unknown`: Isabelle records 127, not the kill); when the prover is killed while
-    it loads its theories, Isabelle's `use_theories` waits on, and the call answers only when the
-    reset's budget runs out (`ISABELLE_TIMEOUT_SESSION_CREATE` + grace, 610 s), with the judged
-    death (both seen live in the prover-death round; a fix would be in the Scala backend, outside
-    this design);
+    `session_poisoned`; the memory line is not named; a memory error whose undoing reset does not
+    start its new prover loses Poly/ML's line the same way;
   - a step that returns between Poly/ML's "Run out of store" and its exit gets the living memory
     error (503 `rolled_back`: the prover lived when it answered), and the next call is told the
     death; both answers are true at their time;
@@ -412,17 +454,12 @@ by decision 1, the kill rule below.)
   - the prover's start is the server's stamp, a little after the real start: a line printed in
     that gap is not part of its life (a prover is not out of store while it starts);
   - two OOM-count windows: the living memory error and big-step compare with the last facts the
-    server read, a death with the prover's last sighting alive. A sighting of a dying prover is
-    no sighting, so a kernel kill seen while its victim exits is still told as the kernel's. One
-    gap is left: a sighting whose count read falls after the kernel raised the count and whose
-    `/proc` reads fall before the kernel queued its SIGKILL (two adjacent statements of the
-    kernel's kill, microseconds) takes the risen count, and that death is told as a kill the
-    kernel did not count;
-  - in the permissive mode a theory's own ML can print Poly/ML's words on its prover's stderr
-    (where a theory can forge its verdict anyway): a line printed in the call reads as that call's
-    memory error, and printed exit words read as a memory death when the prover then exits with
-    code 1; followed by a kill they are no memory exit (Poly/ML's own ends with code 1). The
-    strict mode refuses ML.
+    server read, a death with the prover's last sighting alive (above);
+  - **the permissive mode's forged Poly/ML words**: a theory's own ML can print Poly/ML's words on
+    its prover's stderr (where a theory can forge its verdict anyway): a line printed in the call
+    reads as that call's memory error, and printed exit words read as a memory death when the
+    prover then exits with code 1; followed by a kill they are no memory exit (Poly/ML's own ends
+    with code 1). The strict mode refuses ML.
   A big-step build keeps its own rule: a build the kernel killed (exit 137 or −9, or Isabelle's
   build log recording 137) is 503 `memory_pressure` (§7).
 

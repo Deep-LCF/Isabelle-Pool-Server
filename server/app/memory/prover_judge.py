@@ -118,7 +118,7 @@ class Verdict:  # pylint: disable=too-many-instance-attributes
     killed_by: Optional[str] = None  # "signal_9": the session's prover was killed
     gateway_killed_by: Optional[str] = None  # "signal_9": the gateway JVM was killed
     memory_cause: Optional[str] = None  # poly_ml_out_of_store | kernel_oom_kill |
-    #                                     gateway_out_of_memory | unknown
+    #   gateway_out_of_memory | unknown (the server cannot tell whether memory caused the end)
     facts: Dict[str, Any] = dataclasses.field(default_factory=dict)
 
     def fields(self) -> Dict[str, Any]:

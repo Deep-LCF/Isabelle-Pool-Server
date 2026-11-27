@@ -20,8 +20,9 @@ and leaves the choice to the caller; nothing here (or anywhere in the MCP) repea
 A step whose prover ran out of memory answers the memory 503 with ``state`` ``rolled_back``
 (a document load: ``reset``): the advice says what the call left; the error is that call's own
 (no other session's work stops). The first line follows ``state`` (re-audit MCP3-2):
-``discarded`` (the prover died after Poly/ML's out-of-store line: the session is gone; the MCP
-drops it, so the next call starts a new one), ``unknown``, and ``unchanged`` (nothing ran).
+``discarded`` (the prover died of memory by its records, Poly/ML's own out-of-store exit or a kill
+by signal 9 while the kernel's OOM-kill count rose: the session is gone; the MCP drops it, so the
+next call starts a new one), ``unknown``, and ``unchanged`` (nothing ran).
 
 Which memory ran out (owner decision 3, Part B, 2026-11-21): the server's memory answers (the
 503 ``memory_pressure`` of a step, chunk, load, ``enter_theory``, fill POST or big-step; 409

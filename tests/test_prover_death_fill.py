@@ -1,6 +1,6 @@
 """The fill job and a dead or starved prover (``docs/MEMORY.md``, "A prover's death"): a helper
 whose prover died in its load is discarded, not pooled; a load that timed out carries the memory
-facts as fields (owner, 2026-11-26, decision 4); the Isar retry's own memory error is the row's;
+facts as fields; the Isar retry's own memory error is the row's;
 a split-pass reload that timed out ends the pass."""
 from __future__ import annotations
 

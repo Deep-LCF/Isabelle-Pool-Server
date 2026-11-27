@@ -56,7 +56,7 @@ def test_a_memory_death_found_before_the_call_keeps_the_cap_advice() -> None:
 
 
 def test_a_kept_runs_memory_death_end_to_end(api: Any, monkeypatch: Any) -> None:
-    """The server's answer of ATTACK3's kept run, worded by the MCP."""
+    """The server's answer for a kept run that died of memory between calls, worded by the MCP."""
     world = W.World()
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS)

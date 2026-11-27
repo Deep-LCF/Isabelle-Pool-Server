@@ -1,6 +1,6 @@
-"""The kill rule's window (``docs/MEMORY.md``, "A prover's death"; owner, 2026-11-26, decision
-1): a kill by signal 9 is a memory death only when the cgroup's OOM-kill count rose since the
-prover was last seen alive. The count of each sighting is kept on the session's prover state: at
+"""The kill rule's window (``docs/MEMORY.md``, "A prover's death"): a kill by signal 9 is a
+memory death only when the cgroup's OOM-kill count rose since the prover was last seen alive.
+The count of each sighting is kept on the session's prover state: at
 the session's start, at each hooked call's start and end, and at each sweep. So a kernel kill
 between calls (the usual victim: the ``oom_score_adj`` ranking puts idle sessions first) is told
 as memory, and an OOM kill of another process while this prover lived is not this prover's."""

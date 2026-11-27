@@ -217,15 +217,18 @@ _ORACLES = ("The facts the text added that rest on an oracle, with the oracles' 
 
 
 #: The fields of a prover found ended (``memory.prover_judge``); null otherwise.
-PROVER_KILLED_BY = ("'signal_9' when the session's own prover was killed by signal 9; else null "
-                    "(a gateway's kill is gateway_killed_by).")
+PROVER_KILLED_BY = ("'signal_9' when the session's own prover was killed by signal 9 (its "
+                    "recorded return code 137, whatever the verdict); else null (a gateway's kill "
+                    "is gateway_killed_by).")
 PROVER_GATEWAY_KILLED_BY = ("'signal_9' when the gateway JVM, which holds every session, was "
                             "killed by signal 9 and the session's prover ended with it; else null.")
 PROVER_MEMORY_CAUSE = ("Why the prover's end counts as memory: 'poly_ml_out_of_store' (Poly/ML's "
                        "own out-of-store record), 'kernel_oom_kill' (a kill by signal 9 with the "
                        "cgroup's OOM-kill count risen since the prover was last seen alive), "
-                       "'gateway_out_of_memory'; 'unknown' for a kill by signal 9 whose sender "
-                       "the server cannot tell (no memory error); null otherwise.")
+                       "'gateway_out_of_memory'; 'unknown' when the server cannot tell whether "
+                       "memory caused the end (a kill by signal 9 whose sender it cannot tell, or "
+                       "a reset's new prover that did not start; no memory error); null "
+                       "otherwise.")
 PROVER_MEMORY_RECORD = ("'unreadable' when the server could not read the prover's memory record "
                         "(Poly/ML's out-of-store lines), so it cannot tell whether the end was "
                         "memory; else null.")

@@ -1,8 +1,8 @@
 """A gateway's end and the sessions on it (``docs/MEMORY.md``, "A prover's death"): the sweep
 checks the gateway before it judges any prover, so each session's 404 and each fill job names the
 gateway; a gateway that ran out of memory ends a fill job ``stopped_by: memory_error``,
-``memory_scope: gateway`` (owner, 2026-11-26, decision 3); the gateway's kill by signal 9 follows
-the same kill rule as a prover's (decision 1)."""
+``memory_scope: gateway``; the gateway's kill by signal 9 follows the same kill rule as a
+prover's."""
 from __future__ import annotations
 
 import asyncio

@@ -120,7 +120,8 @@ external pressure hold the memory, stop and tell the user. The memory answers
 say `retry: unknown` with no time (owner decision M3): whether and when to call
 again is the caller's choice, and neither MCP server ever repeats a call by
 itself. A call whose prover ran out of memory says what it left (`state:
-rolled_back`, a document load `reset`, a prover that died after Poly/ML's out-of-store line
+rolled_back`, a document load `reset`, a prover that died of memory by its records (Poly/ML's
+own out-of-store exit, or a kill by signal 9 while the kernel's OOM-kill count rose)
 `discarded`: the session is gone and the MCP drops it, so the next call starts a new one); the
 error is that call's own, no other session's work stops; `memory_state` is the tier. Each memory answer (the 503 `memory_pressure`; 409 `bigstep_busy` for its memory check; 409 `heap_busy`) also says which memory ran out, `memory_scope`: `prover_cap` (this call's own prover reached its ML heap cap while the server had room: the same text fails again, so change it or split it; the advice then names no release), `container` (the server as a whole ran out: the call may work once memory frees; read `memory_status()` / `isabelle_memory_status()` first), or `unknown`. It carries the prover's last probe (`heap_mb`, `rss_mb`, `probe_age_s`, each may be null) and `check`, which names `memory_status()` / `isabelle_memory_status()`. That tool shows the server's `admission` (would it admit a new session for each field, or a build, on its reading now, and why not: `pool_full`, `host_floor` or `memory`), as facts. `admission` is about a new session or a build only: a call on a session you hold is never refused for memory, except a Sledgehammer call, which starts no solver while memory is critical (503 `memory_pressure`), and no fact says that the call's text fits in memory. Nothing names a time to wait.
 At `warning` / `critical` every result carries a `memory_reminder`;

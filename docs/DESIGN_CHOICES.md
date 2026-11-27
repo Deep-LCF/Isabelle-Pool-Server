@@ -692,6 +692,28 @@ the answers differ.
 - *Decision 5, "all 13":* the death check on state, subgoals, the facts, diagnostic, command at
   line, goals, hover, definition, `sledgehammer_at`, checkpoint save, restore and rollback.
 
+**The fixes round's decisions (owner, 2026-11-26; `claude-work/2026-11-26-plan-prover-death-fixes/`):**
+- *The compromise set:* "This is too rare, if it turn out to be not rare we can still fix it
+  later. So teh comprimise is good to go". Each fix removes a second decision path or stays in the
+  one judge; the Scala fix of the 609 s wait (Isabelle's `progress.stopped`) and the resets outside
+  the memory hooks are known limits (`docs/MEMORY.md` §8). *Alternative:* the full set now (the
+  forecast: a new loop on the reset path is likely). *Why:* the stopping rule.
+- *Q1, "keep stricter life window":* Poly/ML's exit line counts over the prover's life only when
+  the prover then exits with Poly/ML's own code 1, or with an end Isabelle could not read; the
+  forged message (permissive ML, then a kill) is the life window's first hole, and the
+  switch-back stays as the owner left it. *Alternative:* switch back to "since the call began".
+  *Why:* code 1 is how Poly/ML and Isabelle record a memory exit; the switch-back would bring back
+  a kept run's memory death told as "Return code: 1".
+- *D3, "a":* a reset whose new prover did not start is `prover_died`, "the reset's new prover did
+  not start", with `memory_cause: "unknown"`; the field's meaning widens to "the server cannot
+  tell whether memory caused the end", and a rise of the OOM-kill count during the call is said
+  as a fact, never as a memory error. *Alternative:* `memory_cause: null`. *Why:* null reads as
+  "not memory", which the server cannot know (Isabelle records 127 there, not the exit).
+- *D4, "a":* the LSP fill tool's timed-out load is worded only: the load timed out after the
+  tool's fixed budget (`ISABELLE_MCP_LSP_LOAD_TIMEOUT`), which the tool cannot raise, and the agent
+  can shorten or split the file or ask the operator. *Alternative:* a `load_timeout` parameter on
+  the tool (a feature). *Why:* no new tool surface in a closed fix round.
+
 ## 3. How the server works (report v2, Appendix E; moved here 2026-10-27)
 
 The technical report keeps the client's view (its Section 4) and points here for the mechanism.

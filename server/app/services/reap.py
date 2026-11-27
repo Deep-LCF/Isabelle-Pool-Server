@@ -42,7 +42,7 @@ def ended_job(manager: Any, sid: Any, why: str, verdict: Optional[Verdict] = Non
     FILLEND6-5, FILLEND7-4): the session's fill job's last state as ``fill_job``, as
     ``fill_rows.ended_record`` gives it (G18, FILL4-1), or nothing without a job. Read before the end forgets the job;
     the caller binds the record to the session's lease (the reaper's close re-checks the judged
-    lease under the pool's lock, ``judged``; END8-4). ``verdict``: the judged end of the session's
+    lease under the pool's lock, ``judged``). ``verdict``: the judged end of the session's
     prover or gateway; a memory end marks a running job ``memory_error`` first
     (``FillJobMixin.mark_job_memory_error``), so its record says so."""
     job = manager.fill_status(sid) if hasattr(manager, "fill_status") else None
