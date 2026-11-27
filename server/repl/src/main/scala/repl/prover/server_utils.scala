@@ -8,7 +8,7 @@ import isabelle._
  *  process and start/stop individual headless sessions on it (via
  *  Server_Commands, with reflective access to Server.Context). `start_session`'s
  *  `dirs` adds session ROOT directories (like `isabelle build -d`) so a session
- *  can start on a USER HEAP (heap-pool model — Stage 3). Shared infrastructure
+ *  can start on a USER HEAP (heap-pool model). Shared infrastructure
  *  used only by [[Session_Manager]]; neither MCP workflow touches it directly. */
 object Server_Utils {
   private def withServerContext(
@@ -64,7 +64,7 @@ object Server_Utils {
         val args = Server_Commands.Session_Start.Args(
           // preferences = "": a session starts from Isabelle's defaults plus IPS's own
           // options, never from $ISABELLE_HOME_USER/etc/preferences, which may set
-          // skip_proofs, quick_and_dirty or auto tools and so change a verdict (REPL-33).
+          // skip_proofs, quick_and_dirty or auto tools and so change a verdict.
           build = Server_Commands.Session_Build.Args(
             session = field, preferences = "", options = options, dirs = dirs)
         )

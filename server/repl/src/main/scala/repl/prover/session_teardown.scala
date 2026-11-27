@@ -16,8 +16,8 @@ import scala.collection.mutable
  *  terminated. Those threads stay alive and reference the session, and through its
  *  manager the whole `Document.State` (every command result of every loaded
  *  theory). The session can never be collected, and a second `stop()` blocks for
- *  ever (its phase is now `Shutdown`, which `stop()` waits on). Observed on the
- *  deployment 2026-11-11: the gateway heap stayed full with no session registered.
+ *  ever (its phase is now `Shutdown`, which `stop()` waits on). Observed on a
+ *  deployment: the gateway heap stayed full with no session registered.
  *
  *  `force` does the part of `stop()` that did not run. The session members are
  *  private, so it reaches them by reflection (names as compiled from Isabelle2026's

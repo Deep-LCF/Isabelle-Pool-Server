@@ -10,8 +10,8 @@ import scala.jdk.CollectionConverters._
  *  [[ReplBackend]] instances — one per HTTP-server session, all in this ONE
  *  JVM. Shared infrastructure serving both MCP workflows. */
 object ReplBackendGateway {
-  /** Functional liveness probe for the "Timer already cancelled" wedge
-   *  (docs/ISSUES.md Bug 9): schedule a no-op on the JVM-global Event_Timer.
+  /** Functional liveness probe for the "Timer already cancelled" wedge:
+   *  schedule a no-op on the JVM-global Event_Timer.
    *  A wedged timer throws IllegalStateException at schedule time, so this
    *  answers false instead of 500ing — letting the Python side distinguish
    *  a wedged-but-alive JVM from a healthy one and trigger crash recovery. */
@@ -24,9 +24,9 @@ object ReplBackendGateway {
 
      A thread that dies of an OutOfMemoryError leaves its session broken for good:
      when it is `Isabelle.Session.manager`, the session can neither work nor be
-     stopped normally. On 2026-11-11 such sessions kept the heap full, so the JVM
-     spent its CPU in GC and every new session start hung, while the liveness probe
-     still answered true. Once a thread has died of an OutOfMemoryError (or a
+     stopped normally. Such sessions keep the heap full, so the JVM spends its CPU
+     in GC and every new session start hangs, while the liveness probe would still
+     answer true. Once a thread has died of an OutOfMemoryError (or a
      session start failed with one), `alive` answers false, and the Python side
      replaces the gateway (`_ensure_gateway` / the cleanup sweep). */
 
@@ -140,8 +140,8 @@ object ReplBackendGateway {
 }
 
 object Gateway_App {
-  /** The per-start Py4J auth token (REPL-28, decision D16) and IPS's settings arrive as one
-   *  JSON line on stdin (REPL-34, owner V1; `Repl_Settings`), read before anything else:
+  /** The per-start Py4J auth token and IPS's settings arrive as one
+   *  JSON line on stdin (`Repl_Settings`), read before anything else:
    *  this process's environment holds only `HOME`, `PATH`, `USER` / `LOGNAME` and the
    *  gateway marker, so a prover it starts can expand no secret. The line is never
    *  printed: stdout goes to gateway-jvm.log. */

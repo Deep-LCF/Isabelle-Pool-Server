@@ -19,15 +19,14 @@ object Repl_Session {
   val SETTLE_BUDGET_MS: Long =
     Repl_Settings.get("ISABELLE_REPL_SETTLE_TIMEOUT").flatMap(_.toLongOption).getOrElse(60L) * 1000L
 
-  /** Caller-facing texts (owner, 2026-11-17: say why, the state, and whether a retry helps). */
+  /** Caller-facing texts: each says why, the state, and whether a retry helps. */
   val NOT_ENTERED_ROLLBACK = "no theory is entered, so there is nothing to roll back"
   val NOTHING_TO_ROLL_BACK = "there is no step to roll back (none since the theory was entered)"
   val ROLLBACK_PAST_LOAD =
     "the last edit is a document load, which rollback does not undo; send the earlier text " +
       "with PUT …/document instead"
   /** Checkpoint ids, unique for the JVM's life: a reset's fresh session never reuses one, so an
-   *  old id can never name a newer checkpoint (caller-reporting G8; per-session counters
-   *  restarted at 0). `valid` admits only issued ids (docs/ISSUES.md Bug 22 / REPL-4); whether
+   *  old id can never name a newer checkpoint. `valid` admits only issued ids; whether
    *  this theory holds one is `Thy_Info.has_saved_state`. */
   object State_Ids {
     private var count: EnvStateID = 0L
@@ -72,7 +71,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String],
   /** This wrapper's PIDE session (its prover's statistics stream and pid: Heap_Watch). */
   def pide_session: Session = session
 
-  /* Poly/ML's out-of-store lines (round 2 fixes F2; EVAL_D8b L9). At its heap cap Poly/ML prints
+  /* Poly/ML's out-of-store lines. At its heap cap Poly/ML prints
    * "Run out of store - interrupting threads" (and, if it cannot recover, "Failed to recover")
    * on the prover's stderr, which the PIDE session posts to `syslog_messages`. A client's text
    * cannot write there (only ML code could, which the strict mode refuses). The newest
@@ -143,8 +142,8 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String],
       edits.map(edit => (node_name.getOrElse(current_thy_node_name), edit))
     )
 
-  /** Requested imports outside the context of this session (docs/ISSUES.md
-   *  Bug 25). A node's context comes from the session's wrapper theory
+  /** Requested imports outside the context of this session. A node's context
+   *  comes from the session's wrapper theory
    *  (`helper_thy`, emulated as the node's only import by Edit_Utils
    *  .get_thy_header_edits); the imports in its own header only gate loading.
    *
@@ -153,12 +152,12 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String],
    *  heap base's import graph (`loaded_theories`, `all_preds`). Every name is
    *  resolved as Isabelle resolves an import (`Resources.import_name`) and a
    *  session-qualified global theory is identified with its global name
-   *  (`HOL.Complex_Main` is `Complex_Main`, `HOL.Main` is `Main`; review 83baa0a
-   *  B1). A requested name is judged when it resolves into the heap graph or is
+   *  (`HOL.Complex_Main` is `Complex_Main`, `HOL.Main` is `Main`). A requested
+   *  name is judged when it resolves into the heap graph or is
    *  qualified by a known session; an unqualified unknown name (a project
    *  theory) is not judged. Nothing is judged when the ancestry cannot be
    *  completed: the only line returned is then `?unjudged: <why>`, which the
-   *  server logs (review 5a4ff3a S1). `session_theories` (the acquisition-time
+   *  server logs. `session_theories` (the acquisition-time
    *  names) are the roots only when the wrapper node is not in the document.
    *  Otherwise returns the requested spellings that are judged and not covered. */
   def uncovered_imports(
@@ -242,7 +241,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String],
   }
 
   /** Wait (bounded) for the node to settle without printing any command's messages:
-   *  rollback reports no other command's output (D9, O2). */
+   *  rollback reports no other command's output. */
   def settle_current_node(budget_ms: Long): Boolean =
     current_thy_info.forall(_ =>
       Document_Utils.output_node_results(session, current_thy_node_name, Int.MaxValue, budget_ms))
@@ -268,7 +267,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String],
         thy_info.last_insertion_offset)).getOrElse("")
 
   /** The most recent insertion continues a token the earlier text left open
-   *  (Document_Utils.continues_earlier_token; round 3 review IR-40). */
+   *  (Document_Utils.continues_earlier_token). */
   def last_insertion_continues_token: Boolean =
     current_thy_info.exists(thy_info =>
       Document_Utils.continues_earlier_token(session, current_thy_node_name,
@@ -343,7 +342,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String],
       case None    => Document_Utils.fill_check_not_run("no theory entered")
     }
 
-  /** Isabelle's record of every fact the theory stores (Q3; the fill job's final check). */
+  /** Isabelle's record of every fact the theory stores (the fill job's final check). */
   def fact_records(budget_ms: Long): String =
     current_thy_info match {
       case Some(_) => Document_Utils.fact_records_json(session, current_thy_node_name, budget_ms)
@@ -386,7 +385,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String],
   ): (Boolean, List[String], List[String]) =
     Document_Utils.overlay_query(session, current_thy_node_name, host, print_fn, args, budget_ms)
 
-  /** True when the current document has the theory's own `end` (block depth, REPL-36;
+  /** True when the current document has the theory's own `end` (block depth;
    *  a block's `end` does not count). A successful `end` implies NO proof is open, and after `end`
    *  there is no theory context: a command appended past it never executes (parsed
    *  without a theory context — "missing theory context"). Backend_Probes uses this
@@ -445,7 +444,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String],
     current_thy_info.forall(_ =>
       Document_Utils.output_command_at_offset(session, current_thy_node_name, offset, budget_ms))
 
-  /** INCREMENTAL whole-document replacement (jEdit-style file sync, Phase B1):
+  /** INCREMENTAL whole-document replacement (jEdit-style file sync):
    *  diff `new_text` against the node's CURRENT source (spliff, the same
    *  mechanism as Thy_Status.difference_edits / restore_state) and submit the
    *  difference as ONE PIDE edit, so PIDE re-processes only from the first
@@ -475,7 +474,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String],
       case Some(thy_info) if thy_info.header_processed =>
         val node_name = current_thy_node_name
         // an outdated snapshot is the previous version: no diff is computed from it; the
-        // caller falls back to a fresh reload (REPL-38)
+        // caller falls back to a fresh reload
         val read =
           try Right((Document_Utils.node_source(session, node_name),
                      Document_Utils.header_end_offset(session, node_name)))
@@ -519,7 +518,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String],
             catch { case ERROR(msg) => Repl_Output.add_error(msg); None }
           header_edits match {
             case Some(es) => Edit_Utils.edit_from_text_edit(text_edit) :: es
-            case None =>  // a rejected header wedged the theory (G9, G10; owner: both modes)
+            case None =>  // a rejected header would wedge the theory: undone, in both modes
               thy_info.rollback_last_text_edit_if_exists()
               Repl_Output.add_error(Repl_Session.HEADER_NOT_INSERTED)
               List()
@@ -548,7 +547,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String],
         }
     }
 
-  /** The loaded text is the base a rollback stops at (caller-reporting G5). */
+  /** The loaded text is the base a rollback stops at. */
   def seal_document_load(): Unit = current_thy_info.foreach(_.seal_as_load())
 
   /** Silently remove the most recent text edit, if any. Used to make the INSERTED
@@ -556,9 +555,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String],
    *  verify_chunk / step_chunk_report) leave no trace in the document or the rollback
    *  chain: the command is inserted and evaluated, its result is read, then this drops
    *  it. (The state queries — subgoals / facts / sledgehammer / proof state — are
-   *  overlays since 2026-09-30 and never insert anything; when they were `ML_val`
-   *  inserts, a missed discard left a trailing probe edit that user `rollback` peeled
-   *  first, needing two calls to undo one line.) Unlike `rollback_last_text_edit`,
+   *  overlays and never insert anything.) Unlike `rollback_last_text_edit`,
    *  this never writes to Repl_Output (safe to call outside `build_result`). */
   def discard_last_edit(): Unit =
     current_thy_info.foreach { thy_info =>
@@ -579,8 +576,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String],
   /** Restore checkpoint `state_id` in every entered theory. ALL-OR-NOTHING: false
    *  (and no edit applied) unless the id was issued by save_state AND every
    *  theory still holds it — an id is dropped by reset_to_fresh_base after an
-   *  incremental document replace (Repl_Session.replace_document), and unknown
-   *  ids used to restore nothing while reporting true (Bug 22 / REPL-4). */
+   *  incremental document replace (Repl_Session.replace_document). */
   def restore_state(state_id: EnvStateID): Boolean =
     if (!Repl_Session.State_Ids.valid(state_id)) false
     else if (!session_thys.values.forall(_.has_saved_state(state_id))) false
@@ -602,7 +598,7 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String],
     current_thy_info = None
     
     session_data = new_session_data
-    watch_store(new_session_data.session)  // the new prover's stderr too (F2)
+    watch_store(new_session_data.session)  // the new prover's stderr too
   }
   def stop(): Unit = session_manager.remove_session_async(session_data)
   

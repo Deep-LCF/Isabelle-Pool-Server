@@ -1,9 +1,9 @@
 /*  Isabelle Pool Server: `isabelle ips_global_theories`, the theory names Isabelle resolves to
-    a global theory (round 3 review IR-20; SRV-27).
+    a global theory.
 
     A big-step `theory_name` such as `Main`, `Complex_Main` or `Pure` names the library's
     global theory, not the submitted file: the build session's `theories "Main"` resolves to
-    HOL's `Main`, the file is never read, and the build answers success (live, both modes).
+    HOL's `Main`, the file is never read, and the build answers success (in both modes).
     The server reads this table once, from Isabelle's own `Sessions.Structure.global_theories`
     (Pure/Build/sessions.scala), and refuses those names; there is no list of ours to keep. */
 

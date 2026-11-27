@@ -20,7 +20,7 @@ case class Thy_Status(
     header_processed: Boolean = false,
     insertion_point: Int = 0,
     insertion_line: Int = 1,
-    load_base: Boolean = false  // the text came from a document load: rollback stops here (G5)
+    load_base: Boolean = false  // the text came from a document load: rollback stops here
 ) {
   def add_thy_header_tokens(tokens_to_add: List[Token]): Thy_Status =
     copy(accumulated_thy_header_tokens = accumulated_thy_header_tokens ::: tokens_to_add)
@@ -86,10 +86,9 @@ case class Thy_Status(
       val nca = nearest_common_ancestor(base_status)
       val insertions_base = insertions_from_ancestor(base_status, nca)
       val insertions_target = insertions_from_ancestor(this, nca)
-      // Shared sequential-edit conversion (Edit_Utils.diff_edits): the old
-      // per-op cumulative shift here had the same offset bug as the document
-      // sync path (Bug 18 / SYNC-1) — checkpoint restores across multi-hunk
-      // diffs could corrupt the node text.
+      // Shared sequential-edit conversion (Edit_Utils.diff_edits), the one the
+      // document sync path uses: a per-op cumulative shift here would corrupt the
+      // node text of a checkpoint restore across multi-hunk diffs.
       Edit_Utils.diff_edits(
         insertions_base.nn, insertions_target.nn,
         origin = nca.map(_.insertion_point).getOrElse(0))._1
