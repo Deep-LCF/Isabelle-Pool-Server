@@ -63,7 +63,7 @@ class GatewayLife:
         try:
             with _gateway_lock:
                 # If the gateway JVM died (e.g. OOM-killed under a sledgehammer
-                # burst) or is wedged alive (Bug 9: Event_Timer cancelled), its
+                # burst) or is wedged alive (its Event_Timer cancelled), its
                 # sessions are all invalid. Purge them and rebuild instead of
                 # leaving the server bricked with 500s.
                 if self.pool.gateway is not None and not self.pool.gateway.is_alive():
@@ -84,8 +84,7 @@ class GatewayLife:
                            field: str, tag: str) -> Any:
         """The Py4J factory call that starts one session backend (a worker thread),
         tagged with ``tag`` (backend_reaper.py). Sessions start one at a time:
-        the whole call holds the gateway lock. (The fork's parallel creation, its #1,
-        is a merge decision and is not part of this pick.)"""
+        the whole call holds the gateway lock."""
         with _gateway_lock:
             return _factory_call(self.pool.gateway, loaded_theories, session_dirs, field, tag)
 
@@ -125,7 +124,7 @@ class GatewayLife:
         with self.pool._lock:
             dead = list(self.pool._lru.values())
             oom_now = prover_records.oom_count(self.pool)
-            for sid, held in list(self.pool._lru.items()):  # a job's last state to its lease (FILLEND6-5)
+            for sid, held in list(self.pool._lru.items()):  # a job's last state to its lease
                 verdict = judge(Record(gateway_end="replaced", gateway_cause=cause,
                                        gateway_memory=memory, gateway_killed=killed,
                                        oom_before=held.prover.prover_end_state.oom_seen,

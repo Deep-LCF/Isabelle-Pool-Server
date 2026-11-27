@@ -1156,7 +1156,10 @@ nothing new (internal notes, 2026-11-13 impl).
 **Severity:** High (each path leaves a Poly/ML process running with no owner)
 **Status:** ✅ Resolved 2026-11-15 (tracker REPL-17, REPL-18, REPL-19, REPL-20, REPL-21,
 SRV-14; owner decision D8 (b)). Commits `e27159d` (fork PR #5 with #6, picked from the
-ZhichengHui fork as `f9b8bd4`, author Zhicheng Hui) and `c37ad09` (REPL-18 (c)).
+ZhichengHui fork as `f9b8bd4`, author Zhicheng Hui) and `c37ad09` (REPL-18 (c)). The fork's
+parallel session creation (its #1) was not picked: sessions start one at a time, the factory
+call holding the gateway lock; whether to take it is a merge decision (moved here from
+`sessions/gateway_life.py` on 2026-11-27).
 **Reviewed:** 2026-11-15, `REVIEW_IMPL_ROUND2.md` (the 38 commits `d087c48` to `898d42e`, plan steps S0–S18); its findings went into round 3 (Bugs 40–47).
 
 **Symptom:** provers kept running after their session was gone (live: leaked provers after a
