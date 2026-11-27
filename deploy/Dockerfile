@@ -70,7 +70,7 @@ ENV PATH=$ISABELLE_HOME/bin:$PATH
 
 # Python deps first (cached independently of source edits). pyproject.toml is
 # the single dependency list: install its runtime deps plus the `mcp` extra
-# (mcp<2: mcp 2.0 removed mcp.server.fastmcp); the dev/eval extras stay out of
+# (mcp<2: mcp 2.0 removed mcp.server.fastmcp); the dev extra stays out of
 # the image. Extracted with tomllib so this layer depends on pyproject.toml only.
 COPY pyproject.toml /app/pyproject.toml
 RUN python -m pip install --upgrade pip \

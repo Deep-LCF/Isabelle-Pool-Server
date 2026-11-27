@@ -42,8 +42,8 @@ docker-compose.yml
 archive/
 claude-work/
 examples/
-evaluation/results/
-evaluation/MCP-comparison/runs/
+# the evaluation has its own repository; data left in a checkout's evaluation/ stays out
+evaluation/
 docs/
 *.pdf
 *(temp)/

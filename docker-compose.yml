@@ -30,7 +30,6 @@ services:
       - ./logs:/app/logs                          # server and gateway logs
       - ./server/repl/lib:/app/server/repl/lib    # repl.jar (isabelle scala_build at gateway start)
       - ./server/repl/thys:/app/server/repl/thys  # wrapper theories, one per import set
-      - ./evaluation/training_metrics/results:/app/evaluation/training_metrics/results  # its --local-smoke runs here
       - isabelle_user_data:/root/.isabelle
     env_file:
       - .env
