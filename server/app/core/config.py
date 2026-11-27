@@ -264,7 +264,7 @@ class ReplSettings(_Settings):
         "probes after a report that Python passes to verify_chunk and PUT .../document. The "
         "Scala gateway reads it too.")
     SETTLE_TIMEOUT_S: Annotated[float, BeforeValidator(_gateway_whole)] = Field(
-        60.0, validation_alias="ISABELLE_REPL_SETTLE_TIMEOUT",
+        60.0, validation_alias="ISABELLE_REPL_SETTLE_TIMEOUT", examples=["60"],
         description="The settle wait (s) of a wait with no request timeout (a rollback). The "
         "Scala gateway reads it too (Repl_Session), in whole seconds.")
     LOCAL_FACTS_TIMEOUT_S: GatewayWhole = Field(
