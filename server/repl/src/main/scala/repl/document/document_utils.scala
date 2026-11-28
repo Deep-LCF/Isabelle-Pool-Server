@@ -256,15 +256,20 @@ object Document_Utils {
     result
   }
 
-  /** End offset (exclusive) of the node's theory-HEADER command (`theory …
-   *  begin` is ONE command span named "theory"), if the node has one. Used by
-   *  Repl_Session.replace_document to detect diffs that touch the header —
+  /** End offset (exclusive) of the node's theory HEADER text (`theory … begin`
+   *  is ONE command span named "theory"), WITHOUT any whitespace at the span's
+   *  end: the header ends at `begin`, and the blank lines after it belong to the
+   *  body as far as the header is concerned. None when the node has no header.
+   *  Used by Repl_Session.replace_document to detect diffs that touch the header —
    *  those are NOT applied incrementally (the caller falls back to reset). */
   def header_end_offset(session: Headless.Session, node_name: Document.Node.Name): Option[Text.Offset] = {
     val snapshot = current_node_snapshot(session, node_name)  // syntactic: no evaluation wait
     snapshot.node.command_iterator().toList
       .collectFirst { case (command, offset) if command.span.name == "theory" =>
-        offset + command.length
+        val source = command.source
+        var end = source.length
+        while (end > 0 && Character.isWhitespace(source.charAt(end - 1))) end -= 1
+        offset + end
       }
   }
 
