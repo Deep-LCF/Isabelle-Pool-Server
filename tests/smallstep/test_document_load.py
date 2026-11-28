@@ -6,7 +6,7 @@ from __future__ import annotations
 import concurrent.futures
 import uuid
 from types import SimpleNamespace
-from typing import Any, List
+from typing import Any, Dict, List
 
 import pytest
 from pydantic import ValidationError
@@ -27,9 +27,11 @@ from server.app.errors import (
     GatewayUnavailable,
     PoolExhausted,
     Retry,
+    SessionBusyError,
     SessionError,
     SessionGone,
     SessionNotFound,
+    SessionPoisoned,
     SessionStartError,
     State,
 )
@@ -38,7 +40,13 @@ from server.app.smallstep.import_coverage import HEADER_FAILED_PREFIX, as_header
 from server.app.smallstep.session import _Isabelle_Session
 
 from tests.header_fakes import gateway_json
-from tests.memory.test_memory_api import LEASE, SID, _Manager, _session, api
+from tests.memory.test_memory_api import (  # noqa: E402,F401  pylint: disable=unused-import,wrong-import-position
+    LEASE,
+    SID,
+    _Manager,
+    _session,
+    api,
+)
 
 
 # SRV-31 (round 3, U12 (a)-(c); IR-13a-c). No Isabelle: fakes only.
@@ -376,3 +384,127 @@ def test_g13_a_rejected_header_after_a_reset_says_the_document_is_empty() -> Non
     out = as_header_failed(exc, reset=True)
     assert out.state is State.RESET and "empty now" in str(out)
     assert as_header_failed(exc).state is State.UNCHANGED
+
+
+# The caller-reporting audit's round C3 (AUDIT.md): a fill job outlives its discarded session
+# (G18); a lost session ends the job as an error, not as a cancellation, and says whose session
+# it was (G19); every fill row has a reason (G30); a document load whose reset fails discards the
+# session and says so (G21).
+
+def test_g21_a_load_whose_reset_fails_discards_the_session() -> None:
+    from tests.smallstep.test_document_sync import _DOC_V1, _make_session  # pylint: disable=import-outside-toplevel
+
+    session = _make_session()
+    session.backend_used = True  # a used backend: the load resets first
+
+    def reset() -> None:
+        raise RuntimeError("Session start failed for session='HOL'")
+
+    session.backend.raw.reset = reset
+    with pytest.raises(SessionPoisoned, match="the load's reset failed: Session start failed"):
+        session.load_document(_DOC_V1, None, None, 30.0, False)
+    assert getattr(session, "poisoned", False) is True
+
+
+# The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
+# per finding, each failing before its fix. Live counterparts: tests/live/test_full_operation_live.py.
+# The evaluation side (F6, and G5's tests of F6 and F7) is in the evaluation repository.
+
+# ----- F14: enter_theory with imports on a theory that already holds text -------------------------
+
+def _entering(node: str) -> Any:
+    import uuid  # pylint: disable=import-outside-toplevel
+    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
+
+    from server.app.smallstep.session import _Isabelle_Session  # pylint: disable=import-outside-toplevel
+
+    ok = SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: '["ok"]', total_output=lambda: "",
+                         in_node=lambda: True, inserted=lambda: True, timed_out=lambda: False)
+
+    class _Raw:
+        def __init__(self) -> None:
+            self.node, self.steps = node, []
+
+        def enter_thy(self, name: str) -> Any:
+            return SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: "[]", total_output=lambda: "")
+
+        def get_source(self) -> Any:
+            return SimpleNamespace(total_output=lambda: self.node)
+
+        def step(self, text: str, budget_ms: int, rollback_failed: bool) -> Any:
+            self.steps.append((text, rollback_failed))
+            self.node += text
+            return ok
+
+    class _Backend:
+        def __init__(self) -> None:
+            self.raw = _Raw()
+
+        def submit(self, fn: Any) -> Any:
+            import concurrent.futures  # pylint: disable=import-outside-toplevel
+
+            fut: Any = concurrent.futures.Future()
+            try:
+                fut.set_result(fn())
+            except Exception as e:  # pylint: disable=broad-exception-caught
+                fut.set_exception(e)
+            return fut
+
+    return _Isabelle_Session(session_id=uuid.uuid4(), session_theories=["Main"], session_field="HOL",
+                             backend=_Backend(), dependency_key="k")
+
+
+def test_f14_a_fresh_theory_gets_its_header_rolled_back_on_failure_in_both_modes() -> None:
+    s = _entering("")
+    s.enter_thy("Foo", imports=["Main"])
+    assert s.backend.raw.steps == [("theory Foo imports Main begin", True)]
+
+
+def test_f14_the_same_header_again_is_a_no_op() -> None:
+    s = _entering("theory Foo imports Main begin")
+    s.enter_thy("Foo", imports=["Main"])
+    assert s.backend.raw.steps == []
+
+
+@pytest.mark.parametrize("node", ["theory Foo imports Main begin\nlemma a: True by simp",
+                                  'theory Foo imports "HOL-Library.Multiset" begin'])
+def test_f14_a_theory_that_holds_other_text_is_refused_before_anything_is_inserted(node: str) -> None:
+    from server.app.errors import Refused  # pylint: disable=import-outside-toplevel
+
+    s = _entering(node)
+    with pytest.raises(Refused) as exc:
+        s.enter_thy("Foo", imports=["Main"])
+    err = exc.value
+    assert err.status == 409 and err.error_word == "theory_already_begun", vars(err)
+    assert err.state == State.UNCHANGED and err.retry == Retry.CHANGE_INPUT, vars(err)
+    assert s.backend.raw.steps == [] and s.backend.raw.node == node
+
+
+# The pre-merge round after the re-audit (REVIEW_FULL_OPERATION_ROUND2.md §2, G1–G6), host side:
+# one section per item, each failing before its fix. Agent F's scenario tests and the missing
+# tests of G5 are in tests/test_full_operation_fixes.py; the arbiter's tests (G1's other half, G2)
+# are in the evaluation repository.
+
+def test_g6_a_reset_load_s_output_does_not_say_the_document_is_unchanged(api, monkeypatch) -> None:  # noqa: F811
+    """Re-audit z4 P1: a timed-out `report: false` load answered `state: reset`, but its `output`
+    (the step's own text) still ended "rolled back, the document is unchanged"."""
+    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
+
+    from server.app.core.config import Server  # pylint: disable=import-outside-toplevel
+    from tests.memory.test_memory_api import LEASE, SID, _Manager, _session  # pylint: disable=import-outside-toplevel
+
+    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", True)
+    s = _session()
+    step_output = ("proof (prove)\ngoal (1 subgoal):\n 1. True\ntheorem a: True\n*** Command timed out "
+                   "after 5000 ms (still running) — rolled back, the document is unchanged; retry with a "
+                   "larger timeout")
+    s.load_document = lambda *a, **k: SimpleNamespace(  # type: ignore[method-assign]
+        success=False, output=step_output, error="Command timed out after 5000 ms", timed_out=True,
+        inserted=True, in_node=False, execution_time=5.0)
+    s.last_chunk_report = None
+    body = api(_Manager(s)).put(f"/api/v1/sessions/{SID}/document", headers=LEASE, json={
+        "text": 'theory T imports Main begin\nlemma a: "True" by (sleep 9)', "timeout": 5,
+        "report": False}).json()
+    assert (body["state"], body["retry"]) == ("reset", "larger_timeout"), body
+    assert "unchanged" not in body["output"] and "empty" in body["output"], body["output"]
+    assert body["output"].startswith("proof (prove)"), body["output"]  # the rest is kept

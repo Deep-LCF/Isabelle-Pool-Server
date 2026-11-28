@@ -5,18 +5,11 @@ from __future__ import annotations
 
 from types import SimpleNamespace  # noqa: E402
 
-from server.app.fill import fill_final  # noqa: E402
+from server.app.fill import fill_final, fill_sorries as fs, fill_stages as st  # noqa: E402
 
-from tests import test_isolation_round as tir  # noqa: E402
+from tests.fill import test_fill_isolation as tir  # noqa: E402
 from tests.sorry_check.test_fill_lemmas import _ended_job
-from tests.test_round2_fixes6_a3 import (  # noqa: E402
-    NONE,
-    Sess,
-    clean,
-    cmd as rcmd,
-    run_job,
-    sorried,
-)
+from tests.fill.test_fill_row_model import NONE, Sess, clean, cmd as rcmd, run_job, sorried
 
 
 # The seventh round (round 2): the replacement round's re-audit findings, fixed test first
@@ -40,3 +33,19 @@ def test_a_late_result_that_is_no_proof_changes_nothing() -> None:
                                               target=SimpleNamespace(line=2)))
     assert job.lemmas is not None and job.final_check["document_holds_patched_text"] is True
     assert job.final_check["cause"] is None
+
+
+# The caller-reporting audit's round C3 (AUDIT.md): a fill job outlives its discarded session
+# (G18); a lost session ends the job as an error, not as a cancellation, and says whose session
+# it was (G19); every fill row has a reason (G30); a document load whose reset fails discards the
+# session and says so (G21).
+
+def test_g30_a_backend_step_error_is_the_row_s_reason() -> None:
+    step = fs._classify_step({"found": False, "error": "no command with index 9"})  # pylint: disable=protected-access
+    assert step.outcome == "error" and step.reason == "no command with index 9"
+
+
+def test_g30_a_probe_that_did_not_run_says_so() -> None:
+    result = SimpleNamespace(nitpick="", nitpick_text="")
+    assert st._probe_not_run(result, "timeout") == {}  # pylint: disable=protected-access
+    assert result.nitpick == "not_run" and "did not run (timeout)" in result.nitpick_text

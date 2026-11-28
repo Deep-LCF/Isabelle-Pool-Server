@@ -21,7 +21,7 @@ import pytest
 from mcp_servers.lsp import fill_tools
 from mcp_servers.lsp.fill_advice import shape
 from tests import prover_world as W
-from tests import test_prover_death_fill as tpf
+from tests.fill import test_fill_memory as tpf
 from tests.memory.test_memory_api import api  # noqa: F401  (fixture)
 
 #: The job's own prover died of memory in a sledgehammer step (the 404 record's fields).
@@ -117,7 +117,7 @@ def test_unknown_gets_no_words_of_a_call() -> None:
 def _own_death_404(api: Any, monkeypatch: Any, how: str) -> httpx.Response:  # noqa: F811
     """The job's own prover dies in its sledgehammer step; the status poll gets the 404."""
     from server.app.memory import prover_records  # noqa: PLC0415
-    from tests import test_fill_routes as tfr  # noqa: PLC0415
+    from tests.fill import test_fill_routes as tfr  # noqa: PLC0415
     from tests.memory.test_memory_api import FACTS  # noqa: PLC0415
     monkeypatch.setattr(prover_records, "EXIT_LINE_WAIT_S", 0.01)
     world = W.World()

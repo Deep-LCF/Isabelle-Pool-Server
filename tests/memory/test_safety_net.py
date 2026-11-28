@@ -28,7 +28,7 @@ from server.app.memory import memory_monitor as mm
 from server.app.memory import oom_ranking, safety_net
 from server.app.smallstep import session_ops
 from server.app.sessions.session_manager import SessionManager
-from tests import test_isolation_round as tir
+from tests.fill import test_fill_isolation as tir
 from tests.prover_fakes import prover_of
 from tests.psutil_fake import Proc, install
 

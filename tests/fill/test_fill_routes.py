@@ -5,30 +5,38 @@ interactive slot dependency uses the tier-aware slots. No Isabelle."""
 
 from __future__ import annotations
 
-import functools
-
 import asyncio
 import contextlib
+import functools
 import uuid
+from typing import Any, Dict
 
 import pytest
 from fastapi.testclient import TestClient
 
 from server.app.api.v1.deps import get_session_manager
-from server.app.main import app
+from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.errors import SessionBusyError
 from server.app.fill import fill_sorries as fs
-from server.app.smallstep import session_ops
-from server.app.memory.prover_records import ProverEndState
-from server.app.sessions.session_manager import SessionManager
-from server.app.automation.sledgehammer_slots import SledgehammerSlots
+from server.app.main import app
 from server.app.memory.atp_attribution import AtpAttribution
 from server.app.memory.memory_policy import MemoryPolicy
+from server.app.memory.prover_records import ProverEndState
+from server.app.sessions.session_manager import SessionManager
+from server.app.smallstep import session_ops
+
 from tests.prover_fakes import prover_of
 
+
 SID = "11111111-1111-1111-1111-111111111111"
+
+
 LEASE = {"X-Lease-Id": "lease-1"}
+
+
 TEXT = 'lemma a: "A" sorry\n'
+
+
 REPORT = {
     "success": True,
     "commands": [
@@ -535,3 +543,32 @@ def test_registry_pruned_when_the_session_closes():
         )
 
     asyncio.run(go())
+
+
+# The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
+# per finding, each failing before its fix. Live counterparts: tests/live/test_full_operation_live.py.
+# The evaluation side (F6, and G5's tests of F6 and F7) is in the evaluation repository.
+
+# ----- F12: a load's answer says what the load left, also without a report ----------------------
+
+def _verdict() -> Any:
+    from server.app.strict import strict_steps  # pylint: disable=import-outside-toplevel
+
+    return strict_steps.Verdict(used_sorry=False, oracles=[])
+
+
+@pytest.mark.parametrize("flags, report, want", [
+    ({"timed_out": True, "inserted": True, "in_node": False}, None, ("reset", "larger_timeout")),
+    ({"timed_out": False, "inserted": False, "in_node": False}, None, ("reset", "change_input")),
+    ({"timed_out": False, "inserted": True, "in_node": True}, None, ("kept", "change_input")),
+    ({}, {"timed_out": True, "commands": [{"i": 0}]}, ("reset", "larger_timeout")),
+    ({}, {"timed_out": False, "commands": []}, ("reset", "change_input")),
+    ({}, {"timed_out": False, "commands": [{"i": 0}]}, ("kept", "change_input")),
+])
+def test_f12_a_failed_load_says_what_it_left(flags: Dict[str, bool], report: Any, want: Any) -> None:
+    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
+
+    from server.app.api.v1.outcomes import document_outcome  # pylint: disable=import-outside-toplevel
+
+    result = SimpleNamespace(success=False, **{"timed_out": False, "inserted": False, "in_node": False, **flags})
+    assert document_outcome(False, _verdict(), None, report, False, result) == want

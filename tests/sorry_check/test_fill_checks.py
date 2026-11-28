@@ -10,7 +10,8 @@ from typing import Any
 
 from server.app.sorry_check import fill_checks, fill_lemmas  # noqa: E402
 
-from tests.test_round2_fixes6_a3 import NONE, Sess, clean, run_job, sorried  # noqa: E402
+from tests.fill.test_fill_row_model import clean, sorried
+from tests.fill.test_fill_row_model import NONE, Sess, clean, run_job, sorried  # noqa: E402
 
 
 # The seventh round (round 2): the replacement round's re-audit findings, fixed test first
@@ -67,3 +68,53 @@ def test_l9_a_reply_that_is_not_complete_is_read_as_not_complete() -> None:
 def test_c2_an_answer_that_says_not_checked_is_no_verdict() -> None:
     v = fill_checks.step_verdict({"checked": False, "skip_proof": False, "oracles": [], "rests_on": []})
     assert not v.proved and v.outcome == "error"
+
+
+# The row model under design A (round 2 fixes6 A3; owner, 2026-11-24, "Adapte A"; CONTRACT §1, §3).
+#
+# A row's verdict is its step's: the found proof is proved when Isabelle accepts it at its place and
+# its own closed theorem holds no oracle (the check's JSON, CONTRACT §1, parsed once in
+# ``fill_checks.step_verdict``). No row waits on another row: a proof that uses another target of the
+# job reads ``rests_on_sorry`` (that target still has ``sorry`` in the job's document). The final load
+# of ``patched_text`` re-reads no row; it says whether Isabelle accepts each kept proof where it now
+# stands (``confirmed``), and drops one it rejects, with Isabelle's error. Removed from every row:
+# ``depends_on``, ``may_rest_on``, ``lemma_rests_on``, ``final_check_refused``, the ``awaiting_check``
+# outcome and candidates.
+
+# --- the step verdict: one parse of the check's answer (CONTRACT §1) -------------------------------
+
+
+def test_a_proof_isabelle_accepts_with_no_oracle_is_proved() -> None:
+    v = fill_checks.step_verdict(clean())
+    assert v.proved and v.outcome == "proved" and v.rests_on == []
+
+
+def test_skip_proof_is_rests_on_sorry_and_names_the_sorried_theorems() -> None:
+    v = fill_checks.step_verdict(sorried("bad", "Foo.lem"))
+    assert not v.proved and v.outcome == "rests_on_sorry" and v.rests_on == ["Foo.lem", "bad"]
+    assert "bad" in v.why and "Foo.lem" in v.why
+
+
+def test_skip_proof_with_no_name_says_the_walk_cannot_name_it() -> None:
+    v = fill_checks.step_verdict(sorried())
+    assert v.outcome == "rests_on_sorry" and v.rests_on == []
+    assert "a sorry that Isabelle's record cannot name" in v.why and "which still contains" not in v.why  # ROW8-4
+
+
+def test_another_oracle_is_a_proof_that_names_it() -> None:
+    """Owner D3 (seventh round): Isabelle accepts it; the verdict names the oracle."""
+    v = fill_checks.step_verdict(clean(oracles=["Code_Evaluation.eval"]))
+    assert v.proved and v.outcome == "proved" and v.oracles == ["Code_Evaluation.eval"]
+
+
+def test_an_error_is_not_proved_and_keeps_isabelles_line() -> None:
+    v = fill_checks.step_verdict({"checked": False, "skip_proof": False, "oracles": [], "rests_on": [],
+                                  "error": "could not be read: Failed to finish proof"})
+    assert not v.proved and v.outcome == "error" and "could not be read: Failed to finish proof" in v.why
+
+
+def test_an_answer_without_the_q1_fields_is_no_proof() -> None:
+    """Fail closed: an answer that does not say ``skip_proof`` (an older backend) is not a verdict."""
+    for answer in ({"checked": True, "sorry": [], "proves": []}, None, "x", {"checked": True}):
+        v = fill_checks.step_verdict(answer)
+        assert not v.proved and v.outcome == "error"

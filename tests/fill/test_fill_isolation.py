@@ -5,25 +5,36 @@ item, each test failing before its fix. The fake is the reviewer's (verify J11):
 
 from __future__ import annotations
 
-import functools
-
+import asyncio  # noqa: E402
 import contextlib
+import functools
+import threading  # noqa: E402
 import time
 import uuid
-from typing import Any, Dict
+from typing import Any, Callable, Dict, List, Optional  # noqa: E402
 
 import pytest
 from fastapi.testclient import TestClient
 
 from server.app.api.v1.deps import get_heap_pool, get_session_manager
+from server.app.automation.sledgehammer_slots import SledgehammerSlots  # noqa: E402
+from server.app.fill import fill_sorries as fs  # noqa: E402
 from server.app.main import app
+from server.app.memory.atp_attribution import AtpAttribution  # noqa: E402
+from server.app.memory.memory_policy import MemoryPolicy  # noqa: E402
 from server.app.memory.prover_records import ProverEndState
-from server.app.sessions.session_manager import SessionManager
 from server.app.sessions.session_class import MemoryAwareSession
+from server.app.sessions.session_manager import SessionManager
+from server.app.smallstep import session_ops  # noqa: E402
+
 from tests.prover_fakes import prover_of
 
+
 A_TEXT = 'lemma secret_of_A: "A" sorry\n'
+
+
 B_TEXT = 'lemma b: "True" by simp\n'
+
 
 SORRY_REPORT = {
     "success": True,
@@ -34,6 +45,8 @@ SORRY_REPORT = {
          "range": {"start": {"line": 2, "col": 24}, "end": {"line": 2, "col": 29}}},
     ],
 }
+
+
 NO_SORRY_REPORT = {"success": True, "commands": [SORRY_REPORT["commands"][0]]}
 
 
@@ -112,76 +125,6 @@ def _acquire(client: TestClient, **extra: Any) -> Dict[str, Any]:
     return r.json()
 
 
-def _fill_and_wait(client: TestClient, sid: str, lease: str, text: str) -> Dict[str, Any]:
-    r = client.post(f"/api/v1/sessions/{sid}/fill_sorries",
-                    json={"text": text, "try0_s": 0, "nitpick_s": 0, "split": False},
-                    headers={"X-Lease-Id": lease})
-    assert r.status_code == 202, r.text
-    for _ in range(100):
-        st = client.get(f"/api/v1/sessions/{sid}/fill_sorries", headers={"X-Lease-Id": lease}).json()
-        if st["status"] in ("done", "cancelled", "error"):
-            return st
-        time.sleep(0.05)
-    raise AssertionError("job did not finish")
-
-
-# --- A1 (J11): a fill job ends with its lease ------------------------------------------------
-
-
-def test_a1_the_next_holder_never_reads_the_previous_holder_s_fill_job(world: Any) -> None:
-    sm, sess = world
-    with TestClient(app, raise_server_exceptions=False) as client:
-        a = _acquire(client)
-        sid, lease_a = a["session_id"], a["lease_id"]
-        assert sid == str(sess.session_id)
-        st = _fill_and_wait(client, sid, lease_a, A_TEXT)
-        assert st["status"] == "done" and "A_private_fact" in st["patched_text"]
-        assert client.post(f"/api/v1/sessions/{sid}/release",
-                           headers={"X-Lease-Id": lease_a}).status_code == 200
-        assert sm.fill.fill_job(sid) is None  # forgotten with the lease
-
-        b = _acquire(client)  # client B, the default reuse_dirty=True: the same session
-        hb = {"X-Lease-Id": b["lease_id"]}
-        assert b["session_id"] == sid and b["reused"] is True
-        got = client.get(f"/api/v1/sessions/{sid}/fill_sorries", headers=hb)
-        assert got.status_code == 404 and got.json()["error"] == "no_fill_job"
-        d = client.delete(f"/api/v1/sessions/{sid}/fill_sorries", headers=hb)
-        assert d.status_code == 200 and d.json() == {"cancelled": False, "status": "none"}
-
-
-def test_a1_a_post_with_no_sorry_forgets_the_older_job(world: Any) -> None:
-    _sm, _sess = world
-    with TestClient(app, raise_server_exceptions=False) as client:
-        a = _acquire(client)
-        sid, h = a["session_id"], {"X-Lease-Id": a["lease_id"]}
-        _fill_and_wait(client, sid, a["lease_id"], A_TEXT)
-        p = client.post(f"/api/v1/sessions/{sid}/fill_sorries", json={"text": B_TEXT}, headers=h)
-        assert p.status_code == 200 and p.json()["n"] == 0
-        g = client.get(f"/api/v1/sessions/{sid}/fill_sorries", headers=h)
-        assert g.status_code == 404 and "secret_of_A" not in g.text
-
-
-# --- A2 (J11b): the 404 session_gone gives the fill job to the holder's lease only -------------
-
-
-def test_a2_session_gone_gives_the_fill_job_only_to_the_lease_that_held_it(world: Any) -> None:
-    sm, sess = world
-    with TestClient(app, raise_server_exceptions=False) as client:
-        a = _acquire(client)
-        sid, lease_a = a["session_id"], a["lease_id"]
-        assert any(e["session_id"] == sid for e in client.get("/api/v1/sessions").json()["sessions"])
-        _fill_and_wait(client, sid, lease_a, A_TEXT)
-        assert sm.discard_dead(sess.session_id, reason="prover_died") is True
-        for path in (f"/api/v1/sessions/{sid}/fill_sorries", f"/api/v1/sessions/{sid}"):
-            other = client.get(path, headers={"X-Lease-Id": "not-a-lease"})
-            assert other.status_code == 404 and other.json()["error"] == "session_gone"
-            assert "fill_job" not in other.json() and "A_private_fact" not in other.text
-        own = client.get(f"/api/v1/sessions/{sid}/fill_sorries", headers={"X-Lease-Id": lease_a})
-        assert own.status_code == 404 and own.json()["error"] == "session_gone"
-        assert "A_private_fact" in own.json()["fill_job"]["patched_text"]  # G18 kept for the holder
-        assert lease_a not in str(sm.__dict__["_ended"])  # only a hash of the lease is kept
-
-
 # --- A3 (J-N1, owner's option (a)): a used session that goes to a new lease starts clean ------
 
 
@@ -190,132 +133,14 @@ def _put_document(client: TestClient, sid: str, lease: str, text: str) -> Any:
                       headers={"X-Lease-Id": lease})
 
 
-def test_a3_the_next_holder_sees_nothing_of_the_previous_holder(world: Any) -> None:
-    sm, sess = world
-    sess.save_checkpoint = lambda *a, **k: None  # type: ignore[method-assign]
-    sess.checkpoints[1] = time.time()  # A's checkpoint
-    sources: list = []
-
-    def get_source() -> Any:  # the document as the backend holds it: A's text until a reset
-        sources.append(sess.backend.resets)
-        return "" if sess.backend.resets else "theory T imports Main begin\n" + A_TEXT
-
-    sess.get_source = get_source  # type: ignore[method-assign]
-    with TestClient(app, raise_server_exceptions=False) as client:
-        a = _acquire(client)
-        sid, lease_a = a["session_id"], a["lease_id"]
-        _fill_and_wait(client, sid, lease_a, A_TEXT)  # A's load, history, report and fill job
-        assert sess.command_history and sess.last_chunk_report
-        assert client.post(f"/api/v1/sessions/{sid}/release",
-                           headers={"X-Lease-Id": lease_a}).status_code == 200
-
-        b = _acquire(client)  # the default reuse_dirty=True gives B the same session
-        hb = {"X-Lease-Id": b["lease_id"]}
-        assert b["session_id"] == sid and b["reused"] is True
-        h = client.get(f"/api/v1/sessions/{sid}/history", headers=hb)
-        assert h.status_code == 200 and h.json()["history"] == []
-        lr = client.get(f"/api/v1/sessions/{sid}/last_report", headers=hb)
-        assert lr.status_code == 404 and "secret_of_A" not in lr.text
-        info = client.get(f"/api/v1/sessions/{sid}", headers=hb).json()
-        assert info["commands_executed"] == 0 and info["checkpoints"] == 0
-        assert client.get(f"/api/v1/sessions/{sid}/fill_sorries", headers=hb).status_code == 404
-        src = client.get(f"/api/v1/sessions/{sid}/source", headers=hb)
-        assert src.status_code == 200 and "secret_of_A" not in src.text  # reset before the read
-        assert sess.backend.resets == 1 and sources == [1]
-        client.get(f"/api/v1/sessions/{sid}/source", headers=hb)
-        assert sess.backend.resets == 1  # owed once
-
-
-def test_a3_a_load_as_the_first_call_resets_once(world: Any) -> None:
-    """A whole-document load resets by itself: no second reset before it."""
-    sm, sess = world
-    loads: list = []
-
-    def load_document(text: str, *_a: Any, **_k: Any) -> Any:  # the reset path of a real load
-        from server.app.strict import strict_steps  # pylint: disable=import-outside-toplevel
-        loads.append(sess.backend.resets)
-        strict_steps.reset_document(sess, "the load's reset", unrun_safe=True)
-        sess.last_chunk_report = {"report": NO_SORRY_REPORT, "execution_time": 0.0, "timestamp": 0.0}
-        return type("R", (), {"success": True, "error": None, "output": ""})()
-
-    with TestClient(app, raise_server_exceptions=False) as client:
-        a = _acquire(client)
-        sid = a["session_id"]
-        _fill_and_wait(client, sid, a["lease_id"], A_TEXT)
-        assert client.post(f"/api/v1/sessions/{sid}/release",
-                           headers={"X-Lease-Id": a["lease_id"]}).status_code == 200
-        b = _acquire(client)
-        sess.load_document = load_document  # type: ignore[method-assign]
-        r = _put_document(client, sid, b["lease_id"], "theory T imports Main begin\n" + B_TEXT)
-        assert r.status_code == 200, r.text
-        assert loads == [0] and sess.backend.resets == 1  # the load's own reset, not two
-
-
-def test_a3_reuse_dirty_false_still_skips_a_used_session(world: Any) -> None:
-    sm, _sess = world
-    with TestClient(app, raise_server_exceptions=False) as client:
-        a = _acquire(client)
-        sid = a["session_id"]
-        client.get(f"/api/v1/sessions/{sid}/history", headers={"X-Lease-Id": a["lease_id"]})
-        assert client.post(f"/api/v1/sessions/{sid}/release",
-                           headers={"X-Lease-Id": a["lease_id"]}).status_code == 200
-    with sm._lock:  # pylint: disable=protected-access
-        assert sm._find_and_lease_session_locked(  # pylint: disable=protected-access
-            lease_id="B", theories=["Main"], field="HOL", reuse_dirty=False) is None
-
-
-# --- A4 (J-N2): every session end prunes the fill registry ------------------------------------
-
-
-def test_a4_a_gateway_restart_prunes_the_fill_registry(world: Any) -> None:
-    """A gateway restart ends every session, leased ones included: their jobs went nowhere."""
-    sm, sess = world
-    with TestClient(app, raise_server_exceptions=False) as client:
-        a = _acquire(client)
-        sid = a["session_id"]
-        _fill_and_wait(client, sid, a["lease_id"], A_TEXT)  # still leased: no release
-        assert sm.fill.fill_job(sid) is not None
-        sm.gateway_life.recover_locked()  # pylint: disable=protected-access
-        assert sess.session_id not in sm._lru  # pylint: disable=protected-access
-        assert sm.fill.fill_job(sid) is None
-
-
-def test_a4_an_eviction_prunes_the_fill_registry(world: Any) -> None:
-    """The reviewer's case: a job left in the registry when the session left the pool by an
-    eviction (here the lease ended without the manager's release, as no path does today)."""
-    sm, sess = world
-    with TestClient(app, raise_server_exceptions=False) as client:
-        a = _acquire(client)
-        sid = a["session_id"]
-        _fill_and_wait(client, sid, a["lease_id"], A_TEXT)
-    sess.release_lease()
-    from server.app.memory import memory_plan  # noqa: PLC0415
-    memory_plan.close_one(sm, sess.session_id, "evicted (test)", "memory")  # the relief's close
-    assert sess.session_id not in sm._lru  # pylint: disable=protected-access
-    assert sm.fill.fill_job(sid) is None
-
-
-# --- B5 (J1–J4): the fill status says what happened -------------------------------------------
-# The reviewer's minimal manager (a real FillJobs + the real tier-aware slots) and a fake session
-# whose probe, hammer and load answer from tables.
-
-import asyncio  # noqa: E402
-import threading  # noqa: E402
-from typing import Callable, List, Optional  # noqa: E402
-
-from server.app.fill import fill_sorries as fs  # noqa: E402
-from server.app.smallstep import session_ops  # noqa: E402
-from server.app.automation.sledgehammer_slots import SledgehammerSlots  # noqa: E402
-from server.app.memory.atp_attribution import AtpAttribution  # noqa: E402
-from server.app.memory.memory_policy import MemoryPolicy  # noqa: E402
-
-
 def _cmd(i: int, kind: str, line: int, col: int = 1) -> Dict[str, Any]:
     return {"i": i, "kind": kind, "line": line, "node_line": line + 1, "status": "ok",
             "range": {"start": {"line": line + 1, "col": col}, "end": {"line": line + 1, "col": col + 5}}}
 
 
 ATOM = {"ok": True, "subgoals": 1, "goal": "A", "shape": "atom", "split": 1, "try0": ""}
+
+
 CONJ = {"ok": True, "subgoals": 1, "goal": "C & D", "shape": "conj", "split": 2, "try0": ""}
 
 
@@ -450,6 +275,8 @@ def _start(mgr: _FMgr, sess: _FSess, text: str, cmds: List[Dict[str, Any]], **kw
 
 
 THREE = 'lemma a: "A" sorry\nlemma b: "B" sorry\nlemma c: "C" sorry\n'
+
+
 THREE_CMDS = [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14), _cmd(2, "lemma", 2), _cmd(3, "sorry", 2, 14),
               _cmd(4, "lemma", 3), _cmd(5, "sorry", 3, 14)]
 
@@ -493,7 +320,11 @@ def test_b5_j2_a_target_skipped_for_its_budget_is_never_split() -> None:
 
 
 TWO = 'lemma a: "C & D"\n  sorry\nlemma b: "B"\n  sorry\n'
+
+
 TWO_CMDS = [_cmd(0, "lemma", 1), _cmd(1, "sorry", 2, 3), _cmd(2, "lemma", 3), _cmd(3, "sorry", 4, 3)]
+
+
 RELOAD = {"success": True, "commands": [
     _cmd(0, "lemma", 1), _cmd(1, "apply", 2), _cmd(2, "subgoal", 3), _cmd(3, "sorry", 3, 11),
     _cmd(4, "subgoal", 4), _cmd(5, "sorry", 4, 11), _cmd(6, "done", 5), _cmd(7, "lemma", 6), _cmd(8, "by", 7)]}
@@ -562,46 +393,6 @@ def test_b5_j4_current_stays_in_the_target_range_in_pass_two() -> None:
     seen = asyncio.run(go())
     assert all(cur < n for n, cur, _p in seen)
     assert any(p == 2 for _n, _c, p in seen)
-
-
-# --- B6 (J10): nothing changes the document under a running fill job --------------------------
-
-
-def test_b6_a_call_that_changes_the_document_is_refused_while_a_fill_job_runs(world: Any) -> None:
-    sm, sess = world
-    loads: list = []
-    plain_load = sess.load_document
-
-    def load_document(text: str, *a: Any, **k: Any) -> Any:
-        loads.append(text)
-        return plain_load(text, *a, **k)
-
-    def slow_hammer(*_a: Any, **_k: Any) -> Any:
-        time.sleep(0.4)
-        return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
-
-    sess.load_document = load_document  # type: ignore[method-assign]
-    sess.fill_queries.sledgehammer_at_command = slow_hammer  # type: ignore[method-assign]
-    with TestClient(app, raise_server_exceptions=False) as client:
-        a = _acquire(client)
-        sid, h = a["session_id"], {"X-Lease-Id": a["lease_id"]}
-        r = client.post(f"/api/v1/sessions/{sid}/fill_sorries",
-                        json={"text": A_TEXT, "try0_s": 0, "nitpick_s": 0, "split": False}, headers=h)
-        assert r.status_code == 202, r.text
-        put = _put_document(client, sid, a["lease_id"], "theory T imports Main begin\n" + B_TEXT)
-        assert put.status_code == 409 and put.json()["error"] == "fill_in_flight", put.text
-        assert put.json()["state"] == "unchanged" and put.json()["retry"] == "after_seconds"
-        step = client.post(f"/api/v1/sessions/{sid}/commands", json={"command": "lemma x: True"},
-                           headers=h)
-        assert step.status_code == 409 and step.json()["error"] == "fill_in_flight"
-        assert client.get(f"/api/v1/sessions/{sid}/history", headers=h).status_code == 200  # a read
-        assert loads == [A_TEXT]  # only the job's own load reached the document
-        for _ in range(100):
-            if client.get(f"/api/v1/sessions/{sid}/fill_sorries", headers=h).json()["status"] == "done":
-                break
-            time.sleep(0.05)
-        after = _put_document(client, sid, a["lease_id"], "theory T imports Main begin\n" + B_TEXT)
-        assert after.status_code != 409  # the job ended: the document is the client's again
 
 
 # --- B7 (J12): max_total_s is kept ------------------------------------------------------------

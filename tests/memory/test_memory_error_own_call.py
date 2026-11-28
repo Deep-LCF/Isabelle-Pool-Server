@@ -83,7 +83,7 @@ def test_the_next_call_on_the_same_session_runs_at_critical(api):
 def test_a_fill_steps_memory_error_at_critical_stops_nothing_else():
     """The job's own step that ran out of memory is that step's error row; the job goes on to its
     next sorry, as below critical, and no other work stops."""
-    from tests.test_fill_job import _JobMgr, _Session, _cmd  # noqa: PLC0415
+    from tests.fill.test_fill_job import _JobMgr, _Session, _cmd  # noqa: PLC0415
     cmds = [_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=11), _cmd(6, "lemma", 2),
             _cmd(8, "sorry", 2, col=11)]
     replies = {(2, 1): {"found": False, "error": "*** Out of memory", "results": []},
@@ -302,7 +302,7 @@ def test_b6_a1f_a_fill_steps_memory_error_below_critical_stops_no_other_job():
     import asyncio  # noqa: PLC0415
     import contextlib  # noqa: PLC0415
 
-    from tests.test_fill_job import _JobMgr, _Session, _cmd  # noqa: PLC0415
+    from tests.fill.test_fill_job import _JobMgr, _Session, _cmd  # noqa: PLC0415
     from tests.memory.test_memory_errors import _Job  # noqa: PLC0415
     mgr = _JobMgr()  # its memory facts say ok
     other_job = _Job()

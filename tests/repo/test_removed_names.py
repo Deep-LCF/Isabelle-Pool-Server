@@ -11,8 +11,10 @@ Two lists: the hand list below (the earlier rounds' names, the prototype's names
 in a commit, and a short list of removed wordings), and the list derived from the prover-death
 round's own deletions (``removed_names_derived.json``, written by ``removed_gate.py derive`` from
 git; its residual is stated in ``removed_gate.py``)."""
+
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 from pathlib import Path
@@ -20,9 +22,13 @@ from typing import Iterator, List, Tuple
 
 from tests.repo import removed_gate
 
+
 ROOT = Path(__file__).resolve().parents[2]
+
+
 DERIVED = json.loads((Path(__file__).parent / "removed_names_derived.json").read_text(
     encoding="utf-8"))
+
 
 REMOVED = [
     # ② the GC lever
@@ -58,6 +64,8 @@ REMOVED = [
     "_ips_end", "gateway_end_why", "HEDGED_KILL", "HEDGED_KILL_NO_COUNT", "HEDGED_GATEWAY_KILL",
     "GATEWAY_END",
 ]
+
+
 #: Removed calls and answers too generic to scan as one name (``died``, ``text``, ``noted``).
 REMOVED_SHAPES = [
     "memory_error.died(", "watch.begin(", "watch.after(", ".noted(", "fill_memory.text(",
@@ -72,10 +80,17 @@ REMOVED_SHAPES = [
     "A prover killed by signal 9 is a memory error",
     "killed by signal 9, what the kernel's OOM killer sends",
 ]
+
+
 PATTERN = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(n) for n in REMOVED) + r")(?![A-Za-z0-9_])")
 
+
 CODE_DIRS = ["server", "mcp_servers", "client", "examples", "deploy"]
+
+
 CODE_SUFFIXES = {".py", ".scala", ".ML", ".thy", ".sh", ".ipynb", ".yml", ".yaml", ".toml", ".md"}
+
+
 DOCS = ["docs/MEMORY.md", "CLAUDE.md", "AGENTS.md", "README.md", ".env.example",
         "docker-compose.yml", "pyproject.toml"]
 
@@ -105,3 +120,24 @@ def test_no_removed_memory_name_is_left() -> None:
 def test_no_derived_removed_name_is_back() -> None:
     hits = removed_gate.check(ROOT, DERIVED)
     assert not hits, "\n".join(f"{p}:{ln} {what}" for p, ln, what in hits)
+
+
+# The pre-merge round after the re-audit (REVIEW_FULL_OPERATION_ROUND2.md §2, G1–G6), host side:
+# one section per item, each failing before its fix. Agent F's scenario tests and the missing
+# tests of G5 are in tests/test_full_operation_fixes.py; the arbiter's tests (G1's other half, G2)
+# are in the evaluation repository.
+
+# ----- G1: the gate is removed (owner, 2026-11-19: "remove gate, its a failure") ----------------
+
+def test_g1_the_server_has_no_gate() -> None:
+    """The server half of G1; the arbiter's half is in the evaluation repository."""
+    from server.app.api.v1.schemas.execution_models import CommandResponse  # pylint: disable=import-outside-toplevel
+
+    problems = []
+    if "gate" in CommandResponse.model_fields:
+        problems.append("big-step's schema still has `gate`")
+    if (importlib.util.find_spec("server.app.services") is not None  # the package went too
+            and importlib.util.find_spec("server.app.services.gate_scan") is not None):
+        problems.append("services/gate_scan.py is still there")
+
+    assert not problems, problems

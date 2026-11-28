@@ -22,9 +22,9 @@ from server.app.fill import fill_cuts, fill_final, fill_results, fill_rows, fill
 from server.app.fill import fill_sorries as fs
 from server.app.fill.fill_ends import CheckCause, StoppedBy
 from server.app.automation.sledgehammer_slots import SlotWaitExpired
-from tests import test_isolation_round as tir
-from tests import test_round2_fixes6_a3 as a3
-from tests.test_isolation_round import FakeClock
+from tests.fill import test_fill_isolation as tir
+from tests.fill import test_fill_row_model as a3
+from tests.fill.test_fill_isolation import FakeClock
 
 C = tir._cmd  # pylint: disable=protected-access
 NONE = {"found": True, "subgoals": 1, "results": ["No proof found"]}
@@ -166,7 +166,7 @@ def test_c3_m10_a_split_reload_that_failed_cuts_the_split_with_load_failed() -> 
 
 
 def test_c3_m10b_a_split_reload_out_of_memory_cuts_the_split_with_memory_error() -> None:
-    from tests.test_round2_fixes4_b1 import _split_reload  # pylint: disable=import-outside-toplevel
+    from tests.fill.test_fill_memory import _split_reload  # pylint: disable=import-outside-toplevel
     _sess, job = _split_reload(tir._FMgr())  # pylint: disable=protected-access
     assert job.to_dict()["results"][0]["cut_by"] == "memory_error"
 
@@ -250,7 +250,7 @@ def test_c2_m8_the_deletes_404_is_read_for_the_requests_lease_not_the_sessions()
     import contextvars  # pylint: disable=import-outside-toplevel
     from server.app.api.v1.routes import fill as rf  # pylint: disable=import-outside-toplevel
     from server.app.smallstep import session_ops  # pylint: disable=import-outside-toplevel
-    from tests.test_round2_fixes3_a1 import _GoneMgr  # pylint: disable=import-outside-toplevel
+    from tests.fill.test_fill_end_record import _GoneMgr  # pylint: disable=import-outside-toplevel
     mgr = _GoneMgr()
     sess = tir._FSess()  # pylint: disable=protected-access
     sess.lease_id = "B"  # the next holder's

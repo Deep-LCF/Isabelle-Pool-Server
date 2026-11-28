@@ -22,12 +22,12 @@ import pytest
 
 from server.app.memory import prover_records
 from server.app.smallstep.internal_models import SmallStepExecuteResult
-from tests import test_isolation_round as tir
-from tests.test_fill_sorry_fix2 import _ans
+from tests.fill import test_fill_isolation as tir
+from tests.fill.test_fill_final import _ans
 from tests.memory.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
 from tests.memory.test_memory_errors import _Manager, _step, _undo_session
-from tests.test_round2_fixes3_a1 import _register
-from tests.test_round2_fixes4_b1 import NONE, STORE, _CriticalGone, _DyingSess, _until
+from tests.fill.test_fill_end_record import _register
+from tests.fill.test_fill_memory import NONE, STORE, _CriticalGone, _DyingSess, _until
 
 #: the pressure test's ballast text and the error Poly/ML gives for a too-large array
 BALLAST = "ML ‹val ips_garbage = length (List.tabulate (3000000, fn i => Int.toString i))›"

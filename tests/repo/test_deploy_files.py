@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any, Dict
 
 
 # SRV-32 (round 3, U15, first commit; IR-17, owner O11, O12): before the default becomes
@@ -41,3 +42,32 @@ def test_f5_the_turnkey_image_keeps_the_code_defaults_lease_age():
     for place in ("deploy/Dockerfile.export", ".env.example"):
         got = re.findall(r"ISABELLE_MAX_LEASE_AGE=(\d+)", (root / place).read_text())
         assert got and all(v == code for v in got), (place, got)
+
+
+# The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
+# per finding, each failing before its fix. Live counterparts: tests/live/test_full_operation_live.py.
+# The evaluation side (F6, and G5's tests of F6 and F7) is in the evaluation repository.
+
+# ----- F8: every documented `docker run` of the server is reachable, and on this host only -------
+
+def _docker_runs(path: Any) -> list:
+    """The `docker run` commands of a file: shell continuations (`\\`, and `\\\\` in a heredoc)
+    joined, and a comment block's lines joined (a command quoted across `#` lines)."""
+    import re  # pylint: disable=import-outside-toplevel
+
+    text = re.sub(r"\\{1,2}\n\s*", " ", path.read_text(encoding="utf-8"))
+    text = re.sub(r"\n#\s*", " ", text)
+    return [m.group(0) for m in re.finditer(r"docker run[^\n`]*", text)]
+
+
+def test_f8_the_turnkey_run_lines_listen_inside_and_publish_on_this_host() -> None:
+    from pathlib import Path  # pylint: disable=import-outside-toplevel
+
+    root = Path(__file__).resolve().parents[2]
+    files = [root / "deploy" / "export_turnkey.sh", root / "deploy" / "Dockerfile.export",
+             root / "docs" / "INSTALL_MANUAL.md"]
+    runs = [(f.name, r) for f in files for r in _docker_runs(f) if "8000" in r]
+    assert len(runs) >= 3, runs
+    for name, run in runs:
+        assert "ISABELLE_SERVER_HOST=0.0.0.0" in run, (name, run)  # else nothing reaches it
+        assert "-p 127.0.0.1:8000:8000" in run and " -p 8000:" not in run, (name, run)

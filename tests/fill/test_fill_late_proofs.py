@@ -1,8 +1,6 @@
-"""The seventh round's closing pass (owner, 2026-11-25: "a"): the four Mediums of the round's own
-new code that need no new rule (re-audit `claude-work/2026-11-25-review-round2-fixes7/REAUDIT.md`
-§3): FILL9-1 and FILL9-2 (late-proof paths), ENDMCP9-1 (the LSP's proved line for another
-oracle), RMVREC9-1 / FILL9-3 (D2's advice against a statement's names). Each test failed first;
-the reviewers' scratch tests (``SP/r9audit_FILL/``, ``SP/r9audit_RMVREC/``) inverted."""
+"""A proof that lands after the fill job's end rule: it never replaces a cause, it says why when it
+lands during the final load's wait, and it clears the document flag after a memory stop."""
+
 from __future__ import annotations
 
 import asyncio
@@ -13,12 +11,22 @@ from typing import Any
 import pytest
 
 from server.app.fill import fill_final, fill_stages
-from tests import test_isolation_round as tir
-from tests.test_fill_sorry_check import _CheckSess
-from tests.test_fill_sorry_fix2 import _ans
+
+from tests.fill import test_fill_isolation as tir
 from tests.sorry_check.test_fill_lemmas import GOAL
+from tests.fill.test_fill_sorry_check import _CheckSess
+from tests.fill.test_fill_final import _ans
+
+
+# The seventh round's closing pass (owner, 2026-11-25: "a"): the four Mediums of the round's own
+# new code that need no new rule (re-audit `claude-work/2026-11-25-review-round2-fixes7/REAUDIT.md`
+# §3): FILL9-1 and FILL9-2 (late-proof paths), ENDMCP9-1 (the LSP's proved line for another
+# oracle), RMVREC9-1 / FILL9-3 (D2's advice against a statement's names). Each test failed first;
+# the reviewers' scratch tests (``SP/r9audit_FILL/``, ``SP/r9audit_RMVREC/``) inverted.
 
 NONE = {"found": True, "subgoals": 1, "results": ["No proof found"]}
+
+
 C = tir._cmd  # pylint: disable=protected-access
 
 
@@ -108,52 +116,6 @@ def test_fill9_2_a_late_proof_after_nothing_was_needed_says_no_load_checked_it()
     assert "that load read" not in got["reason"] and got["document_holds_patched_text"] is False
 
 
-# ---- ENDMCP9-1: a lemma proved on another oracle is told so ----------------------------------------
-
-
-def test_endmcp9_1_a_lemma_proved_on_eval_is_named_with_its_oracle() -> None:
-    fill_advice = _lsp()
-    lemmas = [{"name": "ev", "line": 2, "verdict": "proved", "cause": None, "rests_on": [], "sorry_lines": [],
-               "oracles": ["holds_by_evaluation"], "error": None},
-              {"name": "c", "line": 4, "verdict": "proved", "cause": None, "rests_on": [], "sorry_lines": [],
-               "oracles": [], "error": None}]
-    body = {"status": "done", "lemmas": lemmas, "final_check": {"status": "confirmed", "cause": None}}
-    said = " ".join(fill_advice._lemma_advice(body, body["final_check"])[0])  # pylint: disable=protected-access
-    assert "no oracle" not in said
-    assert "holds_by_evaluation" in said and "`ev` (line 2" in said and "`c` (line 4)" in said
-
-
-def test_endmcp9_1_the_fill_tool_text_does_not_say_no_oracle() -> None:
-    _lsp()
-    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
-    src = " ".join(open(fill_tools.__file__, encoding="utf-8").read().split())
-    assert "no sorry and no oracle in its record" not in src, "the description contradicts D3"
-
-
-# ---- RMVREC9-1 / FILL9-3: D2's advice against each name a statement binds ---------------------------
-
-
-def test_rmvrec9_1_a_row_resting_on_one_name_of_a_proved_statement_is_told_call_again() -> None:
-    fill_advice = _lsp()
-    rows = [{"line": 9, "outcome": "rests_on_sorry", "rests_on": ["foo"], "confirmed": None}]
-    lemmas = [{"name": "foo, a, b", "line": 2, "verdict": "proved"}]
-    (line,) = fill_advice._sorry_advice(rows, lemmas)  # pylint: disable=protected-access
-    assert "this job proved foo" in line and "Prove those first" not in line
-
-
-def test_fill9_3_a_name_no_lemma_verdict_names_is_not_told_it_still_holds_sorry_for_sure() -> None:
-    """A local `have h` or a locale lemma `loc.x`: no lemma verdict carries that name, so the MCP
-    cannot tell whether this job proved it; the advice says what the row shows (it rests on h in
-    the submitted text) and both ways forward, never a flat "Prove those first"."""
-    fill_advice = _lsp()
-    rows = [{"line": 9, "outcome": "rests_on_sorry", "rests_on": ["h"], "confirmed": None}]
-    lemmas = [{"name": "outer", "line": 2, "verdict": "proved"}]
-    (line,) = fill_advice._sorry_advice(rows, lemmas)  # pylint: disable=protected-access
-    assert "submitted text" in line and "patched_text" in line
-    no_lemmas = fill_advice._sorry_advice(rows, None)  # pylint: disable=protected-access
-    assert no_lemmas and "submitted text" in no_lemmas[0]
-
-
 # ---- owner, 2026-11-25 ("a"): one rule for a late proof (CLOSE-1, CLOSE-2) ------------------------
 # A late proof always clears the lemma verdicts and the document flag; it becomes the cause only
 # when the record had none, and never replaces one.
@@ -211,38 +173,3 @@ def test_a_late_proof_with_no_cause_is_the_cause() -> None:
     none = _late({"status": "not_needed", "loads": 0, "reason": None, "cause": None,
                   "document_holds_patched_text": True, "note": "holds"}).final_check
     assert none["cause"] == "late_proof" and "no load checked it" in none["reason"]
-
-
-# ---- CLOSE-5: D2's advice for a split leaf -----------------------------------------------------------
-
-
-def test_close5_a_split_leaf_resting_on_a_target_this_job_proved_gets_the_d2_line() -> None:
-    _lsp()
-    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
-
-    def row(line: int, outcome: str, **kw: Any) -> Any:
-        r = {"index": line + 10, "line": line, "outcome": outcome, "method": None, "reason": None, "rests_on": [],
-             "tried": True, "cut_by": None, "confirmed": True, "stage": "hammer", "goal": None, "shape": None,
-             "split": None, "nitpick": None, "leaves": None, "per_subgoal": []}
-        r.update(kw)
-        return r
-
-    leaves = [{"leaf": 1, "outcome": "proved", "method": "by simp", "rests_on": [], "tried": True, "cut_by": None,
-               "confirmed": True},
-              {"leaf": 2, "outcome": "rests_on_sorry", "method": None, "rests_on": ["a"],
-               "reason": "it rests on a, which still contains sorry", "tried": True, "cut_by": None,
-               "confirmed": None}]
-    rows = [row(1, "proved", method="by simp", stage="try0"),
-            row(3, "split", method="apply (intro conjI)\nsubgoal by simp\nsubgoal sorry\ndone", stage="split",
-                split={"k": 2, "proved": 1}, leaves=leaves, reason="split into 2 leaves, 1 proved")]
-    lemmas = [{"name": "a", "line": 1, "verdict": "proved", "cause": None, "rests_on": [], "sorry_lines": [],
-               "oracles": [], "error": None},
-              {"name": "c", "line": 3, "verdict": "rests_on_sorry", "cause": None, "rests_on": [],
-               "sorry_lines": [5], "oracles": [], "error": None}]
-    body = {"status": "done", "n": 2, "done": 2, "filled": 1, "results": rows, "lemmas": lemmas,
-            "patched_text": "t", "error": None, "stopped_by": None, "stopping": False,
-            "final_check": {"status": "confirmed", "loads": 1, "reason": None, "cause": None,
-                            "document_holds_patched_text": True, "note": None}}
-    advice = fill_tools.shape(body, continuing=False)["advice"]
-    (line,) = [a for a in advice if "this job proved a" in a]
-    assert "3 (leaf 2)" in line

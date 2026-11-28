@@ -1,10 +1,7 @@
-"""The follow-up round to the isolation and results round (reviewer's brief 2026-11-20,
-``BUILDER_BRIEF_ISOLATION_ROUND2.md``), Parts A and C: one section per item, each test failing
-before its fix. The ISO tests are the reviewer's scratch tests (``reaudit_ISO``) with their
-assertions inverted; the fakes are the previous round's (``tests/test_isolation_round.py``: the
-real ``SessionManager``, a real ``MemoryAwareSession`` whose backend calls are faked). The route
-handlers are called directly, in one event loop, in the order the loop allows: FastAPI resolves
-the lease dependencies before the handler reaches ``run_op``, so other requests run between."""
+"""The isolation and results round (reviewer's brief 2026-11-20, Parts A and B): one section per
+item, each test failing before its fix. The fake is the reviewer's (verify J11): the real
+``SessionManager``, the real routes through FastAPI's ``TestClient``, a real
+``MemoryAwareSession`` whose backend calls are faked. No Isabelle, no server."""
 
 from __future__ import annotations
 
@@ -12,24 +9,76 @@ import asyncio
 import contextvars
 import threading
 import time
-from typing import Any, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 import pytest
 from fastapi.testclient import TestClient
 
 from server.app.api.v1 import deps
-from server.app.api.v1.routes import execution as exec_routes
-from server.app.api.v1.routes import fill as fill_routes
+from server.app.api.v1.routes import execution as exec_routes, fill as fill_routes
 from server.app.api.v1.schemas.execution_models import DocumentLoadRequest
 from server.app.api.v1.schemas.fill_models import FillSorriesRequest
 from server.app.errors import Refused, SessionLeaseError
 from server.app.main import app
-from server.app.smallstep import session_ops
 from server.app.sessions.session_manager import SessionManager
-from tests import test_isolation_round as tir
-from tests.test_isolation_round import world  # noqa: F401  pylint: disable=unused-import
+from server.app.smallstep import session_ops
+
+from tests.fill import test_fill_isolation as tir
+from tests.fill.test_fill_isolation import A_TEXT, B_TEXT, _acquire, _put_document, world
+from tests.fill.test_fill_isolation import world  # noqa: F401  pylint: disable=unused-import
+
+
+# --- B6 (J10): nothing changes the document under a running fill job --------------------------
+
+
+def test_b6_a_call_that_changes_the_document_is_refused_while_a_fill_job_runs(world: Any) -> None:
+    sm, sess = world
+    loads: list = []
+    plain_load = sess.load_document
+
+    def load_document(text: str, *a: Any, **k: Any) -> Any:
+        loads.append(text)
+        return plain_load(text, *a, **k)
+
+    def slow_hammer(*_a: Any, **_k: Any) -> Any:
+        time.sleep(0.4)
+        return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
+
+    sess.load_document = load_document  # type: ignore[method-assign]
+    sess.fill_queries.sledgehammer_at_command = slow_hammer  # type: ignore[method-assign]
+    with TestClient(app, raise_server_exceptions=False) as client:
+        a = _acquire(client)
+        sid, h = a["session_id"], {"X-Lease-Id": a["lease_id"]}
+        r = client.post(f"/api/v1/sessions/{sid}/fill_sorries",
+                        json={"text": A_TEXT, "try0_s": 0, "nitpick_s": 0, "split": False}, headers=h)
+        assert r.status_code == 202, r.text
+        put = _put_document(client, sid, a["lease_id"], "theory T imports Main begin\n" + B_TEXT)
+        assert put.status_code == 409 and put.json()["error"] == "fill_in_flight", put.text
+        assert put.json()["state"] == "unchanged" and put.json()["retry"] == "after_seconds"
+        step = client.post(f"/api/v1/sessions/{sid}/commands", json={"command": "lemma x: True"},
+                           headers=h)
+        assert step.status_code == 409 and step.json()["error"] == "fill_in_flight"
+        assert client.get(f"/api/v1/sessions/{sid}/history", headers=h).status_code == 200  # a read
+        assert loads == [A_TEXT]  # only the job's own load reached the document
+        for _ in range(100):
+            if client.get(f"/api/v1/sessions/{sid}/fill_sorries", headers=h).json()["status"] == "done":
+                break
+            time.sleep(0.05)
+        after = _put_document(client, sid, a["lease_id"], "theory T imports Main begin\n" + B_TEXT)
+        assert after.status_code != 409  # the job ended: the document is the client's again
+
+
+# The follow-up round to the isolation and results round (reviewer's brief 2026-11-20,
+# ``BUILDER_BRIEF_ISOLATION_ROUND2.md``), Parts A and C: one section per item, each test failing
+# before its fix. The ISO tests are the reviewer's scratch tests (``reaudit_ISO``) with their
+# assertions inverted; the fakes are the previous round's (``tests/test_isolation_round.py``: the
+# real ``SessionManager``, a real ``MemoryAwareSession`` whose backend calls are faked). The route
+# handlers are called directly, in one event loop, in the order the loop allows: FastAPI resolves
+# the lease dependencies before the handler reaches ``run_op``, so other requests run between.
 
 A_FULL = "theory T imports Main begin\n" + tir.A_TEXT
+
+
 B_FULL = "theory T imports Main begin\n" + tir.B_TEXT
 
 

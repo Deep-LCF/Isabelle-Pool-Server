@@ -114,7 +114,7 @@ def test_ir29_releasing_a_poisoned_session_discards_it(api: Any) -> None:  # noq
 
 
 def test_the_fill_job_names_a_poisoning(monkeypatch: pytest.MonkeyPatch) -> None:
-    from tests.test_fill_job import _cmd, _run_job, _Session  # pylint: disable=import-outside-toplevel
+    from tests.fill.test_fill_job import _cmd, _run_job, _Session  # pylint: disable=import-outside-toplevel
 
     monkeypatch.setattr(fill_sorries, "run_with_memory_hooks",
                         lambda call, sess, mgr: (None, ERROR_KIND_SESSION_POISONED))

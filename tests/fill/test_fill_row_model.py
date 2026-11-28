@@ -9,20 +9,28 @@ stands (``confirmed``), and drops one it rejects, with Isabelle's error. Removed
 ``depends_on``, ``may_rest_on``, ``lemma_rests_on``, ``final_check_refused``, the ``awaiting_check``
 outcome and candidates.
 """
+
 from __future__ import annotations
 
 import asyncio
 import time
 from typing import Any, Dict, List, Optional
 
-from server.app.sorry_check import fill_checks
 from server.app.fill.fill_ends import StoppedBy
-from tests import test_isolation_round as tir
+
+from tests.fill import test_fill_isolation as tir
+
 
 TERMINAL = ("done", "cancelled", "error")
+
+
 NONE = {"found": True, "subgoals": 1, "results": ["No proof found"]}
+
+
 #: the one list of the row fields the contract removed (§3, §4); the MCP test imports it (RMV8-6)
 REMOVED_ROW_FIELDS = ("depends_on", "may_rest_on", "lemma_rests_on", "prior", "final_check_refused")
+
+
 REMOVED = REMOVED_ROW_FIELDS + ("awaiting_check",)
 
 
@@ -94,46 +102,9 @@ def run_job(sess: Sess, text: str, cmds: List[Dict[str, Any]], **kw: Any) -> Any
 
 
 TWO = 'lemma a: "A" sorry\nlemma b: "B" sorry\n'
+
+
 TWO_CMDS = [cmd(0, "lemma", 1), cmd(1, "sorry", 1, 14), cmd(2, "lemma", 2), cmd(3, "sorry", 2, 14)]
-
-
-# --- the step verdict: one parse of the check's answer (CONTRACT §1) -------------------------------
-
-
-def test_a_proof_isabelle_accepts_with_no_oracle_is_proved() -> None:
-    v = fill_checks.step_verdict(clean())
-    assert v.proved and v.outcome == "proved" and v.rests_on == []
-
-
-def test_skip_proof_is_rests_on_sorry_and_names_the_sorried_theorems() -> None:
-    v = fill_checks.step_verdict(sorried("bad", "Foo.lem"))
-    assert not v.proved and v.outcome == "rests_on_sorry" and v.rests_on == ["Foo.lem", "bad"]
-    assert "bad" in v.why and "Foo.lem" in v.why
-
-
-def test_skip_proof_with_no_name_says_the_walk_cannot_name_it() -> None:
-    v = fill_checks.step_verdict(sorried())
-    assert v.outcome == "rests_on_sorry" and v.rests_on == []
-    assert "a sorry that Isabelle's record cannot name" in v.why and "which still contains" not in v.why  # ROW8-4
-
-
-def test_another_oracle_is_a_proof_that_names_it() -> None:
-    """Owner D3 (seventh round): Isabelle accepts it; the verdict names the oracle."""
-    v = fill_checks.step_verdict(clean(oracles=["Code_Evaluation.eval"]))
-    assert v.proved and v.outcome == "proved" and v.oracles == ["Code_Evaluation.eval"]
-
-
-def test_an_error_is_not_proved_and_keeps_isabelles_line() -> None:
-    v = fill_checks.step_verdict({"checked": False, "skip_proof": False, "oracles": [], "rests_on": [],
-                                  "error": "could not be read: Failed to finish proof"})
-    assert not v.proved and v.outcome == "error" and "could not be read: Failed to finish proof" in v.why
-
-
-def test_an_answer_without_the_q1_fields_is_no_proof() -> None:
-    """Fail closed: an answer that does not say ``skip_proof`` (an older backend) is not a verdict."""
-    for answer in ({"checked": True, "sorry": [], "proves": []}, None, "x", {"checked": True}):
-        v = fill_checks.step_verdict(answer)
-        assert not v.proved and v.outcome == "error"
 
 
 # --- a job: rows never wait ------------------------------------------------------------------------
@@ -266,7 +237,11 @@ def test_an_end_with_no_final_load_leaves_confirmed_null() -> None:
 # --- a split leaf the final load rejects -----------------------------------------------------------
 
 SPLIT = 'lemma s: "C & D" sorry\n'
+
+
 SPLIT_CMDS = [cmd(0, "lemma", 1), cmd(1, "sorry", 1, 18)]
+
+
 PASS2 = {"success": True, "commands": [cmd(0, "lemma", 1), cmd(1, "apply", 1, 18), cmd(2, "subgoal", 2),
                                        cmd(3, "sorry", 2, 9), cmd(4, "subgoal", 3), cmd(5, "sorry", 3, 9),
                                        cmd(6, "done", 4)]}

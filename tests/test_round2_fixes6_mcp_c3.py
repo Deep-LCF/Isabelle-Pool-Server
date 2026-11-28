@@ -98,9 +98,9 @@ def test_mcp7_5_the_server_s_budget_cut_rows_are_on_the_budget_line():
     """The server's own fill job: the first step uses the budget; the server writes ``cut_by:
     max_total_s`` on the two rows it never tried, and the LSP lists exactly those on the budget
     line (not as stopped, not by hand)."""
-    from tests import test_isolation_round as tir  # pylint: disable=import-outside-toplevel
-    from tests.test_fill_sorry_check import _CheckSess  # pylint: disable=import-outside-toplevel
-    from tests.test_isolation_round import FakeClock  # pylint: disable=import-outside-toplevel
+    from tests.fill import test_fill_isolation as tir  # pylint: disable=import-outside-toplevel
+    from tests.fill.test_fill_sorry_check import _CheckSess  # pylint: disable=import-outside-toplevel
+    from tests.fill.test_fill_isolation import FakeClock  # pylint: disable=import-outside-toplevel
     clock = FakeClock()
     none = {"found": True, "subgoals": 1, "results": ["No proof found"]}
 
@@ -136,7 +136,7 @@ def test_mcp7_5_the_real_delete_404_s_untried_rows_are_on_the_stop_line(monkeypa
     """The real DELETE route's 404 record (the session died of memory under the DELETE): the
     server writes ``tried: false`` and a ``cut_by`` on each row it never tried; the LSP's stop
     line lists exactly those rows, with the memory wording."""
-    from tests.test_round2_fixes5_c2 import _delete_route  # pylint: disable=import-outside-toplevel
+    from tests.fill.test_fill_delete_memory_death import _delete_route  # pylint: disable=import-outside-toplevel
     _sess, deleted, _other = _delete_route(monkeypatch)
     record = deleted.json()["fill_job"]
     untried = [r for r in record["results"] if r["tried"] is False]

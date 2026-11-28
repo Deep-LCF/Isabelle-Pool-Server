@@ -13,26 +13,48 @@ import uuid
 from typing import Any, Dict, List
 
 from server.app.smallstep import session_ops
-from tests import test_isolation_round as tir
+
+from tests.fill import test_fill_isolation as tir
+
 
 _cmd, _FSess, _FMgr, _start, CONJ, ATOM = tir._cmd, tir._FSess, tir._FMgr, tir._start, tir.CONJ, tir.ATOM  # pylint: disable=protected-access
+
+
 FakeClock = tir.FakeClock  # the deadline tests run on it (round 2 fixes E3)
 
+
 TWO = tir.TWO            # 'lemma a: "C & D"\n  sorry\nlemma b: "B"\n  sorry\n'
+
+
 TWO_CMDS = tir.TWO_CMDS
+
+
 RELOAD = tir.RELOAD      # the split pass's report: leaves hosted at 2 and 4, lemma b proved
 
+
 ONE = 'lemma a: "C & D"\n  sorry\n'
+
+
 ONE_CMDS = [_cmd(0, "lemma", 1), _cmd(1, "sorry", 2, 3)]
+
+
 RELOAD_ONE = {"success": True, "commands": [
     _cmd(0, "lemma", 1), _cmd(1, "apply", 2), _cmd(2, "subgoal", 3), _cmd(3, "sorry", 3, 11),
     _cmd(4, "subgoal", 4), _cmd(5, "sorry", 4, 11), _cmd(6, "done", 5)]}
+
+
 CONJ3 = {"ok": True, "subgoals": 1, "goal": "C & D & E", "shape": "conj", "split": 3, "try0": ""}
+
+
 ONE3 = 'lemma a: "C & D & E"\n  sorry\n'
+
+
 RELOAD3 = {"success": True, "commands": [
     _cmd(0, "lemma", 1), _cmd(1, "apply", 2), _cmd(2, "subgoal", 3), _cmd(3, "sorry", 3, 11),
     _cmd(4, "subgoal", 4), _cmd(5, "sorry", 4, 11), _cmd(6, "subgoal", 5), _cmd(7, "sorry", 5, 11),
     _cmd(8, "done", 6)]}
+
+
 NONE = {"found": True, "subgoals": 1, "results": ["No proof found"]}
 
 
@@ -183,22 +205,6 @@ def test_c2_an_isar_retry_skipped_by_the_deadline_says_so() -> None:
     print("\nC2 isar: calls", [c[1:] for c in sess.calls], "row:", row["outcome"], repr(row["reason"]))
     assert len(sess.calls) == 1  # the isar retry never ran
     assert row["outcome"] == "none" and "max_total_s" in str(row["reason"]) and "isar" in str(row["reason"])
-
-
-def test_c2_the_lsp_advises_calling_again_for_work_the_budget_cut() -> None:
-    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
-    tried = {"tried": True, "cut_by": None}  # C3 (fifth round)
-    body = {"status": "done", "n": 3, "done": 3, "filled": 1, "patched_text": "…", "results": [
-        {"line": 2, "outcome": "proved", "method": "by simp", "reason": None, **tried},
-        {"line": 5, "outcome": "none", "method": None, "stage": "split",
-         "reason": "split into 2 leaves: 1 tried, none proved; 1 not tried (max_total_s ran out)",
-         **tried, "cut_by": "max_total_s"},  # the field the LSP reads, not the reason's words
-        {"line": 8, "outcome": "none", "method": None, "reason": None, **tried},
-    ]}
-    advice = " ".join(fill_tools.shape(body, continuing=False)["advice"])
-    print("\nC2 LSP advice:", advice)
-    assert "prove by hand): line(s) [8]" in advice  # only the row that was tried and failed
-    assert "part of the work on line(s) [5]" in advice and "isabelle_fill_sorries again" in advice
 
 
 # --- C3 (FILL-4): the probe and the reload check the deadline once they hold the lock ---------

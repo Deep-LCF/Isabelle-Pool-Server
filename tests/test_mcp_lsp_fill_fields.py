@@ -21,8 +21,8 @@ import pytest
 from mcp_servers.lsp import fill_advice, fill_tools
 from mcp_servers.lsp.fill_advice import shape
 from tests import prover_world as W
-from tests import test_fill_routes as tfr
-from tests.test_fill_routes import api as fill_api  # noqa: F401  (fixture)
+from tests.fill import test_fill_routes as tfr
+from tests.fill.test_fill_routes import api as fill_api  # noqa: F401  (fixture)
 from tests.memory.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
 
 JOB_GATEWAY = {"status": "error", "n": 1, "done": 1, "results": [], "patched_text": "x",

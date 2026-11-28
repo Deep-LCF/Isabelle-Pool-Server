@@ -288,7 +288,7 @@ def test_srv34_nit_a_pid_that_changed_during_the_scan_is_not_judged(monkeypatch:
 
 def test_nit_a_slot_taken_for_a_step_that_never_started_is_released(monkeypatch: pytest.MonkeyPatch) -> None:
     from server.app.fill import fill_sorries  # pylint: disable=import-outside-toplevel
-    from tests.test_fill_job import _cmd, _JobMgr, _Session  # pylint: disable=import-outside-toplevel
+    from tests.fill.test_fill_job import _cmd, _JobMgr, _Session  # pylint: disable=import-outside-toplevel
 
     async def start_op(session: Any, fn: Any, wait_s: float, take_slot: Any = None) -> Any:
         await take_slot()  # the slot is taken ...

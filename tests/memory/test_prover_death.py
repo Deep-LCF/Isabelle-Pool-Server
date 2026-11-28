@@ -34,14 +34,16 @@ from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep.internal_models import ProofState, SmallStepExecuteResult
 from server.app.strict import strict_steps
 
-from tests import prover_world as W, test_fill_routes as tfr, test_isolation_round as tir
+from tests.fill import test_fill_routes as tfr
+from tests.fill import test_fill_isolation as tir
+from tests import prover_world as W
 from tests.prover_fakes import prover_of
-from tests.test_fill_sorry_fix2 import _ans
+from tests.fill.test_fill_final import _ans
 from tests.memory.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
 from tests.memory.test_prover_death_routes import Event, Prover, _manager, _session
 from tests.memory.test_memory_errors import _step
-from tests.test_round2_fixes3_a1 import _register
-from tests.test_round2_fixes4_b1 import NONE, STORE, _CriticalGone, _DyingSess, _until
+from tests.fill.test_fill_end_record import _register
+from tests.fill.test_fill_memory import NONE, STORE, _CriticalGone, _DyingSess, _until
 from tests.memory.test_memory_error_scope import _two_clients
 
 

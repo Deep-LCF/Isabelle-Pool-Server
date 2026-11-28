@@ -22,10 +22,10 @@ from typing import Any, Dict, List
 from server.app.fill import fill_rows, fill_splits
 from server.app.fill import fill_sorries as fs
 from server.app.fill.fill_ends import CheckCause, StoppedBy
-from tests import test_isolation_round as tir
-from tests.test_fill_sorry_check import _CheckSess, _hammer, _run_job
-from tests.test_fill_sorry_fix2 import _chain
-from tests.test_isolation_round import FakeClock
+from tests.fill import test_fill_isolation as tir
+from tests.fill.test_fill_sorry_check import _CheckSess, _hammer, _run_job
+from tests.fill.test_fill_final import _chain
+from tests.fill.test_fill_isolation import FakeClock
 
 C = tir._cmd  # pylint: disable=protected-access
 TERMINAL = ("done", "cancelled", "error")
@@ -240,7 +240,7 @@ def test_mcp6_3_the_jobs_own_exception_cuts_the_untried_rows_with_job_error() ->
 
 
 def test_every_row_and_every_leaf_carries_the_two_fields() -> None:
-    from tests import test_round2_fixes6_a3 as a3  # pylint: disable=import-outside-toplevel
+    from tests.fill import test_fill_row_model as a3  # pylint: disable=import-outside-toplevel
 
     def ham(s: Any, i: int, _g: int, _isar: bool) -> Any:
         return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]} if s.pass2 else NONE

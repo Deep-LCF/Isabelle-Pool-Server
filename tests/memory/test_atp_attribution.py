@@ -196,7 +196,7 @@ def test_cancelled_step_keeps_attribution_until_the_solvers_end(monkeypatch):
     executor future (the solvers) still runs; the attribution stays on the
     session until that future completes, then it is cleared and the slot
     released."""
-    from tests.test_fill_job import _cmd, _JobMgr, _Session
+    from tests.fill.test_fill_job import _cmd, _JobMgr, _Session
 
     from server.app.core.config import Memory
 

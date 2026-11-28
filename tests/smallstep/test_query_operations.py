@@ -20,8 +20,8 @@ from fastapi.testclient import TestClient
 
 from server.app.main import app
 from server.app.strict.diagnostic_guard import QUERY_OPERATIONS, is_query_operation
-from tests import test_isolation_round as tir
-from tests.test_isolation_round import world  # noqa: F401  pylint: disable=unused-import
+from tests.fill import test_fill_isolation as tir
+from tests.fill.test_fill_isolation import world  # noqa: F401  pylint: disable=unused-import
 
 REPO = Path(__file__).resolve().parents[2]
 ML = REPO / "server" / "repl" / "src" / "ml"

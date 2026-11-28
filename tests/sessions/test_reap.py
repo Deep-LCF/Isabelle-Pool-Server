@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from server.app.sessions.session_class import MemoryAwareSession
 
-from tests import test_fill_routes as tfr
+from tests.fill import test_fill_routes as tfr
 
 
 TERMINAL = ("done", "cancelled", "error")
@@ -158,7 +158,7 @@ def test_c1_a_later_session_of_the_sweep_is_judged_again_before_its_job_is_cance
 
 def _leased_session_with_old_activity() -> Any:
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
-    from tests import test_isolation_round as tir  # noqa: PLC0415
+    from tests.fill import test_fill_isolation as tir  # noqa: PLC0415
     sm = SessionManager()
     s = tir._session(sm)  # pylint: disable=protected-access
     s.acquire_lease("L1")
@@ -201,7 +201,7 @@ def test_c1_the_reapers_404_carries_the_jobs_last_state_for_its_lease():
     """A reaped lease's fill job ends with stopped_by "reap"; the holder's next call meets the 404
     session_gone, which carries that job's last state for its lease only (J11b), as a discard's
     404 does (the brief's C1: the fields on the 404 record too)."""
-    from tests import test_fill_routes as tfr  # noqa: PLC0415
+    from tests.fill import test_fill_routes as tfr  # noqa: PLC0415
     sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
 
     async def go() -> None:

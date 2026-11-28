@@ -18,7 +18,7 @@ from server.app.memory import memory_error, oom_ranking, prover_records, safety_
 from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: E402
 
-from tests import test_isolation_round as tir
+from tests.fill import test_fill_isolation as tir
 from tests.memory.test_memory_api import LEASE, SID, api  # noqa: E402,F401  (fixture)
 from tests.memory.test_memory_error_scope import STORE, _step, _two_clients, _with_store_line
 from tests.memory.test_safety_net import PROVER_A, _Sess, _kernel, client, proc  # noqa: E402,F401

@@ -37,8 +37,8 @@ import pytest
 pytest.importorskip("mcp")
 
 from mcp_servers.lsp import fill_advice, fill_tools  # noqa: E402  (after the mcp check)
-from tests import test_isolation_round as tir  # noqa: E402
-from tests.test_fill_sorry_fix2 import _ans, _chain  # noqa: E402
+from tests.fill import test_fill_isolation as tir  # noqa: E402
+from tests.fill.test_fill_final import _ans, _chain  # noqa: E402
 
 TERMINAL = ("done", "cancelled", "error")
 CALL_AGAIN = "call isabelle_fill_sorries again"

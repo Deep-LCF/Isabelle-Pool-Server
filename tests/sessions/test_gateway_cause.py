@@ -112,7 +112,7 @@ class _Dead:
 
 
 def test_the_cause_reaches_every_ended_sessions_why(monkeypatch):
-    from tests import test_isolation_round as tir  # noqa: PLC0415
+    from tests.fill import test_fill_isolation as tir  # noqa: PLC0415
     sm = SessionManager()
     s = tir._session(sm)  # pylint: disable=protected-access
     cause = "the gateway JVM ran out of memory (thread \"x\" died: java.lang.OutOfMemoryError)"
@@ -125,7 +125,7 @@ def test_the_cause_reaches_every_ended_sessions_why(monkeypatch):
 
 
 def test_the_cause_reaches_a_fill_jobs_record():
-    from tests import test_fill_routes as tfr  # noqa: PLC0415
+    from tests.fill import test_fill_routes as tfr  # noqa: PLC0415
     sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
 
     async def go() -> None:

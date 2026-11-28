@@ -12,7 +12,7 @@ import pytest
 pytest.importorskip("mcp")
 
 from mcp_servers.lsp import fill_advice  # noqa: E402
-from tests.test_round2_fixes5_c2 import _delete_route  # noqa: E402
+from tests.fill.test_fill_delete_memory_death import _delete_route  # noqa: E402
 from tests.test_round2_fixes5_mcp_c2 import AGAIN, CALL_AGAIN, _lsp, _through  # noqa: E402,F401  (fixture lsp)
 
 

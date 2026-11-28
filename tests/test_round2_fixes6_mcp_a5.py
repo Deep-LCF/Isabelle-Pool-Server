@@ -35,7 +35,7 @@ from mcp_servers.lsp import fill_tools  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 # The fields the contract removed (§3, §4): the MCP reads none of them.
-from tests.test_round2_fixes6_a3 import REMOVED_ROW_FIELDS  # noqa: E402  (the one list, RMV8-6)
+from tests.fill.test_fill_row_model import REMOVED_ROW_FIELDS  # noqa: E402  (the one list, RMV8-6)
 REMOVED_WORDS = REMOVED_ROW_FIELDS + ("awaiting_check", "assumptions")
 CALL_AGAIN = "call isabelle_fill_sorries again"
 

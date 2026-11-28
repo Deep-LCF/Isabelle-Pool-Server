@@ -4,16 +4,18 @@ before a build count in its time."""
 
 from __future__ import annotations
 
+import asyncio
+from typing import Any, Dict
+
 import pytest
 
 from server.app.core.config import Server
 
+from tests.memory.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
 from tests.memory.test_memory_error_own_call import KILL_THEORY, _bigstep
 from tests.memory.test_memory_error_scope import HONEST_FAIL, _big_mgr, _two_clients, _untouched
-from tests.test_isolation_round2_bigstep import _BigStepManager, fake_build  # noqa: F401  (fixture)
-from tests.memory.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
 from tests.memory.test_memory_errors import _Job, _Manager, _other, _step, _undo_session
-from tests.memory.test_memory_error_scope import _big_mgr, _two_clients, _untouched
+from tests.test_isolation_round2_bigstep import _BigStepManager, fake_build  # noqa: F401  (fixture)
 
 
 # Second fix round (BUILDER_BRIEF_ROUND2_FIXES2.md, 2026-11-23), Part B and C1: memory. The
@@ -243,3 +245,39 @@ def test_b6_mem4_3_a_build_at_its_own_provers_cap_is_a_failed_build(fake_build, 
     r = _bigstep(mgr, KILL_THEORY)
     body = r.json()
     assert r.status_code == 200 and body["success"] is False and body["retry"] == "change_input", body
+
+
+# The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
+# per finding, each failing before its fix. Live counterparts: tests/live/test_full_operation_live.py.
+# The evaluation side (F6, and G5's tests of F6 and F7) is in the evaluation repository.
+
+# ----- F9: a timed-out build is killed with its prover, which runs in a session of its own --------
+
+@pytest.mark.skipif(__import__("sys").platform == "win32", reason="POSIX process groups")
+def test_f9_a_killed_build_takes_its_detached_process_with_it() -> None:
+    import sys  # pylint: disable=import-outside-toplevel
+    from server.app.bigstep import build_verify  # pylint: disable=import-outside-toplevel
+    from server.app.core import process_tree  # pylint: disable=import-outside-toplevel
+
+    async def go() -> Any:
+        env, mark = build_verify.build_env()
+        # a stand-in build: a shell (the group leader) whose child leaves the group with setsid,
+        # as Isabelle's bash_process does for the build's Poly/ML process (a Python child, whose
+        # environment psutil reads on macOS too, where a system binary's is not readable)
+        proc = await asyncio.create_subprocess_exec(
+            "bash", "-c", '"$PY" -c "import os, time; os.setsid(); time.sleep(300)" & sleep 300',
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            env=dict(env, PY=sys.executable), start_new_session=True)
+        detached: list = []
+        for _ in range(50):
+            detached = [p for p in process_tree.marked(build_verify.BUILD_MARK_KEY, mark)
+                        if process_tree.pgid_of(p) not in (None, proc.pid)]
+            if detached:
+                break
+            await asyncio.sleep(0.1)
+        assert detached, "the stand-in never detached"
+        await build_verify.kill_build_tree(proc, mark=mark, reap_timeout=10.0)
+        return detached, [p for p in detached if process_tree.running(p)]
+
+    detached, alive = asyncio.run(go())
+    assert not alive, f"the detached process {alive} outlived the build's kill"
