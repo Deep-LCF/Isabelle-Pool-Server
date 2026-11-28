@@ -71,7 +71,7 @@ def test_mcp6_4_a_lost_answer_on_a_route_name_drops_no_theory():
     """Harmless, as the docstring says: ``lose_current`` with ``acquire`` or ``bigstep`` keeps
     the connection's theory and its record."""
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
-    from test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
+    from tests.test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
 
     class _Ctx:
         session = object()

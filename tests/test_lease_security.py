@@ -19,7 +19,7 @@ from server.app.core.config import Server
 from server.app.sessions.session_manager import SessionManager
 from tests.prover_fakes import prover_of
 from mcp_servers.lsp.pool import LspPool
-from test_mcp_lsp_server import FakeClient
+from tests.test_mcp_lsp_server import FakeClient
 
 
 # ----------------------------------------------------------------- fixtures

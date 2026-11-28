@@ -65,7 +65,7 @@ def _gone(record: Dict[str, Any], method: str) -> httpx.HTTPStatusError:
 @pytest.fixture(name="lsp")
 def _lsp():
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
-    from test_isolation_round_mcp import LspFake, _clear  # pylint: disable=import-outside-toplevel
+    from tests.test_isolation_round_mcp import LspFake, _clear  # pylint: disable=import-outside-toplevel
     pool, fake = lsp_server.pool, LspFake()
     saved = pool._client  # pylint: disable=protected-access
     pool._client = fake  # pylint: disable=protected-access
@@ -77,7 +77,7 @@ def _lsp():
 
 def _through(lsp, tmp_path, tool: str, record: Dict[str, Any]) -> Dict[str, Any]:
     """Open the file, start a job, then let ``tool`` meet the 404 with ``record``."""
-    from test_isolation_round_mcp import _thy  # pylint: disable=import-outside-toplevel
+    from tests.test_isolation_round_mcp import _thy  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     pool, fake = lsp
     f = _thy(tmp_path, "CG")

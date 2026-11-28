@@ -17,7 +17,7 @@ import uuid
 
 import pytest
 from types import SimpleNamespace
-from header_fakes import gateway_json
+from tests.header_fakes import gateway_json
 from pydantic import ValidationError
 
 from server.app.api.v1.serializers import parse_command_range as _parse_command_range

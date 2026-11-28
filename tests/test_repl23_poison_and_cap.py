@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import py4j.protocol
 import pytest
 from pydantic import ValidationError
-from test_memory_api import LEASE, SID, _Manager, _session, api  # noqa: F401  (fixture)
+from tests.test_memory_api import LEASE, SID, _Manager, _session, api  # noqa: F401  (fixture)
 
 from server.app.api.v1.schemas.execution_models import (
     ChunkVerifyRequest,

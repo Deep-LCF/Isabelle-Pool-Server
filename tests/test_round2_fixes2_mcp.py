@@ -20,9 +20,9 @@ import sys
 
 import httpx
 import pytest
-from test_isolation_round2_mcp import DocFake, _until
-from test_isolation_round_mcp import _clear, _thy
-from test_round2_fixes_mcp import (
+from tests.test_isolation_round2_mcp import DocFake, _until
+from tests.test_isolation_round_mcp import _clear, _thy
+from tests.test_round2_fixes_mcp import (
     CHILD,
     _child_env,
     _Ctx,
@@ -453,7 +453,7 @@ def test_e2_stepwise_drops_a_discarded_theory_session():
     theory session (Current and its registry entry), so the next call asks for enter_theory
     instead of answering session_gone; rollback drops it the same way."""
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
-    from test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
+    from tests.test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
 
     class _DiesChunk(_StepwiseFake):
         async def verify_chunk(self, sid, text, timeout=None, lease_id=None):
@@ -621,7 +621,7 @@ def test_a5_lsp_sledgehammer_without_resting_proofs_is_unchanged(tmp_path, doc):
 
 def test_a5_stepwise_sledgehammer_never_offers_a_proof_that_rests_on_sorry():
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
-    from test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
+    from tests.test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
 
     class _Sh(_StepwiseFake):
         async def sledgehammer(self, sid, timeout_s=30, lease_id=None):
@@ -721,7 +721,7 @@ def test_c2_a_cancel_that_meets_a_stopping_job_keeps_following_it(tmp_path, doc)
     stopping): the advice says it is ending; the binding keeps following the job (a read is not
     served from the job's text, the file is not loaded under it) until a poll sees it over."""
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
-    from test_isolation_round2_mcp import _start_job  # pylint: disable=import-outside-toplevel
+    from tests.test_isolation_round2_mcp import _start_job  # pylint: disable=import-outside-toplevel
     pool, _ = doc
     fake = _StoppingFake(polls=0)
     pool._client = fake  # pylint: disable=protected-access

@@ -19,7 +19,7 @@ import time
 
 import httpx
 import pytest
-from test_mcp_lsp_server import FakeClient
+from tests.test_mcp_lsp_server import FakeClient
 
 pytest.importorskip("mcp")
 

@@ -55,7 +55,7 @@ def _check_nothing_retained(report, scenario):
 )
 def test_ended_backends_leave_nothing(scenario):
     sys.path.insert(0, os.path.dirname(__file__))
-    import gateway_leak_probe as probe
+    from tests import gateway_leak_probe as probe
 
     report = probe.run(cycles=3, scenarios=[scenario], lemmas=100, settle=3.0, drain=45.0)
     _check_nothing_retained(report, scenario)

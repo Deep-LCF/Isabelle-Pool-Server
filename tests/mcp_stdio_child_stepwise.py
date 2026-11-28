@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
-from test_isolation_round2_mcp import _StepwiseFake  # noqa: E402  pylint: disable=wrong-import-position
+from tests.test_isolation_round2_mcp import _StepwiseFake  # noqa: E402  pylint: disable=wrong-import-position
 
 LOG, CHUNK_S = sys.argv[1], float(sys.argv[2])
 ENTER_S = float(sys.argv[3]) if len(sys.argv) > 3 else 0.0

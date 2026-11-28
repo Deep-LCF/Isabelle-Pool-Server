@@ -17,8 +17,8 @@ import pytest
 from server.app.errors import SessionBusyError
 from server.app.smallstep import session_ops
 
-from test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness + fixture)
-from test_memory_api import api  # noqa: F401  pylint: disable=unused-import
+from tests.test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness + fixture)
+from tests.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
 
 ROUTES = Path(__file__).resolve().parents[1] / "server/app/api/v1/routes"
 

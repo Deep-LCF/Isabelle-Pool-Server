@@ -23,8 +23,8 @@ from typing import Any, Dict
 
 import httpx
 import pytest
-from test_isolation_round2_mcp import _StepwiseFake
-from test_round2_fixes_mcp import _Ctx, _Sess
+from tests.test_isolation_round2_mcp import _StepwiseFake
+from tests.test_round2_fixes_mcp import _Ctx, _Sess
 
 pytest.importorskip("mcp")
 
@@ -188,8 +188,8 @@ def test_c2_the_lsp_drops_only_the_binding_whose_call_answered(tmp_path):
     binding of a file never marks the file's new binding lost."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
-    from test_isolation_round2_mcp import DocFake  # pylint: disable=import-outside-toplevel
-    from test_isolation_round_mcp import _clear, _thy  # pylint: disable=import-outside-toplevel
+    from tests.test_isolation_round2_mcp import DocFake  # pylint: disable=import-outside-toplevel
+    from tests.test_isolation_round_mcp import _clear, _thy  # pylint: disable=import-outside-toplevel
     pool, saved = lsp_server.pool, lsp_server.pool._client  # pylint: disable=protected-access
     pool._client = DocFake()  # pylint: disable=protected-access
     _clear(pool)

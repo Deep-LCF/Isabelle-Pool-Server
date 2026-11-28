@@ -27,8 +27,8 @@ from server.app.fill.fill_sorries import FillJobs
 from server.app.sessions.session_manager import SessionManager
 from server.app.sessions.session_class import MemoryAwareSession
 
-from test_memory_api import LEASE, SID, _Backend, _Manager
-from test_memory_api import api  # noqa: F401  pylint: disable=unused-import
+from tests.test_memory_api import LEASE, SID, _Backend, _Manager
+from tests.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
 
 CLEAN = SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: '["ok"]',
                         total_output=lambda: "")
@@ -114,7 +114,7 @@ def test_ir29_releasing_a_poisoned_session_discards_it(api: Any) -> None:  # noq
 
 
 def test_the_fill_job_names_a_poisoning(monkeypatch: pytest.MonkeyPatch) -> None:
-    from test_fill_job import _cmd, _run_job, _Session  # pylint: disable=import-outside-toplevel
+    from tests.test_fill_job import _cmd, _run_job, _Session  # pylint: disable=import-outside-toplevel
 
     monkeypatch.setattr(fill_sorries, "run_with_memory_hooks",
                         lambda call, sess, mgr: (None, ERROR_KIND_SESSION_POISONED))

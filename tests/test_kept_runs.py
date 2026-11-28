@@ -23,7 +23,7 @@ from server.app.memory.memory_policy import MemoryPolicy, session_facts_row
 from tests.prover_fakes import prover_of
 from server.app.sessions.session_manager import SessionManager
 
-from test_document_sync import _DOC_V1, _DOC_V2, _SYNC_OK_REPORT, _make_session
+from tests.test_document_sync import _DOC_V1, _DOC_V2, _SYNC_OK_REPORT, _make_session
 
 _SYNC_TIMED_OUT = (
     '{"timed_out": true, "success": false, "proof_open": null, "pending_qed": false, '

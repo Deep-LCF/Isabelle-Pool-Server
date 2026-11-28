@@ -367,7 +367,7 @@ def test_a5_the_tool_result_keys_include_the_lemmas():
 def test_a5_the_lsp_tool_returns_the_lemma_verdicts(tmp_path):
     """Through the tool: isabelle_fill_sorries returns the server's ``lemmas`` with the advice."""
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
-    from test_isolation_round_mcp import LspFake, _clear, _thy  # pylint: disable=import-outside-toplevel
+    from tests.test_isolation_round_mcp import LspFake, _clear, _thy  # pylint: disable=import-outside-toplevel
     done = _body([_row(2, "proved")], lemmas=[_lemma("a", 2, "rests_on_sorry", sorry_lines=[3])])
 
     class _Fake(LspFake):

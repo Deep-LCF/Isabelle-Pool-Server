@@ -15,10 +15,10 @@ from server.app.core.config import Server
 from server.app.errors import Retry, SessionBusyError, State
 from server.app.fill import fill_splits
 
-from test_fill_job import _cmd, _JobMgr, _Session
-from test_memory_api import LEASE, SID, _session  # noqa: F401  (harness)
-from test_memory_api import api  # noqa: F401  pylint: disable=unused-import
-from test_review_caller_reporting import _Releasing
+from tests.test_fill_job import _cmd, _JobMgr, _Session
+from tests.test_memory_api import LEASE, SID, _session  # noqa: F401  (harness)
+from tests.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
+from tests.test_review_caller_reporting import _Releasing
 
 
 # ----- F11: a cancelled fill job's caller finds the session free --------------------------------
@@ -124,7 +124,7 @@ def test_f11_an_admin_close_still_busy_says_the_job_was_cancelled(api, monkeypat
 def _closing(statuses: list, monkeypatch: Any) -> Any:
     """A LiveSession whose DELETE answers ``statuses`` in turn (the last one repeats)."""
     import httpx  # pylint: disable=import-outside-toplevel
-    from live import support  # pylint: disable=import-outside-toplevel
+    from tests.live import support  # pylint: disable=import-outside-toplevel
 
     calls: list = []
 
@@ -438,7 +438,7 @@ def test_f12_a_failed_load_says_what_it_left(flags: Dict[str, bool], report: Any
 # ----- F13: a session any holder called is never handed out as clean ----------------------------
 
 def test_f13_a_leased_call_marks_the_session_used(api) -> None:  # noqa: F811
-    from test_memory_api import _Manager  # pylint: disable=import-outside-toplevel
+    from tests.test_memory_api import _Manager  # pylint: disable=import-outside-toplevel
 
     sess = _session()
     assert vars(sess).get("used") is None
@@ -583,7 +583,7 @@ def test_f9_a_killed_build_takes_its_detached_process_with_it() -> None:
 def test_g5_f4_end_to_end_the_text_s_own_subgoal_sorry_lines_take_no_leaf() -> None:
     """Agent F, through start_fill: the audit's case (L1's own `subgoal sorry` lines, then L2's
     split); the builder's F4 tests failed on the old tree only by a missing name."""
-    from test_premerge_fixes import _CONJ, _proved, _split_session, run_split_job  # pylint: disable=import-outside-toplevel
+    from tests.test_premerge_fixes import _CONJ, _proved, _split_session, run_split_job  # pylint: disable=import-outside-toplevel
 
     text = ('lemma L1: "A \\<and> B"\n  apply (rule conjI)\n  subgoal sorry\n  subgoal sorry\n  done\n'
             'lemma L2: "C \\<and> D"\n  sorry\n')
@@ -605,8 +605,8 @@ def test_g5_f4_a_proved_apply_chain_before_a_split_does_not_move_its_leaves() ->
     skeletons in: the proved chain is not in that text, so it moves no leaf (Agent F's mutation
     M4d, "only split replacements move the later spans", is now the rule); the final patched_text
     holds both."""
-    from test_premerge_fixes import _CONJ, _split_session, run_split_job  # pylint: disable=import-outside-toplevel
-    from test_premerge_fixes import _proved  # pylint: disable=import-outside-toplevel
+    from tests.test_premerge_fixes import _CONJ, _split_session, run_split_job  # pylint: disable=import-outside-toplevel
+    from tests.test_premerge_fixes import _proved  # pylint: disable=import-outside-toplevel
 
     text = 'lemma a: "A \\<and> B"\n  apply (rule conjI)\n  sorry\nlemma L2: "C \\<and> D"\n  sorry\n'
     cmds = [_cmd(0, "lemma", 1), _cmd(1, "apply", 2), _cmd(2, "sorry", 3, col=3),

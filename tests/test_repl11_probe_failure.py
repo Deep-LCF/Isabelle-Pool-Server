@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 
-from test_memory_api import LEASE, SID, _Manager, _session, api  # noqa: F401  (fixture)
+from tests.test_memory_api import LEASE, SID, _Manager, _session, api  # noqa: F401  (fixture)
 
 from mcp_servers.stepwise.pool import SessionPool
 from server.app.core.config import Repl, Timeouts

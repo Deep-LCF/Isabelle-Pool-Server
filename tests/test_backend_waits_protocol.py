@@ -13,7 +13,7 @@ from typing import Set
 
 from server.app.gateway import backend_waits as bw
 
-from test_backend_protocol_drift import PROTOCOL_FILE, protocol_methods
+from tests.test_backend_protocol_drift import PROTOCOL_FILE, protocol_methods
 
 SERVER = Path(__file__).resolve().parents[1] / "server" / "app"
 

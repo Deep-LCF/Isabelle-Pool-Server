@@ -19,8 +19,8 @@ from server.app.main import app
 from server.app.memory import session_memory
 from server.app.gateway import backend_waits
 
-from test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness + fixture)
-from test_memory_api import api  # noqa: F401  pylint: disable=unused-import
+from tests.test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness + fixture)
+from tests.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
 
 
 def test_a_phase_read_that_times_out_is_abandoned_and_the_cap_answers_at_once() -> None:

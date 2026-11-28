@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from server.app.strict.diagnostic_guard import find_ml_antiquotation, is_ml_antiquotation
 from server.app.strict.input_guards import command_skeleton, find_code_execution
 
-from test_ml_guard_census import MODELS
+from tests.test_ml_guard_census import MODELS
 
 
 @pytest.fixture(autouse=True)

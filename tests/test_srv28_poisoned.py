@@ -19,8 +19,8 @@ from server.app.main import app
 from server.app.gateway.backend_waits import discard_if_poisoned
 from server.app.errors import ERROR_KIND_SESSION_POISONED
 
-from test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness + fixture)
-from test_memory_api import api  # noqa: F401  pylint: disable=unused-import
+from tests.test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness + fixture)
+from tests.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
 
 READ_ROUTES = [("get", "state", None), ("get", "subgoals", None), ("get", "facts/local", None),
                ("get", "facts/global", None), ("get", "source", None),

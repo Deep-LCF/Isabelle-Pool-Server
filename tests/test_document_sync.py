@@ -17,7 +17,7 @@ import concurrent.futures
 import uuid
 from types import SimpleNamespace
 
-from header_fakes import gateway_json
+from tests.header_fakes import gateway_json
 from server.app.smallstep.session import _Isabelle_Session
 
 

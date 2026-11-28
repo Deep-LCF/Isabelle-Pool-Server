@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
-from test_isolation_round_mcp import LspFake  # noqa: E402  pylint: disable=wrong-import-position
+from tests.test_isolation_round_mcp import LspFake  # noqa: E402  pylint: disable=wrong-import-position
 
 LOG, LOAD_S, CREATE_S = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
 

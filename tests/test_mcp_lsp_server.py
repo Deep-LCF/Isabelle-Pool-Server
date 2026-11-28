@@ -111,7 +111,7 @@ class FakeClient:
     async def parse_theory_header(self, text):
         # Emulates POST /api/v1/parse_theory_header on simple headers (tests/header_fakes.py:
         # tests may import server code; the MCP itself may not); no header: Isabelle's 422.
-        from header_fakes import endpoint_answer, gateway_json
+        from tests.header_fakes import endpoint_answer, gateway_json
         if not json.loads(gateway_json(text))["ok"]:
             raise ServerError(httpx.Response(
                 422, json={"error": "header_unreadable", "detail": "no header",

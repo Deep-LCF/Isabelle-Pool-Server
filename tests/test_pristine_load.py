@@ -17,7 +17,7 @@ from typing import Any, Callable, Dict, List
 
 import pytest
 
-from header_fakes import gateway_json
+from tests.header_fakes import gateway_json
 from server.app.core.config import Server
 from server.app.errors import BackendTimeout
 from server.app.sessions.session_class import MemoryAwareSession

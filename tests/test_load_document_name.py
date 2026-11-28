@@ -6,7 +6,7 @@ read answers 422 ``header_unreadable`` with Isabelle's error, nothing ran."""
 from __future__ import annotations
 
 import pytest
-from test_document_sync import _DOC_V1, _make_session
+from tests.test_document_sync import _DOC_V1, _make_session
 
 from server.app.errors import HeaderUnreadable
 
@@ -39,7 +39,7 @@ def test_the_name_comes_from_thy_name_or_the_header() -> None:
 def test_a_null_timeout_means_the_default_budget_srv22() -> None:
     """SRV-22: report=True with timeout=None used to reset the session and then fail on
     max(0.0, None); now it runs like the default budget, on either path."""
-    from test_document_sync import _DOC_V2  # pylint: disable=import-outside-toplevel
+    from tests.test_document_sync import _DOC_V2  # pylint: disable=import-outside-toplevel
 
     session = _make_session()
     first = session.load_document(_DOC_V1, report=True, timeout=None)  # reset path

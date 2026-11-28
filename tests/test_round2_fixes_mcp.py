@@ -29,8 +29,8 @@ import sys
 
 import httpx
 import pytest
-from test_isolation_round2_mcp import DocFake
-from test_isolation_round_mcp import _clear, _thy
+from tests.test_isolation_round2_mcp import DocFake
+from tests.test_isolation_round_mcp import _clear, _thy
 
 pytest.importorskip("mcp")
 
@@ -275,7 +275,7 @@ def test_e1_one_busy_file_does_not_hold_back_the_release_of_the_others(tmp_path,
     second is released at once (it waited for the first one's close offers, up to 60 s, so the
     process ended before it was even offered its release)."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
-    from test_isolation_round2_mcp import _until  # pylint: disable=import-outside-toplevel
+    from tests.test_isolation_round2_mcp import _until  # pylint: disable=import-outside-toplevel
     pool, _ = doc
     fake = _OneBusyFake()
     pool._client = fake  # pylint: disable=protected-access
@@ -436,7 +436,7 @@ def test_e2_d1_a_status_without_pass_before_the_read_counts_as_not_pass_one(tmp_
     the session may hold the split pass's text. The read is refused before it runs: nothing is
     read on the server, and the answer is fill_in_flight."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
-    from test_isolation_round2_mcp import _start_job  # pylint: disable=import-outside-toplevel
+    from tests.test_isolation_round2_mcp import _start_job  # pylint: disable=import-outside-toplevel
     pool, _ = doc
     fake = _NoPassFake()
     pool._client = fake  # pylint: disable=protected-access
@@ -454,7 +454,7 @@ def test_e2_d1_a_status_without_pass_after_the_read_hides_the_read(tmp_path, doc
     """The same rule after the read (``after.get("pass", 1)``): pass 1 before, a status with no
     pass after; the read ran, but it is not shown."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
-    from test_isolation_round2_mcp import _start_job  # pylint: disable=import-outside-toplevel
+    from tests.test_isolation_round2_mcp import _start_job  # pylint: disable=import-outside-toplevel
     pool, _ = doc
     fake = _NoPassFake()
     pool._client = fake  # pylint: disable=protected-access
@@ -497,7 +497,7 @@ def test_e2_d2_lsp_an_ended_connection_leaves_no_memory_failure_streak(tmp_path,
 def test_e2_d2_stepwise_an_ended_connection_leaves_no_memory_failure_streak():
     """The same in stepwise (``release_connection`` there ends with ``drop_owner`` too)."""
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
-    from test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
+    from tests.test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
 
     class _OomChunk(_StepwiseFake):
         async def verify_chunk(self, sid, text, timeout=None, lease_id=None):
@@ -666,7 +666,7 @@ def test_b2_lsp_tools_pass_the_scope_and_probe_through(tmp_path, doc):
 def test_b2_stepwise_verify_chunk_passes_the_scope_and_probe_through():
     """The stepwise chunk tool: the same fields through the guard."""
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
-    from test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
+    from tests.test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
 
     class _ScopedChunk(_StepwiseFake):
         async def verify_chunk(self, sid, text, timeout=None, lease_id=None):
@@ -736,7 +736,7 @@ def test_b3_the_lsp_memory_status_names_admission_as_facts(tmp_path, doc):
 def test_b3_the_stepwise_memory_status_names_admission_as_facts():
     """The same in stepwise's memory_status."""
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
-    from test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
+    from tests.test_isolation_round2_mcp import _StepwiseFake  # pylint: disable=import-outside-toplevel
 
     class _Facts(_StepwiseFake):
         async def memory_status(self):

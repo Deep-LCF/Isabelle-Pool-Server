@@ -9,7 +9,7 @@ from __future__ import annotations
 from server.app.core import procfs
 from tests.psutil_fake import install
 
-from test_session_memory import _manager_with, _session, _stats
+from tests.test_session_memory import _manager_with, _session, _stats
 
 
 def test_the_sweep_skips_a_session_in_use_and_still_discards_an_idle_dead_one(tmp_path, monkeypatch):

@@ -21,8 +21,8 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
 import httpx  # noqa: E402  pylint: disable=wrong-import-position
-from test_isolation_round2_mcp import _StepwiseFake  # noqa: E402  pylint: disable=wrong-import-position
-from test_isolation_round_mcp import LspFake  # noqa: E402  pylint: disable=wrong-import-position
+from tests.test_isolation_round2_mcp import _StepwiseFake  # noqa: E402  pylint: disable=wrong-import-position
+from tests.test_isolation_round_mcp import LspFake  # noqa: E402  pylint: disable=wrong-import-position
 
 SERVER, LOG, BUSY_S = sys.argv[1], sys.argv[2], float(sys.argv[3])
 BUSY_IDS = set(sys.argv[4].split(",")) if len(sys.argv) > 4 and sys.argv[4] else None

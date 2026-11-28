@@ -24,8 +24,8 @@ from typing import Any, Dict, List
 
 import httpx
 import pytest
-from test_isolation_round2_mcp import DocFake
-from test_isolation_round_mcp import _clear, _thy
+from tests.test_isolation_round2_mcp import DocFake
+from tests.test_isolation_round_mcp import _clear, _thy
 
 pytest.importorskip("mcp")
 CHILD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp_stdio_child_lsp_slow.py")

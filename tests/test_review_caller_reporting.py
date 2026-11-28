@@ -23,9 +23,9 @@ from server.app.smallstep import kept_runs
 from server.app.strict import strict_steps
 from server.app.smallstep.internal_models import SessionExecutionError, SmallStepExecuteResult
 
-from test_kept_runs import _kept_session
-from test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness)
-from test_memory_api import api  # noqa: F401  pylint: disable=unused-import
+from tests.test_kept_runs import _kept_session
+from tests.test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness)
+from tests.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
 
 
 # ----- CR-2: the sweep's reset note ------------------------------------------------------------
@@ -54,7 +54,7 @@ def test_cr2_enter_theory_carries_the_reset_and_clears_it(monkeypatch) -> None:
 
 
 def test_cr2_the_load_still_says_it_starts_fresh(monkeypatch) -> None:
-    from test_document_sync import _DOC_V1  # pylint: disable=import-outside-toplevel
+    from tests.test_document_sync import _DOC_V1  # pylint: disable=import-outside-toplevel
 
     s = _swept(monkeypatch)
     out = s.load_document(_DOC_V1, report=True).output

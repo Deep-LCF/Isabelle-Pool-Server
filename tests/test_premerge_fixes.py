@@ -75,7 +75,7 @@ def test_g3_a_probe_past_the_cancel_wait_is_said_and_its_helper_released_later(m
     from server.app.gateway.backend_waits import report_call_wait_s, reset_wait_s  # pylint: disable=import-outside-toplevel
     from server.app.sessions.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
     from server.app.core.budgets import fill_probe_wait_s  # pylint: disable=import-outside-toplevel
-    from test_fill_job import _cmd  # pylint: disable=import-outside-toplevel
+    from tests.test_fill_job import _cmd  # pylint: disable=import-outside-toplevel
 
     problems = []
     bound = fill_stages.job_wait_s(SimpleNamespace(timeout_s=30, try0_s=30, nitpick_s=60, load_timeout=120.0))
@@ -128,7 +128,7 @@ def _split_session(replies: Dict[Any, Any], probes: Dict[int, Dict[str, Any]], r
     isar]), the second pass's reload answered with ``reload_cmds``."""
     from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
 
-    from test_fill_job import _Session  # pylint: disable=import-outside-toplevel
+    from tests.test_fill_job import _Session  # pylint: disable=import-outside-toplevel
 
     class _SplitSession(_Session):
         fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
@@ -173,7 +173,7 @@ def _split_session(replies: Dict[Any, Any], probes: Dict[int, Dict[str, Any]], r
 
 def run_split_job(session: Any, text: str, cmds: list) -> Dict[str, Any]:
     """A whole fill job through ``start_fill`` (try0 on, no nitpick), to its status body."""
-    from test_fill_job import _JobMgr  # pylint: disable=import-outside-toplevel
+    from tests.test_fill_job import _JobMgr  # pylint: disable=import-outside-toplevel
 
     mgr = _JobMgr()
 
@@ -189,7 +189,7 @@ def run_split_job(session: Any, text: str, cmds: list) -> Dict[str, Any]:
 def test_g4_the_text_s_own_subgoal_sorry_on_the_split_line_takes_no_leaf() -> None:
     """Agent F's test (re-audit N2): one-line apply style, the text's own `subgoal sorry` before
     the split `sorry` on the same line."""
-    from test_fill_job import _cmd  # pylint: disable=import-outside-toplevel
+    from tests.test_fill_job import _cmd  # pylint: disable=import-outside-toplevel
 
     line = 'lemma L: "A \\<and> (C \\<and> D)" apply (rule conjI) subgoal sorry subgoal sorry done'
     c1, c2 = line.index("sorry") + 1, line.index("sorry", line.index("sorry") + 1) + 1
@@ -208,8 +208,8 @@ def test_g4_the_text_s_own_subgoal_sorry_on_the_split_line_takes_no_leaf() -> No
 
 # ----- G6: two answers that said the wrong thing (the rest of G6 is docs) -----------------------
 
-from test_memory_api import api  # noqa: E402,F401  pylint: disable=unused-import,wrong-import-position
-from test_isolation_round_bigstep import fake_build  # noqa: E402,F401  pylint: disable=unused-import,wrong-import-position
+from tests.test_memory_api import api  # noqa: E402,F401  pylint: disable=unused-import,wrong-import-position
+from tests.test_isolation_round_bigstep import fake_build  # noqa: E402,F401  pylint: disable=unused-import,wrong-import-position
 
 
 def test_g6_a_reset_load_s_output_does_not_say_the_document_is_unchanged(api, monkeypatch) -> None:  # noqa: F811
@@ -218,7 +218,7 @@ def test_g6_a_reset_load_s_output_does_not_say_the_document_is_unchanged(api, mo
     from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
 
     from server.app.core.config import Server  # pylint: disable=import-outside-toplevel
-    from test_memory_api import LEASE, SID, _Manager, _session  # pylint: disable=import-outside-toplevel
+    from tests.test_memory_api import LEASE, SID, _Manager, _session  # pylint: disable=import-outside-toplevel
 
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", True)
     s = _session()

@@ -18,8 +18,8 @@ import sys
 
 import httpx
 import pytest
-from test_isolation_round2_mcp import _init, _payload, _tool, _until
-from test_isolation_round_mcp import LspFake, _clear, _thy
+from tests.test_isolation_round2_mcp import _init, _payload, _tool, _until
+from tests.test_isolation_round_mcp import LspFake, _clear, _thy
 
 pytest.importorskip("mcp")
 CHILD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp_stdio_child.py")
