@@ -252,7 +252,7 @@ def test_default_allowed_roots_are_repo_and_isabelle_user_dir():
     if env:
         assert Heap.ALLOWED_ROOTS == [r for r in env.split(":") if r]
     else:
-        repo = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        repo = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
         assert Heap.ALLOWED_ROOTS == [repo, os.path.join(os.path.expanduser("~"), ".isabelle")]
         assert Heap.STATE_DIR == os.path.join(os.path.expanduser("~"), ".isabelle", "heap_pool")
 
