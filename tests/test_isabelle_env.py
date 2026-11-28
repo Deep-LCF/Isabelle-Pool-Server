@@ -90,7 +90,7 @@ def test_bigstep_builds_get_the_os_basics_only(spawned: List[Dict[str, Any]], se
     v = BuildVerifier(isabelle_bin="isabelle", temp_parent=tmp_path)
     asyncio.run(v.verify(theory_name="T", theory_text="theory T imports Main begin\nend\n",
                          dependencies=["Main"], field="HOL", timeout=60))
-    assert {str(c["args"][1]) for c in spawned} >= {"ips_global_theories", "ips_build"}, spawned
+    assert {str(c["args"][1]) for c in spawned} >= {"ips_global_theories", "ips_process_theories"}, spawned
     for call in spawned:
         _assert_clean(call)
 

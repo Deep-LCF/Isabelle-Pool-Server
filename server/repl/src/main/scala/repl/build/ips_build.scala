@@ -193,8 +193,3 @@ Usage: isabelle ips_build [OPTIONS] [SESSIONS ...]
     })
 
 }
-
-/** Registered through `services` in etc/build.props, as src/Tools/Demo does; also
- *  `ips_global_theories` (ips_global_theories.scala). */
-class Ips_Build_Tools extends Isabelle_Scala_Tools(
-  Ips_Build.isabelle_tool, Ips_Global_Theories.isabelle_tool)

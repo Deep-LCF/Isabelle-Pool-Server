@@ -23,6 +23,8 @@ sources = \
   src/main/scala/repl/queries/backend_probes.scala \
   src/main/scala/repl/queries/find_query.scala \
   src/main/scala/repl/build/ips_build.scala \
+  src/main/scala/repl/build/ips_build_tools.scala \
+  src/main/scala/repl/build/ips_process_theories.scala \
   src/main/scala/repl/build/ips_global_theories.scala \
   src/main/scala/repl/memory/heap_watch.scala
 main = repl.Gateway_App

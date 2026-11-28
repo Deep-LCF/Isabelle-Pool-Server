@@ -246,10 +246,15 @@ class HeapSettings(_Settings):
     #: threads; a heap request has no timeout of its own): past it, 409 heap_busy, nothing built.
     ADMISSION_WAIT_S: ClassVar[float] = 30.0
     DEFAULT_TASK_GROUP: ClassVar[str] = "default"
-    #: The Isabelle tool every server-run build uses (big-step, the heap pool): the component's
-    #: `ips_build`, Isabelle's `build` without the user's preferences file
+    #: The Isabelle tool of the heap pool's builds: the component's `ips_build`, Isabelle's
+    #: `build` without the user's preferences file
     #: (server/repl/src/main/scala/repl/build/ips_build.scala). Same name there.
     BUILD_TOOL: ClassVar[str] = "ips_build"
+    #: Big-step's build: the component's `ips_process_theories`, Isabelle's `process_theories`
+    #: with fixed arguments and without the user's preferences file: the theories as Isabelle's
+    #: private `Draft` session (server/repl/src/main/scala/repl/build/ips_process_theories.scala).
+    #: Same name there.
+    PROCESS_THEORIES_TOOL: ClassVar[str] = "ips_process_theories"
     #: The component's tool that prints the theory names Isabelle resolves to a global theory
     #: (`Main`, `Pure`, ...): big-step refuses them as `theory_name`.
     GLOBAL_THEORIES_TOOL: ClassVar[str] = "ips_global_theories"

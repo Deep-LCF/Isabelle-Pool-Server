@@ -30,7 +30,8 @@ def builds(monkeypatch: pytest.MonkeyPatch) -> List[Dict[str, str]]:
 
     async def fake(*args: Any, **_: Any) -> _Proc:
         directory = Path(args[args.index("-D") + 1])
-        seen.append({p.name: p.read_text(encoding="utf-8") for p in directory.iterdir()})
+        files = {p.name: p.read_text(encoding="utf-8") for p in directory.iterdir()}
+        seen.append({**files, "<theories>": " ".join(map(str, args[args.index("-D") + 2:]))})
         return _Proc()
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake)
@@ -49,11 +50,11 @@ def test_strict_mode_adds_the_check_theory(builds: List[Dict[str, str]], tmp_pat
     _verify(tmp_path)
     files = builds[0]
     checks = [n for n in files if n.startswith("IPS_Check_")]
-    assert len(checks) == 1 and f'"{checks[0][:-4]}"' in files["ROOT"]
+    assert len(checks) == 1 and files["<theories>"] == f"T {checks[0][:-4]}"
+    assert "ROOT" not in files  # Isabelle's process_theories makes the session
     body = files[checks[0]]
-    session = files["ROOT"].split('"')[1]
-    assert f'imports "{session}.T"' in body  # qualified: no clash with a library `T` (IR-35)
-    assert f'theory_long_name ips_user = "{session}.T"' in body  # the theory checked is ours (IR-20)
+    assert 'imports "Draft.T"' in body  # qualified: no clash with a library `T` (IR-35)
+    assert 'theory_long_name ips_user = "Draft.T"' in body  # the theory checked is ours (IR-20)
     assert "structure IPS_Strict" in body and "check_file" in body
     assert "ML_file" not in body  # embedded: not a session source outside the directory
 
@@ -63,7 +64,7 @@ def test_permissive_mode_is_a_plain_build(builds: List[Dict[str, str]], tmp_path
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", True, raising=False)
     _verify(tmp_path)
     assert not [n for n in builds[0] if n.startswith("IPS_Check_")]
-    assert "IPS_Check" not in builds[0]["ROOT"]
+    assert builds[0]["<theories>"] == "T"
 
 
 def test_the_cache_key_depends_on_the_mode(builds: List[Dict[str, str]], tmp_path: Path,
@@ -81,12 +82,12 @@ def test_the_cache_key_depends_on_the_mode(builds: List[Dict[str, str]], tmp_pat
 
 
 def test_every_check_theory_has_its_own_nonce(tmp_path: Path) -> None:
-    names = {strict_check.write_check_theory(tmp_path, "S", "T") for _ in range(5)}
+    names = {strict_check.write_check_theory(tmp_path, "T") for _ in range(5)}
     assert len(names) == 5 and all(n.startswith("IPS_Check_") for n in names)
 
 
 def test_the_checks_message_becomes_the_error() -> None:
-    log = ("Running Build_x ...\n*** IPS strict check (S3f): not accepted as verified in strict "
+    log = ("Running Draft ...\n*** IPS strict check (S3f): not accepted as verified in strict "
            "mode:\n***   line 2: `sorry`\n")
     assert strict_check.check_error(log).startswith("IPS strict check (S3f)")  # type: ignore[union-attr]
     assert strict_check.check_error("Finished") is None

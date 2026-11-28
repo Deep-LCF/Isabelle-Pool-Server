@@ -1,7 +1,8 @@
 """Big-step's strict-mode check theory.
 
 In the strict mode (``ISABELLE_ALLOW_ML_COMMANDS=false``) big-step adds a server-written
-theory to the build's session. It imports the submitted theory, loads the server's own ML
+theory to the build's session, Isabelle's private ``Draft`` session of ``process_theories``.
+It imports the submitted theory, loads the server's own ML
 checks (``server/repl/src/ml/IPS_Strict.ML``) and fails the build with a plain message when
 the theory uses a cheat token, states an unnamed goal, or stores a fact that rests on any
 oracle. Its name carries a per-build nonce, so a submitted theory cannot plant one in its
@@ -22,13 +23,17 @@ IPS_STRICT_ML = Path(__file__).resolve().parents[2] / "repl" / "src" / "ml" / "I
 #: The marker the check's error starts with; big-step lifts that block into ``error``.
 MARKER = "IPS strict check (S3f)"
 
+#: The build's session: Isabelle's ``process_theories`` builds the theories as its private
+#: session ``Draft`` (``Sessions.DRAFT``, Pure/Build/sessions.scala).
+SESSION = "Draft"
 
-def check_theory_text(check_name: str, session: str, user_theory: str) -> str:
-    """The check theory for ``user_theory`` (a validated short identifier) in the
-    build session ``session``. It imports the theory by its session-qualified name, so a
-    library theory of the same base name (``List``) is not ambiguous, and it fails
-    unless the theory it checks is that one (a global name resolves to the library)."""
-    long_name = f"{session}.{user_theory}"
+
+def check_theory_text(check_name: str, user_theory: str) -> str:
+    """The check theory for ``user_theory`` (a validated short identifier) in the build's
+    ``Draft`` session. It imports the theory by its session-qualified name, so a library
+    theory of the same base name (``List``) is not ambiguous, and it fails unless the theory
+    it checks is that one (a global name resolves to the library)."""
+    long_name = f"{SESSION}.{user_theory}"
     return (
         f"theory {check_name}\n"
         f'  imports "{long_name}"\n'
@@ -47,11 +52,11 @@ def check_theory_text(check_name: str, session: str, user_theory: str) -> str:
     )
 
 
-def write_check_theory(directory: Path, session: str, user_theory: str) -> str:
+def write_check_theory(directory: Path, user_theory: str) -> str:
     """Write the check theory next to the submitted one; return its theory name."""
     check_name = f"IPS_Check_{secrets.token_hex(6)}"
     (directory / f"{check_name}.thy").write_text(
-        check_theory_text(check_name, session, user_theory), encoding="utf-8")
+        check_theory_text(check_name, user_theory), encoding="utf-8")
     return check_name
 
 
