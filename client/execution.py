@@ -22,13 +22,13 @@ from ._base import BASE_URL, ClientBase, raise_for_answer
 # finishes: two post-report probes (2 x 20 s at the default
 # ISABELLE_REPL_SUBGOALS_TIMEOUT), the server's grace (10 s), the request hooks (the death
 # check's session_phase up to 5 s, the memory probe up to 15 s), plus a margin. The client
-# imports nothing from the server; tests/test_client_verify_chunk_grace.py checks the sum.
+# imports nothing from the server; tests/client/test_client_waits.py checks the sum.
 VERIFY_CHUNK_GRACE_S = 90.0
 # The server's wait for one call past its budget: the lock wait and the run each allow
 # report_call_wait_s(t) = t + 2 x (probe budget + 2 snapshot waits) + grace (90 s at the
 # defaults), plus the hooks. A client that gives up sooner sees a bare ReadTimeout instead of
 # the server's 409 or 504 answer. The client imports nothing from the
-# server; tests/test_client_verify_chunk_grace.py ties these to the server's values.
+# server; tests/client/test_client_waits.py ties these to the server's values.
 SERVER_CALL_MARGIN_S = VERIFY_CHUNK_GRACE_S
 HOOKS_MARGIN_S = 30.0
 SLEDGEHAMMER_GRACE_MIN_S, SLEDGEHAMMER_MARGIN_S = 30.0, 25.0  # sledgehammer_budget

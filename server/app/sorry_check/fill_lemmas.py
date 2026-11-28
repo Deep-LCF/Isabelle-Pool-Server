@@ -40,7 +40,7 @@ from server.app.gateway.backend_waits import java_error_line, probe_budget_ms, r
 GOAL_KIND = "thy_goal_stmt"  # Isabelle's keyword kind of a theory-level goal statement
 THEORY_KIND = "thy_"  # Isabelle's theory-level keyword kinds all begin so (Keyword.theory)
 # Isabelle's skip-proof commands: `sorry` and its alias `\<proof>` (Pure.thy), as the report names
-# them; the same list as IPS_Strict.ML's `cheat_commands` (tests/test_round2_fixes7.py holds them
+# them; the same list as IPS_Strict.ML's `cheat_commands` (tests/sorry_check/test_fill_checks.py holds them
 # equal). A `sorry` left in a statement's text is any of them
 SKIP_PROOF_COMMANDS = frozenset({"sorry", "\\<proof>"})
 SORRY_ORACLE = strict_steps.SORRY_ORACLE

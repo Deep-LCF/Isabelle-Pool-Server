@@ -338,7 +338,7 @@ class SessionManager:
         try:
             # The admission reserved this session's place in the pool before its prover
             # started (memory_plan.admit_create), so it is registered with no second check of
-            # the pool's size (tests/test_create_pool_bound.py).
+            # the pool's size (tests/memory/test_pool_bound.py).
             with self._lock:
                 self._lru[session_id] = session
                 self._creating_tags.discard(tag)  # owned by the registry from now on

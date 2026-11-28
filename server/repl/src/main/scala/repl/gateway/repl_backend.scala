@@ -7,7 +7,7 @@ import isabelle._
  *  exact class via Py4J and the `ReplBackend` Protocol in
  *  server/app/gateway/repl_backend_gateway.py — the public method set and signatures
  *  ARE the wire contract and must stay in sync with that Protocol
- *  (enforced by tests/test_backend_protocol_drift.py).
+ *  (enforced by tests/gateway/test_backend_protocol.py).
  *
  *  The class itself only holds the constructor state and the shared result
  *  plumbing (`build_result`). The public surface is split into one trait per

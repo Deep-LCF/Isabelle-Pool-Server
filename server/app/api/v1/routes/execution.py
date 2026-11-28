@@ -352,7 +352,7 @@ async def enter_theory(
     # The name is spliced into a generated `theory <name> imports … begin` header
     # (session.py::_build_theory_header), so it gets the import-name character
     # policy: a quote / newline / `;` here would inject further Isar commands past
-    # the code-execution guard (tests/test_security_inputs.py).
+    # the code-execution guard (tests/api/test_security_inputs.py).
     try:
         validate_import_name(theory_name)
     except ValueError as e:

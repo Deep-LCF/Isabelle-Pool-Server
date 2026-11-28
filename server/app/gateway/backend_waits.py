@@ -137,7 +137,7 @@ BUDGET_OF: Dict[str, str] = {
 }
 
 # Every backend method the server calls (``….raw.<method>(``), with the row of WAITS that
-# accounts for its wait. tests/test_backend_waits_protocol.py derives
+# accounts for its wait. tests/gateway/test_backend_waits.py derives
 # the called methods from the source and the Protocol's methods from the gateway file, so a
 # new call without a row, or a row naming no Protocol method, fails it.
 ROW_OF_METHOD: Dict[str, str] = {
@@ -239,7 +239,7 @@ def effective_read_timeout_s() -> float:
     return configured
 
 
-#: A phrase of Scala's ``Document_Utils.OUTDATED_SNAPSHOT`` (tests/test_w8_waits.py ties them).
+#: A phrase of Scala's ``Document_Utils.OUTDATED_SNAPSHOT`` (tests/gateway/test_backend_waits.py ties them).
 OUTDATED_MARKER = "snapshot stayed outdated"
 OUTDATED_TEXT = ("the document is still being updated, so nothing was read; retry (the answer "
                  "would have come from the previous version)")

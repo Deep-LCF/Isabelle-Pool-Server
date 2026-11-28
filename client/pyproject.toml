@@ -13,7 +13,7 @@ dependencies = ["httpx"]
 # PoolAsyncClient`) — that is what the MCP servers, the evaluation
 # scripts and external harnesses use. Install standalone with
 # `pip install -e ./client`. The client MUST NOT import from `server`, `repl`,
-# `mcp_*` or `evaluation` (enforced by tests/test_dependency_rules.py);
+# `mcp_*` or `evaluation` (enforced by tests/repo/test_dependency_rules.py);
 # anything it needs from the server it gets through the HTTP endpoints, so
 # client and server stay consistent by construction.
 [tool.setuptools]
