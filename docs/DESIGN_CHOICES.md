@@ -488,6 +488,26 @@ after the split, and the prover sees the same theories in the same order. **Alte
 each wrapper imports (sheet 1b (a): checked equal in the harness, but one more theory node and name).
 **Given up:** the ML structure `Repl` (each file's structure is named after the file).
 
+### 1.18 A document load restarts the prover only when it must (2026-11-28, round 6, Zhicheng Hui's PR #3)
+
+**Old:** every whole-document load that did not take the incremental path reset the backend first, a stop
+of the session's prover and the start of an identical one, the first load of a new session included (4.3 s
+median on a fresh HOL session locally, the fork measured 21 s with a large heap); and an incremental load
+fell back to that reset whenever the character diff placed its first change inside `theory … begin`, which
+it did for a lemma inserted right after `begin`. **Chosen** (owner O4 (a), the port of the fork's PR #3):
+the load resets only a backend that is not pristine (`Session._load_resets`): a call that may change the
+document reached it since its prover started (`backend_used`, set in `backend_waits.call_backend` before
+every call but a declared read, cleared by every successful reset), a new lease's clean start is owed, or the
+Scala session cache is on. A pristine backend holds the state a reset gives (the same `new Repl_Session` of the
+same theories, field and directories), and its reads change nothing (no theory is entered, so each answers at
+once). The header check diffs after the common prefix and ends the header at `begin`; an edit at its end that
+leaves no whitespace after `begin` is still a header change. Measured: the first load 4.32 s → 0.43 s; a lemma
+inserted after `begin` is incremental, with no prover start. **Alternatives:** the fork's flag, set by every
+call (the full-file load's own header read would keep every reset); a list of the calls that change the
+document (a call added later would skip a needed reset); a flag in the JVM. **Given up:** nothing the caller
+sees but time; two glued header edits that the incremental path applied before (with `thy_name`, `beginlemma
+…` read `success: true`) now take the reset path and answer as the same text on a fresh session (SRV-125).
+
 ---
 
 ## 2. MCP server — agent-facing design
