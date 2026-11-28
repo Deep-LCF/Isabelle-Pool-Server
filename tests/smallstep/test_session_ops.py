@@ -25,7 +25,7 @@ from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep import session_ops
 from server.app.smallstep.session import _Isabelle_Session
 
-from tests.prover_fakes import prover_of
+from tests.fakes.prover import prover_of
 from tests.memory.test_memory_api import LEASE, SID, _Manager, _session, api
 
 
@@ -260,7 +260,7 @@ def test_ir31_the_busy_answer_names_a_running_fill_job() -> None:
 
 def test_srv34_nit_a_pid_that_changed_during_the_scan_is_not_judged(monkeypatch: pytest.MonkeyPatch) -> None:
     class _S:
-        prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+        prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
         in_use = False
         ml_pid: Any = 111
 

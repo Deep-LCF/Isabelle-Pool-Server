@@ -16,7 +16,7 @@ import pytest
 from mcp_servers.common.memory_facts import prover_end_lines
 from server.app.errors import SessionPoisoned
 from server.app.sessions import gateway_life
-from tests import prover_world as W
+from tests.fakes import prover_world as W
 from tests.fill import test_fill_routes as tfr
 from tests.memory.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
 from tests.memory.test_prover_death_routes import Event, Prover, _manager, _session

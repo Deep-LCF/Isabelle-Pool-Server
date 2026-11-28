@@ -12,7 +12,7 @@ import functools
 import concurrent.futures
 
 import pytest
-from tests.prover_fakes import prover_of
+from tests.fakes.prover import prover_of
 
 pytest.importorskip("fastapi", reason="fastapi not installed (container-only test)")
 
@@ -53,7 +53,7 @@ class _Backend:
 
 
 class _Session:
-    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
     session_id = SID
     field = "HOL"
 

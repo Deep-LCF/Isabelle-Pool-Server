@@ -12,7 +12,7 @@ import pytest
 
 from server.app.memory import prover_records
 from server.app.smallstep.internal_models import SmallStepExecuteResult
-from tests import prover_world as W
+from tests.fakes import prover_world as W
 from tests.memory.test_memory_api import FACTS, api  # noqa: F401  (fixture)
 
 

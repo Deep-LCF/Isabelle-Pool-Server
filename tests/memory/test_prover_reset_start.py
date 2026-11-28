@@ -7,7 +7,7 @@ the cgroup's OOM-kill count is named as a fact when it rose during the call. The
 first: a gateway that ended is the gateway's end. A session the server had already ended answers
 that end.
 
-The fake JVM is ``tests/prover_world.py``: its ``reset`` stops the old prover and raises the
+The fake JVM is ``tests/fakes/prover_world.py``: its ``reset`` stops the old prover and raises the
 ``BackendError`` that ``call_backend`` makes of the JVM's exception; the JVM's session then still
 names the old, stopped prover (``Backend_Lifecycle.reset``)."""
 from __future__ import annotations
@@ -21,7 +21,7 @@ import pytest
 
 from server.app.errors import BackendError, BackendRunningTimeout
 from server.app.memory import prover_records
-from tests import prover_world as W
+from tests.fakes import prover_world as W
 from tests.memory.test_memory_api import FACTS, api  # noqa: F401  (fixture)
 from tests.sessions.test_gateway_end import _DeadGateway
 

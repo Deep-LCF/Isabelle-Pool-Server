@@ -20,7 +20,7 @@ from typing import Any, Dict, List
 import pytest
 
 from server.app.api.v1.schemas.execution_models import DocumentLoadResponse
-from tests import prover_world as W
+from tests.fakes import prover_world as W
 from tests.memory.test_memory_api import FACTS, api  # noqa: F401  (fixture)
 from tests.mcp.lsp.test_lsp_pool import FakeClient
 

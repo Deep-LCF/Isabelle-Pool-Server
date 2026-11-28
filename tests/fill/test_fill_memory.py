@@ -40,7 +40,7 @@ from tests.fill import test_fill_routes as tfr
 from tests.fill import test_fill_isolation as tir
 from tests.memory.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
 from tests.memory.test_prover_death_routes import EVENTS, Event, Prover, _manager, _session
-from tests.prover_fakes import prover_of
+from tests.fakes.prover import prover_of
 from tests.fill.test_fill_sorry_check import _hammer
 from tests.fill.test_fill_final import _ans
 from tests.fill.test_fill_stages import _Manager, _Session, _job, run
@@ -495,7 +495,7 @@ def test_a_split_reload_that_timed_out_ends_the_pass(monkeypatch: Any) -> None:
     r.replacement = fill_splits.split_skeleton(2)
 
     class S:
-        prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+        prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
         last_chunk_report = None
 
         def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
@@ -533,7 +533,7 @@ def test_a_split_reload_that_timed_out_with_its_record_read_says_no_unread(
     r.replacement = fill_splits.split_skeleton(2)
 
     class S:
-        prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+        prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
         last_chunk_report = None
 
         def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
@@ -582,7 +582,7 @@ def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
     (``stopped_by`` null), as for a helper's death of anything else."""
     from server.app.fill import fill_final  # noqa: PLC0415
     from server.app.sessions.session_class import MemoryAwareSession  # noqa: PLC0415
-    from tests import prover_world as W  # noqa: PLC0415
+    from tests.fakes import prover_world as W  # noqa: PLC0415
     from tests.fill import test_fill_routes as tfr  # noqa: PLC0415
     from tests.memory.test_memory_api import FACTS  # noqa: PLC0415
 
@@ -638,7 +638,7 @@ def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
 # --- the job's end words on a death in a step -------------------------------------------------------
 def _hosted(sm: Any, world: Any, sid: Any = None, lease: str = "lease-h") -> Any:
     from server.app.sessions.session_class import MemoryAwareSession  # noqa: PLC0415
-    from tests import prover_world as W  # noqa: PLC0415
+    from tests.fakes import prover_world as W  # noqa: PLC0415
     s = MemoryAwareSession(session_id=sid or uuid.uuid4(), session_theories=[],
                            loaded_theories=["x"], dependency_key="k", wrapper_theory=None,
                            session_field="HOL", backend=W.Backend(world), task_group="default")
@@ -688,7 +688,7 @@ def _until_over(sm: Any, own: Any, **kw: Any) -> Any:
 def test_the_jobs_own_prover_death_in_a_step_ends_it_by_the_kill_rule(monkeypatch: Any,
                                                                        how: str) -> None:
     from server.app.memory import prover_records  # noqa: PLC0415
-    from tests import prover_world as W  # noqa: PLC0415
+    from tests.fakes import prover_world as W  # noqa: PLC0415
     from tests.fill import test_fill_routes as tfr  # noqa: PLC0415
     from tests.memory.test_memory_api import FACTS  # noqa: PLC0415
     monkeypatch.setattr(prover_records, "EXIT_LINE_WAIT_S", 0.01)
@@ -723,7 +723,7 @@ def test_the_jobs_own_prover_death_in_a_step_ends_it_by_the_kill_rule(monkeypatc
 def _with_helper(monkeypatch: Any) -> Any:
     from server.app.fill import fill_final  # noqa: PLC0415
     from server.app.memory import prover_records  # noqa: PLC0415
-    from tests import prover_world as W  # noqa: PLC0415
+    from tests.fakes import prover_world as W  # noqa: PLC0415
     from tests.memory.test_memory_api import FACTS  # noqa: PLC0415
     monkeypatch.setattr(prover_records, "EXIT_LINE_WAIT_S", 0.01)
 
@@ -750,7 +750,7 @@ def _with_helper(monkeypatch: Any) -> Any:
 
 
 def test_a_helpers_memory_death_in_a_step_stops_the_job_memory_error(monkeypatch: Any) -> None:
-    from tests import prover_world as W  # noqa: PLC0415
+    from tests.fakes import prover_world as W  # noqa: PLC0415
     sm, own, _ow, helper, help_world, text, commands = _with_helper(monkeypatch)
     _on_step(own, lambda: time.sleep(0.3))  # the own session's step lives
     _on_step(helper, lambda: help_world.cur.die(1, (W.ROS, W.FTR)))  # the helper's dies of memory
@@ -760,7 +760,7 @@ def test_a_helpers_memory_death_in_a_step_stops_the_job_memory_error(monkeypatch
 
 
 def test_the_own_and_a_helpers_memory_deaths_together(monkeypatch: Any) -> None:
-    from tests import prover_world as W  # noqa: PLC0415
+    from tests.fakes import prover_world as W  # noqa: PLC0415
     sm, own, own_world, helper, help_world, text, commands = _with_helper(monkeypatch)
     barrier = threading.Barrier(2, timeout=5)
 

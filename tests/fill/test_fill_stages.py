@@ -21,7 +21,8 @@ from server.app.memory.prover_records import ProverEndState
 from server.app.smallstep import session_ops
 from server.app.strict import strict_steps
 
-from tests.prover_fakes import prover_of
+from tests.fakes.hosts import FakePool
+from tests.fakes.prover import prover_of
 
 
 def _target(index=3, host=2, line=2, host_kind="have"):
@@ -53,7 +54,7 @@ class _Manager:
 
 
 class _Session:
-    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
     fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
     def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
         pass
@@ -260,7 +261,7 @@ def test_ir53_an_outdated_probe_skips_the_target_with_a_reason() -> None:
 
 def test_ir53_an_outdated_step_is_skipped_not_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     class S:
-        prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+        prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
         fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
         def sledgehammer_at_command(self, *a: Any, **k: Any) -> Any:
             return OUTDATED
@@ -273,7 +274,7 @@ def test_ir53_an_outdated_step_is_skipped_not_an_error(monkeypatch: pytest.Monke
     monkeypatch.setattr(session_ops, "start_op", start_op)
     monkeypatch.setattr(fs, "run_with_memory_hooks", lambda call, sess, mgr: (call(), None))
     # the registry over a pool with no ATP attribution
-    mgr = fs.FillJobs(SimpleNamespace(atp=SimpleNamespace(track_sledgehammer=lambda sess: _Null())))
+    mgr = fs.FillJobs(FakePool(atp=SimpleNamespace(track_sledgehammer=lambda sess: _Null())))
     job = _job(); r = job.results[0]
     step = run(mgr._run_step(job, r.target, 1, S(), None))  # pylint: disable=protected-access
     assert step.outcome == "skipped" and step.reason == st.OUTDATED_REASON and step.subgoals == -1

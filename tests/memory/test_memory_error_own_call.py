@@ -18,7 +18,7 @@ from server.app.api.v1.deps import get_session_manager
 from server.app.main import app
 from server.app.smallstep.internal_models import SmallStepExecuteResult
 
-from tests.prover_fakes import prover_of
+from tests.fakes.prover import prover_of
 from tests.memory.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
 from tests.memory.test_memory_errors import _Job, _Manager, _other, _step, _undo_session
 from tests.memory.test_memory_error_scope import _big_mgr, _two_clients, _untouched
@@ -155,7 +155,7 @@ KILL_THEORY = ("theory Foo imports Main begin\n"
 
 class _IdleSession:
     """An idle unleased pool session: what the relief loop and the facts read."""
-    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
 
     def __init__(self, rss_mb: float, on_close: Any, leased: bool = False) -> None:
         import uuid  # noqa: PLC0415

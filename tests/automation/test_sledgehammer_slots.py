@@ -25,7 +25,8 @@ from server.app.main import app
 from server.app.memory import memory_monitor as mm
 from server.app.smallstep import session_ops
 
-from tests.prover_fakes import prover_of
+from tests.fakes.hosts import FakePool
+from tests.fakes.prover import prover_of
 from tests.sessions.test_sweep import _idle_pool
 
 
@@ -45,11 +46,11 @@ def test_ir55_the_slot_wait_shares_the_requests_deadline() -> None:
     from server.app.errors import SlotsBusyError
     from server.app.automation.sledgehammer_slots import SledgehammerSlots
 
-    slots = SledgehammerSlots(SimpleNamespace(memory_management_enabled=False), max_slots=1)
+    slots = SledgehammerSlots(FakePool(memory_management_enabled=False), max_slots=1)
     slots.running = 1  # every slot taken elsewhere
 
     async def go() -> float:
-        async with deps.sledgehammer_slot(SimpleNamespace(slots=slots), 0.4) as take:  # type: ignore[arg-type]
+        async with deps.sledgehammer_slot(FakePool(slots=slots), 0.4) as take:  # type: ignore[arg-type]
             await asyncio.sleep(0.3)  # the lock wait
             t0 = time.time()
             with pytest.raises(SlotsBusyError) as exc:
@@ -124,7 +125,7 @@ def _session() -> Any:
     s = SimpleNamespace(session_id="s1", **_OPS, sledgehammer_at_command=lambda *a, **k: {
         "subgoals": 1, "results": ["Try this: by simp (1 ms)", "outcome=some", "method=by simp"]})
     s.fill_queries = s  # the session and its fill queries, in one fake
-    s.prover = prover_of(s)  # its prover's memory (tests/prover_fakes.py)
+    s.prover = prover_of(s)  # its prover's memory (tests/fakes/prover.py)
     return s
 
 
@@ -134,7 +135,7 @@ def _mixin(monkeypatch: pytest.MonkeyPatch) -> Any:
         yield
 
     # the registry over a pool whose ATP attribution tracks nothing
-    m = fs.FillJobs(SimpleNamespace(atp=SimpleNamespace(track_sledgehammer=_no_track)))
+    m = fs.FillJobs(FakePool(atp=SimpleNamespace(track_sledgehammer=_no_track)))
     monkeypatch.setattr(fs, "run_with_memory_hooks", lambda fn, s, mgr: (fn(), None))
     return m
 

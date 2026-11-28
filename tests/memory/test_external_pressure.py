@@ -18,7 +18,7 @@ from server.app.errors import MemoryPressure
 from server.app.memory import memory_monitor as mm, memory_plan, memory_policy as mp
 from server.app.sessions.session_manager import SessionManager
 
-from tests.prover_fakes import prover_of
+from tests.fakes.prover import prover_of
 
 
 MB = 1024**2
@@ -69,7 +69,7 @@ def _manager(snap, enabled=True):
 
 
 class _S:
-    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
     def __init__(self, rss_mb=None, leased=False, in_use=False):
         self.session_id = uuid.uuid4()
         self.rss_bytes = None if rss_mb is None else int(rss_mb * MB)

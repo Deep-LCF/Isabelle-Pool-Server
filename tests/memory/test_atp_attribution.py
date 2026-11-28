@@ -1,7 +1,7 @@
 """fill_sorries stage 1c (plan §1.6, review B4): ATP processes attributed to the
 session whose sledgehammer runs — the gateway's descendants minus the
 plumbing and the prover subtrees — shared between in-flight steps. A fake process table
-(``tests/psutil_fake.py``)."""
+(``tests/fakes/processes.py``)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from server.app.sessions.session_manager import SessionManager
 from server.app.core import process_tree
 from server.app.memory import memory_monitor as mm
 from server.app.sessions.session_class import MemoryAwareSession
-from tests.psutil_fake import Proc, install
+from tests.fakes.processes import Proc, install
 
 
 def _procs():

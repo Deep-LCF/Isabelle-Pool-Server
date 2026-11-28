@@ -166,7 +166,7 @@ def test_the_relief_sizes_a_session_by_rss_else_its_heap():
 
 def test_a_create_reads_its_provers_rss_at_once(tmp_path, monkeypatch):
     from server.app.core import procfs  # noqa: PLC0415
-    from tests.psutil_fake import Proc, install  # noqa: PLC0415
+    from tests.fakes.processes import Proc, install  # noqa: PLC0415
     from tests.memory.test_session_memory import _full_stat  # noqa: PLC0415
     from tests.memory.test_memory_plan import _manager  # noqa: PLC0415
     root = tmp_path / "proc" / "4242"

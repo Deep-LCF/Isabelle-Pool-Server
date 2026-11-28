@@ -28,7 +28,7 @@ from server.app.memory.prover_records import ProverEndState
 from server.app.sessions.session_manager import SessionManager
 
 from tests.fill import test_fill_routes as tfr
-from tests.prover_fakes import prover_of
+from tests.fakes.prover import prover_of
 
 
 # The caller-reporting audit's round C2 (AUDIT.md): an ended session says why (G22), a creation
@@ -137,7 +137,7 @@ def test_g18_a_discarded_session_s_404_carries_its_fill_job() -> None:
     mgr = _Mgr({"status": "running", "results": [{"outcome": "proved"}], "patched_text": "by simp"})
     held = SimpleNamespace(close=lambda: None, ml_pid=1, lease_id="L", session_id=sid,
                            prover_end_state=ProverEndState())
-    held.prover = prover_of(held)  # its prover's memory (tests/prover_fakes.py)
+    held.prover = prover_of(held)  # its prover's memory (tests/fakes/prover.py)
     mgr._lru[sid] = held  # pylint: disable=protected-access
     assert mgr.discard_dead(sid, "prover_died") is True
     assert "fill_job" not in mgr.missing(sid).extra()  # another caller: no job (J11b)

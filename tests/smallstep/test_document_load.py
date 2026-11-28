@@ -39,7 +39,7 @@ from server.app.main import app
 from server.app.smallstep.import_coverage import HEADER_FAILED_PREFIX, as_header_failed
 from server.app.smallstep.session import _Isabelle_Session
 
-from tests.header_fakes import gateway_json
+from tests.fakes.header import gateway_json
 from tests.memory.test_memory_api import (  # noqa: E402,F401  pylint: disable=unused-import,wrong-import-position
     LEASE,
     SID,
@@ -124,7 +124,7 @@ class _FakeRaw:
         self.entered.append(name)
         return None
 
-    def read_theory_header(self, text):  # the gateway's header read (tests/header_fakes.py)
+    def read_theory_header(self, text):  # the gateway's header read (tests/fakes/header.py)
         return gateway_json(text)
 
     def seal_document_load(self):  # a load's text is the base a rollback stops at (G5)

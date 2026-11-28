@@ -4,7 +4,7 @@ F6: ``GET /api/v1/memory`` lists the safety net's recent actions as facts (``saf
 F3: on Linux the server raises ``oom_score_adj`` of its own processes by the ladder's class;
 best effort, a logged no-op elsewhere.
 No Isabelle, no /proc of the host: a fake manager, the start times and scores as single /proc
-files, and the process tree as a fake table (``tests/psutil_fake.py``).
+files, and the process tree as a fake table (``tests/fakes/processes.py``).
 """
 
 from __future__ import annotations
@@ -29,8 +29,8 @@ from server.app.memory import oom_ranking, safety_net
 from server.app.smallstep import session_ops
 from server.app.sessions.session_manager import SessionManager
 from tests.fill import test_fill_isolation as tir
-from tests.prover_fakes import prover_of
-from tests.psutil_fake import Proc, install
+from tests.fakes.prover import prover_of
+from tests.fakes.processes import Proc, install
 
 
 class _Manager:
@@ -192,7 +192,7 @@ def _oom_records() -> List[Tuple[Any, Any]]:
 
 
 class _Sess:
-    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
     def __init__(self, pid: int, leased: bool = False, in_use: bool = False) -> None:
         self.ml_pid, self.leased, self.in_use = pid, leased, in_use
 

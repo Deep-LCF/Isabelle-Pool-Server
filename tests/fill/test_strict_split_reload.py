@@ -19,6 +19,7 @@ from server.app.fill import fill_sorries as fs
 from server.app.fill import fill_splits
 from server.app.fill import fill_stages as st
 from server.app.strict import strict_steps
+from tests.fakes.hosts import FakePool
 from tests.fill.test_fill_stages import _job, _Manager, run
 
 
@@ -79,7 +80,7 @@ def test_the_job_ends_in_error_and_keeps_its_results(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(st, "run_pass", no_pass)
     monkeypatch.setattr(fs.FillJobs, "_run_split_pass", failed_reload)
-    mgr = fs.FillJobs(SimpleNamespace(slots=None))  # a pool with no slots (no step runs)
+    mgr = fs.FillJobs(FakePool(slots=None))  # a pool with no slots (no step runs)
     run(mgr._run_fill(job, SimpleNamespace()))  # pylint: disable=protected-access
     body = job.to_dict()
     assert body["status"] == "error" and "document was reset" in body["error"]

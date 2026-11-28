@@ -30,7 +30,7 @@ from server.app.fill.fill_stages import needs_isar_retry
 from server.app.main import app
 from server.app.memory.prover_records import ProverEndState
 
-from tests.prover_fakes import prover_of
+from tests.fakes.prover import prover_of
 from tests.automation.test_interactive_check import _both_routes
 
 
@@ -235,7 +235,7 @@ class _Monitor:
 
 
 class _Session:
-    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
     session_id = uuid.UUID(SID)
     field = "HOL"
     leased = True

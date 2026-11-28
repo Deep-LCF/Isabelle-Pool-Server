@@ -19,7 +19,7 @@ import pytest
 
 from server.app.core import metrics
 from server.app.core import procfs
-from tests.psutil_fake import Proc, install
+from tests.fakes.processes import Proc, install
 from server.app.smallstep.session import SessionStatus
 from server.app.sessions.session_manager import SessionManager
 from server.app.sessions.session_class import MemoryAwareSession

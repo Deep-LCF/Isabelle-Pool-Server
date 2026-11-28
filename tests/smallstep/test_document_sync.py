@@ -23,7 +23,7 @@ import pytest
 from server.app.errors import HeaderUnreadable
 from server.app.smallstep.session import _Isabelle_Session
 
-from tests.header_fakes import gateway_json
+from tests.fakes.header import gateway_json
 
 
 _DOC_V1 = "theory Foo imports Main begin\nlemma True by simp\nend"
@@ -106,7 +106,7 @@ class _FakeRaw:
         self.entered.append(name)
         return None
 
-    def read_theory_header(self, text):  # the gateway's header read (tests/header_fakes.py)
+    def read_theory_header(self, text):  # the gateway's header read (tests/fakes/header.py)
         self.header_reads = getattr(self, "header_reads", 0) + 1
         return gateway_json(text)
 

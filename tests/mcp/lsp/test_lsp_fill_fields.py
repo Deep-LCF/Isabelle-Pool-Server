@@ -22,7 +22,7 @@ import pytest
 from mcp_servers.lsp import fill_advice, fill_tools
 from mcp_servers.lsp.fill_advice import shape
 
-from tests import prover_world as W
+from tests.fakes import prover_world as W
 from tests.fill import test_fill_memory as tpf, test_fill_routes as tfr
 from tests.fill.test_fill_routes import api as fill_api  # noqa: F401  (fixture)
 from tests.memory.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
@@ -240,7 +240,7 @@ def test_the_fill_result_shows_no_session_or_lease_id(fill_api: Any) -> None:  #
 # a memory end in ``stopped_by``, ``final_check.cause`` or a row's ``cut_by``), never by a phrase.
 # ``prover_cap`` says to change or split the text, with no release advice; ``container`` that the
 # work may succeed once memory frees, and to read the memory tool first. The server-built bodies
-# come from the fake JVM of ``tests/prover_world.py``.
+# come from the fake JVM of ``tests/fakes/prover_world.py``.
 
 #: The job's own prover died of memory in a sledgehammer step (the 404 record's fields).
 ROW = {"line": 1, "outcome": "skipped", "method": None, "tried": False, "cut_by": "memory_error",

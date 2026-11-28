@@ -27,7 +27,7 @@ from server.app.sessions.session_class import MemoryAwareSession
 from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep import session_ops  # noqa: E402
 
-from tests.prover_fakes import prover_of
+from tests.fakes.prover import prover_of
 
 
 A_TEXT = 'lemma secret_of_A: "A" sorry\n'
@@ -145,7 +145,7 @@ CONJ = {"ok": True, "subgoals": 1, "goal": "C & D", "shape": "conj", "split": 2,
 
 
 class _FSess:
-    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
     fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
     def __init__(self, probes: Optional[Dict[Any, Dict[str, Any]]] = None,
                  hammer: Optional[Callable[["_FSess", int, int, bool], Any]] = None,

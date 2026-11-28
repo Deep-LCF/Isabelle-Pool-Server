@@ -27,7 +27,7 @@ from server.app.sessions.session_manager import SessionManager  # noqa: E402
 from server.app.smallstep.session import SessionStatus
 
 from tests.fill import test_fill_isolation as tir  # noqa: E402
-from tests.psutil_fake import install
+from tests.fakes.processes import install
 from tests.memory.test_memory_api import api  # noqa: E402,F401  (fixture)
 from tests.memory.test_session_memory import _manager_with, _session, _stats
 

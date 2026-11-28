@@ -1,5 +1,5 @@
 """The answer a call gets when its prover ends (``docs/MEMORY.md``, "A prover's death"), on the
-fake JVM of ``tests/prover_world.py``:
+fake JVM of ``tests/fakes/prover_world.py``:
 
 - detection stays in the memory hooks, right around the backend call: a load whose prover died of
   memory is discarded, not reset; in the strict mode a kill during a load is told as the kill,
@@ -36,8 +36,8 @@ from server.app.strict import strict_steps
 
 from tests.fill import test_fill_routes as tfr
 from tests.fill import test_fill_isolation as tir
-from tests import prover_world as W
-from tests.prover_fakes import prover_of
+from tests.fakes import prover_world as W
+from tests.fakes.prover import prover_of
 from tests.fill.test_fill_final import _ans
 from tests.memory.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
 from tests.memory.test_prover_death_routes import Event, Prover, _manager, _session
@@ -341,7 +341,7 @@ def _line(text: str, at: float) -> _Line:
 
 
 class _LivingSess:
-    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
     def __init__(self, lines: List[_Line]) -> None:
         self.session_id = uuid.uuid4()
         self.prover_end_state = ProverEndState(started_at=0.0)
@@ -698,7 +698,7 @@ def test_the_death_record_is_read_before_the_discard(monkeypatch):
     order: List[str] = []
 
     class _Sess:
-        prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+        prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
         session_id = uuid.uuid4()
         prover_end_state = ProverEndState()
 

@@ -1,5 +1,5 @@
 """The process trees through psutil (``server/app/core/process_tree.py``) on a fake process table
-(``tests/psutil_fake.py``): the zombie rule, the environment marker, the parent chain, and the
+(``tests/fakes/processes.py``): the zombie rule, the environment marker, the parent chain, and the
 kill loop (SIGTERM, the grace, SIGKILL to what stays; never a signal to a reused pid). The pids
 are above every system's pid limit and the group calls are recorded, so no real process is
 signalled. The same code on real processes: ``tests/test_prover_reaping.py``."""
@@ -13,7 +13,7 @@ from typing import Dict, List, Tuple
 import pytest
 
 from server.app.core import process_tree
-from tests.psutil_fake import Proc, install
+from tests.fakes.processes import Proc, install
 
 P = 9_000_000  # fake pids: no system lists a pid this large
 ROOT, CHILD, GRANDCHILD, ABOVE = P + 1, P + 2, P + 3, P + 9

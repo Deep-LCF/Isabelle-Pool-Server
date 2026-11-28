@@ -28,7 +28,7 @@ from server.app.errors import PoolExhausted
 from server.app.main import app
 from server.app.memory import memory_monitor as mm
 from server.app.sessions.session_manager import SessionManager
-from tests.prover_fakes import prover_of
+from tests.fakes.prover import prover_of
 
 
 class _Monitor:
@@ -203,7 +203,7 @@ from server.app.errors import MemoryPressure  # noqa: E402
 
 class _Row:
     """Minimal session for the facts payload (no backend)."""
-    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
 
     def __init__(self, sid, leased=False, in_use=False, rss_mb=None, label=None):
         self.session_id = sid

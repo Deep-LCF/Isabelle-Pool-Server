@@ -16,7 +16,7 @@ from mcp_servers.common import memory_facts
 from mcp_servers.common.memory_advice import contract_answer, memory_answer
 from mcp_servers.common.registry import SessionRegistry
 from mcp_servers.lsp.server import TOOLS
-from tests import prover_world as W
+from tests.fakes import prover_world as W
 from tests.memory.test_memory_api import FACTS, api  # noqa: F401  (fixture)
 
 FEW = SimpleNamespace(memory_status="isabelle_memory_status")

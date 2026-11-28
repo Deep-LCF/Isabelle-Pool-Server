@@ -17,14 +17,14 @@ import pytest
 from server.app.core.config import Server
 from server.app.sessions.session_manager import SessionManager
 
-from tests.prover_fakes import prover_of
+from tests.fakes.prover import prover_of
 
 
 # ----------------------------------------------------------------- fixtures
 
 
 class _FakeSession:
-    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
     def __init__(self, lease_id="lease-abc"):
         self.created_at = 0.0
         self.last_activity = 0.0

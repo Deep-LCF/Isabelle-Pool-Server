@@ -21,7 +21,7 @@ from typing import Any, Dict, Optional
 
 from server.app.memory import memory_monitor as mm, memory_plan
 
-from tests.prover_fakes import prover_of
+from tests.fakes.prover import prover_of
 from tests.memory.test_external_pressure import _FakeGateway, _FakeRaw, _monitor
 
 
@@ -40,7 +40,7 @@ class _NoWaitGateway(_FakeGateway):
 class _Idle:
     """An idle unleased pool session. ``rss_mb``: its counted RSS (None: never sampled).
     ``frees_mb``: what its close really frees (the prover's exit; the reading drops at once)."""
-    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
 
     def __init__(self, rss_mb: Optional[float], frees_mb: float, reading: Dict[str, float]) -> None:
         self.session_id = uuid.uuid4()

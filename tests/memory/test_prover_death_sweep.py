@@ -14,7 +14,7 @@ from typing import Any, Dict, List
 import pytest
 
 from server.app.core.config import Timeouts
-from tests import prover_world as W
+from tests.fakes import prover_world as W
 from tests.memory.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
 from tests.memory.test_prover_death_routes import EVENTS, RC, Prover, _manager, _session
 

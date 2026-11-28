@@ -17,7 +17,7 @@ import pytest
 
 from server.app.memory import memory_monitor as mm, memory_plan, safety_net
 
-from tests.prover_fakes import prover_of
+from tests.fakes.prover import prover_of
 from tests.memory.test_external_pressure import _FakeGateway, _FakeRaw, _monitor
 
 
@@ -38,7 +38,7 @@ class _NoWaitGateway(_FakeGateway):
 class _Idle:
     """An idle pool session whose close returns after its prover's exit: the reading has dropped
     by its RSS when ``close`` returns (measured, MEASURE.md; M1)."""
-    prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
 
     def __init__(self, rss_mb: float, reading: Dict[str, float], *, leased: bool = False,
                  in_use: bool = False, fail_close: bool = False) -> None:

@@ -88,7 +88,7 @@ class World:
         return "age_ms=0\nsize_heap=104857600"
 
     def read_theory_header(self, text: str) -> str:  # the gateway's header read, no prover
-        from tests.header_fakes import gateway_json  # pylint: disable=import-outside-toplevel
+        from tests.fakes.header import gateway_json  # pylint: disable=import-outside-toplevel
         return gateway_json(text)
 
     def reset(self) -> None:  # Backend_Lifecycle.reset: the old prover stops, a new one starts
