@@ -7,6 +7,7 @@ every endpoint — ``/healthz`` included — for as long as they took. Now each 
 those runs in ``asyncio.to_thread``. No Isabelle backend needed: the manager is a
 bare shell and the blocking calls are stand-ins that sleep.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -14,11 +15,15 @@ import threading
 import time
 import uuid
 
-from server.app.smallstep.session import SessionStatus
-from server.app.gateway.backend_reaper import BackendReaper
+from server.app.core import procfs
 from server.app.fill.fill_sorries import FillJobs
-from server.app.sessions.session_manager import SessionManager
+from server.app.gateway.backend_reaper import BackendReaper
 from server.app.memory import memory_plan
+from server.app.sessions.session_manager import SessionManager
+from server.app.smallstep.session import SessionStatus
+
+from tests.psutil_fake import install
+from tests.test_session_memory import _manager_with, _session, _stats
 
 
 class _IdleSession:
@@ -179,3 +184,39 @@ def test_a_full_pools_close_of_an_idle_session_does_not_block_the_event_loop():
     assert gw.raws[0].exited.is_set()  # the idle session was closed for the create
     assert first.session_id not in sm._lru and second.session_id in sm._lru
     assert max(gaps) < 0.5, max(gaps)
+
+
+# SRV-34 (PENDING §2 6b; owner 2026-11-16: "Fix it now"): the memory sweep leaves a session
+# alone while an operation runs on it. A reset (a document load) starts a new prover, so the
+# old pid is gone mid-operation; the sweep used to take that for a dead prover and close the
+# session under the in-flight request, which then hung. No Isabelle: /proc and the process table
+# are faked.
+
+def test_the_sweep_skips_a_session_in_use_and_still_discards_an_idle_dead_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc"))  # no pid exists
+    install(monkeypatch, {})
+    busy, idle = _session(), _session()
+    _stats(busy, "300")
+    _stats(idle, "400")
+    sm = _manager_with([busy, idle])
+    busy._acquire_request()  # pylint: disable=protected-access  # an operation runs (mid-reset)
+    try:
+        out = sm.memory_policy.sample_sessions_rss(now=1.0)
+    finally:
+        busy._release_request()  # pylint: disable=protected-access
+    assert busy.session_id in sm._lru  # pylint: disable=protected-access
+    assert idle.session_id not in sm._lru  # pylint: disable=protected-access
+    assert out["dead"] == 1
+
+
+def test_idle_only_refuses_a_session_that_became_busy(tmp_path, monkeypatch):
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc"))
+    s = _session()
+    sm = _manager_with([s])
+    s._acquire_request()  # pylint: disable=protected-access  # a request began after the check
+    try:
+        assert sm.discard_dead(s.session_id, idle_only=True) is False
+        assert s.session_id in sm._lru  # pylint: disable=protected-access
+        assert sm.discard_dead(s.session_id) is True  # the request path's own discard still works
+    finally:
+        s._release_request()  # pylint: disable=protected-access

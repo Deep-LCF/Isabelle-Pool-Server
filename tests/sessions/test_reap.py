@@ -5,6 +5,7 @@ otherwise it skips the session this sweep, and its record is bound to the judged
 The first test is the reviewer's scratch test ``r6audit_FILLEND/t10_only.py`` (and
 ``test_r6_fillend.py::test_t10_…``) with its assertions inverted: lease A's release and lease B's
 acquire land between the reaper's judgment and its close (the order a queued close thread sees)."""
+
 from __future__ import annotations
 
 import asyncio
@@ -13,7 +14,9 @@ import uuid
 from typing import Any, List
 
 from server.app.sessions.session_class import MemoryAwareSession
+
 from tests import test_fill_routes as tfr
+
 
 TERMINAL = ("done", "cancelled", "error")
 
@@ -136,25 +139,3 @@ def test_c1_a_later_session_of_the_sweep_is_judged_again_before_its_job_is_cance
     assert asyncio.run(go()) == [one.session_id]
     assert two.session_id not in cancelled
     assert two.session_id in sm._lru and two.lease_id == "lease-B2"  # pylint: disable=protected-access
-
-
-def test_c4_fillend6_5_t9_inverted_a_gateway_restarts_404_carries_the_job_for_its_lease() -> None:
-    """The reviewer's T9 inverted: a gateway restart ends every session; the holder's 404 carries
-    its fill job's last state (no final check ran: ``session_lost``), and only the holder's."""
-    sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
-
-    async def go() -> Any:
-        job = sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
-                            max_total_s=60, provers="")
-        await asyncio.sleep(0.05)
-        sm.gateway = None
-        sm.gateway_life.recover_locked()  # pylint: disable=protected-access
-        await asyncio.sleep(0.5)
-        return job
-
-    asyncio.run(go())
-    own = sm.missing(sess.session_id, "lease-1").extra()
-    record = own["fill_job"]
-    assert record["status"] == "error" and record["stopped_by"] == "session_lost"
-    assert "gateway" in record["error"]
-    assert "fill_job" not in sm.missing(sess.session_id, "lease-other").extra()

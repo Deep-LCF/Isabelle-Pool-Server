@@ -4,6 +4,9 @@ of bounds, a crafted field or theory name."""
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
+
+from server.app.api.v1.schemas.execution_models import ChunkVerifyRequest, CommandRequest
 
 
 # Tests for the Phase 2/3 audit fixes (server code audit, internal working notes).
@@ -26,3 +29,15 @@ def test_chunk_verify_request_rejects_empty_chunk():
     with pytest.raises(ValidationError):
         ChunkVerifyRequest(chunk="   \n  ")
     assert ChunkVerifyRequest(chunk="lemma x: True").chunk
+
+
+# The caller-reporting audit's round C2 (AUDIT.md): an ended session says why (G22), a creation
+# failure says nothing was created and whether a retry helps (G23, G24), a bad session id is a 404
+# (G27), a load's rejected header says the document was reset (G13), a timeout must be positive
+# (G36), a Java error keeps only Isabelle's line (G25), and every step, chunk and document outcome
+# has its state and retry (outcomes.py).
+
+def test_g36_a_timeout_must_be_positive() -> None:
+    for model, key in ((CommandRequest, "command"), (ChunkVerifyRequest, "chunk")):
+        with pytest.raises(ValidationError):
+            model(**{key: 'lemma "True" by simp', "timeout": -1})

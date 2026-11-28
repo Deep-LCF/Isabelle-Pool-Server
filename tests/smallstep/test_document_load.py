@@ -23,8 +23,18 @@ from server.app.api.v1.schemas.positional_models import (
     Position,
 )
 from server.app.api.v1.serializers import parse_command_range as _parse_command_range
-from server.app.errors import SessionError
+from server.app.errors import (
+    GatewayUnavailable,
+    PoolExhausted,
+    Retry,
+    SessionError,
+    SessionGone,
+    SessionNotFound,
+    SessionStartError,
+    State,
+)
 from server.app.main import app
+from server.app.smallstep.import_coverage import HEADER_FAILED_PREFIX, as_header_failed
 from server.app.smallstep.session import _Isabelle_Session
 
 from tests.header_fakes import gateway_json
@@ -353,3 +363,16 @@ def test_command_range_absent_or_malformed_tolerated():
     # CommandStatus itself defaults to range=None when the backend omits it.
     cmd = CommandStatus(index=0, line=1, kind="theory", status="ok")
     assert cmd.range is None
+
+
+# The caller-reporting audit's round C2 (AUDIT.md): an ended session says why (G22), a creation
+# failure says nothing was created and whether a retry helps (G23, G24), a bad session id is a 404
+# (G27), a load's rejected header says the document was reset (G13), a timeout must be positive
+# (G36), a Java error keeps only Isabelle's line (G25), and every step, chunk and document outcome
+# has its state and retry (outcomes.py).
+
+def test_g13_a_rejected_header_after_a_reset_says_the_document_is_empty() -> None:
+    exc = SessionError(error=f"{HEADER_FAILED_PREFIX}: Failed to import theory: Mainn")
+    out = as_header_failed(exc, reset=True)
+    assert out.state is State.RESET and "empty now" in str(out)
+    assert as_header_failed(exc).state is State.UNCHANGED
