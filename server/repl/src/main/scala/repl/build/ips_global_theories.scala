@@ -19,7 +19,7 @@ object Ips_Global_Theories {
 
   /** Every theory base name Isabelle resolves to a global theory, sorted. The sessions are
    *  those of the installation and its registered components, as `isabelle build` sees them
-   *  without `-d`; the user's preferences file is ignored, as in `ips_build`. */
+   *  without `-d`; the user's preferences file is ignored, as in the component's build tools. */
   def names(): List[String] =
     Sessions.load_structure(Options.init(prefs = "")).global_theories.keys.toList.sorted
 

@@ -216,7 +216,8 @@ class BigStepTheoryRequest(BaseModel):
                            allow_inf_nan=False, description=BIGSTEP_TIMEOUT)
 
     check_dependencies = field_validator("dependencies")(classmethod(opt_imports))
-    # both are written into the generated ROOT and file name
+    # the theory name names the build's file, the field its logic image; each is one argument of
+    # the build's command
     check_theory_name = field_validator("theory_name")(classmethod(
         lambda cls, v: validate_short_theory_name(v)))
     check_field = field_validator("field")(classmethod(

@@ -116,7 +116,6 @@ class SessionManager:
         # memory in verify_big_step_build — not derived from the session pool.
         self.build_verifier = BuildVerifier(
             max_concurrent_builds=Server.MAX_CONCURRENT_BIGSTEP_BUILDS,
-            build_jobs_per_request=1,
             temp_parent=Path("/tmp"),
             oom_kills=lambda: prover_records.oom_count(self),  # the kill rule's count
         )

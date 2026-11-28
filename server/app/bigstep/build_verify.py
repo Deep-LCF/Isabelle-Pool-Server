@@ -12,7 +12,7 @@ import uuid
 from collections import OrderedDict
 from pathlib import Path
 from typing import (Any, AsyncIterator, Awaitable, Callable, Dict, FrozenSet, List, Optional,
-                    Sequence, Tuple)
+                    Tuple)
 
 from server.app.core.logging import get_logger
 from server.app.core.isabelle_env import child_env, isabelle_executable
@@ -49,8 +49,8 @@ def _strip_mlval(text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Killing an `isabelle build`. `isabelle` is a shell wrapper around a JVM
-# (`isabelle.Isabelle_Tool build`) that in turn runs Poly/ML; our stdout and
+# Killing a build. `isabelle` is a shell wrapper around a JVM (the component's
+# Isabelle/Scala tool) that in turn runs Poly/ML; our stdout and
 # stderr pipes are inherited by all three. A kill of the wrapper alone leaves
 # the JVM and Poly/ML holding the pipes: communicate() never sees EOF, and the
 # handler keeps the bigstep semaphore (default 1) for ever, so every later
@@ -123,26 +123,6 @@ def build_dependency_key(field: str, theories: Optional[List[str]]) -> str:
 def stable_theory_hash(field: str, dependency_key: str, theory_text: str) -> str:
     raw = f"{field}::{dependency_key}::{theory_text}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
-
-
-def write_root(
-    root_path: Path,
-    session_name: str,
-    parent_session: str,
-    theory_name: str,
-    extra_theories: Sequence[str] = (),
-) -> None:
-    # a second line behind the request model: nothing interpolated may close a quote
-    for name, value in (("session", session_name), ("parent", parent_session), ("theory", theory_name),
-                        *(("theory", x) for x in extra_theories)):
-        if '"' in value or "\n" in value:
-            raise ValueError(f"refusing a ROOT whose {name} name contains a quote or newline")
-    theories = "".join(f'\n    "{name}"' for name in (theory_name, *extra_theories))
-    root_text = f'''session "{session_name}" = "{parent_session}" +
-  options [document = false, browser_info = false]
-  theories{theories}
-'''
-    root_path.write_text(root_text, encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -271,7 +251,6 @@ class BuildVerifier:
         *,
         isabelle_bin: Optional[str] = None,
         max_concurrent_builds: int = 4,
-        build_jobs_per_request: int = 1,
         temp_parent: Optional[Path] = None,
         cache_size: Optional[int] = None,
         oom_kills: Optional[Callable[[], Optional[int]]] = None,
@@ -280,11 +259,10 @@ class BuildVerifier:
         # the container's OOM-kill count (None where it cannot be read), read at a build's start
         # and end: the kill rule (build_memory.build_kill); none given, no count to compare
         self.oom_kills = oom_kills
-        self.build_jobs_per_request = build_jobs_per_request
         self.temp_parent = temp_parent
         self.max_concurrent_builds = max_concurrent_builds
         self._sem = asyncio.Semaphore(max_concurrent_builds)
-        # Builds currently running `isabelle build` (memory facts payload).
+        # Builds running now (memory facts payload).
         self.inflight = 0
         self.cache_size = CACHE_SIZE if cache_size is None else cache_size
         self._cache: "OrderedDict[str, BigStepExecuteResult]" = OrderedDict()
@@ -393,7 +371,6 @@ class BuildVerifier:
                         theory_name=theory_name,
                         theory_text=theory_text,
                         parent_session=parent_session,
-                        dependency_key=dependency_key,
                         timeout=left,
                         budget=timeout,
                     )
@@ -437,7 +414,6 @@ class BuildVerifier:
         theory_name: str,
         theory_text: str,
         parent_session: str,
-        dependency_key: str,
         timeout: float,
         budget: Optional[float] = None,
     ) -> BigStepExecuteResult:
@@ -467,35 +443,18 @@ class BuildVerifier:
                 raise ValueError(f"theory_name {theory_name!r} leaves the build directory")
             thy_file.write_text(normalised, encoding="utf-8")
 
-            session_name = f"Build_{dependency_key[:10]}_{hashlib.sha256(theory_text.encode()).hexdigest()[:10]}"
-            # strict mode: the server's check theory joins the session; permissive mode: a
-            # plain isabelle build with its own verdict
+            # strict mode: the server's check theory is a second theory of the session; permissive
+            # mode: a plain build with its own verdict
             strict = not Server.ALLOW_ML_COMMANDS
-            extra = ([strict_check.write_check_theory(temp_dir, session_name, theory_name)]
-                     if strict else [])
-            write_root(
-                temp_dir / "ROOT",
-                session_name=session_name,
-                parent_session=parent_session,
-                theory_name=theory_name,
-                extra_theories=extra,
-            )
+            extra = [strict_check.write_check_theory(temp_dir, theory_name)] if strict else []
+            # Isabelle's process_theories through the component's fixed-argument tool: the
+            # directory's theories as Isabelle's private Draft session on the field's image, in a
+            # folder Isabelle deletes with the session's build database; every name is one
+            # argument, and no ROOT is written
+            cmd = [self.isabelle_bin, Heap.PROCESS_THEORIES_TOOL, "-l", parent_session,
+                   "-D", str(temp_dir), theory_name, *extra]
 
-            cmd = [
-                self.isabelle_bin,
-                Heap.BUILD_TOOL,  # ips_build: Isabelle's build without the preferences file
-                "-D",
-                str(temp_dir),
-                "-j",
-                str(self.build_jobs_per_request),
-                "-o",
-                "document=false",
-                "-o",
-                "browser_info=false",
-                session_name,
-            ]
-
-            logger.info("running isabelle build session=%s parent_session=%s", session_name, parent_session)
+            logger.info("running big-step build theory=%s logic=%s", theory_name, parent_session)
             env, mark = build_env()       # no secret to expand through `$VAR`; marked
             oom_before = self._oom_count()  # the kill rule's count at the build's start
             proc = await asyncio.create_subprocess_exec(
@@ -510,8 +469,8 @@ class BuildVerifier:
             try:
                 stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
             except asyncio.TimeoutError:
-                logger.warning("isabelle build session=%s timed out after %.0fs; killing its process group",
-                               session_name, timeout)
+                logger.warning("big-step build theory=%s timed out after %.0fs; killing its process "
+                               "group", theory_name, timeout)
                 ran = time.perf_counter() - start
                 await kill_build_tree(proc, mark)
                 waited = (budget or timeout) - timeout
@@ -537,8 +496,8 @@ class BuildVerifier:
             oom_after = None if ok else self._oom_count()
             kill = None if ok else build_kill(proc.returncode, oom_before, oom_after)
             if kill is not None:
-                logger.warning("isabelle build session=%s was killed by signal 9 (exit %s); the "
-                               "OOM-kill count %s at its start, %s at its end", session_name,
+                logger.warning("big-step build theory=%s was killed by signal 9 (exit %s); the "
+                               "OOM-kill count %s at its start, %s at its end", theory_name,
                                proc.returncode, oom_before, oom_after)
             if kill is not None and not kill.memory:  # no verdict, and no memory error either
                 raise BuildKilled(f"a big-step build did not finish: {kill.text}; nothing was "

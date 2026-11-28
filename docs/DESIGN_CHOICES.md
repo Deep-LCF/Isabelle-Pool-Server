@@ -535,6 +535,44 @@ since its timer starts only after the JVM and the session setup and so cannot ke
 while the build tool itself ended another way is a failed build, not a kill (a known limit,
 `docs/MEMORY.md` §8).
 
+### 1.20 Big-step on Isabelle's `process_theories`, heap builds on Isabelle's `Build.build` (2026-11-28, round 7b)
+
+**Old:** big-step wrote a ROOT file into a temporary folder (with a guard against quotes, since the field
+and the theory names went into its text), named the session `Build_<10 hex>_<10 hex>`, and ran
+`isabelle ips_build -D <dir> -j 1 -o document=false -o browser_info=false <session>`; the heap pool ran
+`isabelle ips_build -b -d <dir> <session>`. `ips_build` was a 200-line copy of Isabelle's `build` command
+line with the preferences file off, to be re-synced at every Isabelle release, with a live test that
+compared the two option lists. Each distinct big-step text left its build log database in the server
+account's heaps folder. **Chosen** (owner, sheet 3.1 (b), "b with ips_build reduced the same way",
+2026-11-27): two small tools of the component, each a fixed-argument call of an Isabelle function with
+`Options.init(prefs = "")`.
+- `ips_process_theories -l <field> -D <dir> <theory> [<check theory>]` calls
+  `Process_Theories.process_theories` ("the proper way to process individual theories under program
+  control", NEWS): Isabelle builds the theories as its private `Draft` session on the field's image, in a
+  folder it creates and deletes with the session's build database, and the tool exits with the build's
+  return code. No ROOT is written, every name is one argument, and no database stays; the strict check
+  theory imports `Draft.<theory>`. Its options are those of Isabelle's `process_theories` tool, which
+  reads no `ISABELLE_BUILD_OPTIONS`; `document` and `browser_info` keep their defaults (off).
+- `ips_build_heap [-n] -d <dir> <session>` calls `Build.build` of one session with its heap stored, its
+  options as Isabelle's `build` tool reads them (`ISABELLE_BUILD_OPTIONS` included) but for the
+  preferences file; `-n` builds nothing and only checks that the session is current, for the heap
+  staleness check of sheet 2.5.
+- `ips_build.scala` and its option-sync live test are gone; `ips_global_theories` stays.
+
+**Alternatives:** keep the ROOT and `ips_build` (a); `process_theories` as distributed, with an IPS-owned
+`USER_HOME` (c), not taken: it spreads the configuration over a second home. **Why:** the owner's core
+rule, not to rebuild what Isabelle provides: the session description, its name and the option parsing
+are Isabelle's, and only the fixed call is IPS's. **What a caller sees** (checked live, before and after,
+under the cap): the same verdicts and `retry` words (15 real builds in both modes, the strict and
+permissive heavy big-step live tests, the strict big-step cases of the verdict corpora); the error texts name the session `Draft`, lose the ROOT
+positions and Isabelle's closing total-time line, and an unknown field reads `Undefined session(s):
+"<field>"` in place of `Bad parent session "<field>" for "Build_…"`. **Given up:** about 1.7 s per build
+(4.9 s → 6.7 s on average for small theories on HOL): `process_theories` first checks that the field's
+image is current (`Build.build_logic`, a second session load) before it builds the `Draft` session. A
+build that IPS kills at the request's deadline (its JVM with it) leaves Isabelle's private folder, with its
+`Draft` database, in Isabelle's temporary directory, as the killed JVM's own process files already did; a
+build that ends by itself leaves nothing.
+
 ---
 
 ## 2. MCP server — agent-facing design
@@ -823,8 +861,8 @@ spans for a string node carry no file positions, diagnostics are located by the 
 **Verification.** The one-command call inserts a command, waits under a budget for its status, and
 removes it on expiry. The chunk call inserts the block as one edit, waits for every command to settle or
 the budget to expire, classifies each command, and removes the block if any command failed or the budget
-expired. The whole-file check writes the theory to a temporary session directory, runs `isabelle build`
-with a content-addressed cache, and returns the result.
+expired. The whole-file check writes the theory to a temporary directory, runs Isabelle's `process_theories`
+on it (a private `Draft` session, 1.20) with a content-addressed cache, and returns the result.
 
 **State queries.** Goals, in-proof status, local and global facts, rendered state and Sledgehammer are
 query operations registered in Isabelle/ML and invoked from Scala as temporary overlays on the document's
@@ -839,8 +877,8 @@ sessions. Admission reads the server's own cgroup memory accounting, since the J
 processes' memory, estimates the next session's size by heap, and evicts least-recently-used idle sessions
 before refusing; a refusal carries the facts (used, limit, available, what is leased) so the client can
 decide what to do. A prover death is detected on the next call, reported as such, and the session
-discarded; a gateway crash restarts the gateway. Project heaps are built with `isabelle build -b` and
-recorded with a manifest of source fingerprints; a mismatch returns a stale-heap error.
+discarded; a gateway crash restarts the gateway. Project heaps are built with Isabelle's `Build.build`
+(1.20) and recorded with a manifest of source fingerprints; a mismatch returns a stale-heap error.
 
 **Where to look.** Session start in `server/repl/src/main/scala/repl/prover/session_manager.scala`; document
 edits in `repl_session.scala` and `edit_utils.scala`; overlay queries in `document_utils.scala` and

@@ -79,7 +79,7 @@ val has_sorry_command = exists (fn t => is_sorry_command t orelse
 (* === Unnamed top-level goals (no name anywhere in the statement) === *)
 
 (* The theorem commands' own grammar, copied from Pure.thy:552-566 (Isabelle2026), where it is
-   local (re-sync at every Isabelle upgrade, like ips_build.scala), behind Outer_Syntax's
+   local (re-sync at every Isabelle upgrade), behind Outer_Syntax's
    `(in L)` target (outer_syntax.ML:159-162). A statement names a fact when its head binding
    or a `shows` conclusion's binding is not empty as Isabelle reads it: `Parse.name` takes a
    string, so `lemma "":` is the empty binding and stores no fact. A body the parser

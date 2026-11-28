@@ -46,7 +46,7 @@ def test_the_tool_name_matches_the_scala_side() -> None:
     scala = (REPO / "server/repl/src/main/scala/repl/build/ips_global_theories.scala").read_text()
     assert f'val TOOL_NAME = "{Heap.GLOBAL_THEORIES_TOOL}"' in scala
     assert "Ips_Global_Theories.isabelle_tool" in (
-        REPO / "server/repl/src/main/scala/repl/build/ips_build.scala").read_text()
+        REPO / "server/repl/src/main/scala/repl/build/ips_build_tools.scala").read_text()
     assert "ips_global_theories.scala" in (REPO / "server/repl/etc/build.props").read_text()
 
 
@@ -66,7 +66,7 @@ def test_another_name_builds(calls: List[tuple], tmp_path: Path) -> None:
     v = BuildVerifier(isabelle_bin="isabelle", temp_parent=tmp_path)
     out = asyncio.run(v.verify(theory_name="List", theory_text=TEXT.format(n="List"),
                                field="HOL", timeout=60))
-    assert out.theory_verified and calls[0][1] == Heap.BUILD_TOOL
+    assert out.theory_verified and calls[0][1] == Heap.PROCESS_THEORIES_TOOL
 
 
 def test_the_table_is_read_once_from_the_tool(calls: List[tuple], tmp_path: Path,
