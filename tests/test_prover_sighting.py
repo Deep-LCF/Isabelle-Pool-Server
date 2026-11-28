@@ -5,7 +5,7 @@ was last seen alive.
 - A sighting reads the count first, then ``/proc``: the kernel raises the count before it queues
   its SIGKILL (mm/oom_kill.c), so a prover seen running after the count was read was not yet the
   victim of a kill that count holds.
-- A sighting is a prover the kernel does not record as dying (``memory_monitor.proc_running``):
+- A sighting is a prover the kernel does not record as dying (``procfs.proc_running``):
   not a zombie or dead (state ``Z``, ``X``), not exiting (``PF_EXITING``), no SIGKILL pending
   (``SigPnd``, ``ShdPnd``). The death check is unchanged: a dying prover is still listed, so it is
   neither a sighting nor a death until it is reaped.
@@ -13,9 +13,10 @@ was last seen alive.
 - A reset keeps the last sighting's count: it is older than the new prover, so a later kill's
   window is wider, never narrower.
 
-Two fakes: a fake ``/proc`` tree of real ``stat`` and ``status`` files read by the real
-``proc_matches``, ``read_starttime`` and ``proc_running``; and ``tests/prover_world.py``, whose
-``Prover.kernel_kill`` and ``Prover.reaped`` follow the kernel's order."""
+Two fakes: a fake ``/proc`` of real ``stat`` and ``status`` files read by the real
+``proc_matches``, ``read_starttime`` and ``proc_running``, with the prover's row in a fake process
+table (``tests/psutil_fake.py``) where the sweep reads its size; and ``tests/prover_world.py``,
+whose ``Prover.kernel_kill`` and ``Prover.reaped`` follow the kernel's order."""
 from __future__ import annotations
 
 import asyncio
@@ -26,9 +27,11 @@ from typing import Any, Dict
 
 import pytest
 
-from server.app.memory import memory_monitor as mm, prover_records, session_memory
+from server.app.core import process_tree, procfs
+from server.app.memory import prover_records, session_memory
 from server.app.smallstep.internal_models import SmallStepExecuteResult
 from tests import prover_world as W
+from tests.psutil_fake import Proc, install
 from tests.test_memory_api import FACTS, api  # noqa: F401  (fixture)
 
 OK = SmallStepExecuteResult(success=True, output="", subgoals=[], execution_time=0.1)
@@ -68,7 +71,8 @@ def _step(client: Any) -> Any:
 def proc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "proc"
     root.mkdir()
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(root))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(root))
+    install(monkeypatch, {})
     return root
 
 
@@ -90,25 +94,28 @@ def proc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_proc_running_reads_the_kernels_dying_records(proc: Path, kw: Dict[str, Any],
                                                       running: bool) -> None:
     _write(proc, 4242, **kw)
-    assert mm.proc_running(4242, START) is running
+    assert procfs.proc_running(4242, START) is running
     if kw.get("state") in ("Z", "X") or kw.get("sigpnd") == SIGKILL:
-        assert mm.proc_matches(4242, START) is True  # the death check: still listed
+        assert procfs.proc_matches(4242, START) is True  # the death check: still listed
 
 
 def test_proc_running_is_false_for_a_pid_not_listed(proc: Path) -> None:
-    assert mm.proc_running(4242, START) is False
+    assert procfs.proc_running(4242, START) is False
 
 
 # ---------------------------------------------------------------- end to end, real /proc reads
 
 
 class Kernel:
-    """The kernel side of one prover: its /proc entry and the cgroup's count (``world.oom``)."""
+    """The kernel side of one prover: its /proc entry, its row in the process table and the
+    cgroup's count (``world.oom``)."""
 
     def __init__(self, root: Path, world: W.World) -> None:
         self.root, self.world = root, world
         self.pid = world.cur.pid
         _write(root, self.pid)
+        self.table = process_tree.psutil.procs  # the fake's table (``proc`` installs it)
+        self.table[self.pid] = Proc(1, "poly", rss=204800 * 1024)
 
     def oom_kill(self, phase: str = "pending") -> None:
         """The count rises, then SIGKILL is queued; ``phase`` is how far the victim got when the
@@ -123,9 +130,11 @@ class Kernel:
             _write(self.root, self.pid, state="R", flags=FLAGS_RUNNING | 0x4, shdpnd=SIGKILL)
         else:
             _write(self.root, self.pid, state="Z", flags=FLAGS_ZOMBIE, shdpnd=SIGKILL)
+            self.table[self.pid].status = "zombie"
 
     def reaped(self, rc: int = 137) -> None:
         shutil.rmtree(self.root / str(self.pid))
+        self.table.pop(self.pid, None)
         self.world.cur.alive, self.world.cur.rc = False, rc
 
 

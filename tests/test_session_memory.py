@@ -18,7 +18,8 @@ import uuid
 import pytest
 
 from server.app.core import metrics
-from server.app.memory import memory_monitor as mm
+from server.app.core import procfs
+from tests.psutil_fake import Proc, install
 from server.app.smallstep.session import SessionStatus
 from server.app.sessions.session_manager import SessionManager
 from server.app.sessions.session_class import MemoryAwareSession
@@ -103,11 +104,13 @@ def test_helpers_read_the_sessions_prover_memory():
 def test_prover_alive_uses_proc(tmp_path, monkeypatch):
     root = tmp_path / "proc"
     (root / "4242").mkdir(parents=True)
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(root))
+    (root / "4242" / "stat").write_text(_full_stat(4242, 1000))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(root))
     s = _session()
     assert s.prover.prover_alive() is None and prover_dead(s) is False  # pid unknown
     _stats(s)
     assert s.prover.prover_alive() is True and prover_dead(s) is False
+    (root / "4242" / "stat").unlink()
     (root / "4242").rmdir()
     assert s.prover.prover_alive() is False and prover_dead(s) is True
 
@@ -143,8 +146,8 @@ def test_start_time_guard_detects_pid_reuse(tmp_path, monkeypatch):
     d = root / "4242"
     d.mkdir(parents=True)
     (d / "stat").write_text(_full_stat(4242, 1000))
-    (d / "status").write_text("Name:\tpoly\nVmRSS:\t100 kB\n")
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(root))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(root))
+    install(monkeypatch, {4242: Proc(1, "poly", rss=100 * 1024)})  # the pid is listed
     s = _session()
     _stats(s)  # pid 4242, start time 1000 recorded
     assert s.prover.ml_starttime == 1000 and s.prover.prover_alive() is True
@@ -213,12 +216,13 @@ def test_discard_dead_removes_session_and_counts():
 
 def test_sweep_sampling_sets_rss_and_discards_dead(tmp_path, monkeypatch):
     root = tmp_path / "proc"
-    for pid, rss in ((100, 1000), (200, 2000)):
+    for pid in (100, 200):
         d = root / str(pid)
         d.mkdir(parents=True)
-        (d / "stat").write_text(f"{pid} (poly) S 1 1 1 0 -1 0 0\n")
-        (d / "status").write_text(f"Name:\tpoly\nVmRSS:\t{rss} kB\n")
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(root))
+        (d / "stat").write_text(_full_stat(pid, 1))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(root))
+    install(monkeypatch, {100: Proc(1, "poly", rss=1000 * 1024),
+                          200: Proc(1, "poly", rss=2000 * 1024)})
     a, b, gone, unknown = _session(), _session(), _session(), _session()
     _stats(a, "100")
     _stats(b, "200")

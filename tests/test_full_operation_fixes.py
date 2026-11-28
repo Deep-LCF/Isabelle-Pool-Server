@@ -546,19 +546,21 @@ def test_f14_a_theory_that_holds_other_text_is_refused_before_anything_is_insert
 
 # ----- F9: a timed-out build is killed with its prover, which runs in a session of its own --------
 
-@pytest.mark.skipif(not __import__("sys").platform.startswith("linux"),
-                    reason="needs /proc and setsid: runs in the container (no Isabelle)")
+@pytest.mark.skipif(__import__("sys").platform == "win32", reason="POSIX process groups")
 def test_f9_a_killed_build_takes_its_detached_process_with_it() -> None:
+    import sys  # pylint: disable=import-outside-toplevel
     from server.app.bigstep import build_verify  # pylint: disable=import-outside-toplevel
     from server.app.core import process_tree  # pylint: disable=import-outside-toplevel
 
     async def go() -> Any:
         env, mark = build_verify.build_env()
         # a stand-in build: a shell (the group leader) whose child leaves the group with setsid,
-        # as Isabelle's bash_process does for the build's Poly/ML process
+        # as Isabelle's bash_process does for the build's Poly/ML process (a Python child, whose
+        # environment psutil reads on macOS too, where a system binary's is not readable)
         proc = await asyncio.create_subprocess_exec(
-            "bash", "-c", "setsid sleep 300 & sleep 300", stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE, env=env, start_new_session=True)
+            "bash", "-c", '"$PY" -c "import os, time; os.setsid(); time.sleep(300)" & sleep 300',
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            env=dict(env, PY=sys.executable), start_new_session=True)
         detached: list = []
         for _ in range(50):
             detached = [p for p in process_tree.marked(build_verify.BUILD_MARK_KEY, mark)

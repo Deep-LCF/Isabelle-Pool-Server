@@ -14,7 +14,7 @@ study, 2026-11-25); this page states each mechanism, its rule and its reason.
 | Mechanism | Rule, in short |
 |---|---|
 | Measurement | the cgroup's reading minus reclaimable file cache, else the host's; critical when the admission rule refuses |
-| Per-prover readings | heap and GC figures from Isabelle's statistics stream; the pid asked once at the prover's start; RSS from `/proc` by that pid |
+| Per-prover readings | heap and GC figures from Isabelle's statistics stream; the pid asked once at the prover's start; RSS by that pid (psutil) |
 | The Poly/ML cap | `--maxheap` per prover (`ISABELLE_ML_MAXHEAP_MB`), set by Isabelle's own settings |
 | Admission | a create or a build starts only on a fresh reading that admits it; no size estimated; creates one at a time; the pool by count |
 | Relief | one procedure for a create that is refused and for the sweep at critical: idle unleased sessions closed one at a time, largest first, a reading after each |
@@ -36,7 +36,8 @@ measurement, the facts and the kernel ranking stay.
 
 **One reading** (`MemoryMonitor.read`, `server/app/memory/memory_monitor.py`):
 - **used:** the cgroup's `memory.current` (v2; v1 `memory.usage_in_bytes`) minus the reclaimable
-  file cache (`inactive_file`). Without a cgroup: the host's `MemTotal − MemAvailable`. With
+  file cache (`inactive_file`). Without a cgroup: the host's `MemTotal − MemAvailable`, as the
+  kernel states them in `/proc/meminfo` (never an estimate where it states none). With
   nothing readable: 0 (source `fallback`; the admission rule is then inert, and the start logs a
   warning).
 - **limit:** `memory.max`, else the host's `MemTotal`, else `ISABELLE_MEMORY_FALLBACK_SYSTEM_MB`.
@@ -76,18 +77,35 @@ floor keeps the host itself from swapping or killing.
   protocol handler sends the protocol command `IPS_Prover_Pid.ML` defines and keeps the pid the prover runs
   as (the pattern of Isabelle's own `print_operations` handler). A reset starts a new prover,
   which is asked again. Where `/proc` is absent the pid is unknown.
-- **RSS** (the prover's `poly` process and its children) is read from `/proc` by that pid: at the
-  create, in each sweep, and fresh before a relief.
+- **RSS** (the prover's `poly` process and its children) is read by that pid with psutil (the
+  kernel's resident size: on Linux the `VmRSS` of `/proc/<pid>/status`), one scan of the process
+  table for all the provers at once: at the create, in each sweep, and fresh before a relief.
 
 The server reads both in the JVM, off the session's worker and bounded by
 `ISABELLE_REPL_MEM_TIMEOUT` (5 s): at a create, after each backend call, in each sweep and in a
 memory 503. Solver processes (ATPs) are sampled every `ISABELLE_FILL_SAMPLE_S` (2 s) while a
-Sledgehammer runs and shown per session; admission does not use them.
+Sledgehammer runs and shown per session; admission does not use them. A sample is one walk of the
+process table from the gateway JVM (`memory_monitor.gateway_descendants`): its descendants outside
+every prover's subtree, less the plumbing (`bash`, `bash_process`, `java`, …), are the solvers.
 
 *Why:* the stream needs no prover worker and no begun theory, so every session has a heap reading
 from its start and while its commands run (the earlier overlay probe needed both, and left sessions
 without a theory of unknown size). The stream carries no pid, and Isabelle sends the pid only to
 its own handler, so IPS asks it once (reuse before rebuild: Isabelle's stream, the fork's reader).
+
+**The process table and `/proc`.** The table, the trees and the resident sizes are psutil's
+(`server/app/core/process_tree.py`), the same on Linux and macOS. The records psutil does not give,
+or gives only as an estimate, the server reads from `/proc` in one module
+(`server/app/core/procfs.py`): a process's state, flags and start time in one read of its `stat`,
+so its identity (pid and start time) and its state come from the same moment; a SIGKILL queued and
+not yet taken (`SigPnd`, `ShdPnd` of its `status`); `oom_score_adj` (§9); `MemTotal` and
+`MemAvailable` (§1); the server's own cgroup line. Where `/proc` is absent these read nothing: on
+native macOS the prover's pid stays unknown (the prover reads it from `/proc/self`), so a prover's
+RSS, start time and sightings are not read there, and the admission rule keeps its fallback (§1);
+the solvers' sizes are read there, and the trees the server ends (a timed-out build, a gateway's
+leftovers) are found by their environment marker, except that macOS shows no environment of a
+system binary (`/bin/bash`), so such a process is found only below a marked one. *Why:* reuse
+before rebuild (a maintained library for the table), and the measurement is never estimated.
 
 ## 3. The Poly/ML cap
 
@@ -257,7 +275,8 @@ by decision 1, the kill rule below.)
   - **Detection** stays right around each backend call, in the operation's thread
     (`run_with_memory_hooks`), so a death is found before any undo or reset in the route: before
     the call (the pid known and its process gone: the call is skipped), when the call raised, and
-    after it (`/proc` by pid and start time; while the pid is unknown, Isabelle's session phase).
+    after it (`/proc/<pid>/stat` by pid and start time, one read; while the pid is unknown,
+    Isabelle's session phase).
     Every route that reaches the prover is hooked, the 13 read routes included (owner, decision 5,
     "all 13": state, subgoals, local and global facts, diagnostic, command at line, goals, hover,
     definition, `sledgehammer_at`, checkpoint save, restore, rollback): on them the check reads
@@ -275,8 +294,9 @@ by decision 1, the kill rule below.)
     exit). And the cgroup's OOM-kill count now, against its count when the prover was last seen
     alive (at the session's start, each hooked call's start and end, each sweep). A sighting
     reads the count first, then `/proc`, and counts only a prover the kernel does not record as
-    dying (`memory_monitor.proc_running`: not state `Z` or `X`, no `PF_EXITING`, no SIGKILL
-    pending in `SigPnd` or `ShdPnd`); only a sighting sets that baseline, so a call's start with
+    dying (`procfs.proc_running`: one read of its `stat` for the state, `PF_EXITING` and the start
+    time, then `SigPnd` and `ShdPnd` of its `status`; not state `Z` or `X`, no `PF_EXITING`, no
+    SIGKILL pending); only a sighting sets that baseline, so a call's start with
     the pid unknown sets none (the kernel raises the count before it queues its SIGKILL, and a
     killed prover stays listed while it exits). The judge's
     verdict for the call that found the end is kept beside the record
@@ -470,7 +490,11 @@ by decision 1, the kill rule below.)
 
 On Linux the server writes `oom_score_adj` on its own child processes, so the kernel's OOM killer
 follows the same order as the relief: solvers 1000, builds 900, sessions with no lease 800, leased
-idle 500, leased with a running operation 300. It never writes the server or the gateway JVM. Where
+idle 500, leased with a running operation 300. It never writes the server or the gateway JVM, and
+only the server's descendants (psutil's parent chain from the pid reaches the server); each process
+is known by its pid and start time (`/proc/<pid>/stat`), so a reused pid is a new process. The
+sweep finds the gateway's provers that no session knows yet (800) and its solvers (1000) in one
+walk of the process table, the solvers' sampler (§2) the same. Where
 the kernel refuses a lowering it only raises; another OS logs once and goes on. *Why:* when the
 kernel must kill, it should kill what the server would close first; the scores are an optional OS
 signal (the design is universal).

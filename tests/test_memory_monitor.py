@@ -13,7 +13,9 @@ from pathlib import Path
 
 import pytest
 
+from server.app.core import process_tree, procfs
 from server.app.memory import memory_monitor as mm
+from tests.psutil_fake import Proc, install
 
 GIB = 1024**3
 
@@ -26,9 +28,9 @@ def _absent_all(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         "_CG_V1_USAGE",
         "_CG_V1_LIMIT",
         "_CG_V1_STAT",
-        "_PROC_MEMINFO",
     ):
         monkeypatch.setattr(mm, name, str(tmp_path / f"absent-{name}"))
+    monkeypatch.setattr(procfs, "MEMINFO", str(tmp_path / "absent-meminfo"))
 
 
 def _meminfo(tmp_path: Path, total_kb: int, available_kb: int) -> Path:
@@ -71,7 +73,7 @@ def test_host_meminfo_fallback_when_no_cgroup(tmp_path, monkeypatch):
     _absent_all(monkeypatch, tmp_path)
     total_kb, avail_kb = 32 * 1024 * 1024, 20 * 1024 * 1024  # 32 GiB / 20 GiB
     monkeypatch.setattr(
-        mm, "_PROC_MEMINFO", str(_meminfo(tmp_path, total_kb, avail_kb))
+        procfs, "MEMINFO", str(_meminfo(tmp_path, total_kb, avail_kb))
     )
     snap = mm.MemoryMonitor().read()
     assert snap.used_bytes == (total_kb - avail_kb) * 1024
@@ -85,7 +87,7 @@ def test_host_fallback_can_trip_the_gate(tmp_path, monkeypatch):
     _absent_all(monkeypatch, tmp_path)
     total_kb = 16 * 1024 * 1024
     monkeypatch.setattr(
-        mm, "_PROC_MEMINFO", str(_meminfo(tmp_path, total_kb, 100 * 1024))
+        procfs, "MEMINFO", str(_meminfo(tmp_path, total_kb, 100 * 1024))
     )  # 100 MiB available
     monitor = mm.MemoryMonitor()
     assert monitor.can_admit() is False
@@ -108,7 +110,7 @@ def test_meminfo_missing_available_field_is_not_host_source(tmp_path, monkeypatc
     path.write_text(
         "MemTotal:  1000 kB\nMemFree:   10 kB\n"
     )  # old kernels: no MemAvailable
-    monkeypatch.setattr(mm, "_PROC_MEMINFO", str(path))
+    monkeypatch.setattr(procfs, "MEMINFO", str(path))
     snap = mm.MemoryMonitor().read()
     assert snap.source == mm.SOURCE_FALLBACK
     assert snap.used_bytes == 0
@@ -130,46 +132,26 @@ def test_status_dict_reports_source(tmp_path, monkeypatch):
 # ------------------------------------------------- tiers + process attribution
 
 
-def _fake_proc(tmp_path, procs):
-    """procs: {pid: (ppid, rss_kb, comm)} -> a /proc look-alike directory."""
-    root = tmp_path / "proc"
-    root.mkdir()
-    for pid, (ppid, rss_kb, comm) in procs.items():
-        d = root / str(pid)
-        d.mkdir()
-        (d / "stat").write_text(
-            f"{pid} ({comm}) S {ppid} 1 1 0 -1 4194560 0 0 0 0 0 0 0 0\n"
-        )
-        (d / "status").write_text(
-            f"Name:\t{comm}\nVmRSS:\t   {rss_kb} kB\nThreads:\t1\n"
-        )
-    (root / "self").mkdir()  # non-numeric entries are ignored by the scan
-    return root
+def test_rss_of_one_process(monkeypatch):
+    install(monkeypatch, {41: Proc(1, "poly", rss=2048 * 1024)})
+    assert process_tree.rss(41) == 2048 * 1024
+    assert process_tree.rss(42) is None  # not in the table
 
 
-def test_read_rss_and_proc_alive(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        mm, "_PROC_ROOT", str(_fake_proc(tmp_path, {41: (1, 2048, "poly")}))
-    )
-    assert mm.proc_alive(41) is True
-    assert mm.proc_alive(42) is False
-    assert mm.read_rss(41) == 2048 * 1024
-    assert mm.read_rss(42) is None
-
-
-def test_rss_tree_sums_descendants_and_flags_dead_roots(tmp_path, monkeypatch):
-    procs = {
-        1: (0, 100, "init"),
-        10: (1, 1000, "poly"),  # session A
-        11: (10, 300, "bash"),  # sledgehammer wrapper under A
-        12: (11, 500, "eprover (x)"),  # ATP under the wrapper; comm with space + parens
-        20: (1, 2000, "poly"),  # session B, no children
-        30: (1, 700, "java"),  # unrelated
-    }
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(_fake_proc(tmp_path, procs)))
-    out = mm.rss_tree([10, 20, 99])
+def test_rss_tree_sums_descendants_and_flags_dead_roots(monkeypatch):
+    install(monkeypatch, {
+        1: Proc(0, "init", rss=100 * 1024),
+        10: Proc(1, "poly", rss=1000 * 1024),  # session A
+        11: Proc(10, "bash", rss=300 * 1024),  # sledgehammer wrapper under A
+        12: Proc(11, "eprover (x)", rss=500 * 1024),  # ATP under the wrapper
+        20: Proc(1, "poly", rss=2000 * 1024),  # session B, no children
+        30: Proc(1, "java", rss=700 * 1024),  # unrelated
+        40: Proc(1, "poly", status="zombie"),  # an ended prover not yet collected
+    })
+    out = mm.rss_tree([10, 20, 40, 99])
     assert out[10] == (1000 + 300 + 500) * 1024
     assert out[20] == 2000 * 1024
+    assert out[40] == 0  # still listed: not the prover-died signal
     assert out[99] is None  # gone: the prover-died signal
     assert mm.rss_tree([]) == {}
 

@@ -180,6 +180,20 @@ the cgroup stays the truth for the total; on top of it:
   do not bypass the gate; native hosts fall back to `/proc/meminfo` (the gate used to read 0
   there); `external_pressure` names memory held outside the container. The rules now in force:
   `docs/MEMORY.md`.
+- *The process table through psutil (owner, sheet 2.1 = (b), 2026-11-27; round 4):* psutil
+  (`psutil>=7.2.2,<8`) reads the table, the trees and parent chains, the environment markers, the
+  resident sizes, and signals the processes a kill ends (its handle holds the start time, so a
+  reused pid takes no signal); `os.getpgid`, `os.killpg` and the `/sys` cgroup files stay stdlib.
+  One module, `server/app/core/procfs.py`, reads what psutil does not give or only estimates: the
+  `stat` line (state, `PF_EXITING`, start time in one read, so the identity and the state come
+  from the same moment), `SigPnd`/`ShdPnd`, `oom_score_adj`, `MemTotal`/`MemAvailable` (psutil
+  estimates where the kernel gives none) and `/proc/self/cgroup`. Two choices of the builder: the
+  walks share one psutil scan (psutil's own walk scans the whole table per call, and the sweep
+  and the solvers' sampler walk every prover), and the kill's wait stays a poll with the rule
+  that a zombie has ended (psutil's `wait_procs` collects the server's own children with
+  `waitpid`, taking the exit status their `Popen` or asyncio watcher reads, and counts another
+  parent's zombie as alive). psutil's RSS equals `VmRSS` (checked on the container's provers
+  before the change). Evidence: `claude-work/2026-11-27-impl-round4-psutil/`.
 
 ### 1.7 Heavy-operation gating: server-wide sledgehammer semaphore
 

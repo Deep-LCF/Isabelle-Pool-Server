@@ -157,13 +157,15 @@ def test_the_relief_sizes_a_session_by_rss_else_its_heap():
 
 
 def test_a_create_reads_its_provers_rss_at_once(tmp_path, monkeypatch):
-    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
+    from server.app.core import procfs  # noqa: PLC0415
+    from tests.psutil_fake import Proc, install  # noqa: PLC0415
+    from tests.test_session_memory import _full_stat  # noqa: PLC0415
     from tests.test_memory_round_admission import _manager  # noqa: PLC0415
     root = tmp_path / "proc" / "4242"
     root.mkdir(parents=True)
-    (root / "stat").write_text("4242 (poly) S 1 1 1 0 -1 0 0\n")
-    (root / "status").write_text("Name:\tpoly\nVmRSS:\t716800 kB\n")
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc"))
+    (root / "stat").write_text(_full_stat(4242, 1))
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc"))
+    install(monkeypatch, {4242: Proc(1, "poly", rss=716800 * 1024)})
     sm = _manager({"mb": 1000.0})
     sm.gateway.get_repl_backend_tagged = lambda tag, *a: _Raw()  # type: ignore[method-assign]
 

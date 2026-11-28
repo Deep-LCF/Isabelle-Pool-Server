@@ -437,8 +437,8 @@ def test_f2_a_failed_step_whose_prover_printed_the_line_is_a_memory_error(api):
 
 
 def test_f2_a_prover_that_died_after_the_line_answers_as_a_memory_error(api, tmp_path, monkeypatch):
-    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
+    from server.app.core import procfs  # noqa: PLC0415
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s, other, mgr = _two_clients("ok")
     s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")  # pid known, process gone
@@ -452,8 +452,8 @@ def test_f2_a_prover_that_died_after_the_line_answers_as_a_memory_error(api, tmp
 
 
 def test_f2_a_dead_prover_without_the_line_keeps_its_answer(api, tmp_path, monkeypatch):
-    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
-    monkeypatch.setattr(mm, "_PROC_ROOT", str(tmp_path / "proc-empty"))
+    from server.app.core import procfs  # noqa: PLC0415
+    monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s, other, mgr = _two_clients("ok")
     s.prover.record_pid("999"); s.prover.record_heap("size_heap=1")

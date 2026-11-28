@@ -91,7 +91,7 @@ class Sweep:
             return []
 
         # The death scan next: a dead prover is told as its end, never reaped as idle nor reset
-        # as a kept run with a false reason (one /proc scan for the known pids; attribution too).
+        # as a kept run with a false reason (one scan of the process table for the known pids; attribution too).
         try:
             await asyncio.to_thread(self.pool.memory_policy.sample_sessions_rss)
         except Exception:  # the sweep must never die
