@@ -4,7 +4,9 @@ and their deadlines."""
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import contextlib
+import inspect
 import time
 from types import SimpleNamespace
 from typing import Any, AsyncIterator, List
@@ -14,11 +16,13 @@ from fastapi.testclient import TestClient
 
 from server.app.api.v1 import deps
 from server.app.api.v1.deps import get_session_manager
+from server.app.automation import sledgehammer_slots as ss
 from server.app.automation.sledgehammer_results import SH_PROVED
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
-from server.app.errors import SessionBusyError
+from server.app.errors import MemoryPressure, SessionBusyError
 from server.app.fill import fill_sorries as fs
 from server.app.main import app
+from server.app.memory import memory_monitor as mm
 from server.app.smallstep import session_ops
 
 from tests.prover_fakes import prover_of
@@ -349,3 +353,329 @@ def test_b2_with_management_on_critical_still_parks(monkeypatch):
     reason, seen, done, running = asyncio.run(go())
     assert reason == "critical" and "critical" in seen and not done and running == 0, (reason, seen)
     assert order.count("read") >= 2  # it read again while parked
+
+
+# The memory round (design (B)): the Sledgehammer solvers are bounded by a fixed slot count
+# (``ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER``), with no shrinking by tier, and no new solver starts
+# while a fresh reading says critical, decided in one place (``SledgehammerSlots.acquire``): an
+# interactive call is refused (503 ``memory_pressure``, nothing ran), a fill step waits (parks) and
+# re-reads. With memory management off a wait for a slot is a queue only. ``docs/MEMORY.md``,
+# "Solvers".
+
+MB = 1024 * 1024
+
+
+class _Monitor:
+    """``read`` gives the reading ``tier`` says; ``last_state`` is the cached tier (stale)."""
+
+    def __init__(self, tier: str, cached: str = "ok") -> None:
+        self.tier, self.last_state, self.reads = tier, cached, 0
+        self.last_snapshot = None
+
+    def read(self) -> Any:
+        self.reads += 1
+        used = {"ok": 2000, "warning": 10500, "critical": 13500}[self.tier]
+        snap = mm.MemorySnapshot(used_bytes=used * MB, limit_bytes=14336 * MB)
+        self.last_snapshot, self.last_state = snap, self.tier
+        return snap
+
+    def state_for(self, snap: Any) -> str:
+        return self.tier
+
+
+class _Mgr:
+    memory_policy = property(lambda self: self)  # the pool and its memory policy, in one fake
+
+    def __init__(self, tier: str, cached: str = "ok", managed: bool = True) -> None:
+        self.memory = _Monitor(tier, cached)
+        self.memory_management_enabled = managed
+
+    def memory_facts(self, snap: Any = None) -> Any:
+        return {"state": self.memory.tier}
+
+
+def test_the_slot_count_does_not_shrink_with_the_tier():
+    assert not hasattr(ss, "STATE_CAPACITY")
+    slots = ss.SledgehammerSlots(_Mgr("warning", "warning"), max_slots=3)
+
+    async def go() -> int:
+        for _ in range(3):
+            await slots.acquire(parkable=False)
+        return slots.running
+
+    assert asyncio.run(go()) == 3  # at warning the old capacity was 1
+
+
+def test_no_new_solver_at_critical_reads_fresh():
+    """The cached tier says ok (the last reading was a minute ago); the fresh reading says
+    critical: the interactive call is refused and nothing runs."""
+    mgr = _Mgr("critical", cached="ok")
+    slots = ss.SledgehammerSlots(mgr, max_slots=2)
+    with pytest.raises(MemoryPressure):
+        asyncio.run(slots.acquire(parkable=False))
+    assert slots.running == 0 and mgr.memory.reads >= 1
+
+
+def test_a_fill_step_parks_at_critical_and_runs_once_the_reading_drops(monkeypatch):
+    monkeypatch.setattr(ss.Memory, "FILL_PARK_POLL_S", 0.05)
+    mgr = _Mgr("critical")
+    slots = ss.SledgehammerSlots(mgr, max_slots=2)
+    seen: List[Any] = []
+
+    async def go() -> Any:
+        task = asyncio.create_task(slots.acquire(parkable=True,
+                                                 on_wait=lambda p, r: seen.append(r)))
+        await asyncio.sleep(0.2)
+        parked = not task.done()
+        mgr.memory.tier = "ok"
+        await asyncio.wait_for(task, 2.0)
+        return parked
+
+    assert asyncio.run(go()) and slots.running == 1
+    assert "critical" in seen
+
+
+def test_a_parked_step_whose_deadline_passes_says_critical(monkeypatch):
+    monkeypatch.setattr(ss.Memory, "FILL_PARK_POLL_S", 0.05)
+    slots = ss.SledgehammerSlots(_Mgr("critical"), max_slots=2)
+    with pytest.raises(ss.SlotWaitExpired) as exc:
+        asyncio.run(slots.acquire(parkable=True, deadline=time.time() + 0.2))
+    assert exc.value.parked_reason == "critical"
+
+
+def test_management_off_a_wait_is_a_queue_only():
+    slots = ss.SledgehammerSlots(_Mgr("critical", managed=False), max_slots=1)
+    asyncio.run(slots.acquire(parkable=False))
+    assert slots.running == 1 and slots.parked_reason() is None
+
+
+def test_the_critical_refusal_is_in_one_place():
+    from server.app.api.v1 import deps  # noqa: PLC0415
+    from server.app.memory.memory_policy import MemoryPolicy  # noqa: PLC0415
+    assert not hasattr(MemoryPolicy, "refuse_heavy_if_critical")
+    assert "refuse_heavy_if_critical" not in inspect.getsource(deps)
+
+
+# An interactive Sledgehammer at critical is refused at once, wherever it would wait
+# (``docs/MEMORY.md``, "Solvers").
+#
+# An interactive call (``acquire(parkable=False)``) reads the memory on arrival, before it joins the
+# queue: at critical it answers 503 ``memory_pressure`` at once (nothing ran), also behind a parked
+# fill step or with every slot running. It reads again at the head with a free slot (as before) and
+# when its wait ends with no slot (at critical the memory answer, not "slots busy"). With memory
+# management off no reading runs at all. The parked reason is a fact about the queue: ``critical``
+# while a fill step is parked because its reading said so, else None. The 503 carries the reading
+# that refused.
+
+def test_interactive_behind_a_parked_step_at_critical_is_refused_at_once(monkeypatch):
+    monkeypatch.setattr(ss.Memory, "FILL_PARK_POLL_S", 0.05)
+    slots = ss.SledgehammerSlots(_Mgr("critical"), max_slots=2)
+
+    async def go() -> Any:
+        parked = asyncio.create_task(slots.acquire(parkable=True))
+        await asyncio.sleep(0.1)
+        t0 = time.time()
+        try:
+            await slots.acquire(parkable=False, deadline=time.time() + 2.0)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            return exc, time.time() - t0
+        finally:
+            parked.cancel()
+        return None, 0.0
+
+    got, took = asyncio.run(go())
+    assert isinstance(got, MemoryPressure) and took < 0.5, (got, took)
+
+
+def test_interactive_at_critical_with_every_slot_running_is_refused_at_once():
+    slots = ss.SledgehammerSlots(_Mgr("ok"), max_slots=1)
+
+    async def go() -> Any:
+        await slots.acquire(parkable=False)
+        slots._manager.memory.tier = "critical"
+        t0 = time.time()
+        try:
+            await slots.acquire(parkable=False, deadline=time.time() + 2.0)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            return exc, time.time() - t0
+        return None, 0.0
+
+    got, took = asyncio.run(go())
+    assert isinstance(got, MemoryPressure) and took < 0.5, (got, took)
+
+
+def test_interactive_queued_at_ok_is_refused_when_a_slot_frees_at_critical(monkeypatch):
+    monkeypatch.setattr(ss.Memory, "FILL_PARK_POLL_S", 0.05)
+    slots = ss.SledgehammerSlots(_Mgr("ok"), max_slots=1)
+
+    async def go() -> Any:
+        await slots.acquire(parkable=False)
+        waiter = asyncio.create_task(slots.acquire(parkable=False, deadline=time.time() + 2.0))
+        await asyncio.sleep(0.1)
+        slots._manager.memory.tier = "critical"
+        await slots.release()
+        try:
+            await asyncio.wait_for(waiter, 1.0)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            return exc
+        return None
+
+    assert isinstance(asyncio.run(go()), MemoryPressure)
+
+
+def test_interactive_whose_wait_ends_at_critical_gets_the_memory_answer(monkeypatch):
+    monkeypatch.setattr(ss.Memory, "FILL_PARK_POLL_S", 0.05)
+    slots = ss.SledgehammerSlots(_Mgr("ok"), max_slots=1)
+
+    async def go() -> Any:
+        await slots.acquire(parkable=False)
+        waiter = asyncio.create_task(slots.acquire(parkable=False, deadline=time.time() + 0.4))
+        await asyncio.sleep(0.1)
+        slots._manager.memory.tier = "critical"
+        try:
+            await asyncio.wait_for(waiter, 2.0)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            return exc
+        return None
+
+    assert isinstance(asyncio.run(go()), MemoryPressure)
+
+
+def test_interactive_whose_wait_ends_at_ok_gets_slots_busy(monkeypatch):
+    monkeypatch.setattr(ss.Memory, "FILL_PARK_POLL_S", 0.05)
+    slots = ss.SledgehammerSlots(_Mgr("ok"), max_slots=1)
+
+    async def go() -> Any:
+        await slots.acquire(parkable=False)
+        try:
+            await slots.acquire(parkable=False, deadline=time.time() + 0.3)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            return exc
+        return None
+
+    got = asyncio.run(go())
+    assert isinstance(got, ss.SlotWaitExpired) and got.parked_reason is None, got
+
+
+def test_interactive_queued_at_ok_takes_the_slot_when_it_frees():
+    slots = ss.SledgehammerSlots(_Mgr("ok"), max_slots=1)
+
+    async def go() -> int:
+        await slots.acquire(parkable=False)
+        waiter = asyncio.create_task(slots.acquire(parkable=False, deadline=time.time() + 2.0))
+        await asyncio.sleep(0.1)
+        await slots.release()
+        await asyncio.wait_for(waiter, 1.0)
+        return slots.running
+
+    assert asyncio.run(go()) == 1
+
+
+def test_an_interactive_refusal_does_not_set_the_parked_reason():
+    slots = ss.SledgehammerSlots(_Mgr("critical"), max_slots=2)
+    with pytest.raises(MemoryPressure):
+        asyncio.run(slots.acquire(parkable=False))
+    assert slots.parked_reason() is None
+
+
+def test_the_refusal_carries_the_reading_that_refused():
+    """The 503's facts are built from the snapshot that refused, not from a second reading."""
+    got: List[Any] = []
+
+    class _Facts(_Mgr):
+        def memory_facts(self, snap: Any = None) -> Any:
+            got.append(snap)
+            return {"state": "critical"}
+
+    mgr = _Facts("critical")
+    slots = ss.SledgehammerSlots(mgr, max_slots=2)
+    with pytest.raises(MemoryPressure):
+        asyncio.run(slots.acquire(parkable=False))
+    assert got and got[0] is not None and got[0] is mgr.memory.last_snapshot, got
+    assert mgr.memory.reads == 1, mgr.memory.reads
+
+
+def test_a_cancelled_parked_step_leaves_no_parked_reason(monkeypatch):
+    """A step only queued behind a running one never reads as parked at critical."""
+    monkeypatch.setattr(ss.Memory, "FILL_PARK_POLL_S", 0.05)
+    mgr = _Mgr("critical")
+    slots = ss.SledgehammerSlots(mgr, max_slots=1)
+
+    async def go() -> Any:
+        a = asyncio.create_task(slots.acquire(parkable=True))
+        await asyncio.sleep(0.1)
+        during = slots.parked_reason()
+        a.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await a
+        mgr.memory.tier = "ok"
+        await slots.acquire(parkable=False)
+        seen: List[Any] = []
+        with pytest.raises(ss.SlotWaitExpired) as exc:
+            await slots.acquire(parkable=True, on_wait=lambda p, r: seen.append(r),
+                                deadline=time.time() + 0.3)
+        return during, seen, exc.value.parked_reason, slots.snapshot()["sledgehammer_parked_reason"]
+
+    during, seen, why, snap = asyncio.run(go())
+    assert during == "critical"
+    assert set(seen) == {None} and why is None and snap is None, (seen, why, snap)
+
+
+def test_a_parked_step_says_critical_while_parked(monkeypatch):
+    monkeypatch.setattr(ss.Memory, "FILL_PARK_POLL_S", 0.05)
+    slots = ss.SledgehammerSlots(_Mgr("critical"), max_slots=2)
+
+    async def go() -> Any:
+        a = asyncio.create_task(slots.acquire(parkable=True))
+        await asyncio.sleep(0.1)
+        try:
+            return slots.parked_reason(), slots.snapshot()["sledgehammer_parked_reason"]
+        finally:
+            a.cancel()
+
+    assert asyncio.run(go()) == ("critical", "critical")
+
+
+def _release_latency(monkeypatch: Any, managed: bool) -> float:
+    monkeypatch.setattr(ss.Memory, "FILL_PARK_POLL_S", 0.05)
+    slots = ss.SledgehammerSlots(_Mgr("ok", managed=managed), max_slots=1)
+
+    async def go() -> float:
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(concurrent.futures.ThreadPoolExecutor(max_workers=1))
+        await slots.acquire(parkable=False)
+        waiter = asyncio.create_task(slots.acquire(parkable=False, deadline=time.time() + 5))
+        await asyncio.sleep(0.05)
+        blocker = loop.run_in_executor(None, time.sleep, 1.0)
+        await asyncio.sleep(0.12)
+        t0 = time.time()
+        await slots.release()
+        took = time.time() - t0
+        await blocker
+        await asyncio.wait_for(waiter, 3.0)
+        return took
+
+    return asyncio.run(go())
+
+
+@pytest.mark.parametrize("managed", [True, False], ids=["managed", "unmanaged"])
+def test_release_does_not_wait_for_a_queued_callers_reading(monkeypatch, managed):
+    """A queued call's reading is never taken under the queue's lock on every wake: a busy
+    thread pool does not hold up ``release()``."""
+    assert _release_latency(monkeypatch, managed) < 0.1
+
+
+def test_with_memory_management_off_no_reading_runs():
+    mgr = _Mgr("critical", managed=False)
+    slots = ss.SledgehammerSlots(mgr, max_slots=1)
+
+    async def go() -> Any:
+        await slots.acquire(parkable=False)
+        try:
+            await slots.acquire(parkable=False, deadline=time.time() + 0.2)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            return exc
+        return None
+
+    got = asyncio.run(go())
+    assert isinstance(got, ss.SlotWaitExpired) and mgr.memory.reads == 0, (got, mgr.memory.reads)

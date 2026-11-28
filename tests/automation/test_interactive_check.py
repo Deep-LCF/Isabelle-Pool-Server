@@ -1,25 +1,36 @@
-"""Interactive ``apply`` suggestions are checked like ``by`` (third fix round A2; SORRY4-2; owner,
-2026-11-23, Q3 = (a)).
+"""Each interactive Sledgehammer suggestion is checked as a fill row is (design A): only a proof whose
+own theorem holds no ``skip_proof`` is a success; the others are listed apart with the lemmas they
+rest on; an ``apply`` suggestion is checked on its subgoal; a check that could not run is said
+apart."""
 
-The reviewer's scratch tests (``r4audit_SORRY/snap/tests/test_r4audit_sorry.py``
-``test_sorry4_2…``), copied here and inverted. What the ML side answers is in the offline record
-(``tests/fixtures/sorry_check_record.txt``, design A): a last ``apply`` and ``prefer i apply`` are
-checked on their subgoal. The routes answer a check that could not run apart from a proof that
-rests on sorry, with a ``retry`` other than ``safe``.
-"""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
 
 from server.app.automation import sledgehammer_results as sc
+
 from tests.test_sorry_check_record import WORKER, answers
+
+
+# Interactive ``apply`` suggestions are checked like ``by`` (third fix round A2; SORRY4-2; owner,
+# 2026-11-23, Q3 = (a)).
+#
+# The reviewer's scratch tests (``r4audit_SORRY/snap/tests/test_r4audit_sorry.py``
+# ``test_sorry4_2…``), copied here and inverted. What the ML side answers is in the offline record
+# (``tests/fixtures/sorry_check_record.txt``, design A): a last ``apply`` and ``prefer i apply`` are
+# checked on their subgoal. The routes answer a check that could not run apart from a proof that
+# rests on sorry, with a ``retry`` other than ``safe``.
 
 #: what the tip query (IPS_Sledgehammer.ML) answers now for a clean ``apply`` suggestion (a goal
 #: with two subgoals)
 APPLY_CLEAN = ["cvc5: Try this: apply (simp add: foo) (0.4 ms)", "outcome=some", "method=apply (simp add: foo)"]
+
+
 #: a suggestion whose check could not run (the reviewer's APPLY_LINES, as a `qed <method>` is)
 UNCHECKED = ["cvc5: Try this: proof - qed simp (0.4 ms)", "outcome=some",
              "unchecked=cannot check a proof that ends with `qed <method>`\tproof - qed simp"]
+
+
 #: a proof whose own theorem holds skip_proof that the walk cannot name (design A: no names)
 UNNAMED_LINES = ["Try this: using p by simp (0.2 ms)", "outcome=some", "rests_on_sorry=\tusing p by simp"]
 
@@ -28,7 +39,7 @@ def _both_routes(lines: List[str]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     from fastapi.testclient import TestClient  # pylint: disable=import-outside-toplevel
     from server.app.api.v1.deps import get_session_manager  # pylint: disable=import-outside-toplevel
     from server.app.main import app  # pylint: disable=import-outside-toplevel
-    from tests import test_fill_stage1a as t1  # pylint: disable=import-outside-toplevel
+    from tests.automation import test_sledgehammer_results as t1  # pylint: disable=import-outside-toplevel
 
     app.dependency_overrides[get_session_manager] = lambda: t1._Manager(  # pylint: disable=protected-access
         t1._Session(lines, at={"found": True, "results": list(lines)}))  # pylint: disable=protected-access

@@ -310,7 +310,7 @@ def test_the_routes_say_why_a_found_proof_is_no_success():
     from fastapi.testclient import TestClient  # pylint: disable=import-outside-toplevel
     from server.app.api.v1.deps import get_session_manager  # pylint: disable=import-outside-toplevel
     from server.app.main import app  # pylint: disable=import-outside-toplevel
-    from tests import test_fill_stage1a as t1  # pylint: disable=import-outside-toplevel
+    from tests.automation import test_sledgehammer_results as t1  # pylint: disable=import-outside-toplevel
 
     app.dependency_overrides[get_session_manager] = lambda: t1._Manager(  # pylint: disable=protected-access
         t1._Session(M2_LINES, at={"found": True, "results": list(M2_LINES)}))  # pylint: disable=protected-access
