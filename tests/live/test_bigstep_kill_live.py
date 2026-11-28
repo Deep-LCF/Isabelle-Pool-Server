@@ -8,7 +8,9 @@ prover by the environment marker every build carries (``build_verify.BUILD_MARK_
 ``process_tree.marked``), kills it with SIGKILL once it has run a few seconds, and reads the
 answer. Isabelle's build tool exits with the largest return code of its sessions, and a session
 whose prover was killed keeps 137, so the exit code reaches IPS: the answer's ``detail`` names the
-build's exit by signal 9. A kill by hand does not raise the container's OOM-kill count.
+build's exit by signal 9. A kill by hand does not raise the container's OOM-kill count, so the
+sessions' kill rule answers 503 ``build_killed`` (``killed_by: signal_9``, ``memory_cause:
+unknown``): the server cannot tell who sent the signal.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ import pytest
 
 from server.app.bigstep.build_verify import BUILD_MARK_KEY
 from server.app.core import process_tree
-from server.app.memory.build_memory import KILLED_TEXT, SESSION_KILLED_TEXT
+from server.app.memory.build_memory import NO_OOM_KILL
 
 from .support import Api
 
@@ -119,7 +121,8 @@ def test_a_build_whose_prover_is_killed_answers_by_its_exit_code(api: Api) -> No
     print("answer:", r.status_code, json.dumps(body)[:2000])
     assert oom_before == oom_after  # a kill by hand is no OOM kill
     detail = str(body.get("detail") or "")
-    assert SESSION_KILLED_TEXT not in detail, "only Isabelle's build log database saw the kill"
-    assert r.status_code == 503 and body["error"] == "memory_pressure", body
-    assert KILLED_TEXT in detail, body  # the build tool's own exit code reached IPS
+    assert r.status_code == 503 and body["error"] == "build_killed", body
+    assert "killed by signal 9 (exit 137)" in detail, body  # the build tool's own exit code
+    assert NO_OOM_KILL in detail and "cannot tell who sent it" in detail, body
     assert body["state"] == "unchanged" and body["retry"] == "unknown", body
+    assert body["killed_by"] == "signal_9" and body["memory_cause"] == "unknown", body

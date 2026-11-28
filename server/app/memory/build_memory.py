@@ -1,70 +1,59 @@
-"""Whether a failed big-step build ran out of memory: from process facts only.
+"""Whether a big-step build was killed, and whether the kill was memory: the sessions' kill rule.
 
 A build's log carries the client's theory text (a failed goal printed after `***`, a literal fact
-printed at column 0), so no log text decides memory: the theory could make its own failure read
-as "no verdict", or, at the critical tier, stop every client's work. Two process facts decide:
-- the `isabelle build` process's own exit status: killed by signal 9 (137, or -9 as Python reports
-  a signal), as the kernel's or the container's OOM killer does;
-- the return code Isabelle records for the build's session in its own build log database
-  (``<ISABELLE_HEAPS>/<ML_IDENTIFIER>/log/<session>.db``, table ``isabelle_session_info``, column
-  ``return_code``; Isabelle2026 ``src/Pure/Build/store.scala``), when the session's ML process
-  was killed while the build tool lived on; read only from a database written since the build
-  began, so an earlier build of the same name never counts.
-When neither says memory, the build is a plain failure with its own ``retry``.
+printed at column 0), so no log text decides anything: the theory could make its own failure read
+as "no verdict". Two kernel facts decide (``docs/MEMORY.md`` §7):
+- the ``isabelle build`` process's own exit status: killed by signal 9 (137, or -9 as Python
+  reports a signal). Isabelle's build tool exits with the largest return code of its sessions,
+  and a session whose prover was killed keeps 137, so a kill of the build's prover reaches it;
+- the container's OOM-kill count (``MemoryMonitor.oom_kills``), read when the build started and
+  when it ended.
+A kill while the count rose is a memory error (503 ``memory_pressure``). A kill while it did not
+rise, or with no count to compare, is a kill whose sender the server cannot tell (503
+``build_killed``, in the words of the sessions' kill rule, ``prover_judge``): Kubernetes, Docker
+and systemd never read a bare 137 as memory. Any other failure is a plain failed build with its
+own ``retry``.
 """
 
 from __future__ import annotations
 
-import contextlib
-import glob
-import os
-import sqlite3
-from pathlib import Path
-from typing import List, Optional
+import dataclasses
+from typing import Optional
 
-from server.app.core.config import Isabelle
+from server.app.memory.prover_judge import kill_words
 
 #: Exit statuses of a process killed by signal 9 (128 + 9 from a shell; -9 from Python).
 KILL_CODES = (137, -9)
-#: The answer's words for a build killed by signal 9: the server's memory was short
-#: (``memory_scope: container``).
+#: The answer's words for a build killed by signal 9 while the OOM-kill count rose: the server's
+#: memory was short (``memory_scope: container``).
 KILLED_TEXT = ("the build's process was killed by signal 9 (exit 137), as the out-of-memory "
                "killer does")
-SESSION_KILLED_TEXT = ("Isabelle recorded the build's session as killed by signal 9 (return code "
-                       "137), as the out-of-memory killer does")
-KILLED_TEXTS = (KILLED_TEXT, SESSION_KILLED_TEXT)
+#: What the OOM-kill count says of a kill that is no memory error, by whether both counts were read.
+NO_OOM_KILL = "the kernel recorded no OOM kill in this container while the build ran"
+NO_OOM_COUNT = ("the server has no reading of the kernel's OOM-kill count to compare (it cannot "
+                "be read here)")
 
 
-def _heaps_dirs(home: Optional[str]) -> List[Path]:
-    if Isabelle.HEAPS:
-        return [Path(Isabelle.HEAPS)]
-    base = Path(home or os.path.expanduser("~")) / ".isabelle"
-    return [Path(p) for p in glob.glob(str(base / "*" / "heaps"))]
+@dataclasses.dataclass(frozen=True)
+class BuildKill:
+    """A build killed by signal 9: ``memory`` when the container's OOM-kill count rose while it
+    ran; ``text`` is what the answer says of the kill."""
+
+    memory: bool
+    text: str
 
 
-def session_return_code(session_name: str, since: float, home: Optional[str] = None) -> Optional[int]:
-    """The return code Isabelle's build log database records for ``session_name``, from a
-    database written at or after ``since`` (epoch s); None when there is none, it is older, or
-    it cannot be read. Read-only."""
-    for heaps in _heaps_dirs(home):
-        for db in heaps.glob(f"*/log/{session_name}.db"):
-            try:
-                if db.stat().st_mtime < since:
-                    continue
-                with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as con:
-                    row = con.execute("SELECT return_code FROM isabelle_session_info "
-                                      "WHERE session_name = ?", (session_name,)).fetchone()
-            except (OSError, sqlite3.Error):
-                continue
-            if row and row[0] is not None:
-                return int(row[0])
-    return None
-
-
-def build_memory_fact(returncode: Optional[int], session_rc: Optional[int]) -> Optional[str]:
-    """Why a failed build ran out of memory, from process facts only, or None."""
-    if returncode in KILL_CODES:
-        return KILLED_TEXT
-    if session_rc in KILL_CODES:
-        return SESSION_KILLED_TEXT
-    return None
+def build_kill(returncode: Optional[int], oom_before: Optional[int],
+               oom_after: Optional[int]) -> Optional[BuildKill]:
+    """The kill rule for a build that ended with ``returncode``, the OOM-kill count read at its
+    start (``oom_before``) and at its end (``oom_after``; None where it cannot be read). None when
+    the build was not killed by signal 9."""
+    if returncode not in KILL_CODES:
+        return None
+    if oom_before is None or oom_after is None:
+        count = NO_OOM_COUNT
+    elif oom_after > oom_before:
+        return BuildKill(True, KILLED_TEXT)
+    else:
+        count = NO_OOM_KILL
+    return BuildKill(False, kill_words("the build's process", count, f" (exit {returncode})"))

@@ -82,14 +82,12 @@ def test_b6_r3c_a_tier_read_that_raises_does_not_stop_the_sweep(monkeypatch):
     assert order[0] == "read" and order[-1] == "relief", order  # the relief still runs
 
 
-def test_b6_mem4_3_a_build_at_its_own_provers_cap_is_a_failed_build(fake_build, tmp_path, monkeypatch):  # noqa: F811
+def test_b6_mem4_3_a_build_at_its_own_provers_cap_is_a_failed_build(fake_build, tmp_path):  # noqa: F811
     """MEM4-3: Poly/ML at its own cap prints "Run out of store", then "Failed to recover", and
     exits 1; no process fact says memory, so the build is a verdict: 200, success false,
     retry change_input (the same text fails again at the same cap)."""
-    from server.app.bigstep import build_verify  # noqa: PLC0415
     from tests.test_round2_fixes2_memory import KILL_THEORY, _bigstep  # noqa: PLC0415
     from tests.test_round2_fixes_memory import _big_mgr  # noqa: PLC0415
-    monkeypatch.setattr(build_verify, "session_return_code", lambda *_a, **_k: 1)
     mgr, _other = _big_mgr(tmp_path, "ok")
     fake_build["rc"] = 1
     fake_build["err"] = b"Run out of store - interrupting threads\nFailed to recover - exiting\n"

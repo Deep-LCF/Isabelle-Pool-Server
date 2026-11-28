@@ -17,11 +17,11 @@ from typing import (Any, AsyncIterator, Awaitable, Callable, Dict, FrozenSet, Li
 from server.app.core.logging import get_logger
 from server.app.core.isabelle_env import child_env, isabelle_executable
 from server.app.core.config import Heap, Server, Timeouts
-from server.app.errors import BigStepBusy, BigStepTimeCut, TheoryNameRefused
+from server.app.errors import BigStepBusy, BigStepTimeCut, BuildKilled, TheoryNameRefused
 from server.app.smallstep.internal_models import BigStepExecuteResult
 from server.app.strict import strict_check
 from server.app.memory import oom_ranking
-from server.app.memory.build_memory import build_memory_fact, session_return_code
+from server.app.memory.build_memory import build_kill
 from server.app.errors import ERROR_KIND_MEMORY
 from server.app.core import process_tree
 
@@ -274,8 +274,12 @@ class BuildVerifier:
         build_jobs_per_request: int = 1,
         temp_parent: Optional[Path] = None,
         cache_size: Optional[int] = None,
+        oom_kills: Optional[Callable[[], Optional[int]]] = None,
     ) -> None:
         self.isabelle_bin = isabelle_bin or isabelle_executable()  # like the gateway, not PATH
+        # the container's OOM-kill count (None where it cannot be read), read at a build's start
+        # and end: the kill rule (build_memory.build_kill); none given, no count to compare
+        self.oom_kills = oom_kills
         self.build_jobs_per_request = build_jobs_per_request
         self.temp_parent = temp_parent
         self.max_concurrent_builds = max_concurrent_builds
@@ -287,6 +291,18 @@ class BuildVerifier:
         # One lock per key while a request for it runs, with the count of its holders and
         # waiters: the last one out removes it, so the map holds only requests in flight.
         self._locks: Dict[str, Tuple[asyncio.Lock, List[int]]] = {}
+
+    def _oom_count(self) -> Optional[int]:
+        """The container's OOM-kill count now, or None. A cgroup file read, which waits on no
+        disk, so it runs in the event loop: a worker thread could wait behind session operations
+        at the build's start."""
+        if self.oom_kills is None:
+            return None
+        try:
+            got = self.oom_kills()
+        except Exception:  # pylint: disable=broad-exception-caught
+            return None
+        return got if isinstance(got, int) else None
 
     def _cached(self, key: str) -> Optional[BigStepExecuteResult]:
         """A cached success for ``key`` (now the most recently used), served with no build time."""
@@ -481,7 +497,7 @@ class BuildVerifier:
 
             logger.info("running isabelle build session=%s parent_session=%s", session_name, parent_session)
             env, mark = build_env()       # no secret to expand through `$VAR`; marked
-            began = time.time()  # the session's build log database is read only if newer
+            oom_before = self._oom_count()  # the kill rule's count at the build's start
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
@@ -517,12 +533,20 @@ class BuildVerifier:
             stderr = stderr_b.decode("utf-8", errors="replace")
             ok = proc.returncode == 0
 
-            memory = None if ok else build_memory_fact(  # process facts only
-                proc.returncode, await asyncio.to_thread(
-                    session_return_code, session_name, began, env.get("HOME")))
-            if memory is not None:  # no verdict on the text
+            # the kill rule: the build tool's exit code and the OOM-kill count, never the log
+            oom_after = None if ok else self._oom_count()
+            kill = None if ok else build_kill(proc.returncode, oom_before, oom_after)
+            if kill is not None:
+                logger.warning("isabelle build session=%s was killed by signal 9 (exit %s); the "
+                               "OOM-kill count %s at its start, %s at its end", session_name,
+                               proc.returncode, oom_before, oom_after)
+            if kill is not None and not kill.memory:  # no verdict, and no memory error either
+                raise BuildKilled(f"a big-step build did not finish: {kill.text}; nothing was "
+                                  "verified or kept, and this is no verdict on the text. Whether "
+                                  "a retry helps is unknown: the caller decides")
+            if kill is not None:  # no verdict on the text: the route's memory 503
                 return BigStepExecuteResult(
-                    success=False, output=(stdout[-4000:] or None), error=memory,
+                    success=False, output=(stdout[-4000:] or None), error=kill.text,
                     error_kind=ERROR_KIND_MEMORY, execution_time=time.perf_counter() - start,
                     mode=build_mode(), theory_verified=False)
             checked = None if ok else strict_check.check_error(

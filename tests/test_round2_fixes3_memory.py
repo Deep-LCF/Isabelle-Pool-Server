@@ -99,27 +99,27 @@ def test_b4_b1d_an_exit_by_signal_minus_9_is_no_verdict(fake_build, tmp_path):  
     from server.app.memory import build_memory  # noqa: PLC0415
     from tests.test_round2_fixes2_memory import KILL_THEORY, _bigstep  # noqa: PLC0415
     from tests.test_round2_fixes_memory import _big_mgr  # noqa: PLC0415
-    assert build_memory.build_memory_fact(-9, None) is not None
+    assert build_memory.build_kill(-9, 0, 1) is not None
     mgr, _other = _big_mgr(tmp_path, "ok")
+    mgr.verifier.oom_kills = iter([0, 1]).__next__  # the OOM-kill count rose during the build
     fake_build["rc"], fake_build["err"] = -9, b""
     body = _bigstep(mgr, KILL_THEORY).json()
     assert body.get("error") == "memory_pressure" and body["memory_scope"] == "container", body
 
 
-def test_b4_b1e_the_build_reads_its_sessions_return_code(fake_build, tmp_path, monkeypatch):  # noqa: F811
-    """The session's return code 137 in Isabelle's build database, through the big-step path."""
+def test_b4_b1e_a_plain_exit_1_is_a_failed_build_with_no_database_read(fake_build, tmp_path):  # noqa: F811
+    """The build tool's exit code alone says "killed": a plain exit 1 is a failed build, and
+    no build log database is read."""
+    import inspect  # noqa: PLC0415
+
     from server.app.bigstep import build_verify  # noqa: PLC0415
+    from server.app.memory import build_memory  # noqa: PLC0415
     from tests.test_round2_fixes2_memory import KILL_THEORY, _bigstep  # noqa: PLC0415
     from tests.test_round2_fixes_memory import _big_mgr  # noqa: PLC0415
-    asked: List[Any] = []
-
-    def rc(session_name: str, since: float, home: Any = None) -> int:
-        asked.append((session_name, since))
-        return 137
-
-    monkeypatch.setattr(build_verify, "session_return_code", rc)
     mgr, _other = _big_mgr(tmp_path, "ok")
     fake_build["rc"], fake_build["err"] = 1, b"Build_x FAILED\n"  # a plain exit 1
-    body = _bigstep(mgr, KILL_THEORY).json()
-    assert asked and body.get("error") == "memory_pressure", (asked, body)
-    assert "137" in body["detail"], body
+    r = _bigstep(mgr, KILL_THEORY)
+    body = r.json()
+    assert r.status_code == 200 and body["retry"] == "change_input", body
+    for mod in (build_memory, build_verify):
+        assert "sqlite3" not in inspect.getsource(mod), mod.__name__

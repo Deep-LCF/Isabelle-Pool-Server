@@ -216,6 +216,7 @@ def test_a7_a_build_that_exits_137_is_no_verdict_and_suspends_nothing_at_ok(api,
                                                                              tmp_path):
     from tests.test_isolation_round2_bigstep import _post  # noqa: PLC0415
     mgr, other = _big_mgr(tmp_path, "ok")
+    mgr.verifier.oom_kills = iter([0, 1]).__next__  # the OOM-kill count rose during the build
     fake_build["rc"] = 137
     fake_build["err"] = b"Foo FAILED\n"
     r = _post(api(mgr))
@@ -273,6 +274,7 @@ def test_b1_a_tier_that_cannot_be_read_is_unknown(api):
 def test_b1_a_build_killed_by_signal_9_is_container(api, fake_build, tmp_path):
     from tests.test_isolation_round2_bigstep import _post  # noqa: PLC0415
     mgr, _other_s = _big_mgr(tmp_path, "ok")
+    mgr.verifier.oom_kills = iter([0, 1]).__next__  # the OOM-kill count rose during the build
     fake_build["rc"] = 137
     fake_build["err"] = b"Foo FAILED\n"
     assert _post(api(mgr)).json()["memory_scope"] == "container"

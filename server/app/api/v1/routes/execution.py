@@ -21,7 +21,6 @@ from server.app.smallstep.import_coverage import (as_header_failed, is_header_fa
                                                   uncovered_imports)
 from server.app.memory import memory_error
 from server.app.strict import strict_steps
-from server.app.memory.build_memory import KILLED_TEXTS
 from server.app.smallstep.session_ops import op_wait_s, run_op
 from server.app.errors import ERROR_KIND_MEMORY, GatewayUnavailable
 from server.app.smallstep.theory_parsing import read_header
@@ -399,13 +398,13 @@ async def execute_big_step(request: BigStepTheoryRequest, session_manager: Sessi
         field=request.field,
         timeout=request.timeout,
     )
-    # big-step keeps nothing: a failure leaves no state; its memory error comes from process
-    # facts only, never the log's text
+    # big-step keeps nothing: a failure leaves no state; a kill is judged by the build tool's
+    # exit code and the OOM-kill count (build_memory), never the log's text
     error_kind = result.error_kind
     if error_kind == ERROR_KIND_MEMORY:  # no verdict: 503, this build's own memory error
-        raise await memory_error.failed(  # killed by signal 9: the server's memory
+        raise await memory_error.failed(  # killed while the OOM-kill count rose: the container
             session_manager, what="a big-step build", state=State.UNCHANGED, error_text=result.error,
-            scope_hint="container" if result.error in KILLED_TEXTS else None)
+            scope_hint="container")
     state, retry, note = bigstep_outcome(result.success, result.retry, error_kind)
     return CommandResponse(
         success=result.success,

@@ -3,16 +3,14 @@ reviewer's scratch tests (``r3audit_MEM/snap/tests/test_mem3_scratch.py``) asser
 found on ``22733a5``; here each is copied with its assertion inverted.
 
 B1 (MEM3-1): a build's memory failure is decided from process facts only (the build process's
-exit status, and the return code Isabelle records for the build's session in its own build log
-database), never from log text that a client's theory can shape.
+exit status, with the container's OOM-kill count: ``build_memory``), never from log text that a
+client's theory can shape.
 """
 from __future__ import annotations
 
 import functools
 
-import sqlite3
 import time
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -71,34 +69,10 @@ def test_b1_log_text_a_client_shapes_is_a_plain_failed_build(fake_build, tmp_pat
 
 def test_b1_a_build_process_killed_by_signal_9_is_still_a_memory_error(fake_build, tmp_path):
     mgr, other = _big_mgr(tmp_path, "ok")
+    mgr.verifier.oom_kills = iter([0, 1]).__next__  # the OOM-kill count rose during the build
     fake_build["rc"], fake_build["err"] = 137, b"some output\n"
     body = _bigstep(mgr, KILL_THEORY).json()
     assert body.get("error") == "memory_pressure" and body["memory_scope"] == "container", body
-
-
-def _session_db(heaps: Path, session: str, rc: int) -> Path:
-    log = heaps / "polyml-test" / "log"
-    log.mkdir(parents=True, exist_ok=True)
-    db = log / f"{session}.db"
-    with sqlite3.connect(db) as con:
-        con.execute("CREATE TABLE isabelle_session_info (session_name TEXT PRIMARY KEY, "
-                    "return_code INTEGER)")
-        con.execute("INSERT INTO isabelle_session_info VALUES (?, ?)", (session, rc))
-    return db
-
-
-def test_b1_the_sessions_own_return_code_in_isabelles_build_db_is_read(tmp_path, monkeypatch):
-    from server.app.core.config import Isabelle  # noqa: PLC0415
-    from server.app.memory import build_memory  # noqa: PLC0415
-    monkeypatch.setattr(Isabelle, "HEAPS", str(tmp_path / "heaps"))
-    _session_db(tmp_path / "heaps", "Build_x", 137)
-    since = time.time() - 5
-    assert build_memory.session_return_code("Build_x", since) == 137
-    assert build_memory.session_return_code("Build_y", since) is None  # no such session
-    assert build_memory.session_return_code("Build_x", time.time() + 60) is None  # stale db
-    fact = build_memory.build_memory_fact(1, 137)
-    assert fact is not None and "137" in fact
-    assert build_memory.build_memory_fact(1, 1) is None and build_memory.build_memory_fact(1, None) is None
 
 
 def test_b1_no_log_text_reader_is_left_on_the_big_step_path():

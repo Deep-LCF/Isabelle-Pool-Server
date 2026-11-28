@@ -18,7 +18,7 @@ from server.app.errors import (GatewayUnavailable, PoolExhausted, Retry, Session
                                SessionError, SessionGone, SessionNotFound, SessionStartError)
 from server.app.gateway.backend_waits import java_error_line
 from server.app.gateway.backend_reaper import BackendReaper
-from server.app.memory import memory_hooks, memory_plan, oom_ranking
+from server.app.memory import memory_hooks, memory_plan, oom_ranking, prover_records
 from server.app.memory.atp_attribution import AtpAttribution
 from server.app.smallstep import clean_start
 from server.app.memory.memory_monitor import MemoryMonitor
@@ -118,6 +118,7 @@ class SessionManager:
             max_concurrent_builds=Server.MAX_CONCURRENT_BIGSTEP_BUILDS,
             build_jobs_per_request=1,
             temp_parent=Path("/tmp"),
+            oom_kills=lambda: prover_records.oom_count(self),  # the kill rule's count
         )
 
     async def startup(self) -> None:
