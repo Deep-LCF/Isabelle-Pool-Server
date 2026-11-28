@@ -3,7 +3,7 @@ entry, the lease-free big-step build, and the stateless header parser."""
 import asyncio
 from typing import Any, Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from server.app.core.config import Logging
 from server.app.errors import (PROVER_ENDED, BackendRunningTimeout, HeaderTimedOut,
@@ -14,6 +14,7 @@ from server.app.core.logging import get_logger, logging_context
 from server.app.gateway.backend_waits import (
     POISONED_TEXT,
     discard_state_unknown,
+    read_wait_s,
 )
 from server.app.errors import ERROR_KIND_PROBE_FAILED, ERROR_KIND_SESSION_POISONED
 from server.app.smallstep.import_coverage import (as_header_failed, is_header_failure,
@@ -22,14 +23,14 @@ from server.app.memory import memory_error
 from server.app.strict import strict_steps
 from server.app.memory.build_memory import KILLED_TEXTS
 from server.app.smallstep.session_ops import op_wait_s, run_op
-from server.app.errors import ERROR_KIND_MEMORY
-from server.app.smallstep.theory_parsing import parse_theory_header, suggested_field
+from server.app.errors import ERROR_KIND_MEMORY, GatewayUnavailable
+from server.app.smallstep.theory_parsing import read_header
 
 from ..outcomes import (
     KEPT_NOTE, KEPT_RUNNING_NOTE, RESET_EMPTY_TEXT, RESET_OUTPUT,
     RESET_TIMEOUT_TEXT, STEP_UNCHANGED, bigstep_outcome, chunk_failure_text, chunk_outcome,
     document_outcome, ended_fields, enter_note, session_note, step_outcome)
-from ..deps import EditingSession, LeasedSession, SessionManagerDep
+from ..deps import EditingSession, LeasedSession, SessionManagerDep, get_session_manager
 from server.app.memory import prover_records
 from server.app.memory.timeout_facts import timeout_facts
 from server.app.memory.memory_hooks import (
@@ -422,17 +423,26 @@ async def execute_big_step(request: BigStepTheoryRequest, session_manager: Sessi
 
 
 @router.post("/api/v1/parse_theory_header", response_model=ParseTheoryHeaderResponse)
-async def parse_theory_header_endpoint(request: ParseTheoryHeaderRequest):
-    """Stateless canonical theory-header parse (no session, no lease).
-
-    The one parser every consumer should use: comments (nested) are stripped
-    first, then the `theory <name> imports <...> begin` header is anchored —
-    so a leading `(* TASK: ... *)`-style comment can never pollute the import
-    list."""
+async def parse_theory_header_endpoint(request: ParseTheoryHeaderRequest, http: Request):
+    """Stateless theory-header read (no session, no lease): Isabelle's own `Thy_Header`, in
+    the gateway. Text before `theory` (a leading `(* TASK: ... *)` comment) is skipped, as
+    Isabelle skips it. A header Isabelle cannot read answers 422 `header_unreadable` with
+    Isabelle's error; while the gateway starts or restarts, 503 `gateway_unavailable` with
+    `Retry-After` (nothing was read)."""
+    session_manager = get_session_manager(http)  # after the body's validation: a bad body is 422
     with logging_context():
-        name, imports = parse_theory_header(request.text)
+        wait = read_wait_s(None, "enter_thy")
+        try:
+            answer = await asyncio.wait_for(asyncio.to_thread(
+                session_manager.gateway_life.read_theory_header, request.text), wait)
+        except asyncio.TimeoutError:
+            raise GatewayUnavailable(f"the gateway did not answer within {wait:.0f} s, so the "
+                                     "header was not read: retry after a few seconds") from None
+        header = read_header(answer)
         return ParseTheoryHeaderResponse(
-            theory_name=name,
-            imports=imports,
-            suggested_field=suggested_field(imports),
+            theory_name=header.name,
+            imports=header.imports,
+            keywords=header.keywords,
+            abbrevs=header.abbrevs,
+            suggested_field=header.suggested_field,
         )

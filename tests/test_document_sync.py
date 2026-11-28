@@ -16,6 +16,7 @@ import concurrent.futures
 import uuid
 from types import SimpleNamespace
 
+from header_fakes import gateway_json
 from server.app.smallstep.session import _Isabelle_Session
 
 
@@ -90,6 +91,10 @@ class _FakeRaw:
     def enter_thy(self, name):
         self.entered.append(name)
         return None
+
+    def read_theory_header(self, text):  # the gateway's header read (tests/header_fakes.py)
+        self.header_reads = getattr(self, "header_reads", 0) + 1
+        return gateway_json(text)
 
     def seal_document_load(self):  # a load's text is the base a rollback stops at (G5)
         self.sealed = getattr(self, "sealed", 0) + 1

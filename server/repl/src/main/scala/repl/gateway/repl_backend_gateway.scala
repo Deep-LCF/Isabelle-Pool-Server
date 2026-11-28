@@ -136,6 +136,11 @@ object ReplBackendGateway {
     reaped.map(_._1).asJava
   }
 
+  /** A theory header read by Isabelle's `Thy_Header`, with the sessions its imports name in
+   *  Isabelle's session graph, as JSON (Thy_Parsing.header_json): stateless, no session;
+   *  serves POST /api/v1/parse_theory_header. */
+  def read_theory_header(text: String): String = Thy_Parsing.header_json(text, with_sessions = true)
+
   /** Tags of the registered backends that are not shut down (diagnostics, tests). */
   def registered_backends(): java.util.List[String] =
     registry_lock.synchronized(registry.collect { case (t, (_, m)) if !m.is_closed => t }.toList).asJava

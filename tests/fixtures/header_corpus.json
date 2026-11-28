@@ -1,0 +1,319 @@
+[
+ {
+  "id": "keywords",
+  "text": "theory K imports Main keywords \"foo\" :: thy_decl and \"bar\" :: diag begin\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "K",
+   "imports": [
+    "Main"
+   ],
+   "keywords": [
+    {
+     "name": "foo",
+     "kind": "thy_decl",
+     "load_command": "",
+     "tags": []
+    },
+    {
+     "name": "bar",
+     "kind": "diag",
+     "load_command": "",
+     "tags": []
+    }
+   ],
+   "abbrevs": [],
+   "suggested_field": null
+  }
+ },
+ {
+  "id": "comment_begin",
+  "text": "theory C imports Main \\<comment> \\<open>uses begin here\\<close> \"HOL-Library.Multiset\" begin\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "C",
+   "imports": [
+    "Main",
+    "HOL-Library.Multiset"
+   ],
+   "keywords": [],
+   "abbrevs": [],
+   "suggested_field": "HOL-Library"
+  }
+ },
+ {
+  "id": "abbrevs",
+  "text": "theory Ab imports Main abbrevs \"==>\" = \"\\<Longrightarrow>\" begin\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "Ab",
+   "imports": [
+    "Main"
+   ],
+   "keywords": [],
+   "abbrevs": [
+    {
+     "abbrev": "==>",
+     "text": "\\<Longrightarrow>"
+    }
+   ],
+   "suggested_field": null
+  }
+ },
+ {
+  "id": "quoted_comment_open",
+  "text": "theory Q imports \"A(*x\" Main begin\n",
+  "status": 422,
+  "answer": {
+   "error": "header_unreadable",
+   "detail": "Isabelle could not read the theory header: [line 1] error: theory name expected,\nbut string was found:\n\"A(*x\"\n\n\n^",
+   "state": "unchanged",
+   "retry": "change_input"
+  }
+ },
+ {
+  "id": "task_comment",
+  "text": "(* TASK: prove it; imports=Foo theory Bogus *)\ntheory T imports Main \"HOL-Library.Multiset\" begin\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "T",
+   "imports": [
+    "Main",
+    "HOL-Library.Multiset"
+   ],
+   "keywords": [],
+   "abbrevs": [],
+   "suggested_field": "HOL-Library"
+  }
+ },
+ {
+  "id": "quoted_name",
+  "text": "theory \"Quoted\" imports Main begin\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "Quoted",
+   "imports": [
+    "Main"
+   ],
+   "keywords": [],
+   "abbrevs": [],
+   "suggested_field": null
+  }
+ },
+ {
+  "id": "no_imports",
+  "text": "theory W begin\nend\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "W",
+   "imports": [],
+   "keywords": [],
+   "abbrevs": [],
+   "suggested_field": null
+  }
+ },
+ {
+  "id": "no_header",
+  "text": "lemma a: True by simp\n",
+  "status": 422,
+  "answer": {
+   "error": "header_unreadable",
+   "detail": "Isabelle could not read the theory header: [line 2] error: command \"theory\" expected,\nbut end-of-input was found\n\n\n^",
+   "state": "unchanged",
+   "retry": "change_input"
+  }
+ },
+ {
+  "id": "no_begin",
+  "text": "theory M imports Main\nlemma a: True by simp\n",
+  "status": 422,
+  "answer": {
+   "error": "header_unreadable",
+   "detail": "Isabelle could not read the theory header: [line 2] error: keyword \"begin\" expected,\nbut bad input was found:\n:\n\n\n^",
+   "state": "unchanged",
+   "retry": "change_input"
+  }
+ },
+ {
+  "id": "qualified_name",
+  "text": "theory A.B imports Main begin\n",
+  "status": 422,
+  "answer": {
+   "error": "header_unreadable",
+   "detail": "Isabelle could not read the theory header: Bad theory name \"A.B\" with qualification (line 1)",
+   "state": "unchanged",
+   "retry": "change_input"
+  }
+ },
+ {
+  "id": "library_analysis",
+  "text": "theory F imports \"HOL-Library.Multiset\" \"HOL-Analysis.Derivative\" begin\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "F",
+   "imports": [
+    "HOL-Library.Multiset",
+    "HOL-Analysis.Derivative"
+   ],
+   "keywords": [],
+   "abbrevs": [],
+   "suggested_field": "HOL-Library"
+  }
+ },
+ {
+  "id": "algebra_probability",
+  "text": "theory G imports \"HOL-Algebra.Group\" \"HOL-Probability.Probability\" begin\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "G",
+   "imports": [
+    "HOL-Algebra.Group",
+    "HOL-Probability.Probability"
+   ],
+   "keywords": [],
+   "abbrevs": [],
+   "suggested_field": "HOL-Algebra"
+  }
+ },
+ {
+  "id": "number_theory",
+  "text": "theory N imports \"HOL-Number_Theory.Residues\" \"HOL-Computational_Algebra.Primes\" begin\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "N",
+   "imports": [
+    "HOL-Number_Theory.Residues",
+    "HOL-Computational_Algebra.Primes"
+   ],
+   "keywords": [],
+   "abbrevs": [],
+   "suggested_field": "HOL-Number_Theory"
+  }
+ },
+ {
+  "id": "cardinals_library",
+  "text": "theory Ca imports \"HOL-Cardinals.Cardinals\" \"HOL-Library.Multiset\" begin\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "Ca",
+   "imports": [
+    "HOL-Cardinals.Cardinals",
+    "HOL-Library.Multiset"
+   ],
+   "keywords": [],
+   "abbrevs": [],
+   "suggested_field": "HOL-Cardinals"
+  }
+ },
+ {
+  "id": "ex_cardinals",
+  "text": "theory Ex imports \"HOL-ex.Cartouche_Examples\" \"HOL-Cardinals.Cardinals\" begin\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "Ex",
+   "imports": [
+    "HOL-ex.Cartouche_Examples",
+    "HOL-Cardinals.Cardinals"
+   ],
+   "keywords": [],
+   "abbrevs": [],
+   "suggested_field": "HOL-ex"
+  }
+ },
+ {
+  "id": "path_import",
+  "text": "theory P imports \"../Common/Base\" \"HOL-Library.Multiset\" begin\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "P",
+   "imports": [
+    "../Common/Base",
+    "HOL-Library.Multiset"
+   ],
+   "keywords": [],
+   "abbrevs": [],
+   "suggested_field": "HOL-Library"
+  }
+ },
+ {
+  "id": "hol_main",
+  "text": "theory H imports HOL.Main begin\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "H",
+   "imports": [
+    "HOL.Main"
+   ],
+   "keywords": [],
+   "abbrevs": [],
+   "suggested_field": "HOL"
+  }
+ },
+ {
+  "id": "section_first",
+  "text": "section \\<open>Intro: imports X\\<close>\ntheory S imports Main begin\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "S",
+   "imports": [
+    "Main"
+   ],
+   "keywords": [],
+   "abbrevs": [],
+   "suggested_field": null
+  }
+ },
+ {
+  "id": "nested_comment",
+  "text": "(* outer (* inner imports Y *) still *)\ntheory Nc imports Main begin\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "Nc",
+   "imports": [
+    "Main"
+   ],
+   "keywords": [],
+   "abbrevs": [],
+   "suggested_field": null
+  }
+ },
+ {
+  "id": "options",
+  "text": "theory O imports Main options [document = false] begin\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "O",
+   "imports": [
+    "Main"
+   ],
+   "keywords": [],
+   "abbrevs": [],
+   "suggested_field": null
+  }
+ },
+ {
+  "id": "keyword_load",
+  "text": "theory L imports Main keywords \"my_load\" :: thy_load (\"ML\") begin\n",
+  "status": 422,
+  "answer": {
+   "error": "header_unreadable",
+   "detail": "Isabelle could not read the theory header: Unknown load command specification: \"ML\" (line 1)",
+   "state": "unchanged",
+   "retry": "change_input"
+  }
+ },
+ {
+  "id": "body_after",
+  "text": "theory B imports Complex_Main begin\nlemma x: \"True\" by simp\nend\n",
+  "status": 200,
+  "answer": {
+   "theory_name": "B",
+   "imports": [
+    "Complex_Main"
+   ],
+   "keywords": [],
+   "abbrevs": [],
+   "suggested_field": null
+  }
+ }
+]

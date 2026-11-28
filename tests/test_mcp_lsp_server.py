@@ -9,6 +9,8 @@ import json
 import httpx
 import pytest
 
+from client._base import ServerError
+
 from mcp_servers.lsp.pool import (
     LspPool,
     attempt_prefix,
@@ -107,11 +109,15 @@ class FakeClient:
         return {"success": True}
 
     async def parse_theory_header(self, text):
-        # Emulates POST /api/v1/parse_theory_header with the server's own
-        # parser (tests may import server code; the MCP itself may not).
-        from server.app.smallstep.theory_parsing import parse_theory_header, suggested_field
-        name, imports = parse_theory_header(text)
-        return {"theory_name": name, "imports": imports, "suggested_field": suggested_field(imports)}
+        # Emulates POST /api/v1/parse_theory_header on simple headers (tests/header_fakes.py:
+        # tests may import server code; the MCP itself may not); no header: Isabelle's 422.
+        from header_fakes import endpoint_answer, gateway_json
+        if not json.loads(gateway_json(text))["ok"]:
+            raise ServerError(httpx.Response(
+                422, json={"error": "header_unreadable", "detail": "no header",
+                           "state": "unchanged", "retry": "change_input"},
+                request=httpx.Request("POST", "http://test/api/v1/parse_theory_header")))
+        return endpoint_answer(text)
 
     async def load_document(self, session_id, text, thy_name=None, imports=None,
                             timeout=None, report=False, lease_id=None):
@@ -643,8 +649,9 @@ def test_binding_starts_on_the_lsp_default_field(tmp_path, monkeypatch):
 
 def test_binding_starts_on_the_image_the_server_suggests(tmp_path, monkeypatch):
     """Knob on: the field is the parse response's suggested_field (the server's
-    one definition: the largest distribution image named); a header without a
-    dotted import keeps the default."""
+    one definition, by Isabelle's session graph: the named session whose build ancestors
+    include the others, else the first named); a header without a dotted import keeps the
+    default."""
     from mcp_servers.lsp.config import Config
 
     monkeypatch.setattr(Config, "FIELD_FROM_IMPORTS", True)
@@ -657,7 +664,8 @@ def test_binding_starts_on_the_image_the_server_suggests(tmp_path, monkeypatch):
     pool = _pool_with_fake()
     asyncio.run(pool.get_binding(str(f)))
     asyncio.run(pool.get_binding(str(g)))
-    assert [a["field"] for a in pool._client.acquired] == ["HOL-Analysis", "HOL"]
+    # HOL-Analysis's build ancestors are Pure and HOL: neither image covers the other
+    assert [a["field"] for a in pool._client.acquired] == ["HOL-Library", "HOL"]
 
 
 def test_scratch_sessions_start_on_the_same_image(tmp_path, monkeypatch):

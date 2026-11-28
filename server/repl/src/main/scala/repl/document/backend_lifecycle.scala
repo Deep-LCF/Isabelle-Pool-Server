@@ -10,6 +10,12 @@ trait Backend_Lifecycle { this: ReplBackend =>
   /** Name of the currently entered theory ("" if none). */
   def current_thy_name_string: String = repl_session.current_thy_name_string
 
+  /** A theory header read by Isabelle's `Thy_Header`, as JSON (Thy_Parsing.header_json):
+   *  the same stateless call as `ReplBackendGateway.read_theory_header`, reached through this
+   *  backend; it reads no session. The document load takes its theory name from it. */
+  def read_theory_header(text: String): String =
+    Thy_Parsing.header_json(text, with_sessions = false)
+
   /** Enter (creating if needed) a theory by name; consumed via the HTTP server's
    *  enter_theory endpoint by both MCP workflows. */
   def enter_thy(input_thy_name: String): Repl_Result = build_result {

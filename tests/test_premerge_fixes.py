@@ -209,6 +209,7 @@ def test_g4_the_text_s_own_subgoal_sorry_on_the_split_line_takes_no_leaf() -> No
 # ----- G6: two answers that said the wrong thing (the rest of G6 is docs) -----------------------
 
 from test_memory_api import api  # noqa: E402,F401  pylint: disable=unused-import,wrong-import-position
+from test_isolation_round_bigstep import fake_build  # noqa: E402,F401  pylint: disable=unused-import,wrong-import-position
 
 
 def test_g6_a_reset_load_s_output_does_not_say_the_document_is_unchanged(api, monkeypatch) -> None:  # noqa: F811
@@ -237,14 +238,16 @@ def test_g6_a_reset_load_s_output_does_not_say_the_document_is_unchanged(api, mo
 
 
 @pytest.mark.parametrize("allow_ml, mode", [(True, "build_permissive"), (False, "build_strict")])
-def test_g6_big_step_s_mode_names_the_server_s_mode(monkeypatch, tmp_path, allow_ml: bool, mode: str) -> None:
+def test_g6_big_step_s_mode_names_the_server_s_mode(fake_build, monkeypatch, tmp_path,  # noqa: F811
+                                                    allow_ml: bool, mode: str) -> None:
     """Big-step's `mode` read `build_strict` in both modes (re-audit §3 G6)."""
     from server.app.core.config import Server  # pylint: disable=import-outside-toplevel
     from server.app.bigstep import build_verify  # pylint: disable=import-outside-toplevel
 
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", allow_ml)
     monkeypatch.setattr(build_verify, "_GLOBAL_THEORIES", frozenset({"Main"}))
+    fake_build.update(rc=1, out=b"", err=b'*** Bad theory name "U" for file "T.thy"\n')
     v = build_verify.BuildVerifier(isabelle_bin="isabelle", temp_parent=tmp_path)
     r = asyncio.run(v.verify(theory_name="T", theory_text="theory U imports Main begin\nend\n",
-                             dependencies=["Main"], field="HOL", timeout=60))  # a name mismatch: no build
+                             dependencies=["Main"], field="HOL", timeout=60))  # Isabelle refuses it
     assert r.mode == mode and r.theory_verified is False, r

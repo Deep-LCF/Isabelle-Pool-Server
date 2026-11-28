@@ -276,6 +276,15 @@ class HeaderFailed(SessionError):
         return {"message": str(self)}
 
 
+class HeaderUnreadable(SessionError):
+    """A theory header Isabelle's ``Thy_Header`` cannot read: Isabelle's own error. The
+    client's input, read without a session: 422, nothing changed."""
+    status = 422
+    error_word = "header_unreadable"
+    state = State.UNCHANGED
+    retry = Retry.CHANGE_INPUT
+
+
 class TheoryNameRefused(SessionError):
     """A big-step ``theory_name`` that Isabelle resolves to a global theory (``Main``,
     ``Complex_Main``, ``Pure``, ...): the build would check the library's theory, not the
