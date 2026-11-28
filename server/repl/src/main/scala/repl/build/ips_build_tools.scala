@@ -7,4 +7,5 @@ import isabelle._
 
 
 class Ips_Build_Tools extends Isabelle_Scala_Tools(
-  Ips_Process_Theories.isabelle_tool, Ips_Build.isabelle_tool, Ips_Global_Theories.isabelle_tool)
+  Ips_Process_Theories.isabelle_tool, Ips_Build_Heap.isabelle_tool, Ips_Build.isabelle_tool,
+  Ips_Global_Theories.isabelle_tool)

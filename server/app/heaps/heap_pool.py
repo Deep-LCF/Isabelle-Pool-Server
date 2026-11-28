@@ -1,5 +1,6 @@
-"""Heap pool: verified per-project Isabelle heaps built with
-``isabelle build -b``, shareable by every REPL session of the owning task group.
+"""Heap pool: verified per-project Isabelle heaps built with Isabelle's ``build -b`` (the
+component's ``isabelle ips_build_heap``), shareable by every REPL session of the owning task
+group.
 
 Design:
 - Registry keyed by ``(task_group, project_dir)``; entries carry session_name,
@@ -349,7 +350,7 @@ class HeapPool:
         env, mark = build_env()  # isabelle_env.child_env with the build's marker
         try:
             proc = await asyncio.create_subprocess_exec(
-                self.isabelle, Heap.BUILD_TOOL, "-b", "-d", root_dir, name,
+                self.isabelle, Heap.BUILD_TOOL, "-d", root_dir, name,  # its heap: always stored
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env,
                 start_new_session=True,   # its own process group: killed whole on timeout
             )

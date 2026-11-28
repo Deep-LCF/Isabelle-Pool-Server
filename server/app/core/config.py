@@ -246,10 +246,11 @@ class HeapSettings(_Settings):
     #: threads; a heap request has no timeout of its own): past it, 409 heap_busy, nothing built.
     ADMISSION_WAIT_S: ClassVar[float] = 30.0
     DEFAULT_TASK_GROUP: ClassVar[str] = "default"
-    #: The Isabelle tool of the heap pool's builds: the component's `ips_build`, Isabelle's
-    #: `build` without the user's preferences file
-    #: (server/repl/src/main/scala/repl/build/ips_build.scala). Same name there.
-    BUILD_TOOL: ClassVar[str] = "ips_build"
+    #: The heap pool's build: the component's `ips_build_heap`, Isabelle's `Build.build` of one
+    #: session with its heap stored, with fixed arguments and without the user's preferences
+    #: file; `-n` builds nothing and only checks that the session is current
+    #: (server/repl/src/main/scala/repl/build/ips_build_heap.scala). Same name there.
+    BUILD_TOOL: ClassVar[str] = "ips_build_heap"
     #: Big-step's build: the component's `ips_process_theories`, Isabelle's `process_theories`
     #: with fixed arguments and without the user's preferences file: the theories as Isabelle's
     #: private `Draft` session (server/repl/src/main/scala/repl/build/ips_process_theories.scala).
