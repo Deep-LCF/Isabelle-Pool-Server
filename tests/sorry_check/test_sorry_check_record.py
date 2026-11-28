@@ -38,7 +38,7 @@ import pytest
 
 from tests.ml_harness.ml_template import ml_files, pin
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 RECORD = ROOT / "tests/fixtures/sorry_check_record.txt"
 ANSWERS = ROOT / "tests/fixtures/row_check_answers.json"
 SORRY_ML = ROOT / "server/repl/src/ml/IPS_Sorry_Check.ML"

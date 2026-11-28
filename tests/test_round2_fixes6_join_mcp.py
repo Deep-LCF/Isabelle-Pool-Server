@@ -13,7 +13,7 @@ pytest.importorskip("mcp")
 from mcp_servers.common import proof_search  # noqa: E402
 from mcp_servers.lsp import fill_advice, fill_tools  # noqa: E402
 from server.app.automation import sledgehammer_results  # noqa: E402
-from tests.test_round2_fixes6_a2 import FINAL, TWO, TWO_CMDS, Sess, clean, hammer, run_job  # noqa: E402
+from tests.sorry_check.test_fill_lemmas import FINAL, TWO, TWO_CMDS, Sess, clean, hammer, run_job  # noqa: E402
 
 
 def test_join_the_lsp_words_the_lemma_verdicts_of_a_body_the_server_built() -> None:

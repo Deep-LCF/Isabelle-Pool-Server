@@ -16,7 +16,7 @@ from server.app.fill import fill_final, fill_stages
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_check import _CheckSess
 from tests.test_fill_sorry_fix2 import _ans
-from tests.test_round2_fixes6_a2 import GOAL
+from tests.sorry_check.test_fill_lemmas import GOAL
 
 NONE = {"found": True, "subgoals": 1, "results": ["No proof found"]}
 C = tir._cmd  # pylint: disable=protected-access

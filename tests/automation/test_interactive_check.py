@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Tuple
 
 from server.app.automation import sledgehammer_results as sc
 
-from tests.test_sorry_check_record import WORKER, answers
+from tests.sorry_check.test_sorry_check_record import WORKER, answers
 
 
 # Interactive ``apply`` suggestions are checked like ``by`` (third fix round A2; SORRY4-2; owner,
