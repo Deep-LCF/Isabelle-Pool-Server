@@ -43,7 +43,8 @@ client wrappers added in Phase 0); it does **not** modify or patch Isabelle.
 ### Tools
 `enter_theory`, `verify_chunk` (the one execution tool — one command or a whole proof),
 `diagnostic` (read-only queries — `thm`/`term`/`find_theorems`/`print_*`, output that
-`verify_chunk` discards), `proof_state`, `source`, `sledgehammer`, `checkpoint`, `restore`,
+`verify_chunk` discards; `find_theorems` and `find_consts` run as Isabelle's own query
+operations, the others are inserted and removed again), `proof_state`, `source`, `sledgehammer`, `checkpoint`, `restore`,
 `rollback`, `close_theory`, `verify_batch`.
 `list_my_sessions` (the sessions this connection holds: idle time, expiry, memory),
 `memory_status` (server memory state + who holds it + advice).

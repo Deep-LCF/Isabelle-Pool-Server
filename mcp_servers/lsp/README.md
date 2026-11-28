@@ -122,8 +122,8 @@ Read-only (each syncs first):
 | `isabelle_command_at_line(file_path, line)` | The command containing `line` (+ range) |
 | `isabelle_proof_state(file_path)` | Tip subgoals / proof_finished / pending_qed |
 | `isabelle_source(file_path)` | The source as the prover sees it |
-| `isabelle_query(file_path, command)` | One read-only query command — `thm`, `term`, `prop`, `typ`, `prf`, `find_theorems`, `find_consts`, `find_*`, any `print_*` (guarded server-side; ML/IO rejected) |
-| `isabelle_local_facts(file_path)` / `isabelle_global_facts(file_path, limit?)` | Proof-context vs theory-level facts |
+| `isabelle_query(file_path, command)` | One read-only query command — `thm`, `term`, `prop`, `typ`, `prf`, `find_theorems`, `find_consts`, `find_*`, any `print_*` (guarded server-side; ML/IO rejected); `find_theorems` and `find_consts` run as Isabelle's own query operations (no edit, so also during a fill job's first pass) |
+| `isabelle_local_facts(file_path)` / `isabelle_global_facts(file_path, limit?)` | Isabelle's `theorems` print as one block (in a proof the local facts under "local facts:", outside one the last command's theorems under "theorems:") vs theory-level facts |
 | `isabelle_hover_info(file_path, line, column)` | Entity kind + type/statement |
 | `isabelle_definition(file_path, line, column)` | Def positions: file targets (heap/distribution sources) or in-node line ranges (entities defined in the file itself) |
 | `isabelle_sledgehammer(file_path, line?, subgoal?, timeout_s?)` | Tip goal (no `line`) or positioned at `line` (+subgoal); paste only from `suggestions` / `results`: a proof in `rests_on_sorry` (`{method, lemmas, reason}`) has an own theorem that, in Isabelle's record, rests on a theorem still containing `sorry` (`lemmas`), or that could not be checked (`reason` says why: a fact the proof uses failed, or its replay did not close its subgoal), and is never offered |
@@ -147,10 +147,12 @@ Heap pool:
 
 Server endpoints the agent may also want (REST, same server the MCP wraps):
 `GET /api/v1/heaps/available` (the raw `available_heaps` listing) and
-`POST /api/v1/parse_theory_header {text}` → `{theory_name, imports,
-suggested_field}` — the server's canonical header parse (comment-stripped,
-header-anchored); use it instead of a local regex so all consumers share one
-parser (client wrapper: `async_client.parse_theory_header`).
+`POST /api/v1/parse_theory_header {text}` → `{theory_name, imports, keywords,
+abbrevs, suggested_field}` — the header as Isabelle's own `Thy_Header` reads it
+in the server's gateway (a header Isabelle cannot read: 422 `header_unreadable`
+with Isabelle's error); use it instead of a local regex (client wrapper:
+`async_client.parse_theory_header`). The MCP treats `header_unreadable` as a
+header that names no import: the file's load then answers Isabelle's error.
 
 ## Configuration (`ISABELLE_MCP_LSP_*` env vars)
 
@@ -160,7 +162,7 @@ The settings are a pydantic-settings model (`config.py`), read once at the start
 |---|---|---|
 | `..._SERVER_URL` | `http://localhost:8000` | Isabelle Pool Server (`..._GYM_URL`, the old name, is still read) |
 | `..._FIELD` / `..._TASK_GROUP` | `HOL` / `default` | session image bindings and scratch sessions start on / default heap task group |
-| `..._FIELD_FROM_IMPORTS` | false | start on the image the server's header parse suggests for the file's dotted imports (`suggested_field`: the largest distribution image named) instead of `..._FIELD`; an image the server lacks is built on first use, so prebuild the big ones |
+| `..._FIELD_FROM_IMPORTS` | false | start on the image the server's header read suggests for the file's dotted imports (`suggested_field`: by Isabelle's session graph, the named session whose build ancestors include the others, else the first named) instead of `..._FIELD`; an image the server lacks is built on first use, so prebuild the big ones |
 | `..._HTTP_TIMEOUT` | 600 | httpx timeout (s) |
 | `..._LOAD_TIMEOUT` | 120 | load_document sync budget (s) |
 | `..._ATTEMPT_TIMEOUT` | 180 | per-candidate/run_code budget (s) |

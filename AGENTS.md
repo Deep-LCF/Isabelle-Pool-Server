@@ -144,7 +144,7 @@ repo_root/
 │   │   │   ├── gateway/                     # repl_backend_gateway.scala (Py4J entry point, the tagged factory, one
 │   │   │   │                                #   shared JVM), repl_backend.scala, repl_settings.scala, repl_output.scala,
 │   │   │   │                                #   json_reports.scala
-│   │   │   ├── prover/                      # session_manager.scala (reads ISABELLE_PARALLEL_PROOFS), server_utils.scala,
+│   │   │   ├── prover/                      # session_manager.scala (reads ISABELLE_PARALLEL_PROOFS), prover_sessions.scala,
 │   │   │   │                                #   session_teardown.scala
 │   │   │   ├── document/                    # repl_session.scala (PIDE document edits, checkpoints, Bug 22),
 │   │   │   │                                #   document_utils.scala (overlay_query, settled_node_snapshot, Bug 15),
@@ -256,7 +256,7 @@ What the modules guard:
 | `test_lease_security.py` | No lease ids in the public listing, admin-token gating, audit logging (Bug 10). |
 | `test_input_guards.py`, `test_security_inputs.py` | ML-execution denylist, safe names, heap roots (Bugs 12, 13); the HTTP-layer payload matrix incl. theory-name injection (Bug 23). |
 | `test_checkpoint_restore.py` | Checkpoint ids validated, all-or-nothing restore (Bug 22). |
-| `test_document_sync.py`, `test_readonly_mode_server_prep.py`, `test_theory_parsing.py` | Incremental `load_document` sync, read-only-mode server prep, canonical header parser and its consumers. |
+| `test_document_sync.py`, `test_readonly_mode_server_prep.py`, `test_theory_parsing.py` | Incremental `load_document` sync, read-only-mode server prep, the header endpoint over a fake gateway (the corpus `fixtures/header_corpus.json`), `suggested_field` on a faked session graph. |
 | `test_heap_pool.py` | Heap pool with a faked `isabelle build`. |
 | `test_mcp_lsp_server.py`, `test_mcp_tools_smoke.py` | LSP pool logic (scratch bracket, single-flight bindings, clean-only reuse — Bugs 17, 19, 20, 21); both MCP servers spawned in-process with their full tool surface and descriptions (Bug 24). |
 | `test_client_paths.py` | The async client hits the server's real routes (httpx MockTransport). |

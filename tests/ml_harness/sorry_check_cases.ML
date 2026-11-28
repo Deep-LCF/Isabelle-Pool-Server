@@ -11,7 +11,7 @@
    [parallel, check in a worker]   as [parallel], and the check run in an interactive worker task,
                                    as a PIDE query's print function runs (execution.ML:204-213).
    Every case text starts with `declare [[quick_and_dirty = false]]`, as a session runs
-   (server_utils.scala, REPL-33): `sorry` is allowed by the interactive mode (method.ML:155-158),
+   (prover/prover_sessions.scala, REPL-33): `sorry` is allowed by the interactive mode (method.ML:155-158),
    and no package proof cheats (Goal.prove_sorry, goal.ML:245-250). The answers are printed as
    "CASE <kind> <label> [<mode>] => <answer>"; tests/test_sorry_check_record.py asserts every line
    of the record (tests/fixtures/sorry_check_record.txt). Run: tests/ml_harness/run_in_container.sh

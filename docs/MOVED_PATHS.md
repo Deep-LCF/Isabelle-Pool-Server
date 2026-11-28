@@ -62,7 +62,7 @@ otherwise, and is reached through its component.
 | Old file | New folder |
 |---|---|
 | `repl_backend_gateway.scala`, `repl_settings.scala`, `repl_backend.scala`, `repl_output.scala`, `json_reports.scala` | `gateway/` |
-| `session_manager.scala`, `server_utils.scala`, `session_teardown.scala` | `prover/` |
+| `session_manager.scala`, `server_utils.scala`, `session_teardown.scala` | `prover/` (`server_utils.scala` became `prover/prover_sessions.scala` in round 5: no server left) |
 | `repl_session.scala`, `edit_utils.scala`, `thy_info.scala`, `thy_status.scala`, `thy_parsing.scala`, `document_utils.scala`, `backend_lifecycle.scala`, `backend_chunk_ops.scala`, `backend_file_ops.scala` | `document/` |
 | `backend_probes.scala` | `queries/` |
 | `ips_build.scala`, `ips_global_theories.scala` | `build/` |
