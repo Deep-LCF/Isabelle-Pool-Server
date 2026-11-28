@@ -16,8 +16,8 @@ from server.app.errors import Retry, SessionBusyError, State
 from server.app.fill import fill_splits
 
 from tests.test_fill_job import _cmd, _JobMgr, _Session
-from tests.test_memory_api import LEASE, SID, _session  # noqa: F401  (harness)
-from tests.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
+from tests.memory.test_memory_api import LEASE, SID, _session  # noqa: F401  (harness)
+from tests.memory.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
 from tests.test_review_caller_reporting import _Releasing
 
 
@@ -438,7 +438,7 @@ def test_f12_a_failed_load_says_what_it_left(flags: Dict[str, bool], report: Any
 # ----- F13: a session any holder called is never handed out as clean ----------------------------
 
 def test_f13_a_leased_call_marks_the_session_used(api) -> None:  # noqa: F811
-    from tests.test_memory_api import _Manager  # pylint: disable=import-outside-toplevel
+    from tests.memory.test_memory_api import _Manager  # pylint: disable=import-outside-toplevel
 
     sess = _session()
     assert vars(sess).get("used") is None

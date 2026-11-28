@@ -7,6 +7,7 @@ A1 (H1): a pattern counts only at the head of an error message, never inside a p
 ``Interrupt`` only as the whole message. (The server-wide part of a memory error, the suspension,
 was removed by the memory round, sub-decision ①; its tests went with it.)
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -14,18 +15,24 @@ import time
 from typing import Any
 
 from server.app.memory import memory_error
-from server.app.smallstep.internal_models import SmallStepExecuteResult
 from server.app.smallstep import success_checker
+from server.app.smallstep.internal_models import SmallStepExecuteResult
+
 from tests.test_isolation_round2_bigstep import _BigStepManager, fake_build  # noqa: F401
-from tests.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
-from tests.test_round2_decisions_memory import _Job, _Manager, _other, _step, _undo_session
+from tests.memory.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
+from tests.memory.test_memory_errors import _Job, _Manager, _other, _step, _undo_session
+
 
 # An ordinary failed proof: Isabelle prints the goal in the error, and this goal quotes a string.
 HONEST_FAIL = ("Failed to finish proof⌂:\ngoal (1 subgoal):\n"
                " 1. error_text Oom = ''Out of memory''")
+
+
 # An ordinary failed proof whose goal names a constant with the word `interrupt`.
 INTERRUPT_GOAL = ("Failed to apply initial proof method⌂:\ngoal (1 subgoal):\n"
                   " 1. interrupt_enabled s ⟹ handler_ok s")
+
+
 OOM = "Out of memory"
 
 
@@ -106,26 +113,6 @@ def test_a1_s2_a_goal_naming_interrupt_at_the_critical_tier_is_a_plain_failure(a
     _untouched(mgr, other)
 
 
-def test_a1_s3_a_bigstep_whose_proof_fails_on_such_a_goal_is_unsolved(api, fake_build, tmp_path):
-    s, other, _ = _two_clients()
-
-    class _Big(_BigStepManager, _Manager):
-        def __init__(self) -> None:
-            _Manager.__init__(self, s, other)
-            _BigStepManager.__init__(self, tmp_path)
-
-    mgr = _Big()
-    mgr.jobs = {str(other.session_id): _Job()}
-    fake_build["rc"] = 1
-    fake_build["err"] = ("*** " + HONEST_FAIL.replace("\n", "\n*** ") +
-                         "\n*** At command \"by\" (line 3 of \"Foo.thy\")\n").encode()
-    from tests.test_isolation_round2_bigstep import _post  # noqa: PLC0415
-    r = _post(api(mgr))
-    body = r.json()
-    assert r.status_code == 200 and body["retry"] == "change_input", body
-    _untouched(mgr, other)
-
-
 # ---- A1: a real memory error: only the failing call below critical, everyone at critical -----
 
 
@@ -178,7 +165,7 @@ def test_a2_the_header_step_carries_its_timeout_flag(monkeypatch):
     """``enter_thy`` puts the header step's own ``timed_out`` on its error."""
     import server.app.smallstep.session as sess_mod  # noqa: PLC0415
     from server.app.errors import SessionError  # noqa: PLC0415
-    from tests.test_memory_api import _session  # noqa: PLC0415
+    from tests.memory.test_memory_api import _session  # noqa: PLC0415
     s = _session()
     hdr = type("Hdr", (), {"timed_out": lambda self: True, "in_node": lambda self: False,
                            "inserted": lambda self: True})()
@@ -212,35 +199,6 @@ def _big_mgr(tmp_path: Any, tier: str = "ok") -> Any:
     return mgr, other
 
 
-def test_a7_a_build_that_exits_137_is_no_verdict_and_suspends_nothing_at_ok(api, fake_build,
-                                                                             tmp_path):
-    from tests.test_isolation_round2_bigstep import _post  # noqa: PLC0415
-    mgr, other = _big_mgr(tmp_path, "ok")
-    mgr.verifier.oom_kills = iter([0, 1]).__next__  # the OOM-kill count rose during the build
-    fake_build["rc"] = 137
-    fake_build["err"] = b"Foo FAILED\n"
-    r = _post(api(mgr))
-    body = r.json()
-    assert r.status_code == 503 and body["error"] == "memory_pressure", body
-    assert body["state"] == "unchanged" and body["retry"] == "unknown", body
-    assert "signal 9" in body["detail"] or "KILL" in body["detail"], body
-    assert "suspension" not in body
-    _untouched(mgr, other)
-
-
-def test_a7_a_memory_line_in_the_log_alone_is_no_memory_error(api, fake_build, tmp_path):
-    """The log is client-shaped text: a memory line in it decides nothing (second fix round
-    B1, MEM3-1); the build is a plain failure unless a process fact says memory."""
-    from tests.test_isolation_round2_bigstep import _post  # noqa: PLC0415
-    mgr, other = _big_mgr(tmp_path, "ok")
-    fake_build["rc"] = 1
-    fake_build["err"] = ("*** Run out of store - interrupting threads\n" +
-                         "*** some later output line\n" * 400).encode()
-    r = _post(api(mgr))
-    assert r.status_code == 200 and r.json().get("error_kind") is None, r.json()
-    _untouched(mgr, other)
-
-
 # ---- B1 (M1): which memory ran out: memory_scope ---------------------------------------------
 
 
@@ -271,15 +229,6 @@ def test_b1_a_tier_that_cannot_be_read_is_unknown(api):
     assert _scope_of_step(api, "ok", memory_facts=no_facts)["memory_scope"] == "unknown"
 
 
-def test_b1_a_build_killed_by_signal_9_is_container(api, fake_build, tmp_path):
-    from tests.test_isolation_round2_bigstep import _post  # noqa: PLC0415
-    mgr, _other_s = _big_mgr(tmp_path, "ok")
-    mgr.verifier.oom_kills = iter([0, 1]).__next__  # the OOM-kill count rose during the build
-    fake_build["rc"] = 137
-    fake_build["err"] = b"Foo FAILED\n"
-    assert _post(api(mgr)).json()["memory_scope"] == "container"
-
-
 def test_b1_an_admission_refusal_is_container():
     from server.app.errors import MemoryPressure  # noqa: PLC0415
     body = MemoryPressure("no room", facts={"state": "critical"}).extra()
@@ -291,20 +240,6 @@ def test_b1_the_scope_is_documented_for_callers():
     from mcp_servers.common.memory_facts import SCOPE_TEXT  # noqa: PLC0415
     assert set(SCOPE_TEXT) == {"prover_cap", "container", "gateway", "unknown"}, SCOPE_TEXT
     assert "fail again" in SCOPE_TEXT["prover_cap"] and "frees" in SCOPE_TEXT["container"]
-
-
-def test_b1_heap_busy_says_unknown(monkeypatch):
-    import time as _t  # noqa: PLC0415
-
-    from server.app.core.config import Heap  # noqa: PLC0415
-    from tests.test_round2_decisions import _heap_client, _heap_post  # noqa: PLC0415
-    monkeypatch.setattr(type(Heap), "ADMISSION_WAIT_S", 0.2, raising=False)
-    client, _started, app = _heap_client(lambda kind: _t.sleep(1.0))
-    try:
-        body = _heap_post(client).json()
-    finally:
-        app.dependency_overrides.clear()
-    assert body["error"] == "heap_busy" and body["memory_scope"] == "unknown", body
 
 
 # ---- B2 (M2): what the call used, and where to look ------------------------------------------
@@ -337,46 +272,12 @@ def test_b2_a_probe_without_readings_says_null_and_every_memory_answer_names_the
     assert MemoryPressure("no room", facts={"state": "critical"}).extra()["check"] == "/api/v1/memory"
 
 
-# ---- B5 (3-i): bigstep_busy for the memory check says unknown, as heap_busy does ---------------
-
-
-def test_b5_bigstep_busy_for_the_memory_check_says_unknown(fake_build, tmp_path):
-    from fastapi.testclient import TestClient  # noqa: PLC0415
-
-    from server.app.api.v1.deps import get_session_manager  # noqa: PLC0415
-    from server.app.main import app  # noqa: PLC0415
-    from tests.test_isolation_round2_bigstep import (OK_MEMORY, _manager, _slow_check,  # noqa: PLC0415
-                                                     _text)
-    sm = _manager([OK_MEMORY], 1, tmp_path)
-    _slow_check(sm, {1}, seconds=1.0)
-    app.dependency_overrides[get_session_manager] = lambda: sm
-    try:
-        big = TestClient(app, raise_server_exceptions=False).post(
-            "/api/v1/sessions/bigstep", json={"theory_name": "A", "theory": _text("A"), "timeout": 0.3})
-    finally:
-        app.dependency_overrides.pop(get_session_manager, None)
-    bb = big.json()
-    assert big.status_code == 409 and bb["error"] == "bigstep_busy", bb
-    assert bb["retry"] == "unknown" and "retry_after_s" not in bb, bb
-    assert big.headers.get("retry-after") is None
-    assert bb["memory_scope"] == "unknown" and bb["check"] == "/api/v1/memory", bb
-    assert "memory admission check" in bb["detail"] and "retry later" not in bb["detail"], bb
-
-
-def test_b5_the_slot_and_lock_reasons_keep_after_seconds():
-    from server.app.errors import Retry  # noqa: PLC0415
-    from server.app.bigstep.build_verify import _busy  # noqa: PLC0415
-    for why in ("slot", "lock", "start"):
-        exc = _busy(why, 1.0)
-        assert exc.retry is Retry.AFTER_SECONDS and exc.retry_after_s == 5, why
-
-
 # ---- B3 (M3): GET /api/v1/memory says whether the server would admit a call now --------------
 
 
 def _memory_manager(used_mb: float, limit_mb: float = 14336.0) -> Any:
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
-    from tests.test_memory_batch3 import _monitor, _snap  # noqa: PLC0415
+    from tests.memory.test_external_pressure import _monitor, _snap  # noqa: PLC0415
     sm = SessionManager()
     sm.memory = _monitor()
     sm.memory.read = lambda: _snap(used_mb, limit_mb)  # type: ignore[method-assign]

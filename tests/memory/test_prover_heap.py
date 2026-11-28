@@ -5,6 +5,7 @@ figures, every 0.5 s, no prover worker, while commands run); the prover's pid is
 start (an IPS protocol command, answered as Isabelle's ``print_operations`` is), so its RSS is read
 from ``/proc`` from the start too. The overlay probe (``mem_stats``) and its interval are gone.
 ``docs/MEMORY.md``, "Per-prover heaps"."""
+
 from __future__ import annotations
 
 import asyncio
@@ -19,10 +20,17 @@ import pytest
 
 from server.app.gateway import repl_backend_gateway
 from server.app.memory import memory_plan
+from server.app.smallstep.session import SessionStatus
+
 from tests.ml_harness.ml_template import ml_files
 
-ROOT = Path(__file__).resolve().parents[1]
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
 MB = 1024 * 1024
+
+
 HEAP = "age_ms=200\nsize_heap=524288000\nsize_heap_free_last_GC=1048576\nfull_GCs=3\npartial_GCs=40"
 
 
@@ -124,7 +132,7 @@ def test_the_pid_protocol_command_is_the_one_heap_watch_sends():
 
 
 def test_a_create_reads_the_pid_and_the_heap_at_once():
-    from tests.test_memory_round_admission import _manager  # noqa: PLC0415
+    from tests.memory.test_memory_plan import _manager  # noqa: PLC0415
     sm = _manager({"mb": 1000.0})
     raw = _Raw()
     sm.gateway.get_repl_backend_tagged = lambda tag, *a: raw  # type: ignore[method-assign]
@@ -159,8 +167,8 @@ def test_the_relief_sizes_a_session_by_rss_else_its_heap():
 def test_a_create_reads_its_provers_rss_at_once(tmp_path, monkeypatch):
     from server.app.core import procfs  # noqa: PLC0415
     from tests.psutil_fake import Proc, install  # noqa: PLC0415
-    from tests.test_session_memory import _full_stat  # noqa: PLC0415
-    from tests.test_memory_round_admission import _manager  # noqa: PLC0415
+    from tests.memory.test_session_memory import _full_stat  # noqa: PLC0415
+    from tests.memory.test_memory_plan import _manager  # noqa: PLC0415
     root = tmp_path / "proc" / "4242"
     root.mkdir(parents=True)
     (root / "stat").write_text(_full_stat(4242, 1))
@@ -180,7 +188,7 @@ def test_a_create_ranks_its_prover_once_its_lease_is_attached(monkeypatch):
     """The pid is known at the create, before the lease is attached: the last ranking of the
     create sees the session leased (500), not unleased (800)."""
     from server.app.memory import oom_ranking  # noqa: PLC0415
-    from tests.test_memory_round_admission import _manager  # noqa: PLC0415
+    from tests.memory.test_memory_plan import _manager  # noqa: PLC0415
     seen: List[Any] = []
     monkeypatch.setattr(oom_ranking, "rank_session",
                         lambda s: seen.append(oom_ranking.session_class(s)) or True)
@@ -192,3 +200,20 @@ def test_a_create_ranks_its_prover_once_its_lease_is_attached(monkeypatch):
 
     asyncio.run(go())
     assert seen and seen[-1] == "session_leased_idle", seen
+
+
+# Kept memory rules whose only tests went with removed mechanisms.
+#
+# - Shutdown cancels the background sweep: a server stop does not wait for the sweep's loop.
+# - A closed session's prover is not read: a memory answer for a discarded session does not wait on
+#   a closed backend (``session_memory.read_memory``).
+# - A session leased between the relief's choice and its close is kept: ``memory_plan.close_one``
+#   checks the lease and the operation again under the pool's lock, where ``acquire`` leases, so a
+#   leased session is never closed for memory.
+
+def test_a_closed_sessions_prover_is_not_read() -> None:
+    raw = _Raw()
+    s = _session(raw)
+    s.status = SessionStatus.CLOSED
+    assert s.prover.read_memory() is False
+    assert raw.calls == []

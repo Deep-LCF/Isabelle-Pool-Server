@@ -21,7 +21,7 @@ import pytest
 
 from server.app.api.v1.schemas.execution_models import DocumentLoadResponse
 from tests import prover_world as W
-from tests.test_memory_api import FACTS, api  # noqa: F401  (fixture)
+from tests.memory.test_memory_api import FACTS, api  # noqa: F401  (fixture)
 from tests.test_mcp_lsp_server import FakeClient
 
 pytest.importorskip("mcp")
@@ -114,7 +114,7 @@ def test_the_binding_keeps_every_field_of_the_load(tmp_path: Path) -> None:
 def _killed_load_answer(api: Any, monkeypatch: Any) -> Dict[str, Any]:  # noqa: F811
     """The server's answer to a load whose prover was killed by signal 9 (a 200 ``prover_died``
     with the judge's fields), built by the real route on the fake JVM."""
-    from tests.test_prover_death_answers import TEXT, _killed_load  # noqa: PLC0415
+    from tests.memory.test_prover_death import TEXT, _killed_load  # noqa: PLC0415
     world = W.World()
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS)

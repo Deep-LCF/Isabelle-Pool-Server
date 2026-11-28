@@ -27,8 +27,8 @@ from server.app.fill.fill_sorries import FillJobs
 from server.app.sessions.session_manager import SessionManager
 from server.app.sessions.session_class import MemoryAwareSession
 
-from tests.test_memory_api import LEASE, SID, _Backend, _Manager
-from tests.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
+from tests.memory.test_memory_api import LEASE, SID, _Backend, _Manager
+from tests.memory.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
 
 CLEAN = SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: '["ok"]',
                         total_output=lambda: "")

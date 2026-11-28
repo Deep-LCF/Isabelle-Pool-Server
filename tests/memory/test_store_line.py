@@ -1,32 +1,43 @@
-"""Second fix round, Part F (the safety net; the reviewer's NET re-audit, 2026-11-23). Its GC
-tests (F1-F3, F6 M6c) went with the GC pass (the memory round, sub-decision ②)."""
-from __future__ import annotations
+"""Third fix round, Part B (memory and the safety net; the reviewer's MEM and NET re-audit of the
+second fix round, 2026-11-23). Unit-level fakes only: no server, no Isabelle.
 
-from types import SimpleNamespace
+B1's tests (the release ledger's read) went with the ledger (the replacement round, M1), and the
+GC pass's (B2, B4 N3/N4) with the GC pass (the memory round, sub-decision ②); the sweep's tier read
+stays.
+"""
+
+from __future__ import annotations
 
 import asyncio
 import time
+from types import SimpleNamespace
 from typing import Any, List
 
-from server.app.sessions.session_manager import SessionManager
-from tests import test_isolation_round as tir
-
-
-# ---- F1 (NET3-2) ---------------------------------------------------------------------------
-
-
-# ---- F2 (NET3-3) ---------------------------------------------------------------------------
-
-
-# ---- F3 (NET3-1) ---------------------------------------------------------------------------
-
-
-# ---- F4 (NET3-4, NET3-11) ------------------------------------------------------------------
-
+from server.app.core import procfs  # noqa: E402
 from server.app.memory import memory_error, oom_ranking, prover_records, safety_net  # noqa: E402
-from tests.test_memory_api import api  # noqa: E402,F401  (fixture)
-from tests.test_round2_fixes_net import PROVER_A, _Sess, client, proc  # noqa: E402,F401
+from server.app.sessions.session_manager import SessionManager
+from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: E402
 
+from tests import test_isolation_round as tir
+from tests.memory.test_memory_api import LEASE, SID, api  # noqa: E402,F401  (fixture)
+from tests.memory.test_memory_error_scope import STORE, _step, _two_clients, _with_store_line
+from tests.memory.test_safety_net import PROVER_A, _Sess, _kernel, client, proc  # noqa: E402,F401
+
+
+def test_b4_n10_the_raise_only_entry_shows_no_pid(proc, monkeypatch):  # noqa: F811
+    safety_net.reset()
+    monkeypatch.setattr(procfs, "write_oom_score_adj", _kernel(600))  # OOMScoreAdjust=600
+    s = _Sess(PROVER_A)
+    assert oom_ranking.rank_session(s)
+    s.leased = True
+    assert not oom_ranking.rank_session(s)  # 500 is below the minimum: refused, raise-only
+    (refused,) = [a for a in safety_net.actions() if a["kind"] == "oom_score_adj_refused"]
+    assert "pid" not in refused, refused
+    assert all("pid" not in a for a in safety_net.actions())
+
+
+# Second fix round, Part F (the safety net; the reviewer's NET re-audit, 2026-11-23). Its GC
+# tests (F1-F3, F6 M6c) went with the GC pass (the memory round, sub-decision ②).
 
 def _out_of_store() -> List[dict]:
     return [a for a in safety_net.actions() if a["kind"] == "out_of_store"]
@@ -35,7 +46,7 @@ def _out_of_store() -> List[dict]:
 def test_f4_a_line_a_call_read_is_in_the_safety_nets_facts(api):  # noqa: F811
     """The reviewer's test_net3_4, inverted."""
     from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
-    from tests.test_round2_fixes_memory import STORE, _step, _two_clients, _with_store_line  # noqa: PLC0415
+    from tests.memory.test_memory_error_scope import STORE, _step, _two_clients, _with_store_line  # noqa: PLC0415
     safety_net.reset()
     s, _other, mgr = _two_clients("ok")
     _with_store_line(s)
@@ -88,33 +99,16 @@ def test_f4_no_pid_in_the_memory_facts(proc, client):  # noqa: F811
     assert "pid" not in _keys(body), body["safety_net"]
 
 
-# ---- F5 (NET3-10) --------------------------------------------------------------------------
-
-
-def test_f5_the_turnkey_image_keeps_the_code_defaults_lease_age():
-    """The turnkey image set 600 s while .env.example and the code say 7200 (round 2 fixes F5)."""
-    import re  # noqa: PLC0415
-    from pathlib import Path  # noqa: PLC0415
-    root = Path(__file__).resolve().parents[1]
-    from server.app.core.config import ServerSettings  # noqa: PLC0415
-    code = str(ServerSettings.model_fields["MAX_LEASE_AGE"].default)
-    for place in ("deploy/Dockerfile.export", ".env.example"):
-        got = re.findall(r"ISABELLE_MAX_LEASE_AGE=(\d+)", (root / place).read_text())
-        assert got and all(v == code for v in got), (place, got)
-
-
-# ---- F6: F2's seven surviving mutants (NET3-8) ---------------------------------------------
-
-from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: E402
-from tests.test_memory_api import LEASE, SID  # noqa: E402
-from tests.test_round2_fixes_memory import STORE, _step, _two_clients, _with_store_line  # noqa: E402
-
 PLAIN = SmallStepExecuteResult(success=False, error="Interrupt", subgoals=[], execution_time=0.1,
                                in_node=True, inserted=True)  # below critical: no memory error
+
+
 FAILED_CHUNK = {"report": {"success": False, "timed_out": False, "commands": [
     {"i": 0, "line": 1, "kind": "lemma", "status": "ok", "messages": []},
     {"i": 1, "line": 2, "kind": "by", "status": "failed",
      "messages": [{"sev": "error", "text": "Interrupt"}]}]}, "execution_time": 0.2}
+
+
 DOC = {"text": "theory T imports Main begin lemma x: True by auto end"}
 
 

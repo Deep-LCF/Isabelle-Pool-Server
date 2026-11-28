@@ -4,23 +4,26 @@ no estimate; the host floor; a full pool refused before any prover starts; a clo
 stop its prover stops the relief, and a close that returns is waited for. (The plan-agreement,
 GC and JVM-step tests went with the plan's counted closes, L1 and the JVM step.)
 """
+
 from __future__ import annotations
 
-import functools
-
 import asyncio
+import functools
 import time
 import uuid
 from typing import Any, Dict, List, Optional
 
 import pytest
 
-from server.app.memory import memory_monitor as mm
-from server.app.memory import memory_plan
-from tests.test_memory_batch3 import _FakeGateway, _FakeRaw, _monitor
+from server.app.memory import memory_monitor as mm, memory_plan, safety_net
+
 from tests.prover_fakes import prover_of
+from tests.memory.test_external_pressure import _FakeGateway, _FakeRaw, _monitor
+
 
 MB = 1024 * 1024
+
+
 LIMIT_MB = 14336  # 85 %: 12185.6 MB; the floor 512 MB
 
 
@@ -205,3 +208,37 @@ def test_b2_the_relief_waits_for_the_close_and_reads_once_after_it(monkeypatch):
     assert s1.closed and not s2.closed  # 11000 MB after s1: admitted (85 % is 12185.6)
     assert (importlib.util.find_spec("server.app.services") is None  # the package went too
             or importlib.util.find_spec("server.app.services.prover_exit") is None)
+
+
+# The seventh round, item 10 (MEM8-4): one test per key memory line that every earlier test let
+# change (the reviewer's surviving mutants K4, K7, K9, K13, K18, K19, K20, K21; ``MEM.md`` §5).
+
+def test_k4_creates_in_flight_count_in_the_pool() -> None:
+    reading: Dict[str, Any] = {"mb": 1000.0}
+    sm = _manager(None, reading, pool_size=2)
+    _add(sm, _Idle(100, reading, leased=True))
+    sm.creates_in_flight = 1
+    assert memory_plan.refusal_reason(sm, sm.memory.read()) == memory_plan.REFUSED_POOL
+
+
+def test_k9_a_failed_close_stops_a_two_close_relief() -> None:
+    """The reviewer's M2 scratch test: a close that failed to stop its prover closes no second
+    session (M2)."""
+    reading: Dict[str, Any] = {"mb": 14200.0}
+    sm = _manager(None, reading)
+    s1 = _Idle(2000, reading, fail_close=True)
+    s2 = _Idle(1500, reading)
+    s1.last_activity, s2.last_activity = time.time() - 60, time.time() - 30
+    _add(sm, s1, s2)
+    memory_plan.relieve_unless_running(sm, "test", "sweep")  # pylint: disable=protected-access
+    assert s1.closed and not s2.closed
+
+
+def test_k20_a_stopped_relief_is_in_the_memory_facts() -> None:
+    reading: Dict[str, Any] = {"mb": 14200.0}
+    sm = _manager(None, reading)
+    _add(sm, _Idle(2000, reading, fail_close=True))
+    memory_plan.relieve_unless_running(sm, "test", "sweep")  # pylint: disable=protected-access
+    stopped = sm.memory_policy.memory_facts(sm.memory.read())["relief_stopped"]
+    assert stopped and stopped["kind"] == "relief_stopped" and "Failed to stop" in stopped["reason"]
+    assert safety_net.latest("relief_stopped") == stopped

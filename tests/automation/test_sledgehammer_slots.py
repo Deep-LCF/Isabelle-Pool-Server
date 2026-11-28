@@ -10,15 +10,19 @@ from types import SimpleNamespace
 from typing import Any, AsyncIterator, List
 
 import pytest
+from fastapi.testclient import TestClient
 
 from server.app.api.v1 import deps
+from server.app.api.v1.deps import get_session_manager
 from server.app.automation.sledgehammer_results import SH_PROVED
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.errors import SessionBusyError
 from server.app.fill import fill_sorries as fs
+from server.app.main import app
 from server.app.smallstep import session_ops
 
 from tests.prover_fakes import prover_of
+from tests.sessions.test_sweep import _idle_pool
 
 
 # Round 3 fix-round review (REVIEW_IMPL_ROUND3_ROUND2.md), waits and snapshots:
@@ -230,3 +234,118 @@ def test_the_route_slot_is_taken_only_when_asked_and_released_once() -> None:
 
     asyncio.run(go())
     assert slots.log == ["acquire", "release"] and slots.running == 0
+
+
+# Batch 3 — server robustness (plan §2 batch 3):
+# budget admission (static per-field estimates + reservations), size-aware
+# eviction of UNLEASED sessions only, tiered sweep interval, sledgehammer
+# refused at critical (never at warning), external pressure from the host/VM.
+# No Isabelle: fake cgroup / meminfo files, stub sessions and managers.
+
+# -------------------------------------------- heavy work refused at critical (in the slots)
+
+
+def test_sledgehammer_route_refused_at_critical():
+    class _Session:
+        session_id = "11111111-1111-1111-1111-111111111111"
+        field = "HOL"
+        leased = True
+
+        def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
+            pass
+
+        def _release_request(self) -> None:
+            pass
+
+        def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+            pass
+
+        def sledgehammer(self, timeout_s):
+            raise AssertionError("must not run at critical")
+
+    from server.app.automation.sledgehammer_slots import SledgehammerSlots  # noqa: PLC0415
+
+    class _Manager:
+        memory_policy = property(lambda self: self)  # the pool and its memory policy, in one fake
+        memory = type("M", (), {"read": lambda self: None,
+                                "state_for": lambda self, snap: "critical"})()
+        memory_management_enabled = True
+
+        def __init__(self):
+            self.slots = SledgehammerSlots(self, 2)
+            self.atp = SimpleNamespace(track_sledgehammer=lambda _s: contextlib.nullcontext())  # no solver to attribute
+
+        def get_session(self, sid, lease_id=None, require_lease=True):
+            return _Session()
+
+        def memory_facts(self, snap=None):
+            return {"state": "critical"}
+
+    app.dependency_overrides[get_session_manager] = lambda: _Manager()
+    try:
+        client = TestClient(app, raise_server_exceptions=False)
+        resp = client.post(
+            f"/api/v1/sessions/{_Session.session_id}/sledgehammer",
+            json={"timeout_s": 5},
+            headers={"X-Lease-Id": "L"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_session_manager, None)
+    assert resp.status_code == 503 and resp.json()["error"] == "memory_pressure"
+
+
+# Fourth fix round, Part B (memory; the reviewer's MEM re-audit of the third fix round,
+# 2026-11-23). Unit-level fakes only: no server, no Isabelle. Each test starts from the reviewer's
+# scratch test for its finding (``r5audit_MEM/snap2/tests/test_mem5_scratch.py``), inverted.
+
+# ---- B2 (MEM5-3): with management off a wait for a slot is a queue, never a park -----------------
+
+
+def test_b2_mem5_3_management_off_a_queued_step_is_not_parked(monkeypatch):
+    """The reviewer's test_mem5_3, inverted: with management off the slots read no tier, and
+    parked_reason says nothing; the step only queues."""
+    from server.app.automation.sledgehammer_slots import SledgehammerSlots, SlotWaitExpired  # noqa: PLC0415
+
+    order: List[str] = []
+    sm = _idle_pool(monkeypatch, order, "critical", managed=False, cached="unknown")
+
+    asyncio.run(sm.sweep.cleanup_once())  # the sweep reads the tier whatever the setting (B3)
+    assert sm.memory.last_state == "critical"
+    slots = SledgehammerSlots(sm, max_slots=1)
+
+    async def go() -> Any:
+        await slots.acquire(parkable=True)  # another job's step holds the one slot
+        seen: List[Any] = []
+        try:
+            await slots.acquire(parkable=True, on_wait=lambda p, r: seen.append((p, r)),
+                                deadline=time.time() + 0.3)
+        except SlotWaitExpired as exc:
+            return seen, exc.parked_reason
+        return seen, "acquired"
+
+    seen, why = asyncio.run(go())
+    assert slots.max_slots == 1 and seen and seen[0][1] is None, seen
+    assert why is None and slots.parked_reason() is None  # queued, never parked
+
+
+def test_b2_with_management_on_critical_still_parks(monkeypatch):
+    """The control: with management on a fresh critical reading parks a real step (it waits,
+    says ``critical`` while parked, and takes no slot)."""
+    from server.app.automation import sledgehammer_slots as ss  # noqa: PLC0415
+    monkeypatch.setattr(ss.Memory, "FILL_PARK_POLL_S", 0.05)
+    order: List[str] = []
+    sm = _idle_pool(monkeypatch, order, "critical", managed=True, cached="critical")
+    slots = ss.SledgehammerSlots(sm, max_slots=1)
+
+    async def go() -> Any:
+        seen: List[Any] = []
+        step = asyncio.create_task(slots.acquire(parkable=True, on_wait=lambda p, r: seen.append(r)))
+        await asyncio.sleep(0.2)
+        try:
+            return slots.parked_reason(), seen, step.done(), slots.running
+        finally:
+            step.cancel()
+
+    reason, seen, done, running = asyncio.run(go())
+    assert reason == "critical" and "critical" in seen and not done and running == 0, (reason, seen)
+    assert order.count("read") >= 2  # it read again while parked

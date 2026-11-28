@@ -11,20 +11,23 @@ estimates: the memory round, sub-decision ③; a create now runs the same relief
 The reviewer's scratch tests (``SP/rv8_tests/test_mem8_scratch.py``), which asserted the
 behaviour before the replacement round and failed on ``ca3927d``, are kept as they stood.
 """
+
 from __future__ import annotations
 
 import functools
-
 import time
 import uuid
 from typing import Any, Dict, Optional
 
-from server.app.memory import memory_monitor as mm
-from server.app.memory import memory_plan
-from tests.test_memory_batch3 import _FakeGateway, _FakeRaw, _monitor
+from server.app.memory import memory_monitor as mm, memory_plan
+
 from tests.prover_fakes import prover_of
+from tests.memory.test_external_pressure import _FakeGateway, _FakeRaw, _monitor
+
 
 MB = 1024 * 1024
+
+
 LIMIT_MB = 14336  # 85 %: 12185.6 MB; floor 512 MB
 
 
@@ -136,39 +139,3 @@ def test_the_relief_keeps_the_host_floor_rule():
     assert not sm.memory.can_admit(sm.memory.read())
     memory_plan.relieve_unless_running(sm, "scratch", "sweep")
     assert not a.closed
-
-
-# --- item 9, END8-3 (owner D5): every call under a lease counts as use for the reaper ------------
-
-def _leased_session_with_old_activity() -> Any:
-    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
-    from tests import test_isolation_round as tir  # noqa: PLC0415
-    sm = SessionManager()
-    s = tir._session(sm)  # pylint: disable=protected-access
-    s.acquire_lease("L1")
-    s.last_activity = time.time() - 7000
-    return sm, s
-
-
-def test_a_read_under_a_lease_moves_the_activity_time_the_reaper_reads() -> None:
-    """Any call under the lease (here: its lease check, as every session route does) moves the
-    session's activity time, so a holder that only reads (goals, hover, source, facts), rolls back
-    or deletes a fill job keeps its session; the reaper's "no use for ISABELLE_MAX_LEASE_AGE"
-    counts it (one place: deps)."""
-    from server.app.api.v1 import deps  # noqa: PLC0415
-    sm, s = _leased_session_with_old_activity()
-    assert deps.leased_session(str(s.session_id), "L1", sm) is s
-    assert time.time() - s.last_activity < 60
-
-
-def test_a_call_with_a_wrong_lease_moves_nothing() -> None:
-    from server.app.api.v1 import deps  # noqa: PLC0415
-    sm, s = _leased_session_with_old_activity()
-    old = s.last_activity
-    try:
-        deps.leased_session(str(s.session_id), "not-the-lease", sm)
-    except Exception:  # pylint: disable=broad-exception-caught
-        pass
-    else:
-        raise AssertionError("a wrong lease was accepted")
-    assert s.last_activity == old

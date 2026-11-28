@@ -21,7 +21,7 @@ from server.app.gateway import repl_backend_gateway
 from server.app.smallstep.session import SessionStatus
 from tests.prover_fakes import prover_of
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_there_is_no_gc_module_and_no_jvm_step():

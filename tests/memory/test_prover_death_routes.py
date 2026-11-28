@@ -35,7 +35,7 @@ from server.app.memory.session_memory import StoreLine
 from server.app.sessions.session_class import MemoryAwareSession
 from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep.internal_models import CheckPointInfo, ProofState, SmallStepExecuteResult
-from tests.test_memory_api import FACTS, LEASE, SID, _Backend, api  # noqa: F401  (fixture)
+from tests.memory.test_memory_api import FACTS, LEASE, SID, _Backend, api  # noqa: F401  (fixture)
 
 ROS = "Run out of store - interrupting threads"
 FTR = "Failed to recover - exiting"

@@ -17,7 +17,7 @@ from mcp_servers.common.memory_advice import contract_answer, memory_answer
 from mcp_servers.common.registry import SessionRegistry
 from mcp_servers.lsp.server import TOOLS
 from tests import prover_world as W
-from tests.test_memory_api import FACTS, api  # noqa: F401  (fixture)
+from tests.memory.test_memory_api import FACTS, api  # noqa: F401  (fixture)
 
 FEW = SimpleNamespace(memory_status="isabelle_memory_status")
 MEMORY_CLAIMS = ("ran out of memory", "memory error", "died of memory", "OOM killer ended it",

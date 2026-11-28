@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import threading
+from typing import Any, Dict, List
 
 import pytest
 
@@ -202,3 +203,13 @@ def test_backend_creation_wall_timeout(monkeypatch, tmp_path):
     monkeypatch.setattr(asyncio, "to_thread", _selective_sleep)
     with pytest.raises(GatewayUnavailable):
         asyncio.run(mgr._create_session())
+
+
+# The seventh round, item 10 (MEM8-4): one test per key memory line that every earlier test let
+# change (the reviewer's surviving mutants K4, K7, K9, K13, K18, K19, K20, K21; ``MEM.md`` §5).
+
+def test_k18_the_gateway_starts_with_the_uncommit_delay(tmp_path: Any) -> None:
+    from server.app.core.config import Memory  # pylint: disable=import-outside-toplevel
+    from server.app.gateway.repl_backend_gateway import gateway_jvm_options  # pylint: disable=import-outside-toplevel
+    opts = gateway_jvm_options(tmp_path)
+    assert f"-J-XX:ZUncommitDelay={max(1, int(Memory.GATEWAY_UNCOMMIT_DELAY_S))}" in opts

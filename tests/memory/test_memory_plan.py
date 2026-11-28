@@ -1,38 +1,45 @@
-"""The memory round (design (B), sub-decision ③, owner 2026-11-25: "a"): no size estimates.
+"""The admission and the relief (``memory/memory_plan.py``, design (B)): a create or a build admitted
+on a fresh reading alone, no size estimate, one create at a time, the pool by count; the relief
+closes idle unleased sessions one at a time, the largest first, never for memory others hold; a
+cancelled create's prover is closed."""
 
-- A create or a build is admitted on a fresh reading alone: under the threshold and above the
-  floor (and the host above its floor), nothing added for the new work.
-- Creates run one at a time, so each create's reading includes the previous create's prover.
-- Builds keep their slot count; a build never closes a session.
-- The pool size is by count, before any prover starts: a full pool closes idle sessions with no
-  lease, the largest first, or answers 503 ``pool_full``.
-- One relief procedure for a create the reading refuses and for the sweep at critical: idle
-  sessions with no lease are closed one at a time, the largest RSS first, with a fresh reading
-  after each, until the reading admits; a close that failed to stop its prover stops it; never
-  against the host floor's rule (IPS never closes its sessions for memory others hold).
-- The facts: ``admission.sessions.<field>`` and ``admission.build`` carry ``admit`` and
-  ``reason`` only (no ``headroom_mb``, ``closes``, ``unknown``), and no ``reserved_mb``.
-
-``docs/MEMORY.md``, "Admission" and "Relief".
-"""
 from __future__ import annotations
 
-import functools
-
 import asyncio
+import functools
 import threading
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 
 from server.app.core.config import Memory
-from server.app.memory import memory_monitor as mm
-from server.app.memory import memory_plan, safety_net
+from server.app.memory import memory_monitor as mm, memory_plan, safety_net
+
 from tests.prover_fakes import prover_of
 
+
+# The memory round (design (B), sub-decision ③, owner 2026-11-25: "a"): no size estimates.
+#
+# - A create or a build is admitted on a fresh reading alone: under the threshold and above the
+#   floor (and the host above its floor), nothing added for the new work.
+# - Creates run one at a time, so each create's reading includes the previous create's prover.
+# - Builds keep their slot count; a build never closes a session.
+# - The pool size is by count, before any prover starts: a full pool closes idle sessions with no
+#   lease, the largest first, or answers 503 ``pool_full``.
+# - One relief procedure for a create the reading refuses and for the sweep at critical: idle
+#   sessions with no lease are closed one at a time, the largest RSS first, with a fresh reading
+#   after each, until the reading admits; a close that failed to stop its prover stops it; never
+#   against the host floor's rule (IPS never closes its sessions for memory others hold).
+# - The facts: ``admission.sessions.<field>`` and ``admission.build`` carry ``admit`` and
+#   ``reason`` only (no ``headroom_mb``, ``closes``, ``unknown``), and no ``reserved_mb``.
+#
+# ``docs/MEMORY.md``, "Admission" and "Relief".
+
 MB = 1024 * 1024
+
+
 LIMIT_MB = 14336  # 85 %: 12185.6 MB; the floor 512 MB
 
 
@@ -383,3 +390,317 @@ def test_creates_wait_for_each_other_on_one_lock_per_event_loop():
     asyncio.run(go())
     asyncio.run(go())
     assert len(seen) == 2
+
+
+# A create cancelled after its prover started leaves no prover running (``docs/MEMORY.md``,
+# "Admission").
+#
+# Between the prover's start and the session's registration a create reads the prover's pid, heap
+# and RSS. A cancel there (a fill job's DELETE, release, close or reap while it creates a helper
+# session) hands the unregistered session to a closing thread with no await: the cancel returns at
+# once and is never replaced by the close's own error, the prover is closed, and the backend's tag
+# stays "a creation in flight" until that close returns, so the orphan reaper leaves it to the
+# close.
+
+@pytest.mark.parametrize("slow", ["refresh_memory", "read_rss"])
+def test_a_create_cancelled_after_its_prover_started_leaves_no_prover(monkeypatch, slow):
+    from server.app.sessions import session_class  # noqa: PLC0415
+    from server.app.sessions import session_manager as smod  # noqa: PLC0415
+    exits: List[str] = []
+
+    class _Raw:
+        def exit(self) -> None:
+            exits.append("exit")
+
+    sm = _manager({"mb": 0.50 * LIMIT_MB})
+    sm.gateway.get_repl_backend_tagged = lambda tag, *a: _Raw()  # type: ignore[assignment]
+
+    def slow_fn(*_a: Any, **_k: Any) -> Any:
+        time.sleep(0.5)
+        return None
+
+    if slow == "refresh_memory":
+        monkeypatch.setattr(smod, "refresh_memory", slow_fn)
+    else:
+        monkeypatch.setattr(session_class.ProverMemory, "read_rss", slow_fn)
+
+    async def go() -> None:
+        task = asyncio.create_task(sm._create_session(["Main"], "HOL", lease_id="L"))
+        await asyncio.sleep(0.2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await asyncio.sleep(0.8)
+
+    asyncio.run(go())
+    assert len(sm._lru) == 0
+    assert exits, "the prover was left running"
+    assert not sm._creating_tags, sm._creating_tags
+
+
+def test_a_cancelled_create_returns_at_once_and_its_prover_is_closed(monkeypatch):
+    """The cancel does not wait for the close (a wedged JVM's close takes up to ~125 s)."""
+    from server.app.sessions import session_manager as smod  # noqa: PLC0415
+    log: List[str] = []
+
+    class _SlowExit:
+        def exit(self) -> None:
+            time.sleep(1.0)
+            log.append("exit")
+
+    sm = _manager({"mb": 0.50 * LIMIT_MB})
+    sm.gateway.get_repl_backend_tagged = lambda tag, *a: _SlowExit()  # type: ignore[assignment]
+
+    def slow(*_a: Any, **_k: Any) -> Any:
+        time.sleep(0.5)
+        return False
+
+    monkeypatch.setattr(smod, "refresh_memory", slow)
+
+    async def go() -> float:
+        a = asyncio.create_task(sm._create_session(["Main"], "HOL", lease_id="A"))
+        await asyncio.sleep(0.2)
+        a.cancel()
+        t0 = time.time()
+        with pytest.raises(asyncio.CancelledError):
+            await a
+        took = time.time() - t0
+        await asyncio.sleep(1.6)
+        return took
+
+    took = asyncio.run(go())
+    assert took < 0.7, took  # the refresh thread ends; the close is not awaited
+    assert log == ["exit"] and not sm._creating_tags and not sm._lru, (log, sm._creating_tags)
+
+
+def test_a_raising_close_keeps_the_cancel(monkeypatch):
+    """A close that raises never replaces the ``CancelledError`` (a fill job reads any other
+    exception from a helper's create as "no helper" and would go on), and the tag is dropped."""
+    from server.app.sessions import session_class  # noqa: PLC0415
+    from server.app.sessions import session_manager as smod  # noqa: PLC0415
+
+    sm = _manager({"mb": 0.50 * LIMIT_MB})
+
+    def slow(*_a: Any, **_k: Any) -> Any:
+        time.sleep(0.5)
+        return False
+
+    def bad_close(self: Any) -> None:
+        raise RuntimeError("close failed")
+
+    monkeypatch.setattr(smod, "refresh_memory", slow)
+    monkeypatch.setattr(session_class.MemoryAwareSession, "close", bad_close)
+
+    async def go() -> Any:
+        a = asyncio.create_task(sm._create_session(["Main"], "HOL", lease_id="A"))
+        await asyncio.sleep(0.2)
+        a.cancel()
+        try:
+            await a
+        except BaseException as exc:  # pylint: disable=broad-exception-caught
+            await asyncio.sleep(0.6)
+            return exc
+        return None
+
+    got = asyncio.run(go())
+    assert isinstance(got, asyncio.CancelledError), got
+    assert not sm._creating_tags
+
+
+def test_a_create_whose_reads_succeed_registers_as_before():
+    sm = _manager({"mb": 0.50 * LIMIT_MB})
+    got = asyncio.run(_one(sm))
+    assert type(got).__name__ == "MemoryAwareSession" and len(sm._lru) == 1
+    assert not sm._creating_tags
+
+
+# One admission or relief at a time (``docs/MEMORY.md``, "Relief").
+#
+# A create's admission and the relief run under ``manager.relief_lock``, held by the worker thread
+# that runs them, so each reads after the other's closes: two reliefs never close two idle sessions
+# where one close admits. The sweep's relief does not wait for the lock: while another admission or
+# relief runs it skips this pass (that one reads after each close and stops at the same reading).
+# After a skipped candidate (closed by another path, leased or busy) the relief reads again and
+# stops if the reading admits. A create cancelled while its admission thread waits for the lock
+# does nothing once its thread holds it. Lock order: ``relief_lock``, then the pool's lock.
+
+def _slow(sess: Any, seconds: float) -> None:
+    orig = sess.close
+
+    def slow_close() -> None:
+        time.sleep(seconds)
+        orig()
+
+    sess.close = slow_close  # type: ignore[method-assign]
+
+
+def test_two_reliefs_at_once_close_one_session_where_one_is_enough():
+    log: List[str] = []
+    reading = {"mb": 0.90 * LIMIT_MB}
+    sm = _manager(reading, log)
+    big, small = _Idle(3000, reading, log), _Idle(2000, reading, log)
+    _slow(big, 0.3)
+    _add(sm, big, small)
+    t1 = threading.Thread(target=memory_plan.relieve, args=(sm, "sweep", "sweep"))
+    t1.start()
+    time.sleep(0.1)
+    memory_plan.relieve(sm, "create", "create")
+    t1.join()
+    assert big.closed and not small.closed, log
+
+
+def test_a_vanished_candidate_is_followed_by_a_new_reading(monkeypatch):
+    log: List[str] = []
+    reading = {"mb": 0.90 * LIMIT_MB}
+    sm = _manager(reading, log)
+    big, small = _Idle(3000, reading, log), _Idle(2000, reading, log)
+    _add(sm, big, small)
+    real = memory_plan.close_one
+    calls: List[Any] = []
+
+    def close_one(manager: Any, sid: Any, why: str, kind: str) -> Any:
+        if not calls:  # another path closed the chosen session meanwhile
+            with manager._lock:
+                manager._lru.pop(big.session_id)
+            big.close()
+        calls.append(sid)
+        return real(manager, sid, why, kind)
+
+    monkeypatch.setattr(memory_plan, "close_one", close_one)
+    _snap, admitted = memory_plan.relieve(sm, "create", "create")
+    assert admitted and not small.closed, log
+
+
+def test_a_cancelled_creates_admission_holds_the_lock_until_its_closes_end():
+    """The first create's relief is closing (slowly) when its task is cancelled; the next
+    create's admission reads only after that close, which admits it: it closes nothing more."""
+    log: List[str] = []
+    reading = {"mb": 0.90 * LIMIT_MB}
+    sm = _manager(reading, log)
+    big, small = _Idle(3000, reading, log), _Idle(2000, reading, log)
+    _slow(big, 0.4)
+    _add(sm, big, small)
+
+    async def go() -> Any:
+        first = asyncio.create_task(sm._create_session(["Main"], "HOL", lease_id="A"))
+        await asyncio.sleep(0.1)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        return await _one(sm)
+
+    got = asyncio.run(go())
+    assert type(got).__name__ == "MemoryAwareSession", got
+    assert big.closed and not small.closed, log
+
+
+def test_the_sweeps_relief_skips_while_a_create_relieves():
+    log: List[str] = []
+    reading = {"mb": 0.90 * LIMIT_MB}
+    sm = _manager(reading, log)
+    big, small = _Idle(3000, reading, log), _Idle(2000, reading, log)
+    _slow(big, 0.3)
+    _add(sm, big, small)
+    t1 = threading.Thread(target=memory_plan.relieve, args=(sm, "create", "create"))
+    t1.start()
+    time.sleep(0.1)
+    t0 = time.time()
+    got = memory_plan.relieve_unless_running(sm, "sweep", "sweep")
+    took = time.time() - t0
+    t1.join()
+    assert got is None and took < 0.1 and big.closed and not small.closed, (got, took, log)
+
+
+def test_the_sweeps_relief_runs_when_nothing_else_does():
+    log: List[str] = []
+    reading = {"mb": 0.90 * LIMIT_MB}
+    sm = _manager(reading, log)
+    big, small = _Idle(3000, reading, log), _Idle(2000, reading, log)
+    _add(sm, big, small)
+    got = memory_plan.relieve_unless_running(sm, "sweep", "sweep")
+    assert got is not None and big.closed and not small.closed, log
+    assert not sm.memory_policy.relief_lock._is_owned()  # released after the pass
+
+
+def test_a_create_cancelled_before_the_lock_was_free_does_nothing_once_it_has_it():
+    log: List[str] = []
+    reading = {"mb": 0.90 * LIMIT_MB}
+    sm = _manager(reading, log)
+    big = _Idle(3000, reading, log)
+    _add(sm, big)
+
+    async def go() -> None:
+        sm.memory_policy.relief_lock.acquire()  # another admission or relief holds it
+        a = asyncio.create_task(sm._create_session(["Main"], "HOL", lease_id="A"))
+        await asyncio.sleep(0.2)
+        a.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await a
+        sm.memory_policy.relief_lock.release()
+        await asyncio.sleep(0.3)  # the cancelled create's thread gets the lock now
+
+    asyncio.run(go())
+    assert not big.closed and not [e for e in log if e.startswith("read")], log
+
+
+def test_the_relief_lock_is_a_public_reentrant_lock_of_the_manager():
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
+    sm = SessionManager()
+    lock = sm.memory_policy.relief_lock
+    assert lock.acquire(blocking=False)
+    try:
+        assert lock.acquire(blocking=False)  # reentrant: the admission's relief takes it again
+        lock.release()
+    finally:
+        lock.release()
+
+
+# Kept memory rules whose only tests went with removed mechanisms.
+#
+# - Shutdown cancels the background sweep: a server stop does not wait for the sweep's loop.
+# - A closed session's prover is not read: a memory answer for a discarded session does not wait on
+#   a closed backend (``session_memory.read_memory``).
+# - A session leased between the relief's choice and its close is kept: ``memory_plan.close_one``
+#   checks the lease and the operation again under the pool's lock, where ``acquire`` leases, so a
+#   leased session is never closed for memory.
+
+def test_a_session_leased_between_the_choice_and_its_close_is_kept(monkeypatch) -> None:
+    log: List[str] = []
+    reading = {"mb": 0.90 * LIMIT_MB}
+    sm = _manager(reading, log)
+    big, small = _Idle(3000, reading, log), _Idle(2000, reading, log)
+    _add(sm, big, small)
+    real = memory_plan.close_one
+    seen: List[Any] = []
+
+    def close_one(manager: Any, sid: Any, why: str, kind: str) -> Any:
+        if not seen:  # a client leases the chosen session just before its close
+            with manager._lock:  # pylint: disable=protected-access
+                big.leased = True
+        seen.append(sid)
+        return real(manager, sid, why, kind)
+
+    monkeypatch.setattr(memory_plan, "close_one", close_one)
+    memory_plan.relieve(sm, "create", "create")
+    assert not big.closed and big.session_id in sm._lru, log  # pylint: disable=protected-access
+
+
+def test_a_session_in_an_operation_between_the_choice_and_its_close_is_kept(monkeypatch) -> None:
+    log: List[str] = []
+    reading = {"mb": 0.90 * LIMIT_MB}
+    sm = _manager(reading, log)
+    big, small = _Idle(3000, reading, log), _Idle(2000, reading, log)
+    _add(sm, big, small)
+    real = memory_plan.close_one
+    seen: List[Any] = []
+
+    def close_one(manager: Any, sid: Any, why: str, kind: str) -> Any:
+        if not seen:  # an operation starts on the chosen session just before its close
+            with manager._lock:  # pylint: disable=protected-access
+                big.in_use = True
+        seen.append(sid)
+        return real(manager, sid, why, kind)
+
+    monkeypatch.setattr(memory_plan, "close_one", close_one)
+    memory_plan.relieve(sm, "create", "create")
+    assert not big.closed and big.session_id in sm._lru, log  # pylint: disable=protected-access

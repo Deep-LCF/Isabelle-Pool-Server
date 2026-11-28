@@ -162,7 +162,7 @@ def test_heap_build_route_refused_under_pressure(pressured_client):
     # A project under an allowed root (the checkout itself, host-aware default),
     # so the request passes schema validation and reaches the memory gate.
     project = str(
-        Path(__file__).resolve().parents[1] / "examples" / "heap_demo_project"
+        Path(__file__).resolve().parents[2] / "examples" / "heap_demo_project"
     )
     resp = pressured_client.post(
         "/api/v1/heaps/build",

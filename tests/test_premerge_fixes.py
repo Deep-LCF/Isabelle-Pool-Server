@@ -208,7 +208,7 @@ def test_g4_the_text_s_own_subgoal_sorry_on_the_split_line_takes_no_leaf() -> No
 
 # ----- G6: two answers that said the wrong thing (the rest of G6 is docs) -----------------------
 
-from tests.test_memory_api import api  # noqa: E402,F401  pylint: disable=unused-import,wrong-import-position
+from tests.memory.test_memory_api import api  # noqa: E402,F401  pylint: disable=unused-import,wrong-import-position
 from tests.test_isolation_round_bigstep import fake_build  # noqa: E402,F401  pylint: disable=unused-import,wrong-import-position
 
 
@@ -218,7 +218,7 @@ def test_g6_a_reset_load_s_output_does_not_say_the_document_is_unchanged(api, mo
     from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
 
     from server.app.core.config import Server  # pylint: disable=import-outside-toplevel
-    from tests.test_memory_api import LEASE, SID, _Manager, _session  # pylint: disable=import-outside-toplevel
+    from tests.memory.test_memory_api import LEASE, SID, _Manager, _session  # pylint: disable=import-outside-toplevel
 
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", True)
     s = _session()

@@ -24,8 +24,8 @@ from server.app.strict import strict_steps
 from server.app.smallstep.internal_models import SessionExecutionError, SmallStepExecuteResult
 
 from tests.smallstep.test_kept_runs import _kept_session
-from tests.test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness)
-from tests.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
+from tests.memory.test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness)
+from tests.memory.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
 
 
 # ----- CR-2: the sweep's reset note ------------------------------------------------------------

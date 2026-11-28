@@ -22,8 +22,8 @@ import pytest
 from server.app.errors import BackendError, BackendRunningTimeout
 from server.app.memory import prover_records
 from tests import prover_world as W
-from tests.test_memory_api import FACTS, api  # noqa: F401  (fixture)
-from tests.test_prover_death_gateway import _DeadGateway
+from tests.memory.test_memory_api import FACTS, api  # noqa: F401  (fixture)
+from tests.sessions.test_gateway_end import _DeadGateway
 
 TEXT = "theory T imports Main begin\nend\n"
 FILL_TEXT = "theory T imports Main begin\nlemma \"True\" sorry\nend\n"

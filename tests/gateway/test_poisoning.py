@@ -17,7 +17,7 @@ from server.app.gateway import backend_waits as bw
 from server.app.gateway.backend_waits import discard_if_poisoned
 from server.app.main import app
 
-from tests.test_memory_api import LEASE, SID, _Manager, _session, api  # noqa: F401  (fixture)
+from tests.memory.test_memory_api import LEASE, SID, _Manager, _session, api  # noqa: F401  (fixture)
 
 
 # REPL-23 (decision D11, with A4): a Py4J network error poisons the session (refused,

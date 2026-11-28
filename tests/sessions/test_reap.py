@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
-from typing import Any, List
+from typing import Any, Dict, List, Optional
 
 from server.app.sessions.session_class import MemoryAwareSession
 
@@ -139,3 +139,83 @@ def test_c1_a_later_session_of_the_sweep_is_judged_again_before_its_job_is_cance
     assert asyncio.run(go()) == [one.session_id]
     assert two.session_id not in cancelled
     assert two.session_id in sm._lru and two.lease_id == "lease-B2"  # pylint: disable=protected-access
+
+
+# The seventh round, item 7 (MEM8-1, MEM8-2; owner D1, 2026-11-24): eviction at critical.
+#
+# - The sweep's relief (L2) at critical closes idle sessions with no lease one at a time, with a
+#   reading after each, while the tier is critical, whatever the plan says (L2a: the idle sessions'
+#   counted memory cannot end the pressure; L2b: the idle sessions have no RSS reading).
+# - The host-floor rule stays as the owner stated it (measured memory only).
+#
+# (The create's counted plan and its unknown path, C1 and decision 3 (b), went with the size
+# estimates: the memory round, sub-decision ③; a create now runs the same relief.)
+#
+# The reviewer's scratch tests (``SP/rv8_tests/test_mem8_scratch.py``), which asserted the
+# behaviour before the replacement round and failed on ``ca3927d``, are kept as they stood.
+
+# --- item 9, END8-3 (owner D5): every call under a lease counts as use for the reaper ------------
+
+def _leased_session_with_old_activity() -> Any:
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
+    from tests import test_isolation_round as tir  # noqa: PLC0415
+    sm = SessionManager()
+    s = tir._session(sm)  # pylint: disable=protected-access
+    s.acquire_lease("L1")
+    s.last_activity = time.time() - 7000
+    return sm, s
+
+
+def test_a_read_under_a_lease_moves_the_activity_time_the_reaper_reads() -> None:
+    """Any call under the lease (here: its lease check, as every session route does) moves the
+    session's activity time, so a holder that only reads (goals, hover, source, facts), rolls back
+    or deletes a fill job keeps its session; the reaper's "no use for ISABELLE_MAX_LEASE_AGE"
+    counts it (one place: deps)."""
+    from server.app.api.v1 import deps  # noqa: PLC0415
+    sm, s = _leased_session_with_old_activity()
+    assert deps.leased_session(str(s.session_id), "L1", sm) is s
+    assert time.time() - s.last_activity < 60
+
+
+def test_a_call_with_a_wrong_lease_moves_nothing() -> None:
+    from server.app.api.v1 import deps  # noqa: PLC0415
+    sm, s = _leased_session_with_old_activity()
+    old = s.last_activity
+    try:
+        deps.leased_session(str(s.session_id), "not-the-lease", sm)
+    except Exception:  # pylint: disable=broad-exception-caught
+        pass
+    else:
+        raise AssertionError("a wrong lease was accepted")
+    assert s.last_activity == old
+
+
+# Fourth fix round, Part B (memory; the reviewer's MEM re-audit of the third fix round,
+# 2026-11-23). Unit-level fakes only: no server, no Isabelle. Each test starts from the reviewer's
+# scratch test for its finding (``r5audit_MEM/snap2/tests/test_mem5_scratch.py``), inverted.
+
+# ---- C1, the reaper's 404 (the FILL helper's residue, in the sweep's files) --------------------
+
+
+def test_c1_the_reapers_404_carries_the_jobs_last_state_for_its_lease():
+    """A reaped lease's fill job ends with stopped_by "reap"; the holder's next call meets the 404
+    session_gone, which carries that job's last state for its lease only (J11b), as a discard's
+    404 does (the brief's C1: the fields on the 404 record too)."""
+    from tests import test_fill_routes as tfr  # noqa: PLC0415
+    sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
+
+    async def go() -> None:
+        sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
+                      max_total_s=60, provers="")
+        await asyncio.sleep(0.01)
+        sm.max_lease_age = 0.0
+        sess.last_activity = 0.0
+        await sm.sweep.cleanup_once()
+
+    asyncio.run(go())
+    gone = sm.missing(sess.session_id, "lease-1").extra()
+    assert gone.get("fill_job", {}).get("stopped_by") == "reap", gone
+    # the reap lands during the first step, with nothing to check: not_needed (fifth round RV6-2)
+    assert (gone["fill_job"]["final_check"]["status"], gone["fill_job"]["final_check"]["cause"]) == (
+        "not_needed", None)
+    assert "fill_job" not in sm.missing(sess.session_id).extra()  # another caller: none (J11b)

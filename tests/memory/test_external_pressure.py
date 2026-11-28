@@ -7,26 +7,19 @@ No Isabelle: fake cgroup / meminfo files, stub sessions and managers.
 
 from __future__ import annotations
 
-import functools
-
-import contextlib
-from types import SimpleNamespace
 import asyncio
+import functools
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
 
-from server.app.core.config import Memory
-from server.app.api.v1.deps import get_session_manager
-from server.app.errors import MemoryPressure
-from server.app.main import app
 from server.app.core import procfs
-from server.app.memory import memory_monitor as mm
-from server.app.memory import memory_policy as mp
+from server.app.errors import MemoryPressure
+from server.app.memory import memory_monitor as mm, memory_plan, memory_policy as mp
 from server.app.sessions.session_manager import SessionManager
-from server.app.memory import memory_plan
+
 from tests.prover_fakes import prover_of
+
 
 MB = 1024**2
 
@@ -128,74 +121,6 @@ def test_relief_evicts_largest_first_and_never_leased(monkeypatch):
     memory_plan.relieve_unless_running(sm, "test", "sweep")
     assert b.closed and c.closed and not a.closed and not l.closed
     assert set(sm._lru) == {a.session_id, l.session_id}
-
-
-# ------------------------------------------------------------ tiered sweep
-
-
-def test_sweep_interval_tiers():
-    sm = SessionManager(cleanup_interval=60.0)
-    sm.memory.last_state = "ok"
-    assert sm.sweep.interval() == 60.0
-    sm.memory.last_state = "warning"
-    assert sm.sweep.interval() == Memory.WARNING_SWEEP_INTERVAL_S
-    sm.memory.last_state = "critical"
-    assert sm.sweep.interval() == Memory.WARNING_SWEEP_INTERVAL_S
-    sm2 = SessionManager(cleanup_interval=5.0)
-    sm2.memory.last_state = "critical"
-    assert sm2.sweep.interval() == 5.0  # never slower than the configured interval
-
-
-# -------------------------------------------- heavy work refused at critical (in the slots)
-
-
-def test_sledgehammer_route_refused_at_critical():
-    class _Session:
-        session_id = "11111111-1111-1111-1111-111111111111"
-        field = "HOL"
-        leased = True
-
-        def _acquire_request(self) -> None:  # session_ops counts an operation: nothing to count
-            pass
-
-        def _release_request(self) -> None:
-            pass
-
-        def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
-            pass
-
-        def sledgehammer(self, timeout_s):
-            raise AssertionError("must not run at critical")
-
-    from server.app.automation.sledgehammer_slots import SledgehammerSlots  # noqa: PLC0415
-
-    class _Manager:
-        memory_policy = property(lambda self: self)  # the pool and its memory policy, in one fake
-        memory = type("M", (), {"read": lambda self: None,
-                                "state_for": lambda self, snap: "critical"})()
-        memory_management_enabled = True
-
-        def __init__(self):
-            self.slots = SledgehammerSlots(self, 2)
-            self.atp = SimpleNamespace(track_sledgehammer=lambda _s: contextlib.nullcontext())  # no solver to attribute
-
-        def get_session(self, sid, lease_id=None, require_lease=True):
-            return _Session()
-
-        def memory_facts(self, snap=None):
-            return {"state": "critical"}
-
-    app.dependency_overrides[get_session_manager] = lambda: _Manager()
-    try:
-        client = TestClient(app, raise_server_exceptions=False)
-        resp = client.post(
-            f"/api/v1/sessions/{_Session.session_id}/sledgehammer",
-            json={"timeout_s": 5},
-            headers={"X-Lease-Id": "L"},
-        )
-    finally:
-        app.dependency_overrides.pop(get_session_manager, None)
-    assert resp.status_code == 503 and resp.json()["error"] == "memory_pressure"
 
 
 # --------------------------------------------------------- external pressure

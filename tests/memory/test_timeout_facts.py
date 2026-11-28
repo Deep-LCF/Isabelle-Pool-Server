@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from server.app.api.v1.deps import get_session_manager
 from server.app.main import app
 from server.app.smallstep.internal_models import SmallStepExecuteResult
-from tests.test_memory_api import LEASE, SID, _Manager, _session, api  # noqa: F401  (fixture)
+from tests.memory.test_memory_api import LEASE, SID, _Manager, _session, api  # noqa: F401  (fixture)
 
 HEAP = "size_heap=314572800\nage_ms=2000"  # 300 MB, read 2 s before
 

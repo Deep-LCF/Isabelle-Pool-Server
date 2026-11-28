@@ -26,13 +26,7 @@ from server.app.smallstep import session_ops
 from server.app.smallstep.session import _Isabelle_Session
 
 from tests.prover_fakes import prover_of
-from tests.test_memory_api import (  # noqa: F401  (harness + fixture)
-    LEASE,
-    SID,
-    _Manager,
-    _session,
-    api,
-)
+from tests.memory.test_memory_api import LEASE, SID, _Manager, _session, api
 
 
 ROUTES = Path(__file__).resolve().parents[2] / "server/app/api/v1/routes"

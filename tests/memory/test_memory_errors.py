@@ -1,10 +1,7 @@
-"""Owner's decision 1 on isolation round 2's open items (2026-11-20): a memory error. A step,
-chunk, load, theory entry, fill load or big-step build that ran out of memory is undone and
-answers 503 ``memory_pressure`` (``retry: unknown``). Its server-wide part (every session
-suspended) was removed by the memory round (sub-decision ①, owner 2026-11-25: "a"): the error
-answers its own call only (``tests/test_memory_round_error.py``); the tests of the suspension
-went with it.
-"""
+"""A memory error is decided by the prover's own records and answers its own call only
+(``memory/memory_error.py``, ``docs/MEMORY.md`` §7): Poly/ML's out-of-store line since the call
+began, an unreadable record said so, no message text deciding it, nothing else stopped."""
+
 from __future__ import annotations
 
 import asyncio
@@ -15,10 +12,18 @@ from typing import Any, Dict, List
 
 import pytest
 
-from server.app.smallstep.internal_models import SmallStepExecuteResult
 from server.app.memory.memory_policy import MemoryPolicy
-from tests.test_memory_api import (FACTS, LEASE, POLY_LINE, SID, _Raw, _session, api,  # noqa: F401
-                                   poly_line)
+from server.app.smallstep.internal_models import SmallStepExecuteResult
+
+from tests.memory.test_memory_api import FACTS, LEASE, POLY_LINE, SID, _Raw, _session, api, poly_line
+
+
+# Owner's decision 1 on isolation round 2's open items (2026-11-20): a memory error. A step,
+# chunk, load, theory entry, fill load or big-step build that ran out of memory is undone and
+# answers 503 ``memory_pressure`` (``retry: unknown``). Its server-wide part (every session
+# suspended) was removed by the memory round (sub-decision ①, owner 2026-11-25: "a"): the error
+# answers its own call only (``tests/test_memory_round_error.py``); the tests of the suspension
+# went with it.
 
 OOM = "*** Out of memory"
 
@@ -54,7 +59,7 @@ class _Manager:
     fill = property(lambda self: self)  # the pool and its fill job registry, in one fake
 
     def __init__(self, *sessions: Any) -> None:
-        from tests.test_memory_api import _Monitor  # noqa: PLC0415
+        from tests.memory.test_memory_api import _Monitor  # noqa: PLC0415
         self.memory = _Monitor()
         self.tier = "critical"  # the tier a memory error is read at (memory_scope container)
         self._lock = threading.Lock()

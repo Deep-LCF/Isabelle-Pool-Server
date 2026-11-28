@@ -24,8 +24,8 @@ from server.app.memory import prover_records
 from server.app.smallstep.internal_models import SmallStepExecuteResult
 from tests import test_isolation_round as tir
 from tests.test_fill_sorry_fix2 import _ans
-from tests.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
-from tests.test_round2_decisions_memory import _Manager, _step, _undo_session
+from tests.memory.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
+from tests.memory.test_memory_errors import _Manager, _step, _undo_session
 from tests.test_round2_fixes3_a1 import _register
 from tests.test_round2_fixes4_b1 import NONE, STORE, _CriticalGone, _DyingSess, _until
 

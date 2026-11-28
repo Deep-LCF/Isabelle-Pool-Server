@@ -531,7 +531,7 @@ def test_heap_build_in_progress_beats_memory_gate(api):
     from pathlib import Path
 
     project = str(
-        Path(__file__).resolve().parents[1] / "examples" / "heap_demo_project"
+        Path(__file__).resolve().parents[2] / "examples" / "heap_demo_project"
     )
     client = api(_Manager(admit=False), _HeapPool(status="building"))
     resp = client.post(

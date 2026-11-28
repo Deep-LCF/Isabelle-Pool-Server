@@ -22,7 +22,7 @@ from server.app.smallstep.success_checker import (
     result_messages,
 )
 
-from tests.test_memory_api import LEASE, SID, _Manager, _session, api  # noqa: F401  (fixture)
+from tests.memory.test_memory_api import LEASE, SID, _Manager, _session, api  # noqa: F401  (fixture)
 
 
 # REPL-25 (decision D9, D9-empty, I-4 (d)): a step's verdict comes from the severity of its

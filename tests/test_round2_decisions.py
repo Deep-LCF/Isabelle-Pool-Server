@@ -76,7 +76,7 @@ def test_r3_a_refused_create_reads_memory_once_and_never_waits(monkeypatch):
 
     from server.app.memory import memory_monitor as mm  # noqa: PLC0415
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
-    from tests.test_memory_batch3 import _FakeGateway, _monitor, _snap  # noqa: PLC0415
+    from tests.memory.test_external_pressure import _FakeGateway, _monitor, _snap  # noqa: PLC0415
 
     sm = SessionManager()
     sm.memory = _monitor()

@@ -38,7 +38,7 @@ from server.app.smallstep.import_coverage import HEADER_FAILED_PREFIX, as_header
 from server.app.smallstep.session import _Isabelle_Session
 
 from tests.header_fakes import gateway_json
-from tests.test_memory_api import LEASE, SID, _Manager, _session, api
+from tests.memory.test_memory_api import LEASE, SID, _Manager, _session, api
 
 
 # SRV-31 (round 3, U12 (a)-(c); IR-13a-c). No Isabelle: fakes only.

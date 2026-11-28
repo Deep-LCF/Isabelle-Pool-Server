@@ -42,14 +42,7 @@ from server.app.sessions.session_class import MemoryAwareSession
 from server.app.smallstep import import_coverage
 
 from tests.gateway.test_backend_protocol import PROTOCOL_FILE, protocol_methods
-from tests.test_memory_api import (  # noqa: F401  (harness + fixture)
-    LEASE,
-    SID,
-    _Backend,
-    _HeapPool,
-    _Manager,
-    _session,
-)
+from tests.memory.test_memory_api import LEASE, SID, _Backend, _HeapPool, _Manager, _session
 
 
 # REPL-11, D12 widened: one wait rule for every backend call; jobs whose wait expired before

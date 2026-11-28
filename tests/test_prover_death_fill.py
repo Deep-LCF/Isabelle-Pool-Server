@@ -21,8 +21,8 @@ from server.app.fill import fill_stages as st
 from server.app.fill.fill_ends import CheckCause
 from server.app.smallstep.internal_models import SmallStepExecuteResult
 from tests.test_fill_stages import _Manager, _Session, _job, run
-from tests.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
-from tests.test_prover_death_routes import EVENTS, Event, Prover, _manager, _session
+from tests.memory.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
+from tests.memory.test_prover_death_routes import EVENTS, Event, Prover, _manager, _session
 from tests.prover_fakes import prover_of
 
 
@@ -194,7 +194,7 @@ def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
     from server.app.sessions.session_class import MemoryAwareSession  # noqa: PLC0415
     from tests import prover_world as W  # noqa: PLC0415
     from tests import test_fill_routes as tfr  # noqa: PLC0415
-    from tests.test_memory_api import FACTS  # noqa: PLC0415
+    from tests.memory.test_memory_api import FACTS  # noqa: PLC0415
 
     async def no_final(*_a: Any, **_k: Any) -> None:
         return None
@@ -301,7 +301,7 @@ def test_the_jobs_own_prover_death_in_a_step_ends_it_by_the_kill_rule(monkeypatc
     from server.app.memory import prover_records  # noqa: PLC0415
     from tests import prover_world as W  # noqa: PLC0415
     from tests import test_fill_routes as tfr  # noqa: PLC0415
-    from tests.test_memory_api import FACTS  # noqa: PLC0415
+    from tests.memory.test_memory_api import FACTS  # noqa: PLC0415
     monkeypatch.setattr(prover_records, "EXIT_LINE_WAIT_S", 0.01)
     world = W.World()
     W.install(monkeypatch, world)
@@ -335,7 +335,7 @@ def _with_helper(monkeypatch: Any) -> Any:
     from server.app.fill import fill_final  # noqa: PLC0415
     from server.app.memory import prover_records  # noqa: PLC0415
     from tests import prover_world as W  # noqa: PLC0415
-    from tests.test_memory_api import FACTS  # noqa: PLC0415
+    from tests.memory.test_memory_api import FACTS  # noqa: PLC0415
     monkeypatch.setattr(prover_records, "EXIT_LINE_WAIT_S", 0.01)
 
     async def no_final(*_a: Any, **_k: Any) -> None:

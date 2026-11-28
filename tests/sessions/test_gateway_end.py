@@ -18,8 +18,8 @@ from server.app.errors import SessionPoisoned
 from server.app.sessions import gateway_life
 from tests import prover_world as W
 from tests import test_fill_routes as tfr
-from tests.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
-from tests.test_prover_death_routes import Event, Prover, _manager, _session
+from tests.memory.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
+from tests.memory.test_prover_death_routes import Event, Prover, _manager, _session
 
 GW_OOM = 'the gateway JVM ran out of memory (thread "x" died: java.lang.OutOfMemoryError)'
 KILLED = "the gateway JVM was killed by signal 9"

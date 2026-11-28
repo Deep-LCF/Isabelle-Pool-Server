@@ -13,7 +13,7 @@ import pytest
 
 from server.app.errors import PoolExhausted
 from server.app.sessions.session_manager import SessionManager
-from tests.test_memory_batch3 import _FakeGateway, _monitor, _snap
+from tests.memory.test_external_pressure import _FakeGateway, _monitor, _snap
 
 
 class _Registry(collections.OrderedDict):

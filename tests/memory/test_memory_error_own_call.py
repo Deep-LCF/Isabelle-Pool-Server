@@ -1,28 +1,138 @@
-"""Second fix round (BUILDER_BRIEF_ROUND2_FIXES2.md, 2026-11-23), Part B and C1: memory. The
-reviewer's scratch tests (``r3audit_MEM/snap/tests/test_mem3_scratch.py``) assert the behaviour
-found on ``22733a5``; here each is copied with its assertion inverted.
+"""A memory error answers its own call only (``docs/MEMORY.md`` §7, sub-decision ①): the next call on
+the same session runs, a fill step's memory error stops no other job, no suspension machinery, a
+client's log text is no memory error."""
 
-B1 (MEM3-1): a build's memory failure is decided from process facts only (the build process's
-exit status, with the container's OOM-kill count: ``build_memory``), never from log text that a
-client's theory can shape.
-"""
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import functools
-
+import importlib
 import time
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from server.app.core.config import Server
 from server.app.api.v1.deps import get_session_manager
 from server.app.main import app
-from tests.test_isolation_round2_bigstep import fake_build  # noqa: F401  (fixture)
-from tests.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
-from tests.test_round2_fixes_memory import _big_mgr, _two_clients, _untouched
+from server.app.smallstep.internal_models import SmallStepExecuteResult
+
 from tests.prover_fakes import prover_of
+from tests.memory.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
+from tests.memory.test_memory_errors import _Job, _Manager, _other, _step, _undo_session
+from tests.memory.test_memory_error_scope import _big_mgr, _two_clients, _untouched
+
+
+# The memory round (design (B), sub-decision ①, owner 2026-11-25: "a"): a memory error answers
+# its own call only, at any tier. The failing call is undone as before and answers 503
+# ``memory_pressure`` with its facts, ``memory_scope`` and ``retry: unknown``; no other session is
+# marked, no fill job is stopped, no kept run is reset, and the next call on the same session runs.
+# There is no suspension: no ``suspension`` facts, no ``suspended`` rows (``docs/MEMORY.md``, "A
+# memory error").
+
+OOM = "*** Out of memory"
+
+
+def _no_mark(session: Any) -> None:
+    assert not any("suspension" in k for k in vars(session)), sorted(vars(session))
+
+
+def _two(tier: str) -> Any:
+    s, other = _undo_session(), _other()
+    mgr = _Manager(s, other)
+    mgr.tier = tier
+    mgr.jobs = {str(other.session_id): _Job()}
+    return s, other, mgr
+
+
+@pytest.mark.parametrize("tier", ["ok", "critical"])
+def test_a_memory_error_answers_its_own_call_only(api, tier):
+    s, other, mgr = _two(tier)
+    other.background_since = time.time() - 5  # another session's kept run
+    poly_line(s)
+    s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
+                                           execution_time=0.1, in_node=True, inserted=True)
+    r = _step(api(mgr))
+    body = r.json()
+    assert r.status_code == 503 and body["error"] == "memory_pressure", body
+    assert body["state"] == "rolled_back" and body["retry"] == "unknown", body
+    assert body["memory_scope"] == ("container" if tier == "critical" else "prover_cap"), body
+    assert "suspension" not in body and "suspend" not in body["detail"], body
+    job = mgr.jobs[str(other.session_id)]
+    assert job.cancelled is False and job.error is None and mgr.cancelled == []
+    assert other.backend.raw.calls == [] and other.background_since is not None  # not reset
+    _no_mark(s)
+    _no_mark(other)
+    assert not hasattr(mgr, "memory_suspension")
+
+
+def test_the_next_call_on_the_same_session_runs_at_critical(api):
+    s, _other_s, mgr = _two("critical")
+    poly_line(s)
+    s.canned_step = SmallStepExecuteResult(success=False, error=OOM, subgoals=[],
+                                           execution_time=0.1)
+    client = api(mgr)
+    assert _step(client).status_code == 503
+    s.backend.raw.store = ""  # the line is the earlier call's: this call printed none
+    s.canned_step = SmallStepExecuteResult(success=True, subgoals=[], execution_time=0.1)
+    r = _step(client)
+    assert r.status_code == 200 and r.json()["success"] is True, r.json()
+
+
+def test_a_fill_steps_memory_error_at_critical_stops_nothing_else():
+    """The job's own step that ran out of memory is that step's error row; the job goes on to its
+    next sorry, as below critical, and no other work stops."""
+    from tests.test_fill_job import _JobMgr, _Session, _cmd  # noqa: PLC0415
+    cmds = [_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=11), _cmd(6, "lemma", 2),
+            _cmd(8, "sorry", 2, col=11)]
+    replies = {(2, 1): {"found": False, "error": "*** Out of memory", "results": []},
+               (6, 1): {"found": True, "subgoals": 1, "results": ["Try this: by auto (1 ms)"]}}
+    s = _Session(replies)
+    mgr = _JobMgr()
+    mgr.memory_policy.memory_facts = lambda snap=None: {"state": "critical"}  # type: ignore[method-assign]
+
+    async def go() -> Any:
+        job = mgr.fill.start_fill(s, text='lemma a: "A" sorry\nlemma b: "B" sorry\n', commands=cmds,
+                             timeout_s=20, max_total_s=600, provers="", try0_s=0)
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.wait_for(job.task, 5.0)
+        return job
+
+    job = asyncio.run(go())
+    assert [c[:2] for c in s.calls] == [(2, 1), (6, 1)], s.calls  # the second sorry was tried
+    body = job.to_dict()
+    assert body["stopped_by"] is None, body
+
+
+def test_there_is_no_suspension_machinery():
+    from server.app.smallstep import clean_start, session_ops  # noqa: PLC0415
+    assert not hasattr(clean_start, "SUSPENSION_MARK")
+    assert not hasattr(session_ops, "claim_adds")
+    for mod in ("server.app.memory.memory_error", "server.app.memory.memory_error"):
+        with contextlib.suppress(ImportError):
+            m = importlib.import_module(mod)
+            for name in ("suspend_all", "Suspension", "admit", "post_stopped", "suspension_facts",
+                         "suspended", "on_memory_error"):
+                assert not hasattr(m, name), (mod, name)
+
+
+def test_the_memory_facts_carry_no_suspension():
+    from tests.memory.test_memory_error_scope import _memory_get, _memory_manager  # noqa: PLC0415
+    body = _memory_get(_memory_manager(used_mb=1000.0))
+    assert "suspension" not in body, sorted(body)
+    for key in ("sessions", "evictable", "leased"):
+        for row in body.get(key) or []:
+            assert "suspended" not in row, row
+
+
+# Second fix round (BUILDER_BRIEF_ROUND2_FIXES2.md, 2026-11-23), Part B and C1: memory. The
+# reviewer's scratch tests (``r3audit_MEM/snap/tests/test_mem3_scratch.py``) assert the behaviour
+# found on ``22733a5``; here each is copied with its assertion inverted.
+#
+# B1 (MEM3-1): a build's memory failure is decided from process facts only (the build process's
+# exit status, with the container's OOM-kill count: ``build_memory``), never from log text that a
+# client's theory can shape.
 
 MB = 1024 * 1024
 
@@ -38,51 +148,6 @@ def _bigstep(mgr: Any, theory: str, name: str = "Foo") -> Any:
 
 KILL_THEORY = ("theory Foo imports Main begin\n"
                "lemma l: \"''KILL SIGNAL'' = ''x''\" by (rule refl)\nend\n")
-KILL_LOG = (b'Build_x FAILED (see also "isabelle build_log -H Error Build_x")\n'
-            b'*** Failed to apply initial proof method (line 2 of "Foo.thy"):\n'
-            b"*** goal (1 subgoal):\n"
-            b"***  1. ''KILL SIGNAL'' = ''x''\n"
-            b'*** At command "by" (line 2 of "Foo.thy")\n')
-LITERAL_THEORY = ("theory Foo imports Main begin\n"
-                  "lemma l: \"True\" using \\<open>exception Size raised\\<close> by simp\nend\n")
-LITERAL_LOG = (b'Build_x FAILED (see also "isabelle build_log -H Error Build_x")\n'
-               b'*** Failed to retrieve literal fact (line 2 of "/tmp/x/Foo.thy"):\n'
-               b"*** exception Size raised\n"
-               b'*** At command "using" (line 2 of "/tmp/x/Foo.thy")\n')
-
-
-# ---- B1 (MEM3-1): process facts only -----------------------------------------------------------
-
-
-@pytest.mark.parametrize("strict", [False, True], ids=["permissive", "strict"])
-@pytest.mark.parametrize("log", [KILL_LOG, LITERAL_LOG], ids=["kill_signal_goal", "literal_fact"])
-def test_b1_log_text_a_client_shapes_is_a_plain_failed_build(fake_build, tmp_path, monkeypatch,
-                                                              strict, log):
-    monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", not strict)
-    mgr, other = _big_mgr(tmp_path, "critical")
-    fake_build["rc"], fake_build["out"], fake_build["err"] = 1, log, b""
-    r = _bigstep(mgr, KILL_THEORY if log is KILL_LOG else LITERAL_THEORY)
-    body = r.json()
-    assert r.status_code in (200, 422) and body.get("error") != "memory_pressure", body
-    _untouched(mgr, other)  # not even at critical
-
-
-def test_b1_a_build_process_killed_by_signal_9_is_still_a_memory_error(fake_build, tmp_path):
-    mgr, other = _big_mgr(tmp_path, "ok")
-    mgr.verifier.oom_kills = iter([0, 1]).__next__  # the OOM-kill count rose during the build
-    fake_build["rc"], fake_build["err"] = 137, b"some output\n"
-    body = _bigstep(mgr, KILL_THEORY).json()
-    assert body.get("error") == "memory_pressure" and body["memory_scope"] == "container", body
-
-
-def test_b1_no_log_text_reader_is_left_on_the_big_step_path():
-    import inspect  # noqa: PLC0415
-
-    from server.app.memory import build_memory  # noqa: PLC0415
-    from server.app.bigstep import build_verify  # noqa: PLC0415
-    for mod in (build_memory, build_verify):
-        src = inspect.getsource(mod)
-        assert "log_memory_line" not in src and "KILL SIGNAL" not in src, mod.__name__
 
 
 # ---- B3 (MEM3-3): the facts use the create path's own rule, in a dry run -------------------------
@@ -111,7 +176,7 @@ class _IdleSession:
 def _create_manager(monkeypatch: Any, reading: dict) -> Any:
     from server.app.core.config import Memory  # noqa: PLC0415
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
-    from tests.test_memory_batch3 import _FakeGateway, _monitor, _snap  # noqa: PLC0415
+    from tests.memory.test_external_pressure import _FakeGateway, _monitor, _snap  # noqa: PLC0415
     sm = SessionManager()
     sm.memory = _monitor()
     sm.memory.read = lambda: _snap(reading["mb"], 14336)  # type: ignore[method-assign]
@@ -145,7 +210,7 @@ def test_b3_the_facts_follow_the_pool_size(monkeypatch):
 
 def test_b4_a_prover_that_died_after_the_line_answers_retry_unknown(api, tmp_path, monkeypatch):
     from server.app.core import procfs  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
+    from tests.memory.test_memory_errors import _step  # noqa: PLC0415
     monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc-empty"))
     (tmp_path / "proc-empty").mkdir()
     s, other, mgr = _two_clients("ok")
@@ -162,7 +227,7 @@ def test_b4_a_prover_that_died_after_the_line_answers_retry_unknown(api, tmp_pat
 
 def test_b5_with_management_off_a_memory_error_at_critical_suspends_nothing(api):
     from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
+    from tests.memory.test_memory_errors import _step  # noqa: PLC0415
     s, other, mgr = _two_clients("critical")
     mgr.memory_management_enabled = False
     poly_line(s)
@@ -199,7 +264,7 @@ def test_b6_a_load_memory_error_keeps_the_probe_facts_read_before_its_reset(api)
 
 def test_b6_a_read_with_no_post_keeps_the_old_readings_age():
     from server.app.memory import memory_error  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _undo_session  # noqa: PLC0415
+    from tests.memory.test_memory_errors import _undo_session  # noqa: PLC0415
     s = _undo_session()
     s.prover.record_heap(f"size_heap={1536 * MB}", now=time.time() - 600)
     s.prover.set_rss(2048 * MB, now=time.time() - 900)
@@ -211,7 +276,7 @@ def test_b6_a_read_with_no_post_keeps_the_old_readings_age():
 
 def test_b6_a2d_a_timed_out_step_whose_error_is_interrupt_is_a_timeout_at_critical(api):
     from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
+    from tests.memory.test_memory_errors import _step  # noqa: PLC0415
     s, other, mgr = _two_clients("critical")
     mgr.memory.last_state = "critical"
     s.canned_step = SmallStepExecuteResult(success=False, subgoals=[], execution_time=30.0,
@@ -223,7 +288,7 @@ def test_b6_a2d_a_timed_out_step_whose_error_is_interrupt_is_a_timeout_at_critic
 
 def test_b6_b1b_a_rise_of_the_oom_kill_count_says_container(api):
     from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _step  # noqa: PLC0415
+    from tests.memory.test_memory_errors import _step  # noqa: PLC0415
     s, other, mgr = _two_clients("ok")
     mgr.memory.oom_kills = lambda: 5  # the kernel killed a process since the server last read 4
     mgr.memory_policy.oom_kills_seen = 4
@@ -238,7 +303,7 @@ def test_b6_a1f_a_fill_steps_memory_error_below_critical_stops_no_other_job():
     import contextlib  # noqa: PLC0415
 
     from tests.test_fill_job import _JobMgr, _Session, _cmd  # noqa: PLC0415
-    from tests.test_round2_decisions_memory import _Job  # noqa: PLC0415
+    from tests.memory.test_memory_errors import _Job  # noqa: PLC0415
     mgr = _JobMgr()  # its memory facts say ok
     other_job = _Job()
     sess = _Session({(2, 1): {"found": False, "error": "Out of memory", "results": []}})

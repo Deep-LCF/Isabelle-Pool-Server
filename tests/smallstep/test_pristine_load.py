@@ -25,7 +25,7 @@ from server.app.smallstep import clean_start, kept_runs
 from server.app.smallstep.session import _Isabelle_Session
 from server.app.strict import strict_steps
 from tests import prover_world as W
-from tests.test_memory_api import FACTS, api  # noqa: F401  (fixture)
+from tests.memory.test_memory_api import FACTS, api  # noqa: F401  (fixture)
 
 DOC = "theory Foo imports Main begin\nlemma True by simp\nend"
 DOC2 = "theory Foo imports Main begin\nlemma True by simp\nlemma True by simp\nend"

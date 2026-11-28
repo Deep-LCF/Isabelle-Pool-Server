@@ -23,7 +23,7 @@ from mcp_servers.lsp.fill_advice import shape
 from tests import prover_world as W
 from tests import test_fill_routes as tfr
 from tests.test_fill_routes import api as fill_api  # noqa: F401  (fixture)
-from tests.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
+from tests.memory.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
 
 JOB_GATEWAY = {"status": "error", "n": 1, "done": 1, "results": [], "patched_text": "x",
                "error": "the job stopped: the server restarted its gateway (...)",
@@ -196,7 +196,7 @@ def test_every_field_of_a_server_built_fill_404_reaches_the_agent(api: Any,  # n
 
 def test_every_field_of_a_server_built_timed_out_post_reaches_the_agent(
         api: Any) -> None:  # noqa: F811
-    from tests.test_prover_death_routes import Event, Prover, _manager, _session  # noqa: PLC0415
+    from tests.memory.test_prover_death_routes import Event, Prover, _manager, _session  # noqa: PLC0415
     from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
     p = Prover(Event("alive"))
     sm = _manager(p)
