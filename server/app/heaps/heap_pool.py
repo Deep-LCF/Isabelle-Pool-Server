@@ -5,8 +5,9 @@ group.
 Design:
 - Registry keyed by ``(task_group, project_dir)``; entries carry session_name,
   root_dir, fingerprint (sha256 over the ROOT text + sorted theory-file
-  contents), status (building/ready/stale/failed), build_log_tail, built_at,
-  built_by.
+  contents: a field of the heap API and part of the sessions' pool key, not the
+  staleness check), status (building/ready/stale/failed), build_log_tail,
+  built_at, built_by.
 - One persisted JSON manifest per heap under ``Heap.STATE_DIR``
   (``<state_dir>/<group>/<project_hash>.json``) recording the ROOT text and the
   full theory-file list with per-file sha256+mtime; the registry is rebuilt from
@@ -15,8 +16,10 @@ Design:
 - ROOT strategy: a user-provided ROOT in the project dir wins (session name
   parsed from it unless overridden); otherwise a scratch ROOT is generated under
   ``<state_dir>/_roots/<group>/<project_hash>/``.
-- Static imports: sources are re-hashed at session-creation time; a mismatch
-  flips the entry to ``stale`` and the caller is told to rebuild explicitly.
+- Static imports: at session creation, Isabelle's own ``build -n`` of the
+  heap's session says whether it is still current (``check_stale``); one that
+  is not flips the entry to ``stale`` and the caller is told to rebuild
+  explicitly.
 
 NOTE: the HTTP API has no authentication — task groups are namespace isolation
 for workflow organization and accident-proofing, NOT a security boundary.
@@ -47,8 +50,8 @@ from server.app.core.validate import assert_within, validate_project_path, valid
 from server.app.core.logging import get_logger
 from server.app.memory import oom_ranking
 from server.app.heaps.heap_errors import (
-    HeapBuildFailed, HeapBuildInProgress, HeapCrossGroup, HeapNotFound, HeapNotReady, HeapPoolError,
-    HeapRejected)
+    HeapBuildFailed, HeapBuildInProgress, HeapCheckFailed, HeapCrossGroup, HeapNotFound,
+    HeapNotReady, HeapPoolError, HeapRejected)
 
 logger = get_logger(__name__)
 
@@ -89,6 +92,18 @@ def _default_session_name(project: Path) -> str:
     return base
 
 
+def _no_answer(session_name: str, what: str) -> str:
+    return (f"Isabelle's check that heap {session_name} is current (isabelle {Heap.BUILD_TOOL} "
+            f"-n) {what}; nothing was started and the heap's status is unchanged. Whether a "
+            "retry helps is unknown")
+
+
+def _stale_text(entry: Dict[str, Any], task_group: str, why: Optional[str] = None) -> str:
+    because = f": {why}" if why else " (sources changed since build)"
+    return (f"heap {entry['session_name']} is stale{because}; rebuild with POST "
+            f"/api/v1/heaps/build {{task_group={task_group!r}, project={entry['project']!r}}}")
+
+
 class HeapPool:
     """In-memory registry over persisted manifests; see module docstring."""
 
@@ -105,6 +120,7 @@ class HeapPool:
         self._entries: Dict[Tuple[str, str], Dict[str, Any]] = {}
         self._locks: Dict[Tuple[str, str], asyncio.Lock] = {}
         self._build_semaphore = asyncio.Semaphore(Heap.MAX_CONCURRENT_BUILDS)
+        self._check_semaphore = asyncio.Semaphore(1)  # one staleness check at a time: each a JVM
         self._home_user: Optional[Any] = None  # None = unresolved; False = unavailable
         self._home: Optional[Any] = None  # same, for ISABELLE_HOME
         self._load_manifests()
@@ -386,28 +402,103 @@ class HeapPool:
 
     # ---------------------------------------------------------- staleness
 
-    def check_stale(self, entry: Dict[str, Any]) -> bool:
-        """Re-hash the project sources and compare with the build fingerprint.
-        Only meaningful for a ``ready`` entry; a mismatch flips it to ``stale``
-        (persisted) and returns True."""
+    async def check_stale(self, entry: Dict[str, Any]) -> Optional[str]:
+        """Whether a ``ready`` heap is still current, by Isabelle's own record: None when it is,
+        else why not, and the entry is then marked ``stale`` (persisted) unless a build
+        replaced it or a delete removed it meanwhile.
+
+        A project without a ROOT of its own first has its ROOT written again from its top-level
+        theories and compared with the stored one: a theory added since is not in the stored
+        ROOT, which is the one Isabelle reads. Then the pool's build tool with ``-n`` builds
+        nothing and exits 0 only when Isabelle's digest of the session's sources (its ROOT
+        entry, its theories and the files they load), its ancestors' heaps and its own image
+        match its build record (``Build.build`` with ``no_build``); 1 is Isabelle's "not
+        current", 2 its error (a ROOT that no longer reads, an undefined session), with its own
+        lines. One check runs at a time, off the event loop: each is a JVM.
+
+        Raises HeapCheckFailed when the check gave no answer (it could not start, ended
+        otherwise, or ran past ``Heap.CHECK_TIMEOUT_S``): the entry is left as it was."""
         if entry.get("status") != _STATUS_READY:
-            return False
-        project_path = Path(entry["project"])
-        try:
-            current = self._fingerprint(entry["root_text"], self._scan_sources(project_path))
-        except OSError:
-            current = "<unreadable>"
-        if current != entry["fingerprint"]:
+            return None
+        why = self._root_changed(entry)
+        if why is None:
+            async with self._check_semaphore:
+                why = await self._isabelle_outdated(entry)
+        if why is not None and self._entries.get((entry["task_group"], entry["project"])) is entry:
             entry["status"] = _STATUS_STALE
             self._persist(entry)
-            logger.info("heap marked stale group=%s project=%s",
-                        entry["task_group"], entry["project"])
-            return True
-        return False
+            logger.info("heap marked stale group=%s project=%s: %s",
+                        entry["task_group"], entry["project"], why)
+        return why
+
+    def _root_changed(self, entry: Dict[str, Any]) -> Optional[str]:
+        """For a heap built from the ROOT the pool wrote (its project had none): why the ROOT
+        the pool would write now differs from the stored one, or None."""
+        project = Path(entry["project"])
+        if entry["root_dir"] == str(project):
+            return None  # the project's own ROOT: Isabelle reads it
+        try:
+            root_dir, _, root_text = self._root_and_session(
+                entry["task_group"], project, entry["session_name"])
+        except (HeapPoolError, OSError, UnicodeError) as e:
+            return f"its project could not be read again ({e})"
+        if root_dir != entry["root_dir"]:
+            return "its project has a ROOT of its own now"
+        if root_text != entry["root_text"]:
+            return ("its top-level theory files changed (the ROOT the pool writes for them "
+                    "differs from the one of its build)")
+        return None
+
+    async def _isabelle_outdated(self, entry: Dict[str, Any]) -> Optional[str]:
+        """Isabelle's ``build -n`` of the heap's session: None when current, else why not.
+        Raises HeapCheckFailed when it gives no answer."""
+        from server.app.bigstep.build_verify import build_env, kill_build_tree  # local import: no cycle
+        name = entry["session_name"]
+        env, mark = build_env()
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                self.isabelle, Heap.BUILD_TOOL, "-n", "-d", entry["root_dir"], name,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env,
+                start_new_session=True,  # its own process group: killed whole on a timeout
+            )
+        except OSError as e:
+            raise HeapCheckFailed(_no_answer(name, f"could not start ({e})")) from e
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(),
+                                                    timeout=Heap.CHECK_TIMEOUT_S)
+        except asyncio.TimeoutError:  # only wait_for raises it
+            await kill_build_tree(proc, mark)
+            raise HeapCheckFailed(_no_answer(
+                name, f"did not finish within {Heap.CHECK_TIMEOUT_S:g} s")) from None
+        lines = (stdout + stderr).decode("utf-8", errors="replace").strip()
+        if proc.returncode == 0:
+            return None
+        if proc.returncode == 1:
+            return (f"Isabelle's build -n finds session {name} not current: a source of it "
+                    "(its ROOT entry, a theory or a file a theory loads), an ancestor's heap or "
+                    "its own image changed since its build")
+        if proc.returncode == 2:
+            return f"Isabelle cannot check session {name} against its build: {lines[-800:]}"
+        raise HeapCheckFailed(_no_answer(
+            name, f"ended without an answer (exit {proc.returncode}): {lines[-400:]}"))
 
     # ---------------------------------------------------------- session gate
 
-    def resolve_for_session(
+    @staticmethod
+    def _refuse_unless_ready(entry: Dict[str, Any], task_group: str) -> None:
+        status = entry.get("status")
+        if status == _STATUS_BUILDING:
+            raise HeapNotReady(f"heap {entry['session_name']} is still building; nothing was "
+                               "started: retry when it is ready", building=True)
+        if status == _STATUS_FAILED:
+            raise HeapNotReady(
+                f"heap {entry['session_name']} failed to build: "
+                f"{entry.get('build_log_tail', '')[-500:]}"
+            )
+        if status == _STATUS_STALE:
+            raise HeapNotReady(_stale_text(entry, task_group))
+
+    async def resolve_for_session(
         self,
         task_group: str,
         heap_session: Optional[str] = None,
@@ -415,9 +506,28 @@ class HeapPool:
     ) -> Dict[str, Any]:
         """Resolve and gate a heap for session creation.
 
-        Raises: HeapCrossGroup (403), HeapNotFound (404), HeapNotReady (422).
-        Returns the entry (status ready, sources fresh).
-        """
+        Raises: HeapCrossGroup (403), HeapNotFound (404), HeapNotReady (422), HeapCheckFailed
+        (502). Returns the entry (status ready, current by Isabelle's check). A heap rebuilt or
+        deleted while its check ran is never read as ready."""
+        entry = self._find_for_session(task_group, heap_session, project)
+        self._refuse_unless_ready(entry, task_group)
+        why = await self.check_stale(entry)
+        now = self._entries.get((entry["task_group"], entry["project"]))
+        if now is None:
+            raise HeapNotFound(f"heap {entry['session_name']} was deleted while its check ran; "
+                               "nothing was started")
+        if now is not entry:
+            self._refuse_unless_ready(now, task_group)
+            raise HeapNotReady(f"heap {entry['session_name']} was rebuilt while its check ran; "
+                               "nothing was started: retry", building=True)
+        if why is not None:
+            raise HeapNotReady(_stale_text(entry, task_group, why))
+        self._refuse_unless_ready(entry, task_group)  # another check may have marked it
+        return entry
+
+    def _find_for_session(
+        self, task_group: str, heap_session: Optional[str], project: Optional[str],
+    ) -> Dict[str, Any]:
         entry = None
         if project is not None:
             entry = self.get(task_group, project)
@@ -433,21 +543,6 @@ class HeapPool:
                 f"no heap for group {task_group!r} "
                 f"(heap_session={heap_session!r}, project={project!r}); "
                 f"build it first with POST /api/v1/heaps/build"
-            )
-        status = entry.get("status")
-        if status == _STATUS_BUILDING:
-            raise HeapNotReady(f"heap {entry['session_name']} is still building; nothing was "
-                               "started: retry when it is ready", building=True)
-        if status == _STATUS_FAILED:
-            raise HeapNotReady(
-                f"heap {entry['session_name']} failed to build: "
-                f"{entry.get('build_log_tail', '')[-500:]}"
-            )
-        if status == _STATUS_STALE or self.check_stale(entry):
-            raise HeapNotReady(
-                f"heap {entry['session_name']} is stale (sources changed since build); "
-                f"rebuild with POST /api/v1/heaps/build "
-                f"{{task_group={task_group!r}, project={entry['project']!r}}}"
             )
         return entry
 

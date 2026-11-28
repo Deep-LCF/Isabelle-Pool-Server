@@ -8,7 +8,7 @@ from typing import Optional
 from server.app.errors import Retry, State
 
 __all__ = ["HeapPoolError", "HeapNotFound", "HeapCrossGroup", "HeapBuildInProgress", "HeapNotReady",
-           "HeapBuildFailed", "HeapRejected"]
+           "HeapCheckFailed", "HeapBuildFailed", "HeapRejected"]
 
 
 class HeapPoolError(Exception):
@@ -56,6 +56,16 @@ class HeapNotReady(HeapPoolError):
         super().__init__(message)
         if building:
             self.retry, self.retry_after_s = Retry.AFTER_SECONDS, 30
+
+
+class HeapCheckFailed(HeapPoolError):
+    """Isabelle's check that a heap is current gave no answer (it could not start, ended with
+    neither verdict nor error, or ran past its time): nothing was started, and the heap's status
+    is unchanged."""
+    status_code = 502
+    error_word = "heap_check_failed"
+    state = State.UNCHANGED
+    retry = Retry.UNKNOWN
 
 
 class HeapBuildFailed(HeapPoolError):

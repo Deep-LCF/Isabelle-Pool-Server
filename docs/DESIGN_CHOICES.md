@@ -311,7 +311,9 @@ server-side heap pool, and shared by every session working on that project. Agen
 qualified heap imports (`imports "HeapTest.Bar"`); the wrapper theory states them (the
 header-overwrite behavior in `edit_utils.scala` is load-bearing: a document's own import
 list only gates loading — the visible context comes from the wrapper). Stale sources →
-explicit rebuild, never silent live re-sync.
+explicit rebuild, never silent live re-sync. Whether a heap is stale is Isabelle's own `build -n`
+since round 7c (1.21); before it, an outdated heap that IPS's hash missed was rebuilt silently by
+Isabelle's session start, inside the gateway JVM.
 **Alternative researched and rejected: live draft-node syncing** (editor-style: watch/pull
 file changes, `use_theories` reloads, dependencies auto-open — Isabelle-MCP's model).
 A second alternative, the **overlay/query-operation query layer** (Pure's
@@ -555,8 +557,8 @@ account's heaps folder. **Chosen** (owner, sheet 3.1 (b), "b with ips_build redu
   reads no `ISABELLE_BUILD_OPTIONS`; `document` and `browser_info` keep their defaults (off).
 - `ips_build_heap [-n] -d <dir> <session>` calls `Build.build` of one session with its heap stored, its
   options as Isabelle's `build` tool reads them (`ISABELLE_BUILD_OPTIONS` included) but for the
-  preferences file; `-n` builds nothing and only checks that the session is current, for the heap
-  staleness check of sheet 2.5.
+  preferences file; `-n` builds nothing and only checks that the session is current: the heap
+  staleness check (1.21).
 - `ips_build.scala` and its option-sync live test are gone; `ips_global_theories` stays.
 
 **Alternatives:** keep the ROOT and `ips_build` (a); `process_theories` as distributed, with an IPS-owned
@@ -572,6 +574,45 @@ image is current (`Build.build_logic`, a second session load) before it builds t
 build that IPS kills at the request's deadline (its JVM with it) leaves Isabelle's private folder, with its
 `Draft` database, in Isabelle's temporary directory, as the killed JVM's own process files already did; a
 build that ends by itself leaves nothing.
+
+### 1.21 A heap's staleness is Isabelle's own `build -n` (2026-11-28, round 7c)
+
+**Old:** at a session start on a project heap, the pool hashed the ROOT text it had stored at build time and
+the project's top-level `*.thy` files, and compared the hash with the build's. It missed an edited user ROOT
+(the stored text was hashed, not the file), a theory in a subfolder, and an ML file or any other file a theory
+loads. The heap then read "ready", and Isabelle's own session start (`Server_Commands.Session_Start`, whose
+`Session_Build` runs `Build.build` with `build_heap = true`) rebuilt the outdated image inside the gateway JVM,
+with no admission, during the start; an `acquire` handed out an idle session on the old image. **Chosen**
+(owner, sheet 2.5, "Yes, after one measured run"): `check_stale` asks Isabelle. The pool's build tool with
+`-n` (`ips_build_heap -n -d <root_dir> <session>`, `Build.build` with `no_build`) builds nothing and exits 0
+only when Isabelle's digest of the session's sources (its ROOT entry, its theories, the files they load), its
+ancestors' heaps and its own image match its build record (`isa:src/Pure/Build/build_process.scala`,
+`start_session`). Exit 1 ("not current") and exit 2 (Isabelle's error: a ROOT that no longer reads, an
+undefined session) answer 422 `heap_not_ready` "stale" with the reason, `retry: change_input`, and the record is
+marked `stale`. A project without a ROOT of its own first has its ROOT written again from its top-level theories
+and compared with the stored one, since Isabelle reads the stored ROOT, which cannot name a theory added since.
+A check with no answer (it could not start, ended with another exit, or ran past `Heap.CHECK_TIMEOUT_S`, 120 s)
+answers 502 `heap_check_failed` (`state: unchanged`, `retry: unknown`), and the heap's status stays. The check
+runs off the event loop, one at a time server-wide (each is a JVM of about 1.2 GB for 3–4 s; `docs/MEMORY.md`
+§4), on every session start on a ready heap, an `acquire` that reuses a session included; a check whose heap
+was rebuilt or deleted while it ran marks nothing and never reads "ready". `fingerprint` stays as it was: it is
+a field of the heap API and part of the sessions' pool key. **Alternatives:** keep the hash and extend it to
+every file under the project (it would still miss what Isabelle counts: options, ancestors, the image itself,
+files a theory loads from elsewhere); no check at all, leaving it to Isabelle's session start (an unadmitted
+build inside the gateway at a session start). **Why:** the owner's core rule, not to rebuild what Isabelle
+provides; Isabelle's digest is the one its own session start uses, so the two agree. **What a caller sees**
+(R1, live, before and after, under the cap: `tests/live/test_heap_staleness_live.py`): after each of the three
+changes the hash missed, a session start answered 200 in 8.3–8.8 s with the image rebuilt during it, and now
+answers 422 stale in 3.3–3.9 s with nothing started; after the rebuild, 200 with the new code; a theory added in a
+subfolder that nothing imports stays current; a new top-level theory of a project without its own ROOT reads
+stale as before. During a build of the same heap Isabelle's `-n` answers exit 1 in the normal time (the build
+cleared the session's record at its start), and IPS answers "is still building" from the pool's status, as
+before. **Given up:** one JVM per session start on a project heap (`-n` median 3.47 s on a current heap, 3.55 s
+on a stale one; a start on a current heap 7.9–9.8 s, was 4.5–6.5 s), also for an `acquire` that reuses an idle
+session (3.6 s, was 0.0 s). The sessions' pool key holds the heap's build time
+(`built_at`), so after a rebuild no idle session started on the old image matches, and an `acquire` starts a new
+one on the new image (the owner's (a), 2026-11-28; SRV-129). Known limit: a change made between the check and the
+session start is still rebuilt by Isabelle's session start inside the gateway.
 
 ---
 
@@ -878,7 +919,8 @@ processes' memory, estimates the next session's size by heap, and evicts least-r
 before refusing; a refusal carries the facts (used, limit, available, what is leased) so the client can
 decide what to do. A prover death is detected on the next call, reported as such, and the session
 discarded; a gateway crash restarts the gateway. Project heaps are built with Isabelle's `Build.build`
-(1.20) and recorded with a manifest of source fingerprints; a mismatch returns a stale-heap error.
+(1.20); at every session start on one, Isabelle's own `build -n` says whether it is still current, and
+one that is not returns a stale-heap error (1.21).
 
 **Where to look.** Session start in `server/repl/src/main/scala/repl/prover/session_manager.scala`; document
 edits in `repl_session.scala` and `edit_utils.scala`; overlay queries in `document_utils.scala` and

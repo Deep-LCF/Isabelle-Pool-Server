@@ -40,24 +40,27 @@ def _normalise_field(field: Optional[str]) -> Optional[str]:
     return field
 
 
-def _resolve_heap_for_session(heap_pool, task_group: str, heap_session: Optional[str], project: Optional[str]):
-    """Resolve + gate a heap for session creation (staleness included).
+async def _resolve_heap_for_session(heap_pool, task_group: str, heap_session: Optional[str], project: Optional[str]):
+    """Resolve + gate a heap for session creation (staleness included: Isabelle's check, a JVM,
+    awaited off the event loop).
 
     Returns (theories, field, session_dirs, dependency_extra): the wrapper states
     the QUALIFIED heap theory names (load-bearing — the document's visible context
     comes from the wrapper), the session starts on field=<heap session name> with
     dirs=[root_dir]. HeapPoolError subclasses carry their HTTP status (mapped in
     main.py)."""
-    entry = heap_pool.resolve_for_session(task_group, heap_session, project)
+    entry = await heap_pool.resolve_for_session(task_group, heap_session, project)
     theories = [
         f"{entry['session_name']}.{Path(f['path']).stem}"
         for f in entry.get("theory_files", [])
     ]
-    dependency_extra = f"{task_group}:{entry['fingerprint']}"
+    # the build's time too: after a rebuild, an idle session started on the old image (the old
+    # code) never matches, so an acquire starts a new one
+    dependency_extra = f"{task_group}:{entry['fingerprint']}:{entry.get('built_at')}"
     return theories, entry["session_name"], [entry["root_dir"]], dependency_extra
 
 
-def _session_inputs(request, heap_pool):
+async def _session_inputs(request, heap_pool):
     """Shared create/acquire preamble → (theories, field, task_group, session_dirs, dependency_extra)."""
     theories = request.theories if request.theories else None
     field = _normalise_field(request.field)
@@ -65,7 +68,7 @@ def _session_inputs(request, heap_pool):
     session_dirs = None
     dependency_extra = None
     if request.heap_session or request.project:
-        heap_theories, field, session_dirs, dependency_extra = _resolve_heap_for_session(
+        heap_theories, field, session_dirs, dependency_extra = await _resolve_heap_for_session(
             heap_pool, task_group, request.heap_session, request.project
         )
         # order kept: the later import wins a shared short name
@@ -81,7 +84,8 @@ async def create_session(
 ):
     if request is None:
         request = SessionCreateRequest()
-    theories, field, task_group, session_dirs, dependency_extra = _session_inputs(request, heap_pool)
+    theories, field, task_group, session_dirs, dependency_extra = await _session_inputs(
+        request, heap_pool)
 
     with logging_context(field=field or "default"):
         logger.info("creating session theories=%s task_group=%s", theories or [], task_group)
@@ -133,7 +137,8 @@ async def acquire_session(
     session_manager: SessionManagerDep,
     heap_pool: HeapPoolDep,
 ):
-    theories, field, task_group, session_dirs, dependency_extra = _session_inputs(request, heap_pool)
+    theories, field, task_group, session_dirs, dependency_extra = await _session_inputs(
+        request, heap_pool)
 
     with logging_context(field=field or "default"):
         logger.info(
