@@ -17,7 +17,7 @@ from server.app.core.config import Heap, Server
 from server.app.bigstep.build_verify import BuildVerifier
 from server.app.heaps.heap_pool import HeapPool
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 BUILD_DIR = REPO / "server/repl/src/main/scala/repl/build"
 TEXT = "theory T imports Main begin\nlemma t: True by simp\nend\n"
 

@@ -15,7 +15,7 @@ from tests.memory.test_memory_api import LEASE, SID, api, poly_line  # noqa: F40
 from tests.memory.test_memory_error_own_call import KILL_THEORY, _bigstep
 from tests.memory.test_memory_error_scope import HONEST_FAIL, _big_mgr, _two_clients, _untouched
 from tests.memory.test_memory_errors import _Job, _Manager, _other, _step, _undo_session
-from tests.test_isolation_round2_bigstep import _BigStepManager, fake_build  # noqa: F401  (fixture)
+from tests.bigstep.test_bigstep_answers import _BigStepManager, fake_build  # noqa: F401  (fixture)
 
 
 # Second fix round (BUILDER_BRIEF_ROUND2_FIXES2.md, 2026-11-23), Part B and C1: memory. The
@@ -99,7 +99,7 @@ def test_a1_s3_a_bigstep_whose_proof_fails_on_such_a_goal_is_unsolved(api, fake_
     fake_build["rc"] = 1
     fake_build["err"] = ("*** " + HONEST_FAIL.replace("\n", "\n*** ") +
                          "\n*** At command \"by\" (line 3 of \"Foo.thy\")\n").encode()
-    from tests.test_isolation_round2_bigstep import _post  # noqa: PLC0415
+    from tests.bigstep.test_bigstep_answers import _post  # noqa: PLC0415
     r = _post(api(mgr))
     body = r.json()
     assert r.status_code == 200 and body["retry"] == "change_input", body
@@ -108,7 +108,7 @@ def test_a1_s3_a_bigstep_whose_proof_fails_on_such_a_goal_is_unsolved(api, fake_
 
 def test_a7_a_build_that_exits_137_is_no_verdict_and_suspends_nothing_at_ok(api, fake_build,
                                                                              tmp_path):
-    from tests.test_isolation_round2_bigstep import _post  # noqa: PLC0415
+    from tests.bigstep.test_bigstep_answers import _post  # noqa: PLC0415
     mgr, other = _big_mgr(tmp_path, "ok")
     mgr.verifier.oom_kills = iter([0, 1]).__next__  # the OOM-kill count rose during the build
     fake_build["rc"] = 137
@@ -125,7 +125,7 @@ def test_a7_a_build_that_exits_137_is_no_verdict_and_suspends_nothing_at_ok(api,
 def test_a7_a_memory_line_in_the_log_alone_is_no_memory_error(api, fake_build, tmp_path):
     """The log is client-shaped text: a memory line in it decides nothing (second fix round
     B1, MEM3-1); the build is a plain failure unless a process fact says memory."""
-    from tests.test_isolation_round2_bigstep import _post  # noqa: PLC0415
+    from tests.bigstep.test_bigstep_answers import _post  # noqa: PLC0415
     mgr, other = _big_mgr(tmp_path, "ok")
     fake_build["rc"] = 1
     fake_build["err"] = ("*** Run out of store - interrupting threads\n" +
@@ -136,7 +136,7 @@ def test_a7_a_memory_line_in_the_log_alone_is_no_memory_error(api, fake_build, t
 
 
 def test_b1_a_build_killed_by_signal_9_is_container(api, fake_build, tmp_path):
-    from tests.test_isolation_round2_bigstep import _post  # noqa: PLC0415
+    from tests.bigstep.test_bigstep_answers import _post  # noqa: PLC0415
     mgr, _other_s = _big_mgr(tmp_path, "ok")
     mgr.verifier.oom_kills = iter([0, 1]).__next__  # the OOM-kill count rose during the build
     fake_build["rc"] = 137
@@ -148,7 +148,7 @@ def test_b1_heap_busy_says_unknown(monkeypatch):
     import time as _t  # noqa: PLC0415
 
     from server.app.core.config import Heap  # noqa: PLC0415
-    from tests.test_round2_decisions import _heap_client, _heap_post  # noqa: PLC0415
+    from tests.bigstep.test_bigstep_answers import _heap_client, _heap_post  # noqa: PLC0415
     monkeypatch.setattr(type(Heap), "ADMISSION_WAIT_S", 0.2, raising=False)
     client, _started, app = _heap_client(lambda kind: _t.sleep(1.0))
     try:
@@ -166,8 +166,7 @@ def test_b5_bigstep_busy_for_the_memory_check_says_unknown(fake_build, tmp_path)
 
     from server.app.api.v1.deps import get_session_manager  # noqa: PLC0415
     from server.app.main import app  # noqa: PLC0415
-    from tests.test_isolation_round2_bigstep import (OK_MEMORY, _manager, _slow_check,  # noqa: PLC0415
-                                                     _text)
+    from tests.bigstep.test_bigstep_answers import OK_MEMORY, _manager, _slow_check, _text
     sm = _manager([OK_MEMORY], 1, tmp_path)
     _slow_check(sm, {1}, seconds=1.0)
     app.dependency_overrides[get_session_manager] = lambda: sm

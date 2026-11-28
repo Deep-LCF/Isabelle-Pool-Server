@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import pytest
 
 from server.app.core.config import Memory
+from server.app.errors import BigStepTimeCut, MemoryPressure, PoolExhausted, Retry, failure_body
 from server.app.memory import memory_monitor as mm, memory_plan, safety_net
 
 from tests.prover_fakes import prover_of
@@ -704,3 +705,59 @@ def test_a_session_in_an_operation_between_the_choice_and_its_close_is_kept(monk
     monkeypatch.setattr(memory_plan, "close_one", close_one)
     memory_plan.relieve(sm, "create", "create")
     assert not big.closed and big.session_id in sm._lru, log  # pylint: disable=protected-access
+
+
+# The owner's decisions on isolation round 2's open items (2026-11-20), server side.
+#
+# R3 (item 3): "it is up to the caller whether to retry, so no automatic retry should be allowed".
+# The memory answers (503 ``memory_pressure``, 503 ``pool_full``, 503 ``bigstep_time_cut``) say
+# ``retry: unknown`` (a new word: the server cannot tell whether a retry helps; the caller decides
+# from the facts) with no ``retry_after_s`` and no ``Retry-After``; the server's own memory re-reads
+# before a refusal are gone.
+#
+# R2 (item 2 (b)): a big-step build that timed out was cut short (503 ``bigstep_time_cut``) only
+# when its waits took more than max(1 s, 5 % of the timeout).
+
+def test_r3_a_refused_create_reads_memory_once_and_never_waits(monkeypatch):
+    """The server's own re-reads before refusing a create are gone (decision 3): one relief
+    (evict idle sessions, read again) decides; a refusal comes at once, with no sleep."""
+    import asyncio  # noqa: PLC0415
+
+    from server.app.memory import memory_monitor as mm  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
+    from tests.memory.test_external_pressure import _FakeGateway, _monitor, _snap  # noqa: PLC0415
+
+    sm = SessionManager()
+    sm.memory = _monitor()
+    sm.memory.read = lambda: _snap(13900, 14336)  # type: ignore[method-assign]  # 97 %: no room
+    sm.gateway = _FakeGateway()
+    sm.gateway_life.ensure = lambda: None  # type: ignore[method-assign]
+    reads: list[int] = []
+    real_read = sm.memory.read
+
+    def read() -> Any:
+        reads.append(1)
+        return real_read()
+
+    sm.memory.read = read  # type: ignore[method-assign]
+    slept: list[float] = []
+    real_sleep = asyncio.sleep
+
+    async def no_sleep(s: float, *a: Any, **k: Any) -> Any:
+        slept.append(s)
+        return await real_sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", no_sleep)
+    assert mm  # the monitor module is the one the manager reads through
+
+    async def create() -> Any:
+        try:
+            return await sm._create_session(["Main"], "HOL", lease_id="L1")
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            return exc
+
+    got = asyncio.run(create())
+    assert type(got).__name__ == "MemoryPressure", got
+    assert len(reads) == 1, reads  # the plan refuses on one fresh reading, closing nothing (M3)
+    assert not [s for s in slept if s >= 1.0], slept
+    assert sm.gateway.created == 0

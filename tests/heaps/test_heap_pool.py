@@ -3,6 +3,7 @@
 The `isabelle` subprocesses (the build, and the staleness check: the same tool with ``-n``) are
 faked by monkeypatching ``asyncio.create_subprocess_exec``; state dirs are tmp_path.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -12,10 +13,7 @@ import pytest
 from pydantic import ValidationError
 
 from server.app.api.v1.schemas.heap_models import HeapBuildRequest
-from server.app.api.v1.schemas.session_models import (
-    SessionAcquireRequest,
-    SessionCreateRequest,
-)
+from server.app.api.v1.schemas.session_models import SessionAcquireRequest, SessionCreateRequest
 from server.app.bigstep import build_verify
 from server.app.bigstep.build_verify import BUILD_MARK_KEY
 from server.app.core.config import Heap
@@ -29,6 +27,8 @@ from server.app.heaps.heap_errors import (
     HeapNotReady,
 )
 from server.app.heaps.heap_pool import HeapPool
+
+from tests.bigstep.test_bigstep_answers import _heap_client, _heap_post
 
 
 class _FakeProc:
@@ -615,4 +615,47 @@ def test_a_stale_heap_answers_the_session_routes_before_any_start(tmp_path, monk
         assert r.status_code == 422 and out["error"] == "heap_not_ready", out
         assert out["state"] == "unchanged" and out["retry"] == "change_input", out
         assert "is stale" in out["detail"], out
+    assert started == []
+
+
+# The owner's decisions on isolation round 2's open items (2026-11-20), server side.
+#
+# R3 (item 3): "it is up to the caller whether to retry, so no automatic retry should be allowed".
+# The memory answers (503 ``memory_pressure``, 503 ``pool_full``, 503 ``bigstep_time_cut``) say
+# ``retry: unknown`` (a new word: the server cannot tell whether a retry helps; the caller decides
+# from the facts) with no ``retry_after_s`` and no ``Retry-After``; the server's own memory re-reads
+# before a refusal are gone.
+#
+# R2 (item 2 (b)): a big-step build that timed out was cut short (503 ``bigstep_time_cut``) only
+# when its waits took more than max(1 s, 5 % of the timeout).
+
+def test_r4_the_first_heap_check_runs_on_the_admission_threads():
+    import threading  # noqa: PLC0415
+    threads: list[str] = []
+    client, started, app = _heap_client(lambda kind: threads.append(threading.current_thread().name))
+    try:
+        _heap_post(client)
+    finally:
+        app.dependency_overrides.clear()
+    assert threads and threads[0].startswith("ips-build-admit"), threads
+    assert started == ["build"]
+
+
+def test_r4_a_first_heap_check_that_does_not_finish_in_time_is_refused(monkeypatch):
+    import time  # noqa: PLC0415
+
+    from server.app.core.config import Heap  # noqa: PLC0415
+    monkeypatch.setattr(type(Heap), "ADMISSION_WAIT_S", 0.2, raising=False)
+    client, started, app = _heap_client(lambda kind: time.sleep(1.0))
+    try:
+        t0 = time.monotonic()
+        r = _heap_post(client)
+        took = time.monotonic() - t0
+    finally:
+        app.dependency_overrides.clear()
+    body = r.json()
+    assert r.status_code == 409 and body["error"] == "heap_busy", body
+    assert body["state"] == "unchanged" and body["retry"] == "unknown", body
+    assert "memory" in body["detail"] and "nothing was built" in body["detail"], body
+    assert took < 0.8, took
     assert started == []

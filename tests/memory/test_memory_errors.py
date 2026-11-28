@@ -181,7 +181,7 @@ def test_r1_an_ordinary_failure_is_still_a_200(api):
 
 
 def test_r1_a_big_step_build_that_ran_out_of_memory_answers_503(api, tmp_path):
-    from tests.test_isolation_round2_bigstep import _BigStepManager, _post  # noqa: PLC0415
+    from tests.bigstep.test_bigstep_answers import _BigStepManager, _post  # noqa: PLC0415
     s = _undo_session()
 
     class _Big(_BigStepManager, _Manager):

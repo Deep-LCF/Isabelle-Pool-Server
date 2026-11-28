@@ -18,7 +18,7 @@ from server.app.memory import memory_error
 from server.app.smallstep import success_checker
 from server.app.smallstep.internal_models import SmallStepExecuteResult
 
-from tests.test_isolation_round2_bigstep import _BigStepManager, fake_build  # noqa: F401
+from tests.bigstep.test_bigstep_answers import _BigStepManager, fake_build  # noqa: F401
 from tests.memory.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
 from tests.memory.test_memory_errors import _Job, _Manager, _other, _step, _undo_session
 

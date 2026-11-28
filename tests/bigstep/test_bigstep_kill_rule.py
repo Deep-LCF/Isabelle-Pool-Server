@@ -23,7 +23,7 @@ from server.app.memory.build_memory import (KILLED_TEXT, NO_OOM_COUNT, NO_OOM_KI
                                             build_kill)
 from server.app.memory.prover_judge import SENDERS
 from server.app.sessions.session_manager import SessionManager
-from tests.test_isolation_round2_bigstep import _BigStepManager, _post, api, fake_build  # noqa: F401
+from tests.bigstep.test_bigstep_answers import _BigStepManager, _post, api, fake_build  # noqa: F401
 
 SENDER_WORDS = f"so the server cannot tell who sent it ({SENDERS})"
 

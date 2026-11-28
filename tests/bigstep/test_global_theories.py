@@ -16,7 +16,7 @@ from server.app.errors import TheoryNameRefused
 from server.app.bigstep import build_verify
 from server.app.bigstep.build_verify import BuildVerifier
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 TEXT = 'theory {n} imports Main begin\nlemma bad: "False" by simp\nend\n'
 
 

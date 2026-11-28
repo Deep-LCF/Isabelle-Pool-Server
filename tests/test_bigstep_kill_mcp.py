@@ -15,7 +15,7 @@ from mcp_servers.common.memory_facts import BUILD_KILLED_TEXT
 from mcp_servers.common.registry import SessionRegistry
 from mcp_servers.lsp.server import TOOLS as LSP_TOOLS
 from mcp_servers.stepwise.config import TOOLS as STEPWISE_TOOLS
-from tests.test_isolation_round2_bigstep import _BigStepManager, _post, api, fake_build  # noqa: F401
+from tests.bigstep.test_bigstep_answers import _BigStepManager, _post, api, fake_build  # noqa: F401
 
 CLAIMS = ("ran out of memory", "OOM killer does", "The session's prover", "the session is as it was",
           "Nothing ran", "This call's prover")

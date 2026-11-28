@@ -1,11 +1,8 @@
-"""Isolation round 2, the big-step items (reviewer, 2026-11-20; BUILDER_BRIEF_ISOLATION_ROUND2).
+"""What a big-step build answers when it could not verify (``bigstep/build_verify.py``): a memory
+failure is no verdict, a build its waits cut is ``bigstep_time_cut`` beyond the setup allowance, a
+memory check past the deadline is ``bigstep_busy``, and a heap build is still admitted with its slot
+held."""
 
-B2 (P7): a build that ran out of memory is no verdict on the text, so it never answers
-``change_input`` (owner, round 2 decision 1: it answers 503 ``memory_pressure``, ``retry: unknown``). B3 (owner Q2 = (c)): a build that timed out after
-the request's waits had used more than the setup allowance did not have its full time: a server
-error (503 ``bigstep_time_cut``), not the 200 timeout. The tests use a faked ``isabelle build``
-(``asyncio.create_subprocess_exec`` patched) and a real ``BuildVerifier``; Isabelle's global
-theories come from tests/conftest.py's fixed table."""
 from __future__ import annotations
 
 import asyncio
@@ -18,17 +15,28 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from server.app.api.v1.schemas.execution_models import BigStepTheoryRequest
-from server.app.core.config import Heap, Memory, Timeouts
 from server.app.api.v1.deps import get_session_manager
-from server.app.errors import BigStepBusy, MemoryPressure, Retry, SessionError, State
-from server.app.main import app
+from server.app.api.v1.schemas.execution_models import BigStepTheoryRequest
 from server.app.bigstep import build_verify
-from server.app.memory import memory_monitor as mm
 from server.app.bigstep.build_verify import BuildVerifier
+from server.app.core.config import Heap, Memory, Timeouts
+from server.app.errors import BigStepBusy, MemoryPressure, Retry, SessionError, State
 from server.app.heaps.heap_pool import HeapPool
-from server.app.sessions.session_manager import SessionManager
+from server.app.main import app
+from server.app.memory import memory_monitor as mm
 from server.app.memory.memory_policy import MemoryPolicy
+from server.app.sessions.session_manager import SessionManager
+
+
+
+# Isolation round 2, the big-step items (reviewer, 2026-11-20; BUILDER_BRIEF_ISOLATION_ROUND2).
+#
+# B2 (P7): a build that ran out of memory is no verdict on the text, so it never answers
+# ``change_input`` (owner, round 2 decision 1: it answers 503 ``memory_pressure``, ``retry: unknown``). B3 (owner Q2 = (c)): a build that timed out after
+# the request's waits had used more than the setup allowance did not have its full time: a server
+# error (503 ``bigstep_time_cut``), not the 200 timeout. The tests use a faked ``isabelle build``
+# (``asyncio.create_subprocess_exec`` patched) and a real ``BuildVerifier``; Isabelle's global
+# theories come from tests/conftest.py's fixed table.
 
 GRACE = 0.25  # scheduling slack on a loaded host
 
@@ -285,6 +293,8 @@ def test_b3_the_allowance_is_one_documented_constant():
 # -------------------------------- E1 (BIG-2): the admission checks keep the request's deadline
 
 MB = 1024 ** 2
+
+
 OK_MEMORY = mm.MemorySnapshot(used_bytes=2048 * MB, limit_bytes=16384 * MB, source="cgroup_v2")
 
 
@@ -424,3 +434,90 @@ def test_e2_no_memory_room_is_refused_before_it_queues(fake_build, tmp_path, mon
     assert calls == ["bigstep", "bigstep", "bigstep"]  # A's two checks, B's first
     assert a_res.success and fake_build["tracker"].total == 1  # B never built
     assert sm.build_verifier.inflight == 0 and sm.build_verifier._locks == {}
+
+
+# The owner's decisions on isolation round 2's open items (2026-11-20), server side.
+#
+# R3 (item 3): "it is up to the caller whether to retry, so no automatic retry should be allowed".
+# The memory answers (503 ``memory_pressure``, 503 ``pool_full``, 503 ``bigstep_time_cut``) say
+# ``retry: unknown`` (a new word: the server cannot tell whether a retry helps; the caller decides
+# from the facts) with no ``retry_after_s`` and no ``Retry-After``; the server's own memory re-reads
+# before a refusal are gone.
+#
+# R2 (item 2 (b)): a big-step build that timed out was cut short (503 ``bigstep_time_cut``) only
+# when its waits took more than max(1 s, 5 % of the timeout).
+
+# ---- R2 (item 2 (b)): the setup allowance is relative to the timeout -------------------------
+
+
+def test_r2_the_allowance_is_the_larger_of_one_second_and_five_percent():
+    from server.app.core.config import Timeouts  # noqa: PLC0415
+    from server.app.bigstep.build_verify import setup_allowance  # noqa: PLC0415
+    assert Timeouts.BIGSTEP_SETUP_ALLOWANCE_S == 1.0
+    assert Timeouts.BIGSTEP_SETUP_ALLOWANCE_FRACTION == 0.05
+    assert setup_allowance(10.0) == 1.0     # short requests: the 1 s floor
+    assert setup_allowance(600.0) == 30.0   # a 600 s request may wait 30 s and keep its verdict
+    assert setup_allowance(20.0) == 1.0
+
+
+def _two_builds(tmp_path, monkeypatch, b_timeout: float) -> Any:
+    """A takes the one build slot for 0.6 s; B (``b_timeout``) waits for it, then its build
+    times out. Scaled: a 0.1 s floor and 50 % of the timeout."""
+    from server.app.core.config import Timeouts  # noqa: PLC0415
+    monkeypatch.setattr(type(Timeouts), "BIGSTEP_SETUP_ALLOWANCE_S", 0.1, raising=False)
+    monkeypatch.setattr(type(Timeouts), "BIGSTEP_SETUP_ALLOWANCE_FRACTION", 0.5, raising=False)
+    return _two_requests(_one_slot(tmp_path), b_timeout)
+
+
+def test_r2_a_wait_under_the_fraction_keeps_the_verdict(fake_build, tmp_path, monkeypatch):
+    """B waits about 0.5 s of 1.6 s: more than the floor, less than half: the build had its
+    full time in the owner's sense, so the 200 timeout (retry larger_timeout) stands."""
+    fake_build["delays"] = [0.6, 5.0]
+    a, b = _two_builds(tmp_path, monkeypatch, 1.6)
+    body = b.json()
+    assert a.status_code == 200 and b.status_code == 200, body
+    assert body["retry"] == "larger_timeout" and body["success"] is False
+
+
+def test_r2_a_wait_over_the_fraction_is_cut(fake_build, tmp_path, monkeypatch):
+    """B waits about 0.5 s of 0.8 s: more than half: 503 bigstep_time_cut."""
+    fake_build["delays"] = [0.6, 5.0]
+    _a, b = _two_builds(tmp_path, monkeypatch, 0.8)
+    assert b.status_code == 503 and b.json()["error"] == "bigstep_time_cut", b.json()
+
+
+# ---- R4 (item 4 (b)): the heap route's first memory check, on the admission threads, bounded --
+
+
+def _heap_client(check: Any) -> Any:
+    """POST /api/v1/heaps/build against a real SessionManager whose build memory check is
+    ``check(kind)``; the heap pool must not start a build (it records the attempt)."""
+    from fastapi.testclient import TestClient  # noqa: PLC0415
+
+    from server.app.api.v1.deps import get_heap_pool, get_session_manager  # noqa: PLC0415
+    from server.app.main import app  # noqa: PLC0415
+    from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
+
+    sm = SessionManager()  # no gateway
+    sm.memory_management_enabled = True
+    sm.memory_policy.require_memory_for_build = check  # type: ignore[method-assign]
+    started: list[str] = []
+
+    class _Pool:
+        def get(self, task_group: str, project: str) -> None:
+            return None
+
+        async def build(self, *a: Any, **k: Any) -> Any:
+            started.append("build")
+            from server.app.heaps.heap_errors import HeapBuildInProgress  # noqa: PLC0415
+            raise HeapBuildInProgress("stub: the test stops here")
+
+    app.dependency_overrides[get_session_manager] = lambda: sm
+    app.dependency_overrides[get_heap_pool] = lambda: _Pool()
+    return TestClient(app, raise_server_exceptions=False), started, app
+
+
+def _heap_post(client: Any) -> Any:
+    from pathlib import Path  # noqa: PLC0415
+    project = str(Path(__file__).resolve().parents[2] / "examples" / "heap_demo_project")
+    return client.post("/api/v1/heaps/build", json={"task_group": "alpha", "project": project})
