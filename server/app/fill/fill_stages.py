@@ -25,7 +25,7 @@ these in turn, cheapest first:
           skeleton and the verdict per leaf.
 
 Everything here is pure or takes the pool's job registry (``FillJobs``) and the session as
-parameters, so it is unit-testable with the fakes of tests/test_fill_routes.py. The split
+parameters, so it is unit-testable with the fakes of tests/fill/test_fill_routes.py. The split
 skeleton's helpers and the closing of a split row live in fill_splits.py.
 """
 

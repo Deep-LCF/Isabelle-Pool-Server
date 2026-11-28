@@ -4,7 +4,7 @@ The rule: every call that fails or does nothing tells the caller why, the
 state it left (``State``) and whether a retry can help (``Retry``). Every class here states all
 four (``status``, ``error_word``, ``state``, ``retry``) in its own body, so no class inherits a
 guess; a raise site may override ``state`` and ``retry`` when it knows better
-(tests/test_caller_contract.py)."""
+(tests/repo/test_caller_contract.py)."""
 
 from __future__ import annotations
 

@@ -90,7 +90,7 @@ def synced_tool(**kw):
     """`@mcp.tool()` for file-scoped tools: appends _SYNC_NOTE to the REAL
     docstring. (A triple-quoted string + _SYNC_NOTE EXPRESSION is not a docstring — the
     function's __doc__ was None and the tool shipped with an EMPTY description,
-    i.e. no instructions for the agent — caught by tests/test_mcp_tools_smoke.py.)"""
+    i.e. no instructions for the agent — caught by tests/mcp/common/test_tools.py.)"""
 
     def deco(fn):
         fn.__doc__ = (fn.__doc__ or "").rstrip() + " " + _SYNC_NOTE

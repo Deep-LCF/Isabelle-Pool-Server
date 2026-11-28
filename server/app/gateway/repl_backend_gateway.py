@@ -74,7 +74,7 @@ class ReplBackend(Protocol):
 
     Every public method on the Scala side should have an entry here so that
     static type checkers can catch interface drift early; the sync is enforced by
-    tests/test_backend_protocol_drift.py.
+    tests/gateway/test_backend_protocol.py.
     """
 
     # --- lifecycle (backend_lifecycle.scala) ---
@@ -165,7 +165,7 @@ class ReplBackend(Protocol):
 class ReplBackendGatewayEntry(Protocol):
     """The Scala ``object ReplBackendGateway`` as Python calls it. Every
     parameter is listed, since Scala defaults never reach Py4J; the drift test compares
-    this with the object's public methods (tests/test_backend_protocol_drift.py)."""
+    this with the object's public methods (tests/gateway/test_backend_protocol.py)."""
 
     def alive(self) -> bool: ...
     def fatal_error(self) -> str: ...
@@ -372,7 +372,7 @@ class ReplBackendGatewayProcess:
             try:
                 factory = getattr(self.entry, method_name)
                 # Py4J proxies are untyped; the Protocol states the contract
-                # (tests/test_backend_protocol_drift.py keeps it in sync with Scala).
+                # (tests/gateway/test_backend_protocol.py keeps it in sync with Scala).
                 return cast(ReplBackend, factory(*args))
             except py4j.protocol.Py4JNetworkError:
                 time.sleep(self.POLL_INTERVAL)

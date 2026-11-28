@@ -1,0 +1,453 @@
+"""The isolation and results round (reviewer's brief 2026-11-20, Parts A and B): one section per
+item, each test failing before its fix. The fake is the reviewer's (verify J11): the real
+``SessionManager``, the real routes through FastAPI's ``TestClient``, a real
+``MemoryAwareSession`` whose backend calls are faked. No Isabelle, no server."""
+
+from __future__ import annotations
+
+import asyncio  # noqa: E402
+import contextlib
+import functools
+import threading  # noqa: E402
+import time
+import uuid
+from typing import Any, Callable, Dict, List, Optional  # noqa: E402
+
+import pytest
+from fastapi.testclient import TestClient
+
+from server.app.api.v1.deps import get_heap_pool, get_session_manager
+from server.app.automation.sledgehammer_slots import SledgehammerSlots  # noqa: E402
+from server.app.fill import fill_sorries as fs  # noqa: E402
+from server.app.main import app
+from server.app.memory.atp_attribution import AtpAttribution  # noqa: E402
+from server.app.memory.memory_policy import MemoryPolicy  # noqa: E402
+from server.app.memory.prover_records import ProverEndState
+from server.app.sessions.session_class import MemoryAwareSession
+from server.app.sessions.session_manager import SessionManager
+from server.app.smallstep import session_ops  # noqa: E402
+
+from tests.fakes.prover import prover_of
+
+
+A_TEXT = 'lemma secret_of_A: "A" sorry\n'
+
+
+B_TEXT = 'lemma b: "True" by simp\n'
+
+
+SORRY_REPORT = {
+    "success": True,
+    "commands": [
+        {"i": 2, "kind": "lemma", "line": 1, "node_line": 2,
+         "range": {"start": {"line": 2, "col": 1}, "end": {"line": 2, "col": 22}}},
+        {"i": 4, "kind": "sorry", "line": 1, "node_line": 2,
+         "range": {"start": {"line": 2, "col": 24}, "end": {"line": 2, "col": 29}}},
+    ],
+}
+
+
+NO_SORRY_REPORT = {"success": True, "commands": [SORRY_REPORT["commands"][0]]}
+
+
+class _Backend:
+    """Runs each call at once in the caller's thread; ``raw`` records the resets."""
+
+    def __init__(self) -> None:
+        self.resets = 0
+        self.raw = type("Raw", (), {"reset": lambda _self: self._reset(),
+                                    "current_thy_name_string": lambda _self: "T"})()
+
+    def _reset(self) -> None:
+        self.resets += 1
+
+    def submit(self, fn: Any) -> Any:
+        import concurrent.futures  # pylint: disable=import-outside-toplevel
+        fut: Any = concurrent.futures.Future()
+        try:
+            fut.set_result(fn())
+        except Exception as e:  # noqa: BLE001  pylint: disable=broad-exception-caught
+            fut.set_exception(e)
+        return fut
+
+    def close(self) -> None:
+        pass
+
+
+def _session(sm: SessionManager) -> MemoryAwareSession:
+    key = sm.build_dependency_key(["Main"], "HOL")
+    s = MemoryAwareSession(session_id=uuid.uuid4(), session_theories=["Main"], loaded_theories=["Main"],
+                           dependency_key=key, wrapper_theory=None, session_field="HOL",
+                           backend=_Backend(), task_group="default")
+
+    def load_document(text: str, *_a: Any, **_k: Any) -> Any:
+        rep = SORRY_REPORT if "sorry" in text else NO_SORRY_REPORT
+        s.last_chunk_report = {"report": rep, "execution_time": 0.01, "timestamp": time.time()}
+        s.command_history.append({"type": "document_load", "command": text[:40], "success": True})
+        return type("R", (), {"success": True, "error": None})()
+
+    s.load_document = load_document  # type: ignore[method-assign]
+    s.fill_queries.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
+        "found": True, "subgoals": 1, "results": ["Try this: by (simp add: A_private_fact) (1 ms)"]}
+    s.prover.check_prover_dead = lambda *a, **k: False  # type: ignore[method-assign]
+    s.prover.read_memory = lambda *a, **k: False  # type: ignore[method-assign]
+    s.fill_queries.fill_check_at_command = lambda *a, **k: {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}  # type: ignore[method-assign]  # FILL2-10
+    with sm._lock:  # pylint: disable=protected-access
+        sm._lru[s.session_id] = s  # pylint: disable=protected-access
+    return s
+
+
+@contextlib.asynccontextmanager
+async def _no_lifespan(_app: Any) -> Any:
+    yield
+
+
+@pytest.fixture()
+def world() -> Any:
+    saved = app.router.lifespan_context
+    app.router.lifespan_context = _no_lifespan
+    sm = SessionManager()
+    sm.memory_management_enabled = False
+    sess = _session(sm)
+    app.dependency_overrides[get_session_manager] = lambda: sm
+    app.dependency_overrides[get_heap_pool] = lambda: object()
+    try:
+        yield sm, sess
+    finally:
+        app.dependency_overrides.pop(get_session_manager, None)
+        app.dependency_overrides.pop(get_heap_pool, None)
+        app.router.lifespan_context = saved
+
+
+def _acquire(client: TestClient, **extra: Any) -> Dict[str, Any]:
+    r = client.post("/api/v1/sessions/acquire", json={"theories": ["Main"], "field": "HOL", **extra})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+# --- A3 (J-N1, owner's option (a)): a used session that goes to a new lease starts clean ------
+
+
+def _put_document(client: TestClient, sid: str, lease: str, text: str) -> Any:
+    return client.put(f"/api/v1/sessions/{sid}/document", json={"text": text, "report": True},
+                      headers={"X-Lease-Id": lease})
+
+
+def _cmd(i: int, kind: str, line: int, col: int = 1) -> Dict[str, Any]:
+    return {"i": i, "kind": kind, "line": line, "node_line": line + 1, "status": "ok",
+            "range": {"start": {"line": line + 1, "col": col}, "end": {"line": line + 1, "col": col + 5}}}
+
+
+ATOM = {"ok": True, "subgoals": 1, "goal": "A", "shape": "atom", "split": 1, "try0": ""}
+
+
+CONJ = {"ok": True, "subgoals": 1, "goal": "C & D", "shape": "conj", "split": 2, "try0": ""}
+
+
+class _FSess:
+    prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
+    fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
+    def __init__(self, probes: Optional[Dict[Any, Dict[str, Any]]] = None,
+                 hammer: Optional[Callable[["_FSess", int, int, bool], Any]] = None,
+                 reload_report: Optional[Dict[str, Any]] = None) -> None:
+        self.session_id = uuid.uuid4()
+        self.theories: List[str] = []
+        self.field = "HOL"
+        self.active = 0
+        self.last_chunk_report: Optional[Dict[str, Any]] = None
+        self.probes = probes or {}
+        self.hammer = hammer or (lambda s, i, g, isar: {"found": True, "subgoals": 1,
+                                                         "results": ["Try this: by simp (1 ms)"]})
+        self.reload_report = reload_report or {"success": True, "commands": []}
+        self.loads: List[float] = []
+        self.calls: List[tuple] = []
+        self.pass2 = False
+        self.sledgehammer_peak_bytes = 0
+        self.prover_end_state = ProverEndState()  # the prover's end state, as a session keeps it
+
+    def _acquire_request(self) -> None:
+        self.active += 1
+
+    def _release_request(self) -> None:
+        self.active -= 1
+
+    def in_use_changed(self) -> None:  # an operation's start or end: nothing to rank
+        pass
+
+    @property
+    def in_use(self) -> bool:
+        return self.active > 0
+
+    def update_activity(self) -> None:
+        pass
+
+    def fill_probe_at_command(self, index: int, subgoal: int, try0_s: int, nitpick_s: int) -> Any:
+        return self.probes.get(("p2", index) if self.pass2 else index, ATOM)
+
+    def sledgehammer_at_command(self, index: int, subgoal: int, timeout_s: int, max_proofs: int,
+                                provers: str, isar: bool = False) -> Any:
+        self.calls.append((time.time(), index, subgoal, self.pass2))
+        return self.hammer(self, index, subgoal, isar)
+
+    def fill_check_at_command(self, index: int, text: str, check_s: int) -> Any:  # FILL2-10
+        return {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}
+
+    def load_document(self, text: str, *_a: Any, **_k: Any) -> Any:
+        self.loads.append(time.time())
+        self.pass2 = True
+        self.last_chunk_report = {"report": self.reload_report}
+        return type("R", (), {"success": True, "error": None})()
+
+
+class _Monitor:
+    last_state = "ok"
+    last_snapshot = None
+
+    def read(self) -> None:  # the slots' fresh reading (the memory round): never critical here
+        return None
+
+    def state_for(self, _snap: Any) -> str:
+        return "ok"
+
+
+class _FMgr:
+    gateway = None  # the pool's gateway JVM: none in this fake
+
+    def __init__(self, n_slots: int = 2) -> None:
+        self.memory = _Monitor()
+        self.memory_management_enabled = True
+        self.slots = SledgehammerSlots(self, n_slots)
+        self.atp = AtpAttribution(self)  # no gateway: no solver is sampled
+        self.memory_policy = MemoryPolicy(self)  # the pool's memory policy, with these facts
+        self.memory_policy.memory_facts = self.memory_facts
+        self.fill = fs.FillJobs(self)  # the pool's fill job registry over this fake
+
+    def prover_pids(self) -> List[int]:
+        return []
+
+    def memory_facts(self, snap: Any = None) -> Dict[str, Any]:
+        return {"state": "ok", "retry_after_s": 5}
+
+    def discard_dead(self, sid: Any, reason: str = "prover_died") -> bool:
+        return True
+
+
+class FakeClock:
+    """``time.time`` that moves only when a fake advances it (round 2 fixes E3): a deadline test
+    then gives the same answer however loaded the machine is, since the job, its threads and the
+    fakes read this clock. Use it as a context manager around ``asyncio.run``; ``sync(job)`` sets
+    now to the job's ``created_at`` (``FillJob``'s default factory holds the real ``time.time``),
+    before the job's task first runs."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self._real: Any = None
+        self._lock = threading.Lock()
+
+    def time(self) -> float:
+        with self._lock:
+            return self.now
+
+    def advance(self, seconds: float) -> None:
+        with self._lock:
+            self.now += seconds
+
+    def sync(self, job: Any) -> Any:
+        with self._lock:
+            self.now = float(job.created_at)
+        return job
+
+    def __enter__(self) -> "FakeClock":
+        self._real = time.time
+        self.now = self._real()
+        time.time = self.time  # type: ignore[assignment]
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        time.time = self._real  # type: ignore[assignment]
+
+
+def _start(mgr: _FMgr, sess: _FSess, text: str, cmds: List[Dict[str, Any]], **kw: Any) -> fs.FillJob:
+    args: Dict[str, Any] = dict(timeout_s=5, max_total_s=60, provers="", try0_s=0, nitpick_s=0,
+                                split=False)
+    args.update(kw)
+    return mgr.fill.start_fill(sess, text=text, commands=cmds, **args)
+
+
+THREE = 'lemma a: "A" sorry\nlemma b: "B" sorry\nlemma c: "C" sorry\n'
+
+
+THREE_CMDS = [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14), _cmd(2, "lemma", 2), _cmd(3, "sorry", 2, 14),
+              _cmd(4, "lemma", 3), _cmd(5, "sorry", 3, 14)]
+
+
+def test_b5_j1_a_cancel_gives_every_untried_row_a_reason_and_keeps_the_step_s_proof() -> None:
+    def slow(s: _FSess, i: int, g: int, isar: bool) -> Any:
+        time.sleep(0.3)
+        return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
+
+    async def go() -> Any:
+        mgr, sess = _FMgr(), _FSess(hammer=slow)
+        job = _start(mgr, sess, THREE, THREE_CMDS)
+        await asyncio.sleep(0.1)  # the first step runs now
+        assert sess.in_use
+        cancelled = await mgr.fill.cancel_job(sess.session_id, sess)  # returns once the step ended
+        return cancelled, job.to_dict(), sess
+
+    cancelled, body, sess = asyncio.run(go())
+    rows = [(r["outcome"], r["reason"], r["method"]) for r in body["results"]]
+    assert cancelled is True and body["status"] == "cancelled" and len(sess.calls) == 1
+    assert rows[0] == ("proved", None, "by simp")  # the step in flight: its proof is kept
+    assert rows[1:] == [("skipped", "cancelled before this sorry was tried", None)] * 2
+    assert "by simp" in body["patched_text"]
+
+
+def test_b5_j2_a_target_skipped_for_its_budget_is_never_split() -> None:
+    async def go() -> Any:
+        mgr, sess = _FMgr(n_slots=1), _FSess(probes={0: CONJ})
+        mgr.slots.running = 1  # every slot held by others: the step waits until max_total_s
+        job = _start(mgr, sess, 'lemma a: "C & D" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 18)],
+                     max_total_s=0.5, try0_s=1, split=True)
+        while job.status not in ("done", "cancelled", "error"):
+            await asyncio.sleep(0.05)
+        return job, sess
+
+    job, sess = asyncio.run(go())
+    row = job.to_dict()["results"][0]
+    assert not sess.loads  # no split pass, so no reload after the budget
+    assert row["outcome"] == "skipped" and row["stage"] != "split"
+    assert str(row["reason"]).startswith("max_total_s")
+
+
+TWO = 'lemma a: "C & D"\n  sorry\nlemma b: "B"\n  sorry\n'
+
+
+TWO_CMDS = [_cmd(0, "lemma", 1), _cmd(1, "sorry", 2, 3), _cmd(2, "lemma", 3), _cmd(3, "sorry", 4, 3)]
+
+
+RELOAD = {"success": True, "commands": [
+    _cmd(0, "lemma", 1), _cmd(1, "apply", 2), _cmd(2, "subgoal", 3), _cmd(3, "sorry", 3, 11),
+    _cmd(4, "subgoal", 4), _cmd(5, "sorry", 4, 11), _cmd(6, "done", 5), _cmd(7, "lemma", 6), _cmd(8, "by", 7)]}
+
+
+def test_b5_j3_j4_pass_two_status_text_and_the_leaf_verdicts() -> None:
+    false_leaf = {"ok": True, "subgoals": 1, "goal": "D", "shape": "atom", "split": 1, "try0": "",
+                  "nitpick": "genuine: x = 0"}
+
+    def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
+        if not s.pass2:
+            if i == 0:
+                return {"found": True, "subgoals": 1, "results": ["No proof found"]}
+            return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
+        time.sleep(0.5)  # leaf 1: slow, so the status can be read meanwhile
+        return {"found": True, "subgoals": 1, "results": ["Try this: by auto (1 ms)"]}
+
+    async def go() -> Any:
+        mgr = _FMgr()
+        sess = _FSess(probes={0: CONJ, ("p2", 4): false_leaf}, hammer=hammer, reload_report=RELOAD)
+        job = _start(mgr, sess, TWO, TWO_CMDS, try0_s=1, nitpick_s=1, split=True)
+        mid = None
+        while job.status not in ("done", "cancelled", "error"):
+            if sess.pass2 and sess.calls and sess.calls[-1][3] and mid is None:
+                mid = job.to_dict()
+            await asyncio.sleep(0.05)
+        return job, mid
+
+    job, mid = asyncio.run(go())
+    final = job.to_dict()
+    assert mid is not None
+    assert "subgoal by simp" not in mid["patched_text"]  # no other target's proof on a leaf (J3)
+    assert "lemma b: \"B\"\n  by simp" in mid["patched_text"] and "subgoal sorry" in mid["patched_text"]
+    assert mid["current"] < mid["n"] and mid.get("pass") == 2  # J4
+    split_row = final["results"][0]
+    assert split_row["outcome"] == "split" and split_row["split"] == {"k": 2, "proved": 1}
+    leaves = split_row["leaves"]  # J4: the leaf verdicts, the false one included
+    assert [(lf["leaf"], lf["outcome"]) for lf in leaves] == [(1, "proved"), (2, "false")]
+    assert "genuine" in str(leaves[1]["reason"]) and leaves[0]["method"] == "by auto"
+
+
+def test_b5_j4_current_stays_in_the_target_range_in_pass_two() -> None:
+    conj3 = {"ok": True, "subgoals": 1, "goal": "C & D & E", "shape": "conj", "split": 3, "try0": ""}
+    reload3 = {"success": True, "commands": [
+        _cmd(0, "lemma", 1), _cmd(1, "apply", 2), _cmd(2, "subgoal", 3), _cmd(3, "sorry", 3, 11),
+        _cmd(4, "subgoal", 4), _cmd(5, "sorry", 4, 11), _cmd(6, "subgoal", 5), _cmd(7, "sorry", 5, 11),
+        _cmd(8, "done", 6)]}
+
+    def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
+        if s.pass2:
+            time.sleep(0.2)
+        return {"found": True, "subgoals": 1, "results": ["No proof found"]}
+
+    async def go() -> Any:
+        mgr = _FMgr()
+        sess = _FSess(probes={0: conj3}, hammer=hammer, reload_report=reload3)
+        job = _start(mgr, sess, 'lemma a: "C & D & E"\n  sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 2, 3)],
+                     try0_s=1, split=True)
+        seen = set()
+        while job.status not in ("done", "cancelled", "error"):
+            d = job.to_dict()
+            seen.add((d["n"], d["current"], d.get("pass")))
+            await asyncio.sleep(0.03)
+        return seen
+
+    seen = asyncio.run(go())
+    assert all(cur < n for n, cur, _p in seen)
+    assert any(p == 2 for _n, _c, p in seen)
+
+
+# --- B7 (J12): max_total_s is kept ------------------------------------------------------------
+
+
+def test_b7_no_step_starts_after_max_total_s() -> None:
+    """The reviewer's case: a target with three subgoals, 0.3 s per step, a 0.4 s budget. On a
+    fake clock (round 2 fixes E3): each step takes 0.3 s of it, nothing else takes any."""
+    three = {"ok": True, "subgoals": 3, "goal": "A", "shape": "atom", "split": 1, "try0": ""}
+    clock = FakeClock()
+
+    def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
+        clock.advance(0.3)
+        return {"found": True, "subgoals": 3, "results": ["Try this: by simp (1 ms)"]}
+
+    async def go() -> Any:
+        mgr, sess = _FMgr(), _FSess(probes={0: three}, hammer=hammer)
+        job = clock.sync(_start(mgr, sess, 'lemma a: "A" sorry\n',
+                                [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)], max_total_s=0.4, try0_s=1))
+        while job.status not in ("done", "cancelled", "error"):
+            await asyncio.sleep(0.02)
+        return job, sess
+
+    with clock:
+        job, sess = asyncio.run(go())
+    deadline = job.created_at + job.max_total_s
+    assert not [t for t, *_ in sess.calls if t > deadline]  # no step started after the budget
+    assert len(sess.calls) == 2  # the steps at 0.0 s and 0.3 s; the third (0.6 s) never started
+    assert job.finished_at - job.created_at < job.max_total_s + 0.35  # at most the step in flight
+    row = job.to_dict()["results"][0]
+    assert row["outcome"] == "partial" and "max_total_s" in str(row["reason"])
+
+
+def test_b7_no_split_reload_after_max_total_s() -> None:
+    """A split target whose hammer step ends after the budget: no reload, the hammer's verdict.
+    On a fake clock (round 2 fixes E3): the step takes 0.5 s of it."""
+    clock = FakeClock()
+
+    def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
+        clock.advance(0.5)
+        return {"found": True, "subgoals": 1, "results": ["No proof found"]}
+
+    async def go() -> Any:
+        mgr, sess = _FMgr(), _FSess(probes={0: CONJ}, hammer=hammer)
+        job = clock.sync(_start(mgr, sess, 'lemma a: "C & D"\n  sorry\n',
+                                [_cmd(0, "lemma", 1), _cmd(1, "sorry", 2, 3)],
+                                max_total_s=0.3, try0_s=1, split=True))
+        while job.status not in ("done", "cancelled", "error"):
+            await asyncio.sleep(0.02)
+        return job, sess
+
+    with clock:
+        job, sess = asyncio.run(go())
+    assert len(sess.calls) == 1  # the hammer step started (before the budget ran out)
+    assert not sess.loads  # the split pass's reload never started
+    row = job.to_dict()["results"][0]
+    assert row["outcome"] == "none" and row["stage"] == "sledgehammer"
+    assert "max_total_s" in str(row["reason"])

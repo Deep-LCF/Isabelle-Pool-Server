@@ -64,7 +64,7 @@ Design rationale for the architecture lives in `docs/DESIGN_CHOICES.md`; the liv
 | `client/pyproject.toml` | The async client is its own distribution (`pip install -e ./client`), httpx only. |
 | `deploy/Dockerfile` | `python:3.12-slim` + fontconfig (no JDK — Isabelle's bundled one compiles the backend via `isabelle scala_build`) + Isabelle tarball for the build arch (x86-64 or ARM, mirror fallback with a 1 MB/s floor); installs deps, runs `server/repl/Admin/init`, `gradlew build`. `CMD` is `server/repl/Admin/container_entrypoint.sh`, which **starts the server**. |
 | `docker-compose.yml` | Services `isabelle-pool-server` (builds natively for the host arch — do not pin `platform: linux/amd64`, qemu emulation makes Isabelle 5–20x slower), `prometheus`, `grafana`, `cadvisor`; `env_file: .env`; named volume `isabelle_user_data` → `/root/.isabelle`; `mem_limit: 14g` so the cgroup memory gate bites at a known ceiling. |
-| `.env.example` / `.env` | Every setting with its description and default, generated from the settings models by `python -m deploy.env_example` (never edit it by hand; `tests/test_env_example.py` fails on drift). `.env` is **not** tracked — `./deploy/setup.sh` creates it (with a random `ISABELLE_ADMIN_TOKEN`), or `cp .env.example .env`. Value lines must not carry inline `#` comments: the value would include them, and the start refuses it. |
+| `.env.example` / `.env` | Every setting with its description and default, generated from the settings models by `python -m deploy.env_example` (never edit it by hand; `tests/repo/test_env_example.py` fails on drift). `.env` is **not** tracked — `./deploy/setup.sh` creates it (with a random `ISABELLE_ADMIN_TOKEN`), or `cp .env.example .env`. Value lines must not carry inline `#` comments: the value would include them, and the start refuses it. |
 | `deploy/setup.sh` | Docker path in one command (`--install-docker`, `--verify`, `--build-heaps "..."`, `--no-build`, `--isabelle-version`; refuses a stale image, checks the container's `isabelle version`); noisy output to `logs/setup.log`. Shares `deploy/lib.sh` (status lines, `run_logged`, `wait_healthz`, `smoke_test`) with `native_setup.sh`. |
 | `deploy/native_setup.sh` | Native path in one command (`--system` apt + Isabelle under `/opt/<version>` with `/opt/isabelle` a symlink, `--systemd`, `--verify`, `--no-venv`, `--isabelle-version` switches versions side by side); output to `logs/native_setup.log`. By-hand steps: `docs/INSTALL_MANUAL.md`. |
 | `deploy/export_turnkey.sh` / `Dockerfile.export` | Turnkey image: the regular image + the heaps/settings of the running deployment baked in (`--save` for a `docker load` tarball). The RC0-era hand-assembly lives in `archive/rc0-image/`. |
@@ -124,7 +124,7 @@ python -m server.app.main                                  # or: uvicorn server.
 
 ## Code organisation
 
-Dependency direction (enforced by `tests/test_dependency_rules.py`): `client` imports nothing from this repo; `mcp_servers` imports `client` only; `server` imports neither `client` nor `mcp_servers`; nothing here imports the evaluation (its own repository, where `evaluation` imports `client` only); nothing imports `archive/`. The client gets everything it needs from the server through HTTP endpoints (e.g. the canonical header parser at `POST /api/v1/parse_theory_header`), so the two stay consistent. Source files are capped at 600 lines (`tests/test_source_limits.py`, ratcheting allow-list for the two pre-existing offenders).
+Dependency direction (enforced by `tests/repo/test_dependency_rules.py`): `client` imports nothing from this repo; `mcp_servers` imports `client` only; `server` imports neither `client` nor `mcp_servers`; nothing here imports the evaluation (its own repository, where `evaluation` imports `client` only); nothing imports `archive/`. The client gets everything it needs from the server through HTTP endpoints (e.g. the canonical header parser at `POST /api/v1/parse_theory_header`), so the two stay consistent. Source files are capped at 600 lines (`tests/test_source_limits.py`, ratcheting allow-list for the two pre-existing offenders).
 
 ```text
 repo_root/
@@ -233,34 +233,28 @@ The rules, checked when the server (or an MCP server) starts: a boolean is pydan
 - **Scala formatting**: `scalafmt` 3.8.3, Scala 3 dialect, max column 100.
 - Most server files start with `from __future__ import annotations`.
 - Use the logging helpers in `server/app/core/logging.py` and the `logging_context(session_id=..., field=...)` context manager for structured logs.
-- A new setting is a field of a settings model (`server/app/core/config.py`, or the MCP server's `config.py`) with its variable (`validation_alias`) and a `description`; then run `python -m deploy.env_example` to regenerate `.env.example`. No module reads a setting with `os.getenv` (`tests/test_settings.py`).
+- A new setting is a field of a settings model (`server/app/core/config.py`, or the MCP server's `config.py`) with its variable (`validation_alias`) and a `description`; then run `python -m deploy.env_example` to regenerate `.env.example`. No module reads a setting with `os.getenv` (`tests/core/test_settings.py`).
 - Code organisation (owner, 2026-11-25): no line cap, but a huge file is bad practice. Organise by function (one package or Scala folder per component), split by function, never by size; composition, not mixins; no re-export shims; history in `docs/ISSUES.md`, not in comments; reuse maintained work before building. The rules in full: CLAUDE.md, "Code organisation".
 
 ## Testing instructions
 
-`tests/` holds ~380 unit tests, all runnable **without an Isabelle backend** (they stub the backend, the gateway subprocess, or the HTTP transport). Run from the repo root:
+`tests/` holds about 2800 unit tests, all runnable **without an Isabelle backend** (they stub the backend, the gateway subprocess, or the HTTP transport), organised by component; each file is named by the rule it tests (`docs/MOVED_PATHS.md` maps the files of before round 8 to these). Run from the repo root:
 
 ```bash
-pytest                                   # host: conda run -n Isabelle Pool Server pytest; container: docker exec isabelle-pool-server pytest
-pytest tests/test_mcp_lsp_server.py -q   # one module
+pytest                                   # host: conda run -n IsabelleGym pytest; container: docker exec isabelle-pool-server pytest
+pytest tests/memory -q                   # one component
+pytest tests/mcp/lsp/test_lsp_pool.py -q # one module
 ```
 
-What the modules guard:
-
-| Module | Guards |
+| Folder | Holds |
 |---|---|
-| `test_dependency_rules.py` | Repository gate: import direction between packages (the 600-line cap was removed on 2026-11-25). |
-| `test_threaded_backend.py` | `ThreadedBackend.close()` shutdown semantics (Bugs 1, 2, 8). |
-| `test_cleanup_offloop.py` | Idle-cleanup sweep and health probes never block the event loop (Bug 16). |
-| `test_gateway_resilience.py`, `test_gateway_wedge.py` | JVM log redirection, Py4J read timeout, wedged-gateway detection and recovery (Bugs 9, 11). |
-| `test_lease_security.py` | No lease ids in the public listing, admin-token gating, audit logging (Bug 10). |
-| `test_input_guards.py`, `test_security_inputs.py` | ML-execution denylist, safe names, heap roots (Bugs 12, 13); the HTTP-layer payload matrix incl. theory-name injection (Bug 23). |
-| `test_checkpoint_restore.py` | Checkpoint ids validated, all-or-nothing restore (Bug 22). |
-| `test_document_sync.py`, `test_readonly_mode_server_prep.py`, `test_theory_parsing.py` | Incremental `load_document` sync, read-only-mode server prep, the header endpoint over a fake gateway (the corpus `fixtures/header_corpus.json`), `suggested_field` on a faked session graph. |
-| `test_heap_pool.py` | Heap pool with a faked `isabelle build` and a faked `-n` staleness check. |
-| `test_mcp_lsp_server.py`, `test_mcp_tools_smoke.py` | LSP pool logic (scratch bracket, single-flight bindings, clean-only reuse — Bugs 17, 19, 20, 21); both MCP servers spawned in-process with their full tool surface and descriptions (Bug 24). |
-| `test_client_paths.py` | The async client hits the server's real routes (httpx MockTransport). |
-| `test_phase2_phase3_fixes.py` | Earlier audit fixes (the MCP-comparison harness's tests moved with it to the evaluation repository). |
+| `tests/<component>/` | The tests of `server/app/<component>/`: `api`, `automation`, `bigstep`, `core`, `fill`, `gateway`, `heaps`, `memory`, `sessions`, `smallstep`, `sorry_check`, `strict`. |
+| `tests/mcp/{common,lsp,stepwise}/`, `tests/client/` | The MCP servers' tests (their stdio children beside the tests that start them) and the client's. |
+| `tests/repo/` | The repository's own gates: dependency rules, import layers, finding IDs, the guard ratchet, the mixin gate, the caller contract, the docs and `.env.example` gates, the removal gate, the ML files, the host Protocols (the pool's and the shared fakes'). |
+| `tests/fakes/` | The shared fakes: the hosts the components read (`hosts.py`, each checked against its Protocol), a session's prover memory, the prover world, the header read, the process table. |
+| `tests/live/`, `tests/ml_harness/`, `tests/fixtures/` | The opt-in live layer, the sorry check's ML harness, the recorded fixtures. |
+
+Shared fixtures are in `tests/conftest.py`.
 
 Live smoke scripts against a running server live under `claude-work/<task>/` (gitignored) and are not collected. For Scala changes, `isabelle scala_build` is the compile check (it is also what the gateway start runs implicitly).
 
