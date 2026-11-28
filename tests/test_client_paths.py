@@ -127,3 +127,23 @@ def test_client_paths_exist_on_server():
         # substitute concrete ids back into template form
         t = path.replace("/sessions/s1", "/sessions/{session_id}")
         assert t in templates, f"{t} is not a server route (have: {sorted(templates)[:5]}...)"
+
+
+def test_verify_bigstep_file_names_the_theory_after_the_file(tmp_path) -> None:
+    """The client reads no header (sheet 2.8): the theory name is the file's, as Isabelle's
+    build reads it; a header naming another theory is the build's own refusal."""
+    import client.async_client as async_client  # pylint: disable=import-outside-toplevel
+
+    bodies = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"success": False, "error": "Bad theory name"})
+
+    c = PoolAsyncClient("http://gym")
+    c.client = httpx.AsyncClient(base_url="http://gym", transport=httpx.MockTransport(handler))
+    f = tmp_path / "Problem_1.thy"
+    f.write_text("(* theory Decoy *)\ntheory Other imports Main begin\nend\n", encoding="utf-8")
+    asyncio.run(c.verify_bigstep_file(f))
+    assert bodies[0]["theory_name"] == "Problem_1"
+    assert not hasattr(async_client, "extract_theory_name") and not hasattr(async_client, "THEORY_RE")

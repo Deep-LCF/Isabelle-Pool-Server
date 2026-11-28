@@ -11,11 +11,13 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, List, Optional
 
+import py4j.protocol
+
 from server.app.core import metrics
 from server.app.core.config import Server
 from server.app.core.logging import get_logger
-from server.app.errors import GatewayUnavailable
-from server.app.gateway.backend_waits import effective_read_timeout_s
+from server.app.errors import BackendError, GatewayUnavailable
+from server.app.gateway.backend_waits import effective_read_timeout_s, java_error_line
 from server.app.gateway.repl_backend_gateway import ReplBackendGatewayProcess
 from server.app.memory import prover_records
 from server.app.memory.prover_judge import Facts, Trigger, judge
@@ -87,6 +89,23 @@ class GatewayLife:
         the whole call holds the gateway lock."""
         with _gateway_lock:
             return _factory_call(self.pool.gateway, loaded_theories, session_dirs, field, tag)
+
+    def read_theory_header(self, text: str) -> str:
+        """Isabelle's read of a theory header through the gateway, as its JSON (Scala
+        ``Thy_Parsing.header_json``; no session). Blocking: a worker thread. While no gateway
+        answers (it starts, or is being replaced) nothing is read: 503 ``gateway_unavailable``
+        with ``Retry-After``."""
+        gw = self.pool.gateway
+        if gw is None or not self.alive():
+            raise GatewayUnavailable("the gateway is starting or being replaced, so the header "
+                                     "was not read: retry after a few seconds")
+        try:
+            return gw.read_theory_header(text)
+        except py4j.protocol.Py4JNetworkError:
+            raise GatewayUnavailable("the gateway did not answer, so the header was not read: "
+                                     "retry after a few seconds") from None
+        except py4j.protocol.Py4JJavaError as e:
+            raise BackendError(f"the backend failed: {java_error_line(e)}") from None
 
     def alive(self) -> bool:
         """The gateway answers its liveness probe (cached ``_ALIVE_PROBE_CACHE_S``)."""

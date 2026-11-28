@@ -1,22 +1,13 @@
 """Request plumbing shared by the client mixins (httpx only; no server imports)."""
 from __future__ import annotations
 
-import re
 from typing import Any, Optional
 
 import httpx
 
-THEORY_RE = re.compile(r'(?ms)^[ \t]*theory\s+(?:"([^"\n]+)"|([A-Za-z0-9_\'.-]+))')
 BASE_URL = "/api/v1/sessions"
 HEAPS_URL = "/api/v1/heaps"
 HEAP_GROUPS_URL = "/api/v1/heap_groups"
-
-
-def extract_theory_name(text: str) -> Optional[str]:
-    m = THEORY_RE.search(text)
-    if not m:
-        return None
-    return m.group(1) or m.group(2)
 
 
 class ClientBase:

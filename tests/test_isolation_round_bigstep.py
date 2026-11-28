@@ -101,12 +101,14 @@ FOO = _text("Foo")
 
 
 def test_b3_a_cached_success_is_not_served_under_another_name(fake_build, tmp_path):
-    """`theory Foo` verified as Foo, then the same text as Bar: the name-mismatch error, as on a
-    fresh server (it was a cached success)."""
+    """`theory Foo` verified as Foo, then the same text as Bar: built again, so Isabelle's build
+    refuses the name ("Bad theory name", Pure/Thy/thy_header.scala), as on a fresh server (it
+    was a cached success). Big-step reads no header itself."""
     v = BuildVerifier(isabelle_bin="isabelle", temp_parent=tmp_path)
 
     async def run():
         first = await v.verify(theory_name="Foo", theory_text=FOO, field="HOL", timeout=60)
+        fake_build.update(rc=1, out=b"", err=b'*** Bad theory name "Foo" for file "Bar.thy" (line 1 of "Bar.thy")\n')  # Isabelle's own refusal
         other = await v.verify(theory_name="Bar", theory_text=FOO, field="HOL", timeout=60)
         again = await v.verify(theory_name="Foo", theory_text=FOO, field="HOL", timeout=60)
         return first, other, again
@@ -114,9 +116,9 @@ def test_b3_a_cached_success_is_not_served_under_another_name(fake_build, tmp_pa
     first, other, again = asyncio.run(run())
     assert first.success and first.theory_verified
     assert not other.success and not other.theory_verified
-    assert "does not match request theory_name 'Bar'" in (other.error or "")
+    assert 'Bad theory name "Foo" for file "Bar.thy"' in (other.error or "")
     assert again.success and again.execution_time == 0.0  # the same name still hits
-    assert len(fake_build["calls"]) == 1
+    assert len(fake_build["calls"]) == 2  # Foo, then Bar: no header read stands in for the build
 
 
 def test_b3_the_cache_is_keyed_by_field(fake_build, tmp_path):

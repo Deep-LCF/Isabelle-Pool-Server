@@ -29,8 +29,9 @@ class InspectionMixin(ClientBase):
     async def get_local_facts(
         self, session_id: str, *, lease_id: str | None = None,
     ) -> dict[str, Any]:
-        """Facts in the current local proof context: ``{facts, count}``.
-        Read-only transient probe — the proof script is untouched."""
+        """Isabelle's ``theorems`` print as one block: ``{facts, count}``; in a proof the
+        local facts under "local facts:", at theory level the theorems the last command
+        added under "theorems:". Read-only transient probe — the proof script is untouched."""
         return await self._get_json(f"{BASE_URL}/{session_id}/facts/local", lease_id=lease_id)
 
     async def get_global_facts(

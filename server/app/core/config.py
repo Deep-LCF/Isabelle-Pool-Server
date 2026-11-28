@@ -362,9 +362,6 @@ class MemorySettings(_Settings):
         "Isabelle user settings (Poly/ML --maxheap) at the container's start, and Poly/ML "
         "enforces it. The server reads it for its start-up capacity check only. Builds see a "
         "change at once, sessions after a restart.")
-    SERVER_START_RETRIES: GatewayWhole = Field(
-        5, validation_alias="ISABELLE_SERVER_START_RETRIES",
-        description="How often the Scala gateway tries to start a session's Isabelle server.")
     GATEWAY_UNCOMMIT_DELAY_S: int = Field(
         30, validation_alias="ISABELLE_GATEWAY_UNCOMMIT_DELAY_S",
         description="The gateway JVM's uncommit delay (s; ZGC's ZUncommitDelay, set in the "
@@ -531,9 +528,6 @@ class IsabelleSettings(_Settings):
 
 
 class RegularExp:
-    IMPORT_RE = re.compile(r'(?ms)\bimports\b(?P<imports>.*?)\bbegin\b')
-    IMPORT_TOKEN_RE = re.compile(r'"[^"]+"|[A-Za-z_][A-Za-z0-9_./-]*')
-    THEORY_RE = re.compile(r'(?ms)^[ \t]*theory\s+(?:"([^"\n]+)"|([A-Za-z0-9_\'.-]+))')
     THEORY_HEADER_RE = re.compile(r'(?ms)\btheory\b.+?\bimports\b.+?\bbegin\b')
 
 

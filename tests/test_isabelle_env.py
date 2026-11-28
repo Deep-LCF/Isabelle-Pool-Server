@@ -129,4 +129,4 @@ def test_every_setting_scala_reads_is_declared() -> None:
     for path in SCALA.rglob("*.scala"):
         used |= set(re.findall(r'Repl_Settings\.get\("([A-Z_]+)"\)', path.read_text(encoding="utf-8")))
     assert used and used <= declared, sorted(used - declared)
-    assert len(declared) == 11, sorted(declared)
+    assert len(declared) == 10, sorted(declared)

@@ -341,15 +341,33 @@ class ParseTheoryHeaderRequest(BaseModel):
     text: str
 
 
+class HeaderKeyword(BaseModel):
+    """One keyword a header declares (`keywords "foo" :: thy_decl`), as Isabelle reads it."""
+    name: str
+    kind: str = Field(description="Its keyword kind (`thy_decl`, `diag`, ...); \"\" for a minor "
+                      "keyword declared without one.")
+    load_command: str = Field(description="The load command a `thy_load` keyword names, else \"\".")
+    tags: List[str]
+
+
+class HeaderAbbrev(BaseModel):
+    """One abbreviation a header declares (`abbrevs "==>" = "\\<Longrightarrow>"`)."""
+    abbrev: str
+    text: str
+
+
 class ParseTheoryHeaderResponse(BaseModel):
-    """The canonical theory-header parse (comment-stripped, header-anchored)."""
+    """The theory header as Isabelle's `Thy_Header` reads it, in the gateway (no session)."""
     theory_name: Optional[str]
     imports: List[str]
+    keywords: List[HeaderKeyword] = Field(
+        default_factory=list, description="The keywords the header declares, in its order.")
+    abbrevs: List[HeaderAbbrev] = Field(
+        default_factory=list, description="The abbreviations the header declares, in its order.")
     suggested_field: Optional[str] = Field(
-        description="Session image the dotted imports imply: the largest "
-        "distribution image named (HOL-Probability > HOL-Analysis > "
-        "HOL-Number_Theory > HOL-Algebra > HOL-Computational_Algebra > "
-        "HOL-Combinatorics > HOL-Library), else the first dotted import's "
-        "session (HOL-Cardinals.Cardinals -> HOL-Cardinals); path imports never "
-        "count. A session started on it builds the image if the server lacks it."
+        description="The session image the imports name, by Isabelle's session graph: the "
+        "named session that requires every other named one (its imports in the graph, imports_requirements), else the first "
+        "named; a session-qualified import (HOL-Library.Multiset) names its session, a path "
+        "import none; null when none is named. A session started on it builds the image if "
+        "the server lacks it."
     )

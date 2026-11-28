@@ -13,7 +13,7 @@ stays small; the public surface and import path are unchanged:
 """
 from __future__ import annotations
 
-from ._base import BASE_URL, HEAP_GROUPS_URL, HEAPS_URL, THEORY_RE, extract_theory_name
+from ._base import BASE_URL, HEAP_GROUPS_URL, HEAPS_URL
 from .execution import ExecutionMixin
 from .heaps import HeapsMixin
 from .inspection import InspectionMixin
@@ -21,8 +21,6 @@ from .sessions import SessionsMixin
 
 __all__ = [
     "PoolAsyncClient",
-    "extract_theory_name",
-    "THEORY_RE",
     "BASE_URL",
     "HEAPS_URL",
     "HEAP_GROUPS_URL",

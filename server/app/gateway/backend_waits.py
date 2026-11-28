@@ -111,6 +111,8 @@ WAITS: Dict[str, str] = {
     "fill_probe_at_command": "budgets.fill_probe_wait_s at the request maxima",
     "fill_check_at_command": "budgets.fill_check_wait_s at the step maximum",
     "enter_thy": "none: bookkeeping and a perspective edit, no wait in the JVM",
+    "header_read": ("none: Isabelle's read of a header in the JVM, no session (the first "
+                    "call also reads the distribution's ROOT files)"),
     "store_lines_since": "none: a list read in the JVM, off the worker, bounded as the phase read",
     "prover_end": ("session_memory.END_WAIT_MS in the JVM (the wait for Isabelle's Terminated "
                    "phase), off the worker, bounded as the phase read (END_READ_S)"),
@@ -129,7 +131,7 @@ BUDGET_OF: Dict[str, str] = {
     "subgoals": "subgoals", "local_facts": "local_facts", "global_facts": "global_facts",
     "header_imports": "header_imports", "rollback": "rollback", "strict_walk": "subgoals",
     "node_settled": "node_settled", "sledgehammer_at_command": "sledgehammer",
-    "fill_probe_at_command": "fill_probe", "enter_thy": "enter_thy",
+    "fill_probe_at_command": "fill_probe", "enter_thy": "enter_thy", "header_read": "enter_thy",
     "store_lines_since": "session_phase", "prover_end": "session_phase",
     "fill_check_at_command": "fill_check",
 }
@@ -141,6 +143,7 @@ BUDGET_OF: Dict[str, str] = {
 ROW_OF_METHOD: Dict[str, str] = {
     "verify_chunk": "verify_chunk", "step_chunk_report": "step_chunk_report",
     "sync_document": "sync_document", "step": "step", "probe_transient": "probe_transient",
+    "find_query": "probe_transient",  # the diagnostic's other path, the same request budget
     "reset": "reset", "open_subgoals": "subgoals", "in_proof": "subgoals",
     "get_source": "subgoals", "command_at_line": "subgoals", "goals_at_line": "subgoals",
     "hover_at": "subgoals", "definition_at": "subgoals", "current_thy_name_string": "subgoals",
@@ -154,6 +157,7 @@ ROW_OF_METHOD: Dict[str, str] = {
     "fill_probe_at_command": "fill_probe_at_command", "node_settled": "node_settled",
     "fill_check_at_command": "fill_check_at_command",
     "enter_thy": "enter_thy", "seal_document_load": "enter_thy",
+    "read_theory_header": "header_read",
     "strict_before": "strict_walk", "strict_after": "strict_walk",
     "fact_records": "strict_walk",  # a walk of the theory on its last command
     "exit": "exit", "store_lines_since": "store_lines_since",

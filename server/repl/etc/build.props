@@ -8,7 +8,7 @@ sources = \
   src/main/scala/repl/gateway/repl_backend_gateway.scala \
   src/main/scala/repl/gateway/repl_output.scala \
   src/main/scala/repl/gateway/repl_settings.scala \
-  src/main/scala/repl/prover/server_utils.scala \
+  src/main/scala/repl/prover/prover_sessions.scala \
   src/main/scala/repl/prover/session_manager.scala \
   src/main/scala/repl/prover/session_teardown.scala \
   src/main/scala/repl/document/backend_chunk_ops.scala \
@@ -21,6 +21,7 @@ sources = \
   src/main/scala/repl/document/thy_parsing.scala \
   src/main/scala/repl/document/thy_status.scala \
   src/main/scala/repl/queries/backend_probes.scala \
+  src/main/scala/repl/queries/find_query.scala \
   src/main/scala/repl/build/ips_build.scala \
   src/main/scala/repl/build/ips_global_theories.scala \
   src/main/scala/repl/memory/heap_watch.scala

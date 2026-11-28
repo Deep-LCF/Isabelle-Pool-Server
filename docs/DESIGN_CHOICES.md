@@ -762,9 +762,9 @@ session owns a draft theory node and the edit and rollback bookkeeping. All back
 JVM, reached from Python over a bridge whose calls are serialised per session, since neither the bridge
 nor the backend is thread-safe. A FastAPI server owns the pool and the HTTP API, keeps its event loop free
 of prover waits by running backend calls on worker threads, and exposes metrics and probes. The Python
-client and the two MCP servers sit above it. One reflective call remains, to the private constructor of
-`Server.Context`, so that the backend can invoke the server's own command handlers; packaging the backend
-as an Isabelle tool (a roadmap item) removes it.
+client and the two MCP servers sit above it. A session starts and stops through Isabelle's own server
+commands (`Server_Commands.Session_Start.command`, `Session_Stop.command`), called directly: no `isabelle
+server` runs, and no reflection on its private `Server.Context` remains (round 5, sheet 2.4).
 
 **The owned document.** Each session's document is a string the backend appends to. Every insert is
 recorded in a parent-linked chain of status snapshots, so rollback removes the last insert, a checkpoint

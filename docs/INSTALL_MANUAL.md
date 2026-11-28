@@ -418,7 +418,7 @@ evaluation.
    sudo chown ips:ips server/repl/thys   # the server creates and replaces its theory files here
    ```
 
-   Why the sticky bit (`1770`): the server writes `servers.db`, `host.db`, `mash_state`
+   Why the sticky bit (`1770`): the server writes `host.db`, `mash_state`
    (Sledgehammer's learning state) and SQLite journals directly into `$I`, so `ips` needs
    to write that directory. The sticky bit stops it from renaming or deleting what root
    owns there (`etc/`, `contrib/`). Otherwise it could replace `etc/settings`.

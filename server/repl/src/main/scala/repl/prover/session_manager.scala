@@ -4,7 +4,7 @@ import isabelle._
 
 import scala.collection.mutable
 
-/** Owns the Isabelle server process and the headless sessions created from it:
+/** Owns the headless sessions it starts ([[Prover_Sessions]]), each kept in its own map:
  *  session start/stop, an optional LRU session cache (with refcounting and
  *  eviction), and per-session PIDE options (parallel_proofs, capped threads —
  *  read from the gateway JVM's environment at session creation). Shared
@@ -13,9 +13,15 @@ import scala.collection.mutable
 case class Session_Data(id: UUID.T, session: Headless.Session)
 
 class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_cache_size: Int = 10) {
-  private val (server_info, server) = Server_Utils.start_server()
-  private val running_sessions: Synchronized[mutable.Set[UUID.T]] =
-    Synchronized(mutable.Set.empty)
+  /** Every session this manager started and has not stopped: a session whose stop failed
+   *  stays, so that [[shutdown]] can reach it again. */
+  private val running_sessions: Synchronized[mutable.Map[UUID.T, Headless.Session]] =
+    Synchronized(mutable.Map.empty)
+
+  /** The running sessions now, read under the map's lock. */
+  private def running(): List[(UUID.T, Headless.Session)] =
+    running_sessions.change_result(sessions => (sessions.toList, sessions))
+
   private val pending_removals: Synchronized[mutable.Set[Future[Unit]]] =
     Synchronized(mutable.Set.empty)
 
@@ -216,18 +222,17 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
         session_delay_options_to_minimise.map(option_name => (option_name, min_delay))
     val session_options = session_option_pairs.map { case (name, value) => s"${name}=${value}" }
     if (closed) error("Session manager is shut down: no new session")
-    val session_id = Server_Utils.start_session(server_info, server, session_options, field, dirs)
+    val (session_id, session) = Prover_Sessions.start_session(session_options, field, dirs)
     // A shutdown that ran while the prover started has not seen this session: stop
     // it here, or its prover (bash_process -> bash -> poly) outlives every handle.
     val accepted = lifecycle_lock.synchronized {
-      if (!closed) running_sessions.change(_ += session_id)
+      if (!closed) running_sessions.change(_ += (session_id -> session))
       !closed
     }
     if (!accepted) {
-      stop_session_quietly(session_id)
+      stop_session_quietly(session_id, session)
       error(s"Session manager was shut down while session $session_id started; session stopped")
     }
-    val session = server.the_session(session_id)
     Heap_Watch.attach(session)  // the prover's heap and GC figures, from its start
     // A failed initial load (theory error, interrupt, shutdown) must not leave the
     // started prover behind: the caller never receives a handle to it.
@@ -261,22 +266,27 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
   }
 
   /** Stop one session and forget it. A session whose stop FAILED stays in
-   *  `running_sessions` (and registered with the Isabelle server), so that
-   *  [[shutdown]] retries it and reports it if it still fails. */
-  private def remove_session_sync(session_id: UUID.T): Boolean = {
-    val ok = stop_session_quietly(session_id)
-    if (ok) running_sessions.change(_ -= session_id)
-    ok
-  }
+   *  `running_sessions`, so that [[shutdown]] retries it and reports it if it still
+   *  fails. Stop first, forget after: a concurrent stop of the same session finds it. */
+  private def remove_session_sync(session_id: UUID.T): Boolean =
+    running().collectFirst { case (id, session) if id == session_id => session } match {
+      case None =>
+        Output.writeln(s"Session ${session_id} already stopped.")
+        true
+      case Some(session) =>
+        val ok = stop_session_quietly(session_id, session)
+        if (ok) running_sessions.change(_ -= session_id)
+        ok
+    }
 
   /** Stop one session: Session.stop terminates its prover through Isabelle's
    *  Bash.Process.terminate, which signals the whole process group (INT, TERM,
    *  KILL). Errors are logged and answered with false, never thrown. */
-  private def stop_session_quietly(session_id: UUID.T): Boolean =
-    try { Server_Utils.stop_session(server_info, server, session_id); true }
+  private def stop_session_quietly(session_id: UUID.T, session: Headless.Session): Boolean =
+    try { Prover_Sessions.stop_session(session_id, session); true }
     catch {
-      case e: Server_Utils.Teardown_Incomplete =>
-        // unregistered already, so a retry cannot reach it: remember it for the report
+      case e: Prover_Sessions.Teardown_Incomplete =>
+        // forgotten (true), so a retry cannot reach it: remember it for the report
         Output.error_message(s"Error stopping session ${session_id}: ${Exn.message(e)}")
         teardown_incomplete.change(_ += session_id)
         true
@@ -304,7 +314,7 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
   @volatile private var closed = false
   def is_closed: Boolean = closed
 
-  /** Stop every session of this manager and its Isabelle server. Idempotent and
+  /** Stop every session of this manager. Idempotent and
    *  safe to call from any thread, also while another thread is inside a call on
    *  this manager (a session start, a reset, a long use_theories): the Python
    *  side calls it outside the session's worker thread when that thread is
@@ -331,7 +341,7 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
     def apply_foreach[A](mutable_set: Synchronized[mutable.Set[A]])(f: A => Unit): Unit =
       mutable_set.guarded_access(set => Some((set.toList, set))).foreach(f)
 
-    apply_foreach(running_sessions)(remove_session_async)
+    running().foreach { case (id, _) => remove_session_async(id) }
 
     apply_foreach(pending_removals) { removal_future =>
       try removal_future.join
@@ -346,15 +356,19 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
     
     lru_order.change(lru => { lru.clear(); lru })
 
-    // Retry the sessions whose stop failed (they are still registered).
-    apply_foreach(running_sessions)(id => remove_session_sync(id))
-    val failed = running_sessions.value.toList ++ teardown_incomplete.value.toList
+    // Retry the sessions whose stop failed (they are still in the map).
+    running().foreach { case (id, _) => remove_session_sync(id) }
+    val left = running()
+    val failed = left.map(_._1) ++ teardown_incomplete.value.toList
 
-    // Server shutdown also stops every session still registered with the server.
-    try Server_Utils.stop_server(server_info)
-    catch {
-      case e: Throwable =>
-        Output.error_message(s"Error stopping server ${server_info.name}: ${Exn.message(e)}")
+    // The last stop() of every session still in the map, as Isabelle's own server makes it
+    // on the sessions it holds when it shuts down (Server.shutdown, Pure/Tools/server.scala).
+    for ((_, session) <- left) {
+      try {
+        val result = session.stop()
+        if (!result.ok) Prover_Sessions.log.error_message("Session shutdown failed: " + result.print_rc)
+      }
+      catch { case ERROR(msg) => Prover_Sessions.log.error_message("Session shutdown failed: " + msg) }
     }
     if (failed.nonEmpty) {
       // Reported to the caller (ThreadedBackend.close logs it; the server then

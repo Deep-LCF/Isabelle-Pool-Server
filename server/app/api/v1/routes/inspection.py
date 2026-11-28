@@ -8,6 +8,7 @@ from server.app.core.config import Logging, Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import Retry, State
 from server.app.smallstep.internal_models import SessionExecutionError
+from server.app.strict.diagnostic_guard import is_query_operation
 from server.app.smallstep.session_ops import (
     global_facts_wait_s, op_wait_s, read_wait_s, run_op)
 
@@ -15,7 +16,7 @@ from ..answers import failure_response
 from server.app.memory.memory_hooks import checked
 from server.app.memory.timeout_facts import timeout_facts
 
-from ..deps import EditingSession, LeasedSession, SessionManagerDep
+from ..deps import LeasedSession, SessionManagerDep, editing_session
 from ..schemas.inspection_models import (
     DiagnosticRequest,
     DiagnosticResponse,
@@ -29,12 +30,17 @@ logger = get_logger(__name__)
 
 
 @router.post("/api/v1/sessions/{session_id}/diagnostic", response_model=DiagnosticResponse)
-async def run_diagnostic(request: DiagnosticRequest, session: EditingSession,
+async def run_diagnostic(request: DiagnosticRequest, session: LeasedSession,
                          session_manager: SessionManagerDep):
     """Run a single READ-ONLY diagnostic command (thm, term, find_theorems, print_*, ...)
     and return its output. The command runs transiently and does not alter the proof. Input
     is gatekept by the DiagnosticRequest validator (allowlist of diagnostic keywords + denylist
     of code-execution/IO commands); rejected input returns HTTP 422 before reaching here."""
+    # find_theorems and find_consts run as Isabelle's query operations, which edit no document,
+    # so they run while a fill job works on the session; every other command is inserted and
+    # removed again, which the fill job's document does not allow (409 fill_in_flight).
+    if not is_query_operation(request.command):
+        editing_session(session)
     logger.info(
         "diagnostic requested preview=%s",
         preview(request.command, Logging.COMMAND_PREVIEW_CHARS),

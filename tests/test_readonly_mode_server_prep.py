@@ -17,6 +17,7 @@ import uuid
 
 import pytest
 from types import SimpleNamespace
+from header_fakes import gateway_json
 from pydantic import ValidationError
 
 from server.app.api.v1.serializers import parse_command_range as _parse_command_range
@@ -71,6 +72,9 @@ class _FakeRaw:
     def enter_thy(self, name):
         self.entered.append(name)
         return None
+
+    def read_theory_header(self, text):  # the gateway's header read (tests/header_fakes.py)
+        return gateway_json(text)
 
     def seal_document_load(self):  # a load's text is the base a rollback stops at (G5)
         self.sealed = getattr(self, "sealed", 0) + 1

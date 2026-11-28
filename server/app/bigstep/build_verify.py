@@ -16,7 +16,7 @@ from typing import (Any, AsyncIterator, Awaitable, Callable, Dict, FrozenSet, Li
 
 from server.app.core.logging import get_logger
 from server.app.core.isabelle_env import child_env, isabelle_executable
-from server.app.core.config import Heap, RegularExp, Server, Timeouts
+from server.app.core.config import Heap, Server, Timeouts
 from server.app.errors import BigStepBusy, BigStepTimeCut, TheoryNameRefused
 from server.app.smallstep.internal_models import BigStepExecuteResult
 from server.app.strict import strict_check
@@ -30,7 +30,6 @@ try:
 except ImportError:
     normalise_for_isabelle = None
 
-from server.app.smallstep.theory_parsing import extract_theory_name, parse_theory_header
 
 logger = get_logger(__name__)
 
@@ -344,13 +343,12 @@ class BuildVerifier:
                 "the build would check the library's theory, not the submitted text; choose "
                 "another name")
         parent_session = (field or "HOL").strip() or "HOL"
-        if dependencies:
-            deps = normalize_theories(dependencies)
-        else:
-            deps = normalize_theories(self.extract_imports(theory_text))
-        dependency_key = build_dependency_key(parent_session, deps)
+        # big-step reads no header: the cache key holds the text, and Isabelle's build refuses
+        # a theory whose header names another theory than its file ("Bad theory name")
+        dependency_key = build_dependency_key(parent_session, normalize_theories(dependencies))
         # the verdict depends on the mode (the strict check runs only when strict) and on the
-        # name the text must declare (a hit must not skip that check), so the key does too;
+        # name the text must declare (Isabelle's build checks it; a hit must not skip that
+        # check), so the key does too;
         # the field is in it as the parent session
         mode = "permissive" if Server.ALLOW_ML_COMMANDS else "strict"
         theory_hash = stable_theory_hash(
@@ -417,12 +415,6 @@ class BuildVerifier:
         finally:
             self._sem.release()
 
-    def extract_imports(self, text: str) -> list[str]:
-        # Canonical parse (theory_parsing): comment-stripped and header-anchored,
-        # so (* TASK: ... *)-style leading comments cannot pollute the imports.
-        _, imports = parse_theory_header(text)
-        return sorted(set(imports)) or ["Main"]
-
     async def _run_build(
         self,
         *,
@@ -435,24 +427,6 @@ class BuildVerifier:
     ) -> BigStepExecuteResult:
         """Build within ``timeout``: what the request's ``budget`` left after its waits."""
         start = time.perf_counter()
-
-        declared = extract_theory_name(theory_text)
-        if declared is None:
-            return BigStepExecuteResult(
-                success=False,
-                error="Could not extract theory name from submitted theory text.",
-                execution_time=0.0,
-                mode=build_mode(),
-                theory_verified=False,
-            )
-        if declared != theory_name:
-            return BigStepExecuteResult(
-                success=False,
-                error=f"Declared theory name '{declared}' does not match request theory_name '{theory_name}'.",
-                execution_time=0.0,
-                mode=build_mode(),
-                theory_verified=False,
-            )
 
         temp_ctx = tempfile.TemporaryDirectory(
             prefix="isabelle-build-server-",

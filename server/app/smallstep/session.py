@@ -11,7 +11,8 @@ import py4j
 
 from server.app.core.config import Logging, Timeouts, RegularExp, Server
 from server.app.core.logging import get_logger, logging_context
-from server.app.errors import Refused, Retry, SessionError, SessionLeaseError, SessionNotFound, State
+from server.app.errors import (HeaderUnreadable, Refused, Retry, SessionError, SessionLeaseError,
+                               SessionNotFound, State)
 from server.app.gateway.backend_waits import (
     budget_wait_s, call_backend, java_error_line, probe_budget_ms, probe_wait_s, read_wait_s,
     report_call_wait_s, reraise_poisoned)
@@ -36,8 +37,9 @@ from server.app.smallstep.internal_models import (
 )
 from server.app.smallstep.theory_chunks import preview_text
 from server.app.strict import strict_steps
+from server.app.strict.diagnostic_guard import is_query_operation
 from server.app.smallstep.import_coverage import begun_with, header_failure
-from server.app.smallstep.theory_parsing import build_theory_header, parse_theory_header
+from server.app.smallstep.theory_parsing import build_theory_header, read_header
 
 logger = get_logger(__name__)
 
@@ -484,28 +486,33 @@ class _Isabelle_Session:
             self.checkpoints.clear()
         return success, error_message, ""
 
-    def _sync_candidate(self, text: str, thy_name: Optional[str],
-                        imports: Optional[List[str]], report: bool) -> bool:
+    def _sync_candidate(self, name: str, imports: Optional[List[str]], report: bool) -> bool:
         """True when ``load_document`` may attempt the incremental sync path:
         report mode on a full-file load (imports mode builds the header
         server-side and keeps the reset path), a previous full-file load left
-        a base text, and the entered theory name matches the incoming text's
-        header theory name (canonical parse)."""
+        a base text, and the entered theory name is the load's ``name``."""
         if not report or imports is not None:
             return False
         if self._loaded_text is None or not self.entered_thy:
             return False
-        name = self._document_theory_name(text, thy_name, imports)
-        return bool(name) and name == self.entered_thy
+        return name == self.entered_thy
 
-    @staticmethod
-    def _document_theory_name(text: str, thy_name: Optional[str],
+    def _document_theory_name(self, text: str, thy_name: Optional[str],
                               imports: Optional[List[str]]) -> Optional[str]:
         """The theory name of a document load: ``thy_name``, else (full-file mode) the
-        header's name by the canonical parse; None when neither gives one."""
+        header's name as Isabelle reads it (the gateway's stateless header read, through this
+        session's backend). A header Isabelle cannot read raises ``HeaderUnreadable`` (422,
+        nothing ran) with Isabelle's error."""
         if thy_name or imports:
             return thy_name or None
-        return parse_theory_header(text)[0] or None
+        answer = self._call_backend(lambda: self.backend.raw.read_theory_header(text),
+                                    timeout=read_wait_s(None, "enter_thy"))
+        try:
+            return read_header(answer).name
+        except HeaderUnreadable as exc:
+            raise HeaderUnreadable(f"load_document: {exc}; nothing ran: send a text with a "
+                                   "'theory ... imports ... begin' header, or pass thy_name"
+                                   ) from None
 
     def load_document(self, text: str, thy_name: Optional[str] = None,
                       imports: Optional[List[str]] = None,
@@ -552,8 +559,8 @@ class _Isabelle_Session:
                     thy_name, imports, report, preview_text(text, Logging.COMMAND_PREVIEW_CHARS),
                 )
                 sync_used, flags = False, {}  # flags: the reset path's step (report=false)
-                # The name first, before any backend call: a nameless text must not reset
-                # the session and only then fail, emptying it.
+                # The name first, before the reset (its read changes nothing): a nameless
+                # text must not reset the session and only then fail, emptying it.
                 name = self._document_theory_name(text, thy_name, imports)
                 if not name:
                     raise SessionError(
@@ -561,7 +568,7 @@ class _Isabelle_Session:
                               "or include a 'theory ... imports ... begin' header in text",
                         execution_time=time.time() - start_time)
                 try:
-                    if self._sync_candidate(text, thy_name, imports, report):
+                    if self._sync_candidate(name, imports, report):
                         sync_result = self._sync_document(text, timeout)
                         if sync_result is not None:
                             success, error_message, output = sync_result
@@ -713,11 +720,13 @@ class _Isabelle_Session:
             self._release_request()
 
     def run_diagnostic(self, command: str, timeout: float = Timeouts.COMMAND_DEFAULT) -> SmallStepExecuteResult:
-        """Run a single READ-ONLY diagnostic command (thm, term, find_theorems, print_*, ...)
-        TRANSIENTLY: the backend inserts it, reads its output (waiting at most `timeout`),
-        then discards the edit — script and rollback chain untouched. No subgoals, no
-        command_history entry (a query, not a proof step). The router MUST have validated
-        the command against core.diagnostic_guard first."""
+        """Run a single READ-ONLY diagnostic command (thm, term, find_theorems, print_*, ...),
+        waiting at most `timeout`: `find_theorems` and `find_consts` as Isabelle's query
+        operations of the same name (an overlay, no edit; ``diagnostic_guard.QUERY_OPERATIONS``),
+        every other one TRANSIENTLY: the backend inserts it, reads its output, then discards the
+        edit — script and rollback chain untouched. No subgoals, no command_history entry (a
+        query, not a proof step). The router MUST have validated the command against
+        strict.diagnostic_guard first."""
         self.update_activity()
         self._acquire_request()
         start_time = time.time()
@@ -729,8 +738,10 @@ class _Isabelle_Session:
                     preview_text(command, Logging.COMMAND_PREVIEW_CHARS),
                 )
                 try:
-                    result = self._call_backend(
-                        lambda: self.backend.raw.probe_transient(command, int(timeout * 1000)),
+                    query = is_query_operation(command)
+                    result = self._call_backend(  # the backend is read on its worker
+                        lambda: (self.backend.raw.find_query if query
+                                 else self.backend.raw.probe_transient)(command, int(timeout * 1000)),
                         timeout=timeout + Timeouts.BACKEND_GRACE_S)
                     execution_time = time.time() - start_time
                 except SessionError:

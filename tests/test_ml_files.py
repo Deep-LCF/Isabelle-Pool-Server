@@ -29,7 +29,7 @@ def test_every_query_scala_calls_is_registered_once_by_a_loaded_file():
     registered = [name for f in ml_files() for name in _REGISTERED.findall(f.read_text(encoding="utf-8"))]
     assert len(registered) == len(set(registered))
     assert set(registered) == _scala_queries()
-    assert len(registered) == 12
+    assert len(registered) == 10
 
 
 def test_the_pid_command_is_defined_by_a_loaded_file():
