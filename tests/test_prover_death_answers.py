@@ -154,6 +154,7 @@ def test_a_load_whose_reset_failed_says_why(api: Any, monkeypatch: Any) -> None:
 
     world.reset = reset  # type: ignore[method-assign]
     from server.app.smallstep.session import _Isabelle_Session  # noqa: PLC0415
+    s.backend_used = True  # a used backend: the load resets first
     s.load_document = _Isabelle_Session.load_document.__get__(s)  # the real load: it resets first
     body = api(sm).put(f"{W.U}/document", json={"text": TEXT}, headers=W.LEASE).json()
     assert body.get("error_kind") == "prover_died", body

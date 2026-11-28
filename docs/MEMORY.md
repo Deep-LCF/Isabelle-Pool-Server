@@ -367,7 +367,9 @@ by decision 1, the kill rule below.)
     that ran says `call_ran: true` and that its result was lost with the session, never "nothing
     was done" (its text may be what used the memory).
   - **A reset whose new prover did not start** (a whole-document load, the fill POST's load and
-    the fill job's reloads reset first, inside the hooks): the reset stopped the old prover and
+    the fill job's reloads reset first, inside the hooks, unless the backend is pristine: no call
+    that may change the document reached it since its prover started, so no reset runs and its
+    prover stays the one the hooks watch): the reset stopped the old prover and
     the JVM failed to start the new one, so no prover runs. It is that prover's death, judged by
     the one judge: `prover_died` (200 on a document load, else 404), "the reset's new prover did
     not start", with Isabelle's line, `memory_cause: unknown`, `state: discarded`,

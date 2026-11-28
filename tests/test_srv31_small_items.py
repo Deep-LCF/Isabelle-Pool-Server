@@ -77,7 +77,7 @@ GETTERS = [("open_subgoals", (), "subgoals"), ("local_facts", (), "local_facts")
 def test_every_read_getter_waits_with_a_bound(name: str, args: Any, budget: str) -> None:
     sess, seen = _session(), []  # type: ignore[var-annotated]
 
-    def record(fn: Any, timeout: Any = None) -> Any:
+    def record(fn: Any, timeout: Any = None, reads: bool = False) -> Any:
         seen.append(timeout)
         return "{}" if name in ("command_at_line", "goals_at_line", "hover_at", "definition_at") else []
 
@@ -88,5 +88,5 @@ def test_every_read_getter_waits_with_a_bound(name: str, args: Any, budget: str)
 
 def test_current_thy_waits_with_a_bound() -> None:
     sess, seen = _session(), []  # type: ignore[var-annotated]
-    sess._call_backend = lambda fn, timeout=None: seen.append(timeout) or "T"  # type: ignore[method-assign]  # pylint: disable=protected-access
+    sess._call_backend = lambda fn, timeout=None, reads=False: seen.append(timeout) or "T"  # type: ignore[method-assign]  # pylint: disable=protected-access
     assert sess.current_thy == "T" and seen == [backend_waits.budget_wait_s("subgoals")]

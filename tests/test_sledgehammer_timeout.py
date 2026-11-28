@@ -33,7 +33,7 @@ def test_grace_is_half_the_atp_budget_with_a_30s_floor():
 def _fake_session(capture: dict):
     """Enough of a Session for sledgehammer{,_at}: the backend call is captured
     instead of run, so the wait budget handed to it can be checked."""
-    def _call_backend(fn, timeout=None):
+    def _call_backend(fn, timeout=None, reads=False):
         capture["timeout"] = timeout
         return capture.get("reply")
     return SimpleNamespace(

@@ -35,6 +35,7 @@ def _setup(monkeypatch: Any, reset: Any = None, oom_rises: bool = False) -> Any:
     W.install(monkeypatch, world)
     sm = W.make_manager(FACTS, world)
     s = W.make_session(sm, world)
+    s.backend_used = True  # a used backend: the load resets first
     s.prover.prover_end_state.seen_alive(0)  # seen alive before the call (its pid known)
 
     def start_fails() -> None:  # the old prover stops (rc 0), the new one's start raises
