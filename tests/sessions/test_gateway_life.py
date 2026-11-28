@@ -213,3 +213,19 @@ def test_k18_the_gateway_starts_with_the_uncommit_delay(tmp_path: Any) -> None:
     from server.app.gateway.repl_backend_gateway import gateway_jvm_options  # pylint: disable=import-outside-toplevel
     opts = gateway_jvm_options(tmp_path)
     assert f"-J-XX:ZUncommitDelay={max(1, int(Memory.GATEWAY_UNCOMMIT_DELAY_S))}" in opts
+
+
+def test_the_liveness_answer_is_cached_for_its_window_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The liveness probe's answer is kept ``_ALIVE_PROBE_CACHE_S`` (5 s), then asked again: a
+    gateway that died meanwhile is seen dead within the window's length, never cached for good."""
+    clock = [100.0]
+    monkeypatch.setattr(gateway_life, "time", type("T", (), {"monotonic": lambda: clock[0]}))
+    gw = _FakeGateway(alive=True)
+    life = _bare_manager(gw).gateway_life
+    window = gateway_life.GatewayLife._ALIVE_PROBE_CACHE_S  # pylint: disable=protected-access
+    assert life.alive() is True and gw.probe_calls == 1
+    gw._alive = False  # pylint: disable=protected-access  # it dies
+    clock[0] += window - 0.1
+    assert life.alive() is True and gw.probe_calls == 1  # within the window: the cached answer
+    clock[0] += 0.2
+    assert life.alive() is False and gw.probe_calls == 2  # past it: asked again

@@ -416,3 +416,20 @@ def test_f3_solvers_are_ranked_by_the_sledgehammer_sampler(proc: Path) -> None:
     mgr._lock = threading.Lock()  # pylint: disable=protected-access
     assert mgr.atp.sample_sledgehammer_rss() == 100 * 1024  # the solver's RSS, as before
     assert _adj(proc, SOLVER_PID) == 1000 and _adj(proc, 70031) == 0
+
+
+def test_the_sampler_leaves_the_pools_known_provers_to_their_sessions_rank(proc: Path) -> None:
+    """The ATP sample walks the gateway's tree without the provers the pool knows
+    (``SessionManager.prover_pids``): a leased session's prover keeps its session's value, and only
+    a prover no session knows gets the no-lease value with the solvers'."""
+    mgr = SessionManager()
+    mgr.gateway = type("G", (), {"process": type("P", (), {"pid": GW})()})()
+    held = _Sess(PROVER_A, leased=True)
+    mgr._lru = {"a": held}  # pylint: disable=protected-access
+    mgr._lock = threading.Lock()  # pylint: disable=protected-access
+    oom_ranking.rank_session(held)  # leased and idle: 500
+    leased_value = _adj(proc, PROVER_A)
+    assert mgr.prover_pids() == [PROVER_A]
+    assert mgr.atp.sample_sledgehammer_rss() == 100 * 1024
+    assert _adj(proc, PROVER_A) == leased_value == 500  # left out of the walk: not 800
+    assert _adj(proc, PROVER_B) == 800 and _adj(proc, SOLVER_PID) == 1000

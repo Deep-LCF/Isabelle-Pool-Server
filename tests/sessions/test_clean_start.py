@@ -297,3 +297,22 @@ def test_cr2_the_load_still_says_it_starts_fresh(monkeypatch) -> None:
     s = _swept(monkeypatch)
     out = s.load_document(_DOC_V1, report=True).output
     assert "ISABELLE_KEEP_MAX_S" in out and "this load starts fresh" in out, out
+
+
+def test_a_lease_that_ended_without_the_release_hands_no_job_to_the_next_holder(world: Any) -> None:
+    """The clear at acquire (``clean_start.new_lease``) forgets the previous holder's fill job
+    itself: behind the release's own forget, it is what keeps a lease that ended another way (here
+    dropped on the session directly) from handing its job to the next holder."""
+    sm, sess = world
+    with TestClient(app, raise_server_exceptions=False) as client:
+        a = _acquire(client)
+        sid = a["session_id"]
+        assert _fill_and_wait(client, sid, a["lease_id"], A_TEXT)["status"] == "done"
+        sess.release_lease()  # the lease ends, the release's forget does not run
+        assert sm.fill.fill_job(sid) is not None
+        b = _acquire(client)
+        assert b["session_id"] == sid and b["reused"] is True
+        assert sm.fill.fill_job(sid) is None  # forgotten at acquire
+        got = client.get(f"/api/v1/sessions/{sid}/fill_sorries",
+                         headers={"X-Lease-Id": b["lease_id"]})
+        assert got.status_code == 404 and got.json()["error"] == "no_fill_job"
