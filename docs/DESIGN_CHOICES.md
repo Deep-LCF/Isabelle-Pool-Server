@@ -609,9 +609,10 @@ stale as before. During a build of the same heap Isabelle's `-n` answers exit 1 
 cleared the session's record at its start), and IPS answers "is still building" from the pool's status, as
 before. **Given up:** one JVM per session start on a project heap (`-n` median 3.47 s on a current heap, 3.55 s
 on a stale one; a start on a current heap 7.9–9.8 s, was 4.5–6.5 s), also for an `acquire` that reuses an idle
-session (3.6 s, was 0.0 s). Known limits: after a rebuild for one of these changes the fingerprint, and so the pool key,
-is the same, and an `acquire` can hand out an idle session started on the old image (SRV-129, open); a change
-made between the check and the session start is still rebuilt by Isabelle's session start inside the gateway.
+session (3.6 s, was 0.0 s). The sessions' pool key holds the heap's build time
+(`built_at`), so after a rebuild no idle session started on the old image matches, and an `acquire` starts a new
+one on the new image (the owner's (a), 2026-11-28; SRV-129). Known limit: a change made between the check and the
+session start is still rebuilt by Isabelle's session start inside the gateway.
 
 ---
 

@@ -54,7 +54,9 @@ async def _resolve_heap_for_session(heap_pool, task_group: str, heap_session: Op
         f"{entry['session_name']}.{Path(f['path']).stem}"
         for f in entry.get("theory_files", [])
     ]
-    dependency_extra = f"{task_group}:{entry['fingerprint']}"
+    # the build's time too: after a rebuild, an idle session started on the old image (the old
+    # code) never matches, so an acquire starts a new one
+    dependency_extra = f"{task_group}:{entry['fingerprint']}:{entry.get('built_at')}"
     return theories, entry["session_name"], [entry["root_dir"]], dependency_extra
 
 

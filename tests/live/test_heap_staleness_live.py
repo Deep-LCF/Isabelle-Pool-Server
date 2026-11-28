@@ -330,7 +330,7 @@ def test_an_edited_ml_file_marks_the_heap_stale_until_its_rebuild(
         h.note("rebuild_ml", **h.build(project))
         acquired, again = h.start(project, SESSION, route="acquire", probe=_sees(_ml_is(2)),
                                   keep=True)
-        h.note("acquire_after_rebuild_ml", **acquired)  # reused: the old image's session?
+        h.note("acquire_after_rebuild_ml", **acquired)  # a new session on the rebuilt image
         if again is not None:
             again.close_session()
         h.note("start_after_rebuild_ml", **h.start(project, SESSION, probe=_sees(_ml_is(2)))[0])
@@ -341,6 +341,8 @@ def test_an_edited_ml_file_marks_the_heap_stale_until_its_rebuild(
     assert h.row("build")["heap_status"] == "ready"
     _assert_stale_then_current(h, "ml")
     assert _stale(h.row("acquire_after_ml")), h.row("acquire_after_ml")
+    rebuilt = h.row("acquire_after_rebuild_ml")  # the old image's idle session is not reused
+    assert rebuilt["status"] == 200 and rebuilt["reused"] is not True and rebuilt.get("probe") is True, rebuilt
 
 
 def test_a_check_while_a_build_of_the_same_heap_runs_never_reads_ready(
