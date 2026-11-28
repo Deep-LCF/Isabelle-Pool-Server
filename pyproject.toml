@@ -37,7 +37,7 @@ dev = [
     "isort",
     "black",
     "mypy",
-    # The layering gate (tests/test_import_layers.py; [tool.importlinter] below), pinned.
+    # The layering gate (tests/repo/test_import_layers.py; [tool.importlinter] below), pinned.
     # 2.16 is the last release from the original repository (2.17 moved it; PyPI flags the
     # change of provenance) and grimp 3.19 the version it was tested with.
     "import-linter==2.16",
@@ -51,7 +51,7 @@ include-package-data = true
 
 # The async client is its own distribution (client/pyproject.toml,
 # `pip install -e ./client`) and must stay independent of the server; the MCP
-# servers depend on the client only (tests/test_dependency_rules.py).
+# servers depend on the client only (tests/repo/test_dependency_rules.py).
 [tool.setuptools.packages.find]
 include = ["server*"]
 
@@ -88,8 +88,8 @@ source = ["server", "client"]
 testpaths = ["tests"]
 addopts = ""
 
-# The import gates (tests/test_import_layers.py runs them; Import Linter, pinned above).
-# The package boundaries of tests/test_dependency_rules.py, and the server's layers: a module
+# The import gates (tests/repo/test_import_layers.py runs them; Import Linter, pinned above).
+# The package boundaries of tests/repo/test_dependency_rules.py, and the server's layers: a module
 # imports only from its own layer and the layers below it. `:` joins the modules of one
 # component (they may import each other). Until a component is a package of its own, its layer
 # names its modules. Every product module is in a layer (the test checks it).

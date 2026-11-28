@@ -29,7 +29,7 @@ if [ "${1:-}" = "--record" ]; then
   PIN="$(python3 "$ROOT/tests/ml_harness/ml_template.py" pin)"  # the base theory, every ML file
   { echo "$PIN"; echo "$OUT"; } > "$ROOT/tests/fixtures/sorry_check_record.txt"
   # the real answers of the rows in the server's mode, as the JSON Scala makes of them
-  # (Document_Utils.fill_check_at_command_json; tests/test_sorry_check_record.py checks the copy)
+  # (Document_Utils.fill_check_at_command_json; tests/sorry_check/test_sorry_check_record.py checks the copy)
   python3 - "$ROOT" <<'EOF'
 import json, re, sys
 from pathlib import Path

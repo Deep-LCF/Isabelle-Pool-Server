@@ -250,7 +250,7 @@ fit because the SessionManager is deliberately a single-process singleton owning
 coroutine used to call the synchronous `close_session`, the settle-sleeping memory relief and
 the gateway probe/recovery inline; `/readyz` and `/` ran the (5 s-cached) probe inline too.
 All of them now go through `asyncio.to_thread` (`Sweep.cleanup_once`), and
-`tests/test_cleanup_offloop.py` measures loop gaps during a sweep so the rule cannot regress
+`tests/sessions/test_sweep.py` measures loop gaps during a sweep so the rule cannot regress
 silently. `/metrics` never needed it: the instrumentator's endpoint is a sync `def`, which
 FastAPI runs in the threadpool.
 
@@ -747,7 +747,7 @@ schemas cost tokens on every round — mitigated by keeping per-call outputs ter
 *Mechanics (bitten twice, 2026-09-30 and 2026-10-17):* only a string LITERAL as the first
 statement is a docstring — `"""text""" + CONST` is an expression and FastMCP ships the tool with
 an empty description; append notes inside the literal (or set `__doc__` in a decorator, as
-`synced_tool` does). `tests/test_mcp_tools_smoke.py` guards this in-container.
+`synced_tool` does). `tests/mcp/common/test_tools.py` guards this in-container.
 
 ### 2.9 The LSP-like file-sync MCP: a second server for file-editing agents (2026-08 →)
 
