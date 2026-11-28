@@ -1,26 +1,64 @@
-"""SRV-28 (round 3, U7; IR-8): a poisoned session (a Py4J network error during a call,
-REPL-23) is discarded whichever route meets the error, and the answer says why: 404 with
-``error_kind: session_poisoned``. Before, only the routes with the memory hooks discarded;
-elsewhere the caller got 404 "discarded" while the session stayed in the pool. The callers
-without a request (the fill job, a fill sibling, the kept-run sweep) discard too."""
+"""A Py4J network error poisons the session (``gateway/backend_waits.py``): the call is refused and
+every route, the sweep and the release discard the session, which is never handed out again."""
 
 from __future__ import annotations
 
 import asyncio
 import concurrent.futures
 import threading
+from types import SimpleNamespace
 from typing import Any, List
 
 import py4j.protocol
 import pytest
 
-from server.app.errors import SessionPoisoned
-from server.app.main import app
+from server.app.errors import ERROR_KIND_SESSION_POISONED, SessionPoisoned
+from server.app.gateway import backend_waits as bw
 from server.app.gateway.backend_waits import discard_if_poisoned
-from server.app.errors import ERROR_KIND_SESSION_POISONED
+from server.app.main import app
 
-from tests.test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness + fixture)
-from tests.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
+from tests.test_memory_api import LEASE, SID, _Manager, _session, api  # noqa: F401  (fixture)
+
+
+# REPL-23 (decision D11, with A4): a Py4J network error poisons the session (refused,
+# discarded, error_kind session_poisoned, next call 404); request timeouts are capped; the
+# Py4J read timeout is derived from the CONFIGURED budgets and outlasts every one of them.
+
+def test_a_py4j_network_error_poisons_and_refuses() -> None:
+    fut: concurrent.futures.Future = concurrent.futures.Future()
+    fut.set_exception(py4j.protocol.Py4JNetworkError("Answer from Java side is empty"))
+    session = SimpleNamespace(poisoned=False)
+    backend = SimpleNamespace(submit=lambda fn: fut)
+    with pytest.raises(SessionPoisoned):
+        bw.call_backend(backend, "s", lambda: None, timeout=1, session=session)  # type: ignore[arg-type]
+    assert session.poisoned is True
+    with pytest.raises(SessionPoisoned):  # refused before any submit
+        bw.call_backend(SimpleNamespace(submit=lambda fn: pytest.fail("submitted")), "s",
+                        lambda: None, timeout=1, session=session)  # type: ignore[arg-type]
+
+
+def test_the_route_discards_a_poisoned_session_and_the_next_call_is_404(api):  # noqa: F811
+    s = _session()
+
+    def boom(*a, **kw):
+        s.poisoned = True
+        raise SessionPoisoned(bw.POISONED_TEXT)
+
+    s.execute_command = boom  # type: ignore[method-assign]
+    mgr = _Manager(s)
+    c = api(mgr)
+    body = c.post(f"/api/v1/sessions/{SID}/commands", json={"command": "by simp"}, headers=LEASE).json()
+    assert body["success"] is False and body["error_kind"] == "session_poisoned"
+    assert "state is unknown" in body["error"] and mgr.discarded == [SID]
+    nxt = c.post(f"/api/v1/sessions/{SID}/commands", json={"command": "by simp"}, headers=LEASE)
+    assert nxt.status_code == 404
+
+
+# SRV-28 (round 3, U7; IR-8): a poisoned session (a Py4J network error during a call,
+# REPL-23) is discarded whichever route meets the error, and the answer says why: 404 with
+# ``error_kind: session_poisoned``. Before, only the routes with the memory hooks discarded;
+# elsewhere the caller got 404 "discarded" while the session stayed in the pool. The callers
+# without a request (the fill job, a fill sibling, the kept-run sweep) discard too.
 
 READ_ROUTES = [("get", "state", None), ("get", "subgoals", None), ("get", "facts/local", None),
                ("get", "facts/global", None), ("get", "source", None),

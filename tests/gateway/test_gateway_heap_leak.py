@@ -55,7 +55,7 @@ def _check_nothing_retained(report, scenario):
 )
 def test_ended_backends_leave_nothing(scenario):
     sys.path.insert(0, os.path.dirname(__file__))
-    from tests import gateway_leak_probe as probe
+    from tests.gateway import gateway_leak_probe as probe
 
     report = probe.run(cycles=3, scenarios=[scenario], lemmas=100, settle=3.0, drain=45.0)
     _check_nothing_retained(report, scenario)
@@ -126,7 +126,7 @@ def test_is_alive_logs_why_the_gateway_is_dead(caplog):
 
 def _scala_gateway_methods() -> set:
     """The public method names of the Scala object ReplBackendGateway in this checkout."""
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[2]
     paths = list((root / "server/repl/src/main/scala").rglob("repl_backend_gateway.scala"))
     assert len(paths) == 1, paths
     src = paths[0].read_text(encoding="utf-8")

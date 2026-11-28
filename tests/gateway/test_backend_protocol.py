@@ -24,7 +24,7 @@ import re
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 SCALA_DIR = ROOT / "server" / "repl" / "src" / "main" / "scala" / "repl"
 PROTOCOL_FILE = ROOT / "server" / "app" / "gateway" / "repl_backend_gateway.py"
 

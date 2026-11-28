@@ -21,7 +21,7 @@ from server.app.gateway.thy_init import DEFAULT_IMPORTS, DEFAULT_THEORY, Success
 from server.app.sessions.session_manager import SessionManager
 from tests.ml_harness.ml_template import ml_files, ml_paths
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = ROOT / "server/repl/thys/init.thy"
 
 
