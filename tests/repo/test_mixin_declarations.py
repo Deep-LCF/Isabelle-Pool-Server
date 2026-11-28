@@ -26,7 +26,7 @@ import re
 from pathlib import Path
 from typing import Iterator, Tuple
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = ("server", "client", "mcp_servers")
 MIXIN = re.compile(r".*[Mm]ixin")
 BASELINE = set((Path(__file__).parent / "baseline_mixin_xrefs.txt").read_text(

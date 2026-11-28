@@ -1,4 +1,4 @@
-"""The removal gate derived from a commit range's own deletions (``test_memory_round_removed.py``).
+"""The removal gate derived from a commit range's own deletions (``test_removed_names.py``).
 
 ``derive(repo, ranges)``: for each range ``base..head`` (``head`` may be ``WORKTREE``), every
 definition of a product module (``server``, ``mcp_servers``, ``client``) that the range removed
@@ -18,10 +18,10 @@ the committed ``removed_names_derived.json``.
 Residual (by design): a removed name under another name (an alias of a different name), a gone
 name outside its old module (generic words such as ``died`` or ``noted`` stay free elsewhere), a
 dunder, a method called on an untyped receiver (``watch.begin()``), a paraphrase of a removed rule
-and a removed behaviour. The hand list of ``test_memory_round_removed.py`` holds the wordings; the
+and a removed behaviour. The hand list of ``test_removed_names.py`` holds the wordings; the
 tests hold the behaviours.
 
-usage: python -I tests/removed_gate.py derive <base>..<head> [<base>..<head> ...] > <out.json>
+usage: python -I tests/repo/removed_gate.py derive <base>..<head> [<base>..<head> ...] > <out.json>
 """
 from __future__ import annotations
 
@@ -223,7 +223,7 @@ def check(root: Path, derived: Dict[str, object]) -> List[Tuple[str, int, str]]:
 
 def main() -> None:
     if sys.argv[1] == "derive":
-        repo = Path(__file__).resolve().parents[1]
+        repo = Path(__file__).resolve().parents[2]
         print(json.dumps(derive(repo, sys.argv[2:]), indent=1))
     else:
         raise SystemExit(__doc__)

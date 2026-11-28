@@ -11,7 +11,7 @@ import ast
 from pathlib import Path
 from typing import Set
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 RECEIVERS = {"self", "session", "sess", "held", "s", "manager", "session_manager", "sm", "host",
              "self.host", "self.pool", "self.session", "self._manager", "self.manager", "pool",
              "sib", "job.session"}

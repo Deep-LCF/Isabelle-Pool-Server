@@ -17,7 +17,7 @@ from typing import List
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 PYPROJECT = ROOT / "pyproject.toml"
 #: The product Python the layers contract covers (directory, its module prefix).
 PRODUCT = [(ROOT / "server" / "app", "server.app")]

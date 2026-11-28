@@ -21,7 +21,7 @@ from server.app.api.v1.answers import exception_answer
 from server.app.errors import Refused, Retry, SessionError, State
 from server.app.heaps.heap_errors import HeapPoolError
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 SERVER = ROOT / "server" / "app"
 ANSWERS = SERVER / "api" / "v1" / "answers.py"
 PARTS = ("error_word", "state", "retry")

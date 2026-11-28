@@ -15,7 +15,7 @@ from pathlib import Path
 
 from tests.ml_harness.ml_template import ml_files
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SCALA = ROOT / "server/repl/src/main/scala"
 _REGISTERED = re.compile(r'Query_Operation\.register \{name = "(isabelle_pool_server_[a-z_]+)"')
 

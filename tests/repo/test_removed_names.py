@@ -18,9 +18,9 @@ import re
 from pathlib import Path
 from typing import Iterator, List, Tuple
 
-from tests import removed_gate
+from tests.repo import removed_gate
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DERIVED = json.loads((Path(__file__).parent / "removed_names_derived.json").read_text(
     encoding="utf-8"))
 

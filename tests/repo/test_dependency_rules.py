@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 # package dir -> import roots it must never touch
 _MCP_PKGS = {"mcp_servers", "mcp"}
