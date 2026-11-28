@@ -12,7 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from deploy import env_example
-from tests.test_settings import _start
+from tests.core.test_settings import _start
 
 LINE = re.compile(r"^(#?)(ISABELLE_[A-Z0-9_]+)=(.*)$")
 

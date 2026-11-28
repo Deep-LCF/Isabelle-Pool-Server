@@ -273,6 +273,6 @@ def test_the_mcp_setting_is_read_from_the_environment(prefix: str) -> None:
     mod = "mcp_servers.lsp.config" if prefix.endswith("LSP_") else "mcp_servers.stepwise.config"
     out = subprocess.run([sys.executable, "-c", f"from {mod} import Config; print(Config.SERVER_UDS)"],
                          env={**os.environ, prefix + "SERVER_UDS": "/run/ips/ips.sock",
-                              "PYTHONPATH": str(Path(__file__).resolve().parents[1])},
+                              "PYTHONPATH": str(Path(__file__).resolve().parents[2])},
                          capture_output=True, text=True, timeout=60, check=True)
     assert out.stdout.strip() == "/run/ips/ips.sock"

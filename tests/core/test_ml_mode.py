@@ -16,7 +16,7 @@ from server.app.api.v1.routes import health
 from server.app.api.v1.schemas.execution_models import ChunkVerifyResponse, CommandResponse
 from server.app.core.config import Server
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_permissive_is_the_default() -> None:

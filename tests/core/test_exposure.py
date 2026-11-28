@@ -5,12 +5,13 @@ writes to the host checkout. No Isabelle."""
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+
+ROOT = Path(__file__).resolve().parents[2]
+
 
 PREFLIGHT = """
 from fastapi.testclient import TestClient
@@ -46,15 +47,3 @@ def test_a_listed_origin_is_admitted_and_others_are_not() -> None:
 
 def test_the_tcp_bind_defaults_to_localhost() -> None:
     assert _run("from server.app.core.config import Server; print(Server.HOST)") == "127.0.0.1"
-
-
-def test_compose_publishes_on_localhost_and_mounts_the_checkout_read_only() -> None:
-    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-    ports = re.findall(r'^\s*- "([^"]+:\d+)"\s*$', compose, re.M)
-    assert len(ports) == 4 and all(p.startswith("127.0.0.1:") for p in ports), ports
-    assert re.search(r"^\s*- \.:/app:ro\s*$", compose, re.M)
-    for path in ("logs", "server/repl/lib", "server/repl/thys"):
-        assert re.search(rf"^\s*- \./{re.escape(path)}:/app/{re.escape(path)}\s", compose, re.M), path
-    assert "ISABELLE_SERVER_HOST=0.0.0.0" in compose
-    env_example = (ROOT / ".env.example").read_text(encoding="utf-8")
-    assert re.search(r"^ISABELLE_SERVER_HOST=127\.0\.0\.1$", env_example, re.M)

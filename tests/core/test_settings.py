@@ -26,7 +26,7 @@ from server.app.core.config import (
     TimeoutSettings,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SCALA = ROOT / "server/repl/src/main/scala/repl"
 
 

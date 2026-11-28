@@ -16,7 +16,7 @@ from server.app.core import isabelle_env
 from server.app.bigstep.build_verify import BuildVerifier
 from server.app.heaps.heap_pool import HeapPool
 
-SCALA = Path(__file__).resolve().parents[1] / "server/repl/src/main/scala/repl"
+SCALA = Path(__file__).resolve().parents[2] / "server/repl/src/main/scala/repl"
 
 
 @pytest.fixture
