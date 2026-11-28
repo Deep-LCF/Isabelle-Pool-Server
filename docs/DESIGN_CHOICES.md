@@ -508,6 +508,33 @@ document (a call added later would skip a needed reset); a flag in the JVM. **Gi
 sees but time; two glued header edits that the incremental path applied before (with `thy_name`, `beginlemma
 …` read `success: true`) now take the reset path and answer as the same text on a fresh session (SRV-125).
 
+### 1.19 A killed big-step build: the build tool's exit code and the sessions' kill rule (2026-11-28, round 7a)
+
+*The rule as it is now, with its reason, is stated in `docs/MEMORY.md` §7; this section keeps the choice's
+history.*
+
+**Old:** a failed build was a memory error when the build tool exited by signal 9 (137 or −9) or when
+Isabelle's build log database recorded return code 137 for the build's session (an SQLite read of
+`<heaps>/<ML_IDENTIFIER>/log/<session>.db`), and every such kill answered 503 `memory_pressure`, scope
+`container`, whoever sent the signal. **Chosen** (owner, sheet 2.6 (a) and the big-step kill rule (a),
+2026-11-27): the build tool's own exit code alone says "killed" (the database read and its setting
+`ISABELLE_HEAPS` are gone), and the build follows the sessions' kill rule (§2.11, decision 1): the
+container's OOM-kill count is read when the build's process starts and when it ends; a kill while it rose
+answers 503 `memory_pressure` as before, a kill while it did not rise, or with no count to compare, the new
+503 `build_killed` (`state: unchanged`, `retry: unknown`, `killed_by: signal_9`, `memory_cause: unknown`),
+in the sessions' words (`prover_judge.kill_words`); both MCP servers word it. The premise was settled live
+first, on the code before the change: a looping build on the HOL image, its prover killed by hand, answered
+with the build tool's exit by signal 9, not the database's record (Isabelle's build tool exits with the
+largest return code of its sessions, and a killed session keeps 137). **Alternatives:** keep the database
+read (b), which repeats the exit code; keep every kill a memory error. **Why:** Kubernetes, Docker and
+systemd never set a memory cause from exit code 137 alone, and the sessions already follow that rule; one
+rule keeps both answers in the same words and fields. **The time limit** (sheet 2.6 (d)): IPS's own kill at
+the request's deadline stays the build's only time limit; Isabelle's build `timeout` option is not passed,
+since its timer starts only after the JVM and the session setup and so cannot keep the request's deadline
+(it would add a guessed start margin and remove nothing). **Given up:** a build whose prover was killed
+while the build tool itself ended another way is a failed build, not a kill (a known limit,
+`docs/MEMORY.md` §8).
+
 ---
 
 ## 2. MCP server — agent-facing design
