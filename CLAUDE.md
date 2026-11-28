@@ -201,8 +201,8 @@ container first):
 pytest                       # whole suite
 pytest tests/test_mcp_lsp_server.py -q
 ```
-The tests that read `/proc` (the process trees, the prover's dying records) run only on Linux and
-are skipped on a Mac, so **every round's gates include one run of the unit suite in the container**
+The tests that read `/proc` (a prover's start time and dying records, `server/app/core/procfs.py`) run
+only on Linux and are skipped on a Mac (the process-tree tests, through psutil, run on both), so **every round's gates include one run of the unit suite in the container**
 beside the host run (owner, 2026-11-27; about 3 minutes; the container runs it as root):
 `docker exec isabelle-pool-server bash -lc 'cd /app && PYTHONDONTWRITEBYTECODE=1 python -m pytest -q -p no:cacheprovider --ignore=tests/live'`.
 One of them is a repository gate, not a feature test: `tests/test_dependency_rules.py`
@@ -508,7 +508,7 @@ Session caching can be enabled to reuse initialized sessions for the same import
 
 **pip install -e . fails with dependency issues**
 - Ensure pip is upgraded: pip install --upgrade pip.
-- Runtime deps (pyproject.toml): fastapi[standard] (brings uvicorn, httpx, watchfiles), py4j, prometheus-client, prometheus-fastapi-instrumentator, pydantic-settings (>=2.14,<3; 2.14 runs on Python 3.10, later releases need 3.11).
+- Runtime deps (pyproject.toml): fastapi[standard] (brings uvicorn, httpx, watchfiles), py4j, prometheus-client, prometheus-fastapi-instrumentator, psutil (>=7.2.2,<8; the process trees), pydantic-settings (>=2.14,<3; 2.14 runs on Python 3.10, later releases need 3.11).
 - Extras: `mcp` (`mcp>=1.14.1,<2` — mcp 2.0 removed `mcp.server.fastmcp`; older versions do not pass `Optional[Context]` to a tool, MCP-2), `dev` (pytest, black, isort, pylint, mypy, pre-commit).
 
 ## File Structure Summary
@@ -545,7 +545,9 @@ repo_root/
 │       │   ├── metrics.py         # Prometheus counters/gauges
 │       │   ├── validate.py        # names and paths a request carries: safe names, import names, heap roots (422)
 │       │   ├── budgets.py         # wall budgets: sledgehammer, the fill probe and check, import coverage, kept runs
-│       │   └── process_tree.py    # /proc process trees (descendants, groups, markers, kills)
+│       │   ├── process_tree.py    # the process table through psutil (trees, markers, RSS, kills)
+│       │   └── procfs.py          # the Linux /proc records psutil lacks (stat in one read, SigPnd/ShdPnd,
+│       │                          #   oom_score_adj, meminfo, own cgroup)
 │       ├── gateway/
 │       │   ├── repl_backend_gateway.py  # spawns the gateway JVM, the Py4J bridge, the Protocols of the wire
 │       │   ├── thy_init.py        # wrapper theories for import sets
