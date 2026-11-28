@@ -253,15 +253,17 @@ is the work's own:
 - *a session's prover:* from its last sighting alive to its end (§8, the judge's step 3);
 - *a big-step build* (`server/app/memory/build_memory.py`): the count is read when the build's
   process starts and when it ends, and the kill is the build tool's own exit code, 137 (or −9, as
-  Python reports a signal). Isabelle's build tool exits with the largest return code of its
-  sessions, and a session whose prover was killed keeps 137 (checked live: a looping build whose
-  prover was killed by hand answered with the build's exit by signal 9). A build killed while the
+  Python reports a signal). Big-step's build tool is the component's `ips_process_theories`
+  (Isabelle's `process_theories`, round 7b), which exits with its build's return code, the largest
+  return code of its sessions, and a session whose prover was killed keeps 137 (checked live, before
+  and after the switch to `process_theories`: a looping build whose prover was killed by hand
+  answered with the build's exit by signal 9). A build killed while the
   count rose answers 503 `memory_pressure` (`state: unchanged`, `retry: unknown`, `memory_scope:
   container`); one killed while it did not rise, or with no count to compare, answers 503
   `build_killed` (`state: unchanged`, `retry: unknown`, `killed_by: signal_9`, `memory_cause:
   unknown`): no verdict on the text, and no memory error. No build log is read, neither its text
   nor Isabelle's build log database, whose record of the session's return code repeats the exit
-  code.
+  code (and which `process_theories` deletes with its private folder).
 
 The known limits are the sessions' (§8): the count is container-wide, so a rise names the
 container, not the build or the prover; and a native install without its own cgroup has no count,
@@ -514,7 +516,7 @@ by decision 1, the kill rule below.)
   - a big-step build whose prover was killed while the build tool itself ended another way (by
     reading, it exits with the largest return code of its sessions, so this needs a failure of
     the tool's own) is a failed build with its own `retry`: Isabelle's build log database, which
-    would record the session's 137, is not read (§7);
+    would record the session's 137, is not read, and `process_theories` deletes it (§7);
   - **the permissive mode's forged Poly/ML words**: a theory's own ML can print Poly/ML's words on
     its prover's stderr (where a theory can forge its verdict anyway): a line printed in the call
     reads as that call's memory error, and printed exit words read as a memory death when the
