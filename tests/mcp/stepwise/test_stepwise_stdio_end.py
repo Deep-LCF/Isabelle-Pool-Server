@@ -20,8 +20,8 @@ import sys
 
 import httpx
 import pytest
-from tests.test_isolation_round2_mcp import _StepwiseFake
-from tests.test_round2_fixes_mcp import _Ctx, _Sess
+from tests.mcp.common.test_connections import _StepwiseFake
+from tests.mcp.common.test_stdio_end import _Ctx, _Sess
 
 pytest.importorskip("mcp")
 CHILD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp_stdio_child_stepwise.py")

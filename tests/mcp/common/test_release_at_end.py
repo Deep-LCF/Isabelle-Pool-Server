@@ -24,10 +24,10 @@ from typing import Any, Dict, List
 
 import httpx
 import pytest
-from tests.test_isolation_round2_mcp import _StepwiseFake, _start_job
-from tests.test_isolation_round_mcp import _clear, _thy
-from tests.test_round2_fixes3_mcp_c1 import GONE, _Died200, _err
-from tests.test_round2_fixes_mcp import _Ctx, _Sess
+from tests.mcp.common.test_connections import _StepwiseFake, _start_job
+from tests.mcp.lsp.test_lsp_connections import _clear, _thy
+from tests.mcp.common.test_lost_sessions import GONE, _Died200, _err
+from tests.mcp.common.test_stdio_end import _Ctx, _Sess
 
 pytest.importorskip("mcp")
 

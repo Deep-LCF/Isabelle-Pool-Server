@@ -17,6 +17,7 @@ The contract (``claude-work/2026-11-24-impl-round2-fixes6/CONTRACT.md`` §2–§
 
 The server side is another helper's: the bodies here are built as the contract says (and through
 the server's own ``sledgehammer_resting`` where it exists). Fakes only: no server."""
+
 from __future__ import annotations
 
 import asyncio
@@ -31,12 +32,27 @@ import pytest
 pytest.importorskip("mcp")
 
 from mcp_servers.common import proof_search  # noqa: E402  (after the mcp check)
-from mcp_servers.lsp import fill_tools  # noqa: E402
+from mcp_servers.lsp import fill_advice, fill_tools  # noqa: E402
+from server.app.automation import sledgehammer_results  # noqa: E402
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-# The fields the contract removed (§3, §4): the MCP reads none of them.
 from tests.fill.test_fill_row_model import REMOVED_ROW_FIELDS  # noqa: E402  (the one list, RMV8-6)
+from tests.sorry_check.test_fill_lemmas import (  # noqa: E402
+    FINAL,
+    TWO,
+    TWO_CMDS,
+    Sess,
+    clean,
+    hammer,
+    run_job,
+)
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+
+
 REMOVED_WORDS = REMOVED_ROW_FIELDS + ("awaiting_check", "assumptions")
+
+
 CALL_AGAIN = "call isabelle_fill_sorries again"
 
 
@@ -367,7 +383,7 @@ def test_a5_the_tool_result_keys_include_the_lemmas():
 def test_a5_the_lsp_tool_returns_the_lemma_verdicts(tmp_path):
     """Through the tool: isabelle_fill_sorries returns the server's ``lemmas`` with the advice."""
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
-    from tests.test_isolation_round_mcp import LspFake, _clear, _thy  # pylint: disable=import-outside-toplevel
+    from tests.mcp.lsp.test_lsp_connections import LspFake, _clear, _thy  # pylint: disable=import-outside-toplevel
     done = _body([_row(2, "proved")], lemmas=[_lemma("a", 2, "rests_on_sorry", sorry_lines=[3])])
 
     class _Fake(LspFake):
@@ -386,3 +402,141 @@ def test_a5_the_lsp_tool_returns_the_lemma_verdicts(tmp_path):
     finally:
         _clear(pool)
         pool._client = saved  # pylint: disable=protected-access
+
+
+# The seventh round, MCP side (owner D2, 2026-11-24): a row whose proof rests on a lemma this job
+# proved (its hole filled, its verdict `proved` after the final load) is told so: the next job can use
+# it. A lemma still resting on sorry keeps "prove those first".
+
+def test_a_row_resting_on_a_lemma_this_job_proved_is_told_to_call_again():
+    body = _body([_row(2, "proved", method="by simp"),
+                  _row(5, "rests_on_sorry", rests_on=["x"], reason="it rests on x, which still contains sorry")],
+                 lemmas=[_lemma("x", 1, "proved"), _lemma("s", 4, "rests_on_sorry", sorry_lines=[5])])
+    advice = _advice(body)
+    (line,) = [a for a in advice if a.startswith("A proof was found for line(s) [5]")]
+    assert "this job proved x" in line and "call isabelle_fill_sorries again" in line
+    assert "Prove those first" not in line
+
+
+def test_a_row_resting_on_a_lemma_still_sorry_keeps_prove_those_first():
+    body = _body([_row(5, "rests_on_sorry", rests_on=["bad"], reason="it rests on bad")],
+                 lemmas=[_lemma("bad", 1, "rests_on_sorry", sorry_lines=[1]),
+                         _lemma("s", 4, "rests_on_sorry", sorry_lines=[5])])
+    (line,) = [a for a in _advice(body) if a.startswith("A proof was found for line(s) [5]")]
+    assert "Prove those first" in line and "this job proved" not in line
+
+
+def test_both_kinds_in_one_job_get_both_lines():
+    body = _body([_row(5, "rests_on_sorry", rests_on=["x", "bad"], reason="it rests on x, bad")],
+                 lemmas=[_lemma("x", 1, "proved"), _lemma("bad", 2, "rests_on_sorry", sorry_lines=[2]),
+                         _lemma("s", 4, "rests_on_sorry", sorry_lines=[5])])
+    text = " ".join(_advice(body))
+    assert "this job proved x" in text and "bad, which still contain(s) sorry" in text
+
+
+# ---- item 10, MCPREC8-10: two key lines with no test that failed -------------------------------------
+
+
+def test_a_memory_ended_job_with_lemmas_null_has_one_memory_line() -> None:
+    """A5-l12: the lemma line already words the memory end, so the job's memory-stop line is not
+    added a second time."""
+    body = _body([_row(3, "proved")], lemmas=None, final_status="not_run", cause="memory_error",
+                 stopped_by="memory_error")
+    advice = _advice(body)
+    assert sum("memory" in a and "isabelle_memory_status" in a for a in advice) == 1, advice
+
+
+def test_a_clean_suggestion_that_begins_as_a_resting_one_stays_offered() -> None:
+    """P-5: `by simp_all` is clean; `by simp` rests on sorry and is a prefix of it. Only the resting
+    one leaves the printed lists: the match is exact, never a prefix."""
+    from mcp_servers.common import proof_search  # pylint: disable=import-outside-toplevel
+    body = {"suggestions": ["by simp", "by simp_all"],
+            "results": ["Try this: by simp (3 ms)", "Try this: by simp_all (4 ms)"],
+            "rests_on_sorry": [{"method": "by simp", "lemmas": ["bad"], "reason": "rests on bad"}]}
+    out = proof_search.sledgehammer_answer(body)
+    assert out["suggestions"] == ["by simp_all"]
+    assert out["results"] == ["Try this: by simp_all (4 ms)"]
+
+
+# ---- item 10, MCPREC8-4 / MCPREC8-5: `lemmas: null` worded by the status; no "call again" after a memory end
+
+
+def test_lemmas_null_after_a_load_that_ran_does_not_say_it_did_not_run() -> None:
+    ran = _advice(_body([_row(3, "proved")], lemmas=None, final_status="confirmed", cause="late_proof"))
+    (line,) = [a for a in ran if a.startswith("The lemmas of patched_text were not checked")]
+    assert "did not run" not in line and "gave no lemma verdict" in line
+    not_run = _advice(_body([_row(3, "proved")], lemmas=None, final_status="not_run", cause="max_total_s"))
+    (line,) = [a for a in not_run if a.startswith("The lemmas of patched_text were not checked")]
+    assert "did not run" in line
+
+
+def test_no_lemma_or_blocked_row_line_says_call_again_after_a_memory_end() -> None:
+    rows = [_row(3, "proved"), _row(7, "rests_on_sorry", rests_on=["h"], cut_by="memory_error")]
+    lemmas = [_lemma("a", 2, "rests_on_sorry", sorry_lines=[9]),
+              _lemma("b", 5, "cannot_be_read", cause="failed_proof", error="Failed to finish proof"),
+              _lemma(None, 8, "cannot_be_read", cause="unnamed", error="no fact")]
+    advice = _advice(_body(rows, lemmas=lemmas))
+    said = [a for a in advice if a.startswith(("Lemma(s)", "Unnamed", "A proof was found"))]
+    assert len(said) == 4, advice
+    assert not [a for a in said if "call isabelle_fill_sorries again" in a], said
+    assert all("isabelle_memory_status()" in a for a in said), said
+    calm = _advice(_body([_row(3, "proved")], lemmas=lemmas))
+    assert [a for a in calm if "call isabelle_fill_sorries again" in a]  # no memory end: call again
+
+
+# ---- item 10, MCPREC8-7: the MCP's copies of the server's words are the server's -------------------
+
+
+def test_the_mcps_words_are_the_servers_words() -> None:
+    """The LSP MCP imports no server code (tests/test_dependency_rules.py), so it keeps copies of
+    the server's words; this test holds each copy equal to the server's own."""
+    from mcp_servers.lsp import fill_advice as fa  # pylint: disable=import-outside-toplevel
+    from server.app.sorry_check import fill_checks, fill_lemmas  # pylint: disable=import-outside-toplevel
+    from server.app.fill.fill_ends import CheckCause  # pylint: disable=import-outside-toplevel
+    from server.app.automation.sledgehammer_results import SH_PROVED  # pylint: disable=import-outside-toplevel
+    assert (fa.PROVED, fa.RESTS_ON_SORRY, fa.CANNOT_BE_READ) == (
+        fill_lemmas.PROVED, fill_lemmas.RESTS, fill_lemmas.UNREADABLE)
+    assert (fa.FAILED_PROOF, fa.UNNAMED, fa.READ_FAILED) == (
+        fill_lemmas.FAILED_PROOF, fill_lemmas.UNNAMED, fill_lemmas.READ_FAILED)
+    assert (fa.PROVED, fa.RESTS_ON_SORRY) == (SH_PROVED, fill_checks.OUTCOME_RESTS_ON_SORRY)
+    assert (fa.MEMORY_ERROR, fa.BUDGET) == (CheckCause.MEMORY_ERROR.value, CheckCause.MAX_TOTAL_S.value)
+
+
+def test_a_lemma_verdict_the_mcp_does_not_know_gets_a_plain_line() -> None:
+    advice = _advice(_body([_row(3, "proved")], lemmas=[_lemma("q", 4, "some_new_word")]))
+    assert [a for a in advice if "`q` (line 4)" in a and "some_new_word" in a], advice
+
+
+# The replacement round's joins of the MCP side (A5) with the server's own answers (A2, A3, A4),
+# on real bodies: the LSP's lemma advice on a body the server's fill job built (its final load's
+# records from ``fact_records``), and the interactive ``rests_on_sorry`` as the server parses
+# the ML side's line (IPS_Sorry_Check.checked_outcome_lines), read by the MCP's Sledgehammer answer.
+
+def test_join_the_lsp_words_the_lemma_verdicts_of_a_body_the_server_built() -> None:
+    class _Sess(Sess):  # type: ignore[misc,valid-type]
+        fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
+        def fact_records(self, budget_s: float) -> Any:
+            return {"ok": True, "complete": True, "facts": [
+                {"fact": "T.a", "name": "a", "index": 0, "oracles": [], "rests_on": [], "error": None},
+                {"fact": "T.b", "name": "b", "index": 2, "oracles": ["skip_proof"], "rests_on": ["b"],
+                 "error": None}]}
+
+    body = run_job(_Sess({(0, "by simp"): clean()}, [FINAL], hammer=hammer({0: "by simp"})),
+                   TWO, TWO_CMDS).to_dict()
+    advice = fill_tools.shape(body, continuing=False)["advice"]
+    resting = [a for a in advice if a.startswith(fill_advice.LEMMAS_RESTING.split("{")[0])]
+    proved = [a for a in advice if a.startswith(fill_advice.LEMMAS_PROVED.split("{")[0])]
+    assert resting and "`b`" in resting[0] and "line(s) [2]" in resting[0], advice
+    assert proved and "a" in proved[0], advice
+
+
+def test_join_an_interactive_proof_resting_on_sorry_is_not_offered_by_the_mcp() -> None:
+    lines = ["Try this: by (simp add: bad) (1 ms)", "Try this: by auto (2 ms)",
+             "rests_on_sorry=bad\tby (simp add: bad)"]
+    resting = sledgehammer_results.sledgehammer_resting(lines)
+    assert resting == [{"method": "by (simp add: bad)", "lemmas": ["bad"], "reason": None}]
+    out = proof_search.sledgehammer_answer({"success": True, "suggestions": ["by (simp add: bad)", "by auto"],
+                                            "rests_on_sorry": resting})
+    assert out["suggestions"] == ["by auto"]
+    assert proof_search.RESTING_ADVICE in out["advice"] and out["rests_on_sorry"][0]["lemmas"] == ["bad"]
+    assert "may_rest_on" not in str(out)

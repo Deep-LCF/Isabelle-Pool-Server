@@ -153,3 +153,14 @@ def test_close5_a_split_leaf_resting_on_a_target_this_job_proved_gets_the_d2_lin
     advice = fill_tools.shape(body, continuing=False)["advice"]
     (line,) = [a for a in advice if "this job proved a" in a]
     assert "3 (leaf 2)" in line
+
+
+# Second fix round, A6 on the LSP MCP's side: the tool's docs say what the check holds
+# (SORRY3-8), not more. (Its A2 tests, the line for the job's dependent proofs the final check did
+# not confirm, went with that rule in the replacement round: no row waits on another row.)
+
+def test_the_docs_claim_no_more_than_the_check_holds():
+    from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+    doc = fill_tools.isabelle_fill_sorries.__doc__ or ""
+    assert "No sorry is proved from a lemma that still contains" not in doc  # SORRY3-8
+    assert "final check" in doc and "confirmed" in doc

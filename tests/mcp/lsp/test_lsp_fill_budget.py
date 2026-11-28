@@ -28,9 +28,9 @@ import pytest
 pytest.importorskip("mcp")
 
 from mcp_servers.lsp import fill_advice, fill_tools  # noqa: E402  (after the mcp check)
-from tests.test_round2_fixes5_mcp_c2 import _lsp, _through  # noqa: E402,F401  (fixture lsp)
+from tests.mcp.lsp.test_lsp_fill_ends import _lsp, _through  # noqa: E402,F401  (fixture lsp)
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[3]
 BUDGET_HEAD = "The job's max_total_s ran out before"
 
 

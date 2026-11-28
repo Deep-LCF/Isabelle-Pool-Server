@@ -1,4 +1,4 @@
-"""A child process for tests/test_round2_fixes_mcp.py (E1, re-audit MCP2-4): one MCP server of
+"""A child process for tests/mcp/common/test_stdio_end.py (E1, re-audit MCP2-4): one MCP server of
 this repository over stdio, started by its own ``main()``, with a fake prover-server client
 (no IPS server). Not a test module (pytest collects ``test_*.py`` only).
 
@@ -17,14 +17,14 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repository root
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # the repository root
 # The root, not the script's own folder (Python puts it first): a folder of tests/ named like a
 # library (tests/mcp) would hide the library.
 sys.path[:] = [ROOT] + [p for p in sys.path if os.path.abspath(p or os.curdir) != HERE]
 
 import httpx  # noqa: E402  pylint: disable=wrong-import-position
-from tests.test_isolation_round2_mcp import _StepwiseFake  # noqa: E402  pylint: disable=wrong-import-position
-from tests.test_isolation_round_mcp import LspFake  # noqa: E402  pylint: disable=wrong-import-position
+from tests.mcp.common.test_connections import _StepwiseFake  # noqa: E402  pylint: disable=wrong-import-position
+from tests.mcp.lsp.test_lsp_connections import LspFake  # noqa: E402  pylint: disable=wrong-import-position
 
 SERVER, LOG, BUSY_S = sys.argv[1], sys.argv[2], float(sys.argv[3])
 BUSY_IDS = set(sys.argv[4].split(",")) if len(sys.argv) > 4 and sys.argv[4] else None

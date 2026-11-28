@@ -23,7 +23,7 @@ import time
 
 import httpx
 import pytest
-from tests.test_isolation_round_mcp import LspFake, _clear, _Conn, _fill_body, _thy
+from tests.mcp.lsp.test_lsp_connections import LspFake, _clear, _Conn, _fill_body, _thy
 
 pytest.importorskip("mcp")
 

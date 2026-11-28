@@ -1,4 +1,4 @@
-"""A child process for tests/test_round2_fixes3_mcp_c4.py (C4, re-audit MCP4-6, mutant E1-m5b):
+"""A child process for tests/mcp/lsp/test_lsp_stdio_end.py (C4, re-audit MCP4-6, mutant E1-m5b):
 the LSP MCP under its own ``main()`` over stdio, with a fake prover-server client (no IPS
 server) whose scratch loads take ``load_s`` seconds and whose create takes ``create_s``. Not a
 test module. The reviewer's ``r4audit_MCP/tests/r4_lsp_child.py``.
@@ -16,12 +16,12 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repository root
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # the repository root
 # The root, not the script's own folder (Python puts it first): a folder of tests/ named like a
 # library (tests/mcp) would hide the library.
 sys.path[:] = [ROOT] + [p for p in sys.path if os.path.abspath(p or os.curdir) != HERE]
 
-from tests.test_isolation_round_mcp import LspFake  # noqa: E402  pylint: disable=wrong-import-position
+from tests.mcp.lsp.test_lsp_connections import LspFake  # noqa: E402  pylint: disable=wrong-import-position
 
 LOG, LOAD_S, CREATE_S = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
 

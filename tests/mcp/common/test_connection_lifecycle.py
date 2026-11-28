@@ -29,8 +29,8 @@ import weakref
 
 import httpx
 import pytest
-from tests.test_isolation_round2_mcp import SKELETON, DocFake, _start_job, _StepwiseFake, _until
-from tests.test_isolation_round_mcp import LspFake, _clear, _thy
+from tests.mcp.common.test_connections import SKELETON, DocFake, _start_job, _StepwiseFake, _until
+from tests.mcp.lsp.test_lsp_connections import LspFake, _clear, _thy
 
 pytest.importorskip("mcp")
 
