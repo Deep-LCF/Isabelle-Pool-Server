@@ -1,23 +1,31 @@
-"""A7 of the replacement round (``BUILDER_BRIEF_ROUND2_FIXES6.md`` §2; CONTRACT §5; re-audit
-REC7-1): one known-limits list, generated.
+"""The fill check's known limits, one list (``client/fill_limits.py``): the client's docs point to it
+and keep no copy, the LSP tool's description is generated from it, and no other copy exists."""
 
-``client/fill_limits.py`` holds ``FILL_CHECK_LIMITS``, Isabelle's own blind spots under design
-(A), short: (i) a proof that failed cannot be read (a row reads ``error``, "could not be read", a
-lemma ``cannot_be_read``); (ii) a ``sorry`` that an ``obtain``, ``consider``, case-premise or
-``subgoal``-premise assumption carries shows only at the lemma (the row is proved, as Isabelle
-accepts the step); (iii) a ``sorry`` no stored result uses has no record (the lemma reads
-``rests_on_sorry`` from its text). The LSP's ``isabelle_fill_sorries`` description is generated
-from it at import, before the tool is registered; no other copy of the list exists under
-``mcp_servers/``. The client package stays httpx-only. Fakes only: no server."""
 from __future__ import annotations
 
 import ast
+import inspect
 import pathlib
 from typing import List
 
 import pytest
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+from client.execution import ExecutionMixin
+
+
+# A7 of the replacement round (``BUILDER_BRIEF_ROUND2_FIXES6.md`` §2; CONTRACT §5; re-audit
+# REC7-1): one known-limits list, generated.
+#
+# ``client/fill_limits.py`` holds ``FILL_CHECK_LIMITS``, Isabelle's own blind spots under design
+# (A), short: (i) a proof that failed cannot be read (a row reads ``error``, "could not be read", a
+# lemma ``cannot_be_read``); (ii) a ``sorry`` that an ``obtain``, ``consider``, case-premise or
+# ``subgoal``-premise assumption carries shows only at the lemma (the row is proved, as Isabelle
+# accepts the step); (iii) a ``sorry`` no stored result uses has no record (the lemma reads
+# ``rests_on_sorry`` from its text). The LSP's ``isabelle_fill_sorries`` description is generated
+# from it at import, before the tool is registered; no other copy of the list exists under
+# ``mcp_servers/``. The client package stays httpx-only. Fakes only: no server.
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 def _flat(text: str) -> str:
@@ -98,3 +106,21 @@ def test_a7_no_other_copy_of_the_list_exists_under_mcp_servers():
 def test_a7_the_lsp_readme_points_to_the_one_list():
     readme = (ROOT / "mcp_servers" / "lsp" / "README.md").read_text(encoding="utf-8")
     assert "client/fill_limits.py" in readme and "FILL_CHECK_LIMITS" in readme
+
+
+# Fifth fix round A1 (SORRY6-2), as the replacement round left it: the client's fill docs point to
+# the one known-limits list (``client.fill_limits``, CONTRACT §5) and keep no copy. The fifth round's
+# record tests of SORRY6-1 went with the old harness record (round 2 fixes6 A6): under design A a
+# failed proof reads "could not be read" on a row and ``cannot_be_read`` on a lemma, as Isabelle
+# shows it.
+
+def test_sorry6_2_the_client_points_to_the_one_list_and_keeps_no_copy() -> None:
+    """The client's fill docs point to the one known-limits list (CONTRACT §5) and name no field
+    the replacement round removed (round 2 fixes6 A3)."""
+    doc = inspect.getdoc(ExecutionMixin.fill_sorries) or ""
+    flat = " ".join(doc.split())
+    assert "Known limits, not seen" not in flat  # no second list
+    assert "client.fill_limits.FILL_CHECK_LIMITS" in flat
+    status = " ".join((inspect.getdoc(ExecutionMixin.fill_status) or "").split())
+    for gone in ("lemma_rests_on", "depends_on", "may_rest_on", "awaiting_check"):
+        assert gone not in flat and gone not in status, gone
