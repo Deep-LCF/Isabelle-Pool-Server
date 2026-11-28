@@ -8,6 +8,7 @@ wrote the wrapper theory, so Cartesian_Space (imports Transposition first) read
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 
 from server.app.api.v1.routes import sessions as session_routes
@@ -44,11 +45,10 @@ def test_the_wrapper_imports_in_the_given_order():
 
 
 def test_heap_theories_follow_the_requested_ones(monkeypatch):
-    monkeypatch.setattr(
-        session_routes,
-        "_resolve_heap_for_session",
-        lambda *_: (["P.Base", "P.Top", "A.B"], "P", ["/d"], "x"),
-    )
+    async def resolved(*_):
+        return ["P.Base", "P.Top", "A.B"], "P", ["/d"], "x"
+
+    monkeypatch.setattr(session_routes, "_resolve_heap_for_session", resolved)
     request = SimpleNamespace(
         theories=["Z.Z", "A.B"],
         field=None,
@@ -56,5 +56,5 @@ def test_heap_theories_follow_the_requested_ones(monkeypatch):
         heap_session="P",
         project=None,
     )
-    theories, *_ = session_routes._session_inputs(request, heap_pool=None)
+    theories, *_ = asyncio.run(session_routes._session_inputs(request, heap_pool=None))
     assert theories == ["Z.Z", "A.B", "P.Base", "P.Top"]
