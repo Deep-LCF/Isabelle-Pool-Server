@@ -45,7 +45,7 @@ from tests.fill.test_fill_sorry_check import _CheckSess, _hammer, _run_job
 from tests.fill.test_fill_final import THREE_PATCHED, _ans, _chain, _failed
 from tests.fill.test_fill_stages import _job
 from tests.fill.test_fill_isolation import FakeClock
-from tests.test_review_caller_reporting import _Releasing
+from tests.api.test_outcomes import _Releasing
 from tests.fill.test_fill_end_record import _GoneMgr, _register
 from tests.fill.test_fill_final_load_rules import _CriticalMgr, _OomSess
 

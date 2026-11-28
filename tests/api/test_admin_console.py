@@ -33,7 +33,7 @@ def test_ir59_esc_escapes_single_quotes() -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
-    page = (Path(__file__).resolve().parents[1] / "server/app/static/admin.html").read_text(encoding="utf-8")
+    page = (Path(__file__).resolve().parents[2] / "server/app/static/admin.html").read_text(encoding="utf-8")
     line = re.search(r"^const esc = .*$", page, re.M)
     assert line, "esc not found"
     out = subprocess.run([node, "-e", line.group(0) + "\nprocess.stdout.write(esc(`a'b\"<&>`))"],
