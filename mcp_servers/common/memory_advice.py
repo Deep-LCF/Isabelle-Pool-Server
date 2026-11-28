@@ -44,6 +44,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from .memory_facts import (  # noqa: F401  (SCOPE_TEXT, probe_line re-exported)
+    BUILD_KILLED,
     PROVER_END_FIELDS,
     SCOPE_FIELDS,
     SCOPE_TEXT,
@@ -122,6 +123,8 @@ STATE_TEXT = {
     "discarded": "The session was discarded.",
     "unknown": "What the call left in the session is unknown.",
 }
+#: What a killed theory build left, said instead of a session's state (a build holds none).
+BUILD_STATE_TEXT = "The build was stopped and nothing was kept."
 CONTRACT_FIELDS = ("error", "detail", "state", "retry", "retry_after_s")
 
 
@@ -140,7 +143,8 @@ def retry_line(body: Dict[str, Any], retry_after_s: Any, tools: "ToolNames") -> 
         return None
     line = advice.format(s=_wait(retry_after_s), reopen=tools.reopen,
                          memory_status=tools.memory_status)
-    state = STATE_TEXT.get(str(body.get("state")))
+    state = (BUILD_STATE_TEXT if body.get("error") == BUILD_KILLED
+             else STATE_TEXT.get(str(body.get("state"))))
     return f"{state} {line}" if state else line
 
 

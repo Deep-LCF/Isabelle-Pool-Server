@@ -6,8 +6,9 @@
   or big-step, 409 ``bigstep_busy`` for its memory check, 409 ``heap_busy``; ``gateway`` is on a
   fill job's body only (its gateway ran out of memory: a gateway's end is a 404 on every route);
   before them, a dead prover's fields in words (``prover_end_lines``), on the memory 503, the 404
-  ``session_gone`` and the 200 ``prover_died`` alike. No line claims memory for a kill by signal 9
-  that the kernel's OOM-kill count does not show.
+  ``session_gone`` and the 200 ``prover_died`` alike, and a theory build's kill (503
+  ``build_killed``: no session, so the fields are said of the build). No line claims memory for a
+  kill by signal 9 that the kernel's OOM-kill count does not show.
 - ``admission_lines``: ``GET /api/v1/memory``'s ``admission`` (would the server admit a new
   session per field, or a build, on its reading now, and why not). ``admission`` is about a new session or
   a build only; a call on a session the caller holds is never refused for memory, except a
@@ -120,9 +121,23 @@ NOT_RAN_SCOPE = {
 }
 
 
+#: A theory build killed by signal 9 whose sender the server cannot tell (503 ``build_killed``,
+#: ``killed_by: signal_9``, ``memory_cause: unknown``): its fields said of the build.
+BUILD_KILLED = "build_killed"
+BUILD_KILLED_TEXT = ("The theory build was killed by signal 9 before it finished (killed_by "
+                     "signal_9): nothing was verified, and this is no verdict on the text. The "
+                     "kernel's OOM-kill count did not rise while the build ran, or could not be "
+                     "read (memory_cause unknown), so the server cannot tell who sent the signal "
+                     "(the kernel's OOM killer, an operator, another program), nor whether memory "
+                     "was the cause.")
+
+
 def prover_end_lines(body: Dict[str, Any]) -> List[str]:
     """A prover end's fields in words (``call_ran``, ``killed_by``, ``gateway_killed_by``,
-    ``memory_cause``, ``memory_record``); nothing for a body without them."""
+    ``memory_cause``, ``memory_record``); a theory build's kill in its own words; nothing for a
+    body without them."""
+    if body.get("error") == BUILD_KILLED:  # a build has no session and no session's prover
+        return [BUILD_KILLED_TEXT]
     lines = []
     if body.get("call_ran") is False:
         lines.append(NOT_RAN_TEXT)
