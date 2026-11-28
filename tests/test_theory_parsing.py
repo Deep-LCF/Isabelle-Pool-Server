@@ -92,7 +92,7 @@ def test_while_the_gateway_starts_the_endpoint_answers_503_with_retry_after(clie
     (["HOL-Number_Theory.Residues", "HOL-Computational_Algebra.Primes"], GRAPH, "HOL-Number_Theory"),
     (["HOL-Computational_Algebra.Primes", "HOL-Number_Theory.Residues"], GRAPH, "HOL-Number_Theory"),
     (["HOL-Library.Multiset", "HOL-ex.Cartouche_Examples"], GRAPH, "HOL-ex"),
-    (["HOL-Library.Multiset", "HOL-Analysis.Derivative"], GRAPH, "HOL-Library"),  # neither covers
+    (["HOL-Library.Multiset", "HOL-Analysis.Derivative"], GRAPH, "HOL-Analysis"),  # it takes in HOL-Library
     (["HOL-Cardinals.Cardinals", "HOL-Library.Multiset"], GRAPH, "HOL-Cardinals"),
     (["../Common/Base", "HOL-Library.Multiset"], GRAPH, "HOL-Library"),  # a path names none
     (["My_Project.Foo"], GRAPH, "My_Project"),  # a session the graph does not hold

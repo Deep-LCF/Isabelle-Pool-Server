@@ -33,8 +33,8 @@ class LspSettings(BaseSettings):
         False, validation_alias=_P + "FIELD_FROM_IMPORTS",
         description="Start file bindings and scratch sessions on the session image the "
         "server's header read suggests for the file's dotted imports (`suggested_field` of "
-        "POST /parse_theory_header: by Isabelle's session graph, the named session whose build "
-        "ancestors include the others, else the first named) instead of the field above. A file importing \"HOL-Computational_Algebra.Computational_Algebra\" "
+        "POST /parse_theory_header: by Isabelle's session graph, the named session that "
+        "requires the others in its imports, else the first named) instead of the field above. A file importing \"HOL-Computational_Algebra.Computational_Algebra\" "
         "then starts on that image (seconds) rather than loading its theories from source "
         "into the HOL image (minutes; isabelle_open can time out). An image the server lacks "
         "is built on first use, inside the acquire: prebuild the big ones (deploy/setup.sh "

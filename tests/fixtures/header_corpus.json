@@ -157,7 +157,7 @@
    ],
    "keywords": [],
    "abbrevs": [],
-   "suggested_field": "HOL-Library"
+   "suggested_field": "HOL-Analysis"
   }
  },
  {
@@ -172,7 +172,7 @@
    ],
    "keywords": [],
    "abbrevs": [],
-   "suggested_field": "HOL-Algebra"
+   "suggested_field": "HOL-Probability"
   }
  },
  {

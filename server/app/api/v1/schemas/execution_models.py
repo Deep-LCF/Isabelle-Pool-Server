@@ -366,7 +366,7 @@ class ParseTheoryHeaderResponse(BaseModel):
         default_factory=list, description="The abbreviations the header declares, in its order.")
     suggested_field: Optional[str] = Field(
         description="The session image the imports name, by Isabelle's session graph: the "
-        "named session whose build ancestors include every other named one, else the first "
+        "named session that requires every other named one (its imports in the graph, imports_requirements), else the first "
         "named; a session-qualified import (HOL-Library.Multiset) names its session, a path "
         "import none; null when none is named. A session started on it builds the image if "
         "the server lacks it."

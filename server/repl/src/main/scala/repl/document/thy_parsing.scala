@@ -71,19 +71,20 @@ object Thy_Parsing {
   private lazy val sessions_structure: Sessions.Structure =
     Sessions.load_structure(Options.init(prefs = ""))
 
-  /** The sessions a header's imports name, in their order, each with its build ancestors in
-   *  Isabelle's session graph (`Sessions.Structure.build_requirements`, the session itself
-   *  included), None for a session the graph does not hold. A session-qualified import
+  /** The sessions a header's imports name, in their order, each with the sessions it requires
+   *  in Isabelle's session graph (`Sessions.Structure.imports_requirements`: its build ancestors
+   *  and the sessions they take in through `sessions`, the session itself included), None for a
+   *  session the graph does not hold. A session-qualified import
    *  (`HOL-Library.Multiset`) names its session; a path import names none. */
   def named_sessions(imports: List[String]): List[(String, Option[List[String]])] =
     imports.collect {
       case s if Url.is_base_name(s) && Long_Name.is_qualified(s) => Long_Name.qualifier(s)
     }.distinct.map(session =>
       session -> (if (sessions_structure.defined(session))
-        Some(sessions_structure.build_requirements(List(session))) else None))
+        Some(sessions_structure.imports_requirements(List(session))) else None))
 
   /** `read_header` as JSON: {ok: true, name, imports, keywords: [{name, kind, load_command,
-   *  tags}], abbrevs: [{abbrev, text}], sessions: [{name, build_ancestors}]} or {ok: false,
+   *  tags}], abbrevs: [{abbrev, text}], sessions: [{name, requires}]} or {ok: false,
    *  error} with Isabelle's error as plain text; `sessions` (`named_sessions`, null when not asked for)
    *  reads the session graph. Stateless: no session, no document. */
   def header_json(text: String, with_sessions: Boolean): String =
@@ -103,6 +104,6 @@ object Thy_Parsing {
             JSON.Object("abbrev" -> abbrev, "text" -> replacement) },
           "sessions" -> (if (!with_sessions) null else
             named_sessions(imports).map { case (name, ancestors) =>
-              JSON.Object("name" -> name, "build_ancestors" -> ancestors.orNull) })))
+              JSON.Object("name" -> name, "requires" -> ancestors.orNull) })))
     }
 }

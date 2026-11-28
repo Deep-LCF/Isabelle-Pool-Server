@@ -162,7 +162,7 @@ The settings are a pydantic-settings model (`config.py`), read once at the start
 |---|---|---|
 | `..._SERVER_URL` | `http://localhost:8000` | Isabelle Pool Server (`..._GYM_URL`, the old name, is still read) |
 | `..._FIELD` / `..._TASK_GROUP` | `HOL` / `default` | session image bindings and scratch sessions start on / default heap task group |
-| `..._FIELD_FROM_IMPORTS` | false | start on the image the server's header read suggests for the file's dotted imports (`suggested_field`: by Isabelle's session graph, the named session whose build ancestors include the others, else the first named) instead of `..._FIELD`; an image the server lacks is built on first use, so prebuild the big ones |
+| `..._FIELD_FROM_IMPORTS` | false | start on the image the server's header read suggests for the file's dotted imports (`suggested_field`: by Isabelle's session graph, the named session that requires the others in its imports, else the first named) instead of `..._FIELD`; an image the server lacks is built on first use, so prebuild the big ones |
 | `..._HTTP_TIMEOUT` | 600 | httpx timeout (s) |
 | `..._LOAD_TIMEOUT` | 120 | load_document sync budget (s) |
 | `..._ATTEMPT_TIMEOUT` | 180 | per-candidate/run_code budget (s) |

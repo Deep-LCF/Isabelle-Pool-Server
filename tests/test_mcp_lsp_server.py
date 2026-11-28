@@ -649,8 +649,8 @@ def test_binding_starts_on_the_lsp_default_field(tmp_path, monkeypatch):
 
 def test_binding_starts_on_the_image_the_server_suggests(tmp_path, monkeypatch):
     """Knob on: the field is the parse response's suggested_field (the server's
-    one definition, by Isabelle's session graph: the named session whose build ancestors
-    include the others, else the first named); a header without a dotted import keeps the
+    one definition, by Isabelle's session graph: the named session that requires the
+    others in its imports, else the first named); a header without a dotted import keeps the
     default."""
     from mcp_servers.lsp.config import Config
 
@@ -664,8 +664,8 @@ def test_binding_starts_on_the_image_the_server_suggests(tmp_path, monkeypatch):
     pool = _pool_with_fake()
     asyncio.run(pool.get_binding(str(f)))
     asyncio.run(pool.get_binding(str(g)))
-    # HOL-Analysis's build ancestors are Pure and HOL: neither image covers the other
-    assert [a["field"] for a in pool._client.acquired] == ["HOL-Library", "HOL"]
+    # HOL-Analysis takes HOL-Library in through its `sessions`: its image holds both
+    assert [a["field"] for a in pool._client.acquired] == ["HOL-Analysis", "HOL"]
 
 
 def test_scratch_sessions_start_on_the_same_image(tmp_path, monkeypatch):

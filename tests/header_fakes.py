@@ -12,31 +12,31 @@ from typing import Any, Dict, List
 
 from server.app.smallstep.theory_parsing import read_header
 
-#: Isabelle's build ancestors (`Sessions.Structure.build_requirements`) of the sessions the tests
-#: name, as `isabelle sessions -b -R` gives them for Isabelle2026 (the session itself included).
+#: The sessions each tested session requires (`Sessions.Structure.imports_requirements`, the
+#: session itself included), as Isabelle2026's session graph gives them.
 GRAPH: Dict[str, List[str]] = {
-    "HOL": ["Pure", "HOL"],
-    "HOL-Library": ["Pure", "HOL", "HOL-Library"],
-    "HOL-Analysis": ["Pure", "HOL", "HOL-Analysis"],
-    "HOL-Algebra": ["Pure", "HOL", "HOL-Computational_Algebra", "HOL-Algebra"],
-    "HOL-Probability": ["Pure", "HOL", "HOL-Analysis", "HOL-Probability"],
-    "HOL-Number_Theory": ["Pure", "HOL", "HOL-Computational_Algebra", "HOL-Number_Theory"],
-    "HOL-Computational_Algebra": ["Pure", "HOL", "HOL-Computational_Algebra"],
-    "HOL-Cardinals": ["Pure", "HOL", "HOL-Cardinals"],
-    "HOL-ex": ["Pure", "HOL", "HOL-Library", "HOL-ex"],
+    "HOL": ["Pure", "Tools", "HOL"],
+    "HOL-Library": ["Pure", "Tools", "HOL", "HOL-Library"],
+    "HOL-Analysis": ["Pure", "Tools", "HOL", "HOL-Library", "HOL-Combinatorics", "HOL-Computational_Algebra", "HOL-Cardinals", "HOL-Number_Theory", "HOL-Algebra", "HOL-Decision_Procs", "HOL-Real_Asymp", "HOL-Analysis"],
+    "HOL-Algebra": ["Pure", "Tools", "HOL", "HOL-Cardinals", "HOL-Library", "HOL-Combinatorics", "HOL-Computational_Algebra", "HOL-Number_Theory", "HOL-Algebra"],
+    "HOL-Probability": ["Pure", "Tools", "HOL", "HOL-Library", "HOL-Combinatorics", "HOL-Computational_Algebra", "HOL-Cardinals", "HOL-Number_Theory", "HOL-Algebra", "HOL-Decision_Procs", "HOL-Real_Asymp", "HOL-Analysis", "HOL-Probability"],
+    "HOL-Number_Theory": ["Pure", "Tools", "HOL", "HOL-Library", "HOL-Computational_Algebra", "HOL-Number_Theory"],
+    "HOL-Computational_Algebra": ["Pure", "Tools", "HOL", "HOL-Library", "HOL-Computational_Algebra"],
+    "HOL-Cardinals": ["Pure", "Tools", "HOL", "HOL-Cardinals"],
+    "HOL-ex": ["Pure", "Tools", "HOL", "HOL-Library", "HOL-Combinatorics", "HOL-Computational_Algebra", "HOL-Number_Theory", "HOL-ex"],
 }
 
 _SIMPLE = re.compile(r'theory\s+(\S+)\s+(?:imports\s+(.*?)\s+)?begin', re.S)
 
 
 def sessions(imports: List[str], graph: Dict[str, List[str]] = GRAPH) -> List[Dict[str, Any]]:
-    """The gateway's ``sessions``: each session a qualified import names, with its build
-    ancestors from ``graph`` (None for a session the graph does not hold)."""
+    """The gateway's ``sessions``: each session a qualified import names, with the sessions it
+    requires from ``graph`` (None for a session the graph does not hold)."""
     named: List[str] = []
     for imp in imports:
         if "/" not in imp and "." in imp and imp.split(".")[0] not in named:
             named.append(imp.split(".")[0])
-    return [{"name": s, "build_ancestors": graph.get(s)} for s in named]
+    return [{"name": s, "requires": graph.get(s)} for s in named]
 
 
 def gateway_json(text: str) -> str:
