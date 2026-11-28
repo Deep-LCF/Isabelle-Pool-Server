@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx
 
-from ._base import BASE_URL, ClientBase, extract_theory_name, raise_for_answer
+from ._base import BASE_URL, ClientBase, raise_for_answer
 
 # How long the client waits beyond the request budget of verify_chunk. It must cover the
 # server's worst case past the budget, or the client gives up first on a call the server
@@ -449,13 +449,14 @@ class ExecutionMixin(ClientBase):
         field: str | None = "HOL",
         timeout: float = 300.0,
     ) -> httpx.Response:
+        """Big-step verification of a ``.thy`` file: its theory name is the file's name, as
+        Isabelle's build reads it (a header naming another theory is Isabelle's refusal)."""
         path = Path(file_path)
         if not path.is_file():
             raise FileNotFoundError(f"Theory file {path} not found.")
         theory_text = path.read_text(encoding="utf-8")
-        theory_name = extract_theory_name(theory_text) or path.stem
         return await self.verify_bigstep_text(
-            theory_name=theory_name,
+            theory_name=path.stem,  # Isabelle's build checks the header against the file's name
             theory_text=theory_text,
             field=field,
             timeout=timeout,

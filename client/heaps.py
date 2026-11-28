@@ -28,9 +28,10 @@ class HeapsMixin(ClientBase):
         return await self._get_json(f"{HEAPS_URL}/available")
 
     async def parse_theory_header(self, text: str) -> dict[str, Any]:
-        """The server's canonical theory-header parse (comment-stripped,
-        header-anchored) — use this instead of a local regex so all consumers
-        share one parser. Session-less endpoint: lives at
+        """The theory header as Isabelle's ``Thy_Header`` reads it, in the server's gateway:
+        ``{theory_name, imports, keywords, abbrevs, suggested_field}``; a header Isabelle
+        cannot read raises ``ServerError`` 422 ``header_unreadable`` with Isabelle's error.
+        Use this instead of a local regex. Session-less endpoint: lives at
         /api/v1/parse_theory_header, NOT under /api/v1/sessions/ (posting there
         matches /sessions/{session_id} and returns 405)."""
         response = await self._request(
