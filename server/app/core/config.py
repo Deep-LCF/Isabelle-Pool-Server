@@ -251,6 +251,9 @@ class HeapSettings(_Settings):
     #: file; `-n` builds nothing and only checks that the session is current
     #: (server/repl/src/main/scala/repl/build/ips_build_heap.scala). Same name there.
     BUILD_TOOL: ClassVar[str] = "ips_build_heap"
+    #: The bound (s) on one staleness check (`BUILD_TOOL -n`, one JVM) at a session start on a
+    #: project heap: past it, 502 heap_check_failed, nothing started, the heap's status kept.
+    CHECK_TIMEOUT_S: ClassVar[float] = 120.0
     #: Big-step's build: the component's `ips_process_theories`, Isabelle's `process_theories`
     #: with fixed arguments and without the user's preferences file: the theories as Isabelle's
     #: private `Draft` session (server/repl/src/main/scala/repl/build/ips_process_theories.scala).
