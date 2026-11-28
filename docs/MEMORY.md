@@ -148,6 +148,17 @@ and exits (by reading Poly/ML's sources; §6 reads that line).
   never closes a session. Its check runs on two threads of its own, within the request's deadline
   (409 `bigstep_busy` / `heap_busy` when it cannot finish in time), once before the slot and once
   more when the slot is held.
+- **A heap's staleness check** (round 7c, sheet 2.5): a session start on a project heap (a create,
+  or an acquire, reused or not) first runs Isabelle's `build -n` of the heap's session
+  (`ips_build_heap -n`): one JVM, no prover, about 1.2 GB at its peak for 3–4 s (measured on a
+  session on HOL). It is not admitted: it runs before the create's turn, one at a time server-wide,
+  so it adds at most one such JVM, and it has ended before the create's own reading. *Why:* the
+  check decides whether the heap may be used at all; one at a time bounds what it adds. Before it,
+  Isabelle's own session start rebuilt an outdated heap inside the gateway JVM (its `Session_Build`
+  runs `Build.build` with `build_heap = true`), with no admission: measured on the code before the
+  change, a session start of 8–9 s in place of 5–6 s, the image rebuilt during it. An outdated heap
+  is now refused before the start, so that build runs only for a change made between the check and
+  the start.
 - Reusing a pooled session (`acquire`) needs no memory check: its prover already runs. A call on a
   session the caller holds is never refused for memory, except a Sledgehammer call, which starts
   no solver while memory is critical (503 `memory_pressure`, §6).
