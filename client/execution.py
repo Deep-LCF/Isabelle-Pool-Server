@@ -94,6 +94,9 @@ class ExecutionMixin(ClientBase):
         (search), ``prf``, ``print_theorems``/``print_facts``/``print_*``. The command runs
         transiently (it leaves the proof script and rollback chain untouched), so it is the
         right call when ``verify_chunk`` would discard ``thm``/search output.
+        ``find_theorems`` and ``find_consts`` run as Isabelle's own query operations (no edit,
+        so also while a fill job runs; no proof state after their output); the others are
+        inserted, read and removed again (refused with ``fill_in_flight`` during a fill job).
 
         Code-executing / IO commands (``ML``, ``setup``, ``*_file``, ...) are rejected by the
         server with HTTP 422. Returns ``{success, output, error, execution_time}``; a timed-out

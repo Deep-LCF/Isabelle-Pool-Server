@@ -248,7 +248,10 @@ async def diagnostic(command: str, ctx: Context) -> str:
       - `prf <name>` / `full_prf <name>`            print proof terms
       - `print_theorems` / `print_facts` / `print_statement <name>` / any `print_*`
 
-    The command runs transiently (the proof script and rollback chain are untouched).
+    The command runs transiently (the proof script and rollback chain are untouched):
+    `find_theorems` and `find_consts` run as Isabelle's own query operations of the same
+    names (no edit at all; no proof state after their output), the other commands are
+    inserted, read and removed again.
     Code-executing / IO commands (ML, setup, *_file, ...) are rejected. Requires a theory
     to be entered first (`enter_theory`). Returns {success, output, error, execution_time}.
     """

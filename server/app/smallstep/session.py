@@ -36,6 +36,7 @@ from server.app.smallstep.internal_models import (
 )
 from server.app.smallstep.theory_chunks import preview_text
 from server.app.strict import strict_steps
+from server.app.strict.diagnostic_guard import is_query_operation
 from server.app.smallstep.import_coverage import begun_with, header_failure
 from server.app.smallstep.theory_parsing import build_theory_header, parse_theory_header
 
@@ -713,11 +714,13 @@ class _Isabelle_Session:
             self._release_request()
 
     def run_diagnostic(self, command: str, timeout: float = Timeouts.COMMAND_DEFAULT) -> SmallStepExecuteResult:
-        """Run a single READ-ONLY diagnostic command (thm, term, find_theorems, print_*, ...)
-        TRANSIENTLY: the backend inserts it, reads its output (waiting at most `timeout`),
-        then discards the edit — script and rollback chain untouched. No subgoals, no
-        command_history entry (a query, not a proof step). The router MUST have validated
-        the command against core.diagnostic_guard first."""
+        """Run a single READ-ONLY diagnostic command (thm, term, find_theorems, print_*, ...),
+        waiting at most `timeout`: `find_theorems` and `find_consts` as Isabelle's query
+        operations of the same name (an overlay, no edit; ``diagnostic_guard.QUERY_OPERATIONS``),
+        every other one TRANSIENTLY: the backend inserts it, reads its output, then discards the
+        edit — script and rollback chain untouched. No subgoals, no command_history entry (a
+        query, not a proof step). The router MUST have validated the command against
+        strict.diagnostic_guard first."""
         self.update_activity()
         self._acquire_request()
         start_time = time.time()
@@ -729,8 +732,10 @@ class _Isabelle_Session:
                     preview_text(command, Logging.COMMAND_PREVIEW_CHARS),
                 )
                 try:
-                    result = self._call_backend(
-                        lambda: self.backend.raw.probe_transient(command, int(timeout * 1000)),
+                    query = is_query_operation(command)
+                    result = self._call_backend(  # the backend is read on its worker
+                        lambda: (self.backend.raw.find_query if query
+                                 else self.backend.raw.probe_transient)(command, int(timeout * 1000)),
                         timeout=timeout + Timeouts.BACKEND_GRACE_S)
                     execution_time = time.time() - start_time
                 except SessionError:

@@ -233,6 +233,10 @@ async def isabelle_query(file_path: str, command: str, ctx: Optional[Context] = 
     find_*, and any print_* inspector (print_theorems, print_facts,
     print_statement, print_simpset, ...). Code-executing / IO commands (ML,
     setup, *_file, ...) are rejected. Transient: the proof script is untouched.
+    find_theorems and find_consts run as Isabelle's own query operations of the
+    same names: they edit nothing, so they also run while a fill job works on the
+    file, and their output has no proof state after it; every other command is
+    inserted, read and removed again.
     """
     binding, _ = await _bound_synced(file_path, ctx)
     return _j(timeout_advice(await pool.read(
@@ -242,8 +246,9 @@ async def isabelle_query(file_path: str, command: str, ctx: Optional[Context] = 
 
 @synced_tool()
 async def isabelle_local_facts(file_path: str, ctx: Optional[Context] = None) -> str:
-    """Facts visible in the current proof context at the file tip
-    (empty outside a proof). """
+    """Isabelle's `theorems` print at the file tip, as one block: in a proof the
+    local facts under "local facts:", outside a proof the theorems the last
+    command added under "theorems:". """
     binding, _ = await _bound_synced(file_path, ctx)
     return _j(await pool.read(
         binding, lambda c, sid: c.get_local_facts(sid, lease_id=binding.lease_id)))

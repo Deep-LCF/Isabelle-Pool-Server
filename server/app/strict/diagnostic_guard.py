@@ -130,6 +130,18 @@ def find_ml_antiquotation(text: str) -> Optional[str]:
 # First run of command-name characters (the outer-syntax keyword).
 _HEAD_RE: Final = re.compile(r"^\s*([A-Za-z][A-Za-z0-9_]*)")
 
+# The diagnostics Isabelle2026 also offers as query operations of the same name
+# (Pure/Tools/find_theorems.ML, Pure/Tools/find_consts.ML): they run as an overlay on the
+# current state, so they edit no document (Scala `Find_Query`); every other diagnostic is
+# inserted, read and removed again.
+QUERY_OPERATIONS: Final = frozenset({"find_theorems", "find_consts"})
+
+
+def is_query_operation(command: str) -> bool:
+    """The command's head is one of Isabelle's query operations (``QUERY_OPERATIONS``)."""
+    head = _HEAD_RE.match(command)
+    return head is not None and head.group(1) in QUERY_OPERATIONS
+
 # Control characters other than tab/newline are never valid in a command.
 _CONTROL_RE: Final = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 

@@ -6,12 +6,13 @@ import isabelle._
 
 /** Transient read-only probes of [[ReplBackend]]: open subgoals, in-proof
  *  predicate, local/global facts, sledgehammer, rendered proof state, source
- *  text, and the generic `probe_transient` diagnostic primitive. These serve
- *  BOTH MCP servers — the chunk-centric one (state / subgoals / facts /
+ *  text, the find commands, and the generic `probe_transient` diagnostic primitive.
+ *  These serve BOTH MCP servers — the chunk-centric one (state / subgoals / facts /
  *  sledgehammer / diagnostic tools) and the LSP-like read-only one.
  *
  *  Every STATE query is an OVERLAY QUERY, not a text edit:
- *  a Query_Operation registered in an IPS ML file (server/repl/src/ml/, every one
+ *  a Query_Operation (Isabelle's own `print_state`, `print_operation`, `find_theorems` and
+ *  `find_consts`, or one registered in an IPS ML file, server/repl/src/ml/, every one
  *  loaded by init.thy) is attached as a temporary document overlay to the node's
  *  LAST command (`Repl_Session.current_state_host`), runs
  *  against that command's result state — which IS the current toplevel state,
@@ -30,7 +31,7 @@ import isabelle._
  *  BEFORE `end` (`skip_end`), i.e. observe the state the theory closed with.
  *
  *  `probe_transient` is the one remaining INSERTION probe: it runs an
- *  arbitrary caller-supplied Isar command (`thm`, `find_theorems`, …), which
+ *  arbitrary caller-supplied Isar command (`thm`, `term`, `print_*`, …), which
  *  no print function can do. It inserts the command, reads its output, and
  *  removes the edit again (before a trailing `end` via
  *  `Repl_Session.with_probe_before_end`, whose bracket always removes it). */
@@ -54,6 +55,17 @@ object Backend_Probes {
    *  runs short). Half the budget, 30 s at least; the
    *  Python waits (Session.sledgehammer{,_at}) add their margin on top. */
   def sledgehammer_grace_ms(timeout_s: Int): Long = math.max(30000L, timeout_s.toLong * 500L)
+
+  val NOT_BEGUN_QUERY: String = "the theory is not begun, so the query did not run: call " +
+    "enter_theory with imports, or send the theory header first"
+
+  /** A diagnostic whose budget expired: Python's retry is larger_timeout. */
+  def diagnostic_timed_out(wall_budget_ms: Long): Unit = {
+    Repl_Output.set_timed_out(true)
+    Repl_Output.add_error(
+      s"Diagnostic timed out after ${wall_budget_ms} ms (still running): the query was " +
+        "removed, the document is unchanged, the output is partial; retry with a larger timeout")
+  }
 }
 
 trait Backend_Probes { this: ReplBackend =>
@@ -179,14 +191,15 @@ trait Backend_Probes { this: ReplBackend =>
       case scala.util.control.NonFatal(exn) => Left(exn.toString)
     }
 
-  /** Facts visible in the current proof context; consumed via
-   *  GET .../facts/local by both MCPs. On a finished theory the query hosts on
-   *  the command BEFORE the trailing `end`; the ML side still gates on
-   *  `Toplevel.is_proof`, so an empty list there is correct. */
+  /** Isabelle's `theorems` print operation (Pure/Tools/print_operation.ML), as one block: in
+   *  a proof the local facts under "local facts:", at theory level the theorems the last
+   *  command added under "theorems:" (`Isar_Cmd.pretty_theorems`); consumed via
+   *  GET .../facts/local by both MCPs. On a finished theory the query hosts on the command
+   *  BEFORE the trailing `end`. */
   def local_facts(): java.util.List[String] = {
     val facts =
       if (!repl_session.current_thy_begun) List()
-      else state_query("isabelle_pool_server_local_facts_query", Nil, LOCAL_FACTS_BUDGET_MS,
+      else state_query("print_operation_query", List("theorems"), LOCAL_FACTS_BUDGET_MS,
              skip_end = true)
     facts.asJava
   }
@@ -231,9 +244,9 @@ trait Backend_Probes { this: ReplBackend =>
     suggestions.asJava
   }
 
-  /** Rendered current proof state; consumed via the state endpoint (MCP
-   *  `proof_state` tool) by both MCPs. Errors immediately on a finished theory
-   *  instead of waiting out the budget (no proof can be open after `end`). */
+  /** Isabelle's `print_state` query operation (Pure/PIDE/query_operation.ML): the rendered
+   *  proof state as one block, nothing outside a proof. Errors immediately on a finished
+   *  theory instead of waiting out the budget (no proof can be open after `end`). */
   def get_proof_state(): Repl_Result = build_result {
     if (!repl_session.current_thy_begun)
       Repl_Output.add_error(
@@ -245,7 +258,7 @@ trait Backend_Probes { this: ReplBackend =>
       )
     else
       try
-        state_query("isabelle_pool_server_state_query", Nil, SUBGOALS_BUDGET_MS, skip_end = false)
+        state_query("print_state_query", Nil, SUBGOALS_BUDGET_MS, skip_end = false)
           .foreach(Repl_Output.add_output)
       catch { case ERROR(msg) => Repl_Output.add_error(msg) }
   }
@@ -270,15 +283,9 @@ trait Backend_Probes { this: ReplBackend =>
    *  the document byte-identical. */
   def probe_transient(isar_string: String, wall_budget_ms: Long): Repl_Result = build_result {
     def note_timeout(settled: Boolean): Unit =
-      if (!settled) {
-        Repl_Output.set_timed_out(true)  // Python's retry: larger_timeout
-        Repl_Output.add_error(
-          s"Diagnostic timed out after ${wall_budget_ms} ms (still running): the query was " +
-            "removed, the document is unchanged, the output is partial; retry with a larger timeout")
-      }
+      if (!settled) diagnostic_timed_out(wall_budget_ms)
     if (!repl_session.current_thy_begun)
-      Repl_Output.add_error("the theory is not begun, so the query did not run: call " +
-        "enter_theory with imports, or send the theory header first")
+      Repl_Output.add_error(NOT_BEGUN_QUERY)
     else if (repl_session.current_thy_ended) {
       repl_session.with_probe_before_end { insert =>
         insert(isar_string).foreach { offset =>
@@ -293,6 +300,28 @@ trait Backend_Probes { this: ReplBackend =>
       try note_timeout(repl_session.output_current_node_results(wall_budget_ms))
       finally repl_session.discard_last_edit()
     }
+  }
+
+  /** A `find_theorems` or `find_consts` command, run as Isabelle's own query operation of
+   *  the same name on the current state ([[Find_Query]]): an overlay, no document edit, so
+   *  it can run while a fill job works on the document. Its output is what the command
+   *  prints, without the proof state a command in a proof prints after it. The wait is
+   *  bounded by `wall_budget_ms` (the request's timeout); on expiry the overlay is removed
+   *  and the answer says so. On a finished theory it hosts on the command before `end`. */
+  def find_query(isar_string: String, wall_budget_ms: Long): Repl_Result = build_result {
+    if (!repl_session.current_thy_begun) Repl_Output.add_error(NOT_BEGUN_QUERY)
+    else
+      Find_Query.read(repl_session.outer_keywords, isar_string) match {
+        case Left(msg) => Repl_Output.add_error(msg)
+        case Right((operation, args)) =>
+          repl_session.current_state_host(skip_end = true).foreach { host =>
+            val (done, content, errors) =
+              repl_session.overlay_query(host, operation + "_query", args, wall_budget_ms)
+            content.foreach(Repl_Output.add_output)
+            errors.foreach(Repl_Output.add_error)
+            if (!done) diagnostic_timed_out(wall_budget_ms)
+          }
+      }
   }
 
   /** True when every command of the current node has settled within `budget_ms` (none

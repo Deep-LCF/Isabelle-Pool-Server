@@ -373,6 +373,10 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String],
     current_thy_info.flatMap(_ =>
       Document_Utils.current_state_host(session, current_thy_node_name, skip_end))
 
+  /** Isabelle's outer keywords of the current node: its own syntax once parsed, else the
+   *  session's (`Session.recent_syntax`). */
+  def outer_keywords: Keyword.Keywords = session.recent_syntax(current_thy_node_name).keywords
+
   /** Run a registered Query_Operation as a temporary overlay on `host` in the
    *  current node and collect its instance-tagged results: (finished-in-budget,
    *  content lines, error lines). No document edit; the overlay is always removed.

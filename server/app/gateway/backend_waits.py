@@ -141,6 +141,7 @@ BUDGET_OF: Dict[str, str] = {
 ROW_OF_METHOD: Dict[str, str] = {
     "verify_chunk": "verify_chunk", "step_chunk_report": "step_chunk_report",
     "sync_document": "sync_document", "step": "step", "probe_transient": "probe_transient",
+    "find_query": "probe_transient",  # the diagnostic's other path, the same request budget
     "reset": "reset", "open_subgoals": "subgoals", "in_proof": "subgoals",
     "get_source": "subgoals", "command_at_line": "subgoals", "goals_at_line": "subgoals",
     "hover_at": "subgoals", "definition_at": "subgoals", "current_thy_name_string": "subgoals",

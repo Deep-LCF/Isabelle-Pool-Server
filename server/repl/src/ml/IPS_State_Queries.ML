@@ -1,6 +1,8 @@
 (* IPS_State_Queries.ML — the read-only state queries: the open subgoals, whether a proof is
-   open, the local and global facts, the rendered proof state. The chunk-centric workflow asks
-   them on the document tip.
+   open, the global facts. The chunk-centric workflow asks them on the document tip. The
+   rendered proof state and the local facts are Isabelle's own query operations, `print_state`
+   (Pure/PIDE/query_operation.ML) and `print_operation` "theorems"
+   (Pure/Tools/print_operation.ML), which the Scala side runs the same way.
 
    How every IPS query runs (here and in IPS_Sorry_Check.ML, IPS_Sledgehammer.ML,
    IPS_Fill_Probe.ML and IPS_Strict_Queries.ML; every session loads these files through the
@@ -15,17 +17,12 @@
    Queries:
      isabelle_pool_server_goals         []                  one line per open subgoal
      isabelle_pool_server_in_proof      []                  "1" | "0" (Toplevel.is_proof)
-     isabelle_pool_server_local_facts   []                  one line per proof-context fact
-     isabelle_pool_server_global_facts  [limit]             one line per global fact, bounded
-     isabelle_pool_server_state         []                  rendered proof state, one line per
-                                                   chunk; empty outside a proof *)
+     isabelle_pool_server_global_facts  [limit]             one line per global fact, bounded *)
 
 signature IPS_STATE_QUERIES =
 sig
   val open_subgoals: Toplevel.state -> string list
-  val local_facts: Toplevel.state -> string list
   val global_facts: Toplevel.state -> int -> string list
-  val proof_state: Toplevel.state -> string list
 end;
 
 structure IPS_State_Queries : IPS_STATE_QUERIES =
@@ -43,28 +40,6 @@ fun open_subgoals state =
     in
       List.map (IPS_Text.clean_string o Pretty.string_of) pretty_goals
     end
-  else
-    [];
-
-(* === Local facts (facts visible in the proof context) === *)
-
-fun pretty_local_facts verbose ctxt =
-  let
-    val facts = Proof_Context.facts_of ctxt;
-    val props = map #1 (Facts.props facts);
-    val local_facts =
-      (if null props then [] else [("<unnamed>", props)]) @
-      Facts.dest_static verbose [Global_Theory.facts_of (Proof_Context.theory_of ctxt)] facts;
-  in
-    if null local_facts then []
-    else
-      map #1 (sort_by (#1 o #2) (map (`(Proof_Context.pretty_fact ctxt)) local_facts))
-      |> List.map (IPS_Text.clean_string o Pretty.string_of)
-  end;
-
-fun local_facts state =
-  if Toplevel.is_proof state then
-    state |> Toplevel.proof_of |> Proof.context_of |> pretty_local_facts true
   else
     [];
 
@@ -98,14 +73,6 @@ fun global_facts state limit =
   else
     [];
 
-(* === Rendered proof state (what jEdit's Output panel shows) === *)
-
-fun proof_state state =
-  if Toplevel.is_proof state then
-    Toplevel.pretty_state state |> List.map (IPS_Text.clean_string o Pretty.string_of)
-  else
-    [];
-
 end;
 
 (* === Query_Operation registrations ===
@@ -128,11 +95,6 @@ val _ =
       writeln_result (if Toplevel.is_proof st then "1" else "0"));
 
 val _ =
-  Query_Operation.register {name = "isabelle_pool_server_local_facts", pri = 0}
-    (fn {state = st, writeln_result, ...} =>
-      List.app writeln_result (IPS_State_Queries.local_facts st));
-
-val _ =
   Query_Operation.register {name = "isabelle_pool_server_global_facts", pri = 0}
     (fn {state = st, args, writeln_result, ...} =>
       let
@@ -141,8 +103,3 @@ val _ =
             a :: _ => the_default 100 (Int.fromString a)
           | [] => 100);
       in List.app writeln_result (IPS_State_Queries.global_facts st limit) end);
-
-val _ =
-  Query_Operation.register {name = "isabelle_pool_server_state", pri = 0}
-    (fn {state = st, writeln_result, ...} =>
-      List.app writeln_result (IPS_State_Queries.proof_state st));
