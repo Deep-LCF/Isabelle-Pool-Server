@@ -8,7 +8,7 @@ sources = \
   src/main/scala/repl/gateway/repl_backend_gateway.scala \
   src/main/scala/repl/gateway/repl_output.scala \
   src/main/scala/repl/gateway/repl_settings.scala \
-  src/main/scala/repl/prover/server_utils.scala \
+  src/main/scala/repl/prover/prover_sessions.scala \
   src/main/scala/repl/prover/session_manager.scala \
   src/main/scala/repl/prover/session_teardown.scala \
   src/main/scala/repl/document/backend_chunk_ops.scala \
