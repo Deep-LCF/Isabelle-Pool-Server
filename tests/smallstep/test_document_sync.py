@@ -11,19 +11,29 @@ backend (fake Py4J proxy, same convention as test_readonly_mode_server_prep):
 - sync invalidates checkpoints and updates _loaded_text / last_chunk_report
 - sync report error extraction uses the backend's (absolute) line numbers
 """
+
 from __future__ import annotations
 
 import concurrent.futures
 import uuid
 from types import SimpleNamespace
 
-from tests.header_fakes import gateway_json
+import pytest
+
+from server.app.errors import HeaderUnreadable
 from server.app.smallstep.session import _Isabelle_Session
+
+from tests.header_fakes import gateway_json
 
 
 _DOC_V1 = "theory Foo imports Main begin\nlemma True by simp\nend"
+
+
 _DOC_V2 = "theory Foo imports Main begin\nlemma True by simp\nlemma True by simp\nend"
+
+
 _DOC_OTHER_THEORY = "theory Bar imports Main begin\nend"
+
 
 _OK_REPORT = (
     '{"timed_out": false, "success": true, "proof_open": false, '
@@ -31,6 +41,7 @@ _OK_REPORT = (
     '"commands": [{"i": 0, "line": 1, "kind": "theory", "status": "ok", '
     '"messages": []}]}'
 )
+
 
 _SYNC_OK_REPORT = (
     '{"timed_out": false, "success": true, "proof_open": false, '
@@ -40,6 +51,7 @@ _SYNC_OK_REPORT = (
     '"status": "ok", "messages": []}]}'
 )
 
+
 _SYNC_FAILED_REPORT = (
     '{"timed_out": false, "success": false, "proof_open": false, '
     '"pending_qed": false, "used_sorry": false, "elapsed_ms": 1, '
@@ -48,6 +60,7 @@ _SYNC_FAILED_REPORT = (
     '"status": "failed", "messages": '
     '[{"sev": "error", "text": "Failed to finish proof"}]}]}'
 )
+
 
 _SYNC_FALLBACK_REPORT = (
     '{"fallback": "header_changed", "timed_out": false, "success": false, '
@@ -275,3 +288,45 @@ def test_unparseable_sync_reply_is_a_failure_not_a_fallback():
     assert result.error == "unparseable backend report"
     assert session.backend.raw.reset_calls == 0
     assert session.command_history[-1]["type"] == "document_sync"
+
+
+# SRV-13 (decision D6): load_document derives the theory name before the reset, so a text
+# with no header, no thy_name and no imports fails without resetting the session. The name is
+# Isabelle's read of the header (the gateway's stateless call, sheet 2.8): a header Isabelle cannot
+# read answers 422 ``header_unreadable`` with Isabelle's error, nothing ran.
+
+def test_a_nameless_text_fails_without_a_reset_and_keeps_the_document() -> None:
+    session = _make_session()
+    session.load_document(_DOC_V1)
+    resets = session.backend.raw.reset_calls
+    with pytest.raises(HeaderUnreadable, match="Isabelle could not read the theory header") as e:
+        session.load_document('lemma x: "True" by simp')
+    assert (e.value.status, e.value.state.value, e.value.retry.value) == (
+        422, "unchanged", "change_input")
+    assert session.backend.raw.reset_calls == resets  # reset never ran
+    assert session._loaded_text == _DOC_V1  # pylint: disable=protected-access
+    assert session.entered_thy  # the previous theory is still entered
+
+
+def test_the_name_comes_from_thy_name_or_the_header() -> None:
+    session = _make_session()
+    derive = session._document_theory_name  # pylint: disable=protected-access
+    assert derive("theory A imports Main begin\nend\n", None, None) == "A"
+    reads = session.backend.raw.header_reads
+    assert derive("lemma x: True by simp", "B", None) == "B"
+    assert derive("lemma x: True by simp", None, ["Main"]) is None  # body mode needs thy_name
+    assert session.backend.raw.header_reads == reads  # neither reads the header
+    with pytest.raises(HeaderUnreadable):
+        derive("lemma x: True by simp", None, None)
+
+
+def test_a_null_timeout_means_the_default_budget_srv22() -> None:
+    """SRV-22: report=True with timeout=None used to reset the session and then fail on
+    max(0.0, None); now it runs like the default budget, on either path."""
+
+    session = _make_session()
+    first = session.load_document(_DOC_V1, report=True, timeout=None)  # reset path
+    assert first.success is True
+    session.load_document(_DOC_V2, report=True, timeout=None)  # sync path
+    assert len(session.backend.raw.sync_calls) == 1
+    assert session.backend.raw.sync_calls[0][1] > 0  # the default budget, in ms

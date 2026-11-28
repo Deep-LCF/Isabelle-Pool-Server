@@ -16,8 +16,10 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.dirname(HERE))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repository root
+# The root, not the script's own folder (Python puts it first): a folder of tests/ named like a
+# library (tests/mcp) would hide the library.
+sys.path[:] = [ROOT] + [p for p in sys.path if os.path.abspath(p or os.curdir) != HERE]
 
 from tests.test_isolation_round_mcp import LspFake  # noqa: E402  pylint: disable=wrong-import-position
 

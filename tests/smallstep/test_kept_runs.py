@@ -23,7 +23,7 @@ from server.app.memory.memory_policy import MemoryPolicy, session_facts_row
 from tests.prover_fakes import prover_of
 from server.app.sessions.session_manager import SessionManager
 
-from tests.test_document_sync import _DOC_V1, _DOC_V2, _SYNC_OK_REPORT, _make_session
+from tests.smallstep.test_document_sync import _DOC_V1, _DOC_V2, _SYNC_OK_REPORT, _make_session
 
 _SYNC_TIMED_OUT = (
     '{"timed_out": true, "success": false, "proof_open": null, "pending_qed": false, '
@@ -185,7 +185,7 @@ def test_the_bound_defaults_to_the_request_cap():
         out = subprocess.run(
             [sys.executable, "-c", "from server.app.core.config import Timeouts as T; "
              "print(T.KEEP_MAX_S, T.REQUEST_CAP_S)"],
-            cwd=Path(__file__).resolve().parents[1], env={**child, **env},
+            cwd=Path(__file__).resolve().parents[2], env={**child, **env},
             capture_output=True, text=True, check=True)
         return out.stdout.split()[-2:]
 

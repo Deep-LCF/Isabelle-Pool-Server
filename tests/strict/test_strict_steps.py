@@ -12,6 +12,7 @@ from server.app.core.config import Server
 from server.app.errors import BackendRunningTimeout, SessionPoisoned, StrictRefused
 from server.app.strict import strict_steps as ss
 
+from tests.smallstep.test_step_results import NOT_RUN
 
 
 class _Raw:
@@ -333,3 +334,18 @@ def test_ir49_a_failed_pre_step_query_is_a_check_that_could_not_run(mode: bool) 
         assert "query before the step failed" in (v.error or "")
     else:
         assert sess.rolled_back == 0 and v.error is None
+
+
+# Round 3 fix-round review (REVIEW_IMPL_ROUND3_ROUND2.md), through the real routes over
+# stubbed backends:
+#
+# - IR-42: a document's post-report probe failure masked the strict verdict: the answer said
+#   `success: true, error_kind: probe_failed` after check_document had reset the document
+#   (reviewer R's `agR_u1`). The verdict now comes first.
+# - IR-50: a step or chunk rolled back after its reads answered the discarded text's
+#   `subgoals`, `proof_open` and `pending_qed`.
+# - IR-51: "could not run" errors carried the Java stack trace.
+
+def test_ir51_the_first_line_of_an_exception() -> None:
+    assert ss._first_line(NOT_RUN) == "Timeout waiting for the strict_after query"  # pylint: disable=protected-access
+    assert ss._first_line(RuntimeError()) == "RuntimeError"  # pylint: disable=protected-access

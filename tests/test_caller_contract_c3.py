@@ -91,7 +91,7 @@ def test_g30_a_probe_that_did_not_run_says_so() -> None:
 
 
 def test_g21_a_load_whose_reset_fails_discards_the_session() -> None:
-    from tests.test_document_sync import _DOC_V1, _make_session  # pylint: disable=import-outside-toplevel
+    from tests.smallstep.test_document_sync import _DOC_V1, _make_session  # pylint: disable=import-outside-toplevel
 
     session = _make_session()
     session.backend_used = True  # a used backend: the load resets first

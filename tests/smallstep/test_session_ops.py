@@ -3,24 +3,39 @@
 No Isabelle: operations are plain functions that sleep and record when they ran. The route
 check uses the memory-API harness (a canned session behind the real app).
 """
+
 from __future__ import annotations
 
 import ast
 import asyncio
+import concurrent.futures
+import functools
 import threading
 import time
+import uuid
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, List, Tuple
 
 import pytest
 
-from server.app.errors import SessionBusyError
+from server.app.errors import SessionBusyError, SessionError, SessionNotFound
+from server.app.memory import memory_policy
+from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep import session_ops
+from server.app.smallstep.session import _Isabelle_Session
 
-from tests.test_memory_api import LEASE, SID, _Manager, _session  # noqa: F401  (harness + fixture)
-from tests.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
+from tests.prover_fakes import prover_of
+from tests.test_memory_api import (  # noqa: F401  (harness + fixture)
+    LEASE,
+    SID,
+    _Manager,
+    _session,
+    api,
+)
 
-ROUTES = Path(__file__).resolve().parents[1] / "server/app/api/v1/routes"
+
+ROUTES = Path(__file__).resolve().parents[2] / "server/app/api/v1/routes"
 
 
 class _Counted:
@@ -170,6 +185,8 @@ ALLOWED = {("execution.py", "discard_state_unknown"),  # a close path, not an op
            # Poly/ML's out-of-store lines: a list read in the JVM off the worker, bounded as the
            # phase read; no prover operation, and it must work after the prover died (F2)
            ("execution.py", "prover_records.read_store")}
+
+
 # The fill job discards a poisoned session itself (SRV-28): a close path too.
 FILL_CLOSE_PATHS = {"backend_waits.discard_if_poisoned", "discard_if_poisoned"}
 
@@ -191,3 +208,148 @@ def test_the_fill_job_reaches_the_session_only_through_the_lock():
         bad += [f"{name}:{line} {label}" for line, label in _calls_with_session(tree)
                 if label not in FILL_CLOSE_PATHS]
     assert not bad, "use session_ops.start_op / run_op: " + ", ".join(bad)
+
+
+# IR-31 and two nits of the round 3 review (fix round V10).
+#
+# - IR-31 (a): a fill step parked for a sledgehammer slot held the session's lock while the
+#   session read as idle; it is ``in_use`` from the lock on now.
+# - IR-31 (b): the interactive slot wait (now under the session lock) had no bound; it ends at
+#   the request's wait with 409 and nothing run.
+# - IR-31 (c): the 409 text names a fill job running on the session (U11's plan).
+# - Nit: SRV-34's sampler re-reads the pid at check time (a reset inside the /proc scan).
+# - Nit: a fill step whose slot was taken but whose operation never started releases the slot.
+
+def test_ir31_a_session_is_in_use_while_its_operation_waits_for_a_slot() -> None:
+    s, log, seen = _Counted(), [], []
+    gate = asyncio.Event()
+
+    async def take_slot() -> None:
+        seen.append(s.n)  # the claim is held while the slot is awaited
+        await gate.wait()
+
+    async def go() -> None:
+        task = asyncio.ensure_future(session_ops.run_op(s, _op(log, "a", 0.0), 5, take_slot))
+        await asyncio.sleep(0.05)
+        assert s.n == 1 and session_ops.busy(s)
+        gate.set()
+        await task
+
+    asyncio.run(go())
+    assert seen == [1] and s.n == 0 and not session_ops.busy(s)
+
+
+def test_ir31_a_slot_wait_that_fails_releases_the_claim_and_the_lock() -> None:
+    s = _Counted()
+
+    async def refuse() -> None:
+        raise RuntimeError("refused")
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(session_ops.run_op(s, lambda: None, 5, refuse))
+    assert s.n == 0 and not session_ops.busy(s)
+
+
+def test_ir31_the_busy_answer_names_a_running_fill_job() -> None:
+    s, log = _Counted(), []
+    s.fill_job_active = True  # type: ignore[attr-defined]
+
+    async def go() -> None:
+        first = asyncio.ensure_future(session_ops.run_op(s, _op(log, "a", 0.3), wait_s=5))
+        await asyncio.sleep(0.05)
+        with pytest.raises(SessionBusyError, match="fill_sorries job"):
+            await session_ops.run_op(s, _op(log, "b", 0.0), wait_s=0.05)
+        await first
+
+    asyncio.run(go())
+
+
+def test_srv34_nit_a_pid_that_changed_during_the_scan_is_not_judged(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _S:
+        prover = functools.cached_property(prover_of)  # its prover's memory (tests/prover_fakes.py)
+        in_use = False
+        ml_pid: Any = 111
+
+        def prover_alive(self) -> bool:
+            return True
+
+        def prover_running(self) -> bool:
+            return True
+
+    sess = _S()
+
+    def scan(pids: Any) -> dict:
+        assert pids == {111}
+        sess.prover.ml_pid = 222  # a reset swaps the prover while /proc is scanned
+        return {}  # 111 is gone
+
+    mgr = SessionManager()  # the pool the death scan runs on
+    mgr._lru = OrderedDict({"s": sess})  # pylint: disable=protected-access
+    discarded: List[str] = []
+    mgr.discard_dead = lambda sid, idle_only=False: discarded.append(sid) or True  # type: ignore[assignment]
+    monkeypatch.setattr(memory_policy, "rss_tree", scan)
+    mgr.memory_policy.sample_sessions_rss()
+    assert discarded == []
+
+
+def test_nit_a_slot_taken_for_a_step_that_never_started_is_released(monkeypatch: pytest.MonkeyPatch) -> None:
+    from server.app.fill import fill_sorries  # pylint: disable=import-outside-toplevel
+    from tests.test_fill_job import _cmd, _JobMgr, _Session  # pylint: disable=import-outside-toplevel
+
+    async def start_op(session: Any, fn: Any, wait_s: float, take_slot: Any = None) -> Any:
+        await take_slot()  # the slot is taken ...
+        raise RuntimeError("cannot schedule new futures after shutdown")  # ... nothing starts
+
+    monkeypatch.setattr(fill_sorries.session_ops, "start_op", start_op)
+    mgr = _JobMgr()
+
+    async def go() -> None:
+        job = mgr.fill.start_fill(_Session({}), text="lemma a: A sorry\n",
+                             commands=[_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=12)],
+                             timeout_s=20, max_total_s=600, provers="")
+        await asyncio.wait({job.task}, timeout=5.0)
+
+    asyncio.run(go())
+    assert mgr.slots.running == 0  # before: the slot stayed taken
+
+
+# Tests for the Phase 2/3 audit fixes (server code audit, internal working notes).
+#
+# Covers the pieces testable without a running Isabelle backend:
+# - A3: base SessionError handler preserves the error detail (HTTP 500 + message)
+# - A6: MemoryMonitor subtracts reclaimable inactive_file page cache
+# - A7: a concurrently-closed backend surfaces as SessionNotFound (404), not a 500
+# - A8: empty verify_chunk chunks are rejected at the schema (422)
+# - B2: MCP pool keys connection state by the session object, weakly
+
+# ------------------------------------------------- A7: concurrent close -> 404
+
+
+class _ClosedBackendStub:
+    """Mimics ThreadedBackend after close(): every submit is rejected."""
+
+    def submit(self, fn):
+        fut: concurrent.futures.Future = concurrent.futures.Future()
+        fut.set_exception(RuntimeError("Backend test is shutting down"))
+        return fut
+
+
+def _make_session(backend) -> _Isabelle_Session:
+    return _Isabelle_Session(
+        session_id=uuid.uuid4(),
+        session_theories=[],
+        session_field="HOL",
+        backend=backend,
+    )
+
+
+def test_call_backend_translates_concurrent_close_to_session_not_found():
+    session = _make_session(_ClosedBackendStub())
+    with pytest.raises(SessionNotFound):
+        session._call_backend(lambda: None, timeout=1)
+
+
+def test_execute_command_propagates_session_not_found():
+    session = _make_session(_ClosedBackendStub())
+    with pytest.raises(SessionNotFound):
+        session.execute_command("lemma x: True", timeout=1)

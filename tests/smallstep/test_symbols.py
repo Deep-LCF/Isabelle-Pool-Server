@@ -1,18 +1,66 @@
-"""The server's symbol table is the one source of Isabelle notation (owner
-rule, 2026-11-11): fill methods, try0 commands and goals come back in \\<name>
-notation when ASCII_OUTPUT is on, and GET /api/v1/symbols serves the table so
-clients compare text the way Isabelle reads it instead of copying a table.
-No Isabelle: the table is stubbed."""
+"""Isabelle's notation through the server's one symbol table: ASCII output is gated and falls back to
+the raw text, the fill job's method, try0 and goal are ASCII, and the symbols endpoint serves the
+table."""
+
 from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
 
+from server.app.api.v1.serializers import to_ascii as _ascii
 from server.app.core.config import Server
+from server.app.fill import fill_sorries as fs, fill_stages as st
 from server.app.main import app
-from server.app.fill import fill_sorries as fs
-from server.app.fill import fill_stages as st
 from server.app.smallstep import unicode_normaliser as un
+
+
+# Tests for the read-only-mode server preparation
+# (LSP read-only mode research, internal working notes; plan: server prep for dual MCP support).
+#
+# Covers the pieces testable without a running Isabelle backend:
+# - DocumentLoadRequest schema validation (empty text, imports without thy_name)
+# - Session.load_document: backend reset, theory-name derivation, bookkeeping reset
+# - Session.verify_chunk retains last_chunk_report; load_document clears it
+# - Per-command `range` in chunk reports: backend-JSON pass-through and the
+#   router's defensive CommandStatus mapping (present / absent / malformed)
+# - goals_at_line / command_at_line read-only line queries: Session-level parsing
+#   and pass-through of the backend JSON, response-model defaults
+
+# --- _ascii: rendered-output normalisation (ISABELLE_ASCII_OUTPUT) -----------
+
+
+def test_ascii_passthrough_when_disabled(monkeypatch):
+    monkeypatch.setattr(Server, "ASCII_OUTPUT", False)
+    raw = "1. A ⟹ B ⟹ A ∧ B"
+    assert _ascii(raw) == raw
+
+
+def test_ascii_converts_when_enabled(monkeypatch):
+    monkeypatch.setattr(Server, "ASCII_OUTPUT", True)
+    monkeypatch.setattr(
+        "server.app.api.v1.serializers.normalise_for_isabelle",
+        lambda t: t.replace("⟹", "\\<Longrightarrow>").replace("∧", "\\<and>"),
+    )
+    assert _ascii("1. A ⟹ B ⟹ A ∧ B") == "1. A \\<Longrightarrow> B \\<Longrightarrow> A \\<and> B"
+    assert _ascii(None) is None
+
+
+def test_ascii_falls_back_to_raw_without_symbol_table(monkeypatch):
+    monkeypatch.setattr(Server, "ASCII_OUTPUT", True)
+
+    def _no_table(text):
+        raise FileNotFoundError("no symbols file")
+
+    monkeypatch.setattr("server.app.api.v1.serializers.normalise_for_isabelle", _no_table)
+    raw = "1. A ⟹ B"
+    assert _ascii(raw) == raw
+
+
+# The server's symbol table is the one source of Isabelle notation (owner
+# rule, 2026-11-11): fill methods, try0 commands and goals come back in \<name>
+# notation when ASCII_OUTPUT is on, and GET /api/v1/symbols serves the table so
+# clients compare text the way Isabelle reads it instead of copying a table.
+# No Isabelle: the table is stubbed.
 
 TABLE = {"≤": "\\<le>", "‹": "\\<open>", "›": "\\<close>", "⟹": "\\<Longrightarrow>"}
 

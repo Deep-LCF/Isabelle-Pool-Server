@@ -23,7 +23,7 @@ from server.app.strict.diagnostic_guard import QUERY_OPERATIONS, is_query_operat
 from tests import test_isolation_round as tir
 from tests.test_isolation_round import world  # noqa: F401  pylint: disable=unused-import
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 ML = REPO / "server" / "repl" / "src" / "ml"
 PROBES = REPO / "server" / "repl" / "src" / "main" / "scala" / "repl" / "queries" / "backend_probes.scala"
 

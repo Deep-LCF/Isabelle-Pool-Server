@@ -21,7 +21,7 @@ from server.app.smallstep.theory_parsing import build_theory_header, read_header
 
 from tests.header_fakes import GRAPH, sessions as _sessions
 
-CORPUS = json.loads((Path(__file__).parent / "fixtures" / "header_corpus.json").read_text(
+CORPUS = json.loads((Path(__file__).parents[1] / "fixtures" / "header_corpus.json").read_text(
     encoding="utf-8"))
 UNREADABLE = "Isabelle could not read the theory header: "
 
