@@ -189,7 +189,7 @@ def test_load_document_resets_backend_and_derives_theory_name():
     result = session.load_document(
         "theory Foo imports Main begin\nlemma True by simp\nend"
     )
-    assert session.backend.raw.reset_calls == 1
+    assert session.backend.raw.reset_calls == 0  # a pristine backend is not reset
     assert session.backend.raw.entered == ["Foo"]
     assert session.entered_thy == "Foo"
     assert result.success

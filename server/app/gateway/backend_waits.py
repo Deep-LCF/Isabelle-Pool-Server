@@ -246,11 +246,19 @@ OUTDATED_TEXT = ("the document is still being updated, so nothing was read; retr
 
 
 def call_backend(backend: ThreadedBackend, session_id: Any, fn: Callable[[], T],
-                 timeout: Optional[float] = None, session: Any = None) -> T:
+                 timeout: Optional[float] = None, session: Any = None,
+                 reads: bool = False) -> T:
     """Run ``fn`` on the session's worker and wait at most ``timeout`` (s). A Py4J network
-    error poisons ``session``: this and every later call is refused."""
+    error poisons ``session``: this and every later call is refused.
+
+    Every call but a read (``reads``: a snapshot read or an overlay query, which edits nothing)
+    marks ``session``'s backend used before it runs, also when it then fails or times out: the
+    document may have changed, so the next whole-document load resets it
+    (``Session.load_document``)."""
     if session is not None and getattr(session, "poisoned", False):
         raise SessionPoisoned(POISONED_TEXT)
+    if session is not None and not reads:
+        session.backend_used = True
     fut: concurrent.futures.Future[T] = backend.submit(fn)
     try:
         return fut.result(timeout=timeout)

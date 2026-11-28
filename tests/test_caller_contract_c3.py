@@ -94,6 +94,7 @@ def test_g21_a_load_whose_reset_fails_discards_the_session() -> None:
     from tests.test_document_sync import _DOC_V1, _make_session  # pylint: disable=import-outside-toplevel
 
     session = _make_session()
+    session.backend_used = True  # a used backend: the load resets first
 
     def reset() -> None:
         raise RuntimeError("Session start failed for session='HOL'")

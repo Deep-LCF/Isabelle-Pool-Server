@@ -90,6 +90,9 @@ class _Isabelle_Session:
 
         self._closed = False
         self.entered_thy = ""
+        # A call that may change the document reached the backend since its prover started
+        # (the creation or the last reset; backend_waits.call_backend): a load then resets.
+        self.backend_used = False
         self._active_requests = 0
         self._active_requests_lock = threading.Lock()
         # an operation waits for a sledgehammer slot (session_ops.start_op; mid_operation)
@@ -112,8 +115,11 @@ class _Isabelle_Session:
                 self.loaded_theories,
             )
 
-    def _call_backend(self, fn: Callable[[], T], timeout: Optional[float] = None) -> T:
-        return call_backend(self.backend, self.session_id, fn, timeout, session=self)  # backend_waits.py
+    def _call_backend(self, fn: Callable[[], T], timeout: Optional[float] = None, *,
+                      reads: bool = False) -> T:
+        """``reads``: the call only reads the document (backend_waits.call_backend)."""
+        return call_backend(self.backend, self.session_id, fn, timeout, session=self,
+                            reads=reads)
 
     def backend_call(self, fn: Callable[[], T], timeout: Optional[float] = None) -> T:
         """One backend call as a request on this session: its activity time, its request count
@@ -206,19 +212,19 @@ class _Isabelle_Session:
         return self._call_backend(lambda: self.backend.raw.step(command, int(budget_s * 1000), rollback_failed), timeout=budget_s + Timeouts.BACKEND_GRACE_S)
 
     def open_subgoals(self, timeout: Optional[float] = None) -> List[str]:
-        subgoals = self._call_backend(lambda: list(self.backend.raw.open_subgoals()), timeout=read_wait_s(timeout, "subgoals"))
+        subgoals = self._call_backend(lambda: list(self.backend.raw.open_subgoals()), timeout=read_wait_s(timeout, "subgoals"), reads=True)
         return [s.strip() for s in subgoals]
 
     def local_facts(self, timeout: Optional[float] = None) -> List[str]:
         """Read-only probe: facts in the current local proof context (transient,
         leaves the document and rollback chain untouched)."""
-        facts = self._call_backend(lambda: list(self.backend.raw.local_facts()), timeout=read_wait_s(timeout, "local_facts"))
+        facts = self._call_backend(lambda: list(self.backend.raw.local_facts()), timeout=read_wait_s(timeout, "local_facts"), reads=True)
         return [str(f) for f in facts]
 
     def global_facts(self, limit: int = 100, timeout: Optional[float] = None) -> List[str]:
         """Read-only probe: theory-level facts, sorted by name, capped at ``limit``
         (transient, leaves the document and rollback chain untouched)."""
-        facts = self._call_backend(lambda: list(self.backend.raw.global_facts(limit)), timeout=read_wait_s(timeout, "global_facts"))
+        facts = self._call_backend(lambda: list(self.backend.raw.global_facts(limit)), timeout=read_wait_s(timeout, "global_facts"), reads=True)
         return [str(f) for f in facts]
 
     def in_proof(self, timeout: Optional[float] = None) -> bool:
@@ -227,19 +233,19 @@ class _Isabelle_Session:
         not registered yet" signal; bare subgoal counting misses the
         discharged-but-unclosed state (batch builds reject it with
         "Goal present in this block")."""
-        return bool(self._call_backend(lambda: self.backend.raw.in_proof(), timeout=read_wait_s(timeout, "subgoals")))
+        return bool(self._call_backend(lambda: self.backend.raw.in_proof(), timeout=read_wait_s(timeout, "subgoals"), reads=True))
 
     def proof_finished(self, timeout: Optional[float] = None) -> bool:
         return not self.in_proof(timeout=timeout)
 
     def get_source(self, timeout: Optional[float] = None) -> ReplResult:
-        return self._call_backend(lambda: self.backend.raw.get_source(), timeout=read_wait_s(timeout, "subgoals"))
+        return self._call_backend(lambda: self.backend.raw.get_source(), timeout=read_wait_s(timeout, "subgoals"), reads=True)
 
     def command_at_line(self, line: int, timeout: Optional[float] = None) -> Dict[str, Any]:
         """Read-only jEdit-style query: the command containing the 1-based `line` of the
         current node (snapshot-based; no edits, no ML probes). Passes the backend's
         JSON through as a dict, tolerating junk."""
-        result = self._call_backend(lambda: self.backend.raw.command_at_line(line), timeout=read_wait_s(timeout, "subgoals"))
+        result = self._call_backend(lambda: self.backend.raw.command_at_line(line), timeout=read_wait_s(timeout, "subgoals"), reads=True)
         try:
             return json.loads(result) if result else {"found": False, "error": "empty backend reply"}
         except (ValueError, TypeError):
@@ -250,7 +256,7 @@ class _Isabelle_Session:
         containing the 1-based `line` (snapshot-based; no edits, no ML probes).
         Goal lists are empty unless show_states is on. Passes the backend's JSON
         through as a dict, tolerating junk."""
-        result = self._call_backend(lambda: self.backend.raw.goals_at_line(line), timeout=read_wait_s(timeout, "subgoals"))
+        result = self._call_backend(lambda: self.backend.raw.goals_at_line(line), timeout=read_wait_s(timeout, "subgoals"), reads=True)
         try:
             return json.loads(result) if result else {"found": False, "error": "empty backend reply"}
         except (ValueError, TypeError):
@@ -260,7 +266,8 @@ class _Isabelle_Session:
         """Hover info at a 1-based line/col (snapshot + Rendering; no evaluation).
         Passes the backend's JSON through as a dict, tolerating junk."""
         result = self._call_backend(
-            lambda: self.backend.raw.hover_at(line, col), timeout=read_wait_s(timeout, "subgoals"))
+            lambda: self.backend.raw.hover_at(line, col), timeout=read_wait_s(timeout, "subgoals"),
+            reads=True)
         try:
             return json.loads(result) if result else {"found": False, "error": "empty backend reply"}
         except (ValueError, TypeError):
@@ -270,7 +277,8 @@ class _Isabelle_Session:
         """Go-to-definition at a 1-based line/col (snapshot markup; no evaluation).
         Passes the backend's JSON through as a dict, tolerating junk."""
         result = self._call_backend(
-            lambda: self.backend.raw.definition_at(line, col), timeout=read_wait_s(timeout, "subgoals"))
+            lambda: self.backend.raw.definition_at(line, col), timeout=read_wait_s(timeout, "subgoals"),
+            reads=True)
         try:
             return json.loads(result) if result else {"found": False, "error": "empty backend reply"}
         except (ValueError, TypeError):
@@ -296,7 +304,7 @@ class _Isabelle_Session:
             effective_http_timeout = http_timeout or budgets.http_wait_at_s(timeout_s)
             result = self._call_backend(
                 lambda: self.backend.raw.sledgehammer_at(line, subgoal, timeout_s),
-                timeout=effective_http_timeout,
+                timeout=effective_http_timeout, reads=True,
             )
             try:
                 return json.loads(result) if result else {"found": False, "error": "empty backend reply"}
@@ -307,7 +315,8 @@ class _Isabelle_Session:
 
     @property
     def current_thy(self) -> str:
-        return self._call_backend(lambda: self.backend.raw.current_thy_name_string(), timeout=budget_wait_s("subgoals"))
+        return self._call_backend(lambda: self.backend.raw.current_thy_name_string(), timeout=budget_wait_s("subgoals"),
+                                  reads=True)
 
     def save_state(self, timeout: Optional[float] = None) -> EnvStateID:
         return self._call_backend(lambda: self.backend.raw.save_state(), timeout=read_wait_s(timeout, "checkpoint_save"))
@@ -341,7 +350,7 @@ class _Isabelle_Session:
             effective_http_timeout = http_timeout or budgets.http_wait_tip_s(timeout_s)
             raw: "py4j.java_collections.JavaList[str]" = self._call_backend(
                 lambda: self.backend.raw.sledgehammer(timeout_s),
-                timeout=effective_http_timeout,
+                timeout=effective_http_timeout, reads=True,
             )
             return list(raw) if raw is not None else []
         finally:
@@ -369,16 +378,32 @@ class _Isabelle_Session:
                 raise header_failure(self._result_error(hdr), hdr)  # with its timed_out
         return result
 
-    def _reset_bookkeeping(self) -> None:
-        """Clear all per-session Python-side bookkeeping after a backend reset; the reset also
-        settles a new lease's owed reset (``clean_start.settled``)."""
+    def _clear_records(self) -> None:
+        """Clear the session's records of its document: what a reset leaves of them."""
         self.command_history.clear()
         self.checkpoints.clear()
         self.verified_theories.clear()
         self.entered_thy = ""
         self.last_chunk_report = None
         self._loaded_text = None
+
+    def _reset_bookkeeping(self) -> None:
+        """Clear all per-session Python-side bookkeeping after a backend reset; the reset also
+        settles a new lease's owed reset (``clean_start.settled``), and its new prover is
+        pristine (``backend_used``)."""
+        self._clear_records()
+        self.backend_used = False
         clean_start.settled(self)
+
+    def _load_resets(self) -> bool:
+        """Whether a whole-document load resets the backend first. It does not while the
+        backend is pristine: no call that may change the document reached it since its prover
+        started (the session's creation or the last reset), so it is the state a reset would
+        give, the same initial theories, field and session directories (Scala
+        ``Backend_Lifecycle.reset``), and the session's records are empty. Except when a new
+        lease's clean start is owed (``clean_start``, its reset stays), or with the Scala session
+        cache on (its reset hands back a cached prover, not a new one)."""
+        return self.backend_used or clean_start.owed(self) or Server.ENABLE_CACHE
 
     @staticmethod
     def _ends_with_theory_end(text: str) -> bool:
@@ -506,7 +531,7 @@ class _Isabelle_Session:
         if thy_name or imports:
             return thy_name or None
         answer = self._call_backend(lambda: self.backend.raw.read_theory_header(text),
-                                    timeout=read_wait_s(None, "enter_thy"))
+                                    timeout=read_wait_s(None, "enter_thy"), reads=True)
         try:
             return read_header(answer).name
         except HeaderUnreadable as exc:
@@ -524,7 +549,8 @@ class _Isabelle_Session:
         ``imports`` mode, and whenever the incremental path declines): resets
         the backend (the document model is append-only, so wholesale
         replacement = fresh Repl_Session), clears all bookkeeping, then
-        re-enters the theory and issues ``text`` as a single edit. The
+        re-enters the theory and issues ``text`` as a single edit. A backend that
+        is pristine is not reset (``_load_resets``): it already is a fresh one. The
         INCREMENTAL path (``report=True`` full-file re-loads of the
         same theory): the backend diffs ``text`` against the live node and
         submits ONE PIDE replace edit, so PIDE re-processes only from the
@@ -575,7 +601,11 @@ class _Isabelle_Session:
                             sync_used = True
                             execution_time = time.time() - start_time
                     if not sync_used:
-                        strict_steps.reset_document(self, "the load's reset", unrun_safe=True)
+                        if self._load_resets():
+                            strict_steps.reset_document(self, "the load's reset", unrun_safe=True)
+                        else:  # the same prover: its memory facts stay
+                            logger.info("load_document: the backend is pristine, so no reset")
+                            self._clear_records()
                         self.enter_thy(name, timeout=timeout, imports=imports)
                         if report:
                             success, error_message, output = self._step_with_report(text, timeout)
@@ -742,7 +772,8 @@ class _Isabelle_Session:
                     result = self._call_backend(  # the backend is read on its worker
                         lambda: (self.backend.raw.find_query if query
                                  else self.backend.raw.probe_transient)(command, int(timeout * 1000)),
-                        timeout=timeout + Timeouts.BACKEND_GRACE_S)
+                        timeout=timeout + Timeouts.BACKEND_GRACE_S,
+                        reads=query)  # a find query is an overlay; any other one inserts
                     execution_time = time.time() - start_time
                 except SessionError:
                     raise  # already typed (e.g. SessionNotFound) — keep its HTTP mapping
