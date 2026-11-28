@@ -19,7 +19,7 @@ study, 2026-11-25); this page states each mechanism, its rule and its reason.
 | Admission | a create or a build starts only on a fresh reading that admits it; no size estimated; creates one at a time; the pool by count |
 | Relief | one procedure for a create that is refused and for the sweep at critical: idle unleased sessions closed one at a time, largest first, a reading after each |
 | Solvers | a fixed Sledgehammer slot count; no new solver while critical |
-| A memory error | decided by the prover's own records only (Poly/ML's out-of-store line since the call began); the failing call undone; 503 `memory_pressure` to that call only |
+| A memory error | decided by the prover's own records only (Poly/ML's out-of-store line since the call began); the failing call undone; 503 `memory_pressure` to that call only; a kill by signal 9, of a prover or a big-step build, is memory only when the kernel's OOM-kill count rose (§7) |
 | Dead prover | found by the hooks around every backend call and by the sweep; one record read once, one judge, three answer shapes; a kill by signal 9 is memory only when the kernel's OOM-kill count rose since the prover was last seen alive (§8) |
 | A timed-out answer | keeps "timed out", adds the tier when the call ended and the prover's latest heap |
 | Kernel ranking | `oom_score_adj` on the server's children (Linux, optional) |
@@ -233,13 +233,43 @@ prover's whole life and Isabelle's record of its end. No message text decides it
 `Interrupt`, or `exception Size raised` is an ordinary failed call with Isabelle's error (`retry:
 change_input`). The read of Poly/ML's record has three outcomes: a line, no line, or unreadable
 (the read failed or reached its bound, or every read worker was held); unreadable is said so in the
-answer's `note` (no memory word, and no "not memory" either). For a build: only an exit by signal 9
-(137) or Isabelle's build log recording 137. A build that reaches its own heap cap is a failed
-build (200, `retry: change_input`), not a memory error.
+answer's `note` (no memory word, and no "not memory" either). For a big-step build: only the
+build tool's own exit by signal 9, judged by the kill rule below. A build that reaches its own heap
+cap is a failed build (200, `retry: change_input`), not a memory error.
 
 *Why the records only:* a message's text is what the client's own text can print (a goal, a
 `writeln`, an `error` in ML), and an `Interrupt` has many causes; Poly/ML's out-of-store line and
 Isabelle's return code are written by the runtime and the prover's host, never by the text.
+
+**The kill rule, one for the sessions and big-step** (owner, 2026-11-26, decision 1, for a
+session's prover; 2026-11-27, the big-step kill rule (a) and sheet 2.6 (a), for a build): a kill by
+signal 9 is a memory error only when the container's OOM-kill count (the cgroup's
+`memory.events`, `oom_kill`; `MemoryMonitor.oom_kills`) rose while the work ran. Otherwise it is a
+kill whose sender the server cannot tell: `killed_by: signal_9`, `memory_cause: unknown`, and the
+words "… was killed by signal 9; the kernel recorded no OOM kill in this container …, so the server
+cannot tell who sent it (the kernel's OOM killer, an operator, another program)", or, where no count
+can be compared, that the server has no reading to compare (`prover_judge.kill_words`). The window
+is the work's own:
+- *a session's prover:* from its last sighting alive to its end (§8, the judge's step 3);
+- *a big-step build* (`server/app/memory/build_memory.py`): the count is read when the build's
+  process starts and when it ends, and the kill is the build tool's own exit code, 137 (or −9, as
+  Python reports a signal). Isabelle's build tool exits with the largest return code of its
+  sessions, and a session whose prover was killed keeps 137 (checked live: a looping build whose
+  prover was killed by hand answered with the build's exit by signal 9). A build killed while the
+  count rose answers 503 `memory_pressure` (`state: unchanged`, `retry: unknown`, `memory_scope:
+  container`); one killed while it did not rise, or with no count to compare, answers 503
+  `build_killed` (`state: unchanged`, `retry: unknown`, `killed_by: signal_9`, `memory_cause:
+  unknown`): no verdict on the text, and no memory error. No build log is read, neither its text
+  nor Isabelle's build log database, whose record of the session's return code repeats the exit
+  code.
+
+The known limits are the sessions' (§8): the count is container-wide, so a rise names the
+container, not the build or the prover; and a native install without its own cgroup has no count,
+so every kill there is told as one whose sender the server cannot tell (`build_killed` for a build).
+
+*Why:* Kubernetes, Docker and systemd keep the exit code and the memory cause as two fields, and
+set the memory cause only from a memory record; exit code 137 alone never sets it (§8, the kill
+rule). One rule for both keeps a build's kill and a session's kill in the same words and fields.
 
 **Rule** (owner, 2026-11-25, sub-decision ①: "a", which revises round 2 decision 1's server-wide
 part; `server/app/memory/memory_error.py`): the failing call is undone in its own operation (a
@@ -478,15 +508,20 @@ by decision 1, the kill rule below.)
     so; the OOM-kill count is container-wide, so a rise names the container, not the prover;
   - the prover's start is the server's stamp, a little after the real start: a line printed in
     that gap is not part of its life (a prover is not out of store while it starts);
-  - two OOM-count windows: the living memory error and big-step compare with the last facts the
-    server read, a death with the prover's last sighting alive (above);
+  - three OOM-count windows: the living memory error compares with the last facts the server
+    read, a death with the prover's last sighting alive (above), a big-step build with the
+    build's own start (§7);
+  - a big-step build whose prover was killed while the build tool itself ended another way (by
+    reading, it exits with the largest return code of its sessions, so this needs a failure of
+    the tool's own) is a failed build with its own `retry`: Isabelle's build log database, which
+    would record the session's 137, is not read (§7);
   - **the permissive mode's forged Poly/ML words**: a theory's own ML can print Poly/ML's words on
     its prover's stderr (where a theory can forge its verdict anyway): a line printed in the call
     reads as that call's memory error, and printed exit words read as a memory death when the
     prover then exits with code 1; followed by a kill they are no memory exit (Poly/ML's own ends
     with code 1). The strict mode refuses ML.
-  A big-step build keeps its own rule: a build the kernel killed (exit 137 or −9, or Isabelle's
-  build log recording 137) is 503 `memory_pressure` (§7).
+  A big-step build follows the same kill rule over the build's own window: exit 137 or −9 while
+  the OOM-kill count rose is 503 `memory_pressure`, otherwise 503 `build_killed` (§7).
 
 ## 9. Kernel ranking
 
@@ -608,6 +643,12 @@ server. Their memory mechanisms (`mcp_servers/common/guard.py`, `memory_advice.p
   `memory_cause: unknown` with no kill (a reset's new prover that did not start) says the server
   cannot tell whether memory caused the end, and claims no kill and no sender. A scratch call's
   404 words the end's fields; it says "nothing ran" only when the call did not run.
+- **A killed build** (§7, 503 `build_killed`): the fields pass through and are said of the build,
+  which holds no session (`memory_facts.BUILD_KILLED_TEXT`, `memory_advice.BUILD_STATE_TEXT`):
+  killed by signal 9, nothing verified or kept, no verdict on the text, the sender unknown, no
+  memory claimed, and whether to call again is the caller's (`retry: unknown`, the MCP's own
+  memory tool named). Neither MCP server sends a big-step build today; the words are there for
+  an answer that reaches them.
 - **The fill tools' fields** (LSP). The tool result passes every field the server sends, except a
   named set it leaves out or reshapes (`fill_advice.HIDDEN`: `current`, an index; `results`,
   whose rows lose their command index), as an HTTP intermediary forwards what it does not

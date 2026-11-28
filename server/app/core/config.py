@@ -521,10 +521,6 @@ class IsabelleSettings(_Settings):
         "never a PATH lookup. Unset: /opt/isabelle (docker-compose.yml sets it); the reader of "
         "Isabelle's symbol table then also looks in /usr/local/isabelle and "
         "/home/isabelle/isabelle.")
-    HEAPS: Optional[PathText] = Field(
-        None, validation_alias="ISABELLE_HEAPS", examples=["/root/.isabelle/Isabelle2026/heaps"],
-        description="Isabelle's heap directory, read only to find the build log database of a "
-        "big-step build that was killed. Unset: every ~/.isabelle/*/heaps.")
 
 
 class RegularExp:

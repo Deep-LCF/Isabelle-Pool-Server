@@ -462,3 +462,19 @@ class BigStepTimeCut(SessionError):
     def extra(self) -> Dict[str, Any]:
         """How long the build ran, how long the waits took, and the request's timeout (s)."""
         return {k: round(v, 3) for k, v in self.facts.items() if v is not None}
+
+
+class BuildKilled(SessionError):
+    """A big-step build whose process was killed by signal 9 while the container's OOM-kill count
+    did not rise, or could not be compared (``memory.build_memory``): the server cannot tell who
+    sent the signal, so the answer is no verdict on the text and no memory error. Nothing was
+    verified or kept; ``killed_by`` and ``memory_cause`` are the fields of the sessions' kill rule
+    (``memory.prover_judge``)."""
+    status = 503
+    error_word = "build_killed"
+    state = State.UNCHANGED
+    retry = Retry.UNKNOWN  # no wait advised: the caller decides
+
+    def extra(self) -> Dict[str, Any]:
+        """The kill's fields: killed by signal 9, the cause unknown."""
+        return {"killed_by": "signal_9", "memory_cause": "unknown"}

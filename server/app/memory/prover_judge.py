@@ -137,11 +137,17 @@ def scope_of(tier: Optional[str], container: bool = False) -> str:
     return "prover_cap" if tier in ("ok", "warning") else "unknown"
 
 
+def kill_words(subject: str, count: str, code: str = "") -> str:
+    """The words of a kill by signal 9 that is no memory death: ``subject`` was killed (``code``:
+    its exit status in words, if any), and ``count`` says what the kernel's OOM-kill count shows."""
+    return (f"{subject} was killed by signal 9{code}; {count}, so the server cannot tell who sent "
+            f"it ({SENDERS})")
+
+
 def hedged_kill(subject: str, record: Record) -> str:
     """The words of a kill by signal 9 that is no memory death: ``subject`` ("the prover", "the
     gateway JVM") was killed, and whether the kernel's count says anything."""
-    count = NO_OOM_KILL if record.oom_compared else NO_OOM_COUNT
-    return f"{subject} was killed by signal 9; {count}, so the server cannot tell who sent it ({SENDERS})"
+    return kill_words(subject, NO_OOM_KILL if record.oom_compared else NO_OOM_COUNT)
 
 
 #: A reset whose new prover did not start, whatever the JVM's error.
