@@ -16,24 +16,58 @@ from mcp_servers.common.client import is_not_found
 from mcp_servers.common.memory_advice import ToolNames, translate_http_error
 from mcp_servers.common.registry import SessionRegistry
 
-TOOLS = ToolNames(release_idle="release_idle()", close="close()", list_sessions="list()",
-                  memory_status="memory()", reopen="call any file tool to reopen it")
+TOOLS = ToolNames(
+    release_idle="release_idle()",
+    close="close()",
+    list_sessions="list()",
+    memory_status="memory()",
+    reopen="call any file tool to reopen it",
+)
 
 
-def _error(status: int, body: Dict[str, Any], headers: Dict[str, str] | None = None) -> httpx.HTTPStatusError:
+def _error(
+    status: int, body: Dict[str, Any], headers: Dict[str, str] | None = None
+) -> httpx.HTTPStatusError:
     req = httpx.Request("POST", "http://server/api/v1/sessions/abc/commands")
     resp = httpx.Response(status, json=body, headers=headers or {}, request=req)
     return httpx.HTTPStatusError("boom", request=req, response=resp)
 
 
-@pytest.mark.parametrize("body, advice", [
-    ({"error": "imports_not_covered", "detail": "not covered", "state": "unchanged",
-      "retry": "new_session", "uncovered": ["HOL-Library.Multiset"]}, "session is gone"),
-    ({"error": "sledgehammer_slots_busy", "detail": "slots", "state": "unchanged",
-      "retry": "after_seconds", "retry_after_s": 5}, "after 5 s"),
-    ({"error": "strict_refused", "detail": "IPS strict check", "state": "rolled_back",
-      "retry": "change_input", "findings": ["line 1: `eval`"]}, "change it"),
-])
+@pytest.mark.parametrize(
+    "body, advice",
+    [
+        (
+            {
+                "error": "imports_not_covered",
+                "detail": "not covered",
+                "state": "unchanged",
+                "retry": "new_session",
+                "uncovered": ["HOL-Library.Multiset"],
+            },
+            "session is gone",
+        ),
+        (
+            {
+                "error": "sledgehammer_slots_busy",
+                "detail": "slots",
+                "state": "unchanged",
+                "retry": "after_seconds",
+                "retry_after_s": 5,
+            },
+            "after 5 s",
+        ),
+        (
+            {
+                "error": "strict_refused",
+                "detail": "IPS strict check",
+                "state": "rolled_back",
+                "retry": "change_input",
+                "findings": ["line 1: `eval`"],
+            },
+            "change it",
+        ),
+    ],
+)
 def test_g42_the_server_s_contract_reaches_the_agent(body: Dict[str, Any], advice: str) -> None:
     status = 422 if body["error"] == "strict_refused" else 409
     out = translate_http_error(_error(status, body), SessionRegistry(), None, tools=TOOLS)
@@ -53,13 +87,27 @@ def test_m9_only_a_lost_session_counts_as_not_found() -> None:
 
 def test_g47_the_client_raises_a_typed_error_with_the_fields() -> None:
     req = httpx.Request("POST", "http://server/x")
-    resp = httpx.Response(409, json={"error": "session_busy", "detail": "busy", "state": "unchanged",
-                                     "retry": "after_seconds", "retry_after_s": 5}, request=req)
+    resp = httpx.Response(
+        409,
+        json={
+            "error": "session_busy",
+            "detail": "busy",
+            "state": "unchanged",
+            "retry": "after_seconds",
+            "retry_after_s": 5,
+        },
+        request=req,
+    )
     with pytest.raises(ServerError) as exc:
         raise_for_answer(resp)
     e = exc.value
     assert isinstance(e, httpx.HTTPStatusError)  # old handlers still catch it
-    assert (e.error, e.state, e.retry, e.retry_after_s) == ("session_busy", "unchanged", "after_seconds", 5.0)
+    assert (e.error, e.state, e.retry, e.retry_after_s) == (
+        "session_busy",
+        "unchanged",
+        "after_seconds",
+        5.0,
+    )
     raise_for_answer(httpx.Response(200, json={}, request=req))  # success: nothing raised
 
 

@@ -1,5 +1,6 @@
 """Isabelle's symbol table, served so clients compare text the way Isabelle
 reads it (one table, the installed version's own; no client copies)."""
+
 from fastapi import APIRouter
 
 from server.app.core.config import Server
@@ -20,5 +21,9 @@ async def symbols():
         available = True
     except FileNotFoundError:
         table, available = {}, False
-    return {"symbols": table, "count": len(table), "available": available,
-            "ascii_output": bool(Server.ASCII_OUTPUT)}
+    return {
+        "symbols": table,
+        "count": len(table),
+        "available": available,
+        "ascii_output": bool(Server.ASCII_OUTPUT),
+    }

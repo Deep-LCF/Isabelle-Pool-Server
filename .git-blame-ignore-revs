@@ -1,0 +1,13 @@
+# Commits that only reformat: `git blame` skips them. GitHub reads this file by itself; for a
+# local `git blame`, once per clone:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# ruff format at 100 columns
+b14117c69547defd1aec0351574b8c6a2a66cdfc
+# ruff's import order
+5d3a2e9c25f4b1a9ab39faf63f6008c74b0d9bd1
+# the product's long comments, docstrings and strings rewrapped to 100 columns
+c0843c0c439fefb0ad69bc095b48b473e040263d
+# the tests' and examples' long lines rewrapped; the pragma comments the format moved put back
+f76459713d56105d14e129327bb434f4c4f4de10
+# the trailing-whitespace and end-of-file-fixer hooks' fixes
+f665bc918862a89ac07d20e0247979dbf33df47d

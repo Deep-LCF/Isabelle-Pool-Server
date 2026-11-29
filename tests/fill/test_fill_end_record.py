@@ -10,11 +10,11 @@ a release, a close, the reap, a memory stop) leaves each row's verdict as it was
 ``fill_job`` of ``discard_dead`` included). The third round's tests of the waiting state
 (``awaiting_check``, credit by name, candidates) went with it.
 """
+
 from __future__ import annotations
 
-import collections
-
 import asyncio
+import collections
 import concurrent.futures
 import threading
 import time
@@ -24,8 +24,8 @@ from server.app.fill import fill_final, fill_results, fill_stages
 from server.app.fill import fill_sorries as fs
 from server.app.sessions.session_manager import SessionManager
 from tests.fill import test_fill_isolation as tir
-from tests.fill.test_fill_sorry_check import _CheckSess, _hammer, _run_job
 from tests.fill.test_fill_final import _ans, _chain
+from tests.fill.test_fill_sorry_check import _CheckSess, _hammer, _run_job
 
 C = tir._cmd  # pylint: disable=protected-access
 TERMINAL = ("done", "cancelled", "error")
@@ -70,7 +70,9 @@ FOUR = tir.THREE + 'lemma d: "D" sorry\n'
 FOUR_CMDS = tir.THREE_CMDS + [C(6, "lemma", 4), C(7, "sorry", 4, 14)]
 
 
-def test_r1_a_prover_death_in_a_step_leaves_the_found_proofs_unconfirmed_in_the_404_fill_job() -> None:
+def test_r1_a_prover_death_in_a_step_leaves_the_found_proofs_unconfirmed_in_the_404_fill_job() -> (
+    None
+):
     """While d's hammer step runs, the prover dies (the hook's discard_dead, in the step's thread).
     The 404's ``fill_job``: a, b, c keep their step's verdict, ``confirmed: null``; no load ran;
     the job's own task ended it as ``_end_fill`` would (``ended`` set)."""
@@ -112,7 +114,9 @@ def test_r1b_a_prover_death_in_the_final_load_confirms_nothing() -> None:
     def load(text: str, *a: Any, **k: Any) -> Any:
         out = plain(text, *a, **k)
         mids.append(holder["mgr"].fill.fill_status(sess.session_id))  # during the final load
-        holder["mgr"].discard_dead(sess.session_id, "prover_died")  # the hook's discard (dead prover)
+        holder["mgr"].discard_dead(
+            sess.session_id, "prover_died"
+        )  # the hook's discard (dead prover)
         return out
 
     sess.load_document = load  # type: ignore[method-assign]
@@ -192,20 +196,46 @@ def test_a1_the_job_s_own_exception_runs_no_load_and_says_so() -> None:
 def test_a1_a_proof_that_lands_after_the_end_rule_is_not_confirmed() -> None:
     """A step that outlasted the cancel's wait (J1) lands after ``skip``: its proof is the row's
     (its own check found no sorry), and no load covered it (``confirmed: null``)."""
-    job = fs.FillJob(session_id="s", text=tir.THREE, timeout_s=5, max_total_s=60.0, provers="",
-                     targets=fs.extract_targets(tir.THREE_CMDS))
+    job = fs.FillJob(
+        session_id="s",
+        text=tir.THREE,
+        timeout_s=5,
+        max_total_s=60.0,
+        provers="",
+        targets=fs.extract_targets(tir.THREE_CMDS),
+    )
     a, b, c = job.results
     a.outcome, a.replacement = "proved", "by simp"
     fill_final.skip(job, "the session's lease ended with the job", fill_final.CheckCause.RELEASE)
     job.status = "cancelled"
     fut: "concurrent.futures.Future[Any]" = concurrent.futures.Future()
-    fut.set_result(({"found": True, "subgoals": 1, "results": ["Try this: using a by simp (1 ms)"],
-                     "check": _ans(rests=["a"]), "check_text": "using a by simp"}, None))
+    fut.set_result(
+        (
+            {
+                "found": True,
+                "subgoals": 1,
+                "results": ["Try this: using a by simp (1 ms)"],
+                "check": _ans(rests=["a"]),
+                "check_text": "using a by simp",
+            },
+            None,
+        )
+    )
     fill_results.late_step(job, b.target, 1, False, fut)
     assert b.outcome == "skipped" and b.replacement is None and b.rests_on == ["a"]
     assert "answered rests_on_sorry" in str(b.reason)
     fut2: "concurrent.futures.Future[Any]" = concurrent.futures.Future()
-    fut2.set_result(({"found": True, "subgoals": 1, "results": ["Try this: by blast (1 ms)"],
-                      "check": _ans(), "check_text": "by blast"}, None))
+    fut2.set_result(
+        (
+            {
+                "found": True,
+                "subgoals": 1,
+                "results": ["Try this: by blast (1 ms)"],
+                "check": _ans(),
+                "check_text": "by blast",
+            },
+            None,
+        )
+    )
     fill_results.late_step(job, c.target, 1, False, fut2)
     assert c.outcome == "proved" and c.confirmed is None

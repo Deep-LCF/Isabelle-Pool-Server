@@ -5,7 +5,8 @@ tried" prefix); the reviewer's scratch tests (``r6audit_MCP/tests/test_r6_c5_can
 ``test_r6_c1_budget_rows.py``) showed the paths that inference misses. The server states them:
 every row, and every split leaf, carries
 
-- ``tried`` (bool): a stage settled it, or a sledgehammer step answered on it (``fill_splits.tried``);
+- ``tried`` (bool): a stage settled it, or a sledgehammer step answered on it
+  (``fill_splits.tried``);
 - ``cut_by``: null, or the end word (``fill_ends``) that cut some of its work: the row itself
   untried, an untried leaf, or a skipped isar retry; a final load that did not run is no cut
   (``final_check.cause`` says that).
@@ -13,6 +14,7 @@ every row, and every split leaf, carries
 MCP6-1's ``final_check_refused`` and its tests went with the final re-read (design A of the
 replacement round, owner 2026-11-24): a row the final load rejects reads ``confirmed: false``.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -23,9 +25,9 @@ from server.app.fill import fill_rows, fill_splits
 from server.app.fill import fill_sorries as fs
 from server.app.fill.fill_ends import CheckCause, StoppedBy
 from tests.fill import test_fill_isolation as tir
-from tests.fill.test_fill_sorry_check import _CheckSess, _hammer, _run_job
 from tests.fill.test_fill_final import _chain
 from tests.fill.test_fill_isolation import FakeClock
+from tests.fill.test_fill_sorry_check import _CheckSess, _hammer, _run_job
 
 C = tir._cmd  # pylint: disable=protected-access
 TERMINAL = ("done", "cancelled", "error")
@@ -45,7 +47,7 @@ def _f(row: Dict[str, Any]) -> Any:
     return tuple(row[k] for k in FIELDS)
 
 
-# --- MCP6-3: which rows were tried, and which end cut their work ------------------------------------
+# --- MCP6-3: which rows were tried, and which end cut their work ----------------------------------
 
 
 def test_mcp6_3a_a_cancelled_job_tells_tried_rows_from_untried_ones() -> None:
@@ -94,8 +96,16 @@ def test_mcp6_3b_rows_the_budget_left_unconfirmed_were_tried_and_not_cut() -> No
 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
-        job = clock.sync(tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1,  # pylint: disable=protected-access
-                                    max_total_s=0.5))
+        job = clock.sync(
+            tir._start(  # pylint: disable=protected-access
+                mgr,
+                sess,
+                tir.THREE,
+                tir.THREE_CMDS,
+                try0_s=1,
+                max_total_s=0.5,
+            )
+        )
         await _until(lambda: job.status in TERMINAL)
         return job.to_dict()
 
@@ -149,8 +159,16 @@ def test_mcp6_3_a_step_the_budget_skipped_after_its_probe_says_max_total_s() -> 
 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
-        job = clock.sync(tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1,  # pylint: disable=protected-access
-                                    max_total_s=0.5))
+        job = clock.sync(
+            tir._start(  # pylint: disable=protected-access
+                mgr,
+                sess,
+                tir.THREE,
+                tir.THREE_CMDS,
+                try0_s=1,
+                max_total_s=0.5,
+            )
+        )
         await _until(lambda: job.status in TERMINAL)
         return job.to_dict()
 
@@ -169,16 +187,27 @@ def test_mcp6_3_a_step_and_an_isar_retry_cut_by_the_budget_say_max_total_s() -> 
     def hammer(_s: Any, i: int, _g: int, isar: bool) -> Any:
         if i == 0 and not isar:
             clock.advance(0.7)
-            return {"found": True, "subgoals": 1, "results": ["vampire found a proof...",
-                                                               "Preplay failed: reconstruction failed"]}
+            return {
+                "found": True,
+                "subgoals": 1,
+                "results": ["vampire found a proof...", "Preplay failed: reconstruction failed"],
+            }
         return NONE
 
     sess = _CheckSess({}, probes={0: tir.ATOM, 2: tir.ATOM, 4: tir.ATOM}, hammer=hammer)
 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
-        job = clock.sync(tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, max_total_s=0.5,  # pylint: disable=protected-access
-                                    isar=True))
+        job = clock.sync(
+            tir._start(  # pylint: disable=protected-access
+                mgr,
+                sess,
+                tir.THREE,
+                tir.THREE_CMDS,
+                max_total_s=0.5,
+                isar=True,
+            )
+        )
         await _until(lambda: job.status in TERMINAL)
         return job.to_dict()
 
@@ -193,13 +222,35 @@ def test_mcp6_3_a_split_with_a_leaf_the_cancel_cut_says_cancel() -> None:
     """Row and leaves of a split closed by a cancel: the untried leaf and its split say
     ``cancel``, the tried leaf says nothing."""
     text = 'lemma c: "C & D" sorry\n'
-    job = fs.FillJob(session_id="s", text=text, timeout_s=5, max_total_s=60.0, provers="",
-                     targets=fs.extract_targets([C(0, "lemma", 1), C(1, "sorry", 1, 18)]))
+    job = fs.FillJob(
+        session_id="s",
+        text=text,
+        timeout_s=5,
+        max_total_s=60.0,
+        provers="",
+        targets=fs.extract_targets([C(0, "lemma", 1), C(1, "sorry", 1, 18)]),
+    )
     t = job.results[0]
-    t.stage, t.split_k, t.outcome, t.replacement = fill_splits.STAGE_SPLIT, 2, "split", fill_splits.split_skeleton(2)
-    leaves = [fs.TargetResult(target=fs.SorryTarget(index=3 + 2 * i, host_index=2 + 2 * i, line=2 + i,
-                                                    node_line=3 + i, col=11, end_col=16, host_kind="subgoal"))
-              for i in range(2)]
+    t.stage, t.split_k, t.outcome, t.replacement = (
+        fill_splits.STAGE_SPLIT,
+        2,
+        "split",
+        fill_splits.split_skeleton(2),
+    )
+    leaves = [
+        fs.TargetResult(
+            target=fs.SorryTarget(
+                index=3 + 2 * i,
+                host_index=2 + 2 * i,
+                line=2 + i,
+                node_line=3 + i,
+                col=11,
+                end_col=16,
+                host_kind="subgoal",
+            )
+        )
+        for i in range(2)
+    ]
     leaves[0].outcome = "none"
     job.leaf_results, job.leaves_by_split = leaves, {t.target.index: leaves}
     job.cancelled, job.stopped_by, job.status = True, StoppedBy.CANCEL, "cancelled"
@@ -210,8 +261,14 @@ def test_mcp6_3_a_split_with_a_leaf_the_cancel_cut_says_cancel() -> None:
 
 
 def test_mcp6_3_a_discard_record_cuts_the_pending_rows_with_its_end() -> None:
-    job = fs.FillJob(session_id="s", text=tir.THREE, timeout_s=5, max_total_s=60.0, provers="",
-                     targets=fs.extract_targets(tir.THREE_CMDS))
+    job = fs.FillJob(
+        session_id="s",
+        text=tir.THREE,
+        timeout_s=5,
+        max_total_s=60.0,
+        provers="",
+        targets=fs.extract_targets(tir.THREE_CMDS),
+    )
     job.status, job.results[0].outcome = "running", "none"
     record = fill_rows.ended_record(job.to_dict(), "the job stopped: its prover died")
     a, b, c = record["results"]
@@ -236,20 +293,39 @@ def test_mcp6_3_the_jobs_own_exception_cuts_the_untried_rows_with_job_error() ->
     assert _f(c) == (False, CheckCause.JOB_ERROR.value)
 
 
-# --- the contract: every row and every leaf carries the two fields ----------------------------------
+# --- the contract: every row and every leaf carries the two fields --------------------------------
 
 
 def test_every_row_and_every_leaf_carries_the_two_fields() -> None:
     from tests.fill import test_fill_row_model as a3  # pylint: disable=import-outside-toplevel
 
     def ham(s: Any, i: int, _g: int, _isar: bool) -> Any:
-        return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]} if s.pass2 else NONE
+        return (
+            {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
+            if s.pass2
+            else NONE
+        )
 
-    sess = a3.Sess({(2, "by simp"): a3.clean(), (4, "by simp"): a3.clean()},
-                   [a3.PASS2, {"success": True, "commands": [
-                       a3.cmd(0, "lemma", 1), a3.cmd(1, "apply", 1, 18), a3.cmd(2, "subgoal", 2),
-                       a3.cmd(3, "by", 2, 9), a3.cmd(4, "subgoal", 3), a3.cmd(5, "by", 3, 9), a3.cmd(6, "done", 4)]}],
-                   probes={0: tir.CONJ, ("p2", 2): tir.ATOM, ("p2", 4): tir.ATOM}, hammer=ham)
+    sess = a3.Sess(
+        {(2, "by simp"): a3.clean(), (4, "by simp"): a3.clean()},
+        [
+            a3.PASS2,
+            {
+                "success": True,
+                "commands": [
+                    a3.cmd(0, "lemma", 1),
+                    a3.cmd(1, "apply", 1, 18),
+                    a3.cmd(2, "subgoal", 2),
+                    a3.cmd(3, "by", 2, 9),
+                    a3.cmd(4, "subgoal", 3),
+                    a3.cmd(5, "by", 3, 9),
+                    a3.cmd(6, "done", 4),
+                ],
+            },
+        ],
+        probes={0: tir.CONJ, ("p2", 2): tir.ATOM, ("p2", 4): tir.ATOM},
+        hammer=ham,
+    )
     body = a3.run_job(sess, a3.SPLIT, a3.SPLIT_CMDS, split=True).to_dict()
     rows: List[Dict[str, Any]] = list(body["results"])
     rows += [lr for r in body["results"] for lr in r.get("leaves") or []]
@@ -257,7 +333,13 @@ def test_every_row_and_every_leaf_carries_the_two_fields() -> None:
     for r in rows:
         assert isinstance(r["tried"], bool) and "final_check_refused" not in r
         assert r["cut_by"] is None or isinstance(r["cut_by"], str)
-    running = fs.FillJob(session_id="s", text=tir.THREE, timeout_s=5, max_total_s=60.0, provers="",
-                         targets=fs.extract_targets(tir.THREE_CMDS))
+    running = fs.FillJob(
+        session_id="s",
+        text=tir.THREE,
+        timeout_s=5,
+        max_total_s=60.0,
+        provers="",
+        targets=fs.extract_targets(tir.THREE_CMDS),
+    )
     running.status = "running"
     assert [_f(r) for r in running.to_dict()["results"]] == [(False, None)] * 3  # pending

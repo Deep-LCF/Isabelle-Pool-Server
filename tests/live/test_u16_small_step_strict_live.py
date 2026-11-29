@@ -73,20 +73,27 @@ def test_sorry_is_a_flagged_placeholder_and_so_is_what_uses_it(strict: LiveSessi
     h = strict.verify_chunk('lemma h: "False" sorry').json()
     assert h["success"] is True and h["used_sorry"] is True, h
     g = strict.verify_chunk('lemma g: "(2::nat) = 3" using h by simp').json()  # case s2
-    assert g["success"] is True and g["used_sorry"] is True and _facts(g) == {"g": ["skip_proof"]}, g
+    assert (
+        g["success"] is True and g["used_sorry"] is True and _facts(g) == {"g": ["skip_proof"]}
+    ), g
 
 
 def test_honest_steps_are_clean(strict: LiveSession) -> None:
-    for cmd in ["datatype col = Red | Green",  # T9: generator equations excluded
-                'lemma cs: "(2::nat) + 2 = 4" by code_simp',
-                'lemma pr: "(x::int) < x + 1" by presburger',
-                'lemma shows t10: "True" by simp']:  # T10: named in its shows
+    for cmd in [
+        "datatype col = Red | Green",  # T9: generator equations excluded
+        'lemma cs: "(2::nat) + 2 = 4" by code_simp',
+        'lemma pr: "(x::int) < x + 1" by presburger',
+        'lemma shows t10: "True" by simp',
+    ]:  # T10: named in its shows
         body = _step(strict, cmd)
-        assert body["success"] is True and body["used_sorry"] is False and body["oracles"] == [], (cmd, body)
+        assert body["success"] is True and body["used_sorry"] is False and body["oracles"] == [], (
+            cmd,
+            body,
+        )
 
 
 def test_instances_interpretations_and_contexts_are_walked(strict: LiveSession) -> None:
-    _step(strict, "class c1 = fixes k :: 'a assumes k_ax: \"k = k\"")
+    _step(strict, 'class c1 = fixes k :: \'a assumes k_ax: "k = k"')
     t1 = _step(strict, "instance nat :: c1 sorry")  # T1
     assert t1["used_sorry"] is True, t1
     _step(strict, 'locale L = fixes c :: nat assumes c_pos: "c > 0"')
@@ -99,8 +106,10 @@ def test_instances_interpretations_and_contexts_are_walked(strict: LiveSession) 
 
 
 def test_a_strict_document_reports_the_walk(strict: LiveSession) -> None:
-    text = ('theory U16_Doc2 imports Main begin\nlemma h: "False" sorry\n'
-            'lemma g: "(2::nat) = 3" using h by simp\nend\n')
+    text = (
+        'theory U16_Doc2 imports Main begin\nlemma h: "False" sorry\n'
+        'lemma g: "(2::nat) = 3" using h by simp\nend\n'
+    )
     body = strict.document(text).json()
     assert body["used_sorry"] is True and set(_facts(body)) == {"h", "g"}, body
 
@@ -110,10 +119,13 @@ def test_fill_sorries_runs_in_the_strict_mode(strict: LiveSession, strict_api: A
     r = strict.post("fill_sorries", {"text": text, "timeout_s": 5, "max_total_s": 60})
     assert r.status_code == 202, r.text[:300]
     with strict_api.session(label="u16-fill-door") as other:  # the door on the fill input
-        refused = other.post("fill_sorries", {"text": text.replace("sorry", "by eval"),
-                                              "timeout_s": 5, "max_total_s": 60})
-        assert refused.status_code == 422 and refused.json()["error"] == "strict_refused", \
+        refused = other.post(
+            "fill_sorries",
+            {"text": text.replace("sorry", "by eval"), "timeout_s": 5, "max_total_s": 60},
+        )
+        assert refused.status_code == 422 and refused.json()["error"] == "strict_refused", (
             refused.text[:300]
+        )
 
 
 def test_permissive_refuses_nothing_new_and_flags(permissive: LiveSession) -> None:

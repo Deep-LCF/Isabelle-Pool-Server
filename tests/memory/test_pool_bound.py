@@ -3,6 +3,7 @@ the pool and the creates in flight before any prover starts, and the reservation
 session is registered (``memory_plan.admit_create``, ``SessionManager._create_session``). So a
 second check of the pool's size at registration is never reached, also with concurrent creates,
 idle sessions the plan closes, and a pool held by leases."""
+
 from __future__ import annotations
 
 import asyncio
@@ -58,7 +59,8 @@ def test_concurrent_creates_never_overfill_the_pool(memory_on: bool) -> None:
     async def creates() -> List[Any]:
         return await asyncio.gather(
             *(sm._create_session(["Main"], "HOL", lease_id=f"L{i}") for i in range(6)),
-            return_exceptions=True)
+            return_exceptions=True,
+        )
 
     results = asyncio.run(creates())
     kinds = sorted(type(r).__name__ for r in results)
@@ -78,11 +80,14 @@ def test_creates_that_close_idle_sessions_never_overfill_the_pool(memory_on: boo
             await sm._create_session(["Main"], "HOL")
         return await asyncio.gather(
             *(sm._create_session(["Main"], "HOL", lease_id=f"L{i}") for i in range(4)),
-            return_exceptions=True)
+            return_exceptions=True,
+        )
 
     results = asyncio.run(run())
     created = [r for r in results if not isinstance(r, Exception)]
-    assert created and all(isinstance(r, PoolExhausted) for r in results if isinstance(r, Exception))
+    assert created and all(
+        isinstance(r, PoolExhausted) for r in results if isinstance(r, Exception)
+    )
     assert _Registry.largest == 2 and len(sm._lru) == 2
     _close_all(sm)
 
@@ -96,7 +101,8 @@ def test_a_pool_held_by_leases_refuses_before_a_prover_starts() -> None:
         before = sm.gateway.created
         results = await asyncio.gather(
             *(sm._create_session(["Main"], "HOL", lease_id=f"L{i}") for i in range(3)),
-            return_exceptions=True)
+            return_exceptions=True,
+        )
         return [before, results]
 
     before, results = asyncio.run(run())

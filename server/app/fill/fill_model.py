@@ -34,5 +34,10 @@ def _classify_step(reply: Dict[str, Any]) -> StepResult:
     lines = [str(l) for l in (reply.get("results") or [])]
     error = str(reply.get("error")) if reply.get("error") else None
     outcome, method = classify_sledgehammer(lines, error=error)
-    return StepResult(0, outcome, ascii_output(method), lines=lines or ([error] if error else []),
-                      reason=error if outcome == SH_ERROR else None)  # the row says why
+    return StepResult(
+        0,
+        outcome,
+        ascii_output(method),
+        lines=lines or ([error] if error else []),
+        reason=error if outcome == SH_ERROR else None,
+    )  # the row says why

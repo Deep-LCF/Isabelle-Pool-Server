@@ -4,7 +4,8 @@ submitted file was never read and came back verified, in both modes. It is refus
 A theory named like a library theory that is not global (`List`) is the user's own theory:
 the permissive build verifies it. The strict check cannot: Isabelle allows one theory of a
 base name per ancestry (`Pure/context.ML`, "Duplicate theory name"), so no theory, the check
-included, can import it beside `HOL.List`. The answer says so instead of the raw exception (IR-35)."""
+included, can import it beside `HOL.List`. The answer says so instead of the raw exception
+(IR-35)."""
 
 from __future__ import annotations
 
@@ -17,8 +18,11 @@ TRUE = 'theory {n} imports Main begin\nlemma t: "True" by simp\nend\n'
 
 
 def _big(api: Api, name: str, text: str) -> object:
-    return api.http.post("/api/v1/sessions/bigstep", timeout=900,
-                         json={"theory_name": name, "theory": text, "field": "HOL"})
+    return api.http.post(
+        "/api/v1/sessions/bigstep",
+        timeout=900,
+        json={"theory_name": name, "theory": text, "field": "HOL"},
+    )
 
 
 @pytest.mark.parametrize("name", ["Main", "Complex_Main", "Pure"])

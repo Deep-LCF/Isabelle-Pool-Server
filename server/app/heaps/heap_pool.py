@@ -31,6 +31,7 @@ any write/delete, and project sources are scanned for code-executing Isar
 commands in the strict mode (``ISABELLE_ALLOW_ML_COMMANDS=false``; ``isabelle build``
 executes them as the container user). See ``server.app.strict.input_guards``.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -43,21 +44,31 @@ import time
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
-from server.app.core.config import Heap, Server
 from server.app.core import isabelle_env, metrics
-from server.app.strict.input_guards import find_code_execution
-from server.app.core.validate import assert_within, validate_project_path, validate_safe_name
+from server.app.core.config import Heap, Server
 from server.app.core.logging import get_logger
-from server.app.memory import oom_ranking
+from server.app.core.validate import assert_within, validate_project_path, validate_safe_name
 from server.app.heaps.heap_errors import (
-    HeapBuildFailed, HeapBuildInProgress, HeapCheckFailed, HeapCrossGroup, HeapNotFound,
-    HeapNotReady, HeapPoolError, HeapRejected)
+    HeapBuildFailed,
+    HeapBuildInProgress,
+    HeapCheckFailed,
+    HeapCrossGroup,
+    HeapNotFound,
+    HeapNotReady,
+    HeapPoolError,
+    HeapRejected,
+)
+from server.app.memory import oom_ranking
+from server.app.strict.input_guards import find_code_execution
 
 logger = get_logger(__name__)
 
+
 def default_isabelle() -> str:
-    """`isabelle` launcher, resolved like the gateway: $ISABELLE_HOME (native) else /opt/isabelle."""
+    """`isabelle` launcher, resolved like the gateway: $ISABELLE_HOME (native) else
+    /opt/isabelle."""
     return isabelle_env.isabelle_executable()
+
 
 _STATUS_BUILDING = "building"
 _STATUS_READY = "ready"
@@ -93,15 +104,19 @@ def _default_session_name(project: Path) -> str:
 
 
 def _no_answer(session_name: str, what: str) -> str:
-    return (f"Isabelle's check that heap {session_name} is current (isabelle {Heap.BUILD_TOOL} "
-            f"-n) {what}; nothing was started and the heap's status is unchanged. Whether a "
-            "retry helps is unknown")
+    return (
+        f"Isabelle's check that heap {session_name} is current (isabelle {Heap.BUILD_TOOL} "
+        f"-n) {what}; nothing was started and the heap's status is unchanged. Whether a "
+        "retry helps is unknown"
+    )
 
 
 def _stale_text(entry: Dict[str, Any], task_group: str, why: Optional[str] = None) -> str:
     because = f": {why}" if why else " (sources changed since build)"
-    return (f"heap {entry['session_name']} is stale{because}; rebuild with POST "
-            f"/api/v1/heaps/build {{task_group={task_group!r}, project={entry['project']!r}}}")
+    return (
+        f"heap {entry['session_name']} is stale{because}; rebuild with POST "
+        f"/api/v1/heaps/build {{task_group={task_group!r}, project={entry['project']!r}}}"
+    )
 
 
 class HeapPool:
@@ -199,12 +214,15 @@ class HeapPool:
 
     def find_by_session(self, task_group: str, session_name: str) -> Optional[Dict[str, Any]]:
         matches = [
-            e for (g, _), e in self._entries.items()
+            e
+            for (g, _), e in self._entries.items()
             if g == task_group and e.get("session_name") == session_name
         ]
         return matches[0] if len(matches) == 1 else None
 
-    def exists_elsewhere(self, task_group: str, session_name: Optional[str], project: Optional[str]) -> bool:
+    def exists_elsewhere(
+        self, task_group: str, session_name: Optional[str], project: Optional[str]
+    ) -> bool:
         """True if the named heap exists in a DIFFERENT group (403 rule)."""
         for (g, p), e in self._entries.items():
             if g == task_group:
@@ -217,8 +235,7 @@ class HeapPool:
 
     def list(self, task_group: Optional[str] = None) -> List[Dict[str, Any]]:
         entries = [
-            e for (g, _), e in self._entries.items()
-            if task_group is None or g == task_group
+            e for (g, _), e in self._entries.items() if task_group is None or g == task_group
         ]
         return sorted(entries, key=lambda e: (e["task_group"], e["project"]))
 
@@ -259,11 +276,8 @@ class HeapPool:
         theories = [p.stem for p in _theory_files(project)]
         if not theories:
             raise HeapPoolError(f"{project}: no .thy files found")
-        root_text = (
-            f"session {name} = HOL +\n"
-            f"  directories \"{project}\"\n"
-            f"  theories\n"
-            + "".join(f"    {t}\n" for t in theories)
+        root_text = f'session {name} = HOL +\n  directories "{project}"\n  theories\n' + "".join(
+            f"    {t}\n" for t in theories
         )
         root_dir = self.state_dir / "_roots" / task_group / _project_hash(str(project))
         return str(root_dir), name, root_text
@@ -362,19 +376,31 @@ class HeapPool:
 
         logger.info("heap build started group=%s project=%s session=%s", task_group, project, name)
         started = time.time()
-        from server.app.bigstep.build_verify import build_env, kill_build_tree  # local import: no cycle
+        from server.app.bigstep.build_verify import (
+            build_env,
+            kill_build_tree,
+        )  # local import: no cycle
+
         env, mark = build_env()  # isabelle_env.child_env with the build's marker
         try:
             proc = await asyncio.create_subprocess_exec(
-                self.isabelle, Heap.BUILD_TOOL, "-d", root_dir, name,  # its heap: always stored
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env,
-                start_new_session=True,   # its own process group: killed whole on timeout
+                self.isabelle,
+                Heap.BUILD_TOOL,
+                "-d",
+                root_dir,
+                name,  # its heap: always stored
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=env,
+                start_new_session=True,  # its own process group: killed whole on timeout
             )
             oom_ranking.mark_build(proc)  # 900, inherited by its JVM and Poly/ML
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=Heap.BUILD_TIMEOUT_S)
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(), timeout=Heap.BUILD_TIMEOUT_S
+            )
             log = (stdout + stderr).decode("utf-8", errors="replace")
             ok = proc.returncode == 0
-        except asyncio.TimeoutError:          # only wait_for raises it, so `proc` is bound
+        except asyncio.TimeoutError:  # only wait_for raises it, so `proc` is bound
             ok = False
             log = f"isabelle build timed out after {Heap.BUILD_TIMEOUT_S}s"
             await kill_build_tree(proc, mark)  # else the build would run for ever
@@ -390,13 +416,18 @@ class HeapPool:
         metrics.heap_build_seconds.labels(task_group).observe(elapsed)
         logger.info(
             "heap build %s group=%s project=%s session=%s elapsed=%.1fs",
-            entry["status"], task_group, project, name, elapsed,
+            entry["status"],
+            task_group,
+            project,
+            name,
+            elapsed,
         )
         if not ok:
             raise HeapBuildFailed(  # the entry is now `failed`: an older ready heap is gone
                 f"isabelle build failed for {task_group}:{project} (session {name}); this "
                 "project's heap is no longer offered to new sessions (a ready one from an earlier "
-                f"build included): fix the sources and build again. {entry['build_log_tail'][-1000:]}"
+                "build included): fix the sources and build again. "
+                f"{entry['build_log_tail'][-1000:]}"
             )
         return entry
 
@@ -427,8 +458,12 @@ class HeapPool:
         if why is not None and self._entries.get((entry["task_group"], entry["project"])) is entry:
             entry["status"] = _STATUS_STALE
             self._persist(entry)
-            logger.info("heap marked stale group=%s project=%s: %s",
-                        entry["task_group"], entry["project"], why)
+            logger.info(
+                "heap marked stale group=%s project=%s: %s",
+                entry["task_group"],
+                entry["project"],
+                why,
+            )
         return why
 
     def _root_changed(self, entry: Dict[str, Any]) -> Optional[str]:
@@ -439,48 +474,67 @@ class HeapPool:
             return None  # the project's own ROOT: Isabelle reads it
         try:
             root_dir, _, root_text = self._root_and_session(
-                entry["task_group"], project, entry["session_name"])
+                entry["task_group"], project, entry["session_name"]
+            )
         except (HeapPoolError, OSError, UnicodeError) as e:
             return f"its project could not be read again ({e})"
         if root_dir != entry["root_dir"]:
             return "its project has a ROOT of its own now"
         if root_text != entry["root_text"]:
-            return ("its top-level theory files changed (the ROOT the pool writes for them "
-                    "differs from the one of its build)")
+            return (
+                "its top-level theory files changed (the ROOT the pool writes for them "
+                "differs from the one of its build)"
+            )
         return None
 
     async def _isabelle_outdated(self, entry: Dict[str, Any]) -> Optional[str]:
         """Isabelle's ``build -n`` of the heap's session: None when current, else why not.
         Raises HeapCheckFailed when it gives no answer."""
-        from server.app.bigstep.build_verify import build_env, kill_build_tree  # local import: no cycle
+        from server.app.bigstep.build_verify import (
+            build_env,
+            kill_build_tree,
+        )  # local import: no cycle
+
         name = entry["session_name"]
         env, mark = build_env()
         try:
             proc = await asyncio.create_subprocess_exec(
-                self.isabelle, Heap.BUILD_TOOL, "-n", "-d", entry["root_dir"], name,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env,
+                self.isabelle,
+                Heap.BUILD_TOOL,
+                "-n",
+                "-d",
+                entry["root_dir"],
+                name,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=env,
                 start_new_session=True,  # its own process group: killed whole on a timeout
             )
         except OSError as e:
             raise HeapCheckFailed(_no_answer(name, f"could not start ({e})")) from e
         try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(),
-                                                    timeout=Heap.CHECK_TIMEOUT_S)
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(), timeout=Heap.CHECK_TIMEOUT_S
+            )
         except asyncio.TimeoutError:  # only wait_for raises it
             await kill_build_tree(proc, mark)
-            raise HeapCheckFailed(_no_answer(
-                name, f"did not finish within {Heap.CHECK_TIMEOUT_S:g} s")) from None
+            raise HeapCheckFailed(
+                _no_answer(name, f"did not finish within {Heap.CHECK_TIMEOUT_S:g} s")
+            ) from None
         lines = (stdout + stderr).decode("utf-8", errors="replace").strip()
         if proc.returncode == 0:
             return None
         if proc.returncode == 1:
-            return (f"Isabelle's build -n finds session {name} not current: a source of it "
-                    "(its ROOT entry, a theory or a file a theory loads), an ancestor's heap or "
-                    "its own image changed since its build")
+            return (
+                f"Isabelle's build -n finds session {name} not current: a source of it "
+                "(its ROOT entry, a theory or a file a theory loads), an ancestor's heap or "
+                "its own image changed since its build"
+            )
         if proc.returncode == 2:
             return f"Isabelle cannot check session {name} against its build: {lines[-800:]}"
-        raise HeapCheckFailed(_no_answer(
-            name, f"ended without an answer (exit {proc.returncode}): {lines[-400:]}"))
+        raise HeapCheckFailed(
+            _no_answer(name, f"ended without an answer (exit {proc.returncode}): {lines[-400:]}")
+        )
 
     # ---------------------------------------------------------- session gate
 
@@ -488,8 +542,11 @@ class HeapPool:
     def _refuse_unless_ready(entry: Dict[str, Any], task_group: str) -> None:
         status = entry.get("status")
         if status == _STATUS_BUILDING:
-            raise HeapNotReady(f"heap {entry['session_name']} is still building; nothing was "
-                               "started: retry when it is ready", building=True)
+            raise HeapNotReady(
+                f"heap {entry['session_name']} is still building; nothing was "
+                "started: retry when it is ready",
+                building=True,
+            )
         if status == _STATUS_FAILED:
             raise HeapNotReady(
                 f"heap {entry['session_name']} failed to build: "
@@ -514,19 +571,26 @@ class HeapPool:
         why = await self.check_stale(entry)
         now = self._entries.get((entry["task_group"], entry["project"]))
         if now is None:
-            raise HeapNotFound(f"heap {entry['session_name']} was deleted while its check ran; "
-                               "nothing was started")
+            raise HeapNotFound(
+                f"heap {entry['session_name']} was deleted while its check ran; nothing was started"
+            )
         if now is not entry:
             self._refuse_unless_ready(now, task_group)
-            raise HeapNotReady(f"heap {entry['session_name']} was rebuilt while its check ran; "
-                               "nothing was started: retry", building=True)
+            raise HeapNotReady(
+                f"heap {entry['session_name']} was rebuilt while its check ran; "
+                "nothing was started: retry",
+                building=True,
+            )
         if why is not None:
             raise HeapNotReady(_stale_text(entry, task_group, why))
         self._refuse_unless_ready(entry, task_group)  # another check may have marked it
         return entry
 
     def _find_for_session(
-        self, task_group: str, heap_session: Optional[str], project: Optional[str],
+        self,
+        task_group: str,
+        heap_session: Optional[str],
+        project: Optional[str],
     ) -> Dict[str, Any]:
         entry = None
         if project is not None:
@@ -595,8 +659,12 @@ class HeapPool:
                     logf.unlink(missing_ok=True)
         if hit_platform is None:
             raise HeapNotFound(f"no user heap image for session {session!r}")
-        logger.info("deleted user heap image %s (%s), freed %.1f MB",
-                    session, hit_platform, freed / (1024 * 1024))
+        logger.info(
+            "deleted user heap image %s (%s), freed %.1f MB",
+            session,
+            hit_platform,
+            freed / (1024 * 1024),
+        )
         return {
             "deleted": session,
             "platform": hit_platform,
@@ -612,7 +680,10 @@ class HeapPool:
             try:
                 out = subprocess.run(
                     [self.isabelle, "getenv", "-b", "ISABELLE_HOME_USER"],
-                    capture_output=True, text=True, timeout=30, env=isabelle_env.child_env(),
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    env=isabelle_env.child_env(),
                 )
                 value = out.stdout.strip()
                 self._home_user = Path(value) if value else False
@@ -627,7 +698,10 @@ class HeapPool:
             try:
                 out = subprocess.run(
                     [self.isabelle, "getenv", "-b", "ISABELLE_HOME"],
-                    capture_output=True, text=True, timeout=30, env=isabelle_env.child_env(),
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    env=isabelle_env.child_env(),
                 )
                 value = out.stdout.strip()
                 self._home = Path(value) if value else False
@@ -668,9 +742,7 @@ class HeapPool:
                     if img.is_file():
                         size = img.stat().st_size
                     elif img.is_dir():
-                        size = sum(
-                            f.stat().st_size for f in img.rglob("*") if f.is_file()
-                        )
+                        size = sum(f.stat().st_size for f in img.rglob("*") if f.is_file())
                     else:
                         continue
                     session = img.name

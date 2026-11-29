@@ -13,12 +13,8 @@ from mcp_servers.common.registry import (
 
 def test_register_touch_unregister_and_owner_scoping():
     reg = SessionRegistry()
-    a = reg.register(
-        "sid-a", "LEASE-A", KIND_THEORY, "conn1", label="theory Foo", imports=["Main"]
-    )
-    b = reg.register(
-        "sid-b", "LEASE-B", KIND_BINDING, "/tmp/Bar.thy", label="file Bar.thy"
-    )
+    a = reg.register("sid-a", "LEASE-A", KIND_THEORY, "conn1", label="theory Foo", imports=["Main"])
+    b = reg.register("sid-b", "LEASE-B", KIND_BINDING, "/tmp/Bar.thy", label="file Bar.thy")
     reg.touch("sid-a", now=a.last_used_at + 50)
     assert a.idle_s(now=a.last_used_at + 10) == 10.0
     assert [e.session_id for e in reg.owned("conn1")] == ["sid-a"]
@@ -94,8 +90,7 @@ def test_idle_filter_and_memory_failure_counter():
     reg.touch("b", now=now)  # b fresh
     assert [e.session_id for e in reg.idle(min_idle_s=100, now=now + 150)] == ["a", "b"]
     assert [
-        e.session_id
-        for e in reg.idle(min_idle_s=100, now=now + 150, kinds=(KIND_BINDING,))
+        e.session_id for e in reg.idle(min_idle_s=100, now=now + 150, kinds=(KIND_BINDING,))
     ] == ["b"]
     assert reg.note_memory_failure("c1") == 1 and reg.note_memory_failure("c1") == 2
     assert reg.memory_failures("c1") == 2 and reg.memory_failures("c2") == 0

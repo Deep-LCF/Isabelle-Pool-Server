@@ -10,12 +10,12 @@ import uuid
 
 import pytest
 
+from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.errors import MemoryPressure
 from server.app.fill import fill_sorries as fs
-from server.app.memory.session_memory import ProverMemory
-from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.memory.atp_attribution import AtpAttribution
 from server.app.memory.memory_policy import MemoryPolicy
+from server.app.memory.session_memory import ProverMemory
 
 
 def _cmd(i, kind, line, node_line=None, col=1, end_col=6):
@@ -56,9 +56,7 @@ def test_extract_targets_hosts_on_previous_command():
 
 def test_extract_targets_skips_a_leading_sorry():
     assert (
-        fs.extract_targets(
-            [_cmd(0, "sorry", 1), _cmd(2, "lemma", 2), _cmd(4, "sorry", 2)]
-        )[0].index
+        fs.extract_targets([_cmd(0, "sorry", 1), _cmd(2, "lemma", 2), _cmd(4, "sorry", 2)])[0].index
         == 4
     )
 
@@ -112,8 +110,8 @@ def test_build_patch_ascii_and_indent():
     )
     assert bad == []
     assert (
-        out
-        == 'lemma a1: "rev (rev xs) = xs" by auto\nlemma a4: "P"\n  apply (rule conjI)\n  apply satx\n  apply presburger\n  done\n'
+        out == 'lemma a1: "rev (rev xs) = xs" by auto\nlemma a4: "P"\n'
+        "  apply (rule conjI)\n  apply satx\n  apply presburger\n  done\n"
     )
 
 
@@ -126,17 +124,13 @@ def test_build_patch_symbol_lines_fall_back_to_token_search():
 
 
 def test_build_patch_unpatchable_when_no_sorry_on_the_line():
-    out, bad = fs.build_patch(
-        "lemma x: True by simp\n", [_target(4, 1, 20)], {4: "by auto"}
-    )
+    out, bad = fs.build_patch("lemma x: True by simp\n", [_target(4, 1, 20)], {4: "by auto"})
     assert bad == [4] and out == "lemma x: True by simp\n"
 
 
 def test_build_patch_leaves_unsolved_sorries():
     text = "lemma a: A sorry\nlemma b: B sorry\n"
-    out, _ = fs.build_patch(
-        text, [_target(4, 1, 12), _target(8, 2, 12)], {8: "by blast"}
-    )
+    out, _ = fs.build_patch(text, [_target(4, 1, 12), _target(8, 2, 12)], {8: "by blast"})
     assert out == "lemma a: A sorry\nlemma b: B by blast\n"
 
 
@@ -154,6 +148,7 @@ def test_eta_and_remaining_steps():
     )
     job.status = "running"
     from server.app.fill import fill_final  # pylint: disable=import-outside-toplevel
+
     check = round(2 * fill_final.wait_s(job), 1)  # the final load still to run (A4, FILL4-4)
     assert job.eta(10.0) == {
         "worst": 130.0 + check,
@@ -215,9 +210,7 @@ def test_slots_interactive_refused_at_critical_and_parked_job_resumes(monkeypatc
             await slots.acquire(parkable=False)
         seen = []
         task = asyncio.create_task(
-            slots.acquire(
-                parkable=True, on_wait=lambda pos, why: seen.append((pos, why))
-            )
+            slots.acquire(parkable=True, on_wait=lambda pos, why: seen.append((pos, why)))
         )
         await asyncio.sleep(0.12)
         assert not task.done() and seen and seen[0] == (0, "critical")
@@ -240,6 +233,7 @@ def test_slots_interactive_refused_at_critical_and_parked_job_resumes(monkeypatc
 class _Session(ProverMemory):
     """Fake memory-aware session: canned `sledgehammer_at_command` replies keyed
     by (host, subgoal); `delay` keeps a step running so cancellation is observable."""
+
     prover = property(lambda self: self)  # the session and its prover's memory, in one fake
     fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
 
@@ -258,9 +252,7 @@ class _Session(ProverMemory):
         self.delay, self.dead = delay, dead
         self.status = "active"
         ProverMemory.__init__(self, self)  # the fake is its own session
-        self.mem_sampled_at = float(
-            "inf"
-        )  # never due: the fake has no backend to probe
+        self.mem_sampled_at = float("inf")  # never due: the fake has no backend to probe
 
     def sledgehammer_at_command(self, index, subgoal, timeout_s, max_proofs, provers):
         self.calls.append((index, subgoal, timeout_s, max_proofs, provers))
@@ -325,7 +317,9 @@ def _run_job(session, commands, text, **kw):
 
 
 def test_job_fills_one_and_two_subgoals_and_skips_after_failure():
-    text = 'lemma a1: "A" sorry\nlemma a4: "B"\n  apply (rule conjI)\n  sorry\nlemma a2: "C" sorry\n'
+    text = (
+        'lemma a1: "A" sorry\nlemma a4: "B"\n  apply (rule conjI)\n  sorry\nlemma a2: "C" sorry\n'
+    )
     cmds = [
         _cmd(2, "lemma", 1),
         _cmd(4, "sorry", 1, col=15),
@@ -364,8 +358,8 @@ def test_job_fills_one_and_two_subgoals_and_skips_after_failure():
     assert [r["outcome"] for r in body["results"]] == ["proved", "proved", "none"]
     assert body["results"][1]["method"] == "apply satx\napply presburger\ndone"
     assert (
-        body["patched_text"]
-        == 'lemma a1: "A" by auto\nlemma a4: "B"\n  apply (rule conjI)\n  apply satx\n  apply presburger\n  done\nlemma a2: "C" sorry\n'
+        body["patched_text"] == 'lemma a1: "A" by auto\nlemma a4: "B"\n'
+        '  apply (rule conjI)\n  apply satx\n  apply presburger\n  done\nlemma a2: "C" sorry\n'
     )
     assert s.calls[0][3] == 1  # max_proofs=1
     assert mgr.slots.running == 0 and body["eta_s"] == {"worst": 0.0, "typical": 0.0}
@@ -476,8 +470,8 @@ def test_job_prover_death_marks_error():
 def test_slot_wait_expires_at_the_deadline(monkeypatch):
     """Review ed2d751 B1: a queued/parked wait past `deadline` raises
     SlotWaitExpired instead of waiting for the tier forever."""
-    from server.app.core.config import Memory
     from server.app.automation.sledgehammer_slots import SlotWaitExpired
+    from server.app.core.config import Memory
 
     monkeypatch.setattr(Memory, "FILL_PARK_POLL_S", 0.05)
     slots = SledgehammerSlots(_Mgr("critical"), 2)
@@ -493,9 +487,7 @@ def test_slot_wait_expires_at_the_deadline(monkeypatch):
             )
         assert ei.value.parked_reason == "critical" and 0.15 <= time.time() - t < 1.0
         assert seen and seen[0] == (0, "critical")
-        assert (
-            slots.waiters() == 0 and slots.running == 0
-        )  # nothing taken, nothing left queued
+        assert slots.waiters() == 0 and slots.running == 0  # nothing taken, nothing left queued
 
     asyncio.run(go())
 

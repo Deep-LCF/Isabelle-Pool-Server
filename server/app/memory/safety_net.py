@@ -13,7 +13,8 @@ Kinds in use (each entry also carries ``kind`` and ``at``, epoch seconds):
 
 Each kind keeps its newest ``ISABELLE_MEMORY_FACTS_LIST_CAP`` entries (default 50): the kernel
 ranking changes a session's value at every operation's start and end, and a cap shared by all
-kinds would push out a rare out-of-store line. The snapshot lists every kind's entries, newest first.
+kinds would push out a rare out-of-store line. The snapshot lists every kind's entries, newest
+first.
 
 A layer with standing facts (the kernel ranking's class table) registers a provider with
 ``register``; the snapshot shows its answer under its name. Thread-safe: layers record from

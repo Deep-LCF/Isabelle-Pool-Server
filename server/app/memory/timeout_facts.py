@@ -45,5 +45,8 @@ async def timeout_facts(manager: MonitorHost, session: Any, retry: Optional[str]
         return dict.fromkeys(FIELDS)
     tier = await asyncio.to_thread(tier_now, manager)
     probe = probe_facts(session) if session is not None else {}
-    return {"memory_state": tier, "heap_mb": probe.get("heap_mb"),
-            "probe_age_s": probe.get("probe_age_s")}
+    return {
+        "memory_state": tier,
+        "heap_mb": probe.get("heap_mb"),
+        "probe_age_s": probe.get("probe_age_s"),
+    }

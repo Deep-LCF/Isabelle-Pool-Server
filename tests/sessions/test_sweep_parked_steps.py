@@ -6,9 +6,8 @@ sweep; only the /proc scan is stubbed (the prover's pid is gone)."""
 
 from __future__ import annotations
 
-import functools
-
 import asyncio
+import functools
 import threading
 import time
 from collections import OrderedDict
@@ -17,16 +16,17 @@ from typing import Any, List
 
 import pytest
 
-from server.app.memory import memory_policy
-from server.app.smallstep import session_ops
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
+from server.app.memory import memory_policy
 from server.app.memory.prover_records import ProverEndState
 from server.app.sessions.session_manager import SessionManager
+from server.app.smallstep import session_ops
 from tests.fakes.prover import prover_of
 
 
 class _Sess:
     prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
+
     def __init__(self) -> None:
         self.session_id, self.ml_pid, self.n = "s1", 4242, 0
         self.waiting_for_slot = False  # an operation parked for a slot sets it (session_ops)
@@ -81,9 +81,10 @@ def test_a_dead_prover_under_a_parked_step_is_discarded() -> None:
     async def go() -> None:
         sess = _Sess()
         mgr = _manager(sess)
-        critical = SimpleNamespace(memory_management_enabled=True,
-                                   memory=SimpleNamespace(read=lambda: None,
-                                                          state_for=lambda _s: "critical"))
+        critical = SimpleNamespace(
+            memory_management_enabled=True,
+            memory=SimpleNamespace(read=lambda: None, state_for=lambda _s: "critical"),
+        )
         slots = SledgehammerSlots(critical, max_slots=2)  # critical: the step parks
 
         async def take_slot() -> None:

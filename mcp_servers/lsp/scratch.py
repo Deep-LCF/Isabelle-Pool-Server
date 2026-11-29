@@ -16,6 +16,7 @@ is no longer registered, and a late release does not put it back. When the proce
 those a call cut by the end still used, and those whose close was deferred (else they would stay
 leased until the server's lease reaper).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -34,18 +35,24 @@ from .config import Config
 
 log = logging.getLogger(__name__)
 
-SCRATCH_GONE = ("The warm scratch session this call took was gone (see detail): nothing ran on "
-                "it, and the MCP dropped it, so your next call takes a fresh one. The MCP does "
-                "not repeat the call for you: whether to call again is yours to decide.")
+SCRATCH_GONE = (
+    "The warm scratch session this call took was gone (see detail): nothing ran on "
+    "it, and the MCP dropped it, so your next call takes a fresh one. The MCP does "
+    "not repeat the call for you: whether to call again is yours to decide."
+)
 # ... an end found while the call ran on it (``call_ran: true``)
-SCRATCH_ENDED = ("The warm scratch session this call took ended while the call ran (see detail "
-                 "and the lines above): the MCP dropped it, so your next call takes a fresh one. "
-                 "The MCP does not repeat the call for you: whether to call again is yours to "
-                 "decide.")
+SCRATCH_ENDED = (
+    "The warm scratch session this call took ended while the call ran (see detail "
+    "and the lines above): the MCP dropped it, so your next call takes a fresh one. "
+    "The MCP does not repeat the call for you: whether to call again is yours to "
+    "decide."
+)
 # a scratch call whose answer says ``state: discarded`` (its prover died)
-SCRATCH_DISCARDED = ("The scratch session's prover died, so the server discarded it: the MCP "
-                     "dropped it, and your next isabelle_run_code or isabelle_multi_attempt call "
-                     "takes a fresh scratch session. The MCP does not repeat the call for you.")
+SCRATCH_DISCARDED = (
+    "The scratch session's prover died, so the server discarded it: the MCP "
+    "dropped it, and your next isabelle_run_code or isabelle_multi_attempt call "
+    "takes a fresh scratch session. The MCP does not repeat the call for you."
+)
 
 
 def scratch_gone(exc: BaseException, tools: ToolNames) -> Dict[str, Any]:
@@ -90,8 +97,11 @@ class ScratchPool:
         self._retiring: Dict[str, Optional[str]] = {}
 
     def scratch_key(
-        self, task_group: Optional[str], heap_session: Optional[str],
-        imports: List[str], field: Optional[str],
+        self,
+        task_group: Optional[str],
+        heap_session: Optional[str],
+        imports: List[str],
+        field: Optional[str],
     ) -> Tuple:
         return (
             task_group or Config.DEFAULT_TASK_GROUP,
@@ -132,9 +142,7 @@ class ScratchPool:
                 create = False
         if not create:
             try:
-                sid, lease, _ = await asyncio.wait_for(
-                    queue.get(), Config.SCRATCH_WAIT_TIMEOUT
-                )
+                sid, lease, _ = await asyncio.wait_for(queue.get(), Config.SCRATCH_WAIT_TIMEOUT)
                 self.host.registry.touch(sid)
                 return sid, lease
             except asyncio.TimeoutError:
@@ -271,8 +279,7 @@ class ScratchPool:
             self._retire_tasks.add(task)
             task.add_done_callback(self._retire_tasks.discard)
 
-    async def _retire_later(self, session_id: str, lease_id: str,
-                            every_s: float = 5.0) -> None:
+    async def _retire_later(self, session_id: str, lease_id: str, every_s: float = 5.0) -> None:
         """Retry closing a busy scratch session until it succeeds, it vanishes,
         or the attempt budget (+ grace) is exhausted (it then stays in ``_retiring``: the
         process's end offers its close again)."""

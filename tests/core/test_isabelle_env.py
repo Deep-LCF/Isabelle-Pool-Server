@@ -12,8 +12,8 @@ from typing import Any, Dict, List
 
 import pytest
 
-from server.app.core import isabelle_env
 from server.app.bigstep.build_verify import BuildVerifier
+from server.app.core import isabelle_env
 from server.app.heaps.heap_pool import HeapPool
 
 SCALA = Path(__file__).resolve().parents[2] / "server/repl/src/main/scala/repl"
@@ -79,25 +79,42 @@ def _assert_clean(call: Dict[str, Any]) -> None:
     assert set(env) <= set(isabelle_env.OS_BASICS) | {BUILD_MARK_KEY}, sorted(env)
     if str(call["args"][1]) != "getenv":  # every build carries its marker (audit F9; re-audit G5),
         # a fresh random token, never a server value
-        assert re.fullmatch(r"[0-9a-f]{32}", env.get(BUILD_MARK_KEY, "")), (call["args"][:2], sorted(env))
+        assert re.fullmatch(r"[0-9a-f]{32}", env.get(BUILD_MARK_KEY, "")), (
+            call["args"][:2],
+            sorted(env),
+        )
 
 
-def test_bigstep_builds_get_the_os_basics_only(spawned: List[Dict[str, Any]], secrets_in_env: None,
-                                               tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_bigstep_builds_get_the_os_basics_only(
+    spawned: List[Dict[str, Any]],
+    secrets_in_env: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from server.app.bigstep import build_verify  # pylint: disable=import-outside-toplevel
 
     monkeypatch.setattr(build_verify, "_GLOBAL_THEORIES", None)  # the global-theories tool runs too
     v = BuildVerifier(isabelle_bin="isabelle", temp_parent=tmp_path)
-    asyncio.run(v.verify(theory_name="T", theory_text="theory T imports Main begin\nend\n",
-                         dependencies=["Main"], field="HOL", timeout=60))
-    assert {str(c["args"][1]) for c in spawned} >= {"ips_global_theories", "ips_process_theories"}, spawned
+    asyncio.run(
+        v.verify(
+            theory_name="T",
+            theory_text="theory T imports Main begin\nend\n",
+            dependencies=["Main"],
+            field="HOL",
+            timeout=60,
+        )
+    )
+    assert {str(c["args"][1]) for c in spawned} >= {
+        "ips_global_theories",
+        "ips_process_theories",
+    }, spawned
     for call in spawned:
         _assert_clean(call)
 
 
-def test_heap_pool_builds_and_getenv_get_the_os_basics_only(spawned: List[Dict[str, Any]],
-                                                            secrets_in_env: None,
-                                                            tmp_path: Path) -> None:
+def test_heap_pool_builds_and_getenv_get_the_os_basics_only(
+    spawned: List[Dict[str, Any]], secrets_in_env: None, tmp_path: Path
+) -> None:
     proj = tmp_path / "proj"
     proj.mkdir()
     (proj / "Bar.thy").write_text("theory Bar imports Main begin\nlemma b: True by simp\nend\n")
@@ -127,6 +144,8 @@ def test_every_setting_scala_reads_is_declared() -> None:
     declared = set(re.findall(r'"(ISABELLE_[A-Z_]+)"', settings.split("@volatile")[0]))
     used = set()
     for path in SCALA.rglob("*.scala"):
-        used |= set(re.findall(r'Repl_Settings\.get\("([A-Z_]+)"\)', path.read_text(encoding="utf-8")))
+        used |= set(
+            re.findall(r'Repl_Settings\.get\("([A-Z_]+)"\)', path.read_text(encoding="utf-8"))
+        )
     assert used and used <= declared, sorted(used - declared)
     assert len(declared) == 10, sorted(declared)

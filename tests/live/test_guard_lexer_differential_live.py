@@ -32,7 +32,7 @@ ISABELLE_HOME = Path(os.environ.get("ISABELLE_HOME", "/opt/isabelle"))
 ISABELLE = ISABELLE_HOME / "bin" / "isabelle"
 CORPUS = ISABELLE_HOME / "src" / "HOL" / "Analysis"
 OPENERS = ("‹", "\\<open>")
-LITERAL_OPENERS = ("\"", "`", "(*", "‹", "\\<open>", "\\<comment>", "\\<^")
+LITERAL_OPENERS = ('"', "`", "(*", "‹", "\\<open>", "\\<comment>", "\\<^")
 
 
 def _cartouche(src: str) -> str:
@@ -58,11 +58,16 @@ def expected_skeleton(tokens: List[Tuple[str, str]]) -> str:
 
 
 def _texts() -> List[str]:
-    from tests.strict import test_ml_guard as r3  # pylint: disable=import-outside-toplevel
     from tests.strict import test_ml_guard as census  # pylint: disable=import-outside-toplevel
+    from tests.strict import test_ml_guard as r3  # pylint: disable=import-outside-toplevel
 
-    table = ([t for t, _ in r3.LEXING] + [t for _, _, t in r3.ROUND3] + list(r3.ALLOWED)
-             + [c[3] for c in census.CENSUS] + list(census.FALSE_POSITIVES))
+    table = (
+        [t for t, _ in r3.LEXING]
+        + [t for _, _, t in r3.ROUND3]
+        + list(r3.ALLOWED)
+        + [c[3] for c in census.CENSUS]
+        + list(census.FALSE_POSITIVES)
+    )
     corpus = [p.read_text(encoding="utf-8") for p in sorted(CORPUS.rglob("*.thy"))]
     assert corpus, f"no corpus under {CORPUS}"
     return table + corpus
@@ -74,8 +79,15 @@ def test_the_guard_lexes_literals_and_comments_as_isabelle_does() -> None:
         src, dst = Path(tmp, "in.json"), Path(tmp, "out.json")
         src.write_text(json.dumps(texts), encoding="utf-8")
         env = {**os.environ, "LEXDIFF_IN": str(src), "LEXDIFF_OUT": str(dst)}
-        run = subprocess.run([str(ISABELLE), "scala", str(SCRIPT)], env=env, cwd=tmp,
-                             capture_output=True, text=True, timeout=600, check=False)
+        run = subprocess.run(
+            [str(ISABELLE), "scala", str(SCRIPT)],
+            env=env,
+            cwd=tmp,
+            capture_output=True,
+            text=True,
+            timeout=600,
+            check=False,
+        )
         assert dst.exists(), run.stdout[-2000:] + run.stderr[-2000:]
         tokens = json.loads(dst.read_text(encoding="utf-8"))
     assert len(tokens) == len(texts)
@@ -85,14 +97,16 @@ def test_the_guard_lexes_literals_and_comments_as_isabelle_does() -> None:
         # With no keywords, delimiters such as `(` or `:` are "bad input"; for literal and
         # comment boundaries they are plain text. Only a bad token that opens a literal or a
         # comment (an unclosed one) makes the text unusable here.
-        if any(k in ("bad input", "unparsed input") and s.startswith(LITERAL_OPENERS)
-               for k, s in pairs):
+        if any(
+            k in ("bad input", "unparsed input") and s.startswith(LITERAL_OPENERS) for k, s in pairs
+        ):
             unlexable.append(i)
             continue
         want, got = expected_skeleton(pairs), command_skeleton(text)
         if want != got:
-            at = next((j for j, (a, b) in enumerate(zip(want, got)) if a != b),
-                      min(len(want), len(got)))
-            diffs.append((i, at, want[max(0, at - 40):at + 40], got[max(0, at - 40):at + 40]))
+            at = next(
+                (j for j, (a, b) in enumerate(zip(want, got)) if a != b), min(len(want), len(got))
+            )
+            diffs.append((i, at, want[max(0, at - 40) : at + 40], got[max(0, at - 40) : at + 40]))
     assert not diffs, f"{len(diffs)} texts lex differently; first: {diffs[:3]}"
     assert not unlexable, f"texts with an unclosed literal or comment: {unlexable}"

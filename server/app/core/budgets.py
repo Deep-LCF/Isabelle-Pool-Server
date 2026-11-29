@@ -9,6 +9,7 @@ future waits in Session) and in Backend_Probes.sledgehammer_grace_ms (the
 Scala overlay budget), with the Python wait a margin above the Scala budget so
 the backend's own answer arrives first.
 """
+
 from __future__ import annotations
 
 #: The import-coverage check's JVM budget (import_coverage.uncovered_imports).
@@ -18,8 +19,8 @@ COVERAGE_TIMEOUT_S = 30.0
 SETTLED_CHECK_MS = 2000
 
 GRACE_MIN_S = 30.0
-PY_MARGIN_TIP_S = 15.0    # Session.sledgehammer waits this much past the Scala budget
-PY_MARGIN_AT_S = 25.0     # Session.sledgehammer_at (one more hop: line -> command)
+PY_MARGIN_TIP_S = 15.0  # Session.sledgehammer waits this much past the Scala budget
+PY_MARGIN_AT_S = 25.0  # Session.sledgehammer_at (one more hop: line -> command)
 
 
 def grace_s(timeout_s: float) -> float:
@@ -56,4 +57,3 @@ def fill_check_s(timeout_s: float, cap_s: float = 300.0) -> int:
 def fill_check_budget_s(check_s: float) -> float:
     """The JVM's overlay budget for one check (Scala ``fill_check_budget_ms``)."""
     return float(check_s) + FILL_CHECK_MARGIN_S
-

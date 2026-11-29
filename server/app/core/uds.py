@@ -40,16 +40,20 @@ class UdsError(RuntimeError):
 def check_path_length(path: Path) -> None:
     n = len(os.fsencode(str(path)))
     if n > MAX_PATH_BYTES:
-        raise UdsError(f"ISABELLE_SERVER_UDS is {n} bytes long; a socket path may have at "
-                       f"most {MAX_PATH_BYTES} (sun_path)")
+        raise UdsError(
+            f"ISABELLE_SERVER_UDS is {n} bytes long; a socket path may have at "
+            f"most {MAX_PATH_BYTES} (sun_path)"
+        )
 
 
 def _chgrp(path: Path, gid: int) -> None:
     try:
         os.chown(path, -1, gid, follow_symlinks=False)
     except OSError as exc:
-        raise UdsError(f"cannot give {path} the group {gid} ({exc}); the server's account must "
-                       "be a member of it") from None
+        raise UdsError(
+            f"cannot give {path} the group {gid} ({exc}); the server's account must "
+            "be a member of it"
+        ) from None
 
 
 def check_directory(directory: Path, group: str = "") -> os.stat_result:
@@ -58,15 +62,19 @@ def check_directory(directory: Path, group: str = "") -> os.stat_result:
     try:
         st = os.lstat(directory)
     except FileNotFoundError:
-        raise UdsError(f"the socket directory {directory} does not exist (create it with mode "
-                       "0750 and the users' group, or 0700)") from None
+        raise UdsError(
+            f"the socket directory {directory} does not exist (create it with mode "
+            "0750 and the users' group, or 0700)"
+        ) from None
     if stat.S_ISLNK(st.st_mode):
         raise UdsError(f"the socket directory {directory} is a symlink")
     if not stat.S_ISDIR(st.st_mode):
         raise UdsError(f"the socket directory {directory} is not a directory")
     if st.st_uid != os.geteuid():
-        raise UdsError(f"the socket directory {directory} belongs to uid {st.st_uid}, not to "
-                       f"the server's uid {os.geteuid()}")
+        raise UdsError(
+            f"the socket directory {directory} belongs to uid {st.st_uid}, not to "
+            f"the server's uid {os.geteuid()}"
+        )
     if group:
         try:
             gid = grp.getgrnam(group).gr_gid
@@ -76,9 +84,11 @@ def check_directory(directory: Path, group: str = "") -> os.stat_result:
             _chgrp(directory, gid)
             st = os.lstat(directory)
     if st.st_mode & 0o027:
-        raise UdsError(f"the socket directory {directory} has mode {stat.S_IMODE(st.st_mode):04o}"
-                       "; it must give no write to its group and nothing to others (0750 or "
-                       "0700): a member who can write it could replace the socket")
+        raise UdsError(
+            f"the socket directory {directory} has mode {stat.S_IMODE(st.st_mode):04o}"
+            "; it must give no write to its group and nothing to others (0750 or "
+            "0700): a member who can write it could replace the socket"
+        )
     return st
 
 
@@ -98,8 +108,9 @@ def clear_stale(path: Path, connect_timeout_s: float = 1.0) -> None:
         os.unlink(path)  # stale: no process listens on it
         return
     except OSError as exc:
-        raise UdsError(f"{path}: cannot tell whether a server runs on it ({exc}); "
-                       "not replacing it") from None
+        raise UdsError(
+            f"{path}: cannot tell whether a server runs on it ({exc}); not replacing it"
+        ) from None
     finally:
         probe.close()
     raise UdsError(f"a server already answers on {path}; not starting a second one on it")
@@ -178,8 +189,9 @@ def serve(app: object, path_str: str, group: str, log_level: str) -> None:
     import uvicorn  # pylint: disable=import-outside-toplevel
 
     sock, ident = bind(path_str, group)
-    config = uvicorn.Config(app, uds=path_str, log_level=log_level, log_config=None,
-                            access_log=False)
+    config = uvicorn.Config(
+        app, uds=path_str, log_level=log_level, log_config=None, access_log=False
+    )
     try:
         # A passed socket is served as it is: uvicorn neither binds, chmods nor removes it.
         uvicorn.Server(config).run(sockets=[sock])

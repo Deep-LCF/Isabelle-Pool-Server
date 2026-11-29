@@ -11,9 +11,7 @@ from server.app.strict.input_guards import reject_code_execution
 class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
     """Submit a proof with ``sorry``s for the server-side sledgehammer job."""
 
-    text: str = Field(
-        description="The proof text; every `sorry` command becomes a target."
-    )
+    text: str = Field(description="The proof text; every `sorry` command becomes a target.")
     mode: Literal["document"] = Field(
         default="document",
         description="document: load the text as the whole document (the only mode).",
@@ -31,8 +29,10 @@ class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
         description="Wall bound of the whole job, including time parked.",
     )
     load_timeout: float = Field(
-        default=120.0, ge=1.0, le=Timeouts.REQUEST_CAP_S,
-        description="Budget for loading/verifying the text (capped like every request budget)."
+        default=120.0,
+        ge=1.0,
+        le=Timeouts.REQUEST_CAP_S,
+        description="Budget for loading/verifying the text (capped like every request budget).",
     )
     provers: Optional[str] = Field(
         default=None,
@@ -41,17 +41,38 @@ class FillSorriesRequest(BaseModel):  # pylint: disable=too-few-public-methods
     )
     # staged fill: cheap closers first, a verdict per failed sorry,
     # a structured retry, mechanical splitting, and parallel sessions
-    try0_s: int = Field(default=5, ge=0, le=Timeouts.FILL_TRY0_MAX_S,
-                        description="try0 (simp/auto/blast/linarith/...) budget per method before sledgehammer; 0 = off.")
-    nitpick_s: int = Field(default=10, ge=0, le=Timeouts.FILL_NITPICK_MAX_S,
-                           description="nitpick budget on a sorry try0 could not close; a genuine counterexample marks it `false`; 0 = off.")
-    isar: bool = Field(default=True,
-                       description="Retry once with isar_proofs=true when a prover found a proof the one-liner could not reconstruct.")
-    split: bool = Field(default=True,
-                        description="Split a failed sorry whose conclusion is a conjunction/universal/implication/iff/bounded-universal "
-                                    "into `intro` leaves and attack them in a second pass.")
-    parallel: int = Field(default=1, ge=1, le=8,
-                          description="Sessions working the sorries concurrently (siblings with the same imports; bounded by the sledgehammer slots).")
+    try0_s: int = Field(
+        default=5,
+        ge=0,
+        le=Timeouts.FILL_TRY0_MAX_S,
+        description="try0 (simp/auto/blast/linarith/...) budget per method before sledgehammer; "
+        "0 = off.",
+    )
+    nitpick_s: int = Field(
+        default=10,
+        ge=0,
+        le=Timeouts.FILL_NITPICK_MAX_S,
+        description="nitpick budget on a sorry try0 could not close; a genuine counterexample "
+        "marks it `false`; 0 = off.",
+    )
+    isar: bool = Field(
+        default=True,
+        description="Retry once with isar_proofs=true when a prover found a proof the one-liner "
+        "could not reconstruct.",
+    )
+    split: bool = Field(
+        default=True,
+        description="Split a failed sorry whose conclusion is a "
+        "conjunction/universal/implication/iff/bounded-universal "
+        "into `intro` leaves and attack them in a second pass.",
+    )
+    parallel: int = Field(
+        default=1,
+        ge=1,
+        le=8,
+        description="Sessions working the sorries concurrently (siblings with the same imports; "
+        "bounded by the sledgehammer slots).",
+    )
 
     @field_validator("text")
     @classmethod

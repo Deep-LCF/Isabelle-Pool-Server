@@ -21,6 +21,7 @@ backends and the reaper"). That gives three guarantees:
 ``BackendReaper`` is a component of the pool (``SessionManager.reaper``); it reads the pool
 through ``ReaperHost`` at call time.
 """
+
 from __future__ import annotations
 
 import concurrent.futures
@@ -37,8 +38,9 @@ logger = get_logger(__name__)
 class BackendFactory(Protocol):  # pylint: disable=too-few-public-methods
     """The factory call that starts one tagged session backend (the pool's gateway life)."""
 
-    def create_raw_backend(self, loaded_theories: Any, session_dirs: Any, field: str,
-                           tag: str) -> Any: ...
+    def create_raw_backend(
+        self, loaded_theories: Any, session_dirs: Any, field: str, tag: str
+    ) -> Any: ...
 
 
 @runtime_checkable
@@ -73,8 +75,9 @@ class BackendReaper:
         """Worker-thread body of a session creation: the tagged factory call. When
         the server gave up on this creation meanwhile (``abandon_backend``), the
         backend that arrives late is exited here and the call fails."""
-        raw = self.host.gateway_life.create_raw_backend(loaded_theories, session_dirs, field,
-                                                        tag=tag)
+        raw = self.host.gateway_life.create_raw_backend(
+            loaded_theories, session_dirs, field, tag=tag
+        )
         if not self.host.creating(tag):  # abandoned
             logger.warning("backend %s arrived after its creation was abandoned; exiting it", tag)
             try:
@@ -112,6 +115,7 @@ class BackendReaper:
         thread, so the cancel is neither delayed nor replaced by the close's own error. The tag
         stays a creation in flight until the close returns, so the orphan reaper leaves the
         backend to this close."""
+
         def run() -> None:
             try:
                 session.close()
@@ -128,6 +132,7 @@ class BackendReaper:
         gw = self.host.gateway
         if gw is None:
             return []
+
         def reap() -> List[str]:
             fence = gw.reap_fence()  # BEFORE the live set (see module docstring)
             live = self.host.live_tags()
@@ -147,6 +152,7 @@ class BackendReaper:
         for tag in reaped:
             logger.error(
                 "reaped orphan backend %s: its session is no longer registered, "
-                "but its prover was still running", tag,
+                "but its prover was still running",
+                tag,
             )
         return reaped

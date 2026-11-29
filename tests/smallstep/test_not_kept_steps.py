@@ -38,17 +38,29 @@ def _stub(s: Any) -> List[str]:
 
 def _failed(in_node: bool) -> SmallStepExecuteResult:
     return SmallStepExecuteResult(
-        success=False, output="", subgoals=[], execution_time=0.1, in_node=in_node,
+        success=False,
+        output="",
+        subgoals=[],
+        execution_time=0.1,
+        in_node=in_node,
         error="Command timed out after 2000 ms (still running) — rolled back, the document "
-              "is unchanged; retry with a larger timeout")
+        "is unchanged; retry with a larger timeout",
+    )
 
 
 def test_a_step_the_backend_did_not_keep_has_no_flags(api: Any) -> None:  # noqa: F811
     s = _session()
     s.canned_step = _failed(in_node=False)
     doors = _stub(s)
-    body = api(_Manager(s)).post(f"/api/v1/sessions/{SID}/commands", headers=LEASE,
-                                 json={"command": 'lemma b: "True" by (sleep 8)'}).json()
+    body = (
+        api(_Manager(s))
+        .post(
+            f"/api/v1/sessions/{SID}/commands",
+            headers=LEASE,
+            json={"command": 'lemma b: "True" by (sleep 8)'},
+        )
+        .json()
+    )
     assert doors == [""], doors  # the step's text is not in the node: nothing of it to read
     assert body["success"] is False and body["used_sorry"] is False, body
 
@@ -57,6 +69,13 @@ def test_a_failed_step_the_backend_kept_reads_its_own_text(api: Any) -> None:  #
     s = _session()
     s.canned_step = _failed(in_node=True)
     doors = _stub(s)
-    body = api(_Manager(s)).post(f"/api/v1/sessions/{SID}/commands", headers=LEASE,
-                                 json={"command": 'lemma b: "True" sorry'}).json()
+    body = (
+        api(_Manager(s))
+        .post(
+            f"/api/v1/sessions/{SID}/commands",
+            headers=LEASE,
+            json={"command": 'lemma b: "True" sorry'},
+        )
+        .json()
+    )
     assert doors == ["step"] and body["used_sorry"] is True, body  # IR-45 still holds

@@ -35,8 +35,12 @@ def test_m3_every_query_operation_answers(api: Api) -> None:
         s.enter("Live_M3")
         r = s.command('lemma m3: "rev (rev xs) = xs"')
         assert r.get("success") is True, r
-        for tail, params in (("subgoals", None), ("goals", {"line": 2}), ("facts/local", None),
-                             ("state", None)):
+        for tail, params in (
+            ("subgoals", None),
+            ("goals", {"line": 2}),
+            ("facts/local", None),
+            ("state", None),
+        ):
             g = s.get(tail, params)
             assert g.status_code == 200, (tail, g.text[:300])
         g = s.get("facts/global", {"limit": 20})
@@ -52,9 +56,19 @@ def test_m3_every_query_operation_answers(api: Api) -> None:
         assert vc.status_code == 200 and vc.json().get("proof_open") is True, vc.text[:300]
     with api.session(label="live-m3-fill") as s:
         text = 'theory Live_Fill imports Main begin\nlemma f: "(x::nat) + 0 = x"\n  sorry\nend\n'
-        r = s.post("fill_sorries", {"text": text, "mode": "document", "timeout_s": 10,
-                                    "max_total_s": 60, "try0_s": 5, "nitpick_s": 5,
-                                    "isar": False, "split": False})
+        r = s.post(
+            "fill_sorries",
+            {
+                "text": text,
+                "mode": "document",
+                "timeout_s": 10,
+                "max_total_s": 60,
+                "try0_s": 5,
+                "nitpick_s": 5,
+                "isar": False,
+                "split": False,
+            },
+        )
         assert r.status_code == 202, r.text[:300]
         status: Dict[str, Any] = {}
         deadline = time.monotonic() + 180
@@ -77,8 +91,10 @@ def test_a6_warning_does_not_fail_steps(api: Api) -> None:
     """REPL-25, fixed in S12 (D9): a regression test now; the warning is reported as one."""
     with api.session(label="live-a6") as s:
         s.enter("Live_Warn")
-        warn = s.command('lemma w1: "(a::nat) * b = 0 \\<Longrightarrow> a = 0 \\<or> b = 0" '
-                         'by (simp add: mult_eq_0_iff)')
+        warn = s.command(
+            'lemma w1: "(a::nat) * b = 0 \\<Longrightarrow> a = 0 \\<or> b = 0" '
+            "by (simp add: mult_eq_0_iff)"
+        )
         nxt = s.command('lemma t1: "True" by simp')
         assert warn.get("success") is True, warn
         assert nxt.get("success") is True, nxt
@@ -89,8 +105,9 @@ def test_a6_warning_does_not_fail_steps(api: Api) -> None:
 def test_a7_name_mismatch_carries_an_error(api: Api) -> None:
     """REPL-26, fixed in S8a: a regression test now."""
     with api.session(label="live-a7") as s:
-        r = s.document('theory Wrong_Name imports Main begin\nlemma "True" by simp\n',
-                       thy_name="Other_Name")
+        r = s.document(
+            'theory Wrong_Name imports Main begin\nlemma "True" by simp\n', thy_name="Other_Name"
+        )
         body = r.json()
         assert body.get("success") is False, body
         error = body.get("error") or (body.get("report") or {}).get("error") or ""
@@ -102,7 +119,9 @@ def test_a4_reset_path_keeps_the_session(api: Api) -> None:
     with api.session(label="live-a4") as s:
         good = s.document('theory Pid_Probe imports Main begin\nlemma t: "True" by simp\n')
         assert good.status_code == 200 and good.json().get("success") is True, good.text[:300]
-        s.document('theory Pid_Probe imports Nonexistent_Theory_XYZ begin\nlemma t: "True" by simp\n')
+        s.document(
+            'theory Pid_Probe imports Nonexistent_Theory_XYZ begin\nlemma t: "True" by simp\n'
+        )
         time.sleep(10)
         vc = s.verify_chunk('lemma t2: "True" by simp')  # named: both modes
         assert vc.status_code == 200, vc.text[:300]
@@ -185,10 +204,11 @@ D4A_CASES: Dict[str, Tuple[str, str]] = {
 def _report_view(body: Dict[str, Any]) -> Dict[str, Any]:
     rep = body.get("report") or {}
     failing: List[Tuple[Optional[int], Optional[str]]] = [
-        (c.get("node_line"), c.get("status")) for c in rep.get("commands") or []
-        if c.get("status") != "ok"]
-    return {"success": rep.get("success"), "used_sorry": rep.get("used_sorry"),
-            "failing": failing}
+        (c.get("node_line"), c.get("status"))
+        for c in rep.get("commands") or []
+        if c.get("status") != "ok"
+    ]
+    return {"success": rep.get("success"), "used_sorry": rep.get("used_sorry"), "failing": failing}
 
 
 def test_d4a_edited_sync_equals_identical_resync(api: Api) -> None:
@@ -226,9 +246,19 @@ def test_d4a_a_fill_job_finds_a_sorry_above_an_edit(api: Api) -> None:
     with api.session(label="live-d4a-fill") as s:
         assert s.document(base).status_code == 200
         assert s.document(edited).status_code == 200
-        r = s.post("fill_sorries", {"text": edited, "mode": "document", "timeout_s": 5,
-                                    "max_total_s": 30, "try0_s": 2, "nitpick_s": 2,
-                                    "isar": False, "split": False})
+        r = s.post(
+            "fill_sorries",
+            {
+                "text": edited,
+                "mode": "document",
+                "timeout_s": 5,
+                "max_total_s": 30,
+                "try0_s": 2,
+                "nitpick_s": 2,
+                "isar": False,
+                "split": False,
+            },
+        )
         assert r.status_code == 202, r.text[:300]
         assert r.json().get("n") == 1, r.json()
         s.api.http.delete(f"/api/v1/sessions/{s.sid}/fill_sorries", headers={"X-Lease-Id": s.lease})

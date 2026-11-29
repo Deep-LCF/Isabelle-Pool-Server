@@ -15,11 +15,10 @@ from typing import Any, Dict, List, Optional
 
 import pytest
 
-from server.app.memory import memory_monitor as mm, memory_plan, safety_net
-
+from server.app.memory import memory_monitor as mm
+from server.app.memory import memory_plan, safety_net
 from tests.fakes.prover import prover_of
 from tests.memory.test_external_pressure import _FakeGateway, _FakeRaw, _monitor
-
 
 MB = 1024 * 1024
 
@@ -38,10 +37,18 @@ class _NoWaitGateway(_FakeGateway):
 class _Idle:
     """An idle pool session whose close returns after its prover's exit: the reading has dropped
     by its RSS when ``close`` returns (measured, MEASURE.md; M1)."""
+
     prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
 
-    def __init__(self, rss_mb: float, reading: Dict[str, float], *, leased: bool = False,
-                 in_use: bool = False, fail_close: bool = False) -> None:
+    def __init__(
+        self,
+        rss_mb: float,
+        reading: Dict[str, float],
+        *,
+        leased: bool = False,
+        in_use: bool = False,
+        fail_close: bool = False,
+    ) -> None:
         self.session_id = uuid.uuid4()
         self.in_use, self.leased = in_use, leased
         self.rss_bytes = int(rss_mb * MB)
@@ -64,13 +71,17 @@ class _Idle:
 
 def _manager(monkeypatch: Any, reading: Dict[str, Any], pool_size: int = 24) -> Any:
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
+
     sm = SessionManager()
     sm.memory = _monitor()
 
     def read() -> Any:
         host = reading.get("host")
-        snap = mm.MemorySnapshot(used_bytes=int(reading["mb"] * MB), limit_bytes=LIMIT_MB * MB,
-                                 host_available_bytes=None if host is None else int(host * MB))
+        snap = mm.MemorySnapshot(
+            used_bytes=int(reading["mb"] * MB),
+            limit_bytes=LIMIT_MB * MB,
+            host_available_bytes=None if host is None else int(host * MB),
+        )
         sm.memory.last_snapshot = snap
         return snap
 
@@ -199,6 +210,7 @@ def test_b2_the_relief_waits_for_the_close_and_reads_once_after_it(monkeypatch):
     """A close returns after its prover's exit; the relief reads after it and closes a second
     session only when the reading still refuses. No separate exit wait (``prover_exit`` gone)."""
     import importlib.util  # noqa: PLC0415
+
     reading: Dict[str, Any] = {"mb": 13000.0}
     sm = _manager(monkeypatch, reading)
     s1, s2 = _Idle(2000, reading), _Idle(1500, reading)
@@ -206,12 +218,15 @@ def test_b2_the_relief_waits_for_the_close_and_reads_once_after_it(monkeypatch):
     _add(sm, s1, s2)
     memory_plan.relieve_unless_running(sm, "test", "sweep")  # pylint: disable=protected-access
     assert s1.closed and not s2.closed  # 11000 MB after s1: admitted (85 % is 12185.6)
-    assert (importlib.util.find_spec("server.app.services") is None  # the package went too
-            or importlib.util.find_spec("server.app.services.prover_exit") is None)
+    assert (
+        importlib.util.find_spec("server.app.services") is None  # the package went too
+        or importlib.util.find_spec("server.app.services.prover_exit") is None
+    )
 
 
 # The seventh round, item 10 (MEM8-4): one test per key memory line that every earlier test let
 # change (the reviewer's surviving mutants K4, K7, K9, K13, K18, K19, K20, K21; ``MEM.md`` §5).
+
 
 def test_k4_creates_in_flight_count_in_the_pool() -> None:
     reading: Dict[str, Any] = {"mb": 1000.0}

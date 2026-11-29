@@ -21,9 +21,7 @@ import pytest
 from server.app.gateway import repl_backend_gateway
 from server.app.memory import memory_plan
 from server.app.smallstep.session import SessionStatus
-
 from tests.ml_harness.ml_template import ml_files
-
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -68,9 +66,17 @@ class _Backend:
 
 def _session(raw: Any) -> Any:
     from server.app.sessions.session_class import MemoryAwareSession  # noqa: PLC0415
-    return MemoryAwareSession(session_id=uuid.uuid4(), session_theories=[], loaded_theories=["x"],
-                              dependency_key="k", wrapper_theory=None, session_field="HOL",
-                              backend=_Backend(raw), task_group="default")
+
+    return MemoryAwareSession(
+        session_id=uuid.uuid4(),
+        session_theories=[],
+        loaded_theories=["x"],
+        dependency_key="k",
+        wrapper_theory=None,
+        session_field="HOL",
+        backend=_Backend(raw),
+        task_group="default",
+    )
 
 
 def test_a_session_has_its_heap_from_the_stream_with_no_theory_begun():
@@ -98,7 +104,11 @@ def test_the_pid_is_read_once_and_again_only_for_a_new_prover():
 
 def test_no_heap_posted_yet_is_no_sample():
     s = _session(_Raw(heap=""))
-    assert s.prover.read_memory() is False and s.prover.heap_bytes is None and s.prover.mem_sampled_at == 0.0
+    assert (
+        s.prover.read_memory() is False
+        and s.prover.heap_bytes is None
+        and s.prover.mem_sampled_at == 0.0
+    )
 
 
 def test_the_overlay_probe_is_gone():
@@ -106,16 +116,19 @@ def test_the_overlay_probe_is_gone():
     assert not hasattr(stub, "mem_stats")
     assert hasattr(stub, "ml_heap") and hasattr(stub, "ml_pid")
     from server.app.core.config import Memory  # noqa: PLC0415
+
     assert not hasattr(Memory, "PROBE_MIN_INTERVAL_S")
     from server.app.memory import session_memory  # noqa: PLC0415
+
     for name in ("maybe_probe_mem", "record_mem_stats"):
         assert not hasattr(session_memory.ProverMemory, name), name
     assert not hasattr(session_memory, "probe_memory")
     ml = "\n".join(f.read_text() for f in ml_files())  # every ML file a session loads
-    assert "isabelle_pool_server_mem\"" not in ml and "mem_stats" not in ml
+    assert 'isabelle_pool_server_mem"' not in ml and "mem_stats" not in ml
     probes = (ROOT / "server/repl/src/main/scala/repl/queries/backend_probes.scala").read_text()
     assert "mem_stats" not in probes
     from server.app.api.v1.routes import memory as memory_route  # noqa: PLC0415
+
     assert "mem_probe_error" not in memory_route._SESSION_FIELDS
 
 
@@ -125,14 +138,17 @@ def test_the_pid_protocol_command_is_the_one_heap_watch_sends():
     for word in ("isabelle_pool_server.ml_pid", "isabelle_pool_server_ml_pid"):
         assert word in ml and word in scala, word
     assert "runtime_statistics" in scala and "init_protocol_handler" in scala
-    assert "src/main/scala/repl/memory/heap_watch.scala" in (
-        ROOT / "server/repl/etc/build.props").read_text()
+    assert (
+        "src/main/scala/repl/memory/heap_watch.scala"
+        in (ROOT / "server/repl/etc/build.props").read_text()
+    )
     manager = (ROOT / "server/repl/src/main/scala/repl/prover/session_manager.scala").read_text()
     assert "Heap_Watch.attach(session)" in manager and "Heap_Watch.ask_pid(" in manager
 
 
 def test_a_create_reads_the_pid_and_the_heap_at_once():
     from tests.memory.test_memory_plan import _manager  # noqa: PLC0415
+
     sm = _manager({"mb": 1000.0})
     raw = _Raw()
     sm.gateway.get_repl_backend_tagged = lambda tag, *a: raw  # type: ignore[method-assign]
@@ -142,12 +158,17 @@ def test_a_create_reads_the_pid_and_the_heap_at_once():
 
     s = asyncio.run(go())
     assert s.prover.ml_pid == 4242 and s.prover.heap_mb == 500.0
-    rows = [r for r in sm.memory_policy.memory_facts(sm.memory.read())["leased"] if r["session_id"] == str(s.session_id)]
+    rows = [
+        r
+        for r in sm.memory_policy.memory_facts(sm.memory.read())["leased"]
+        if r["session_id"] == str(s.session_id)
+    ]
     assert rows and rows[0]["heap_mb"] == 500.0
 
 
 def test_the_sweep_reads_every_idle_sessions_heap():
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
+
     sm = SessionManager()
     a, b = _session(_Raw(heap="age_ms=0\nsize_heap=104857600")), _session(_Raw(pid=""))
     for s in (a, b):
@@ -167,8 +188,9 @@ def test_the_relief_sizes_a_session_by_rss_else_its_heap():
 def test_a_create_reads_its_provers_rss_at_once(tmp_path, monkeypatch):
     from server.app.core import procfs  # noqa: PLC0415
     from tests.fakes.processes import Proc, install  # noqa: PLC0415
-    from tests.memory.test_session_memory import _full_stat  # noqa: PLC0415
     from tests.memory.test_memory_plan import _manager  # noqa: PLC0415
+    from tests.memory.test_session_memory import _full_stat  # noqa: PLC0415
+
     root = tmp_path / "proc" / "4242"
     root.mkdir(parents=True)
     (root / "stat").write_text(_full_stat(4242, 1))
@@ -189,9 +211,11 @@ def test_a_create_ranks_its_prover_once_its_lease_is_attached(monkeypatch):
     create sees the session leased (500), not unleased (800)."""
     from server.app.memory import oom_ranking  # noqa: PLC0415
     from tests.memory.test_memory_plan import _manager  # noqa: PLC0415
+
     seen: List[Any] = []
-    monkeypatch.setattr(oom_ranking, "rank_session",
-                        lambda s: seen.append(oom_ranking.session_class(s)) or True)
+    monkeypatch.setattr(
+        oom_ranking, "rank_session", lambda s: seen.append(oom_ranking.session_class(s)) or True
+    )
     sm = _manager({"mb": 1000.0})
     sm.gateway.get_repl_backend_tagged = lambda tag, *a: _Raw()  # type: ignore[method-assign]
 
@@ -210,6 +234,7 @@ def test_a_create_ranks_its_prover_once_its_lease_is_attached(monkeypatch):
 # - A session leased between the relief's choice and its close is kept: ``memory_plan.close_one``
 #   checks the lease and the operation again under the pool's lock, where ``acquire`` leases, so a
 #   leased session is never closed for memory.
+
 
 def test_a_closed_sessions_prover_is_not_read() -> None:
     raw = _Raw()

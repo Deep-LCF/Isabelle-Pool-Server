@@ -29,26 +29,37 @@ from server.app.main import app
 from server.app.memory import memory_monitor as mm
 from server.app.sessions.session_manager import SessionManager
 
-
-
 # The pre-merge round after the re-audit (REVIEW_FULL_OPERATION_ROUND2.md §2, G1–G6), host side:
 # one section per item, each failing before its fix. Agent F's scenario tests and the missing
 # tests of G5 are in tests/test_full_operation_fixes.py; the arbiter's tests (G1's other half, G2)
 # are in the evaluation repository.
 
+
 @pytest.mark.parametrize("allow_ml, mode", [(True, "build_permissive"), (False, "build_strict")])
-def test_g6_big_step_s_mode_names_the_server_s_mode(fake_build, monkeypatch, tmp_path,  # noqa: F811
-                                                    allow_ml: bool, mode: str) -> None:
+def test_g6_big_step_s_mode_names_the_server_s_mode(
+    fake_build,
+    monkeypatch,
+    tmp_path,  # noqa: F811
+    allow_ml: bool,
+    mode: str,
+) -> None:
     """Big-step's `mode` read `build_strict` in both modes (re-audit §3 G6)."""
-    from server.app.core.config import Server  # pylint: disable=import-outside-toplevel
     from server.app.bigstep import build_verify  # pylint: disable=import-outside-toplevel
+    from server.app.core.config import Server  # pylint: disable=import-outside-toplevel
 
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", allow_ml)
     monkeypatch.setattr(build_verify, "_GLOBAL_THEORIES", frozenset({"Main"}))
     fake_build.update(rc=1, out=b"", err=b'*** Bad theory name "U" for file "T.thy"\n')
     v = build_verify.BuildVerifier(isabelle_bin="isabelle", temp_parent=tmp_path)
-    r = asyncio.run(v.verify(theory_name="T", theory_text="theory U imports Main begin\nend\n",
-                             dependencies=["Main"], field="HOL", timeout=60))  # Isabelle refuses it
+    r = asyncio.run(
+        v.verify(
+            theory_name="T",
+            theory_text="theory U imports Main begin\nend\n",
+            dependencies=["Main"],
+            field="HOL",
+            timeout=60,
+        )
+    )  # Isabelle refuses it
     assert r.mode == mode and r.theory_verified is False, r
 
 
@@ -61,12 +72,13 @@ def test_g6_big_step_s_mode_names_the_server_s_mode(fake_build, monkeypatch, tmp
 # (``asyncio.create_subprocess_exec`` patched) and a real ``BuildVerifier``; Isabelle's global
 # theories come from tests/conftest.py's fixed table.
 
+
 class FakeProc:
     """A fake `isabelle build`: answers after ``delay`` with ``rc``/``out``/``err``."""
 
     def __init__(self, rc: int, out: bytes, err: bytes, delay: float, tracker: "Tracker") -> None:
         self.returncode, self._out, self._err, self._delay = rc, out, err, delay
-        self.pid = 2 ** 22 + 12345  # no such process
+        self.pid = 2**22 + 12345  # no such process
         self.tracker = tracker
 
     async def communicate(self) -> Any:
@@ -101,8 +113,16 @@ class Tracker:
 def fake_build(monkeypatch):
     """Every build answers per ``spec`` (the test may change it): rc, out, err, and a delay
     (``delays`` is popped per build, else ``delay``)."""
-    spec: Dict[str, Any] = {"rc": 0, "out": b"Finished\n", "err": b"", "delay": 0.0,
-                            "delays": [], "calls": [], "killed": [], "tracker": Tracker()}
+    spec: Dict[str, Any] = {
+        "rc": 0,
+        "out": b"Finished\n",
+        "err": b"",
+        "delay": 0.0,
+        "delays": [],
+        "calls": [],
+        "killed": [],
+        "tracker": Tracker(),
+    }
 
     async def fake(*args: Any, **_: Any) -> FakeProc:
         spec["calls"].append(args)
@@ -118,7 +138,7 @@ def fake_build(monkeypatch):
 
 
 def _text(name: str, i: int = 0) -> str:
-    return f"theory {name} imports Main begin\nlemma l{i}: \"True\" by simp\nend\n"
+    return f'theory {name} imports Main begin\nlemma l{i}: "True" by simp\nend\n'
 
 
 FOO = _text("Foo")
@@ -135,7 +155,11 @@ def test_b3_a_cached_success_is_not_served_under_another_name(fake_build, tmp_pa
 
     async def run():
         first = await v.verify(theory_name="Foo", theory_text=FOO, field="HOL", timeout=60)
-        fake_build.update(rc=1, out=b"", err=b'*** Bad theory name "Foo" for file "Bar.thy" (line 1 of "Bar.thy")\n')  # Isabelle's own refusal
+        fake_build.update(
+            rc=1,
+            out=b"",
+            err=b'*** Bad theory name "Foo" for file "Bar.thy" (line 1 of "Bar.thy")\n',
+        )  # Isabelle's own refusal
         other = await v.verify(theory_name="Bar", theory_text=FOO, field="HOL", timeout=60)
         again = await v.verify(theory_name="Foo", theory_text=FOO, field="HOL", timeout=60)
         return first, other, again
@@ -170,23 +194,25 @@ def test_b3_cache_and_locks_are_bounded(fake_build, tmp_path, monkeypatch):
             await v.verify(theory_name="Foo", theory_text=_text("Foo", i), field="HOL", timeout=60)
 
     asyncio.run(run(True, 0, 3))
-    asyncio.run(run(True, 0, 1))      # a hit on the oldest makes it the newest
-    asyncio.run(run(True, 3, 2))      # two more: the two least recently used leave
+    asyncio.run(run(True, 0, 1))  # a hit on the oldest makes it the newest
+    asyncio.run(run(True, 3, 2))  # two more: the two least recently used leave
     assert len(v._cache) == 3
     built = len(fake_build["calls"])
-    asyncio.run(run(True, 0, 1))      # still cached
+    asyncio.run(run(True, 0, 1))  # still cached
     assert len(fake_build["calls"]) == built
-    asyncio.run(run(True, 1, 1))      # evicted: built again
+    asyncio.run(run(True, 1, 1))  # evicted: built again
     assert len(fake_build["calls"]) == built + 1
-    asyncio.run(run(False, 10, 5))    # failures are not cached
+    asyncio.run(run(False, 10, 5))  # failures are not cached
     assert len(v._cache) == 3
-    assert len(v._locks) == 0         # each lock went with its build
+    assert len(v._locks) == 0  # each lock went with its build
 
 
 # ------------------------------------------------- B4 (P2): no walk, so no walk values
 
-CHEAT = ('theory Cheat imports Main begin\ndeclare [[quick_and_dirty]]\n'
-         'lemma f: "False" sorry\nend\n')  # tests/live/verdict_corpus.py, declared_quick_and_dirty
+CHEAT = (
+    "theory Cheat imports Main begin\ndeclare [[quick_and_dirty]]\n"
+    'lemma f: "False" sorry\nend\n'
+)  # tests/live/verdict_corpus.py, declared_quick_and_dirty
 
 
 class _Monitor:
@@ -201,12 +227,17 @@ class _BigStepManager:
         self.verifier = verifier or BuildVerifier(isabelle_bin="isabelle", temp_parent=tmp_path)
         self.seen = []
 
-    async def verify_big_step_build(self, *, theory_name, theory, dependencies=None, field,
-                                    timeout):
+    async def verify_big_step_build(
+        self, *, theory_name, theory, dependencies=None, field, timeout
+    ):
         self.seen.append(timeout)
-        return await self.verifier.verify(theory_name=theory_name, theory_text=theory,
-                                          dependencies=dependencies, field=field or "HOL",
-                                          timeout=timeout)
+        return await self.verifier.verify(
+            theory_name=theory_name,
+            theory_text=theory,
+            dependencies=dependencies,
+            field=field or "HOL",
+            timeout=timeout,
+        )
 
 
 @pytest.fixture()
@@ -232,8 +263,10 @@ def test_b4_bigstep_answers_null_walk_fields(api, fake_build, tmp_path, monkeypa
     fake_build["rc"] = rc
     client = api(_BigStepManager(tmp_path))
     for _ in range(2):
-        r = client.post("/api/v1/sessions/bigstep",
-                        json={"theory_name": "Cheat", "theory": CHEAT, "timeout": 60})
+        r = client.post(
+            "/api/v1/sessions/bigstep",
+            json={"theory_name": "Cheat", "theory": CHEAT, "timeout": 60},
+        )
         body = r.json()
         assert r.status_code == 200, body
         assert body["success"] is (rc == 0)
@@ -256,7 +289,7 @@ def test_b4_small_step_defaults_and_field_docs():
 ROOT = Path(__file__).resolve().parents[2]
 
 
-MB = 1024 ** 2
+MB = 1024**2
 
 
 GRACE = 0.25  # scheduling slack on a loaded host
@@ -271,20 +304,34 @@ def test_b9_the_timeout_is_bounded_and_finite():
         with pytest.raises(ValidationError):
             BigStepTheoryRequest.model_validate_json(
                 '{"theory_name": "T", "theory": "theory T imports Main begin end", '
-                f'"timeout": {raw}}}')
+                f'"timeout": {raw}}}'
+            )
     assert BigStepTheoryRequest(theory_name="T", theory=_text("T"), timeout=cap).timeout == cap
     assert 0 < BigStepTheoryRequest(theory_name="T", theory=_text("T")).timeout <= cap
 
 
 def test_b9_a_default_above_the_cap_is_clamped():
-    code = ("from server.app.core.config import Timeouts\n"
-            "from server.app.api.v1.schemas.execution_models import BigStepTheoryRequest as R\n"
-            "assert Timeouts.BIGSTEP_DEFAULT == Timeouts.REQUEST_CAP_S == 3600.0\n"
-            "assert R(theory_name='T', theory='theory T imports Main begin end').timeout == 3600.0\n")
-    env = {**os.environ, "ISABELLE_TIMEOUT_BIGSTEP": "7200", "ISABELLE_REQUEST_TIMEOUT_CAP": "3600",
-           "PYTHONPATH": str(ROOT)}
-    proc = subprocess.run([sys.executable, "-c", code], env=env, cwd=str(ROOT),
-                          capture_output=True, text=True, timeout=120, check=False)
+    code = (
+        "from server.app.core.config import Timeouts\n"
+        "from server.app.api.v1.schemas.execution_models import BigStepTheoryRequest as R\n"
+        "assert Timeouts.BIGSTEP_DEFAULT == Timeouts.REQUEST_CAP_S == 3600.0\n"
+        "assert R(theory_name='T', theory='theory T imports Main begin end').timeout == 3600.0\n"
+    )
+    env = {
+        **os.environ,
+        "ISABELLE_TIMEOUT_BIGSTEP": "7200",
+        "ISABELLE_REQUEST_TIMEOUT_CAP": "3600",
+        "PYTHONPATH": str(ROOT),
+    }
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        env=env,
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
     assert proc.returncode == 0, proc.stderr[-2000:]
 
 
@@ -292,9 +339,12 @@ def test_b9_the_route_refuses_an_unbounded_timeout(api, fake_build, tmp_path):
     mgr = _BigStepManager(tmp_path)
     client = api(mgr)
     for raw in ("1e12", "0", "-3", "NaN", "Infinity"):
-        r = client.post("/api/v1/sessions/bigstep", headers={"Content-Type": "application/json"},
-                        content='{"theory_name": "Foo", "theory": "theory Foo imports Main begin\\n'
-                                f'end\\n", "timeout": {raw}}}')
+        r = client.post(
+            "/api/v1/sessions/bigstep",
+            headers={"Content-Type": "application/json"},
+            content='{"theory_name": "Foo", "theory": "theory Foo imports Main begin\\n'
+            f'end\\n", "timeout": {raw}}}',
+        )
         assert r.status_code == 422, (raw, r.text)  # NaN: the 422's echo used to fail (500)
         assert r.json()["error"] == "invalid_request" and r.json()["state"] == "unchanged"
     assert mgr.seen == [] and fake_build["calls"] == []  # nothing reached the build
@@ -311,8 +361,9 @@ def test_b9_the_slot_wait_counts_in_the_budget(fake_build, tmp_path):
     v = BuildVerifier(isabelle_bin="isabelle", max_concurrent_builds=1, temp_parent=tmp_path)
 
     async def run():
-        a = asyncio.create_task(v.verify(theory_name="A", theory_text=_text("A"), field="HOL",
-                                         timeout=60))
+        a = asyncio.create_task(
+            v.verify(theory_name="A", theory_text=_text("A"), field="HOL", timeout=60)
+        )
         await asyncio.sleep(0.05)
         t0 = time.perf_counter()
         with pytest.raises(BigStepBusy) as exc:
@@ -334,8 +385,9 @@ def test_b9_the_same_text_lock_wait_counts_in_the_budget(fake_build, tmp_path):
     v = BuildVerifier(isabelle_bin="isabelle", max_concurrent_builds=4, temp_parent=tmp_path)
 
     async def run():
-        a = asyncio.create_task(v.verify(theory_name="A", theory_text=_text("A"), field="HOL",
-                                         timeout=60))
+        a = asyncio.create_task(
+            v.verify(theory_name="A", theory_text=_text("A"), field="HOL", timeout=60)
+        )
         await asyncio.sleep(0.05)
         t0 = time.perf_counter()
         with pytest.raises(BigStepBusy) as exc:
@@ -357,8 +409,9 @@ def test_b9_the_build_gets_what_the_wait_left(fake_build, tmp_path):
     v = BuildVerifier(isabelle_bin="isabelle", max_concurrent_builds=1, temp_parent=tmp_path)
 
     async def run():
-        a = asyncio.create_task(v.verify(theory_name="A", theory_text=_text("A"), field="HOL",
-                                         timeout=60))
+        a = asyncio.create_task(
+            v.verify(theory_name="A", theory_text=_text("A"), field="HOL", timeout=60)
+        )
         await asyncio.sleep(0.05)
         t0 = time.perf_counter()
         b = await v.verify(theory_name="B", theory_text=_text("B"), field="HOL", timeout=0.7)
@@ -375,18 +428,26 @@ def test_b9_the_build_gets_what_the_wait_left(fake_build, tmp_path):
 def test_b9_the_busy_answer_follows_the_caller_contract(fake_build, tmp_path):
     """Through HTTP, two requests on one loop: B's 409 says why, the state and when to retry."""
     fake_build["delays"] = [0.8, 0.05]
-    mgr = _BigStepManager(tmp_path, BuildVerifier(isabelle_bin="isabelle",
-                                                  max_concurrent_builds=1, temp_parent=tmp_path))
+    mgr = _BigStepManager(
+        tmp_path,
+        BuildVerifier(isabelle_bin="isabelle", max_concurrent_builds=1, temp_parent=tmp_path),
+    )
     app.dependency_overrides[get_session_manager] = lambda: mgr
 
     async def run():
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://ips") as c:
-            a = asyncio.create_task(c.post("/api/v1/sessions/bigstep", json={
-                "theory_name": "A", "theory": _text("A"), "timeout": 60}))
+            a = asyncio.create_task(
+                c.post(
+                    "/api/v1/sessions/bigstep",
+                    json={"theory_name": "A", "theory": _text("A"), "timeout": 60},
+                )
+            )
             await asyncio.sleep(0.1)
-            b = await c.post("/api/v1/sessions/bigstep", json={
-                "theory_name": "B", "theory": _text("B"), "timeout": 0.2})
+            b = await c.post(
+                "/api/v1/sessions/bigstep",
+                json={"theory_name": "B", "theory": _text("B"), "timeout": 0.2},
+            )
             return await a, b
 
     try:
@@ -409,8 +470,9 @@ def _manager(snaps, slots, tmp_path) -> SessionManager:
     m.read = lambda: snaps[0]  # type: ignore[method-assign]
     sm.memory = m
     sm.memory_management_enabled = True
-    sm.build_verifier = BuildVerifier(isabelle_bin="isabelle", max_concurrent_builds=slots,
-                                      temp_parent=tmp_path)
+    sm.build_verifier = BuildVerifier(
+        isabelle_bin="isabelle", max_concurrent_builds=slots, temp_parent=tmp_path
+    )
     return sm
 
 
@@ -422,11 +484,13 @@ def test_b9_a_queued_build_is_admitted_again_at_its_start(fake_build, tmp_path, 
     fake_build["delays"] = [0.4, 0.05]
 
     async def run():
-        a = asyncio.create_task(sm.verify_big_step_build(
-            theory_name="A", theory=_text("A"), field="HOL", timeout=60))
+        a = asyncio.create_task(
+            sm.verify_big_step_build(theory_name="A", theory=_text("A"), field="HOL", timeout=60)
+        )
         await asyncio.sleep(0.05)
-        b = asyncio.create_task(sm.verify_big_step_build(
-            theory_name="B", theory=_text("B"), field="HOL", timeout=60))
+        b = asyncio.create_task(
+            sm.verify_big_step_build(theory_name="B", theory=_text("B"), field="HOL", timeout=60)
+        )
         await asyncio.sleep(0.1)  # B passed the first check and waits for the slot
         snaps[0] = critical  # memory goes critical while B waits
         a_res = await a
@@ -443,6 +507,7 @@ def test_b9_a_heap_build_is_admitted_again_with_its_slot_held(fake_build, tmp_pa
     """Two heap builds, one build slot: the second meets critical memory when its slot comes
     and is refused before it writes anything (it used to build)."""
     from server.app.api.v1.routes import heaps as heap_routes
+
     monkeypatch.setattr(Heap, "ALLOWED_ROOTS", [str(tmp_path)])
     monkeypatch.setattr(Heap, "MAX_CONCURRENT_BUILDS", 1)
     fake_build["delays"] = [0.4, 0.05]

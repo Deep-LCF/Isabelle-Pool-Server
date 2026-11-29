@@ -2,11 +2,11 @@
 lever. The server never asks a prover or the gateway JVM to collect garbage: Poly/ML collects on
 its own schedule, Isabelle prunes old document versions (``headless_prune_delay``), and the
 gateway JVM keeps only its launch-time uncommit delay. ``docs/MEMORY.md``, "No GC lever"."""
+
 from __future__ import annotations
 
-import functools
-
 import asyncio
+import functools
 import importlib
 import inspect
 import threading
@@ -56,11 +56,13 @@ class _Raw:
         def call(*_a: Any, **_k: Any) -> Any:
             self.log.append(name)
             return ""
+
         return call
 
 
 class _Idle:
     """An idle, unleased session that has been idle for a long time, with a large heap."""
+
     prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
 
     status = SessionStatus.ACTIVE
@@ -133,6 +135,7 @@ def test_the_sweep_sends_no_gc_at_any_tier():
 
 def test_a_session_row_has_no_gc_fields():
     from server.app.api.v1.routes import memory as memory_route  # noqa: PLC0415
+
     assert "last_gc_at" not in memory_route._SESSION_FIELDS
     assert "gc_freed_mb" not in memory_route._SESSION_FIELDS
     src = inspect.getsource(importlib.import_module("server.app.api.v1.routes.sessions"))

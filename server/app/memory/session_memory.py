@@ -28,14 +28,13 @@ from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
 from server.app.core.config import Repl
 from server.app.core.logging import get_logger
 from server.app.core.procfs import proc_matches, proc_running, read_starttime
-from server.app.smallstep.internal_models import SessionStatus
-from server.app.memory.memory_monitor import rss_tree
 from server.app.gateway.threaded_backend import ThreadedBackend
 from server.app.memory import oom_ranking
+from server.app.memory.memory_monitor import rss_tree
 from server.app.memory.prover_records import ProverEndState
+from server.app.smallstep.internal_models import SessionStatus
 
 logger = get_logger(__name__)
-
 
 
 class StoreLine(str):
@@ -55,6 +54,7 @@ class StoreLine(str):
             except ValueError:
                 pass
         return line
+
 
 # Death checks read Isabelle's session phase on their own Py4J connection, off the
 # session's worker (a field read, instant even on a corpse), bounded by this pool's future.
@@ -89,11 +89,15 @@ def read_phase(fn: Callable[[], Any], timeout: float) -> Optional[str]:
         fut.cancel()
         with _phase_lock:
             PHASE_READS["abandoned"] += 1
-        logger.warning("session phase read abandoned after %.1f s (%d so far)",
-                       timeout, PHASE_READS["abandoned"])
+        logger.warning(
+            "session phase read abandoned after %.1f s (%d so far)",
+            timeout,
+            PHASE_READS["abandoned"],
+        )
         return None
     except Exception:  # pylint: disable=broad-exception-caught
         return None
+
 
 HEAP_KEY = "size_heap"
 _MB = 1024.0 * 1024.0
@@ -119,7 +123,9 @@ class ProverMemory:  # pylint: disable=too-many-instance-attributes
     def __init__(self, session: _Session) -> None:
         self._session = session
         self.ml_pid: Optional[int] = None
-        self.ml_starttime: Optional[int] = None  # /proc start time of ml_pid: guards against pid reuse
+        self.ml_starttime: Optional[int] = (
+            None  # /proc start time of ml_pid: guards against pid reuse
+        )
         self.ml_heap: Dict[str, int] = {}
         self.ml_phase: Optional[str] = None
         self.rss_bytes: Optional[int] = None
@@ -182,8 +188,9 @@ class ProverMemory:  # pylint: disable=too-many-instance-attributes
         if self._session.status == SessionStatus.CLOSED:
             return False
         if self.ml_pid is None:
-            self.record_pid(read_phase(lambda: self._session.backend.raw.ml_pid(),
-                                       Repl.MEM_TIMEOUT_S) or "")
+            self.record_pid(
+                read_phase(lambda: self._session.backend.raw.ml_pid(), Repl.MEM_TIMEOUT_S) or ""
+            )
         got = read_phase(lambda: self._session.backend.raw.ml_heap(), Repl.MEM_TIMEOUT_S)
         return bool(got) and self.record_heap(got or "", now)
 
@@ -266,16 +273,18 @@ class ProverMemory:  # pylint: disable=too-many-instance-attributes
         phase's ``Process_Result.rc``) and Isabelle's words for it; the JVM waits up to
         ``END_WAIT_MS`` for that phase. None while the prover runs, or when the record cannot be
         read (a read that failed or reached its bound, or every read worker held)."""
-        got = read_phase(lambda: self._session.backend.raw.prover_return_code(END_WAIT_MS),
-                         END_READ_S)
+        got = read_phase(
+            lambda: self._session.backend.raw.prover_return_code(END_WAIT_MS), END_READ_S
+        )
         try:
             rc = int(got) if got is not None else -1
         except ValueError:
             return None
         if rc < 0:
             return None
-        text = read_phase(lambda: self._session.backend.raw.return_code_text(rc),
-                          Repl.MEM_TIMEOUT_S)
+        text = read_phase(
+            lambda: self._session.backend.raw.return_code_text(rc), Repl.MEM_TIMEOUT_S
+        )
         return rc, text or f"Return code: {rc}"
 
     def store_lines_since(self, since: float) -> Optional[List[str]]:
@@ -284,8 +293,9 @@ class ProverMemory:  # pylint: disable=too-many-instance-attributes
         worker and bounded like the phase read, so it works while an operation runs and after
         the prover died; [] when none, None when the record could not be read (the read failed
         or reached its bound, or every read worker was held)."""
-        got = read_phase(lambda: self._session.backend.raw.store_lines_since(int(since * 1000)),
-                         STORE_READ_S)
+        got = read_phase(
+            lambda: self._session.backend.raw.store_lines_since(int(since * 1000)), STORE_READ_S
+        )
         if got is None:
             return None
         return [StoreLine.parse(ln) for ln in got.splitlines() if ln.strip()]
@@ -338,9 +348,7 @@ def expiry_fields(
     leased = bool(session.leased)
     idle_expires_at: Optional[float] = None if leased else last + idle_timeout
     lease_expires_at: Optional[float] = last + max_lease_age if leased else None
-    applies: float = (
-        lease_expires_at if lease_expires_at is not None else last + idle_timeout
-    )
+    applies: float = lease_expires_at if lease_expires_at is not None else last + idle_timeout
     return {
         "idle_s": round(max(0.0, now - last), 1),
         "idle_expires_at": idle_expires_at,

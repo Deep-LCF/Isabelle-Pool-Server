@@ -62,7 +62,9 @@ def test_g4_global_facts_at_theory_level(s: LiveSession) -> None:
 def test_g5_a_rollback_never_removes_a_document_load(s: LiveSession) -> None:
     doc = "theory CR_Load imports Main begin\n" + LEMMA + "\n"
     assert s.document(doc, timeout=60).status_code == 200
-    assert _json(s.post("commands", {"command": 'lemma b: "True" by simp', "timeout": 30}))["success"]
+    assert _json(s.post("commands", {"command": 'lemma b: "True" by simp', "timeout": 30}))[
+        "success"
+    ]
     assert s.post("rollback").status_code == 200  # the step after the load is rolled back
     r = s.post("rollback")
     assert r.status_code == 409 and "document load" in _json(r)["detail"], r.text
@@ -70,18 +72,28 @@ def test_g5_a_rollback_never_removes_a_document_load(s: LiveSession) -> None:
     assert "lemma ok" in str(_json(s.get("source")).get("source"))  # the load stays
 
 
-@pytest.mark.parametrize("header", ["theory CR_NoImp begin", "theory CR_NoImp imports Mainn begin"],
-                         ids=["no_imports", "misspelt_import"])
-def test_g9_g10_a_rejected_header_inserts_nothing_and_the_session_recovers(s: LiveSession,
-                                                                          header: str) -> None:
-    assert s.post("enter_theory/CR_NoImp").status_code == 200  # no imports: the header is the client's
+@pytest.mark.parametrize(
+    "header",
+    ["theory CR_NoImp begin", "theory CR_NoImp imports Mainn begin"],
+    ids=["no_imports", "misspelt_import"],
+)
+def test_g9_g10_a_rejected_header_inserts_nothing_and_the_session_recovers(
+    s: LiveSession, header: str
+) -> None:
+    assert (
+        s.post("enter_theory/CR_NoImp").status_code == 200
+    )  # no imports: the header is the client's
     r = s.post("commands", {"command": header, "timeout": 30})
     assert r.status_code == 200, r.text  # not a 500 with the Java stack
     body = _json(r)
     assert body["success"] is False and "nothing was inserted" in body["error"], body
     _contract(body, "unchanged", "change_input")
-    assert _json(s.post("commands", {"command": "theory CR_NoImp imports Main begin",
-                                     "timeout": 30}))["success"] is True  # it recovers
+    assert (
+        _json(s.post("commands", {"command": "theory CR_NoImp imports Main begin", "timeout": 30}))[
+            "success"
+        ]
+        is True
+    )  # it recovers
     assert s.command(LEMMA)["success"] is True
 
 
@@ -109,6 +121,7 @@ def test_a_timed_out_step_says_a_larger_timeout_may_help(s: LiveSession) -> None
 
 
 # ----- round C2 -------------------------------------------------------------------------------
+
 
 def test_g22_a_closed_session_says_it_ended_and_why() -> None:
     api = Api(MAIN_URL)
@@ -150,6 +163,7 @@ def test_g37_enter_theory_takes_a_timeout(s: LiveSession) -> None:
 
 # ----- round C3 -------------------------------------------------------------------------------
 
+
 def test_g8_a_checkpoint_id_is_never_reused_after_a_reset(s: LiveSession) -> None:
     doc = "theory CR_Cp imports Main begin\n" + LEMMA + "\n"
     assert s.document(doc, timeout=60).status_code == 200
@@ -166,14 +180,21 @@ def test_g8_a_checkpoint_id_is_never_reused_after_a_reset(s: LiveSession) -> Non
 
 @pytest.mark.heavy  # runs an isabelle build
 def test_g31_a_failed_big_step_says_nothing_is_kept(s: LiveSession) -> None:
-    r = s.api.http.post("/api/v1/sessions/bigstep", json={
-        "theory_name": "CR_Big", "theory": "theory CR_Other imports Main begin\nend\n", "timeout": 120})
+    r = s.api.http.post(
+        "/api/v1/sessions/bigstep",
+        json={
+            "theory_name": "CR_Big",
+            "theory": "theory CR_Other imports Main begin\nend\n",
+            "timeout": 120,
+        },
+    )
     body = _json(r)
     assert r.status_code == 200 and body["success"] is False, body
     _contract(body, "unchanged", "change_input")
 
 
 # ----- round C4 (the server side) -------------------------------------------------------------
+
 
 def test_h13_a_fill_whose_load_failed_says_why(s: LiveSession) -> None:
     text = 'theory CR_Fill imports Main begin\nlemma bad: "False" by simp\nend\n'

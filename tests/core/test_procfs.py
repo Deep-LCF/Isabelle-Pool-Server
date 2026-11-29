@@ -50,19 +50,27 @@ def test_the_identity_is_the_pid_and_its_start_time(root: Path) -> None:
     assert procfs.proc_matches(42, START)  # a zombie is still listed
 
 
-@pytest.mark.parametrize("sigpnd, shdpnd, pending", [
-    (0, 0, False), (1 << 14, 0, False),  # SIGTERM is no kill
-    (1 << 8, 0, True), (0, 1 << 8, True),  # SIGKILL queued for the thread or the process
-])
-def test_a_pending_sigkill_is_read_from_both_masks(root: Path, sigpnd: int, shdpnd: int,
-                                                   pending: bool) -> None:
+@pytest.mark.parametrize(
+    "sigpnd, shdpnd, pending",
+    [
+        (0, 0, False),
+        (1 << 14, 0, False),  # SIGTERM is no kill
+        (1 << 8, 0, True),
+        (0, 1 << 8, True),  # SIGKILL queued for the thread or the process
+    ],
+)
+def test_a_pending_sigkill_is_read_from_both_masks(
+    root: Path, sigpnd: int, shdpnd: int, pending: bool
+) -> None:
     (root / "42" / "status").write_text(
-        f"Name:\tpoly\nSigPnd:\t{sigpnd:016x}\nShdPnd:\t{shdpnd:016x}\nSigBlk:\t0\n")
+        f"Name:\tpoly\nSigPnd:\t{sigpnd:016x}\nShdPnd:\t{shdpnd:016x}\nSigBlk:\t0\n"
+    )
     assert procfs.kill_pending(42) is pending
 
 
-@pytest.mark.parametrize("text", [None, "Name:\tpoly\nSigPnd:\t0000000000000000\n",
-                                  "SigPnd:\tzz\nShdPnd:\t0\n"])
+@pytest.mark.parametrize(
+    "text", [None, "Name:\tpoly\nSigPnd:\t0000000000000000\n", "SigPnd:\tzz\nShdPnd:\t0\n"]
+)
 def test_masks_that_cannot_be_read_tell_nothing(root: Path, text: str) -> None:
     if text is not None:
         (root / "42" / "status").write_text(text)
@@ -80,8 +88,9 @@ def test_the_oom_score_is_read_and_written(root: Path) -> None:
     assert procfs.read_oom_score_adj(42) == 800
 
 
-def test_meminfo_gives_the_named_fields_in_bytes(tmp_path: Path,
-                                                monkeypatch: pytest.MonkeyPatch) -> None:
+def test_meminfo_gives_the_named_fields_in_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = tmp_path / "meminfo"
     path.write_text("MemTotal:       1000 kB\nMemFree:  10 kB\nMemAvailable:   bad kB\n")
     monkeypatch.setattr(procfs, "MEMINFO", str(path))
@@ -90,14 +99,18 @@ def test_meminfo_gives_the_named_fields_in_bytes(tmp_path: Path,
     assert procfs.meminfo("MemTotal") == {}
 
 
-@pytest.mark.parametrize("text, path", [
-    ("0::/user.slice/exp.scope\n", "/user.slice/exp.scope"),
-    ("12:memory:/x\n0::/\n", "/"),  # the root cgroup (a container)
-    ("12:memory:/x\n", None),  # cgroup v1 only
-    (None, None),
-])
-def test_the_servers_own_cgroup_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                                     text: str, path: str) -> None:
+@pytest.mark.parametrize(
+    "text, path",
+    [
+        ("0::/user.slice/exp.scope\n", "/user.slice/exp.scope"),
+        ("12:memory:/x\n0::/\n", "/"),  # the root cgroup (a container)
+        ("12:memory:/x\n", None),  # cgroup v1 only
+        (None, None),
+    ],
+)
+def test_the_servers_own_cgroup_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str, path: str
+) -> None:
     file = tmp_path / "cgroup"
     if text is not None:
         file.write_text(text)

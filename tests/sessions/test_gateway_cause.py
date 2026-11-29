@@ -7,6 +7,7 @@ it did not answer the liveness probe, it answered the probe false with no fatal 
 That cause, not "out of memory or unresponsive", goes into every ended session's ``why`` (the
 next call's 404 ``session_gone``) and a fill job's 404 record.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -61,10 +62,15 @@ def _restore_entry():
 
 
 def test_out_of_memory_names_the_jvms_line():
-    gw = _gateway(alive=False, fatal='thread "Session.manager" died: java.lang.OutOfMemoryError: Java heap space')
+    gw = _gateway(
+        alive=False,
+        fatal='thread "Session.manager" died: java.lang.OutOfMemoryError: Java heap space',
+    )
     assert gw.is_alive() is False
-    assert gw.death_cause == ('the gateway JVM ran out of memory (thread "Session.manager" died: '
-                              'java.lang.OutOfMemoryError: Java heap space)'), gw.death_cause
+    assert gw.death_cause == (
+        'the gateway JVM ran out of memory (thread "Session.manager" died: '
+        "java.lang.OutOfMemoryError: Java heap space)"
+    ), gw.death_cause
 
 
 def test_a_false_probe_with_no_fatal_error_is_the_wedged_timer():
@@ -80,12 +86,15 @@ def test_no_answer_to_the_probe(monkeypatch):
     assert "did not answer its liveness probe" in gw.death_cause, gw.death_cause
 
 
-@pytest.mark.parametrize("rc, words", [
-    (3, "the gateway JVM exited with code 3"),
-    (-9, "the gateway JVM was killed by signal 9"),  # no sender: the kill rule's count says
-    (137, "the gateway JVM exited with code 137 (killed by signal 9)"),
-    (-15, "the gateway JVM was killed by signal 15"),
-])
+@pytest.mark.parametrize(
+    "rc, words",
+    [
+        (3, "the gateway JVM exited with code 3"),
+        (-9, "the gateway JVM was killed by signal 9"),  # no sender: the kill rule's count says
+        (137, "the gateway JVM exited with code 137 (killed by signal 9)"),
+        (-15, "the gateway JVM was killed by signal 15"),
+    ],
+)
 def test_an_exited_jvm_names_its_code(rc, words):
     gw = _gateway(rc=rc)
     assert gw.is_alive() is False
@@ -113,9 +122,10 @@ class _Dead:
 
 def test_the_cause_reaches_every_ended_sessions_why(monkeypatch):
     from tests.fill import test_fill_isolation as tir  # noqa: PLC0415
+
     sm = SessionManager()
     s = tir._session(sm)  # pylint: disable=protected-access
-    cause = "the gateway JVM ran out of memory (thread \"x\" died: java.lang.OutOfMemoryError)"
+    cause = 'the gateway JVM ran out of memory (thread "x" died: java.lang.OutOfMemoryError)'
     sm.gateway = _Dead(cause)
     monkeypatch.setattr(gateway_life, "ReplBackendGatewayProcess", lambda **kw: _Dead("new"))
     sm.gateway_life.ensure()  # pylint: disable=protected-access
@@ -126,11 +136,18 @@ def test_the_cause_reaches_every_ended_sessions_why(monkeypatch):
 
 def test_the_cause_reaches_a_fill_jobs_record():
     from tests.fill import test_fill_routes as tfr  # noqa: PLC0415
+
     sm, sess = tfr._real_manager_with_job()  # pylint: disable=protected-access
 
     async def go() -> None:
-        sm.fill.start_fill(sess, text=tfr.TEXT, commands=tfr.REPORT["commands"], timeout_s=5,
-                      max_total_s=60, provers="")
+        sm.fill.start_fill(
+            sess,
+            text=tfr.TEXT,
+            commands=tfr.REPORT["commands"],
+            timeout_s=5,
+            max_total_s=60,
+            provers="",
+        )
         await asyncio.sleep(0.05)
         sm.gateway = None
         sm.gateway_life.recover_locked("the gateway JVM exited with code 3")  # pylint: disable=protected-access
@@ -138,5 +155,7 @@ def test_the_cause_reaches_a_fill_jobs_record():
 
     asyncio.run(go())
     record = sm.missing(sess.session_id, "lease-1").extra()["fill_job"]
-    assert "the server restarted its gateway (the gateway JVM exited with code 3)" in record["error"], record
+    assert (
+        "the server restarted its gateway (the gateway JVM exited with code 3)" in record["error"]
+    ), record
     assert record["stopped_by"] == "session_lost", record

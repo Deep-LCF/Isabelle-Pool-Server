@@ -1,5 +1,6 @@
 """Sledgehammer's answers, classified: one classifier for the routes and the fill job (the
 ``outcome`` and ``method`` of a run, the proofs that rest on sorry or could not be checked)."""
+
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -40,14 +41,17 @@ def sledgehammer_fields(lines: Optional[List[str]]) -> Tuple[List[str], Dict[str
     fields: Dict[str, str] = {}
     for line in lines or []:
         text = str(line).strip()
-        if (text.startswith(_SH_RESTING) or any(_tries(text, m) for m in resting)
-                or _status_of(text, methods)):
+        if (
+            text.startswith(_SH_RESTING)
+            or any(_tries(text, m) for m in resting)
+            or _status_of(text, methods)
+        ):
             continue
         key = next((k for k in _SH_FIELDS if text.startswith(k)), None)
         if key is None:
             shown.append(line)
         else:
-            fields.setdefault(key[:-1], text[len(key):].strip())
+            fields.setdefault(key[:-1], text[len(key) :].strip())
     return shown, fields
 
 
@@ -64,7 +68,9 @@ def _method_name(suggestion: str) -> Optional[str]:
 def _status_of(line: str, provers: Set[str]) -> bool:
     """Sledgehammer's status line of one of ``provers`` ("<p> found a proof...", "<p>: Duplicate
     proof"); never a ``Try this:`` line, which is judged by its own suggestion."""
-    return "Try this:" not in line and any(line.startswith((f"{p} found ", f"{p}: ")) for p in provers)
+    return "Try this:" not in line and any(
+        line.startswith((f"{p} found ", f"{p}: ")) for p in provers
+    )
 
 
 def _tries(line: str, method: str) -> bool:
@@ -90,12 +96,21 @@ def sledgehammer_resting(lines: Optional[List[str]]) -> List[Dict[str, Any]]:
         key, _, rest = text.partition("=")
         what, _, method = rest.partition("\t")
         if key == "rests_on_sorry":
-            out.append({"method": method.strip(),
-                        "lemmas": [n.strip() for n in what.split(",") if n.strip()],
-                        "reason": None})
+            out.append(
+                {
+                    "method": method.strip(),
+                    "lemmas": [n.strip() for n in what.split(",") if n.strip()],
+                    "reason": None,
+                }
+            )
         else:
-            out.append({"method": method.strip(), "lemmas": [],
-                        "reason": f"it could not be checked for sorry ({what.strip()})"})
+            out.append(
+                {
+                    "method": method.strip(),
+                    "lemmas": [],
+                    "reason": f"it could not be checked for sorry ({what.strip()})",
+                }
+            )
     return out
 
 
@@ -168,13 +183,20 @@ def resting_error(resting: List[Dict[str, Any]]) -> str:
     unchecked = [r for r in resting if not rests(r)]
     says = []
     if resting_rows:
-        what = (f"rests on {', '.join(lemmas)}, which still contains sorry" if lemmas
-                else "rests on a sorry that the walk of its theorem cannot name")
-        says.append(f"{'every' if not unchecked else 'a'} proof found {what} (see rests_on_sorry): "
-                    "prove that first, or use the proof as a step (it reports used_sorry)")
+        what = (
+            f"rests on {', '.join(lemmas)}, which still contains sorry"
+            if lemmas
+            else "rests on a sorry that the walk of its theorem cannot name"
+        )
+        says.append(
+            f"{'every' if not unchecked else 'a'} proof found {what} (see rests_on_sorry): "
+            "prove that first, or use the proof as a step (it reports used_sorry)"
+        )
     if unchecked:
-        says.append(f"{len(unchecked)} proof(s) found could not be checked for sorry, so none is "
-                    "offered: " + "; ".join(str(r["reason"]) for r in unchecked))
+        says.append(
+            f"{len(unchecked)} proof(s) found could not be checked for sorry, so none is "
+            "offered: " + "; ".join(str(r["reason"]) for r in unchecked)
+        )
     return "; ".join(says)
 
 

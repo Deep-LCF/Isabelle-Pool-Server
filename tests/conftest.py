@@ -8,14 +8,15 @@ without help no assertion on ``caplog.records`` can ever see a server log line
 since they were written). This fixture attaches caplog's handler to the base
 logger for the duration of every test.
 """
+
 from __future__ import annotations
 
 import logging
 
 import pytest
 
-from server.app.core.logging import BASE_LOGGER_NAME
 from server.app.bigstep import build_verify
+from server.app.core.logging import BASE_LOGGER_NAME
 
 #: What the unit tests take Isabelle's global theories to be (IR-20): the real table comes
 #: from `isabelle ips_global_theories`, which the host has not got.

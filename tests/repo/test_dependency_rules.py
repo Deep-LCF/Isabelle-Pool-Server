@@ -10,6 +10,7 @@ imported by anything live. Nothing here imports the evaluation, which has its
 own repository and checks its own rule there (evaluation -> client only).
 Tests are exempt (they may import anything).
 """
+
 from __future__ import annotations
 
 import ast

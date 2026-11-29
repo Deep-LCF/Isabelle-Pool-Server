@@ -8,9 +8,13 @@ from typing import Callable
 from .support import Api
 
 
-def test_a_short_document_timeout_does_not_time_out_the_reset(second_server: Callable[..., Api]) -> None:
+def test_a_short_document_timeout_does_not_time_out_the_reset(
+    second_server: Callable[..., Api],
+) -> None:
     srv = second_server()
     with srv.session(label="live-reset-wait") as s:
-        r = s.document('theory Reset_Wait imports Main begin\nlemma ok: "True" by simp\n', timeout=5)
+        r = s.document(
+            'theory Reset_Wait imports Main begin\nlemma ok: "True" by simp\n', timeout=5
+        )
         assert r.status_code == 200, r.text[:300]
         assert r.json().get("success") is True, r.text[:300]

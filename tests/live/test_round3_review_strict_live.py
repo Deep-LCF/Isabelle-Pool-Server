@@ -76,8 +76,9 @@ def test_ir18_an_empty_name_is_unnamed_strict(strict: LiveSession, case: str) ->
 
 
 @pytest.mark.parametrize("case", sorted(EMPTY))
-def test_ir18_an_empty_name_reads_the_sorry_state_permissive(permissive: LiveSession,
-                                                             case: str) -> None:
+def test_ir18_an_empty_name_reads_the_sorry_state_permissive(
+    permissive: LiveSession, case: str
+) -> None:
     assert _step(permissive, H)["used_sorry"] is True
     body = _step(permissive, EMPTY[case])
     print(f"\npermissive {case} ->", {k: body.get(k) for k in ("success", "used_sorry", "oracles")})
@@ -88,10 +89,13 @@ def test_ir18_named_forms_still_pass_strict(strict: LiveSession) -> None:
     assert _step(strict, H)["used_sorry"] is True
     n1 = _step(strict, 'lemma n1: "(2::nat) = 5" using h by simp')
     assert n1["success"] is True and n1["used_sorry"] is True, n1
-    for cmd in ['lemma shows t10: "True" by simp', 'lemma n2 [simp]: "True" by simp',
-                'lemma shows "True" and t11: "True" by simp_all',
-                'locale L = fixes c :: nat assumes c_pos: "c > 0"',
-                'lemma (in L) c_ne: "c \\<noteq> 0" using c_pos by simp']:
+    for cmd in [
+        'lemma shows t10: "True" by simp',
+        'lemma n2 [simp]: "True" by simp',
+        'lemma shows "True" and t11: "True" by simp_all',
+        'locale L = fixes c :: nat assumes c_pos: "c > 0"',
+        'lemma (in L) c_ne: "c \\<noteq> 0" using c_pos by simp',
+    ]:
         body = _step(strict, cmd)
         assert body["success"] is True and body["used_sorry"] is False, (cmd, body)
 
@@ -113,9 +117,12 @@ def _source(s: LiveSession) -> str:
     return str(s.get("source").json().get("source", ""))
 
 
-def test_ir21_a_document_with_eval_and_a_failing_proof_is_refused_strict(strict: LiveSession) -> None:
-    text = ('theory R3R_D imports Main begin\nlemma e1: "(2::nat) + 2 = 4" by eval\n'
-            f'{FAILING}\nend\n')
+def test_ir21_a_document_with_eval_and_a_failing_proof_is_refused_strict(
+    strict: LiveSession,
+) -> None:
+    text = (
+        f'theory R3R_D imports Main begin\nlemma e1: "(2::nat) + 2 = 4" by eval\n{FAILING}\nend\n'
+    )
     doc = strict.document(text)
     print("\nstrict eval + failing document ->", doc.status_code, doc.text[:200])
     assert doc.status_code == 422 and doc.json()["error"] == "strict_refused", doc.text[:300]
@@ -123,22 +130,31 @@ def test_ir21_a_document_with_eval_and_a_failing_proof_is_refused_strict(strict:
 
 
 @pytest.mark.parametrize("mode", ["strict", "permissive"])
-def test_ir22_an_honest_failing_step_reports_isabelles_error(request: pytest.FixtureRequest,
-                                                             mode: str) -> None:
+def test_ir22_an_honest_failing_step_reports_isabelles_error(
+    request: pytest.FixtureRequest, mode: str
+) -> None:
     s = request.getfixturevalue(mode)
     body = _step(s, FAILING)
-    print(f"\n{mode} honest failing step ->",
-          {k: body.get(k) for k in ("success", "used_sorry", "error_kind")}, (body.get("error") or "")[:120])
+    print(
+        f"\n{mode} honest failing step ->",
+        {k: body.get(k) for k in ("success", "used_sorry", "error_kind")},
+        (body.get("error") or "")[:120],
+    )
     assert body["success"] is False and body["error_kind"] is None, body
     assert "Failed to apply initial proof method" in (body.get("error") or ""), body
     assert "oracle walk failed" not in (body.get("error") or "") and body["used_sorry"] is False
     assert ("lemma f1" in _source(s)) is (mode == "permissive")  # O15 (a): strict rolls back
 
 
-def test_ir22_a_fact_on_an_earlier_failed_proof_is_flagged_permissive(permissive: LiveSession) -> None:
+def test_ir22_a_fact_on_an_earlier_failed_proof_is_flagged_permissive(
+    permissive: LiveSession,
+) -> None:
     assert _step(permissive, FAILING)["success"] is False  # kept: permissive keeps failed steps
     g = _step(permissive, 'lemma g: "(2::nat) = 3" using f1 by simp')
-    print("\npermissive g using failed f1 ->", {k: g.get(k) for k in ("success", "used_sorry", "error")})
+    print(
+        "\npermissive g using failed f1 ->",
+        {k: g.get(k) for k in ("success", "used_sorry", "error")},
+    )
     assert g["used_sorry"] is True, g  # not genuinely proved
 
 
@@ -146,7 +162,9 @@ OPEN_COMMENT = 'lemma foo: "True" by simp (*'
 CLOSING = '" *) lemma "(2::nat) = 6" using h by simp (* " *)'
 
 
-def test_ir19_a_malformed_step_is_rolled_back_and_cannot_hide_a_claim_strict(strict: LiveSession) -> None:
+def test_ir19_a_malformed_step_is_rolled_back_and_cannot_hide_a_claim_strict(
+    strict: LiveSession,
+) -> None:
     assert _step(strict, H)["used_sorry"] is True
     before = _source(strict)
     s5 = _step(strict, OPEN_COMMENT)
@@ -159,7 +177,9 @@ def test_ir19_a_malformed_step_is_rolled_back_and_cannot_hide_a_claim_strict(str
     assert _source(strict) == before
 
 
-def test_ir19_the_door_after_reads_pides_spans_behind_a_malformed_document_tail(strict: LiveSession) -> None:
+def test_ir19_the_door_after_reads_pides_spans_behind_a_malformed_document_tail(
+    strict: LiveSession,
+) -> None:
     doc = strict.document(f"theory R3R_Tail imports Main begin\n{H}\n{OPEN_COMMENT}", report=True)
     print("\nstrict document with an open comment ->", doc.status_code, doc.text[:160])
     assert doc.status_code == 200 and doc.json()["success"] is False  # Isabelle's error stays
@@ -186,19 +206,25 @@ SLOW = "datatype big = " + " | ".join(f"C{i}" for i in range(80))
 
 
 def test_v5_a_timed_out_strict_load_is_reset(strict: LiveSession) -> None:
-    base = "theory R3R_Slow imports Main begin\nlemma a: \"True\" by simp\n"
+    base = 'theory R3R_Slow imports Main begin\nlemma a: "True" by simp\n'
     assert strict.document(base + "end\n").json()["success"] is True
     r = strict.document(base + SLOW + "\nend\n", timeout=1)  # the incremental (sync) path
     body = r.json()
-    print("\nstrict timed-out load ->", r.status_code, {k: body.get(k) for k in ("success", "error")})
+    print(
+        "\nstrict timed-out load ->", r.status_code, {k: body.get(k) for k in ("success", "error")}
+    )
     assert r.status_code == 200 and body["success"] is False, body
     assert "timeout" in (body.get("error") or ""), body
     assert "datatype big" not in _source(strict)  # reset: no unchecked run is kept
 
 
-def test_v5_a_fill_input_with_eval_and_a_failing_proof_is_refused_strict(strict: LiveSession) -> None:
-    text = ('theory R3R_Fill imports Main begin\nlemma e: "(2::nat) + 2 = 4" by eval\n'
-            f'{FAILING}\nlemma s: "True" sorry\nend\n')
+def test_v5_a_fill_input_with_eval_and_a_failing_proof_is_refused_strict(
+    strict: LiveSession,
+) -> None:
+    text = (
+        'theory R3R_Fill imports Main begin\nlemma e: "(2::nat) + 2 = 4" by eval\n'
+        f'{FAILING}\nlemma s: "True" sorry\nend\n'
+    )
     r = strict.post("fill_sorries", {"text": text})
     print("\nstrict fill input ->", r.status_code, r.text[:200])
     assert r.status_code == 422 and r.json()["error"] == "strict_refused", r.text[:300]

@@ -130,7 +130,7 @@ def _scala_gateway_methods() -> set:
     paths = list((root / "server/repl/src/main/scala").rglob("repl_backend_gateway.scala"))
     assert len(paths) == 1, paths
     src = paths[0].read_text(encoding="utf-8")
-    body = src[src.index("object ReplBackendGateway"):src.index("object Gateway_App")]
+    body = src[src.index("object ReplBackendGateway") : src.index("object Gateway_App")]
     return set(re.findall(r"^\s*def\s+(\w+)", body, re.M))
 
 

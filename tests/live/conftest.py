@@ -47,7 +47,7 @@ Fixtures:
   module. A strict-only module overrides ``api`` with it.
 - ``own_gateway``: a factory for a ``ReplBackendGatewayProcess`` started with environment
   overrides (small budgets), never the main server's; terminated after the test.
-"""
+"""  # noqa: E501  (the docker exec line above is a command to copy whole)
 
 from __future__ import annotations
 
@@ -62,23 +62,42 @@ from typing import Any, Callable, Dict, Iterator, List, Set
 
 import pytest
 
-from .support import (GUARD_LOG, HERE, LIVE, LIVE_HEAVY, MAIN_URL, REPO, SECOND_PORT, Api,
-                      main_mode, poly_pids, wait_for_new_polys_to_exit)
+from .support import (
+    GUARD_LOG,
+    HERE,
+    LIVE,
+    LIVE_HEAVY,
+    MAIN_URL,
+    REPO,
+    SECOND_PORT,
+    Api,
+    main_mode,
+    poly_pids,
+    wait_for_new_polys_to_exit,
+)
 
 HEAVY_FIXTURES = {"second_server", "own_gateway"}  # each starts its own JVM
-HEAVY_WHY = ("heavy (a second server, an own gateway or an isabelle build): an experiment, "
-             "run only with ISABELLE_LIVE_HEAVY=1 on the owner's request")
-STRICT_WHY = ("needs a strict server: restart the main server with "
-              "ISABELLE_ALLOW_ML_COMMANDS=false (or ISABELLE_LIVE_HEAVY=1 starts one on 8002)")
+HEAVY_WHY = (
+    "heavy (a second server, an own gateway or an isabelle build): an experiment, "
+    "run only with ISABELLE_LIVE_HEAVY=1 on the owner's request"
+)
+STRICT_WHY = (
+    "needs a strict server: restart the main server with "
+    "ISABELLE_ALLOW_ML_COMMANDS=false (or ISABELLE_LIVE_HEAVY=1 starts one on 8002)"
+)
 
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", f"heavy: {HEAVY_WHY}")
-    config.addinivalue_line("markers", "permissive: assumes a permissive main server; "
-                                       "skipped while it is strict")
+    config.addinivalue_line(
+        "markers", "permissive: assumes a permissive main server; skipped while it is strict"
+    )
     config.addinivalue_line("markers", "both_modes: mode-neutral, but run in the strict pass too")
-    config.addinivalue_line("markers", "shared_session: the module shares one session; its "
-                                       "provers are guarded once, at the module's end")
+    config.addinivalue_line(
+        "markers",
+        "shared_session: the module shares one session; its "
+        "provers are guarded once, at the module's end",
+    )
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: List[pytest.Item]) -> None:
@@ -86,19 +105,28 @@ def pytest_collection_modifyitems(config: pytest.Config, items: List[pytest.Item
     ISABELLE_LIVE_HEAVY=1, and the permissive ones while the main server is strict."""
     live = [i for i in items if HERE in Path(str(i.fspath)).resolve().parents]
     if not LIVE:
-        skip = pytest.mark.skip(reason="live layer: set ISABELLE_LIVE_TESTS=1 on Linux (the container)")
+        skip = pytest.mark.skip(
+            reason="live layer: set ISABELLE_LIVE_TESTS=1 on Linux (the container)"
+        )
         for item in live:
             item.add_marker(skip)
         return
     strict = main_mode() == "strict"
     for item in live:
-        if not LIVE_HEAVY and (item.get_closest_marker("heavy")
-                               or HEAVY_FIXTURES & set(getattr(item, "fixturenames", ()))):
+        if not LIVE_HEAVY and (
+            item.get_closest_marker("heavy")
+            or HEAVY_FIXTURES & set(getattr(item, "fixturenames", ()))
+        ):
             item.add_marker(pytest.mark.skip(reason=HEAVY_WHY))
         elif strict and item.get_closest_marker("permissive"):
-            item.add_marker(pytest.mark.skip(reason="assumes a permissive main server; it is strict"))
-        elif strict and "strict_api" not in getattr(item, "fixturenames", ()) \
-                and not item.get_closest_marker("both_modes"):
+            item.add_marker(
+                pytest.mark.skip(reason="assumes a permissive main server; it is strict")
+            )
+        elif (
+            strict
+            and "strict_api" not in getattr(item, "fixturenames", ())
+            and not item.get_closest_marker("both_modes")
+        ):
             # each test runs in the mode it targets: a mode-neutral one in the permissive pass
             item.add_marker(pytest.mark.skip(reason="mode-neutral: runs in the permissive pass"))
 
@@ -137,16 +165,22 @@ def _kill_left(request: pytest.FixtureRequest, left: Set[int]) -> None:
             os.kill(pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-    entry = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "test": request.node.nodeid,
-             "killed_poly_pids": sorted(left)}
+    entry = {
+        "t": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "test": request.node.nodeid,
+        "killed_poly_pids": sorted(left),
+    }
     with GUARD_LOG.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry) + "\n")
     if hasattr(request.node, "user_properties"):
         request.node.user_properties.append(("poly_guard_killed", sorted(left)))
     # the kill protects the later tests; the test that left the provers fails (audit F10: a
     # session the server could not close used to pass this way)
-    pytest.fail(f"poly_guard: {request.node.nodeid} left poly processes {sorted(left)} running "
-                f"(killed; {GUARD_LOG}): a session it used was not closed", pytrace=False)
+    pytest.fail(
+        f"poly_guard: {request.node.nodeid} left poly processes {sorted(left)} running "
+        f"(killed; {GUARD_LOG}): a session it used was not closed",
+        pytrace=False,
+    )
 
 
 @pytest.fixture
@@ -185,19 +219,27 @@ def second_server(tmp_path: Path) -> Iterator[Callable[..., Api]]:
     _stop_servers(procs)
 
 
-def _start_server(port: int, log_dir: Path, overrides: Dict[str, str], client: Api,
-                  procs: List[subprocess.Popen]) -> None:
+def _start_server(
+    port: int, log_dir: Path, overrides: Dict[str, str], client: Api, procs: List[subprocess.Popen]
+) -> None:
     """Start ``python -m server.app.main`` on ``port`` and wait until ``client`` sees it ready."""
-    env = {**os.environ,
-           "ISABELLE_SERVER_HOST": "127.0.0.1",
-           "ISABELLE_SERVER_PORT": str(port),
-           "ISABELLE_SERVER_LOG_DIR": str(log_dir),
-           "ISABELLE_INITIAL_SESSIONS": "0",
-           **overrides}
+    env = {
+        **os.environ,
+        "ISABELLE_SERVER_HOST": "127.0.0.1",
+        "ISABELLE_SERVER_PORT": str(port),
+        "ISABELLE_SERVER_LOG_DIR": str(log_dir),
+        "ISABELLE_INITIAL_SESSIONS": "0",
+        **overrides,
+    }
     out = (log_dir / "stdout.log").open("w", encoding="utf-8")
-    proc = subprocess.Popen([sys.executable, "-m", "server.app.main"], cwd=str(REPO),
-                            env=env, stdout=out, stderr=subprocess.STDOUT,
-                            start_new_session=True)
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "server.app.main"],
+        cwd=str(REPO),
+        env=env,
+        stdout=out,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
     procs.append(proc)
     deadline = time.monotonic() + 300
     while time.monotonic() < deadline:
@@ -239,9 +281,13 @@ def strict_api(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Api]:
     procs: List[subprocess.Popen] = []
     client = Api(f"http://127.0.0.1:{STRICT_PORT}")
     try:
-        _start_server(STRICT_PORT, tmp_path_factory.mktemp("strict_server_logs"),
-                      {"ISABELLE_ALLOW_ML_COMMANDS": "false", "ISABELLE_POOL_SIZE": "2"},
-                      client, procs)
+        _start_server(
+            STRICT_PORT,
+            tmp_path_factory.mktemp("strict_server_logs"),
+            {"ISABELLE_ALLOW_ML_COMMANDS": "false", "ISABELLE_POOL_SIZE": "2"},
+            client,
+            procs,
+        )
         assert client.http.get("/").json().get("ml_mode") == "strict"
         yield client
     finally:

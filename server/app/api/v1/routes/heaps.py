@@ -11,6 +11,7 @@ GET /api/v1/heaps/alpha//tmp/hp1 (note the doubled slash).
 Registration order matters: `/heaps/available` and `/heaps/images/{session}`
 are declared before the generic `/heaps/{task_group}/{project:path}` routes.
 """
+
 import asyncio
 from typing import Optional
 
@@ -23,7 +24,12 @@ from server.app.heaps.heap_errors import HeapBuildInProgress
 from server.app.sessions.session_manager import SessionManager
 
 from ..deps import (
-    HeapPoolDep, get_heap_pool, get_session_manager, require_admin_token, safe_segment)
+    HeapPoolDep,
+    get_heap_pool,
+    get_session_manager,
+    require_admin_token,
+    safe_segment,
+)
 from ..schemas.heap_models import (
     AvailableHeapsResponse,
     HeapBuildRequest,
@@ -66,14 +72,24 @@ async def build_heap(
         try:  # on the admission threads, bounded
             await session_manager.memory_policy.build_admit("heap", within=Heap.ADMISSION_WAIT_S)
         except asyncio.TimeoutError:
-            raise Refused(409, "heap_busy", (
-                f"the memory admission check (is there room for another build?) did not finish "
-                f"within {Heap.ADMISSION_WAIT_S:g} s; nothing was built. Whether a retry helps is "
-                "unknown: GET /api/v1/memory shows the server's memory"),
-                State.UNCHANGED, Retry.UNKNOWN, memory_scope="unknown",
-                check=MEMORY_CHECK) from None
+            raise Refused(
+                409,
+                "heap_busy",
+                (
+                    f"the memory admission check (is there room for another build?) did not finish "
+                    f"within {Heap.ADMISSION_WAIT_S:g} s; nothing was built. "
+                    "Whether a retry helps is "
+                    "unknown: GET /api/v1/memory shows the server's memory"
+                ),
+                State.UNCHANGED,
+                Retry.UNKNOWN,
+                memory_scope="unknown",
+                check=MEMORY_CHECK,
+            ) from None
         entry = await heap_pool.build(
-            request.task_group, request.project, request.session_name,
+            request.task_group,
+            request.project,
+            request.session_name,
             built_by=request.task_group,
             admit=lambda: session_manager.memory_policy.build_admit("heap"),
         )
@@ -84,9 +100,7 @@ async def build_heap(
 async def list_heaps(heap_pool: HeapPoolDep, task_group: Optional[str] = Query(None)):
     """Pool listing; omit task_group to list all groups (admin)."""
     with logging_context():
-        return HeapListResponse(
-            heaps=[heap_entry_response(e) for e in heap_pool.list(task_group)]
-        )
+        return HeapListResponse(heaps=[heap_entry_response(e) for e in heap_pool.list(task_group)])
 
 
 @router.get("/api/v1/heaps/available", response_model=AvailableHeapsResponse)
@@ -108,9 +122,14 @@ async def get_heap_manifest(task_group: str, project: str, heap_pool: HeapPoolDe
         safe_segment(task_group, "task_group")
         entry = heap_pool.get(task_group, project)
         if entry is None:
-            raise Refused(404, "heap_not_found", f"no heap for group {task_group!r} project "
-                          f"{project!r}; build it with POST /api/v1/heaps/build",
-                          State.UNCHANGED, Retry.CHANGE_INPUT)
+            raise Refused(
+                404,
+                "heap_not_found",
+                f"no heap for group {task_group!r} project "
+                f"{project!r}; build it with POST /api/v1/heaps/build",
+                State.UNCHANGED,
+                Retry.CHANGE_INPUT,
+            )
         return HeapManifestResponse(
             **heap_entry_response(entry).model_dump(),
             root_text=entry.get("root_text", ""),
@@ -134,7 +153,9 @@ async def delete_heap_image(
         if platform is not None:
             safe_segment(platform, "platform")
         result = heap_pool.delete_heap_image(session, platform)  # HeapNotFound: 404 (main.py)
-        logger.warning("heap image deleted via admin token session=%s platform=%s", session, platform)
+        logger.warning(
+            "heap image deleted via admin token session=%s platform=%s", session, platform
+        )
         return result
 
 
@@ -152,17 +173,20 @@ async def delete_heap(
         require_admin_token(x_admin_token)
         safe_segment(task_group, "task_group")
         if not heap_pool.delete(task_group, project):
-            raise Refused(404, "heap_not_found", f"no heap for group {task_group!r} project "
-                          f"{project!r}; nothing was deleted", State.UNCHANGED, Retry.NEVER)
+            raise Refused(
+                404,
+                "heap_not_found",
+                f"no heap for group {task_group!r} project {project!r}; nothing was deleted",
+                State.UNCHANGED,
+                Retry.NEVER,
+            )
         return {"deleted": True, "task_group": task_group, "project": project}
 
 
 @router.get("/api/v1/heap_groups", response_model=HeapGroupsResponse)
 async def list_heap_groups(heap_pool: HeapPoolDep):
     with logging_context():
-        return HeapGroupsResponse(
-            groups=[HeapGroupInfo(**g) for g in heap_pool.groups()]
-        )
+        return HeapGroupsResponse(groups=[HeapGroupInfo(**g) for g in heap_pool.groups()])
 
 
 @router.delete("/api/v1/heap_groups/{group}")

@@ -12,8 +12,8 @@ import asyncio
 from types import SimpleNamespace
 
 from server.app.api.v1.routes import sessions as session_routes
-from server.app.sessions.session_manager import SessionManager
 from server.app.gateway.thy_init import ThyInit
+from server.app.sessions.session_manager import SessionManager
 
 CART = [
     "HOL-Combinatorics.Transposition",

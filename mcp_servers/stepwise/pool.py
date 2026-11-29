@@ -6,6 +6,7 @@ Isabelle state — this is what keeps us from re-introducing the single-global-s
 of other Isabelle MCP servers. All Isabelle access goes through one shared ``PoolAsyncClient``
 (httpx is safe for concurrent requests on distinct sessions/leases).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -46,9 +47,12 @@ class SessionPool(GymPool):
         # session object is collected without that, the handle's records go
         # (released on its loop, else dropped and recorded as residue).
         self.connections = Connections(
-            self.release_connection, self.forget_connection, idle_s=Config.IDLE_RELEASE_S,
+            self.release_connection,
+            self.forget_connection,
+            idle_s=Config.IDLE_RELEASE_S,
             setting="ISABELLE_MCP_IDLE_RELEASE_S",
-            hint="Call enter_theory(name, imports) to start a theory again.")
+            hint="Call enter_theory(name, imports) to start a theory again.",
+        )
         self._current: Dict[Any, Current] = {}
         self._default_key = self.connections.default  # stable key for keyless calls
         self._lock = asyncio.Lock()
@@ -86,8 +90,11 @@ class SessionPool(GymPool):
             held[cur.session_id] = (cur.lease_id, None)
         await asyncio.gather(*(self._end_close(sid, lease) for sid, (lease, _) in held.items()))
         what = [f"theory {cur.theory} (its proof state is gone)"] if cur is not None else []
-        return what + [f"{label or 'a session'} (left by a call that did not end)"
-                       for sid, (_, label) in held.items() if cur is None or sid != cur.session_id]
+        return what + [
+            f"{label or 'a session'} (left by a call that did not end)"
+            for sid, (_, label) in held.items()
+            if cur is None or sid != cur.session_id
+        ]
 
     async def _end_close(self, session_id: str, lease_id: Optional[str]) -> None:
         """Close one session at a connection's end; busy (409): close it once the server
@@ -115,15 +122,28 @@ class SessionPool(GymPool):
         """Drop every record of ``key`` without a server call (its session object was
         collected where no release could run); the sessions it held, as residue rows."""
         cur = self._current.pop(key, None)
-        rows = ([{"session_id": cur.session_id, "kind": KIND_THEORY, "for": f"theory {cur.theory}"}]
-                if cur is not None else [])
+        rows = (
+            [{"session_id": cur.session_id, "kind": KIND_THEORY, "for": f"theory {cur.theory}"}]
+            if cur is not None
+            else []
+        )
         seen = {r["session_id"] for r in rows}
-        rows += [{"session_id": e.session_id, "kind": e.kind, "for": e.label}
-                 for e in self.registry.drop_owner(key) if e.session_id not in seen]
+        rows += [
+            {"session_id": e.session_id, "kind": e.kind, "for": e.label}
+            for e in self.registry.drop_owner(key)
+            if e.session_id not in seen
+        ]
         return rows
 
-    async def _begin_theory(self, name: str, imports: List[str], field: str, owner: Any = None,
-                            kind: str = KIND_THEORY, label: Optional[str] = None):
+    async def _begin_theory(
+        self,
+        name: str,
+        imports: List[str],
+        field: str,
+        owner: Any = None,
+        kind: str = KIND_THEORY,
+        label: Optional[str] = None,
+    ):
         """Acquire a leased session and enter+begin the theory. The SERVER builds the
         correctly-quoted `theory ... begin` header from `imports` (see session.enter_thy),
         so the MCP layer never constructs Isar header text or worries about quoting.
@@ -141,8 +161,9 @@ class SessionPool(GymPool):
         # that class regardless of how the dirty session escaped its lease.
         sp = await c.acquire_session(list(imports), field, reuse_dirty=False)
         sid, lease = sp["session_id"], sp.get("lease_id")
-        self.registry.register(sid, lease, kind, owner, label=label or f"theory {name}",
-                               imports=tuple(imports))
+        self.registry.register(
+            sid, lease, kind, owner, label=label or f"theory {name}", imports=tuple(imports)
+        )
         try:
             await c.enter_theory(sid, name, imports=list(imports), lease_id=lease)
         except BaseException:
@@ -239,8 +260,9 @@ class SessionPool(GymPool):
             async with sem:
                 sid = lease = None
                 try:
-                    sid, lease = await self._begin_theory(name, imports, field, owner=owner,
-                                                          kind=KIND_BATCH, label=f"batch {name}")
+                    sid, lease = await self._begin_theory(
+                        name, imports, field, owner=owner, kind=KIND_BATCH, label=f"batch {name}"
+                    )
                     rep = await c.verify_chunk(sid, chunk, timeout=timeout, lease_id=lease)
                     cmds = rep.get("commands", []) or []
                     item = {
@@ -257,8 +279,13 @@ class SessionPool(GymPool):
                         "n_running": sum(1 for x in cmds if x.get("status") == "running"),
                     }
                     # every other field the server sent passes (its commands are counted above)
-                    item.update({k: v for k, v in rep.items()
-                                 if k not in item and k != "commands" and v is not None})
+                    item.update(
+                        {
+                            k: v
+                            for k, v in rep.items()
+                            if k not in item and k != "commands" and v is not None
+                        }
+                    )
                     words = prover_end_lines(rep)  # a dead prover's fields in words
                     return {**item, "advice": words} if words else item
                 except httpx.HTTPStatusError as e:

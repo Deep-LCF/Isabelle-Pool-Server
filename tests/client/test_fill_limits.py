@@ -1,5 +1,5 @@
-"""The fill check's known limits, one list (``client/fill_limits.py``): the client's docs point to it
-and keep no copy, the LSP tool's description is generated from it, and no other copy exists."""
+"""The fill check's known limits, one list (``client/fill_limits.py``): the client's docs point to
+it and keep no copy, the LSP tool's description is generated from it, and no other copy exists."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from typing import List
 import pytest
 
 from client.execution import ExecutionMixin
-
 
 # A7 of the replacement round (``BUILDER_BRIEF_ROUND2_FIXES6.md`` §2; CONTRACT §5; re-audit
 # REC7-1): one known-limits list, generated.
@@ -34,6 +33,7 @@ def _flat(text: str) -> str:
 
 def _limits():
     from client import fill_limits  # pylint: disable=import-outside-toplevel
+
     return fill_limits
 
 
@@ -53,9 +53,12 @@ def test_a7_the_client_module_imports_nothing_of_the_repo():
     """The client stays httpx-only (``tests/test_dependency_rules.py``); this module needs no
     import beyond the standard library's typing."""
     tree = ast.parse((ROOT / "client" / "fill_limits.py").read_text(encoding="utf-8"))
-    roots = {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-    roots |= {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import)
-              for a in n.names}
+    roots = {
+        (n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
+    }
+    roots |= {
+        a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names
+    }
     assert roots <= {"__future__", "typing"}, roots
 
 
@@ -70,6 +73,7 @@ def test_a7_the_rendered_list_numbers_every_item():
 def _fill_doc() -> str:
     pytest.importorskip("mcp")
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+
     return _flat(fill_tools.isabelle_fill_sorries.__doc__ or "")
 
 
@@ -81,13 +85,17 @@ def test_a7_the_registered_tool_description_holds_the_list():
     """Generated before the tool is registered: the description the agent reads holds it."""
     pytest.importorskip("mcp")
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     tools = {t.name: t for t in lsp_app.mcp._tool_manager.list_tools()}  # pylint: disable=protected-access
     assert _flat(_limits().limits_text()) in _flat(tools["isabelle_fill_sorries"].description or "")
 
 
 def _mcp_files() -> List[pathlib.Path]:
-    return [p for p in sorted((ROOT / "mcp_servers").rglob("*"))
-            if p.suffix in (".py", ".md") and "__pycache__" not in p.parts]
+    return [
+        p
+        for p in sorted((ROOT / "mcp_servers").rglob("*"))
+        if p.suffix in (".py", ".md") and "__pycache__" not in p.parts
+    ]
 
 
 def test_a7_no_other_copy_of_the_list_exists_under_mcp_servers():
@@ -96,8 +104,11 @@ def test_a7_no_other_copy_of_the_list_exists_under_mcp_servers():
     found = []
     for path in _mcp_files():
         text = _flat(path.read_text(encoding="utf-8"))
-        found += [f"{path.relative_to(ROOT)}: item {i}"
-                  for i, item in enumerate(_limits().FILL_CHECK_LIMITS, 1) if _flat(item) in text]
+        found += [
+            f"{path.relative_to(ROOT)}: item {i}"
+            for i, item in enumerate(_limits().FILL_CHECK_LIMITS, 1)
+            if _flat(item) in text
+        ]
         if "Known limits" in text:
             found.append(f"{path.relative_to(ROOT)}: a 'Known limits' list")
     assert not found, found
@@ -109,10 +120,11 @@ def test_a7_the_lsp_readme_points_to_the_one_list():
 
 
 # Fifth fix round A1 (SORRY6-2), as the replacement round left it: the client's fill docs point to
-# the one known-limits list (``client.fill_limits``, CONTRACT §5) and keep no copy. The fifth round's
-# record tests of SORRY6-1 went with the old harness record (round 2 fixes6 A6): under design A a
-# failed proof reads "could not be read" on a row and ``cannot_be_read`` on a lemma, as Isabelle
-# shows it.
+# the one known-limits list (``client.fill_limits``, CONTRACT §5) and keep no copy. The fifth
+# round's record tests of SORRY6-1 went with the old harness record (round 2 fixes6 A6): under
+# design A a failed proof reads "could not be read" on a row and ``cannot_be_read`` on a lemma, as
+# Isabelle shows it.
+
 
 def test_sorry6_2_the_client_points_to_the_one_list_and_keeps_no_copy() -> None:
     """The client's fill docs point to the one known-limits list (CONTRACT §5) and name no field

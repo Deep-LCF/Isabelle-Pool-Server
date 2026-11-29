@@ -9,43 +9,56 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import py4j
 
-from server.app.core.config import Logging, Timeouts, RegularExp, Server
-from server.app.core.logging import get_logger, logging_context
-from server.app.errors import (HeaderUnreadable, Refused, Retry, SessionError, SessionLeaseError,
-                               SessionNotFound, State)
-from server.app.gateway.backend_waits import (
-    budget_wait_s, call_backend, java_error_line, probe_budget_ms, probe_wait_s, read_wait_s,
-    report_call_wait_s, reraise_poisoned)
-from server.app.smallstep import clean_start, kept_runs
 from server.app.core import budgets
-from server.app.gateway.threaded_backend import T, ThreadedBackend
-from server.app.gateway.repl_backend_gateway import EnvStateID, ReplResult
-from server.app.smallstep.success_checker import (
-    get_error_message,
-    result_messages,
-    step_flags,
-    get_output_message,
-    is_syntax_successful,
+from server.app.core.config import Logging, RegularExp, Server, Timeouts
+from server.app.core.logging import get_logger, logging_context
+from server.app.errors import (
+    HeaderUnreadable,
+    Refused,
+    Retry,
+    SessionError,
+    SessionLeaseError,
+    SessionNotFound,
+    State,
 )
-
+from server.app.gateway.backend_waits import (
+    budget_wait_s,
+    call_backend,
+    java_error_line,
+    probe_budget_ms,
+    probe_wait_s,
+    read_wait_s,
+    report_call_wait_s,
+    reraise_poisoned,
+)
+from server.app.gateway.repl_backend_gateway import EnvStateID, ReplResult
+from server.app.gateway.threaded_backend import T, ThreadedBackend
+from server.app.smallstep import clean_start, kept_runs
+from server.app.smallstep.import_coverage import begun_with, header_failure
 from server.app.smallstep.internal_models import (
-    CheckPointInfo, CheckpointUnknown,
+    CheckPointInfo,
+    CheckpointUnknown,
     ProofState,
     SessionExecutionError,
     SessionStatus,
     SmallStepExecuteResult,
 )
+from server.app.smallstep.success_checker import (
+    get_error_message,
+    get_output_message,
+    is_syntax_successful,
+    result_messages,
+    step_flags,
+)
 from server.app.smallstep.theory_chunks import preview_text
+from server.app.smallstep.theory_parsing import build_theory_header, read_header
 from server.app.strict import strict_steps
 from server.app.strict.diagnostic_guard import is_query_operation
-from server.app.smallstep.import_coverage import begun_with, header_failure
-from server.app.smallstep.theory_parsing import build_theory_header, read_header
 
 logger = get_logger(__name__)
 
 
 class _Isabelle_Session:
-
     def __init__(
         self,
         session_id: uuid.UUID,
@@ -115,11 +128,11 @@ class _Isabelle_Session:
                 self.loaded_theories,
             )
 
-    def _call_backend(self, fn: Callable[[], T], timeout: Optional[float] = None, *,
-                      reads: bool = False) -> T:
+    def _call_backend(
+        self, fn: Callable[[], T], timeout: Optional[float] = None, *, reads: bool = False
+    ) -> T:
         """``reads``: the call only reads the document (backend_waits.call_backend)."""
-        return call_backend(self.backend, self.session_id, fn, timeout, session=self,
-                            reads=reads)
+        return call_backend(self.backend, self.session_id, fn, timeout, session=self, reads=reads)
 
     def backend_call(self, fn: Callable[[], T], timeout: Optional[float] = None) -> T:
         """One backend call as a request on this session: its activity time, its request count
@@ -188,13 +201,17 @@ class _Isabelle_Session:
     def require_lease(self, lease_id: Optional[str]) -> None:
         with self._lease_lock:
             if not self._leased or not self._lease_id:
-                raise SessionLeaseError(f"Session {self.session_id} is not leased (released, or its lease ended): acquire a session", retry=Retry.NEW_SESSION)
-            if not lease_id:
-                raise SessionLeaseError("Missing lease token for leased session", retry=Retry.CHANGE_INPUT)
-            if self._lease_id != lease_id:
                 raise SessionLeaseError(
-                    f"Invalid lease token for session {self.session_id}"
+                    f"Session {self.session_id} is not leased (released, or its lease ended): "
+                    "acquire a session",
+                    retry=Retry.NEW_SESSION,
                 )
+            if not lease_id:
+                raise SessionLeaseError(
+                    "Missing lease token for leased session", retry=Retry.CHANGE_INPUT
+                )
+            if self._lease_id != lease_id:
+                raise SessionLeaseError(f"Invalid lease token for session {self.session_id}")
 
     def release_lease(self) -> None:
         with self._lease_lock:
@@ -202,29 +219,51 @@ class _Isabelle_Session:
             self._lease_id = None
         self.update_activity()
 
-    def step(self, command: str, timeout: Optional[float] = None, *, rollback_failed: bool = False) -> ReplResult:
+    def step(
+        self, command: str, timeout: Optional[float] = None, *, rollback_failed: bool = False
+    ) -> ReplResult:
         """``rollback_failed``: the backend discards a failed step: the step route and the
         header step only, since a document keeps Isabelle's errors."""
         if not isinstance(command, str) or command.strip() == "":
             raise SessionError(error="empty command (nothing to run)", execution_time=0.0)
-        logger.debug("backend step submitted preview=%s", preview_text(command, Logging.COMMAND_PREVIEW_CHARS))
-        budget_s = timeout if timeout is not None else Timeouts.COMMAND_DEFAULT  # JVM-enforced; rolls back on expiry
-        return self._call_backend(lambda: self.backend.raw.step(command, int(budget_s * 1000), rollback_failed), timeout=budget_s + Timeouts.BACKEND_GRACE_S)
+        logger.debug(
+            "backend step submitted preview=%s",
+            preview_text(command, Logging.COMMAND_PREVIEW_CHARS),
+        )
+        budget_s = (
+            timeout if timeout is not None else Timeouts.COMMAND_DEFAULT
+        )  # JVM-enforced; rolls back on expiry
+        return self._call_backend(
+            lambda: self.backend.raw.step(command, int(budget_s * 1000), rollback_failed),
+            timeout=budget_s + Timeouts.BACKEND_GRACE_S,
+        )
 
     def open_subgoals(self, timeout: Optional[float] = None) -> List[str]:
-        subgoals = self._call_backend(lambda: list(self.backend.raw.open_subgoals()), timeout=read_wait_s(timeout, "subgoals"), reads=True)
+        subgoals = self._call_backend(
+            lambda: list(self.backend.raw.open_subgoals()),
+            timeout=read_wait_s(timeout, "subgoals"),
+            reads=True,
+        )
         return [s.strip() for s in subgoals]
 
     def local_facts(self, timeout: Optional[float] = None) -> List[str]:
         """Read-only probe: facts in the current local proof context (transient,
         leaves the document and rollback chain untouched)."""
-        facts = self._call_backend(lambda: list(self.backend.raw.local_facts()), timeout=read_wait_s(timeout, "local_facts"), reads=True)
+        facts = self._call_backend(
+            lambda: list(self.backend.raw.local_facts()),
+            timeout=read_wait_s(timeout, "local_facts"),
+            reads=True,
+        )
         return [str(f) for f in facts]
 
     def global_facts(self, limit: int = 100, timeout: Optional[float] = None) -> List[str]:
         """Read-only probe: theory-level facts, sorted by name, capped at ``limit``
         (transient, leaves the document and rollback chain untouched)."""
-        facts = self._call_backend(lambda: list(self.backend.raw.global_facts(limit)), timeout=read_wait_s(timeout, "global_facts"), reads=True)
+        facts = self._call_backend(
+            lambda: list(self.backend.raw.global_facts(limit)),
+            timeout=read_wait_s(timeout, "global_facts"),
+            reads=True,
+        )
         return [str(f) for f in facts]
 
     def in_proof(self, timeout: Optional[float] = None) -> bool:
@@ -233,21 +272,37 @@ class _Isabelle_Session:
         not registered yet" signal; bare subgoal counting misses the
         discharged-but-unclosed state (batch builds reject it with
         "Goal present in this block")."""
-        return bool(self._call_backend(lambda: self.backend.raw.in_proof(), timeout=read_wait_s(timeout, "subgoals"), reads=True))
+        return bool(
+            self._call_backend(
+                lambda: self.backend.raw.in_proof(),
+                timeout=read_wait_s(timeout, "subgoals"),
+                reads=True,
+            )
+        )
 
     def proof_finished(self, timeout: Optional[float] = None) -> bool:
         return not self.in_proof(timeout=timeout)
 
     def get_source(self, timeout: Optional[float] = None) -> ReplResult:
-        return self._call_backend(lambda: self.backend.raw.get_source(), timeout=read_wait_s(timeout, "subgoals"), reads=True)
+        return self._call_backend(
+            lambda: self.backend.raw.get_source(),
+            timeout=read_wait_s(timeout, "subgoals"),
+            reads=True,
+        )
 
     def command_at_line(self, line: int, timeout: Optional[float] = None) -> Dict[str, Any]:
         """Read-only jEdit-style query: the command containing the 1-based `line` of the
         current node (snapshot-based; no edits, no ML probes). Passes the backend's
         JSON through as a dict, tolerating junk."""
-        result = self._call_backend(lambda: self.backend.raw.command_at_line(line), timeout=read_wait_s(timeout, "subgoals"), reads=True)
+        result = self._call_backend(
+            lambda: self.backend.raw.command_at_line(line),
+            timeout=read_wait_s(timeout, "subgoals"),
+            reads=True,
+        )
         try:
-            return json.loads(result) if result else {"found": False, "error": "empty backend reply"}
+            return (
+                json.loads(result) if result else {"found": False, "error": "empty backend reply"}
+            )
         except (ValueError, TypeError):
             return {"found": False, "error": "unparseable backend reply"}
 
@@ -256,9 +311,15 @@ class _Isabelle_Session:
         containing the 1-based `line` (snapshot-based; no edits, no ML probes).
         Goal lists are empty unless show_states is on. Passes the backend's JSON
         through as a dict, tolerating junk."""
-        result = self._call_backend(lambda: self.backend.raw.goals_at_line(line), timeout=read_wait_s(timeout, "subgoals"), reads=True)
+        result = self._call_backend(
+            lambda: self.backend.raw.goals_at_line(line),
+            timeout=read_wait_s(timeout, "subgoals"),
+            reads=True,
+        )
         try:
-            return json.loads(result) if result else {"found": False, "error": "empty backend reply"}
+            return (
+                json.loads(result) if result else {"found": False, "error": "empty backend reply"}
+            )
         except (ValueError, TypeError):
             return {"found": False, "error": "unparseable backend reply"}
 
@@ -266,10 +327,14 @@ class _Isabelle_Session:
         """Hover info at a 1-based line/col (snapshot + Rendering; no evaluation).
         Passes the backend's JSON through as a dict, tolerating junk."""
         result = self._call_backend(
-            lambda: self.backend.raw.hover_at(line, col), timeout=read_wait_s(timeout, "subgoals"),
-            reads=True)
+            lambda: self.backend.raw.hover_at(line, col),
+            timeout=read_wait_s(timeout, "subgoals"),
+            reads=True,
+        )
         try:
-            return json.loads(result) if result else {"found": False, "error": "empty backend reply"}
+            return (
+                json.loads(result) if result else {"found": False, "error": "empty backend reply"}
+            )
         except (ValueError, TypeError):
             return {"found": False, "error": "unparseable backend reply"}
 
@@ -277,10 +342,14 @@ class _Isabelle_Session:
         """Go-to-definition at a 1-based line/col (snapshot markup; no evaluation).
         Passes the backend's JSON through as a dict, tolerating junk."""
         result = self._call_backend(
-            lambda: self.backend.raw.definition_at(line, col), timeout=read_wait_s(timeout, "subgoals"),
-            reads=True)
+            lambda: self.backend.raw.definition_at(line, col),
+            timeout=read_wait_s(timeout, "subgoals"),
+            reads=True,
+        )
         try:
-            return json.loads(result) if result else {"found": False, "error": "empty backend reply"}
+            return (
+                json.loads(result) if result else {"found": False, "error": "empty backend reply"}
+            )
         except (ValueError, TypeError):
             return {"found": False, "error": "unparseable backend reply"}
 
@@ -299,15 +368,22 @@ class _Isabelle_Session:
         try:
             logger.info(
                 "running sledgehammer_at line=%s subgoal=%s timeout_s=%s",
-                line, subgoal, timeout_s,
+                line,
+                subgoal,
+                timeout_s,
             )
             effective_http_timeout = http_timeout or budgets.http_wait_at_s(timeout_s)
             result = self._call_backend(
                 lambda: self.backend.raw.sledgehammer_at(line, subgoal, timeout_s),
-                timeout=effective_http_timeout, reads=True,
+                timeout=effective_http_timeout,
+                reads=True,
             )
             try:
-                return json.loads(result) if result else {"found": False, "error": "empty backend reply"}
+                return (
+                    json.loads(result)
+                    if result
+                    else {"found": False, "error": "empty backend reply"}
+                )
             except (ValueError, TypeError):
                 return {"found": False, "error": "unparseable backend reply"}
         finally:
@@ -315,18 +391,30 @@ class _Isabelle_Session:
 
     @property
     def current_thy(self) -> str:
-        return self._call_backend(lambda: self.backend.raw.current_thy_name_string(), timeout=budget_wait_s("subgoals"),
-                                  reads=True)
+        return self._call_backend(
+            lambda: self.backend.raw.current_thy_name_string(),
+            timeout=budget_wait_s("subgoals"),
+            reads=True,
+        )
 
     def save_state(self, timeout: Optional[float] = None) -> EnvStateID:
-        return self._call_backend(lambda: self.backend.raw.save_state(), timeout=read_wait_s(timeout, "checkpoint_save"))
+        return self._call_backend(
+            lambda: self.backend.raw.save_state(), timeout=read_wait_s(timeout, "checkpoint_save")
+        )
 
     def restore_state(self, state_id: int, timeout: Optional[float] = None) -> bool:
-        return bool(self._call_backend(lambda: self.backend.raw.restore_state(state_id), timeout=read_wait_s(timeout, "checkpoint_restore")))
+        return bool(
+            self._call_backend(
+                lambda: self.backend.raw.restore_state(state_id),
+                timeout=read_wait_s(timeout, "checkpoint_restore"),
+            )
+        )
 
     def rollback(self, timeout: Optional[float] = None) -> ReplResult:
         logger.info("rolling back backend state")
-        return self._call_backend(lambda: self.backend.raw.rollback(), timeout=read_wait_s(timeout, "rollback"))
+        return self._call_backend(
+            lambda: self.backend.raw.rollback(), timeout=read_wait_s(timeout, "rollback")
+        )
 
     def sledgehammer(
         self,
@@ -350,7 +438,8 @@ class _Isabelle_Session:
             effective_http_timeout = http_timeout or budgets.http_wait_tip_s(timeout_s)
             raw: "py4j.java_collections.JavaList[str]" = self._call_backend(
                 lambda: self.backend.raw.sledgehammer(timeout_s),
-                timeout=effective_http_timeout, reads=True,
+                timeout=effective_http_timeout,
+                reads=True,
             )
             return list(raw) if raw is not None else []
         finally:
@@ -358,16 +447,24 @@ class _Isabelle_Session:
 
     _build_theory_header = staticmethod(build_theory_header)  # theory_parsing.py
 
-    def enter_thy(self, thy_name: str, timeout: Optional[float] = None,
-                  imports: Optional[List[str]] = None) -> ReplResult:
+    def enter_thy(
+        self, thy_name: str, timeout: Optional[float] = None, imports: Optional[List[str]] = None
+    ) -> ReplResult:
         """Enter a theory node; with ``imports``, also begin it with a server-built header (rolled
         back if refused). A node that already holds text is refused first."""
         logger.info("entering theory theory_name=%s imports=%s", thy_name, imports)
-        result = self._call_backend(lambda: self.backend.raw.enter_thy(thy_name), timeout=read_wait_s(timeout, "enter_thy"))
+        result = self._call_backend(
+            lambda: self.backend.raw.enter_thy(thy_name), timeout=read_wait_s(timeout, "enter_thy")
+        )
         if self._result_error(result):  # the backend refused the name: nothing was entered
-            raise Refused(422, "invalid_theory_name", f"{self._result_error(result)}: a theory name is "
-                          "one Isabelle name (letters, digits, _ and '); nothing was entered",
-                          State.UNCHANGED, Retry.CHANGE_INPUT)
+            raise Refused(
+                422,
+                "invalid_theory_name",
+                f"{self._result_error(result)}: a theory name is "
+                "one Isabelle name (letters, digits, _ and '); nothing was entered",
+                State.UNCHANGED,
+                Retry.CHANGE_INPUT,
+            )
         self.entered_thy = thy_name
         if imports:
             header = self._build_theory_header(thy_name, imports)
@@ -421,8 +518,7 @@ class _Isabelle_Session:
         try:
             report = json.loads(report_json) if report_json else {}
         except (ValueError, TypeError):
-            report = {"timed_out": False, "commands": [],
-                      "error": "unparseable backend report"}
+            report = {"timed_out": False, "commands": [], "error": "unparseable backend report"}
         self.last_chunk_report = {
             "report": report,
             "execution_time": execution_time,
@@ -433,12 +529,20 @@ class _Isabelle_Session:
         error_message = report.get("error")
         if not error_message and not success:
             if report.get("timed_out"):
-                stuck = next((c.get("line") for c in commands if c.get("status") == "running"), None)
-                error_message = f"timed out (still running at line {stuck})" if stuck else "timed out"
+                stuck = next(
+                    (c.get("line") for c in commands if c.get("status") == "running"), None
+                )
+                error_message = (
+                    f"timed out (still running at line {stuck})" if stuck else "timed out"
+                )
             else:
                 for c in commands:
                     msg = next(
-                        (m.get("text") for m in (c.get("messages") or []) if m.get("sev") == "error"),
+                        (
+                            m.get("text")
+                            for m in (c.get("messages") or [])
+                            if m.get("sev") == "error"
+                        ),
                         None,
                     )
                     if msg:
@@ -457,15 +561,20 @@ class _Isabelle_Session:
         start_time = time.time()
         # The JVM bounds the work (budget + two probes); the wait outlasts it (backend_waits).
         report_json = self._call_backend(
-            lambda: self.backend.raw.step_chunk_report(text, budget_ms, probe_state, probe_budget_ms()),
+            lambda: self.backend.raw.step_chunk_report(
+                text, budget_ms, probe_state, probe_budget_ms()
+            ),
             timeout=report_call_wait_s(timeout),
         )
         execution_time = time.time() - start_time
         _, success, error_message = self._store_and_interpret_report(
-            report_json, execution_time, start_time)
+            report_json, execution_time, start_time
+        )
         return success, error_message, ""
 
-    def _sync_document(self, text: str, timeout: float) -> Optional[Tuple[bool, Optional[str], str]]:
+    def _sync_document(
+        self, text: str, timeout: float
+    ) -> Optional[Tuple[bool, Optional[str], str]]:
         """INCREMENTAL fast path of ``load_document``: the backend
         diffs ``text`` against the live node and submits ONE PIDE replace edit,
         so PIDE re-processes only from the first changed command onward
@@ -492,8 +601,7 @@ class _Isabelle_Session:
         try:
             report = json.loads(report_json) if report_json else {}
         except (ValueError, TypeError):
-            report = {"timed_out": False, "commands": [],
-                      "error": "unparseable backend report"}
+            report = {"timed_out": False, "commands": [], "error": "unparseable backend report"}
         if report.get("fallback"):
             logger.info(
                 "document sync declined by backend, falling back to reset reason=%s",
@@ -501,7 +609,8 @@ class _Isabelle_Session:
             )
             return None
         _, success, error_message = self._store_and_interpret_report(
-            report_json, execution_time, start_time)
+            report_json, execution_time, start_time
+        )
         self._loaded_text = text
         if self.checkpoints:
             logger.info(
@@ -522,27 +631,36 @@ class _Isabelle_Session:
             return False
         return name == self.entered_thy
 
-    def _document_theory_name(self, text: str, thy_name: Optional[str],
-                              imports: Optional[List[str]]) -> Optional[str]:
+    def _document_theory_name(
+        self, text: str, thy_name: Optional[str], imports: Optional[List[str]]
+    ) -> Optional[str]:
         """The theory name of a document load: ``thy_name``, else (full-file mode) the
         header's name as Isabelle reads it (the gateway's stateless header read, through this
         session's backend). A header Isabelle cannot read raises ``HeaderUnreadable`` (422,
         nothing ran) with Isabelle's error."""
         if thy_name or imports:
             return thy_name or None
-        answer = self._call_backend(lambda: self.backend.raw.read_theory_header(text),
-                                    timeout=read_wait_s(None, "enter_thy"), reads=True)
+        answer = self._call_backend(
+            lambda: self.backend.raw.read_theory_header(text),
+            timeout=read_wait_s(None, "enter_thy"),
+            reads=True,
+        )
         try:
             return read_header(answer).name
         except HeaderUnreadable as exc:
-            raise HeaderUnreadable(f"load_document: {exc}; nothing ran: send a text with a "
-                                   "'theory ... imports ... begin' header, or pass thy_name"
-                                   ) from None
+            raise HeaderUnreadable(
+                f"load_document: {exc}; nothing ran: send a text with a "
+                "'theory ... imports ... begin' header, or pass thy_name"
+            ) from None
 
-    def load_document(self, text: str, thy_name: Optional[str] = None,
-                      imports: Optional[List[str]] = None,
-                      timeout: Optional[float] = Timeouts.COMMAND_DEFAULT,
-                      report: bool = False) -> SmallStepExecuteResult:
+    def load_document(
+        self,
+        text: str,
+        thy_name: Optional[str] = None,
+        imports: Optional[List[str]] = None,
+        timeout: Optional[float] = Timeouts.COMMAND_DEFAULT,
+        report: bool = False,
+    ) -> SmallStepExecuteResult:
         """Replace the session's whole document with ``text`` (the file-sync primitive).
 
         Two paths. The RESET path (always used for a first load, for
@@ -582,7 +700,10 @@ class _Isabelle_Session:
             with logging_context(session_id=self.session_id, field=self.field):
                 logger.info(
                     "load_document started thy_name=%s imports=%s report=%s preview=%s",
-                    thy_name, imports, report, preview_text(text, Logging.COMMAND_PREVIEW_CHARS),
+                    thy_name,
+                    imports,
+                    report,
+                    preview_text(text, Logging.COMMAND_PREVIEW_CHARS),
                 )
                 sync_used, flags = False, {}  # flags: the reset path's step (report=false)
                 # The name first, before the reset (its read changes nothing): a nameless
@@ -591,8 +712,9 @@ class _Isabelle_Session:
                 if not name:
                     raise SessionError(
                         error="load_document: could not determine theory name — pass thy_name, "
-                              "or include a 'theory ... imports ... begin' header in text",
-                        execution_time=time.time() - start_time)
+                        "or include a 'theory ... imports ... begin' header in text",
+                        execution_time=time.time() - start_time,
+                    )
                 try:
                     if self._sync_candidate(name, imports, report):
                         sync_result = self._sync_document(text, timeout)
@@ -616,8 +738,10 @@ class _Isabelle_Session:
                             output = self._result_output(result)
                         execution_time = time.time() - start_time
                         self._loaded_text = text
-                        self._call_backend(lambda: self.backend.raw.seal_document_load(),
-                                           timeout=read_wait_s(timeout, "enter_thy"))
+                        self._call_backend(
+                            lambda: self.backend.raw.seal_document_load(),
+                            timeout=read_wait_s(timeout, "enter_thy"),
+                        )
                 except SessionError:  # typed, or the header's own: the route answers it
                     raise
                 except Exception as e:
@@ -628,9 +752,14 @@ class _Isabelle_Session:
                     logger.exception("load_document backend call failed: %s", msg)
                     raise SessionError(error=msg, execution_time=execution_time) from None
 
-                kept_runs.note_load(self, sync_used, (self.last_chunk_report or {}).get("report") or {})
+                kept_runs.note_load(
+                    self, sync_used, (self.last_chunk_report or {}).get("report") or {}
+                )
                 if self.fresh_reason:  # the sweep stopped a kept run: say why this load is fresh
-                    output, self.fresh_reason = f"{self.fresh_reason}; this load starts fresh\n{output}".strip(), None
+                    output, self.fresh_reason = (
+                        f"{self.fresh_reason}; this load starts fresh\n{output}".strip(),
+                        None,
+                    )
                 self.command_history.append(
                     {
                         "type": "document_sync" if sync_used else "document_load",
@@ -643,7 +772,10 @@ class _Isabelle_Session:
                 )
                 logger.info(
                     "load_document finished theory=%s sync=%s success=%s execution_time=%s",
-                    self.entered_thy, sync_used, success, round(execution_time, 3),
+                    self.entered_thy,
+                    sync_used,
+                    success,
+                    round(execution_time, 3),
                 )
                 return SmallStepExecuteResult(
                     success=success,
@@ -671,7 +803,9 @@ class _Isabelle_Session:
                 return str(result)
         return str(result)
 
-    def execute_command(self, command: str, timeout: float = Timeouts.COMMAND_DEFAULT) -> SmallStepExecuteResult:
+    def execute_command(
+        self, command: str, timeout: float = Timeouts.COMMAND_DEFAULT
+    ) -> SmallStepExecuteResult:
         self.update_activity()
         self._acquire_request()
         start_time = time.time()
@@ -684,8 +818,9 @@ class _Isabelle_Session:
                     preview_text(command, Logging.COMMAND_PREVIEW_CHARS),
                 )
                 try:
-                    result = self.step(command, timeout=timeout,
-                                       rollback_failed=not Server.ALLOW_ML_COMMANDS)
+                    result = self.step(
+                        command, timeout=timeout, rollback_failed=not Server.ALLOW_ML_COMMANDS
+                    )
                     execution_time = time.time() - start_time
                 except SessionError:
                     raise  # already typed (e.g. SessionNotFound) — keep its HTTP mapping
@@ -701,8 +836,11 @@ class _Isabelle_Session:
                     success = is_syntax_successful(result)
                     error_message = self._result_error(result)
                     subgoal_error: Optional[str] = None
-                    if command == "end" or command == "end\n" or \
-                            RegularExp.THEORY_HEADER_RE.search(command):
+                    if (
+                        command == "end"
+                        or command == "end\n"
+                        or RegularExp.THEORY_HEADER_RE.search(command)
+                    ):
                         subgoals = []
                     else:
                         try:
@@ -712,18 +850,26 @@ class _Isabelle_Session:
                             subgoals = []
                             subgoal_error = f"{exc.__class__.__name__}: {exc}"
                             logger.warning(
-                                "open_subgoals failed after command execution; command_success=%s error=%s",
+                                "open_subgoals failed after command execution; "
+                                "command_success=%s error=%s",
                                 success,
                                 subgoal_error,
                             )
 
-                    self.command_history.append({
-                        "type": "small_step", "command": command, "timestamp": start_time,
-                        "success": success, "subgoal_error": subgoal_error,
-                        "subgoals_count": len(subgoals)})
+                    self.command_history.append(
+                        {
+                            "type": "small_step",
+                            "command": command,
+                            "timestamp": start_time,
+                            "success": success,
+                            "subgoal_error": subgoal_error,
+                            "subgoals_count": len(subgoals),
+                        }
+                    )
 
                     logger.info(
-                        "small-step command finished success=%s subgoals=%s subgoal_error=%s execution_time=%s",
+                        "small-step command finished success=%s subgoals=%s subgoal_error=%s "
+                        "execution_time=%s",
                         success,
                         len(subgoals),
                         bool(subgoal_error),
@@ -749,7 +895,9 @@ class _Isabelle_Session:
         finally:
             self._release_request()
 
-    def run_diagnostic(self, command: str, timeout: float = Timeouts.COMMAND_DEFAULT) -> SmallStepExecuteResult:
+    def run_diagnostic(
+        self, command: str, timeout: float = Timeouts.COMMAND_DEFAULT
+    ) -> SmallStepExecuteResult:
         """Run a single READ-ONLY diagnostic command (thm, term, find_theorems, print_*, ...),
         waiting at most `timeout`: `find_theorems` and `find_consts` as Isabelle's query
         operations of the same name (an overlay, no edit; ``diagnostic_guard.QUERY_OPERATIONS``),
@@ -770,10 +918,14 @@ class _Isabelle_Session:
                 try:
                     query = is_query_operation(command)
                     result = self._call_backend(  # the backend is read on its worker
-                        lambda: (self.backend.raw.find_query if query
-                                 else self.backend.raw.probe_transient)(command, int(timeout * 1000)),
+                        lambda: (
+                            self.backend.raw.find_query
+                            if query
+                            else self.backend.raw.probe_transient
+                        )(command, int(timeout * 1000)),
                         timeout=timeout + Timeouts.BACKEND_GRACE_S,
-                        reads=query)  # a find query is an overlay; any other one inserts
+                        reads=query,
+                    )  # a find query is an overlay; any other one inserts
                     execution_time = time.time() - start_time
                 except SessionError:
                     raise  # already typed (e.g. SessionNotFound) — keep its HTTP mapping
@@ -798,7 +950,8 @@ class _Isabelle_Session:
                     success=success,
                     output=output,
                     error=error_message if not success else None,
-                    subgoal_error=None, timed_out=step_flags(result)["timed_out"],
+                    subgoal_error=None,
+                    timed_out=step_flags(result)["timed_out"],
                     subgoals=[],
                     execution_time=execution_time,
                 )
@@ -845,8 +998,11 @@ class _Isabelle_Session:
                 try:
                     report = json.loads(report_json) if report_json else {}
                 except (ValueError, TypeError):
-                    report = {"timed_out": False, "commands": [],
-                              "error": "unparseable backend report"}
+                    report = {
+                        "timed_out": False,
+                        "commands": [],
+                        "error": "unparseable backend report",
+                    }
                 # Retain the report of the MOST RECENT verify_chunk call
                 # (success or failure) so it stays queryable after submission.
                 self.last_chunk_report = {
@@ -857,13 +1013,17 @@ class _Isabelle_Session:
                 commands = report.get("commands", []) or []
                 logger.info(
                     "verify_chunk finished commands=%s timed_out=%s execution_time=%s",
-                    len(commands), report.get("timed_out"), round(execution_time, 3),
+                    len(commands),
+                    report.get("timed_out"),
+                    round(execution_time, 3),
                 )
                 return {"report": report, "execution_time": execution_time}
         finally:
             self._release_request()
 
-    def get_proof_state(self, timeout: float = Timeouts.PROOF_STATE) -> ProofState | SessionExecutionError:
+    def get_proof_state(
+        self, timeout: float = Timeouts.PROOF_STATE
+    ) -> ProofState | SessionExecutionError:
         self.update_activity()
         self._acquire_request()
         start_time = time.time()
@@ -874,7 +1034,12 @@ class _Isabelle_Session:
                     subgoals = self.open_subgoals(timeout=timeout)
                     block_open = self.in_proof(timeout=timeout)
                     current_thy = self.current_thy
-                    logger.debug("proof state fetched subgoals=%s block_open=%s current_theory=%s", len(subgoals), block_open, current_thy)
+                    logger.debug(
+                        "proof state fetched subgoals=%s block_open=%s current_theory=%s",
+                        len(subgoals),
+                        block_open,
+                        current_thy,
+                    )
                     return ProofState(
                         subgoals=subgoals,
                         proof_finished=not block_open,
@@ -890,7 +1055,9 @@ class _Isabelle_Session:
         finally:
             self._release_request()
 
-    def save_checkpoint(self, timeout: float = Timeouts.CHECKPOINT_SAVE) -> CheckPointInfo | SessionExecutionError:
+    def save_checkpoint(
+        self, timeout: float = Timeouts.CHECKPOINT_SAVE
+    ) -> CheckPointInfo | SessionExecutionError:
         self.update_activity()
         self._acquire_request()
         start_time = time.time()
@@ -907,11 +1074,15 @@ class _Isabelle_Session:
                     if isinstance(e, SessionError):  # typed: its own answer
                         raise
                     logger.exception("failed to save checkpoint")
-                    return SessionExecutionError(error=str(e), execution_time=time.time() - start_time)
+                    return SessionExecutionError(
+                        error=str(e), execution_time=time.time() - start_time
+                    )
         finally:
             self._release_request()
 
-    def restore_checkpoint(self, checkpoint_id: int, timeout: float = Timeouts.CHECKPOINT_RESTORE) -> bool | SessionExecutionError:
+    def restore_checkpoint(
+        self, checkpoint_id: int, timeout: float = Timeouts.CHECKPOINT_RESTORE
+    ) -> bool | SessionExecutionError:
         self.update_activity()
         self._acquire_request()
         start_time = time.time()
@@ -922,24 +1093,31 @@ class _Isabelle_Session:
                     if checkpoint_id not in self.checkpoints:
                         logger.warning("checkpoint not found checkpoint_id=%s", checkpoint_id)
                         return CheckpointUnknown(
-                            error=f"checkpoint {checkpoint_id} is unknown: never saved here, or dropped by a "
-                                  "document load or reset since; nothing was restored",
+                            error=f"checkpoint {checkpoint_id} is unknown: never saved here, "
+                            "or dropped by a "
+                            "document load or reset since; nothing was restored",
                             execution_time=time.time() - start_time,
                         )
                     if not self.restore_state(checkpoint_id, timeout=timeout):
                         # backend no longer holds it (document replace/reset): never report a
                         # restore that applied nothing
                         self.checkpoints.pop(checkpoint_id, None)
-                        logger.warning("backend rejected checkpoint checkpoint_id=%s", checkpoint_id)
+                        logger.warning(
+                            "backend rejected checkpoint checkpoint_id=%s", checkpoint_id
+                        )
                         return CheckpointUnknown(
-                            error=f"Checkpoint {checkpoint_id} is unknown to the backend (invalidated by a document replace or reset); nothing restored",
-                            execution_time=time.time() - start_time)
+                            error=f"Checkpoint {checkpoint_id} is unknown to the backend "
+                            "(invalidated by a document replace or reset); nothing restored",
+                            execution_time=time.time() - start_time,
+                        )
                     logger.info("checkpoint restored checkpoint_id=%s", checkpoint_id)
                     return True
                 except Exception as e:
                     reraise_poisoned(e)
                     logger.exception("failed to restore checkpoint checkpoint_id=%s", checkpoint_id)
-                    return SessionExecutionError(error=str(e), execution_time=time.time() - start_time)
+                    return SessionExecutionError(
+                        error=str(e), execution_time=time.time() - start_time
+                    )
         finally:
             self._release_request()
 

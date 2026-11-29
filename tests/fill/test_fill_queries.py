@@ -1,5 +1,5 @@
-"""The fill job's queries on its session (``fill/fill_queries.py``): Sledgehammer and the check hosted
-on a command by its report index, the replies parsed, a bad reply read as no answer."""
+"""The fill job's queries on its session (``fill/fill_queries.py``): Sledgehammer and the check
+hosted on a command by its report index, the replies parsed, a bad reply read as no answer."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ import uuid
 
 from server.app.fill.fill_queries import FillQueries
 from server.app.sessions.session_class import MemoryAwareSession
-
 
 # fill_sorries stage 1a (plan 2026-10-18 §1.1 / review S1, B1): the sledgehammer
 # outcome classifier, the session mixin that hosts sledgehammer on a report index,
@@ -72,9 +71,7 @@ def test_session_is_fill_capable():
 
 
 def test_sledgehammer_at_command_parses_and_accounts():
-    reply = json.dumps(
-        {"found": True, "subgoals": 2, "results": ["Try this: by simp (1 ms)"]}
-    )
+    reply = json.dumps({"found": True, "subgoals": 2, "results": ["Try this: by simp (1 ms)"]})
     s = _session(reply)
     out = s.fill_queries.sledgehammer_at_command(
         7, subgoal=2, timeout_s=20, max_proofs=1, provers="e vampire"
@@ -91,10 +88,6 @@ def test_sledgehammer_at_command_parses_and_accounts():
 def test_sledgehammer_at_command_bad_reply():
     s = _session("not json")
     out = s.fill_queries.sledgehammer_at_command(0)
-    assert (
-        out["found"] is False
-        and out["subgoals"] == -1
-        and "unparseable" in out["error"]
-    )
+    assert out["found"] is False and out["subgoals"] == -1 and "unparseable" in out["error"]
     s2 = _session(json.dumps({"found": False, "error": "no open goal at command 0"}))
     assert s2.fill_queries.sledgehammer_at_command(0)["subgoals"] == -1  # header missing -> -1

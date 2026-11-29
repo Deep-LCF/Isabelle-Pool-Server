@@ -15,6 +15,7 @@ still exists after A5:
 
 MCP7-1 and MCP7-2 went with A5 (their code is gone: the refused and unconfirmed rows, the
 candidates' labels, ``may_rest_on``). Fakes only: no server."""
+
 from __future__ import annotations
 
 import asyncio
@@ -35,13 +36,26 @@ BUDGET_HEAD = "The job's max_total_s ran out before"
 
 
 def _listed(line: str) -> List[int]:
-    return [int(n) for group in re.findall(r"line\(s\) \[([\d, ]*)\]", line)
-            for n in group.split(",") if n.strip()]
+    return [
+        int(n)
+        for group in re.findall(r"line\(s\) \[([\d, ]*)\]", line)
+        for n in group.split(",")
+        if n.strip()
+    ]
 
 
 def _row(line: int, outcome: str, **kw: Any) -> Dict[str, Any]:
-    row = {"index": line, "line": line, "outcome": outcome, "method": None, "reason": None,
-           "rests_on": [], "confirmed": None, "tried": True, "cut_by": None}
+    row = {
+        "index": line,
+        "line": line,
+        "outcome": outcome,
+        "method": None,
+        "reason": None,
+        "rests_on": [],
+        "confirmed": None,
+        "tried": True,
+        "cut_by": None,
+    }
     row.update(kw)
     return row
 
@@ -50,15 +64,34 @@ def _row(line: int, outcome: str, **kw: Any) -> Dict[str, Any]:
 def _memory_ended_with_a_budget_row() -> Dict[str, Any]:
     """A ``parallel`` job: a helper's step whose slot wait passed ``max_total_s`` (cut by the
     budget) while the job's own step died of memory (by reading of ``fill_sorries.py``)."""
-    rows = [_row(2, "error", reason="the job's prover ran out of memory and died"),
-            _row(4, "skipped", reason="max_total_s while queued", tried=False, cut_by="max_total_s"),
-            _row(6, "skipped", reason="not tried: a memory error stopped the job", tried=False,
-                 cut_by="memory_error")]
-    return {"status": "error", "n": 3, "done": 3, "filled": 0, "results": rows, "lemmas": None,
-            "patched_text": "", "error": "a memory error stopped the job",
-            "stopped_by": "memory_error",
-            "final_check": {"status": "not_run", "loads": 0, "cause": "memory_error",
-                            "reason": "the job's prover ran out of memory and died"}}
+    rows = [
+        _row(2, "error", reason="the job's prover ran out of memory and died"),
+        _row(4, "skipped", reason="max_total_s while queued", tried=False, cut_by="max_total_s"),
+        _row(
+            6,
+            "skipped",
+            reason="not tried: a memory error stopped the job",
+            tried=False,
+            cut_by="memory_error",
+        ),
+    ]
+    return {
+        "status": "error",
+        "n": 3,
+        "done": 3,
+        "filled": 0,
+        "results": rows,
+        "lemmas": None,
+        "patched_text": "",
+        "error": "a memory error stopped the job",
+        "stopped_by": "memory_error",
+        "final_check": {
+            "status": "not_run",
+            "loads": 0,
+            "cause": "memory_error",
+            "reason": "the job's prover ran out of memory and died",
+        },
+    }
 
 
 def test_mcp7_3_a_budget_row_in_a_memory_ended_job_gets_no_call_again():
@@ -81,14 +114,17 @@ def test_mcp7_3_control_a_budget_row_with_no_memory_end_still_says_call_again():
     body.update(stopped_by=None, error=None)
     body["final_check"].update(cause="max_total_s", reason="max_total_s")
     assert not fill_advice.memory_end(body)
-    (budget,) = [a for a in fill_tools.shape(body, continuing=False)["advice"]
-                 if a.startswith(BUDGET_HEAD)]
+    (budget,) = [
+        a for a in fill_tools.shape(body, continuing=False)["advice"] if a.startswith(BUDGET_HEAD)
+    ]
     assert "call isabelle_fill_sorries again" in budget and "larger max_total_s" in budget
 
 
 # ---------------------------------------------------------------------------------- MCP7-4
 def test_mcp7_4_the_readme_counts_a_row_s_cut_by_as_a_memory_end():
-    text = " ".join((ROOT / "mcp_servers" / "lsp" / "README.md").read_text(encoding="utf-8").split())
+    text = " ".join(
+        (ROOT / "mcp_servers" / "lsp" / "README.md").read_text(encoding="utf-8").split()
+    )
     assert "either field says `memory_error`" not in text
     assert "a row's or leaf's `cut_by` says `memory_error`" in text
 
@@ -99,8 +135,9 @@ def test_mcp7_5_the_server_s_budget_cut_rows_are_on_the_budget_line():
     max_total_s`` on the two rows it never tried, and the LSP lists exactly those on the budget
     line (not as stopped, not by hand)."""
     from tests.fill import test_fill_isolation as tir  # pylint: disable=import-outside-toplevel
-    from tests.fill.test_fill_sorry_check import _CheckSess  # pylint: disable=import-outside-toplevel
     from tests.fill.test_fill_isolation import FakeClock  # pylint: disable=import-outside-toplevel
+    from tests.fill.test_fill_sorry_check import _CheckSess  # pylint: disable=import-outside-toplevel
+
     clock = FakeClock()
     none = {"found": True, "subgoals": 1, "results": ["No proof found"]}
 
@@ -130,13 +167,14 @@ def test_mcp7_5_the_server_s_budget_cut_rows_are_on_the_budget_line():
     assert not [a for a in advice if "by hand" in a and any(str(ln) in a for ln in cut)]
 
 
-def test_mcp7_5_the_real_delete_404_s_untried_rows_are_on_the_stop_line(monkeypatch: Any,
-                                                                         lsp: Any,
-                                                                         tmp_path: Any) -> None:
+def test_mcp7_5_the_real_delete_404_s_untried_rows_are_on_the_stop_line(
+    monkeypatch: Any, lsp: Any, tmp_path: Any
+) -> None:
     """The real DELETE route's 404 record (the session died of memory under the DELETE): the
     server writes ``tried: false`` and a ``cut_by`` on each row it never tried; the LSP's stop
     line lists exactly those rows, with the memory wording."""
     from tests.fill.test_fill_delete_memory_death import _delete_route  # pylint: disable=import-outside-toplevel
+
     _sess, deleted, _other = _delete_route(monkeypatch)
     record = deleted.json()["fill_job"]
     untried = [r for r in record["results"] if r["tried"] is False]

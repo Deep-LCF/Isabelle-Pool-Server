@@ -8,6 +8,7 @@ a fresh reading when the call ended), ``heap_mb`` and ``probe_age_s`` (the sessi
 latest ML heap from Isabelle's statistics stream and its age; None for a big-step build). They
 are None on every other answer. The client repeats no call: whether a larger timeout helps is
 the caller's choice."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -45,7 +46,6 @@ def sledgehammer_wait_s(timeout_s: float) -> float:
     return 2 * one + HOOKS_MARGIN_S
 
 
-
 #: How long past a big-step request's own ``timeout`` the client waits for its answer. The
 #: server answers a build that timed out only after it has killed the build's process group
 #: and reaped it (``build_verify.kill_build_tree``: SIGTERM,
@@ -53,6 +53,7 @@ def sledgehammer_wait_s(timeout_s: float) -> float:
 #: ``bigstep_time_cut``) must reach the caller instead of a client timeout. At least that kill
 #: bound, with room for the request's own setup.
 BIGSTEP_ANSWER_GRACE_S = 60.0
+
 
 class ExecutionMixin(ClientBase):
     async def execute_command(
@@ -145,7 +146,10 @@ class ExecutionMixin(ClientBase):
         return response.json()
 
     async def get_last_report(
-        self, session_id: str, *, lease_id: str | None = None,
+        self,
+        session_id: str,
+        *,
+        lease_id: str | None = None,
     ) -> dict[str, Any]:
         """The retained report of the session's most recent ``verify_chunk`` call:
         ``{report, execution_time, timestamp}``. Raises for HTTP 404 if no
@@ -184,8 +188,13 @@ class ExecutionMixin(ClientBase):
         response = await self._request(
             "PUT",
             f"{BASE_URL}/{session_id}/document",
-            json_body={"text": text, "thy_name": thy_name, "imports": imports,
-                       "timeout": budget, "report": report},
+            json_body={
+                "text": text,
+                "thy_name": thy_name,
+                "imports": imports,
+                "timeout": budget,
+                "report": report,
+            },
             headers=self._lease_headers(lease_id),
             timeout=server_wait_s(budget) if budget is not None else None,
         )
@@ -283,7 +292,12 @@ class ExecutionMixin(ClientBase):
         return response.json()
 
     async def sledgehammer_at(
-        self, session_id: str, line: int, *, subgoal: int = 1, timeout_s: int = 30,
+        self,
+        session_id: str,
+        line: int,
+        *,
+        subgoal: int = 1,
+        timeout_s: int = 30,
         lease_id: str | None = None,
     ) -> dict[str, Any]:
         """Position-explicit sledgehammer (overlay; no text edits):
@@ -292,7 +306,8 @@ class ExecutionMixin(ClientBase):
         are only in ``rests_on_sorry`` (``results`` never shows them), with ``state`` and
         ``retry`` when none is offered, as for :meth:`sledgehammer`."""
         response = await self._request(
-            "POST", f"{BASE_URL}/{session_id}/sledgehammer_at",
+            "POST",
+            f"{BASE_URL}/{session_id}/sledgehammer_at",
             json_body={"line": int(line), "subgoal": int(subgoal), "timeout_s": int(timeout_s)},
             headers=self._lease_headers(lease_id),
             # same grace as the tip endpoint: prover time + semaphore queueing
@@ -318,7 +333,7 @@ class ExecutionMixin(ClientBase):
         split: bool | None = None,
         parallel: int | None = None,
     ) -> dict[str, Any]:
-        """Start the server-side sledgehammer job on every ``sorry`` of ``text``
+        r"""Start the server-side sledgehammer job on every ``sorry`` of ``text``
         (``POST …/fill_sorries``, 202). Returns the initial job state: ``status``,
         ``n``, ``eta_s``, ``queue_position``; poll with :meth:`fill_status`.
         409 ``fill_in_flight`` while a job runs on the session.
@@ -335,20 +350,20 @@ class ExecutionMixin(ClientBase):
         no oracle of the proof's theorem: the row is proved, as
         Isabelle accepts the step. When the job ends by itself, by a DELETE, or with only a
         helper session lost, ``patched_text`` is loaded once in the job's own session (no load
-        starts past ``max_total_s``, or once the job's prover died of memory): each row says ``confirmed`` (true: the
-        load accepted its proof where it stands; false: Isabelle rejected it there, so it left
-        ``patched_text``, with Isabelle's error in ``reason``, and the text was loaded again;
-        null: no load covered it), and the body's ``final_check`` says whether the load ran,
-        why not, and whether the session's document now holds ``patched_text``. The load that
-        accepts every kept proof also reads Isabelle's record of each lemma of ``patched_text``:
-        ``lemmas: [{name, line, verdict, cause, rests_on, sorry_lines, oracles, error}]``, one per
-        theory-level goal statement, ``name`` as Isabelle's statement grammar reads it;
-        ``verdict`` is ``proved`` (no ``skip_proof`` in its record, no ``sorry`` left in its text;
-        another oracle such as ``eval`` named in ``oracles``), ``rests_on_sorry`` (``skip_proof``
-        in its record, ``rests_on`` naming the sorried theorems the walk names, or a ``sorry`` or
-        ``\<proof>`` left in its text, ``sorry_lines``, which an Isabelle build rejects even when
-        the record is clean; this is where an ``obtain … sorry`` fact or a case premise of a
-        sorried rule shows), or ``cannot_be_read`` with its ``cause``: ``failed_proof`` (a failed
+        starts past ``max_total_s``, or once the job's prover died of memory): each row says
+        ``confirmed`` (true: the load accepted its proof where it stands; false: Isabelle rejected
+        it there, so it left ``patched_text``, with Isabelle's error in ``reason``, and the text was
+        loaded again; null: no load covered it), and the body's ``final_check`` says whether the
+        load ran, why not, and whether the session's document now holds ``patched_text``. The load
+        that accepts every kept proof also reads Isabelle's record of each lemma of
+        ``patched_text``: ``lemmas: [{name, line, verdict, cause, rests_on, sorry_lines, oracles,
+        error}]``, one per theory-level goal statement, ``name`` as Isabelle's statement grammar
+        reads it; ``verdict`` is ``proved`` (no ``skip_proof`` in its record, no ``sorry`` left in
+        its text; another oracle such as ``eval`` named in ``oracles``), ``rests_on_sorry``
+        (``skip_proof`` in its record, ``rests_on`` naming the sorried theorems the walk names, or a
+        ``sorry`` or ``\<proof>`` left in its text, ``sorry_lines``, which an Isabelle build rejects
+        even when the record is clean; this is where an ``obtain … sorry`` fact or a case premise of
+        a sorried rule shows), or ``cannot_be_read`` with its ``cause``: ``failed_proof`` (a failed
         proof or command, Isabelle's ``error``; ``oops``), ``unnamed`` (name it to have it read)
         or ``read_failed`` (the record could not be read). ``lemmas`` is null when no load
         ran (``final_check.cause`` says why), also in a 404's ``fill_job``. Known limits:
@@ -362,8 +377,13 @@ class ExecutionMixin(ClientBase):
         }
         if provers:
             body["provers"] = provers
-        for key, val in (("try0_s", try0_s), ("nitpick_s", nitpick_s), ("isar", isar),
-                         ("split", split), ("parallel", parallel)):
+        for key, val in (
+            ("try0_s", try0_s),
+            ("nitpick_s", nitpick_s),
+            ("isar", isar),
+            ("split", split),
+            ("parallel", parallel),
+        ):
             if val is not None:
                 body[key] = val
         response = await self._request(
@@ -376,9 +396,7 @@ class ExecutionMixin(ClientBase):
         raise_for_answer(response)
         return response.json()
 
-    async def fill_status(
-        self, session_id: str, *, lease_id: str | None = None
-    ) -> dict[str, Any]:
+    async def fill_status(self, session_id: str, *, lease_id: str | None = None) -> dict[str, Any]:
         """The job state (``GET …/fill_sorries``): status, per-sorry results (with
         ``rests_on`` and ``confirmed``, see :meth:`fill_sorries`), ``patched_text``,
         ``final_check``, ``lemmas`` (see :meth:`fill_sorries`), ``eta_s``,
@@ -388,20 +406,16 @@ class ExecutionMixin(ClientBase):
         them, never the ``error`` or ``reason`` texts): ``stopped_by`` (also in a 404's
         ``fill_job``), null when the job ended by itself, else ``memory_error``, ``cancel``,
         ``release``, ``close``, ``reap`` or ``session_lost``; ``final_check.cause``, null when the
-        load confirmed or was not needed, else ``max_total_s``, ``memory_error``, ``release``, ``close``, ``reap``,
-        ``session_lost``, ``job_error``, ``load_failed``, ``second_check`` or ``late_proof`` (a proof
-        that landed after the final load: the lemma verdicts were for the text that load read).
-        A job a memory error stopped carries ``memory_scope`` (``prover_cap``, ``container``, or
-        ``gateway`` after its gateway's memory end); ``split_end`` is null, or why the split pass
-        ended early (``cause``, ``reason``, a timed-out reload's ``memory_state``, ``heap_mb``,
-        ``probe_age_s``, ``memory_record``)."""
-        return await self._get_json(
-            f"{BASE_URL}/{session_id}/fill_sorries", lease_id=lease_id
-        )
+        load confirmed or was not needed, else ``max_total_s``, ``memory_error``, ``release``,
+        ``close``, ``reap``, ``session_lost``, ``job_error``, ``load_failed``, ``second_check`` or
+        ``late_proof`` (a proof that landed after the final load: the lemma verdicts were for the
+        text that load read). A job a memory error stopped carries ``memory_scope`` (``prover_cap``,
+        ``container``, or ``gateway`` after its gateway's memory end); ``split_end`` is null, or why
+        the split pass ended early (``cause``, ``reason``, a timed-out reload's ``memory_state``,
+        ``heap_mb``, ``probe_age_s``, ``memory_record``)."""
+        return await self._get_json(f"{BASE_URL}/{session_id}/fill_sorries", lease_id=lease_id)
 
-    async def fill_cancel(
-        self, session_id: str, *, lease_id: str | None = None
-    ) -> dict[str, Any]:
+    async def fill_cancel(self, session_id: str, *, lease_id: str | None = None) -> dict[str, Any]:
         """Cancel the session's job (``DELETE …/fill_sorries``). Returns the job's last state once
         its last step has left the session. A session the server discarded meanwhile (its
         prover died) raises ``ServerError`` 404 ``session_gone``, whose ``body["fill_job"]`` is

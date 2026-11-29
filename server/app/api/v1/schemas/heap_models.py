@@ -11,9 +11,12 @@ from server.app.core.validate import validate_project_path, validate_safe_name
 def _opt_safe_name(what: str) -> Any:
     """Field validator: an optional path-segment-safe identifier (as
     ``field_validators.opt_safe_name``, as a classmethod)."""
+
     def _v(cls: Any, v: Optional[str]) -> Optional[str]:
         return None if v is None else validate_safe_name(v, what)
+
     return classmethod(_v)
+
 
 # ---------------------------------------------------------------------------
 # Heap pool: verified per-project heaps + task-group tenancy
@@ -22,11 +25,13 @@ def _opt_safe_name(what: str) -> Any:
 
 class HeapBuildRequest(BaseModel):
     task_group: str = Field(description="Owning task group (required; namespace isolation).")
-    project: str = Field(description="Absolute path of the project dir (theories = top-level .thy files).")
+    project: str = Field(
+        description="Absolute path of the project dir (theories = top-level .thy files)."
+    )
     session_name: Optional[str] = Field(
         default=None,
         description="Isabelle session name for the heap. Default: parsed from a "
-                    "user-provided ROOT, else derived from the project dir name.",
+        "user-provided ROOT, else derived from the project dir name.",
     )
 
     check_task_group = field_validator("task_group")(_opt_safe_name("task_group"))
@@ -62,6 +67,7 @@ class HeapListResponse(BaseModel):
 
 class HeapManifestResponse(HeapEntryResponse):
     """The full inspection record: what the heap was built from."""
+
     root_text: str
     theory_files: List[HeapTheoryFile]
 
@@ -74,6 +80,7 @@ class HeapGroupInfo(BaseModel):
 
 class AvailableHeap(BaseModel):
     """One heap image on disk (base session image or pool-built)."""
+
     session: str
     platform: str
     size_mb: float
@@ -84,8 +91,6 @@ class AvailableHeap(BaseModel):
 
 class AvailableHeapsResponse(BaseModel):
     heaps: List[AvailableHeap]
-
-
 
 
 class HeapGroupsResponse(BaseModel):

@@ -27,16 +27,15 @@ from server.app.memory import memory_monitor as mm
 from server.app.memory.memory_policy import MemoryPolicy
 from server.app.sessions.session_manager import SessionManager
 
-
-
 # Isolation round 2, the big-step items (reviewer, 2026-11-20; BUILDER_BRIEF_ISOLATION_ROUND2).
 #
 # B2 (P7): a build that ran out of memory is no verdict on the text, so it never answers
-# ``change_input`` (owner, round 2 decision 1: it answers 503 ``memory_pressure``, ``retry: unknown``). B3 (owner Q2 = (c)): a build that timed out after
-# the request's waits had used more than the setup allowance did not have its full time: a server
-# error (503 ``bigstep_time_cut``), not the 200 timeout. The tests use a faked ``isabelle build``
-# (``asyncio.create_subprocess_exec`` patched) and a real ``BuildVerifier``; Isabelle's global
-# theories come from tests/conftest.py's fixed table.
+# ``change_input`` (owner, round 2 decision 1: it answers 503 ``memory_pressure``, ``retry:
+# unknown``). B3 (owner Q2 = (c)): a build that timed out after the request's waits had used more
+# than the setup allowance did not have its full time: a server error (503 ``bigstep_time_cut``),
+# not the 200 timeout. The tests use a faked ``isabelle build`` (``asyncio.create_subprocess_exec``
+# patched) and a real ``BuildVerifier``; Isabelle's global theories come from tests/conftest.py's
+# fixed table.
 
 GRACE = 0.25  # scheduling slack on a loaded host
 
@@ -61,7 +60,7 @@ class FakeProc:
 
     def __init__(self, spec: Dict[str, Any], delay: float) -> None:
         self.returncode, self._spec, self._delay = spec["rc"], spec, delay
-        self.pid = 2 ** 22 + 12345  # no such process
+        self.pid = 2**22 + 12345  # no such process
 
     async def communicate(self) -> Any:
         tracker: Tracker = self._spec["tracker"]
@@ -81,8 +80,16 @@ class FakeProc:
 def fake_build(monkeypatch):
     """Every build answers per ``spec`` (the test may change it): rc, out, err, and a delay
     (``delays`` is popped per build, else ``delay``). The kill after a timeout is recorded."""
-    spec: Dict[str, Any] = {"rc": 0, "out": b"Finished\n", "err": b"", "delay": 0.0,
-                            "delays": [], "calls": [], "killed": [], "tracker": Tracker()}
+    spec: Dict[str, Any] = {
+        "rc": 0,
+        "out": b"Finished\n",
+        "err": b"",
+        "delay": 0.0,
+        "delays": [],
+        "calls": [],
+        "killed": [],
+        "tracker": Tracker(),
+    }
 
     async def fake(*args: Any, **_: Any) -> FakeProc:
         spec["calls"].append(args)
@@ -97,7 +104,7 @@ def fake_build(monkeypatch):
 
 
 def _text(name: str, i: int = 0) -> str:
-    return f"theory {name} imports Main begin\nlemma l{i}: \"True\" by simp\nend\n"
+    return f'theory {name} imports Main begin\nlemma l{i}: "True" by simp\nend\n'
 
 
 class _Monitor:
@@ -113,11 +120,16 @@ class _BigStepManager:
         self.verifier = verifier or BuildVerifier(isabelle_bin="isabelle", temp_parent=tmp_path)
         self.memory_policy = MemoryPolicy(self)  # the pool's memory policy over this fake
 
-    async def verify_big_step_build(self, *, theory_name, theory, dependencies=None, field,
-                                    timeout):
-        return await self.verifier.verify(theory_name=theory_name, theory_text=theory,
-                                          dependencies=dependencies, field=field or "HOL",
-                                          timeout=timeout)
+    async def verify_big_step_build(
+        self, *, theory_name, theory, dependencies=None, field, timeout
+    ):
+        return await self.verifier.verify(
+            theory_name=theory_name,
+            theory_text=theory,
+            dependencies=dependencies,
+            field=field or "HOL",
+            timeout=timeout,
+        )
 
 
 @pytest.fixture()
@@ -133,8 +145,10 @@ def api():
 
 
 def _post(client: TestClient, name: str = "Foo", timeout: float = 60) -> Any:
-    return client.post("/api/v1/sessions/bigstep",
-                       json={"theory_name": name, "theory": _text(name), "timeout": timeout})
+    return client.post(
+        "/api/v1/sessions/bigstep",
+        json={"theory_name": name, "theory": _text(name), "timeout": timeout},
+    )
 
 
 # ------------------------------------------------------- B2 (P7): a memory failure is no verdict
@@ -168,7 +182,7 @@ def test_p7_an_interrupt_in_the_log_at_critical_decides_nothing(api, fake_build,
 
 def test_p7_a_proof_failure_still_answers_change_input(api, fake_build, tmp_path):
     fake_build["rc"] = 1
-    fake_build["err"] = b"*** Failed to finish proof\n*** At command \"by\"\n"
+    fake_build["err"] = b'*** Failed to finish proof\n*** At command "by"\n'
     r = _post(api(_BigStepManager(tmp_path)))
     body = r.json()
     assert body["error_kind"] is None and body["retry"] == "change_input", body
@@ -186,11 +200,17 @@ def _two_requests(mgr, b_timeout: float):
     async def run():
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://ips") as c:
-            a = asyncio.create_task(c.post("/api/v1/sessions/bigstep", json={
-                "theory_name": "A", "theory": _text("A"), "timeout": 60}))
+            a = asyncio.create_task(
+                c.post(
+                    "/api/v1/sessions/bigstep",
+                    json={"theory_name": "A", "theory": _text("A"), "timeout": 60},
+                )
+            )
             await asyncio.sleep(0.1)
-            b = await c.post("/api/v1/sessions/bigstep", json={
-                "theory_name": "B", "theory": _text("B"), "timeout": b_timeout})
+            b = await c.post(
+                "/api/v1/sessions/bigstep",
+                json={"theory_name": "B", "theory": _text("B"), "timeout": b_timeout},
+            )
             return await a, b
 
     try:
@@ -200,12 +220,15 @@ def _two_requests(mgr, b_timeout: float):
 
 
 def _one_slot(tmp_path) -> _BigStepManager:
-    return _BigStepManager(tmp_path, BuildVerifier(isabelle_bin="isabelle",
-                                                   max_concurrent_builds=1, temp_parent=tmp_path))
+    return _BigStepManager(
+        tmp_path,
+        BuildVerifier(isabelle_bin="isabelle", max_concurrent_builds=1, temp_parent=tmp_path),
+    )
 
 
-def test_b3_a_build_cut_by_the_slot_wait_answers_bigstep_time_cut(fake_build, tmp_path,
-                                                                  monkeypatch):
+def test_b3_a_build_cut_by_the_slot_wait_answers_bigstep_time_cut(
+    fake_build, tmp_path, monkeypatch
+):
     """B waits about 0.5 s of its 1.0 s for the slot (more than the allowance, 0.2 s here),
     then its build times out: 503 bigstep_time_cut, not the 200 "retry with a larger
     timeout"."""
@@ -292,7 +315,7 @@ def test_b3_the_allowance_is_one_documented_constant():
 
 # -------------------------------- E1 (BIG-2): the admission checks keep the request's deadline
 
-MB = 1024 ** 2
+MB = 1024**2
 
 
 OK_MEMORY = mm.MemorySnapshot(used_bytes=2048 * MB, limit_bytes=16384 * MB, source="cgroup_v2")
@@ -306,8 +329,9 @@ def _manager(snaps, slots, tmp_path) -> SessionManager:
     m.read = lambda: snaps[0]  # type: ignore[method-assign]
     sm.memory = m
     sm.memory_management_enabled = True
-    sm.build_verifier = BuildVerifier(isabelle_bin="isabelle", max_concurrent_builds=slots,
-                                      temp_parent=tmp_path)
+    sm.build_verifier = BuildVerifier(
+        isabelle_bin="isabelle", max_concurrent_builds=slots, temp_parent=tmp_path
+    )
     return sm
 
 
@@ -333,8 +357,9 @@ def test_b9_admission_wait_is_bounded_by_the_timeout(fake_build, tmp_path):
         await asyncio.sleep(0.01)
         t0 = time.perf_counter()
         try:
-            out: Any = await sm.verify_big_step_build(theory_name="A", theory=_text("A"),
-                                                     field="HOL", timeout=0.3)
+            out: Any = await sm.verify_big_step_build(
+                theory_name="A", theory=_text("A"), field="HOL", timeout=0.3
+            )
         except BigStepBusy as exc:
             out = exc
         waited = time.perf_counter() - t0
@@ -376,8 +401,9 @@ def test_e1_a_check_that_outlasts_the_deadline_answers_bigstep_busy(fake_build, 
     bv = sm.build_verifier
     t0 = time.perf_counter()
     with pytest.raises(BigStepBusy) as exc:
-        asyncio.run(sm.verify_big_step_build(theory_name="A", theory=_text("A"), field="HOL",
-                                             timeout=0.3))
+        asyncio.run(
+            sm.verify_big_step_build(theory_name="A", theory=_text("A"), field="HOL", timeout=0.3)
+        )
     assert time.perf_counter() - t0 < 0.3 + GRACE
     _assert_memory_busy(exc.value)
     assert len(calls) == slow and fake_build["calls"] == []
@@ -394,8 +420,9 @@ def test_e1_a_heap_build_is_still_admitted(fake_build, tmp_path, monkeypatch):
     proj = tmp_path / "pa"
     proj.mkdir()
     (proj / "Bar.thy").write_text("theory Bar imports Main begin\nend\n")
-    entry = asyncio.run(pool.build("alpha", str(proj), "Hp0",
-                                   admit=lambda: sm.memory_policy.build_admit("heap")))
+    entry = asyncio.run(
+        pool.build("alpha", str(proj), "Hp0", admit=lambda: sm.memory_policy.build_admit("heap"))
+    )
     assert entry["status"] == "ready" and calls == ["heap"] and len(fake_build["calls"]) == 1
 
 
@@ -407,28 +434,28 @@ def test_e2_no_memory_room_is_refused_before_it_queues(fake_build, tmp_path, mon
     admission check refuses B at once (503 memory_pressure) while A still builds: B never
     waits in the slot queue. Without the first check B waits for A's slot and is refused only
     by the second check, after A ended (the "first admission removed" mutant, BIG.md)."""
-    critical = mm.MemorySnapshot(used_bytes=15000 * MB, limit_bytes=16384 * MB,
-                                 source="cgroup_v2")
+    critical = mm.MemorySnapshot(used_bytes=15000 * MB, limit_bytes=16384 * MB, source="cgroup_v2")
     snaps = [OK_MEMORY]
     sm = _manager(snaps, 1, tmp_path)
     calls = _slow_check(sm, set())
     fake_build["delays"] = [1.0]
 
     async def run():
-        a = asyncio.create_task(sm.verify_big_step_build(
-            theory_name="A", theory=_text("A"), field="HOL", timeout=60))
+        a = asyncio.create_task(
+            sm.verify_big_step_build(theory_name="A", theory=_text("A"), field="HOL", timeout=60)
+        )
         await asyncio.sleep(0.1)  # A passed both checks and builds, holding the slot
         snaps[0] = critical
         t0 = time.perf_counter()
         with pytest.raises(MemoryPressure) as exc:
-            await sm.verify_big_step_build(theory_name="B", theory=_text("B"), field="HOL",
-                                           timeout=60)
+            await sm.verify_big_step_build(
+                theory_name="B", theory=_text("B"), field="HOL", timeout=60
+            )
         waited, a_running = time.perf_counter() - t0, not a.done()
         return exc.value, waited, a_running, await a
 
     exc, waited, a_running, a_res = asyncio.run(run())
-    print(f"\nB refused after {waited:.2f} s; A still building then: {a_running}; "
-          f"checks {calls}")
+    print(f"\nB refused after {waited:.2f} s; A still building then: {a_running}; checks {calls}")
     assert a_running and waited < 0.5, (waited, a_running)
     assert exc.state is State.UNCHANGED and exc.retry is Retry.UNKNOWN  # round 2 decision 3
     assert calls == ["bigstep", "bigstep", "bigstep"]  # A's two checks, B's first
@@ -451,12 +478,13 @@ def test_e2_no_memory_room_is_refused_before_it_queues(fake_build, tmp_path, mon
 
 
 def test_r2_the_allowance_is_the_larger_of_one_second_and_five_percent():
-    from server.app.core.config import Timeouts  # noqa: PLC0415
     from server.app.bigstep.build_verify import setup_allowance  # noqa: PLC0415
+    from server.app.core.config import Timeouts  # noqa: PLC0415
+
     assert Timeouts.BIGSTEP_SETUP_ALLOWANCE_S == 1.0
     assert Timeouts.BIGSTEP_SETUP_ALLOWANCE_FRACTION == 0.05
-    assert setup_allowance(10.0) == 1.0     # short requests: the 1 s floor
-    assert setup_allowance(600.0) == 30.0   # a 600 s request may wait 30 s and keep its verdict
+    assert setup_allowance(10.0) == 1.0  # short requests: the 1 s floor
+    assert setup_allowance(600.0) == 30.0  # a 600 s request may wait 30 s and keep its verdict
     assert setup_allowance(20.0) == 1.0
 
 
@@ -464,6 +492,7 @@ def _two_builds(tmp_path, monkeypatch, b_timeout: float) -> Any:
     """A takes the one build slot for 0.6 s; B (``b_timeout``) waits for it, then its build
     times out. Scaled: a 0.1 s floor and 50 % of the timeout."""
     from server.app.core.config import Timeouts  # noqa: PLC0415
+
     monkeypatch.setattr(type(Timeouts), "BIGSTEP_SETUP_ALLOWANCE_S", 0.1, raising=False)
     monkeypatch.setattr(type(Timeouts), "BIGSTEP_SETUP_ALLOWANCE_FRACTION", 0.5, raising=False)
     return _two_requests(_one_slot(tmp_path), b_timeout)
@@ -510,6 +539,7 @@ def _heap_client(check: Any) -> Any:
         async def build(self, *a: Any, **k: Any) -> Any:
             started.append("build")
             from server.app.heaps.heap_errors import HeapBuildInProgress  # noqa: PLC0415
+
             raise HeapBuildInProgress("stub: the test stops here")
 
     app.dependency_overrides[get_session_manager] = lambda: sm
@@ -519,5 +549,6 @@ def _heap_client(check: Any) -> Any:
 
 def _heap_post(client: Any) -> Any:
     from pathlib import Path  # noqa: PLC0415
+
     project = str(Path(__file__).resolve().parents[2] / "examples" / "heap_demo_project")
     return client.post("/api/v1/heaps/build", json={"task_group": "alpha", "project": project})

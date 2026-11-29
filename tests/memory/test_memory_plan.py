@@ -1,7 +1,7 @@
-"""The admission and the relief (``memory/memory_plan.py``, design (B)): a create or a build admitted
-on a fresh reading alone, no size estimate, one create at a time, the pool by count; the relief
-closes idle unleased sessions one at a time, the largest first, never for memory others hold; a
-cancelled create's prover is closed."""
+"""The admission and the relief (``memory/memory_plan.py``, design (B)): a create or a build
+admitted on a fresh reading alone, no size estimate, one create at a time, the pool by count; the
+relief closes idle unleased sessions one at a time, the largest first, never for memory others hold;
+a cancelled create's prover is closed."""
 
 from __future__ import annotations
 
@@ -16,10 +16,9 @@ import pytest
 
 from server.app.core.config import Memory
 from server.app.errors import BigStepTimeCut, MemoryPressure, PoolExhausted, Retry, failure_body
-from server.app.memory import memory_monitor as mm, memory_plan, safety_net
-
+from server.app.memory import memory_monitor as mm
+from server.app.memory import memory_plan, safety_net
 from tests.fakes.prover import prover_of
-
 
 # The memory round (design (B), sub-decision ③, owner 2026-11-25: "a"): no size estimates.
 #
@@ -61,10 +60,12 @@ class _Gateway:
                     class _L(list):  # type: ignore[type-arg]
                         def add(self, x: Any) -> None:
                             self.append(x)
+
                     return _L()
 
-    def __init__(self, reading: Dict[str, Any], log: List[str], grow_mb: float = 0.0,
-                 delay_s: float = 0.0) -> None:
+    def __init__(
+        self, reading: Dict[str, Any], log: List[str], grow_mb: float = 0.0, delay_s: float = 0.0
+    ) -> None:
         self.gateway = type("G", (), {"jvm": self._JVM()})()
         self.created = 0
         self._reading, self._log, self._grow, self._delay = reading, log, grow_mb, delay_s
@@ -81,10 +82,19 @@ class _Gateway:
 class _Idle:
     """An idle pool session whose close returns after its prover's exit: the reading has dropped
     by its RSS when ``close`` returns."""
+
     prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
 
-    def __init__(self, rss_mb: float, reading: Dict[str, Any], log: Optional[List[str]] = None, *,
-                 leased: bool = False, in_use: bool = False, fail_close: bool = False) -> None:
+    def __init__(
+        self,
+        rss_mb: float,
+        reading: Dict[str, Any],
+        log: Optional[List[str]] = None,
+        *,
+        leased: bool = False,
+        in_use: bool = False,
+        fail_close: bool = False,
+    ) -> None:
         self.session_id = uuid.uuid4()
         self.in_use, self.leased = in_use, leased
         self.rss_bytes: Optional[int] = int(rss_mb * MB)
@@ -115,9 +125,15 @@ def _monitor() -> Any:
     return m
 
 
-def _manager(reading: Dict[str, Any], log: Optional[List[str]] = None, pool_size: int = 24,
-             grow_mb: float = 0.0, delay_s: float = 0.0) -> Any:
+def _manager(
+    reading: Dict[str, Any],
+    log: Optional[List[str]] = None,
+    pool_size: int = 24,
+    grow_mb: float = 0.0,
+    delay_s: float = 0.0,
+) -> Any:
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
+
     log = [] if log is None else log
     sm = SessionManager()
     sm.memory = _monitor()
@@ -125,8 +141,11 @@ def _manager(reading: Dict[str, Any], log: Optional[List[str]] = None, pool_size
     def read() -> Any:
         log.append(f"read {reading['mb']:.0f}")
         host = reading.get("host")
-        snap = mm.MemorySnapshot(used_bytes=int(reading["mb"] * MB), limit_bytes=LIMIT_MB * MB,
-                                 host_available_bytes=None if host is None else int(host * MB))
+        snap = mm.MemorySnapshot(
+            used_bytes=int(reading["mb"] * MB),
+            limit_bytes=LIMIT_MB * MB,
+            host_available_bytes=None if host is None else int(host * MB),
+        )
         sm.memory.last_snapshot = snap
         sm.memory.last_state = sm.memory.state_for(snap)
         return snap
@@ -176,6 +195,7 @@ def test_there_are_no_size_estimates():
     for name in ("SESSION_ESTIMATES", "SESSION_ESTIMATE_MB", "BUILD_ESTIMATE_MB", "JVM_HEAP_MB"):
         assert not hasattr(Memory, name), name
     from server.app.memory import memory_policy  # noqa: PLC0415
+
     for name in ("estimate_session_mb", "SESSION_ESTIMATES_MB", "_parse_estimates"):
         assert not hasattr(memory_policy, name), name
     for name in ("reserved_bytes", "session_budget_bytes", "admits_session"):
@@ -278,7 +298,9 @@ def test_a_create_the_reading_refuses_runs_the_relief_one_close_and_one_reading_
     assert _admitted(got), (got, log)
     seq = [e.split()[0] for e in log if e.startswith(("read", "close"))]
     first_close = seq.index("close")
-    assert seq[first_close - 1] == "read" and seq[first_close + 1] == "read", log  # a reading after it
+    assert seq[first_close - 1] == "read" and seq[first_close + 1] == "read", (
+        log
+    )  # a reading after it
     assert b.closed and not a.closed and not c.closed, log
     assert [e for e in log if e.startswith("close")] == ["close 3000"]
 
@@ -373,9 +395,11 @@ def test_the_admission_facts_say_pool_full_by_count():
 
 def test_the_startup_check_has_no_estimate_arithmetic():
     sm = _manager({"mb": 1000.0}, pool_size=24)
-    warnings = sm.memory_policy.log_capacity_warnings(mm.MemorySnapshot(used_bytes=1000 * MB,
-                                                          limit_bytes=LIMIT_MB * MB,
-                                                          source=mm.SOURCE_CGROUP_V2))
+    warnings = sm.memory_policy.log_capacity_warnings(
+        mm.MemorySnapshot(
+            used_bytes=1000 * MB, limit_bytes=LIMIT_MB * MB, source=mm.SOURCE_CGROUP_V2
+        )
+    )
     assert not any("per session" in w or "gateway JVM" in w for w in warnings), warnings
 
 
@@ -403,10 +427,12 @@ def test_creates_wait_for_each_other_on_one_lock_per_event_loop():
 # stays "a creation in flight" until that close returns, so the orphan reaper leaves it to the
 # close.
 
+
 @pytest.mark.parametrize("slow", ["refresh_memory", "read_rss"])
 def test_a_create_cancelled_after_its_prover_started_leaves_no_prover(monkeypatch, slow):
     from server.app.sessions import session_class  # noqa: PLC0415
     from server.app.sessions import session_manager as smod  # noqa: PLC0415
+
     exits: List[str] = []
 
     class _Raw:
@@ -442,6 +468,7 @@ def test_a_create_cancelled_after_its_prover_started_leaves_no_prover(monkeypatc
 def test_a_cancelled_create_returns_at_once_and_its_prover_is_closed(monkeypatch):
     """The cancel does not wait for the close (a wedged JVM's close takes up to ~125 s)."""
     from server.app.sessions import session_manager as smod  # noqa: PLC0415
+
     log: List[str] = []
 
     class _SlowExit:
@@ -524,6 +551,7 @@ def test_a_create_whose_reads_succeed_registers_as_before():
 # After a skipped candidate (closed by another path, leased or busy) the relief reads again and
 # stops if the reading admits. A create cancelled while its admission thread waits for the lock
 # does nothing once its thread holds it. Lock order: ``relief_lock``, then the pool's lock.
+
 
 def _slow(sess: Any, seconds: float) -> None:
     orig = sess.close
@@ -646,6 +674,7 @@ def test_a_create_cancelled_before_the_lock_was_free_does_nothing_once_it_has_it
 
 def test_the_relief_lock_is_a_public_reentrant_lock_of_the_manager():
     from server.app.sessions.session_manager import SessionManager  # noqa: PLC0415
+
     sm = SessionManager()
     lock = sm.memory_policy.relief_lock
     assert lock.acquire(blocking=False)
@@ -664,6 +693,7 @@ def test_the_relief_lock_is_a_public_reentrant_lock_of_the_manager():
 # - A session leased between the relief's choice and its close is kept: ``memory_plan.close_one``
 #   checks the lease and the operation again under the pool's lock, where ``acquire`` leases, so a
 #   leased session is never closed for memory.
+
 
 def test_a_session_leased_between_the_choice_and_its_close_is_kept(monkeypatch) -> None:
     log: List[str] = []
@@ -717,6 +747,7 @@ def test_a_session_in_an_operation_between_the_choice_and_its_close_is_kept(monk
 #
 # R2 (item 2 (b)): a big-step build that timed out was cut short (503 ``bigstep_time_cut``) only
 # when its waits took more than max(1 s, 5 % of the timeout).
+
 
 def test_r3_a_refused_create_reads_memory_once_and_never_waits(monkeypatch):
     """The server's own re-reads before refusing a create are gone (decision 3): one relief

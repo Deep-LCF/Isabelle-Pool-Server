@@ -35,10 +35,9 @@ from .support import Api
 pytestmark = pytest.mark.heavy  # runs an isabelle build
 
 NAME = "Kill_Build_Live"
-TEXT = (f"theory {NAME} imports Main begin\n"
-        'lemma kill_build_loop: "False"\n'
-        "  by (rule ccontr)+\n"
-        "end\n")
+TEXT = (
+    f'theory {NAME} imports Main begin\nlemma kill_build_loop: "False"\n  by (rule ccontr)+\nend\n'
+)
 FIND_S = 300.0  # how long the test looks for the build's prover
 RUN_S = 8.0  # how long the prover runs before the kill (past its heap load, in the loop)
 EVENTS = Path("/sys/fs/cgroup/memory.events")
@@ -62,7 +61,11 @@ def _build_provers() -> Dict[int, str]:
     out: Dict[int, str] = {}
     for proc in psutil.process_iter(["name", "environ", "cmdline"]):
         env = proc.info.get("environ")
-        if proc.info.get("name") != "poly" or not isinstance(env, dict) or BUILD_MARK_KEY not in env:
+        if (
+            proc.info.get("name") != "poly"
+            or not isinstance(env, dict)
+            or BUILD_MARK_KEY not in env
+        ):
             continue
         if "ML_Statistics.monitor" in " ".join(proc.info.get("cmdline") or []):
             continue
@@ -84,8 +87,13 @@ def test_a_build_whose_prover_is_killed_answers_by_its_exit_code(api: Api) -> No
 
     def post() -> None:
         try:
-            answer.append(api.http.post("/api/v1/sessions/bigstep", timeout=900, json={
-                "theory_name": NAME, "theory": TEXT, "field": "HOL", "timeout": 600}))
+            answer.append(
+                api.http.post(
+                    "/api/v1/sessions/bigstep",
+                    timeout=900,
+                    json={"theory_name": NAME, "theory": TEXT, "field": "HOL", "timeout": 600},
+                )
+            )
         except Exception as exc:  # pylint: disable=broad-exception-caught
             answer.append(exc)
 
@@ -101,7 +109,9 @@ def test_a_build_whose_prover_is_killed_answers_by_its_exit_code(api: Api) -> No
         else:
             time.sleep(0.5)
     assert pid is not None and mark is not None, (
-        f"no build prover found in {FIND_S:.0f} s", answer[:1])
+        f"no build prover found in {FIND_S:.0f} s",
+        answer[:1],
+    )
     assert pid in process_tree.marked(BUILD_MARK_KEY, mark)  # the build's own process
     seen = time.monotonic()
     while time.monotonic() - seen < RUN_S * 3 and _cpu_s(pid) < RUN_S:
@@ -115,8 +125,10 @@ def test_a_build_whose_prover_is_killed_answers_by_its_exit_code(api: Api) -> No
     assert not isinstance(r, Exception), repr(r)
     body = r.json()
     oom_after = _oom_kills()
-    print(f"\nbuild prover pid={pid} found {seen - started:.1f} s after the request, killed "
-          f"after {cpu:.1f} s of CPU; answer {time.monotonic() - killed_at:.1f} s after the kill")
+    print(
+        f"\nbuild prover pid={pid} found {seen - started:.1f} s after the request, killed "
+        f"after {cpu:.1f} s of CPU; answer {time.monotonic() - killed_at:.1f} s after the kill"
+    )
     print(f"oom_kill before={oom_before} after={oom_after}")
     print("answer:", r.status_code, json.dumps(body)[:2000])
     assert oom_before == oom_after  # a kill by hand is no OOM kill

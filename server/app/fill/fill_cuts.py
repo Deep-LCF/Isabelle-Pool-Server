@@ -42,8 +42,13 @@ def close_rows(job: Any, why: Optional[str] = None, by: Optional[Enum] = None) -
     if why is None and not getattr(job, "stopping", False):  # a stop sets it once its steps left
         job.status = "error" if job.error else "cancelled" if job.cancelled else "done"
     if why is None:
-        why = (f"not tried: the job stopped ({job.error})" if job.error and job.cancelled
-               else "cancelled before this sorry was tried" if job.cancelled else None)
+        why = (
+            f"not tried: the job stopped ({job.error})"
+            if job.error and job.cancelled
+            else "cancelled before this sorry was tried"
+            if job.cancelled
+            else None
+        )
         by = cut_by(job) if why is not None else None
     if not job.splits_closed:  # a cancel or an error came first: close each split row
         for r in job.results:

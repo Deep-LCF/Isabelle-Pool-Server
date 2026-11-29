@@ -10,9 +10,7 @@ import pytest
 
 from server.app.core import process_tree, procfs
 from server.app.memory import memory_monitor as mm
-
 from tests.fakes.processes import Proc, install
-
 
 # Tests for the Phase 2/3 audit fixes (server code audit, internal working notes).
 #
@@ -30,7 +28,7 @@ def test_memory_monitor_subtracts_inactive_file(tmp_path, monkeypatch):
     current = tmp_path / "memory.current"
     stat = tmp_path / "memory.stat"
     limit = tmp_path / "memory.max"
-    current.write_text(str(8 * 1024**3))          # 8 GiB charged
+    current.write_text(str(8 * 1024**3))  # 8 GiB charged
     stat.write_text("anon 1024\ninactive_file 2147483648\nactive_file 99\n")  # 2 GiB cache
     limit.write_text(str(16 * 1024**3))
 
@@ -118,9 +116,7 @@ def test_host_meminfo_fallback_when_no_cgroup(tmp_path, monkeypatch):
     """No cgroup files: used = MemTotal - MemAvailable, limit = MemTotal."""
     _absent_all(monkeypatch, tmp_path)
     total_kb, avail_kb = 32 * 1024 * 1024, 20 * 1024 * 1024  # 32 GiB / 20 GiB
-    monkeypatch.setattr(
-        procfs, "MEMINFO", str(_meminfo(tmp_path, total_kb, avail_kb))
-    )
+    monkeypatch.setattr(procfs, "MEMINFO", str(_meminfo(tmp_path, total_kb, avail_kb)))
     snap = mm.MemoryMonitor().read()
     assert snap.used_bytes == (total_kb - avail_kb) * 1024
     assert snap.limit_bytes == total_kb * 1024
@@ -153,9 +149,7 @@ def test_nothing_readable_degrades_to_fallback(tmp_path, monkeypatch):
 def test_meminfo_missing_available_field_is_not_host_source(tmp_path, monkeypatch):
     _absent_all(monkeypatch, tmp_path)
     path = tmp_path / "meminfo"
-    path.write_text(
-        "MemTotal:  1000 kB\nMemFree:   10 kB\n"
-    )  # old kernels: no MemAvailable
+    path.write_text("MemTotal:  1000 kB\nMemFree:   10 kB\n")  # old kernels: no MemAvailable
     monkeypatch.setattr(procfs, "MEMINFO", str(path))
     snap = mm.MemoryMonitor().read()
     assert snap.source == mm.SOURCE_FALLBACK
@@ -185,15 +179,18 @@ def test_rss_of_one_process(monkeypatch):
 
 
 def test_rss_tree_sums_descendants_and_flags_dead_roots(monkeypatch):
-    install(monkeypatch, {
-        1: Proc(0, "init", rss=100 * 1024),
-        10: Proc(1, "poly", rss=1000 * 1024),  # session A
-        11: Proc(10, "bash", rss=300 * 1024),  # sledgehammer wrapper under A
-        12: Proc(11, "eprover (x)", rss=500 * 1024),  # ATP under the wrapper
-        20: Proc(1, "poly", rss=2000 * 1024),  # session B, no children
-        30: Proc(1, "java", rss=700 * 1024),  # unrelated
-        40: Proc(1, "poly", status="zombie"),  # an ended prover not yet collected
-    })
+    install(
+        monkeypatch,
+        {
+            1: Proc(0, "init", rss=100 * 1024),
+            10: Proc(1, "poly", rss=1000 * 1024),  # session A
+            11: Proc(10, "bash", rss=300 * 1024),  # sledgehammer wrapper under A
+            12: Proc(11, "eprover (x)", rss=500 * 1024),  # ATP under the wrapper
+            20: Proc(1, "poly", rss=2000 * 1024),  # session B, no children
+            30: Proc(1, "java", rss=700 * 1024),  # unrelated
+            40: Proc(1, "poly", status="zombie"),  # an ended prover not yet collected
+        },
+    )
     out = mm.rss_tree([10, 20, 40, 99])
     assert out[10] == (1000 + 300 + 500) * 1024
     assert out[20] == 2000 * 1024
@@ -203,9 +200,7 @@ def test_rss_tree_sums_descendants_and_flags_dead_roots(monkeypatch):
 
 
 def _snap(used_mb, limit_mb):
-    return mm.MemorySnapshot(
-        used_bytes=int(used_mb * 1024**2), limit_bytes=int(limit_mb * 1024**2)
-    )
+    return mm.MemorySnapshot(used_bytes=int(used_mb * 1024**2), limit_bytes=int(limit_mb * 1024**2))
 
 
 def test_state_tiers():
@@ -216,9 +211,7 @@ def test_state_tiers():
     assert monitor.state_for(_snap(1000, 10000)) == mm.STATE_OK
     assert monitor.state_for(_snap(7500, 10000)) == mm.STATE_WARNING
     assert monitor.state_for(_snap(9000, 10000)) == mm.STATE_CRITICAL  # over 85 %
-    assert (
-        monitor.state_for(_snap(9600, 10000)) == mm.STATE_CRITICAL
-    )  # < 512 MB available
+    assert monitor.state_for(_snap(9600, 10000)) == mm.STATE_CRITICAL  # < 512 MB available
 
 
 def test_read_caches_snapshot_and_state(tmp_path, monkeypatch):

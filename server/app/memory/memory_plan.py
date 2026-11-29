@@ -47,7 +47,9 @@ REFUSED_HOST_FLOOR = "host_floor"
 REFUSED_MEMORY = "memory"
 
 RELIEF_WHY = "the server closed it under memory pressure: it was idle and unleased"
-POOL_WHY = "the server closed it to make room in the pool for a new session: it was idle and unleased"
+POOL_WHY = (
+    "the server closed it to make room in the pool for a new session: it was idle and unleased"
+)
 
 
 def size_bytes(session: Any) -> int:
@@ -66,8 +68,9 @@ def _idle_in_order(host: MemoryHost) -> Tuple[List[Tuple[Any, int]], int]:
     return sorted(idle, key=lambda p: p[1], reverse=True), excess
 
 
-def _floor_holds(host: MemoryHost, snap: Optional[MemorySnapshot],
-                 idle: List[Tuple[Any, int]]) -> bool:
+def _floor_holds(
+    host: MemoryHost, snap: Optional[MemorySnapshot], idle: List[Tuple[Any, int]]
+) -> bool:
     """The host itself is under the available floor (other processes' memory) and the idle
     sessions' memory cannot lift it: no IPS session is closed for it."""
     floor = int(host.memory.min_available_bytes)
@@ -122,8 +125,9 @@ def relieve(manager: MemoryHost, where: str, purpose: str) -> Tuple[MemorySnapsh
         return _relieve(manager, where, purpose)
 
 
-def relieve_unless_running(manager: MemoryHost, where: str,
-                           purpose: str) -> Optional[MemorySnapshot]:
+def relieve_unless_running(
+    manager: MemoryHost, where: str, purpose: str
+) -> Optional[MemorySnapshot]:
     """The sweep's relief: skipped (None) while another relief or admission runs, which reads
     after each of its closes and stops at the same reading; else ``relieve``'s last reading.
     Synchronous."""
@@ -149,8 +153,10 @@ def _relieve(manager: MemoryHost, where: str, purpose: str) -> Tuple[MemorySnaps
             return snap, True
     idle, _excess = _idle_in_order(manager)
     if _floor_holds(manager, snap, idle):
-        logger.warning("relief: the host is under its floor for memory others hold; nothing "
-                       "closed where=%s", where)
+        logger.warning(
+            "relief: the host is under its floor for memory others hold; nothing closed where=%s",
+            where,
+        )
         return snap, False
     for sid, size in idle:
         before = snap
@@ -161,12 +167,20 @@ def _relieve(manager: MemoryHost, where: str, purpose: str) -> Tuple[MemorySnaps
                 break
             continue
         snap = manager.memory.read()
-        safety_net.record("relief", session_id=str(sid), purpose=purpose,
-                          size_mb=round(size / (1024.0 * 1024.0), 1),
-                          pressure_pct_before=round(before.pressure_pct, 1),
-                          pressure_pct_after=round(snap.pressure_pct, 1))
-        logger.warning("relief closed an idle session pressure=%.1f%% -> %.1f%% where=%s",
-                       before.pressure_pct, snap.pressure_pct, where)
+        safety_net.record(
+            "relief",
+            session_id=str(sid),
+            purpose=purpose,
+            size_mb=round(size / (1024.0 * 1024.0), 1),
+            pressure_pct_before=round(before.pressure_pct, 1),
+            pressure_pct_after=round(snap.pressure_pct, 1),
+        )
+        logger.warning(
+            "relief closed an idle session pressure=%.1f%% -> %.1f%% where=%s",
+            before.pressure_pct,
+            snap.pressure_pct,
+            where,
+        )
         if failed is not None or manager.memory.can_admit(snap):
             break
     return snap, manager.memory.can_admit(snap)
@@ -181,7 +195,8 @@ def _make_room(manager: MemoryHost, where: str) -> None:
         raise PoolExhausted(
             f"Session pool is full ({manager.pool_size} sessions) and all sessions are actively "
             f"processing requests or leased; nothing was created. Whether a retry helps is "
-            f"unknown: the caller decides (or raises ISABELLE_POOL_SIZE).")
+            f"unknown: the caller decides (or raises ISABELLE_POOL_SIZE)."
+        )
     for sid, _size in idle:
         if manager.pool_excess() <= 0:
             return
@@ -194,7 +209,8 @@ def _make_room(manager: MemoryHost, where: str) -> None:
         raise PoolExhausted(
             f"Session pool is full ({manager.pool_size} sessions): the idle sessions could not "
             f"all be closed; nothing was created. Whether a retry helps is unknown: the caller "
-            f"decides.")
+            f"decides."
+        )
     logger.debug("pool room made where=%s", where)
 
 

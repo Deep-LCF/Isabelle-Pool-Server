@@ -3,24 +3,29 @@ from __future__ import annotations
 import os
 import sys
 import uuid
-from typing import List, Optional
 from pathlib import Path
+from typing import List, Optional
 
 
 class Success:
     msg: str
     data: str | dict | None = None
+
     def __init__(self, msg: str, data: str | dict | None = None) -> None:
         self.msg = msg
         self.data = data
 
+
 class Failure:
     err: str
+
     def __init__(self, err: str) -> None:
         self.err = err
 
 
-DIR_ROOT = (Path(__file__).resolve().parents[2] / "repl").resolve()  # the Isabelle component, server/repl
+DIR_ROOT = (
+    Path(__file__).resolve().parents[2] / "repl"
+).resolve()  # the Isabelle component, server/repl
 thys_pool_dir = DIR_ROOT / "thys"
 default_filepath = thys_pool_dir / "init.thy"
 

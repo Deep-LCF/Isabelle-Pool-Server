@@ -1,16 +1,17 @@
 """Pure response-shaping helpers shared by the v1 route modules (no I/O)."""
+
 from typing import Any, Optional
 
 from server.app.core.config import Server
 from server.app.core.logging import get_logger
 from server.app.smallstep.unicode_normaliser import normalise_for_isabelle
 
+from .schemas.heap_models import HeapEntryResponse
 from .schemas.positional_models import (
     CommandRange,
     LocatedCommand,
     Position,
 )
-from .schemas.heap_models import HeapEntryResponse
 
 logger = get_logger(__name__)
 

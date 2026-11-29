@@ -21,11 +21,14 @@ def _probe(var: str) -> str:
 
 
 def test_no_server_variable_expands_on_small_step_or_big_step(
-        second_server: Callable[..., Api]) -> None:
+    second_server: Callable[..., Api],
+) -> None:
     tag = uuid.uuid4().hex[:12]
-    values = {"ISABELLE_IPS_ENV_PROBE": f"ipsI{tag}",   # an IPS setting: stdin only
-              "IPS_ENV_PROBE_SECRET": f"ipsS{tag}",     # any other variable: withheld
-              "ISABELLE_ADMIN_TOKEN": f"ipsA{tag}"}
+    values = {
+        "ISABELLE_IPS_ENV_PROBE": f"ipsI{tag}",  # an IPS setting: stdin only
+        "IPS_ENV_PROBE_SECRET": f"ipsS{tag}",  # any other variable: withheld
+        "ISABELLE_ADMIN_TOKEN": f"ipsA{tag}",
+    }
     srv = second_server(**values)
     with srv.session(label="live-env") as s:
         s.enter("Env_Probe")
@@ -35,9 +38,15 @@ def test_no_server_variable_expands_on_small_step_or_big_step(
             assert value not in r.text, (var, r.text[:500])
     for n, (var, value) in enumerate(values.items()):
         name = f"Env_Big{n}"
-        big = srv.http.post("/api/v1/sessions/bigstep", timeout=600,
-                            json={"theory_name": name, "field": "HOL",
-                                  "theory": f"theory {name} imports Main begin\n{_probe(var)}\nend\n"})
+        big = srv.http.post(
+            "/api/v1/sessions/bigstep",
+            timeout=600,
+            json={
+                "theory_name": name,
+                "field": "HOL",
+                "theory": f"theory {name} imports Main begin\n{_probe(var)}\nend\n",
+            },
+        )
         assert big.status_code == 200, big.text[:300]
         assert value not in big.text, (var, big.text[-800:])
 

@@ -45,9 +45,12 @@ def test_comment_and_multi_command_steps_answer_as_before(api: Api) -> None:
     with api.session(label="live-r35-ok") as s:
         s.enter("R35_Ok")
         assert s.command(CLOSED).get("success") is True
-        for text in ('(* a note *)', '\\<comment> \\<open>a formal note\\<close>',
-                     '(* lead *) lemma c3: "True" by simp',
-                     'lemma m1: "True" by simp\nlemma m2: "True" by simp'):
+        for text in (
+            "(* a note *)",
+            "\\<comment> \\<open>a formal note\\<close>",
+            '(* lead *) lemma c3: "True" by simp',
+            'lemma m1: "True" by simp\nlemma m2: "True" by simp',
+        ):
             r = s.post("commands", {"command": text, "timeout": 30}).json()
             assert r.get("success") is True, (text, r)
             assert not [m for m in r.get("messages") or [] if m.get("sev") == "error"], (text, r)

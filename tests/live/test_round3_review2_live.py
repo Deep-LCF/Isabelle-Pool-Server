@@ -18,8 +18,10 @@ import pytest
 
 from .support import MAIN_URL, Api, LiveSession
 
-FAILING_DOC = ('theory R3W_Doc imports Main begin\nlemma ok: "True" by simp\n'
-               'lemma z: "False" by simp\nlemma ok2: "True" by simp\nend\n')
+FAILING_DOC = (
+    'theory R3W_Doc imports Main begin\nlemma ok: "True" by simp\n'
+    'lemma z: "False" by simp\nlemma ok2: "True" by simp\nend\n'
+)
 
 
 @pytest.fixture
@@ -61,8 +63,7 @@ def test_ir41_permissive_control(permissive: LiveSession) -> None:
     assert "lemma ok2" in _source(permissive)
 
 
-TAIL = ('theory R3W_Tail imports Main begin\nlemma d1: "True" by simp\n'
-        'lemma foo: "True" by simp (*')
+TAIL = 'theory R3W_Tail imports Main begin\nlemma d1: "True" by simp\nlemma foo: "True" by simp (*'
 OPEN = 'lemma foo: "True" by simp (*'
 Z = 'lemma z: "(2::nat) = 3" by simp *)'
 Z_OK6 = 'lemma z: "(2::nat) = 3" by simp *) lemma ok6: "True" by simp'
@@ -103,9 +104,16 @@ def test_ir40_a_step_inside_an_open_comment_fails_permissive(permissive: LiveSes
     assert not _exists(permissive, "z")
 
 
-@pytest.mark.parametrize("text", ["\n\nlemma c1: True by simp", "   lemma c2: True by simp",
-                                  "(* only a comment *)", 'text \\<open>a cartouche\\<close>'],
-                         ids=["blank_lines", "leading_spaces", "comment", "cartouche"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "\n\nlemma c1: True by simp",
+        "   lemma c2: True by simp",
+        "(* only a comment *)",
+        "text \\<open>a cartouche\\<close>",
+    ],
+    ids=["blank_lines", "leading_spaces", "comment", "cartouche"],
+)
 def test_ir40_steps_at_a_token_boundary_still_pass(strict: LiveSession, text: str) -> None:
     strict.enter("R3W_Bound")
     assert _step(strict, 'lemma b0: "True" by simp')["success"] is True
@@ -125,9 +133,14 @@ def test_ir40_a_chunk_inside_an_open_comment_says_why(permissive: LiveSession) -
     assert _source(permissive) == before  # a failed chunk is discarded in both modes
 
 
-@pytest.mark.parametrize("text", ['lemma "(2::nat) = 3" sorry\nlemma y: "False" by simp',
-                                  'lemma o1: "False" oops\nlemma y2: "False" by simp'],
-                         ids=["sorry", "oops"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        'lemma "(2::nat) = 3" sorry\nlemma y: "False" by simp',
+        'lemma o1: "False" oops\nlemma y2: "False" by simp',
+    ],
+    ids=["sorry", "oops"],
+)
 def test_ir45_a_failed_permissive_step_keeps_its_flags(permissive: LiveSession, text: str) -> None:
     permissive.enter("R3W_Flags")
     body = _step(permissive, text)
@@ -135,8 +148,9 @@ def test_ir45_a_failed_permissive_step_keeps_its_flags(permissive: LiveSession, 
     assert body["success"] is False and body["used_sorry"] is True, body
 
 
-FAILED_DOC = ('theory R3W_Failed imports Main begin\nlemma f1: "False" by simp\n'
-              'lemma ok: "True" by simp\n')
+FAILED_DOC = (
+    'theory R3W_Failed imports Main begin\nlemma f1: "False" by simp\nlemma ok: "True" by simp\n'
+)
 
 
 def test_ir44_a_fact_on_a_failed_proof_says_why_permissive(permissive: LiveSession) -> None:
@@ -166,7 +180,7 @@ def test_ir60_a_timed_out_step_after_a_sorry_has_no_flags(permissive: LiveSessio
 
 
 def test_ir60_a_step_after_end_has_no_flags(permissive: LiveSession) -> None:
-    doc = ('theory R3W_End imports Main begin\n' + SORRY_A + '\nend\n')
+    doc = "theory R3W_End imports Main begin\n" + SORRY_A + "\nend\n"
     assert permissive.document(doc, timeout=60).status_code == 200
     body = _step(permissive, 'lemma c: "True" by simp')
     print("\npermissive after end ->", {k: body.get(k) for k in ("success", "used_sorry", "error")})
@@ -182,10 +196,15 @@ def test_ir60_strict_control(strict: LiveSession) -> None:
 
 
 def test_ir44_the_strict_refusal_has_no_here_symbol(strict: LiveSession) -> None:
-    assert strict.document(FAILED_DOC.replace("R3W_Failed", "R3W_FailedS"),
-                           timeout=60).json()["success"] is False
-    r = strict.post("commands", {"command": 'lemma g: "(2::nat) = 3" using f1 by simp',
-                                 "timeout": 60})
+    assert (
+        strict.document(FAILED_DOC.replace("R3W_Failed", "R3W_FailedS"), timeout=60).json()[
+            "success"
+        ]
+        is False
+    )
+    r = strict.post(
+        "commands", {"command": 'lemma g: "(2::nat) = 3" using f1 by simp', "timeout": 60}
+    )
     body = r.json()
     assert body["success"] is False and "rests on a proof that failed" in body["error"], body
     assert "⌂" not in body["error"] and [x["fact"] for x in body["failed_proofs"]] == ["g"]

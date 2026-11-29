@@ -120,7 +120,9 @@ class Jcmd:
     def __init__(self, isabelle: Path, pid: int):
         jdk = subprocess.run(
             [str(isabelle), "getenv", "-b", "ISABELLE_JDK_HOME"],
-            capture_output=True, text=True, check=True,
+            capture_output=True,
+            text=True,
+            check=True,
         ).stdout.strip()
         self.jcmd = str(Path(jdk) / "bin" / "jcmd")
         self.pid = pid
@@ -128,7 +130,10 @@ class Jcmd:
     def run(self, *args: str) -> str:
         return subprocess.run(
             [self.jcmd, str(self.pid), *args],
-            capture_output=True, text=True, check=True, timeout=300,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=300,
         ).stdout
 
     def histogram(self) -> Dict[str, int]:
@@ -188,7 +193,8 @@ class Probe:
         prover starts)."""
         args = (True, False, 10, self._jlist(theories), field, self._jlist([]))
         return self.jvm.repl.ReplBackendGateway.get_repl_backend_tagged(
-            tag or f"leak-probe-{self.seq}", *args)
+            tag or f"leak-probe-{self.seq}", *args
+        )
 
     def _reap(self) -> None:
         """The server's sweep: the registry forgets the backends that ended (and stops any
@@ -299,8 +305,9 @@ def _retains(m: Dict[str, Any], base: Dict[str, Any]) -> bool:
     return m["poly"] > 0 or any(m[k] > base[k] for k in RETAINED)
 
 
-def run(cycles: int, scenarios: List[str], lemmas: int, settle: float,
-        drain: float = 0.0) -> Dict[str, Any]:
+def run(
+    cycles: int, scenarios: List[str], lemmas: int, settle: float, drain: float = 0.0
+) -> Dict[str, Any]:
     """`drain` > 0: after the last cycle, if anything is retained, measure again
     every 5 s for up to `drain` s (report["drained"]): a session held by a pending
     timer is released when it fires; a leaked one never is."""
@@ -309,7 +316,9 @@ def run(cycles: int, scenarios: List[str], lemmas: int, settle: float,
         probe = Probe(Path(d))
         report: Dict[str, Any] = {
             "java_pid": probe.java_pid,
-            "cycles": cycles, "lemmas": lemmas, "steps": [],
+            "cycles": cycles,
+            "lemmas": lemmas,
+            "steps": [],
         }
         try:
             probe.cycle("normal")  # warm up: classes loaded, HOL heap mapped once
@@ -321,8 +330,12 @@ def run(cycles: int, scenarios: List[str], lemmas: int, settle: float,
                     t0 = time.time()
                     step = probe.cycle(scenario)
                     time.sleep(settle)
-                    step.update(scenario=scenario, cycle=i + 1,
-                                seconds=round(time.time() - t0, 1), **probe.measure())
+                    step.update(
+                        scenario=scenario,
+                        cycle=i + 1,
+                        seconds=round(time.time() - t0, 1),
+                        **probe.measure(),
+                    )
                     report["steps"].append(step)
                     print(json.dumps(step), flush=True)
             report["fatal_error"] = probe.jvm.repl.ReplBackendGateway.fatal_error()
@@ -344,8 +357,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--cycles", type=int, default=5)
     ap.add_argument("--scenarios", default=",".join(SCENARIOS))
     ap.add_argument("--lemmas", type=int, default=200)
-    ap.add_argument("--settle", type=float, default=3.0,
-                    help="seconds to wait after a cycle before measuring")
+    ap.add_argument(
+        "--settle", type=float, default=3.0, help="seconds to wait after a cycle before measuring"
+    )
     ap.add_argument("--out", type=Path)
     args = ap.parse_args(argv)
     report = run(args.cycles, args.scenarios.split(","), args.lemmas, args.settle)

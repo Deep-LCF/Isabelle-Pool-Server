@@ -12,15 +12,14 @@ without them. The backend answers from Isabelle's own import graph
 from __future__ import annotations
 
 import concurrent.futures
-
 from typing import Any, List, Optional, Protocol, Sequence
 
 from server.app.core import budgets
 from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import HeaderFailed, HeaderTimedOut, Refused, Retry, SessionError, State
-from server.app.smallstep.success_checker import step_flags
 from server.app.gateway.threaded_backend import ThreadedBackend
+from server.app.smallstep.success_checker import step_flags
 
 logger = get_logger(__name__)
 
@@ -56,14 +55,15 @@ def uncovered_imports(session: _BackendHolder, imports: Sequence[str]) -> List[s
         started = not fut.cancel()  # a job that never started will not run
         logger.warning(
             "import coverage not judged in time (enter_theory proceeds) session=%s "
-            "imports=%s job=%s", getattr(session, "session_id", None), wanted,
-            "running" if started else "cancelled before it started")
+            "imports=%s job=%s",
+            getattr(session, "session_id", None),
+            wanted,
+            "running" if started else "cancelled before it started",
+        )
         return []
     lines = [line for line in str(out or "").split("\n") if line.strip()]
     for line in lines:
-        if line.startswith(
-            UNJUDGED_PREFIX
-        ):  # fail-open: visible in the log
+        if line.startswith(UNJUDGED_PREFIX):  # fail-open: visible in the log
             logger.warning(
                 "import coverage not judged (enter_theory proceeds) session=%s "
                 "theories=%s imports=%s: %s",
@@ -101,17 +101,28 @@ def as_header_failed(exc: SessionError, reset: bool = False) -> SessionError:
     if not is_header_failure(exc):
         return exc
     if exc.timed_out:  # its own budget expired: the step was undone, not refused
-        undone = ("the load reset the document first, so it is empty now" if reset else
-                  "the header was rolled back, so no theory is begun")
-        return HeaderTimedOut(f"{msg}; {undone}: retry with a larger timeout",
-                              State.RESET if reset else State.ROLLED_BACK)
+        undone = (
+            "the load reset the document first, so it is empty now"
+            if reset
+            else "the header was rolled back, so no theory is begun"
+        )
+        return HeaderTimedOut(
+            f"{msg}; {undone}: retry with a larger timeout",
+            State.RESET if reset else State.ROLLED_BACK,
+        )
     if reset:  # a document load reset the document before its header failed
-        return HeaderFailed(error=f"{msg}; the load reset the document first, so it is empty now: "
-                                  "send the load again with corrected imports",
-                            execution_time=exc.execution_time, state=State.RESET)
+        return HeaderFailed(
+            error=f"{msg}; the load reset the document first, so it is empty now: "
+            "send the load again with corrected imports",
+            execution_time=exc.execution_time,
+            state=State.RESET,
+        )
     return HeaderFailed(  # the backend inserts nothing for a rejected header
         error=f"{msg}; the theory is entered but not begun: call enter_theory again with "
-              "corrected imports", execution_time=exc.execution_time, state=State.UNCHANGED)
+        "corrected imports",
+        execution_time=exc.execution_time,
+        state=State.UNCHANGED,
+    )
 
 
 def begun_with(session: Any, thy_name: str, header: str, timeout: Optional[float]) -> bool:
@@ -126,7 +137,13 @@ def begun_with(session: Any, thy_name: str, header: str, timeout: Optional[float
         return False
     if text == header.strip():
         return True
-    raise Refused(409, "theory_already_begun", f"theory {thy_name} already holds text, so no theory "
-                  "header can begin it again; nothing was inserted: load a document (PUT …/document) "
-                  "to replace it, call enter_theory without imports to continue it, or open a new "
-                  "session", State.UNCHANGED, Retry.CHANGE_INPUT)
+    raise Refused(
+        409,
+        "theory_already_begun",
+        f"theory {thy_name} already holds text, so no theory "
+        "header can begin it again; nothing was inserted: load a document (PUT …/document) "
+        "to replace it, call enter_theory without imports to continue it, or open a new "
+        "session",
+        State.UNCHANGED,
+        Retry.CHANGE_INPUT,
+    )

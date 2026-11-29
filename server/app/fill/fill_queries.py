@@ -44,7 +44,8 @@ class FillQueries:
         ``isar``: ask for a structured Isar proof (``isar_proofs = true``). Every fact that
         rests on sorry is left out of sledgehammer's facts (``del:``)."""
         logger.info(
-            "running sledgehammer_at_command index=%s subgoal=%s timeout_s=%s max_proofs=%s isar=%s",
+            "running sledgehammer_at_command index=%s subgoal=%s timeout_s=%s max_proofs=%s "
+            "isar=%s",
             index,
             subgoal,
             timeout_s,
@@ -77,7 +78,11 @@ class FillQueries:
         return parsed
 
     def fill_probe_at_command(
-        self, index: int, subgoal: int = 1, try0_s: int = 5, nitpick_s: int = 0,
+        self,
+        index: int,
+        subgoal: int = 1,
+        try0_s: int = 5,
+        nitpick_s: int = 0,
         http_timeout: Optional[float] = None,
     ) -> Dict[str, Any]:
         """The fill job's probe before the hammer: ``{ok, subgoals,
@@ -85,11 +90,17 @@ class FillQueries:
         the cheap methods proves the goal, the goal's top connective and how
         many leaves `intro conjI impI allI ballI iffI` would make of it, and
         nitpick's verdict when try0 failed and ``nitpick_s`` > 0."""
-        logger.info("running fill_probe_at_command index=%s subgoal=%s try0_s=%s nitpick_s=%s",
-                    index, subgoal, try0_s, nitpick_s)
+        logger.info(
+            "running fill_probe_at_command index=%s subgoal=%s try0_s=%s nitpick_s=%s",
+            index,
+            subgoal,
+            try0_s,
+            nitpick_s,
+        )
         result = self.session.backend_call(
             lambda: self.session.backend.raw.fill_probe_at_command(
-                int(index), int(subgoal), int(try0_s), int(nitpick_s)),
+                int(index), int(subgoal), int(try0_s), int(nitpick_s)
+            ),
             timeout=http_timeout or budgets.fill_probe_wait_s(try0_s, nitpick_s),
         )
         try:
@@ -101,9 +112,9 @@ class FillQueries:
         parsed.setdefault("subgoals", -1)
         return parsed
 
-
-    def fill_check_at_command(self, index: int, text: str, check_s: int = 10,
-                              http_timeout: Optional[float] = None) -> Dict[str, Any]:
+    def fill_check_at_command(
+        self, index: int, text: str, check_s: int = 10, http_timeout: Optional[float] = None
+    ) -> Dict[str, Any]:
         """The fill job's check of a proof it found: ``text`` replayed at the state of the command
         with report index ``index`` (the target's host), on a goal of its own, and Isabelle's
         oracles of the theorem it closes read. ``{checked, skip_proof, oracles, rests_on, error}``
@@ -112,8 +123,9 @@ class FillQueries:
         proof."""
         logger.info("running fill_check_at_command index=%s check_s=%s", index, check_s)
         result = self.session.backend_call(
-            lambda: self.session.backend.raw.fill_check_at_command(int(index), str(text),
-                                                                  int(check_s)),
+            lambda: self.session.backend.raw.fill_check_at_command(
+                int(index), str(text), int(check_s)
+            ),
             timeout=http_timeout or backend_waits.fill_check_wait_s(check_s),
         )
         try:
@@ -121,10 +133,14 @@ class FillQueries:
         except (ValueError, TypeError):
             parsed = None
         if not isinstance(parsed, dict):
-            return {"checked": False, "skip_proof": False, "oracles": [], "rests_on": [],
-                    "error": "unparseable backend reply"}
+            return {
+                "checked": False,
+                "skip_proof": False,
+                "oracles": [],
+                "rests_on": [],
+                "error": "unparseable backend reply",
+            }
         return parsed
-
 
     def fact_records(self, budget_s: float, http_timeout: Optional[float] = None) -> Dict[str, Any]:
         """Isabelle's record of every fact the theory stores (the fill job's final check), read

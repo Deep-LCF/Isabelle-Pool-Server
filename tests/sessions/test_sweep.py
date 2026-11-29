@@ -25,15 +25,15 @@ from server.app.gateway.backend_reaper import BackendReaper
 from server.app.memory import memory_plan
 from server.app.sessions.session_manager import SessionManager  # noqa: E402
 from server.app.smallstep.session import SessionStatus
-
-from tests.fill import test_fill_isolation as tir  # noqa: E402
 from tests.fakes.processes import install
+from tests.fill import test_fill_isolation as tir  # noqa: E402
 from tests.memory.test_memory_api import api  # noqa: E402,F401  (fixture)
 from tests.memory.test_session_memory import _manager_with, _session, _stats
 
 
 class _IdleSession:
     """Just what the sweep reads: status, leased, is_idle, last_activity, field."""
+
     status = SessionStatus.ACTIVE
     leased = False
     lease_id = None
@@ -137,8 +137,11 @@ async def _run_off_loop(monkeypatch):
 
     mgr.memory = _Pressured()
     relief_thread = []
-    monkeypatch.setattr(memory_plan, "relieve_unless_running",  # the sweep's relief
-                        lambda pool, where, purpose: relief_thread.append(threading.current_thread()))
+    monkeypatch.setattr(
+        memory_plan,
+        "relieve_unless_running",  # the sweep's relief
+        lambda pool, where, purpose: relief_thread.append(threading.current_thread()),
+    )
 
     class _Gateway:
         pass
@@ -162,7 +165,7 @@ def test_a_full_pools_close_of_an_idle_session_does_not_block_the_event_loop():
     ``memory_plan``), before its own prover starts. That close waits for the backend's exit (the
     prover's kill), so it must run off the event loop: the loop keeps ticking while the idle
     session's backend takes a second to exit, and the create is then admitted."""
-    from tests.gateway.test_prover_reaping import _SlowExitGateway, _manager  # noqa: PLC0415
+    from tests.gateway.test_prover_reaping import _manager, _SlowExitGateway  # noqa: PLC0415
 
     gw = _SlowExitGateway(delay=0.0)  # every backend's exit takes 1 s
     sm = _manager(gw)
@@ -198,7 +201,10 @@ def test_a_full_pools_close_of_an_idle_session_does_not_block_the_event_loop():
 # session under the in-flight request, which then hung. No Isabelle: /proc and the process table
 # are faked.
 
-def test_the_sweep_skips_a_session_in_use_and_still_discards_an_idle_dead_one(tmp_path, monkeypatch):
+
+def test_the_sweep_skips_a_session_in_use_and_still_discards_an_idle_dead_one(
+    tmp_path, monkeypatch
+):
     monkeypatch.setattr(procfs, "PROC_ROOT", str(tmp_path / "proc"))  # no pid exists
     install(monkeypatch, {})
     busy, idle = _session(), _session()
@@ -259,6 +265,7 @@ def test_sweep_interval_tiers():
 #   checks the lease and the operation again under the pool's lock, where ``acquire`` leases, so a
 #   leased session is never closed for memory.
 
+
 def test_shutdown_cancels_the_sweep() -> None:
     sm = SessionManager()
 
@@ -287,8 +294,9 @@ def test_shutdown_cancels_the_sweep() -> None:
 # second fix round, 2026-11-23). Unit-level fakes only: no server, no Isabelle.
 #
 # B1's tests (the release ledger's read) went with the ledger (the replacement round, M1), and the
-# GC pass's (B2, B4 N3/N4) with the GC pass (the memory round, sub-decision ②); the sweep's tier read
-# stays.
+# GC pass's (B2, B4 N3/N4) with the GC pass (the memory round, sub-decision ②); the sweep's tier
+# read stays.
+
 
 class _Tier:
     """A memory monitor whose reading says ``state``; counts its reads and its relief checks."""
@@ -312,8 +320,14 @@ class _Tier:
         return self.state
 
 
-def _idle_pool(monkeypatch: Any, order: List[str], state: str, gc_s: float = 0.0,
-               managed: bool = True, cached: str = "ok") -> Any:
+def _idle_pool(
+    monkeypatch: Any,
+    order: List[str],
+    state: str,
+    gc_s: float = 0.0,
+    managed: bool = True,
+    cached: str = "ok",
+) -> Any:
     sm = SessionManager()
     sm.memory_management_enabled = managed
     sm.memory = _Tier(state, order, cached)
@@ -321,8 +335,11 @@ def _idle_pool(monkeypatch: Any, order: List[str], state: str, gc_s: float = 0.0
         s = tir._session(sm)  # pylint: disable=protected-access
         s.last_activity = time.time() - 5  # idle 5 s
     sm.memory_policy.sample_sessions_rss = lambda: None  # type: ignore[method-assign]
-    monkeypatch.setattr(memory_plan, "relieve_unless_running",  # the sweep's relief
-                        lambda *_a, **_k: order.append("relief"))
+    monkeypatch.setattr(
+        memory_plan,
+        "relieve_unless_running",  # the sweep's relief
+        lambda *_a, **_k: order.append("relief"),
+    )
     sm.gateway = None
     return sm
 
@@ -346,7 +363,7 @@ def test_b3_the_sweep_reads_the_tier_whatever_the_flag(monkeypatch, managed):
 # ---- B3 (MEM5-2; owner Q3 (a)): the relief waits for the GC pass at most its budget -------------
 
 
-# ---- B6 (MEM5-7): the named survivors and records --------------------------------------------------
+# ---- B6 (MEM5-7): the named survivors and records ------------------------------------------------
 
 
 def test_b6_r3c_a_tier_read_that_raises_does_not_stop_the_sweep(monkeypatch):

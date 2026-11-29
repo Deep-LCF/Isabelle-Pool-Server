@@ -14,12 +14,11 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from server.app.automation.sledgehammer_results import SH_PROVED
 from server.app.fill import fill_cuts, fill_ends, fill_final, fill_rows, fill_splits, fill_stages
 from server.app.fill.fill_model import OUTCOME_PENDING, OUTCOME_SKIPPED, _classify_step
 from server.app.fill.fill_patch import build_patch, replacement_for
 from server.app.sorry_check import fill_checks
-from server.app.automation.sledgehammer_results import SH_PROVED
-
 
 
 def row_body(row: Any, running: bool = False) -> Dict[str, Any]:
@@ -38,9 +37,13 @@ def row_body(row: Any, running: bool = False) -> Dict[str, Any]:
         "stage": row.stage,
         "goal": row.goal,
         "shape": row.shape,
-        "split": {"k": row.split_k, "proved": row.split_proved} if row.stage == fill_splits.STAGE_SPLIT else None,
+        "split": {"k": row.split_k, "proved": row.split_proved}
+        if row.stage == fill_splits.STAGE_SPLIT
+        else None,
         "nitpick": row.nitpick or None,
-        "probe_ms": row.probe_ms, **fill_checks.row_fields(row), **row_facts(row),
+        "probe_ms": row.probe_ms,
+        **fill_checks.row_fields(row),
+        **row_facts(row),
         "per_subgoal": [
             {"i": s.subgoal, "outcome": s.outcome, "method": s.method, "ms": s.ms}
             for s in row.per_subgoal
@@ -76,20 +79,36 @@ def remaining_steps(job: Any) -> int:
             continue
         n += max(1, r.subgoals if r.subgoals > 0 else 1)
     if job.status in ("queued", "running"):
-        n += sum(1 for lr in job.leaf_results if lr.outcome == OUTCOME_SKIPPED and lr.reason is None)
+        n += sum(
+            1 for lr in job.leaf_results if lr.outcome == OUTCOME_SKIPPED and lr.reason is None
+        )
     return n
 
 
 def _leaf_rows(job: Any, row: Any, running: bool) -> List[Dict[str, Any]]:
-    keys = ("outcome", "method", "reason", "stage", "goal", "nitpick", "rests_on", "oracles", "confirmed",
-            *ROW_FACTS)
-    return [{"leaf": i, **{k: d[k] for k in keys if k in d}}
-            for i, d in enumerate((fill_rows.shown_row(lr.to_dict(running=running))
-                                   for lr in leaves_of(job, row)), 1)]
+    keys = (
+        "outcome",
+        "method",
+        "reason",
+        "stage",
+        "goal",
+        "nitpick",
+        "rests_on",
+        "oracles",
+        "confirmed",
+        *ROW_FACTS,
+    )
+    return [
+        {"leaf": i, **{k: d[k] for k in keys if k in d}}
+        for i, d in enumerate(
+            (fill_rows.shown_row(lr.to_dict(running=running)) for lr in leaves_of(job, row)), 1
+        )
+    ]
 
 
-def status_body(job: Any, queue_wait_s: float = 0.0,
-                extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def status_body(
+    job: Any, queue_wait_s: float = 0.0, extra: Optional[Dict[str, Any]] = None
+) -> Dict[str, Any]:
     """The job's status body: a row's verdict is its step's
     (``fill_checks``), and ``patched_text`` holds every proof the job kept."""
     patched = job.patched_text()[0]
@@ -102,13 +121,20 @@ def status_body(job: Any, queue_wait_s: float = 0.0,
         rows.append(row)
     body: Dict[str, Any] = {
         "status": job.status,
-        "stopping": bool(getattr(job, "is_stopping", lambda: False)()),  # stopping: ETA 0, no step starts
+        "stopping": bool(
+            getattr(job, "is_stopping", lambda: False)()
+        ),  # stopping: ETA 0, no step starts
         "n": len(job.targets),
         "done": sum(1 for r in job.results if r.outcome != OUTCOME_SKIPPED or over),
         "filled": sum(1 for r in rows if r["outcome"] == SH_PROVED and r["method"]),
         "current": job.current,
-        "pass": 2 if (job.leaf_results or job.split_started  # from the reload on (job text loaded), and
-                      or getattr(job, "final_loaded", False)) else 1,  # from the final load
+        "pass": 2
+        if (
+            job.leaf_results
+            or job.split_started  # from the reload on (job text loaded), and
+            or getattr(job, "final_loaded", False)
+        )
+        else 1,  # from the final load
         "queue_position": job.queue_position,
         "parked": bool(job.parked_reason),
         "parked_reason": job.parked_reason,
@@ -125,7 +151,8 @@ def status_body(job: Any, queue_wait_s: float = 0.0,
         "stages": fill_stages.stage_counts(job.results),
         "parallel": job.parallel,
         "final_check": getattr(job, "final_check", None) or fill_final.provisional(job),
-        "lemmas": job.lemmas,  # one verdict per lemma of patched_text, after the final load (fill_lemmas)
+        # one verdict per lemma of patched_text, after the final load (fill_lemmas)
+        "lemmas": job.lemmas,
     }
     if extra:
         body.update(extra)
@@ -169,16 +196,21 @@ def late_step(job: Any, target: Any, subgoal: int, isar: bool, fut: Any) -> None
         row.subgoals = step.subgoals
     if step.outcome == SH_PROVED and subgoal == 1 and max(row.subgoals, 1) == 1:
         rep = replacement_for(1, [step.method or ""])
-        if (rep is not None and step.checked == rep
-                and not build_patch(_base_text(job, row), [target], {target.index: rep})[1]):
+        if (
+            rep is not None
+            and step.checked == rep
+            and not build_patch(_base_text(job, row), [target], {target.index: rep})[1]
+        ):
             row.outcome, row.replacement, row.cut_by = SH_PROVED, rep, None
             fill_checks.mark_proved(row)
             row.stage = fill_splits.STAGE_ISAR if isar else fill_splits.STAGE_HAMMER
             _reclose_split(job, row)
             fill_final.after_end(job, row)  # past the end rule: no load covered it
             return
-    row.reason = (f"cancelled while this sorry was tried; its last step (subgoal {subgoal}) "
-                  f"answered {step.outcome}" + (f": {step.reason}" if step.reason else ""))
+    row.reason = (
+        f"cancelled while this sorry was tried; its last step (subgoal {subgoal}) "
+        f"answered {step.outcome}" + (f": {step.reason}" if step.reason else "")
+    )
     row.cut_by = fill_cuts.cut_by(job)  # the stop left the row unsettled
     _reclose_split(job, row)
     fill_final.after_end(job, row)
@@ -188,7 +220,9 @@ def _reclose_split(job: Any, row: Any) -> None:
     """A leaf's late result changes its split row: closed again with it."""
     split = fill_splits.split_of(job, row)
     if split is not None:
-        fill_splits.reclose(job, split, fill_cuts.cut_why(job) or "the job ended", fill_cuts.cut_by(job))
+        fill_splits.reclose(
+            job, split, fill_cuts.cut_why(job) or "the job ended", fill_cuts.cut_by(job)
+        )
 
 
 def late_probe(job: Any, row: Any, fut: Any) -> None:

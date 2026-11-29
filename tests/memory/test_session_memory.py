@@ -8,31 +8,31 @@ overlay probe's tests went with the probe: the memory round, sub-decision ④;
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import concurrent.futures
 import threading
 import time
 import uuid
+from types import SimpleNamespace
 
 import pytest
 
-from server.app.core import metrics
-from server.app.core import procfs
-from tests.fakes.processes import Proc, install
-from server.app.smallstep.session import SessionStatus
-from server.app.sessions.session_manager import SessionManager
-from server.app.sessions.session_class import MemoryAwareSession
+from server.app.core import metrics, procfs
 from server.app.memory.session_memory import (
     ProverMemory,
     expiry_fields,
     memory_fields,
-    refresh_memory,
     prover_dead,
+    refresh_memory,
 )
+from server.app.sessions.session_class import MemoryAwareSession
+from server.app.sessions.session_manager import SessionManager
+from server.app.smallstep.session import SessionStatus
+from tests.fakes.processes import Proc, install
 
-HEAP = ("age_ms=0\nsize_heap=521142272\nsize_heap_free_last_GC=519615088\n"
-        "size_heap_free_last_full_GC=0\nfull_GCs=0")
+HEAP = (
+    "age_ms=0\nsize_heap=521142272\nsize_heap_free_last_GC=519615088\n"
+    "size_heap_free_last_full_GC=0\nfull_GCs=0"
+)
 
 
 def _stats(s, pid="4242"):
@@ -160,9 +160,7 @@ def test_start_time_guard_detects_pid_reuse(tmp_path, monkeypatch):
 
 def test_check_prover_dead_uses_phase_when_pid_unknown():
     s = _session()
-    assert (
-        s.prover.check_prover_dead() is False
-    )  # fake backend has no session_phase -> can't tell
+    assert s.prover.check_prover_dead() is False  # fake backend has no session_phase -> can't tell
     s.backend.raw.session_phase = lambda: "Terminated(Process_Result(137))"
     assert s.prover.check_prover_dead() is True and s.prover.ml_phase.startswith("Terminated")
     s.backend.raw.session_phase = lambda: "Ready"
@@ -221,8 +219,9 @@ def test_sweep_sampling_sets_rss_and_discards_dead(tmp_path, monkeypatch):
         d.mkdir(parents=True)
         (d / "stat").write_text(_full_stat(pid, 1))
     monkeypatch.setattr(procfs, "PROC_ROOT", str(root))
-    install(monkeypatch, {100: Proc(1, "poly", rss=1000 * 1024),
-                          200: Proc(1, "poly", rss=2000 * 1024)})
+    install(
+        monkeypatch, {100: Proc(1, "poly", rss=1000 * 1024), 200: Proc(1, "poly", rss=2000 * 1024)}
+    )
     a, b, gone, unknown = _session(), _session(), _session(), _session()
     _stats(a, "100")
     _stats(b, "200")

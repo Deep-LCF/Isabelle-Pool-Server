@@ -7,6 +7,7 @@ only from its own layer and the layers below it; the imports listed under ``igno
 are today's exceptions, each with the change that removes it, and one that matches no import
 fails the gate.
 """
+
 from __future__ import annotations
 
 import subprocess
@@ -49,14 +50,26 @@ def test_the_import_contracts_hold():
     # In a process of its own: Import Linter configures logging (dictConfig), which would
     # disable the server's loggers for the tests after this one.
     run = subprocess.run(
-        [sys.executable, "-c", "import sys; from importlinter.cli import lint_imports; "
-         f"sys.exit(lint_imports(config_filename={str(PYPROJECT)!r}, no_cache=True))"],
-        cwd=ROOT, capture_output=True, text=True, timeout=300, check=False)
+        [
+            sys.executable,
+            "-c",
+            "import sys; from importlinter.cli import lint_imports; "
+            f"sys.exit(lint_imports(config_filename={str(PYPROJECT)!r}, no_cache=True))",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
     assert run.returncode == 0, run.stdout + run.stderr
 
 
 def test_every_product_module_is_in_a_layer():
     layers = _layer_modules()
-    missing = [m for m in _product_modules()
-               if not any(m == layer or m.startswith(layer + ".") for layer in layers)]
+    missing = [
+        m
+        for m in _product_modules()
+        if not any(m == layer or m.startswith(layer + ".") for layer in layers)
+    ]
     assert not missing, f"put each module into its layer in pyproject.toml: {missing}"

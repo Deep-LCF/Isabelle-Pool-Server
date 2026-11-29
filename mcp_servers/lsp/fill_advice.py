@@ -5,9 +5,9 @@ never from the words of ``error`` or ``reason``; so is, per row and leaf, whethe
 what cut its work (``tried``, ``cut_by``).
 
 A row is proved or not by its own step check (``outcome``; ``rests_on`` names the sorried
-theorems its proof used), and ``confirmed`` says whether the final load of patched_text accepted it (false:
-rejected and dropped from patched_text). No row waits on another row. Each lemma of patched_text
-has Isabelle's verdict after that load (``lemmas``: ``proved``, ``rests_on_sorry`` with
+theorems its proof used), and ``confirmed`` says whether the final load of patched_text accepted it
+(false: rejected and dropped from patched_text). No row waits on another row. Each lemma of
+patched_text has Isabelle's verdict after that load (``lemmas``: ``proved``, ``rests_on_sorry`` with
 ``rests_on`` and ``sorry_lines``, ``cannot_be_read`` with Isabelle's ``error``), or ``lemmas:
 null`` when no final load ran (``final_check.cause`` says why)."""
 
@@ -51,38 +51,46 @@ LOAD_TIMED_OUT = (
     "The file's load timed out after this tool's fixed load budget ({budget:g} s, the MCP setting "
     "ISABELLE_MCP_LSP_LOAD_TIMEOUT): no fill job was started, and this is no verdict on the text. "
     "{state}This tool cannot raise that budget: shorten or split the file, or ask whoever runs "
-    "this MCP server to raise ISABELLE_MCP_LSP_LOAD_TIMEOUT.")
+    "this MCP server to raise ISABELLE_MCP_LSP_LOAD_TIMEOUT."
+)
 # ... at critical memory (a timed-out fill POST, or a split pass's reload that timed out)
 LOAD_TIMED_OUT_CRITICAL = (
     "The server's memory was critical when this load ended (memory_state critical): a slow load "
     "can be memory pressure, not the text. " + MEMORY_STATUS + " shows the memory now; nothing "
-    "repeats the call for you.")
+    "repeats the call for you."
+)
 # A job a cancel, a release or a close is stopping: its status stays
 # `running`, with `stopping: true` and an ETA of 0, until its steps have left the session. It
 # runs no new step; the next poll that sees it over has its results.
-STOPPING = ("The job is ending ({why}): the server waits for its last step to leave the file's "
-            "session, and no further sorry is tried. Do not call isabelle_fill_sorries again or "
-            "cancel it again: poll isabelle_fill_status(file_path) until it is over (status "
-            "done, cancelled or error), then read its results and patched_text.")
+STOPPING = (
+    "The job is ending ({why}): the server waits for its last step to leave the file's "
+    "session, and no further sorry is tried. Do not call isabelle_fill_sorries again or "
+    "cancel it again: poll isabelle_fill_status(file_path) until it is over (status "
+    "done, cancelled or error), then read its results and patched_text."
+)
 
 
 # Why the server stopped the job (`stopped_by`) and why its final load of patched_text did not
 # run (`final_check.cause`): fields the server defines once (the LSP reads only fields, never a
 # phrase). Two of their words choose a wording here; any other word
 # gets the plain one.
-MEMORY_ERROR = "memory_error"  # a memory error: whether a new job helps is unknown (no "call again")
+MEMORY_ERROR = (
+    "memory_error"  # a memory error: whether a new job helps is unknown (no "call again")
+)
 BUDGET = "max_total_s"  # the job's max_total_s ran out before the load
 
 # A row the final load of patched_text rejected (``confirmed: false``): dropped from patched_text.
 REJECTED_LINE = (
     "The server's final load of patched_text rejected the proof(s) found for line(s) {lines} "
     "(Isabelle's error is in each row's reason), so they were dropped from patched_text, where "
-    "the `sorry` stays. Prove them by hand.")
+    "the `sorry` stays. Prove them by hand."
+)
 # ... a memory stop with no other line to word it on
 MEMORY_STOP_LINE = (
     "A memory error stopped this job or its final check (memory_error): whether a new fill job "
     "would help is unknown after a memory error: decide from the memory facts "
-    "(isabelle_memory_status()) whether and when to start one; nothing repeats it for you.")
+    "(isabelle_memory_status()) whether and when to start one; nothing repeats it for you."
+)
 # Which memory ran out when a memory end stopped the job (`memory_scope`), said of the job's own
 # work: the status poll that shows it ran nothing, so the common words ("this call",
 # memory_facts.SCOPE_TEXT) are not true here. {work} is the work that ran out, by the fields
@@ -92,12 +100,14 @@ JOB_SCOPE_TEXT = {
         "A prover of this job (its own or a parallel helper's) reached its own memory limit (its "
         "ML heap cap) in {work}, while the server had memory to spare (memory_scope prover_cap): "
         "that work fails again the same way, also once memory frees, so change or split {text} "
-        "({how}) before a new fill job tries it."),
+        "({how}) before a new fill job tries it."
+    ),
     "container": (
         "The prover server as a whole ran out of memory during {work} (memory_scope container): "
         "that work may succeed once memory frees. Read {memory_status} first: its tier (`state`) "
         "says how short memory is now; its `admission` is about a new session or a build. None "
-        "of them says that the job's text fits in memory."),
+        "of them says that the job's text fits in memory."
+    ),
     "gateway": SCOPE_TEXT["gateway"],
 }
 # The work that ran out: one sorry's step (the try0 and nitpick probe, a sledgehammer step), or a
@@ -106,12 +116,14 @@ RAN_OUT_STEP = {
     "work": "a step on one of the job's sorries",
     "text": "the goal of the sorry whose step ran out",
     "how": "smaller steps, one subgoal at a time, intermediate `have` steps, fewer facts or "
-           "smaller terms"}
+    "smaller terms",
+}
 RAN_OUT_LOAD = {
     "work": "a load of the job's whole text, the split pass's reload or the final load of "
-            "patched_text",
+    "patched_text",
     "text": "the theory",
-    "how": "smaller theories, or shorter proofs in it"}
+    "how": "smaller theories, or shorter proofs in it",
+}
 
 # The verdicts of a lemma and of a row's step check: the server's words.
 PROVED = "proved"
@@ -121,56 +133,78 @@ LEMMAS_RESTING = (
     "Lemma(s) still resting on sorry in patched_text, so not proved (Isabelle's record after the "
     "final load, and the `sorry` left in their text): {items}. Prove or fix the theorems each "
     "names (a false lemma makes anything provable) and the lines where a `sorry` is left, then "
-    "{again}")
+    "{again}"
+)
 # `cannot_be_read`, worded by its `cause` (the server's words)
 FAILED_PROOF, UNNAMED, READ_FAILED = "failed_proof", "unnamed", "read_failed"
 LEMMAS_UNREAD = (
     "Lemma(s) whose record cannot be read, so not proved (a proof in each failed): {items}. Fix "
     "that proof (isabelle_diagnostic_messages(file_path) shows it once patched_text is in the "
-    "file), then {again}")
+    "file), then {again}"
+)
 LEMMAS_UNNAMED = (
     "Unnamed statement(s), so not proved: Isabelle stores no fact for an unnamed statement and "
     "keeps no record of it to read: {items}. Name each one (`lemma my_name: ...`) to have it "
-    "read, then {again}")
+    "read, then {again}"
+)
 LEMMAS_NOT_READ = (
     "Lemma(s) not proved because IPS could not read Isabelle's record of them (no verdict on "
     "their proofs): {items}. Write patched_text to the file and load it with "
     "isabelle_diagnostic_messages(file_path): its `used_sorry` says whether the text still rests "
-    "on sorry.")
-LEMMAS_OTHER = ("Lemma(s) with a verdict this MCP does not know: {items}. Read the server's "
-                "`lemmas` for what it means.")
+    "on sorry."
+)
+LEMMAS_OTHER = (
+    "Lemma(s) with a verdict this MCP does not know: {items}. Read the server's "
+    "`lemmas` for what it means."
+)
 LEMMAS_UNREAD_NEUTRAL = (
     "Lemma(s) whose record cannot be read, so not proved: {items}. This server does not say why "
-    "(no `cause`): read each one's error.")
-_UNREAD_BY_CAUSE = {FAILED_PROOF: LEMMAS_UNREAD, UNNAMED: LEMMAS_UNNAMED, READ_FAILED: LEMMAS_NOT_READ}
-LEMMAS_PROVED = ("Proved in patched_text (Isabelle's record: no sorry; no `sorry` left in their "
-                 "text; another oracle Isabelle accepts is named): lemma(s) {items}.")
+    "(no `cause`): read each one's error."
+)
+_UNREAD_BY_CAUSE = {
+    FAILED_PROOF: LEMMAS_UNREAD,
+    UNNAMED: LEMMAS_UNNAMED,
+    READ_FAILED: LEMMAS_NOT_READ,
+}
+LEMMAS_PROVED = (
+    "Proved in patched_text (Isabelle's record: no sorry; no `sorry` left in their "
+    "text; another oracle Isabelle accepts is named): lemma(s) {items}."
+)
 # The end of a line that sends the agent to a new fill job, and its words after a memory end, when
 # whether a new job helps is unknown
 AGAIN = "call isabelle_fill_sorries again on the written file."
-AGAIN_AFTER_MEMORY = ("decide from the memory facts (isabelle_memory_status()) whether a new "
-                      "isabelle_fill_sorries job would help: after a memory error that is unknown.")
+AGAIN_AFTER_MEMORY = (
+    "decide from the memory facts (isabelle_memory_status()) whether a new "
+    "isabelle_fill_sorries job would help: after a memory error that is unknown."
+)
 # `lemmas: null` once the job is over: no lemma was checked as a whole; {what} by the final
 # check's status: a load that did not run, or one that ran and gave no verdict
-_NOT_CHECKED = ("The lemmas of patched_text were not checked (`lemmas` is null): {what} ({why}); "
-                "each row's proof was checked only at its own place. ")
-NOT_RUN, NO_VERDICT = ("the server's final load of it did not run",
-                       "the server's final load gave no lemma verdict")
+_NOT_CHECKED = (
+    "The lemmas of patched_text were not checked (`lemmas` is null): {what} ({why}); "
+    "each row's proof was checked only at its own place. "
+)
+NOT_RUN, NO_VERDICT = (
+    "the server's final load of it did not run",
+    "the server's final load gave no lemma verdict",
+)
 NOT_CHECKED = _NOT_CHECKED + (
     "Write patched_text to the file and load it with isabelle_diagnostic_messages(file_path): "
-    "its `used_sorry` says whether the text still rests on sorry.")
+    "its `used_sorry` says whether the text still rests on sorry."
+)
 # ... after a memory error (no "call again": whether a new job helps is unknown)
 NOT_CHECKED_MEMORY = _NOT_CHECKED + (
     "Write patched_text to the file (each proof in it was checked at its place). Whether loading "
     "it now, or a new fill job, would succeed is unknown after a memory error: decide from the "
     "memory facts (isabelle_memory_status()) whether and when to load it "
-    "(isabelle_diagnostic_messages(file_path)); nothing repeats it for you.")
+    "(isabelle_diagnostic_messages(file_path)); nothing repeats it for you."
+)
 # ... the tier alone (no memory error): a new load also waits for it to drop
 # ... the job's own budget
 NOT_CHECKED_BUDGET = _NOT_CHECKED + (
     "The job's max_total_s ran out before the load. Write patched_text to the file and load it "
     "with isabelle_diagnostic_messages(file_path) (its `used_sorry` says whether the text still "
-    "rests on sorry), or call isabelle_fill_sorries again with a larger max_total_s.")
+    "rests on sorry), or call isabelle_fill_sorries again with a larger max_total_s."
+)
 
 
 def stop_fields(body: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], bool]:
@@ -203,7 +237,8 @@ def _ran_out(body: Dict[str, Any]) -> Dict[str, str]:
     split_end: Dict[str, Any] = raw_split if isinstance(raw_split, dict) else {}
     final: Dict[str, Any] = raw_final if isinstance(raw_final, dict) else {}
     load = split_end.get("cause") == MEMORY_ERROR or (
-        final.get("cause") == MEMORY_ERROR and bool(final.get("loads")))
+        final.get("cause") == MEMORY_ERROR and bool(final.get("loads"))
+    )
     return RAN_OUT_LOAD if load else RAN_OUT_STEP
 
 
@@ -230,8 +265,11 @@ def _again(body: Dict[str, Any]) -> str:
 
 def _label(lemma: Dict[str, Any]) -> str:
     name = lemma.get("name")
-    return (f"`{name}` (line {lemma.get('line')})" if name
-            else f"the unnamed statement at line {lemma.get('line')}")
+    return (
+        f"`{name}` (line {lemma.get('line')})"
+        if name
+        else f"the unnamed statement at line {lemma.get('line')}"
+    )
 
 
 def _resting(lemma: Dict[str, Any]) -> str:
@@ -257,19 +295,30 @@ def _lemma_advice(body: Dict[str, Any], final: Dict[str, Any]) -> Tuple[List[str
             return [], False
         return [_not_checked_line(body, final)], memory_end(body)
     rows = [lm for lm in lemmas if isinstance(lm, dict)]
-    resting = [f"{_label(lm)} {_resting(lm)}" for lm in rows
-               if lm.get("verdict") == RESTS_ON_SORRY]
+    resting = [f"{_label(lm)} {_resting(lm)}" for lm in rows if lm.get("verdict") == RESTS_ON_SORRY]
     unread: Dict[str, List[str]] = {}
     for lm in rows:
         if lm.get("verdict") == CANNOT_BE_READ:
             text = _UNREAD_BY_CAUSE.get(str(lm.get("cause")), LEMMAS_UNREAD_NEUTRAL)
-            unread.setdefault(text, []).append(f"{_label(lm)}: {lm.get('error') or 'no error given'}")
+            unread.setdefault(text, []).append(
+                f"{_label(lm)}: {lm.get('error') or 'no error given'}"
+            )
     again = _again(body)
-    proved = [_label(lm) + (f" (rests on the oracle {', '.join(map(str, lm['oracles']))})"
-                            if lm.get("oracles") else "")
-              for lm in rows if lm.get("verdict") == PROVED]  # another oracle is named
-    other = [f"{_label(lm)} (verdict {lm.get('verdict')})" for lm in rows
-             if lm.get("verdict") not in (PROVED, RESTS_ON_SORRY, CANNOT_BE_READ)]
+    proved = [
+        _label(lm)
+        + (
+            f" (rests on the oracle {', '.join(map(str, lm['oracles']))})"
+            if lm.get("oracles")
+            else ""
+        )
+        for lm in rows
+        if lm.get("verdict") == PROVED
+    ]  # another oracle is named
+    other = [
+        f"{_label(lm)} (verdict {lm.get('verdict')})"
+        for lm in rows
+        if lm.get("verdict") not in (PROVED, RESTS_ON_SORRY, CANNOT_BE_READ)
+    ]
     advice = []
     if resting:
         advice.append(LEMMAS_RESTING.format(items="; ".join(resting), again=again))
@@ -289,8 +338,10 @@ def is_stopping(body: Dict[str, Any]) -> bool:
 
 def _stopping_advice(body: Dict[str, Any], rows: List[Dict[str, Any]]) -> List[str]:
     stopped_by = body.get("stopped_by")
-    why = str(body.get("error") or (f"stopped_by {stopped_by}" if stopped_by else
-                                    "a cancel or a memory error stops it"))
+    why = str(
+        body.get("error")
+        or (f"stopped_by {stopped_by}" if stopped_by else "a cancel or a memory error stops it")
+    )
     advice = [STOPPING.format(why=why)]
     pending = [r["line"] for r in rows if r.get("outcome") == "pending"]
     if pending:
@@ -312,7 +363,8 @@ ROWS_NEUTRAL = (
     "Line(s) {lines} are not proved. This server does not state per row whether a row was tried "
     "or what cut its work (no `tried`, `cut_by`): read each row's outcome and reason and the "
     "job's error, and decide from them (and from isabelle_memory_status() when they name memory) "
-    "whether to prove them by hand or start a new fill job; nothing repeats it for you.")
+    "whether to prove them by hand or start a new fill job; nothing repeats it for you."
+)
 
 
 def rows_stated(rows: List[Dict[str, Any]]) -> bool:
@@ -336,8 +388,9 @@ def _lines(lines: List[Any]) -> str:
     return "[" + ", ".join(str(n) for n in lines) + "]"
 
 
-def _sorry_advice(rows: List[Dict[str, Any]], lemmas: Optional[List[Dict[str, Any]]] = None,
-                  again: str = AGAIN) -> List[str]:
+def _sorry_advice(
+    rows: List[Dict[str, Any]], lemmas: Optional[List[Dict[str, Any]]] = None, again: str = AGAIN
+) -> List[str]:
     """The sorry rule, by the row's own step check: a proof found whose own theorem rests on a
     sorried theorem is not used (a lemma is never proved from one); ``rests_on`` names
     those theorems. Each row is checked against the submitted text, where every other target keeps
@@ -345,8 +398,12 @@ def _sorry_advice(rows: List[Dict[str, Any]], lemmas: Optional[List[Dict[str, An
     its verdict after the final load is ``proved``. Those rows are told the next job can use it."""
     # a split leaf is a row of its own here (the split pass checks its leaves against the
     # submitted text too), named by its split row's line and its leaf number
-    flat = [r for r in rows] + [dict(lf, line=f"{r.get('line')} (leaf {lf.get('leaf')})")
-                                for r in rows for lf in r.get("leaves") or [] if isinstance(lf, dict)]
+    flat = [r for r in rows] + [
+        dict(lf, line=f"{r.get('line')} (leaf {lf.get('leaf')})")
+        for r in rows
+        for lf in r.get("leaves") or []
+        if isinstance(lf, dict)
+    ]
     blocked = [r for r in flat if r.get("outcome") == RESTS_ON_SORRY and not rejected(r)]
     if not blocked:
         return []
@@ -361,27 +418,42 @@ def _sorry_advice(rows: List[Dict[str, Any]], lemmas: Optional[List[Dict[str, An
     done = sorted(names & filled)
     if done:
         lines = [r["line"] for r in blocked if set(map(str, r.get("rests_on") or [])) & filled]
-        out.append(f"A proof was found for line(s) {_lines(lines)}, but it rests on {', '.join(done)}: "
-                   f"this job proved {', '.join(done)} in patched_text, but each row is checked "
-                   "against the submitted text, where its sorry still stands, so the proof was not "
-                   f"used. To use it, write patched_text to the file, then {again}")
+        out.append(
+            f"A proof was found for line(s) {_lines(lines)}, but it rests on {', '.join(done)}: "
+            f"this job proved {', '.join(done)} in patched_text, but each row is checked "
+            "against the submitted text, where its sorry still stands, so the proof was not "
+            f"used. To use it, write patched_text to the file, then {again}"
+        )
     unknown = sorted(names - known)  # a local `have`, a locale's name, or no lemma verdicts
     if unknown:
-        lines = [r["line"] for r in blocked if set(map(str, r.get("rests_on") or [])) & set(unknown)]
-        out.append(f"A proof was found for line(s) {_lines(lines)}, but it rests on {', '.join(unknown)}, which "
-                   "held sorry in the submitted text (each row is checked against it), so it was not "
-                   "used. If this job proved them (their rows here, and patched_text), write "
-                   f"patched_text to the file, then {again} Otherwise prove or fix them first (a false "
-                   "lemma makes anything provable).")
+        lines = [
+            r["line"] for r in blocked if set(map(str, r.get("rests_on") or [])) & set(unknown)
+        ]
+        out.append(
+            f"A proof was found for line(s) {_lines(lines)}, but it rests on "
+            f"{', '.join(unknown)}, which "
+            "held sorry in the submitted text (each row is checked against it), so it was not "
+            "used. If this job proved them (their rows here, and patched_text), write "
+            f"patched_text to the file, then {again} Otherwise prove or fix them first (a false "
+            "lemma makes anything provable)."
+        )
     still = sorted(names & known - filled)
-    lines = [r["line"] for r in blocked if not r.get("rests_on")
-             or set(map(str, r.get("rests_on") or [])) & (known - filled)]
+    lines = [
+        r["line"]
+        for r in blocked
+        if not r.get("rests_on") or set(map(str, r.get("rests_on") or [])) & (known - filled)
+    ]
     if lines:
-        what = (f"{', '.join(still)}, which still contain(s) sorry" if still
-                else "a sorry that Isabelle's record cannot name (see each row's reason)")
-        out.append(f"A proof was found for line(s) {_lines(lines)}, but it rests on "
-                   f"{what}, so it was not used (no lemma is proved from a sorry lemma). Prove those "
-                   f"first, or fix them (a false lemma makes anything provable), then {again}")
+        what = (
+            f"{', '.join(still)}, which still contain(s) sorry"
+            if still
+            else "a sorry that Isabelle's record cannot name (see each row's reason)"
+        )
+        out.append(
+            f"A proof was found for line(s) {_lines(lines)}, but it rests on "
+            f"{what}, so it was not used (no lemma is proved from a sorry lemma). Prove those "
+            f"first, or fix them (a false lemma makes anything provable), then {again}"
+        )
     return out
 
 
@@ -400,21 +472,28 @@ def _stopped_advice(body: Dict[str, Any], rows: List[Dict[str, Any]], lines: Lis
     ``stopped_by`` / ``final_check.cause`` and the rows' ``cut_by``; a server older than
     them gets the neutral line."""
     stopped_by, _cause, stated = stop_fields(body)
-    if memory_stop(body) or any(r.get("cut_by") == MEMORY_ERROR for r in rows
-                                if r["line"] in lines):
-        return (f"A memory error stopped the job before line(s) {lines} were tried (the results "
-                "so far are kept). Whether a new fill job would help is unknown: decide from the "
-                "memory facts (isabelle_memory_status()) whether and when to call "
-                "isabelle_fill_sorries again; nothing repeats it for you.")
+    if memory_stop(body) or any(
+        r.get("cut_by") == MEMORY_ERROR for r in rows if r["line"] in lines
+    ):
+        return (
+            f"A memory error stopped the job before line(s) {lines} were tried (the results "
+            "so far are kept). Whether a new fill job would help is unknown: decide from the "
+            "memory facts (isabelle_memory_status()) whether and when to call "
+            "isabelle_fill_sorries again; nothing repeats it for you."
+        )
     if not stated:
-        return (f"The job stopped before line(s) {lines} were tried (see its error). This server "
-                "does not state why (no `stopped_by`): decide from its error (and from "
-                "isabelle_memory_status() when it names memory) whether a new fill job would help; "
-                "nothing repeats it for you.")
+        return (
+            f"The job stopped before line(s) {lines} were tried (see its error). This server "
+            "does not state why (no `stopped_by`): decide from its error (and from "
+            "isabelle_memory_status() when it names memory) whether a new fill job would help; "
+            "nothing repeats it for you."
+        )
     if stopped_by:
-        return (f"The job was stopped (stopped_by {stopped_by}; see its error) before line(s) "
-                f"{lines} were tried; a new fill job tries them if you call isabelle_fill_sorries "
-                "again.")
+        return (
+            f"The job was stopped (stopped_by {stopped_by}; see its error) before line(s) "
+            f"{lines} were tried; a new fill job tries them if you call isabelle_fill_sorries "
+            "again."
+        )
     if body.get("error"):
         return f"The job stopped before line(s) {lines} were tried (see its error)."
     return f"Line(s) {lines} were not tried (see each row's reason)."
@@ -430,17 +509,25 @@ def _budget_line(body: Dict[str, Any], rows: List[Dict[str, Any]], lines: List[i
     part = [r["line"] for r in cut if not untried(r)]
     what = " and before ".join(
         ([f"line(s) {never} were tried"] if never else [])
-        + ([f"part of the work on line(s) {part} was tried (a split leaf or the isar retry)"]
-           if part else []))
+        + (
+            [f"part of the work on line(s) {part} was tried (a split leaf or the isar retry)"]
+            if part
+            else []
+        )
+    )
     why = str(cut[0].get("reason") or BUDGET) if cut else BUDGET
     if memory_end(body):
-        return (f"The job's max_total_s ran out before {what} ({why}), and a memory error ended "
-                "the job: whether a new fill job would help is unknown after a memory error: "
-                "decide from the memory facts (isabelle_memory_status()) whether and when to "
-                "start one; nothing repeats it for you.")
-    return (f"The job's max_total_s ran out before {what} ({why}): call isabelle_fill_sorries "
-            "again later (a parked job waits for the server's memory tier to drop) or with a "
-            "larger max_total_s.")
+        return (
+            f"The job's max_total_s ran out before {what} ({why}), and a memory error ended "
+            "the job: whether a new fill job would help is unknown after a memory error: "
+            "decide from the memory facts (isabelle_memory_status()) whether and when to "
+            "start one; nothing repeats it for you."
+        )
+    return (
+        f"The job's max_total_s ran out before {what} ({why}): call isabelle_fill_sorries "
+        "again later (a parked job waits for the server's memory tier to drop) or with a "
+        "larger max_total_s."
+    )
 
 
 def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
@@ -452,17 +539,26 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
     stated = rows_stated(rows)  # a server older than the per-row fields gets neutral lines
     final = body.get("final_check") or {}
     dropped = [r["line"] for r in rows if rejected(r)]  # the final load rejected them
-    blocked = [r["line"] for r in rows if r.get("outcome") == RESTS_ON_SORRY
-               and r["line"] not in dropped]
-    unsolved = [r["line"] for r in rows if r.get("outcome") not in (PROVED, "false")
-                or not r.get("method") or rejected(r)]
+    blocked = [
+        r["line"] for r in rows if r.get("outcome") == RESTS_ON_SORRY and r["line"] not in dropped
+    ]
+    unsolved = [
+        r["line"]
+        for r in rows
+        if r.get("outcome") not in (PROVED, "false") or not r.get("method") or rejected(r)
+    ]
     # work max_total_s cut (an untried row, leaf or isar retry) is "call again", not "by hand"
     budget = [r["line"] for r in rows if r["line"] in unsolved and r.get("cut_by") == BUDGET]
     # rows the server stopped before trying are neither "by hand" nor "call again"
     stopped = [ln for ln in _stopped(body, rows) if ln not in budget]
-    rest = [line for line in unsolved if line not in budget and line not in stopped
-            and line not in blocked  # those need their sorry lemmas proved first
-            and line not in dropped]  # the rejected line says "by hand" for them
+    rest = [
+        line
+        for line in unsolved
+        if line not in budget
+        and line not in stopped
+        and line not in blocked  # those need their sorry lemmas proved first
+        and line not in dropped
+    ]  # the rejected line says "by hand" for them
     never = {r["line"] for r in rows if untried(r)}
     by_hand = [ln for ln in rest if ln not in never] if stated else []  # tried and not proved
     cancelled = [ln for ln in rest if ln in never] if body.get("status") == "cancelled" else []
@@ -478,7 +574,8 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
         advice.append(
             "nitpick found a counterexample at line(s) "
             f"{[r['line'] for r in false_rows]}: those statements are FALSE as written -- "
-            "fix the statement (missing hypothesis, wrong bound, wrong quantifier), do not try to prove it."
+            "fix the statement (missing hypothesis, wrong bound, wrong quantifier), do not try "
+            "to prove it."
         )
     if continuing and is_stopping(body):  # ending: no "keeps running", no ETA
         advice += _stopping_advice(body, out["results"])
@@ -506,9 +603,7 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
                 "at critical memory and runs no sledgehammer until the tier drops."
             )
         elif eta:
-            advice.append(
-                f"Remaining: typical {eta.get('typical')} s, worst {eta.get('worst')} s."
-            )
+            advice.append(f"Remaining: typical {eta.get('typical')} s, worst {eta.get('worst')} s.")
     elif out["filled"]:
         advice.append(
             "Write patched_text to the file, then verify with "
@@ -526,18 +621,24 @@ def shape(body: Dict[str, Any], continuing: bool) -> Dict[str, Any]:
         pass  # blocked rows, rows cut or never tried: the lines around this say so
     elif body.get("load_success") is False and body.get("retry") == "larger_timeout":
         state = STATE_TEXT.get(str(body.get("state")))
-        advice.append(LOAD_TIMED_OUT.format(budget=Config.LOAD_TIMEOUT,
-                                            state=f"{state} " if state else ""))
+        advice.append(
+            LOAD_TIMED_OUT.format(budget=Config.LOAD_TIMEOUT, state=f"{state} " if state else "")
+        )
         if body.get("memory_state") == "critical":
             advice.append(LOAD_TIMED_OUT_CRITICAL)
     elif body.get("load_success") is False:  # not "no sorry": the file did not load
-        advice.append(f"The file could not be loaded ({body.get('load_error') or 'see its diagnostics'}); "
-                      "no fill job was started: fix it (isabelle_diagnostic_messages) and try again.")
+        advice.append(
+            f"The file could not be loaded ({body.get('load_error') or 'see its diagnostics'}); "
+            "no fill job was started: fix it (isabelle_diagnostic_messages) and try again."
+        )
     else:
         advice.append("The file has no `sorry`; nothing to fill.")
     if not continuing and body.get("status") == "cancelled" and (cancelled or not stated):
-        advice.append(f"The job was cancelled before line(s) {cancelled} were tried." if stated
-                      else "The job was cancelled.")  # only rows never tried
+        advice.append(
+            f"The job was cancelled before line(s) {cancelled} were tried."
+            if stated
+            else "The job was cancelled."
+        )  # only rows never tried
     if neutral and not continuing:
         advice.append(ROWS_NEUTRAL.format(lines=neutral))
     if budget and not continuing:

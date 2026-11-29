@@ -11,13 +11,13 @@ from pydantic import ValidationError
 
 from server.app.api.v1.routes import fill as fill_route
 from server.app.api.v1.schemas.fill_models import FillSorriesRequest
-
-from tests.fill.test_fill_routes import LEASE, REPORT, SID, TEXT, _Session as _RouteSession, api
-
+from tests.fill.test_fill_routes import LEASE, REPORT, SID, TEXT, api
+from tests.fill.test_fill_routes import _Session as _RouteSession
 
 # FILL-3 (owner: "a guard is good"; R4): a second fill POST on a session is refused with
 # 409 fill_in_flight BEFORE its load, not after it, so it can never replace the document
 # under the first job.
+
 
 def test_a_second_post_during_the_load_is_refused_before_its_load(api):  # noqa: F811
     s = _RouteSession()
@@ -33,12 +33,18 @@ def test_a_second_post_during_the_load_is_refused_before_its_load(api):  # noqa:
     client, _mgr = api(s)
     with client:
         first = {}
-        t = threading.Thread(target=lambda: first.update(
-            r=client.post(f"/api/v1/sessions/{SID}/fill_sorries", json={"text": TEXT}, headers=LEASE)))
+        t = threading.Thread(
+            target=lambda: first.update(
+                r=client.post(
+                    f"/api/v1/sessions/{SID}/fill_sorries", json={"text": TEXT}, headers=LEASE
+                )
+            )
+        )
         t.start()
         assert entered.wait(10)
-        second = client.post(f"/api/v1/sessions/{SID}/fill_sorries", json={"text": TEXT + "\n"},
-                             headers=LEASE)
+        second = client.post(
+            f"/api/v1/sessions/{SID}/fill_sorries", json={"text": TEXT + "\n"}, headers=LEASE
+        )
         assert second.status_code == 409 and second.json()["error"] == "fill_in_flight"
         assert len(loads) == 1  # the second POST's load never ran
         release.set()
@@ -65,6 +71,7 @@ def test_the_guard_is_released_when_the_load_raises(api):  # noqa: F811
 # FILL-1 (decision D5, B-23 C3): chunk mode is gone; a timed-out document load starts no
 # job; the job reports the parallelism that actually ran.
 
+
 def test_chunk_mode_is_a_422() -> None:
     with pytest.raises(ValidationError):
         FillSorriesRequest(text="lemma a: True sorry", mode="chunk")
@@ -74,7 +81,8 @@ def test_chunk_mode_is_a_422() -> None:
 def test_a_timed_out_load_starts_no_job(api):  # noqa: F811
     s = _RouteSession()
     s.load_document = lambda *a, **k: setattr(  # type: ignore[method-assign]
-        s, "last_chunk_report", {"report": {**REPORT, "timed_out": True, "success": False}})
+        s, "last_chunk_report", {"report": {**REPORT, "timed_out": True, "success": False}}
+    )
     client, mgr = api(s)
     with client:
         r = client.post(f"/api/v1/sessions/{SID}/fill_sorries", json={"text": TEXT}, headers=LEASE)
@@ -94,10 +102,12 @@ def test_a_strict_timed_out_load_says_the_document_was_reset(api, monkeypatch): 
     monkeypatch.setattr(strict_steps, "_reset_document", lambda sess: resets.append(sess))
     s = _RouteSession()
     s.load_document = lambda *a, **k: setattr(  # type: ignore[method-assign]
-        s, "last_chunk_report", {"report": {**REPORT, "timed_out": True, "success": False}})
+        s, "last_chunk_report", {"report": {**REPORT, "timed_out": True, "success": False}}
+    )
     client, mgr = api(s)
     with client:
-        body = client.post(f"/api/v1/sessions/{SID}/fill_sorries", json={"text": TEXT},
-                           headers=LEASE).json()
+        body = client.post(
+            f"/api/v1/sessions/{SID}/fill_sorries", json={"text": TEXT}, headers=LEASE
+        ).json()
         assert resets == [s] and body["n"] == 0 and mgr.fill.fill_job(SID) is None
         assert "reset" in body["load_error"] and "no fill job" in body["load_error"], body

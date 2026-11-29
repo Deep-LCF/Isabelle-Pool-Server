@@ -1,7 +1,7 @@
-"""Every backend call waits as long as its JVM budget and a grace (``gateway/backend_waits.py``): the
-wait table is tied to the backend protocol, each read waits for its budget and the snapshots, a job
-whose wait expired before it started never runs, and the Py4J read timeout covers every configured
-wait."""
+"""Every backend call waits as long as its JVM budget and a grace (``gateway/backend_waits.py``):
+the wait table is tied to the backend protocol, each read waits for its budget and the snapshots, a
+job whose wait expired before it started never runs, and the Py4J read timeout covers every
+configured wait."""
 
 from __future__ import annotations
 
@@ -34,24 +34,36 @@ from server.app.api.v1.schemas.fill_models import FillSorriesRequest
 from server.app.core import budgets
 from server.app.core.config import Repl, Timeouts
 from server.app.errors import BackendTimeout
-from server.app.gateway import backend_waits as bw, backend_waits
+from server.app.gateway import backend_waits
+from server.app.gateway import backend_waits as bw
 from server.app.gateway.threaded_backend import ThreadedBackend
 from server.app.main import app
 from server.app.memory import session_memory
 from server.app.sessions.session_class import MemoryAwareSession
 from server.app.smallstep import import_coverage
-
 from tests.gateway.test_backend_protocol import PROTOCOL_FILE, protocol_methods
 from tests.memory.test_memory_api import LEASE, SID, _Backend, _HeapPool, _Manager, _session
-
 
 # REPL-11, D12 widened: one wait rule for every backend call; jobs whose wait expired before
 # they started are cancelled and never run.
 
+
 def test_the_registry_names_every_call_and_marks_the_header_site() -> None:
-    for name in ("verify_chunk", "step", "reset", "open_subgoals_after_step", "uncovered_imports",
-                 "session_phase", "exit", "get_proof_state", "memory_read", "sledgehammer",
-                 "local_facts", "global_facts", "header_imports"):
+    for name in (
+        "verify_chunk",
+        "step",
+        "reset",
+        "open_subgoals_after_step",
+        "uncovered_imports",
+        "session_phase",
+        "exit",
+        "get_proof_state",
+        "memory_read",
+        "sledgehammer",
+        "local_facts",
+        "global_facts",
+        "header_imports",
+    ):
         assert name in bw.WAITS, name
     assert "NO JVM BUDGET" in bw.WAITS["header_imports"]
     assert bw.jvm_budgets_s()["header_imports"] is None
@@ -61,8 +73,11 @@ def test_the_registry_names_every_call_and_marks_the_header_site() -> None:
 
 def test_the_waits() -> None:
     assert bw.reset_wait_s() == Timeouts.SESSION_CREATE + Timeouts.BACKEND_GRACE_S
-    assert bw.probe_wait_s() == (Repl.SUBGOALS_TIMEOUT_S + 2 * bw.SNAPSHOT_WAIT_S  # IR-33
-                                 + Timeouts.BACKEND_GRACE_S)
+    assert bw.probe_wait_s() == (
+        Repl.SUBGOALS_TIMEOUT_S
+        + 2 * bw.SNAPSHOT_WAIT_S  # IR-33
+        + Timeouts.BACKEND_GRACE_S
+    )
     assert Repl.BACKEND_EXIT_TIMEOUT >= 120  # >= ISABELLE_REPL_SHUTDOWN_WAIT
 
 
@@ -144,11 +159,23 @@ def _called_backend_methods() -> Set[str]:
         for node in ast.walk(tree):
             if isinstance(node, ast.Attribute) and _is_raw(node.value):
                 called.add(node.attr)
-        for fn in (n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
-            aliases = {t.id for n in ast.walk(fn) if isinstance(n, ast.Assign) and _is_raw(n.value)
-                       for t in n.targets if isinstance(t, ast.Name)}
-            called |= {n.attr for n in ast.walk(fn) if isinstance(n, ast.Attribute)
-                       and isinstance(n.value, ast.Name) and n.value.id in aliases}
+        for fn in (
+            n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+        ):
+            aliases = {
+                t.id
+                for n in ast.walk(fn)
+                if isinstance(n, ast.Assign) and _is_raw(n.value)
+                for t in n.targets
+                if isinstance(t, ast.Name)
+            }
+            called |= {
+                n.attr
+                for n in ast.walk(fn)
+                if isinstance(n, ast.Attribute)
+                and isinstance(n.value, ast.Name)
+                and n.value.id in aliases
+            }
     return called
 
 
@@ -172,8 +199,10 @@ def test_every_protocol_method_has_a_row_or_is_marked_not_called() -> None:
     protocol = set(protocol_methods(PROTOCOL_FILE.read_text(encoding="utf-8"), "ReplBackend"))
     rows, not_called = set(bw.ROW_OF_METHOD), set(bw.NOT_CALLED)
     assert not rows & not_called, sorted(rows & not_called)
-    assert protocol == rows | not_called, (sorted(protocol - rows - not_called),
-                                           sorted((rows | not_called) - protocol))
+    assert protocol == rows | not_called, (
+        sorted(protocol - rows - not_called),
+        sorted((rows | not_called) - protocol),
+    )
     assert not not_called & _called_backend_methods()  # marked "not called", yet called
     assert all(why.strip() for why in bw.NOT_CALLED.values())
 
@@ -228,7 +257,9 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_every_wait_has_a_budget_entry() -> None:
     budgets = bw.jvm_budgets_s()
     assert set(bw.BUDGET_OF) == set(bw.WAITS), sorted(set(bw.WAITS) ^ set(bw.BUDGET_OF))
-    assert set(bw.BUDGET_OF.values()) <= set(budgets), sorted(set(bw.BUDGET_OF.values()) - set(budgets))
+    assert set(bw.BUDGET_OF.values()) <= set(budgets), sorted(
+        set(bw.BUDGET_OF.values()) - set(budgets)
+    )
 
 
 # test_the_missing_waits_are_covered was tautological (round 3 review IR-32: the derived read
@@ -237,17 +268,30 @@ def test_every_wait_has_a_budget_entry() -> None:
 
 
 def test_a_command_default_above_the_cap_is_clamped_and_covered() -> None:
-    code = ("from server.app.core.config import Timeouts\n"
-            "from server.app.gateway import backend_waits as bw\n"
-            "assert Timeouts.COMMAND_DEFAULT_CONFIGURED == 7200.0\n"
-            "assert Timeouts.COMMAND_DEFAULT == Timeouts.REQUEST_CAP_S == 3600.0\n"
-            "assert bw.jvm_budgets_s()['command_default'] + Timeouts.BACKEND_GRACE_S"
-            " < bw.derived_read_timeout_s()\n"
-            "bw.effective_read_timeout_s()\n")
-    env = {**os.environ, "ISABELLE_TIMEOUT_COMMAND": "7200", "ISABELLE_REQUEST_TIMEOUT_CAP": "3600",
-           "PYTHONPATH": str(ROOT)}
-    proc = subprocess.run([sys.executable, "-c", code], env=env, cwd=str(ROOT),
-                          capture_output=True, text=True, timeout=120, check=False)
+    code = (
+        "from server.app.core.config import Timeouts\n"
+        "from server.app.gateway import backend_waits as bw\n"
+        "assert Timeouts.COMMAND_DEFAULT_CONFIGURED == 7200.0\n"
+        "assert Timeouts.COMMAND_DEFAULT == Timeouts.REQUEST_CAP_S == 3600.0\n"
+        "assert bw.jvm_budgets_s()['command_default'] + Timeouts.BACKEND_GRACE_S"
+        " < bw.derived_read_timeout_s()\n"
+        "bw.effective_read_timeout_s()\n"
+    )
+    env = {
+        **os.environ,
+        "ISABELLE_TIMEOUT_COMMAND": "7200",
+        "ISABELLE_REQUEST_TIMEOUT_CAP": "3600",
+        "PYTHONPATH": str(ROOT),
+    }
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        env=env,
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
     assert proc.returncode == 0, proc.stderr[-2000:]
     assert "ISABELLE_TIMEOUT_COMMAND=7200 is above" in proc.stderr + proc.stdout
 
@@ -259,6 +303,7 @@ def test_a_command_default_above_the_cap_is_clamped_and_covered() -> None:
 # (b) The document route and the fill POST read their report inside the operation, not after
 #     the lock is released (another request could have replaced it meanwhile).
 # (c) Every read getter waits on the backend with a bound: its JVM budget plus the grace.
+
 
 def test_a_phase_read_that_times_out_is_abandoned_and_the_cap_answers_at_once() -> None:
     gate = threading.Event()
@@ -278,12 +323,20 @@ def test_a_phase_read_that_times_out_is_abandoned_and_the_cap_answers_at_once() 
     assert session_memory.read_phase(lambda: "Ready", 5.0) == "Ready"
 
 
-GETTERS = [("open_subgoals", (), "subgoals"), ("local_facts", (), "local_facts"),
-           ("global_facts", (5,), "global_facts"), ("in_proof", (), "subgoals"),
-           ("get_source", (), "subgoals"), ("command_at_line", (1,), "subgoals"),
-           ("goals_at_line", (1,), "subgoals"), ("hover_at", (1, 1), "subgoals"),
-           ("definition_at", (1, 1), "subgoals"), ("save_state", (), "checkpoint_save"),
-           ("restore_state", (1,), "checkpoint_restore"), ("rollback", (), "rollback")]
+GETTERS = [
+    ("open_subgoals", (), "subgoals"),
+    ("local_facts", (), "local_facts"),
+    ("global_facts", (5,), "global_facts"),
+    ("in_proof", (), "subgoals"),
+    ("get_source", (), "subgoals"),
+    ("command_at_line", (1,), "subgoals"),
+    ("goals_at_line", (1,), "subgoals"),
+    ("hover_at", (1, 1), "subgoals"),
+    ("definition_at", (1, 1), "subgoals"),
+    ("save_state", (), "checkpoint_save"),
+    ("restore_state", (1,), "checkpoint_restore"),
+    ("rollback", (), "rollback"),
+]
 
 
 @pytest.mark.parametrize("name,args,budget", GETTERS, ids=[g[0] for g in GETTERS])
@@ -292,7 +345,11 @@ def test_every_read_getter_waits_with_a_bound(name: str, args: Any, budget: str)
 
     def record(fn: Any, timeout: Any = None, reads: bool = False) -> Any:
         seen.append(timeout)
-        return "{}" if name in ("command_at_line", "goals_at_line", "hover_at", "definition_at") else []
+        return (
+            "{}"
+            if name in ("command_at_line", "goals_at_line", "hover_at", "definition_at")
+            else []
+        )
 
     sess._call_backend = record  # type: ignore[method-assign]  # pylint: disable=protected-access
     getattr(sess, name)(*args)
@@ -314,7 +371,9 @@ SCALA = ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala"
 
 
 def _scala_outdated_text() -> str:
-    m = re.search(r'val OUTDATED_SNAPSHOT =\s*((?:"[^"]*"\s*\+?\s*)+)', SCALA.read_text(encoding="utf-8"))
+    m = re.search(
+        r'val OUTDATED_SNAPSHOT =\s*((?:"[^"]*"\s*\+?\s*)+)', SCALA.read_text(encoding="utf-8")
+    )
     assert m, "Document_Utils.OUTDATED_SNAPSHOT not found"
     return "".join(re.findall(r'"([^"]*)"', m.group(1)))
 
@@ -353,9 +412,16 @@ def client() -> Any:
 
     for _m, _u, _b, name in ROUTES:
         setattr(backend.raw, name, outdated)
-    s = MemoryAwareSession(session_id=uuid.UUID(SID), session_theories=[], loaded_theories=["x"],
-                           dependency_key="k", wrapper_theory=None, session_field="HOL",
-                           backend=backend, task_group="default")
+    s = MemoryAwareSession(
+        session_id=uuid.UUID(SID),
+        session_theories=[],
+        loaded_theories=["x"],
+        dependency_key="k",
+        wrapper_theory=None,
+        session_field="HOL",
+        backend=backend,
+        task_group="default",
+    )
     s.entered_thy = "T"
     s.prover.mem_sampled_at = float("inf")
     app.dependency_overrides[get_session_manager] = lambda: _Manager(s)
@@ -365,8 +431,9 @@ def client() -> Any:
 
 
 @pytest.mark.parametrize("method,tail,body,_name", ROUTES, ids=[r[3] for r in ROUTES])
-def test_ir52_an_outdated_snapshot_is_a_retry(client: Any, method: str, tail: str, body: Any,
-                                              _name: str) -> None:
+def test_ir52_an_outdated_snapshot_is_a_retry(
+    client: Any, method: str, tail: str, body: Any, _name: str
+) -> None:
     r = client.request(method, f"/api/v1/sessions/{SID}/{tail}", headers=LEASE, json=body)
     assert r.status_code == 409, r.text[:300]
     assert r.json()["error"] == "snapshot_outdated" and r.headers["Retry-After"] == "1"
@@ -376,13 +443,17 @@ def test_ir52_an_outdated_snapshot_is_a_retry(client: Any, method: str, tail: st
 # discarded, error_kind session_poisoned, next call 404); request timeouts are capped; the
 # Py4J read timeout is derived from the CONFIGURED budgets and outlasts every one of them.
 
+
 def test_the_invariant_every_budget_plus_grace_is_below_the_read_timeout() -> None:
     read = bw.derived_read_timeout_s()
     for name, budget in bw.jvm_budgets_s().items():
         if budget is not None:
             assert budget + Timeouts.BACKEND_GRACE_S < read, name
     assert bw.WATCHDOG_MARGIN_S >= 600  # covers the rows with no JVM budget (header, reset)
-    assert read == Timeouts.REQUEST_CAP_S + 2 * Repl.SUBGOALS_TIMEOUT_S + Timeouts.BACKEND_GRACE_S + 600
+    assert (
+        read
+        == Timeouts.REQUEST_CAP_S + 2 * Repl.SUBGOALS_TIMEOUT_S + Timeouts.BACKEND_GRACE_S + 600
+    )
 
 
 def test_the_invariant_follows_a_configured_override(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -401,10 +472,12 @@ def test_a_low_configured_read_timeout_is_raised_with_a_warning(monkeypatch, cap
 
 def test_request_timeouts_are_capped() -> None:
     over = Timeouts.REQUEST_CAP_S + 1
-    for build in (lambda: CommandRequest(command="by simp", timeout=over),
-                  lambda: DocumentLoadRequest(text="theory T imports Main begin", timeout=over),
-                  lambda: ChunkVerifyRequest(chunk="lemma x: True by simp", timeout=over),
-                  lambda: FillSorriesRequest(text="theory T imports Main begin", load_timeout=over)):
+    for build in (
+        lambda: CommandRequest(command="by simp", timeout=over),
+        lambda: DocumentLoadRequest(text="theory T imports Main begin", timeout=over),
+        lambda: ChunkVerifyRequest(chunk="lemma x: True by simp", timeout=over),
+        lambda: FillSorriesRequest(text="theory T imports Main begin", load_timeout=over),
+    ):
         with pytest.raises(ValidationError):
             build()
     CommandRequest(command="by simp", timeout=Timeouts.REQUEST_CAP_S)  # the cap itself is fine

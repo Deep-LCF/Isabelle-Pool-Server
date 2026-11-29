@@ -107,12 +107,16 @@ RETRY_ADVICE = {
     "larger_timeout": "Repeat the call with a larger timeout.",
     "change_input": "The same input fails again: change it before calling again.",
     "new_session": "This session is gone: {reopen}.",
-    "check_state": ("The call may still have run: read the session's state (the proof state or "
-                    "the source) before repeating anything that changes the document."),
+    "check_state": (
+        "The call may still have run: read the session's state (the proof state or "
+        "the source) before repeating anything that changes the document."
+    ),
     "never": "No retry can help: do not repeat this call.",
-    "unknown": ("The server cannot tell whether a retry helps, and nothing repeats the call for "
-                "you: decide from the facts in this answer whether and when to call again "
-                "({memory_status} shows the memory now)."),
+    "unknown": (
+        "The server cannot tell whether a retry helps, and nothing repeats the call for "
+        "you: decide from the facts in this answer whether and when to call again "
+        "({memory_status} shows the memory now)."
+    ),
 }
 # What the call left (the `state` word), said before the retry advice.
 STATE_TEXT = {
@@ -141,10 +145,14 @@ def retry_line(body: Dict[str, Any], retry_after_s: Any, tools: "ToolNames") -> 
     advice = RETRY_ADVICE.get(str(body.get("retry")))
     if not advice:
         return None
-    line = advice.format(s=_wait(retry_after_s), reopen=tools.reopen,
-                         memory_status=tools.memory_status)
-    state = (BUILD_STATE_TEXT if body.get("error") == BUILD_KILLED
-             else STATE_TEXT.get(str(body.get("state"))))
+    line = advice.format(
+        s=_wait(retry_after_s), reopen=tools.reopen, memory_status=tools.memory_status
+    )
+    state = (
+        BUILD_STATE_TEXT
+        if body.get("error") == BUILD_KILLED
+        else STATE_TEXT.get(str(body.get("state")))
+    )
     return f"{state} {line}" if state else line
 
 
@@ -160,8 +168,14 @@ def contract_answer(info: Dict[str, Any], tools: "ToolNames") -> Dict[str, Any]:
     out["detail"] = info["detail"]
     if "check" in body:
         out["check"] = tools.memory_status
-    lines = [ln for ln in (retry_line(body, info["retry_after_s"], tools),
-                           timeout_line(body, tools.memory_status)) if ln]
+    lines = [
+        ln
+        for ln in (
+            retry_line(body, info["retry_after_s"], tools),
+            timeout_line(body, tools.memory_status),
+        )
+        if ln
+    ]
     lines += scope_lines(body, tools)
     if lines:
         out["advice"] = lines
@@ -169,18 +183,26 @@ def contract_answer(info: Dict[str, Any], tools: "ToolNames") -> Dict[str, Any]:
 
 
 CALL_STATE_LINES = {
-    "rolled_back": ("Isabelle ran out of memory on this call: it was rolled back, so the "
-                    "session is as before the call."),
-    "reset": ("Isabelle ran out of memory on this call: the session's document was reset, so "
-              "it is empty now (the next load starts from nothing)."),
-    "discarded": ("The session's prover died, and the server's records count it as memory "
-                  "(memory_cause: Poly/ML's own out-of-store exit, or a kill by signal 9 while "
-                  "the kernel's OOM-kill count rose): the session is gone, with everything it "
-                  "held, and the MCP dropped it, so your next call starts on a new session "
-                  "({reopen})."),
+    "rolled_back": (
+        "Isabelle ran out of memory on this call: it was rolled back, so the "
+        "session is as before the call."
+    ),
+    "reset": (
+        "Isabelle ran out of memory on this call: the session's document was reset, so "
+        "it is empty now (the next load starts from nothing)."
+    ),
+    "discarded": (
+        "The session's prover died, and the server's records count it as memory "
+        "(memory_cause: Poly/ML's own out-of-store exit, or a kill by signal 9 while "
+        "the kernel's OOM-kill count rose): the session is gone, with everything it "
+        "held, and the MCP dropped it, so your next call starts on a new session "
+        "({reopen})."
+    ),
     "kept": "This call's text stays loaded in the session, and nothing more ran on it.",
-    "unknown": ("What this call left in the session is unknown: read the session's state (its "
-                "source or proof state) before you repeat anything that changes the document."),
+    "unknown": (
+        "What this call left in the session is unknown: read the session's state (its "
+        "source or proof state) before you repeat anything that changes the document."
+    ),
 }
 
 
@@ -208,12 +230,8 @@ def others_summary(facts: Dict[str, Any], owned_ids: set[str]) -> Dict[str, Any]
         "sessions": len(others),
         "rss_mb": round(sum(float(r.get("rss_mb") or 0.0) for r in measured), 1),
         "unmeasured": len(others) - len(measured),
-        "sledgehammer_mb": round(
-            sum(float(r.get("sledgehammer_mb") or 0.0) for r in others), 1
-        ),
-        "task_groups": sorted(
-            {str(r["task_group"]) for r in others if r.get("task_group")}
-        ),
+        "sledgehammer_mb": round(sum(float(r.get("sledgehammer_mb") or 0.0) for r in others), 1),
+        "task_groups": sorted({str(r["task_group"]) for r in others if r.get("task_group")}),
         "builds_in_flight": int(sum(int(v) for v in builds.values())) if builds else 0,
         "external_pressure": facts.get("external_pressure"),
     }
@@ -244,9 +262,7 @@ def _others_text(others: Dict[str, Any]) -> str:
     parts = []
     if others["sessions"]:
         groups = (
-            f" in task group(s) {', '.join(others['task_groups'])}"
-            if others["task_groups"]
-            else ""
+            f" in task group(s) {', '.join(others['task_groups'])}" if others["task_groups"] else ""
         )
         unmeasured = int(others.get("unmeasured") or 0)
         if unmeasured and not others["rss_mb"]:
@@ -258,9 +274,7 @@ def _others_text(others: Dict[str, Any]) -> str:
         sh = float(others.get("sledgehammer_mb") or 0.0)
         if sh:
             amount += f" plus ~{sh} MB of running sledgehammers"
-        parts.append(
-            f"{others['sessions']} session(s) of other clients{groups} hold {amount}"
-        )
+        parts.append(f"{others['sessions']} session(s) of other clients{groups} hold {amount}")
     if others["builds_in_flight"]:
         parts.append(f"{others['builds_in_flight']} theory build(s) are running")
     if others["external_pressure"]:
@@ -288,15 +302,17 @@ def advise(  # pylint: disable=too-many-arguments
     advice: List[str] = []
     if releasable:
         names = ", ".join(e.describe(now) for e in releasable[:5])
-        then = (f"then retry in {retry} s" if retry
-                else "then decide whether to call again")
+        then = f"then retry in {retry} s" if retry else "then decide whether to call again"
         advice.append(
             f"Release the {len(releasable)} session(s) you hold but are not using "
             f"({names}): call {tools.release_idle}, {then}."
         )
     elif facts.get("evictable"):
-        then = (f" — retry in {retry} s" if retry
-                else "; whether and when to call again is yours to decide")
+        then = (
+            f" — retry in {retry} s"
+            if retry
+            else "; whether and when to call again is yours to decide"
+        )
         advice.append(
             f"You hold nothing idle; the server will reclaim {len(facts['evictable'])} idle "
             f"session(s) of other clients itself{then}."
@@ -305,9 +321,12 @@ def advise(  # pylint: disable=too-many-arguments
     if note:
         advice.append(note)
     if not any(a.startswith(("Release", "You hold")) for a in advice):
-        first = (f"Retry in {retry} s" if retry else
-                 "The server cannot tell whether a retry helps: whether and when to call "
-                 "again is yours to decide")
+        first = (
+            f"Retry in {retry} s"
+            if retry
+            else "The server cannot tell whether a retry helps: whether and when to call "
+            "again is yours to decide"
+        )
         advice.append(
             f"{first}; if it keeps failing, tell the user the prover server "
             f"is out of memory ({tools.memory_status} shows the numbers)."
@@ -342,16 +361,21 @@ def translate_http_error(  # pylint: disable=too-many-arguments
         return memory_answer(info, registry, owner, tools=tools, idle_s=idle_s, now=now)
     if status == 503 and error == "gateway_unavailable":
         out = {k: info["body"][k] for k in ("state", "retry") if k in info["body"]}
-        out.update(error="server_recovering", detail=info["detail"], advice=[
-            f"The prover server is restarting its gateway; retry in {_wait(retry)}."])
+        out.update(
+            error="server_recovering",
+            detail=info["detail"],
+            advice=[f"The prover server is restarting its gateway; retry in {_wait(retry)}."],
+        )
         if retry:
             out["retry_after_s"] = retry
         return out
     if isinstance(info["body"].get("retry"), str):  # the caller contract (503s too)
         out = contract_answer(info, tools)
         if error == "pool_full":
-            out["advice"] = [f"Every prover session is busy or held; release what you no "
-                             f"longer need ({tools.release_idle})."] + out.get("advice", [])
+            out["advice"] = [
+                f"Every prover session is busy or held; release what you no "
+                f"longer need ({tools.release_idle})."
+            ] + out.get("advice", [])
         return out
     if status == 503:
         then = f" and retry in {retry} s" if retry else ""
@@ -369,10 +393,7 @@ def translate_http_error(  # pylint: disable=too-many-arguments
     if status == 409:
         return {
             "error": "busy",
-            "advice": [
-                "The session is still running a previous command; wait for it, "
-                "then retry."
-            ],
+            "advice": ["The session is still running a previous command; wait for it, then retry."],
         }
     if status in (404, 410):
         return {
@@ -417,16 +438,24 @@ def memory_answer(  # pylint: disable=too-many-arguments
     lines = [call_state_line(facts, state, tools)]
     lines += scope_lines(facts, tools)
     if facts.get("memory_scope") != "prover_cap":  # releasing sessions frees no prover's own cap
-        lines += advise({**facts, "retry_after_s": seconds}, owned, tools=tools,
-                        failures=failures, idle_s=idle_s, now=now)
+        lines += advise(
+            {**facts, "retry_after_s": seconds},
+            owned,
+            tools=tools,
+            failures=failures,
+            idle_s=idle_s,
+            now=now,
+        )
     out: Dict[str, Any] = {
         "error": MEMORY_PRESSURE,
         "detail": info["detail"],
         "state": state,
         "retry": retry,
         "memory_state": tier,
-        "memory": {k: memory.get(k, facts.get(k))
-                   for k in ("used_mb", "limit_mb", "available_mb", "pressure_pct")},
+        "memory": {
+            k: memory.get(k, facts.get(k))
+            for k in ("used_mb", "limit_mb", "available_mb", "pressure_pct")
+        },
         "your_sessions": [e.to_agent(now) for e in owned],
         "others": others_summary(facts, {e.session_id for e in owned}),
         "advice": lines,
@@ -457,12 +486,16 @@ def memory_status_answer(  # pylint: disable=too-many-arguments
     words whenever the server gives them."""
     state = facts.get("state")
     memory = facts.get("memory") or {}
-    advice = (advise(facts, owned, tools=tools, idle_s=idle_s, now=now)
-              if state in ("warning", "critical") else [])
+    advice = (
+        advise(facts, owned, tools=tools, idle_s=idle_s, now=now)
+        if state in ("warning", "critical")
+        else []
+    )
     out: Dict[str, Any] = {
         "state": state,
-        "memory": {k: memory.get(k)
-                   for k in ("used_mb", "limit_mb", "available_mb", "pressure_pct")},
+        "memory": {
+            k: memory.get(k) for k in ("used_mb", "limit_mb", "available_mb", "pressure_pct")
+        },
         "your_sessions": [e.to_agent(now) for e in owned],
         "others": others_summary(facts, {e.session_id for e in owned}),
         "advice": advice + admission_lines(facts),

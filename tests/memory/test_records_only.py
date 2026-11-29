@@ -11,11 +11,11 @@ the answer (no memory word, no "not memory" either). The fill job's steps and pr
 too: a step whose prover printed it is that row's memory error (``cut_by: memory_error``), and the
 job goes on with the next sorry.
 """
+
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import asyncio
+from types import SimpleNamespace
 from typing import Any, List
 
 import pytest
@@ -23,11 +23,11 @@ import pytest
 from server.app.memory import prover_records
 from server.app.smallstep.internal_models import SmallStepExecuteResult
 from tests.fill import test_fill_isolation as tir
+from tests.fill.test_fill_end_record import _register
 from tests.fill.test_fill_final import _ans
+from tests.fill.test_fill_memory import NONE, STORE, _CriticalGone, _DyingSess, _until
 from tests.memory.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
 from tests.memory.test_memory_errors import _Manager, _step, _undo_session
-from tests.fill.test_fill_end_record import _register
-from tests.fill.test_fill_memory import NONE, STORE, _CriticalGone, _DyingSess, _until
 
 #: the pressure test's ballast text and the error Poly/ML gives for a too-large array
 BALLAST = "ML ‹val ips_garbage = length (List.tabulate (3000000, fn i => Int.toString i))›"
@@ -38,6 +38,7 @@ def test_the_message_classifier_is_gone():
     from server.app.core.config import Memory  # noqa: PLC0415
     from server.app.memory import memory_error, memory_hooks  # noqa: PLC0415
     from server.app.smallstep import success_checker  # noqa: PLC0415
+
     assert not hasattr(Memory, "ERROR_PATTERNS")
     for name in ("classify_error_kind", "is_memory_head", "message_head"):
         assert not hasattr(success_checker, name), name
@@ -46,13 +47,15 @@ def test_the_message_classifier_is_gone():
     assert not hasattr(memory_hooks, "kind_for")
 
 
-@pytest.mark.parametrize("text", ["*** Out of memory", "Run out of store - interrupting threads",
-                                  SIZE, "Interrupt"])
+@pytest.mark.parametrize(
+    "text", ["*** Out of memory", "Run out of store - interrupting threads", SIZE, "Interrupt"]
+)
 def test_a_failed_steps_text_alone_is_no_memory_error(api, text):
     s = _undo_session()
     s.prover.store_lines_since = lambda since: []  # type: ignore[method-assign]
-    s.canned_step = SmallStepExecuteResult(success=False, error=text, subgoals=[],
-                                           execution_time=0.1, in_node=True, inserted=True)
+    s.canned_step = SmallStepExecuteResult(
+        success=False, error=text, subgoals=[], execution_time=0.1, in_node=True, inserted=True
+    )
     mgr = _Manager(s)  # at critical: Interrupt was a memory error there before
     r = _step(api(mgr))
     body = r.json()
@@ -64,10 +67,12 @@ def test_a_failed_steps_text_alone_is_no_memory_error(api, text):
 def test_the_ballast_texts_size_exception_is_an_ordinary_failed_step(api):
     s = _undo_session()
     s.prover.store_lines_since = lambda since: []  # type: ignore[method-assign]
-    s.canned_step = SmallStepExecuteResult(success=False, error=SIZE, subgoals=[],
-                                           execution_time=0.1, in_node=True, inserted=True)
-    r = api(_Manager(s)).post(f"/api/v1/sessions/{SID}/commands", json={"command": BALLAST},
-                              headers=LEASE)
+    s.canned_step = SmallStepExecuteResult(
+        success=False, error=SIZE, subgoals=[], execution_time=0.1, in_node=True, inserted=True
+    )
+    r = api(_Manager(s)).post(
+        f"/api/v1/sessions/{SID}/commands", json={"command": BALLAST}, headers=LEASE
+    )
     body = r.json()
     assert r.status_code == 200 and body["retry"] == "change_input", body
     assert "exception Size raised" in body["error"] and body["state"] == "kept", body
@@ -76,8 +81,14 @@ def test_the_ballast_texts_size_exception_is_an_ordinary_failed_step(api):
 def test_poly_mls_line_still_makes_a_memory_error(api):
     s = _undo_session()
     s.prover.store_lines_since = lambda since: [STORE]  # type: ignore[method-assign]
-    s.canned_step = SmallStepExecuteResult(success=False, error="Interrupt", subgoals=[],
-                                           execution_time=0.1, in_node=True, inserted=True)
+    s.canned_step = SmallStepExecuteResult(
+        success=False,
+        error="Interrupt",
+        subgoals=[],
+        execution_time=0.1,
+        in_node=True,
+        inserted=True,
+    )
     body = _step(api(_Manager(s))).json()
     assert body["error"] == "memory_pressure" and STORE in body["detail"], body
     assert body["state"] == "rolled_back"
@@ -86,8 +97,14 @@ def test_poly_mls_line_still_makes_a_memory_error(api):
 def test_an_unreadable_record_is_said_so(api):
     s = _undo_session()
     s.prover.store_lines_since = lambda since: None  # type: ignore[method-assign]  # the read failed
-    s.canned_step = SmallStepExecuteResult(success=False, error="Interrupt", subgoals=[],
-                                           execution_time=0.1, in_node=True, inserted=True)
+    s.canned_step = SmallStepExecuteResult(
+        success=False,
+        error="Interrupt",
+        subgoals=[],
+        execution_time=0.1,
+        in_node=True,
+        inserted=True,
+    )
     body = _step(api(_Manager(s))).json()
     assert body["success"] is False and body["retry"] == "change_input", body
     assert "could not read the prover's memory record" in body["note"], body
@@ -97,11 +114,25 @@ def test_an_unreadable_record_is_said_so(api):
 def test_a_chunk_whose_text_says_memory_is_no_memory_error(api):
     s = _undo_session()
     s.prover.store_lines_since = lambda since: []  # type: ignore[method-assign]
-    s.canned_chunk = {"report": {"success": False, "timed_out": False, "commands": [
-        {"i": 0, "line": 1, "kind": "lemma", "status": "failed",
-         "messages": [{"sev": "error", "text": "*** Out of memory"}]}]}, "execution_time": 0.1}
-    r = api(_Manager(s)).post(f"/api/v1/sessions/{SID}/verify_chunk", json={"chunk": "lemma x"},
-                              headers=LEASE)
+    s.canned_chunk = {
+        "report": {
+            "success": False,
+            "timed_out": False,
+            "commands": [
+                {
+                    "i": 0,
+                    "line": 1,
+                    "kind": "lemma",
+                    "status": "failed",
+                    "messages": [{"sev": "error", "text": "*** Out of memory"}],
+                }
+            ],
+        },
+        "execution_time": 0.1,
+    }
+    r = api(_Manager(s)).post(
+        f"/api/v1/sessions/{SID}/verify_chunk", json={"chunk": "lemma x"}, headers=LEASE
+    )
     body = r.json()
     assert r.status_code == 200 and body["retry"] == "change_input", body
 
@@ -109,10 +140,14 @@ def test_a_chunk_whose_text_says_memory_is_no_memory_error(api):
 def test_a_load_whose_text_says_memory_is_no_memory_error(api):
     s = _undo_session()
     s.prover.store_lines_since = lambda since: []  # type: ignore[method-assign]
-    s.canned_step = SmallStepExecuteResult(success=False, error="*** Out of memory", subgoals=[],
-                                           execution_time=0.1, inserted=True)
-    r = api(_Manager(s)).put(f"/api/v1/sessions/{SID}/document",
-                             json={"text": "theory T imports Main begin\nend\n"}, headers=LEASE)
+    s.canned_step = SmallStepExecuteResult(
+        success=False, error="*** Out of memory", subgoals=[], execution_time=0.1, inserted=True
+    )
+    r = api(_Manager(s)).put(
+        f"/api/v1/sessions/{SID}/document",
+        json={"text": "theory T imports Main begin\nend\n"},
+        headers=LEASE,
+    )
     assert r.status_code == 200 and r.json()["retry"] == "change_input", r.json()
 
 
@@ -131,6 +166,7 @@ class _Raw:
 
 def _reader(out: Any) -> Any:
     from server.app.memory.session_memory import ProverMemory  # noqa: PLC0415
+
     s = SimpleNamespace(status=None)  # a session stand-in, with its prover's memory
     s.prover = ProverMemory(s)
     s.session_id = "s-1"
@@ -160,9 +196,11 @@ def _fill(where: str) -> Any:
         s.dying = where == "step" and i == 2
         return NONE
 
-    sess = _LivingSess({(0, "by simp"): _ans()},
-                       probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
-                       hammer=hammer)
+    sess = _LivingSess(
+        {(0, "by simp"): _ans()},
+        probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
+        hammer=hammer,
+    )
     if where == "probe":
         plain = sess.fill_queries.fill_probe_at_command
 
@@ -209,17 +247,25 @@ def test_a_steps_memory_error_is_not_split_nor_retried_as_isar():
     def hammer(s: Any, i: int, g: int, isar: bool) -> Any:
         calls.append((i, isar))
         s.dying = True
-        return {"found": False, "subgoals": 1,
-                "results": ["e: Proof reconstruction failed (the proof may be wrong)"]}
+        return {
+            "found": False,
+            "subgoals": 1,
+            "results": ["e: Proof reconstruction failed (the proof may be wrong)"],
+        }
 
     sess = _LivingSess({}, probes={0: tir.CONJ}, hammer=hammer)
 
     async def go() -> Any:
         mgr = _CriticalGone()
         _register(mgr, sess)
-        job = tir._start(mgr, sess, 'lemma c: "C & D" sorry\n',  # pylint: disable=protected-access
-                         [tir._cmd(0, "lemma", 1), tir._cmd(1, "sorry", 1, 18)],  # pylint: disable=protected-access
-                         split=True, isar=True)
+        job = tir._start(  # pylint: disable=protected-access
+            mgr,
+            sess,
+            'lemma c: "C & D" sorry\n',
+            [tir._cmd(0, "lemma", 1), tir._cmd(1, "sorry", 1, 18)],  # pylint: disable=protected-access
+            split=True,
+            isar=True,
+        )
         await _until(lambda: job.task.done())
         return job
 

@@ -42,8 +42,9 @@ class SlotWaitExpired(Exception):
 class _Facts(Protocol):  # pylint: disable=too-few-public-methods
     """The memory facts of a refusal's body (``memory.memory_policy.MemoryPolicy``)."""
 
-    def memory_facts(self, snapshot: Any = None, include_sessions: bool = True,
-                     field: Optional[str] = None) -> Dict[str, Any]: ...
+    def memory_facts(
+        self, snapshot: Any = None, include_sessions: bool = True, field: Optional[str] = None
+    ) -> Dict[str, Any]: ...
 
 
 @runtime_checkable

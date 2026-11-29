@@ -40,7 +40,8 @@ def check_theory_text(check_name: str, user_theory: str) -> str:
         "begin\n"
         "ML \\<open>\n" + IPS_STRICT_ML.read_text(encoding="utf-8") + "\n\\<close>\n"
         "ML \\<open>\n"
-        f"  val ips_user = \\<^theory>\\<open>{user_theory}\\<close>;  (* looked up by base name *)\n"
+        f"  val ips_user = \\<^theory>\\<open>{user_theory}\\<close>;"
+        "  (* looked up by base name *)\n"
         f'  val _ = Context.theory_long_name ips_user = "{long_name}" orelse\n'
         f'    error ("{MARKER}: the build checked " ^ Context.theory_long_name ips_user ^\n'
         '      ", not the submitted theory");\n'
@@ -56,7 +57,8 @@ def write_check_theory(directory: Path, user_theory: str) -> str:
     """Write the check theory next to the submitted one; return its theory name."""
     check_name = f"IPS_Check_{secrets.token_hex(6)}"
     (directory / f"{check_name}.thy").write_text(
-        check_theory_text(check_name, user_theory), encoding="utf-8")
+        check_theory_text(check_name, user_theory), encoding="utf-8"
+    )
     return check_name
 
 
@@ -72,7 +74,9 @@ def check_error(log: str, check_name: str = "", user_theory: str = "") -> Option
     if i >= 0:
         return log[i:].strip()
     if check_name and "Duplicate theory name" in log and f"{check_name}.thy" in log:
-        return (f"{MARKER}: theory_name {user_theory!r} is also the name of a theory it "
-                "imports, and Isabelle allows only one theory of a name in a theory's "
-                "ancestry, so the strict check cannot import it; choose another theory_name")
+        return (
+            f"{MARKER}: theory_name {user_theory!r} is also the name of a theory it "
+            "imports, and Isabelle allows only one theory of a name in a theory's "
+            "ancestry, so the strict check cannot import it; choose another theory_name"
+        )
     return None

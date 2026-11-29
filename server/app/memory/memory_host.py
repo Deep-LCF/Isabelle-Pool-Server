@@ -71,8 +71,9 @@ class HookHost(MonitorHost, Protocol):
 
     def discard_dead(self, session_id: Any, reason: str = ..., idle_only: bool = ...) -> bool: ...
 
-    def missing(self, sid: Any, lease_id: Optional[str] = None,
-                ran: bool = False) -> "SessionNotFound": ...
+    def missing(
+        self, sid: Any, lease_id: Optional[str] = None, ran: bool = False
+    ) -> "SessionNotFound": ...
 
 
 @runtime_checkable
@@ -99,8 +100,9 @@ class MemoryHost(MonitorHost, RankHost, Protocol):
     @property
     def memory_policy(self) -> "MemoryPolicy": ...
 
-    def idle_and_excess(self, size: Callable[[Any], int],
-                        adding: int = 1) -> Tuple[List[Tuple[Any, int]], int]:
+    def idle_and_excess(
+        self, size: Callable[[Any], int], adding: int = 1
+    ) -> Tuple[List[Tuple[Any, int]], int]:
         """Under one hold of the pool's lock: every idle session with no lease, as ``(id,
         size(session))`` in the pool's order, and how many sessions the pool is over its size
         with ``adding`` more."""

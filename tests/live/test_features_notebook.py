@@ -24,6 +24,10 @@ NOTEBOOK = Path(__file__).resolve().parents[2] / "examples" / "features.ipynb"
 def test_every_section_of_the_feature_notebook_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("IPS_URL", MAIN_URL)  # the kernel inherits it
     nb = nbformat.read(str(NOTEBOOK), as_version=4)
-    client = nbclient.NotebookClient(nb, timeout=300, kernel_name="python3",
-                                     resources={"metadata": {"path": str(NOTEBOOK.parent)}})
+    client = nbclient.NotebookClient(
+        nb,
+        timeout=300,
+        kernel_name="python3",
+        resources={"metadata": {"path": str(NOTEBOOK.parent)}},
+    )
     client.execute()  # raises CellExecutionError naming the failing section's cell

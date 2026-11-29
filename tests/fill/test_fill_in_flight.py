@@ -15,18 +15,22 @@ import pytest
 from fastapi.testclient import TestClient
 
 from server.app.api.v1 import deps
-from server.app.api.v1.routes import execution as exec_routes, fill as fill_routes
+from server.app.api.v1.routes import execution as exec_routes
+from server.app.api.v1.routes import fill as fill_routes
 from server.app.api.v1.schemas.execution_models import DocumentLoadRequest
 from server.app.api.v1.schemas.fill_models import FillSorriesRequest
 from server.app.errors import Refused, SessionLeaseError
 from server.app.main import app
 from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep import session_ops
-
 from tests.fill import test_fill_isolation as tir
-from tests.fill.test_fill_isolation import A_TEXT, B_TEXT, _acquire, _put_document, world
-from tests.fill.test_fill_isolation import world  # noqa: F401  pylint: disable=unused-import
-
+from tests.fill.test_fill_isolation import (  # pylint: disable=unused-import
+    A_TEXT,
+    B_TEXT,
+    _acquire,
+    _put_document,
+    world,  # noqa: F401
+)
 
 # --- B6 (J10): nothing changes the document under a running fill job --------------------------
 
@@ -49,19 +53,26 @@ def test_b6_a_call_that_changes_the_document_is_refused_while_a_fill_job_runs(wo
     with TestClient(app, raise_server_exceptions=False) as client:
         a = _acquire(client)
         sid, h = a["session_id"], {"X-Lease-Id": a["lease_id"]}
-        r = client.post(f"/api/v1/sessions/{sid}/fill_sorries",
-                        json={"text": A_TEXT, "try0_s": 0, "nitpick_s": 0, "split": False}, headers=h)
+        r = client.post(
+            f"/api/v1/sessions/{sid}/fill_sorries",
+            json={"text": A_TEXT, "try0_s": 0, "nitpick_s": 0, "split": False},
+            headers=h,
+        )
         assert r.status_code == 202, r.text
         put = _put_document(client, sid, a["lease_id"], "theory T imports Main begin\n" + B_TEXT)
         assert put.status_code == 409 and put.json()["error"] == "fill_in_flight", put.text
         assert put.json()["state"] == "unchanged" and put.json()["retry"] == "after_seconds"
-        step = client.post(f"/api/v1/sessions/{sid}/commands", json={"command": "lemma x: True"},
-                           headers=h)
+        step = client.post(
+            f"/api/v1/sessions/{sid}/commands", json={"command": "lemma x: True"}, headers=h
+        )
         assert step.status_code == 409 and step.json()["error"] == "fill_in_flight"
         assert client.get(f"/api/v1/sessions/{sid}/history", headers=h).status_code == 200  # a read
         assert loads == [A_TEXT]  # only the job's own load reached the document
         for _ in range(100):
-            if client.get(f"/api/v1/sessions/{sid}/fill_sorries", headers=h).json()["status"] == "done":
+            if (
+                client.get(f"/api/v1/sessions/{sid}/fill_sorries", headers=h).json()["status"]
+                == "done"
+            ):
                 break
             time.sleep(0.05)
         after = _put_document(client, sid, a["lease_id"], "theory T imports Main begin\n" + B_TEXT)
@@ -90,7 +101,11 @@ def _manager() -> Tuple[SessionManager, Any]:
 
 async def _until_over(job: Any, limit: float = 5.0) -> None:
     t0 = time.time()
-    while job is not None and job.status not in ("done", "cancelled", "error") and time.time() - t0 < limit:
+    while (
+        job is not None
+        and job.status not in ("done", "cancelled", "error")
+        and time.time() - t0 < limit
+    ):
         await asyncio.sleep(0.02)
 
 
@@ -117,11 +132,17 @@ def test_a1_the_old_holders_late_put_runs_nothing_on_the_new_holders_session() -
         resets = sess.backend.resets
         # A's PUT handler now runs: it reaches the lock and must run nothing
         with pytest.raises(SessionLeaseError) as refused:
-            await exec_routes.load_document(DocumentLoadRequest(text=A_FULL, report=True), a_sess, sm)
+            await exec_routes.load_document(
+                DocumentLoadRequest(text=A_FULL, report=True), a_sess, sm
+            )
         b = deps.leased_session(str(sess.session_id), lease_b, sm)  # B's own read: /history
-        return (str(refused.value), _wrong_lease_answer(sm, sess.session_id, lease_a),
-                [h["command"] for h in b.command_history], sess.lease_id == lease_b,
-                sess.backend.resets - resets)
+        return (
+            str(refused.value),
+            _wrong_lease_answer(sm, sess.session_id, lease_a),
+            [h["command"] for h in b.command_history],
+            sess.lease_id == lease_b,
+            sess.backend.resets - resets,
+        )
 
     refused, wrong_lease, b_history, b_holds, resets = asyncio.run(go())
     print("A1 A's late PUT:", refused, "| B holds:", b_holds, "| B's /history:", b_history)
@@ -138,11 +159,15 @@ def test_a1_the_old_holders_late_fill_post_starts_no_job_on_b() -> None:
         _s2, _reused, lease_b = await sm.acquire_session(theories=["Main"], field="HOL")
         with pytest.raises(SessionLeaseError):  # A's fill POST handler, after B's acquire
             await fill_routes.fill_sorries(
-                FillSorriesRequest(text=tir.A_TEXT, try0_s=0, nitpick_s=0, split=False), a_sess, sm)
+                FillSorriesRequest(text=tir.A_TEXT, try0_s=0, nitpick_s=0, split=False), a_sess, sm
+            )
         b_sess = deps.leased_session(str(sess.session_id), lease_b, sm)
         await _until_over(sm.fill.fill_job(sess.session_id))
-        return (await fill_routes.fill_status(b_sess, sm),  # B's GET …/fill_sorries
-                session_ops.fill_owns_document(sess), [h["command"] for h in sess.command_history])
+        return (
+            await fill_routes.fill_status(b_sess, sm),  # B's GET …/fill_sorries
+            session_ops.fill_owns_document(sess),
+            [h["command"] for h in sess.command_history],
+        )
 
     got, owns, history = asyncio.run(go())
     print("A1 B's GET …/fill_sorries:", getattr(got, "status_code", got))
@@ -164,11 +189,17 @@ def test_a1_the_claim_reaches_the_operation_through_fastapi(world: Any, monkeypa
     with TestClient(app, raise_server_exceptions=False) as client:
         a = tir._acquire(client)  # pylint: disable=protected-access
         sid, lease = a["session_id"], a["lease_id"]
-        r = client.post(f"/api/v1/sessions/{sid}/fill_sorries", headers={"X-Lease-Id": lease},
-                        json={"text": tir.B_TEXT, "try0_s": 0, "nitpick_s": 0})  # LeasedSession
+        r = client.post(
+            f"/api/v1/sessions/{sid}/fill_sorries",
+            headers={"X-Lease-Id": lease},
+            json={"text": tir.B_TEXT, "try0_s": 0, "nitpick_s": 0},
+        )  # LeasedSession
         assert r.status_code == 200, r.text
-        r = client.put(f"/api/v1/sessions/{sid}/document", headers={"X-Lease-Id": lease},
-                       json={"text": B_FULL, "report": True})  # EditingSession
+        r = client.put(
+            f"/api/v1/sessions/{sid}/document",
+            headers={"X-Lease-Id": lease},
+            json={"text": B_FULL, "report": True},
+        )  # EditingSession
         assert r.status_code == 200, r.text
     assert len(seen) == 2 and all(c is not None and c.lease_id == lease for c in seen), seen
 
@@ -179,6 +210,7 @@ def test_a1_the_claim_reaches_the_operation_through_fastapi(world: Any, monkeypa
 def test_a2_a_put_that_passed_its_check_before_the_fill_post_runs_nothing() -> None:
     """A PUT's claim (``EditingSession``) that passed its check before the fill POST runs nothing
     once the POST holds the document."""
+
     async def go() -> Any:
         sm, sess = _manager()
         _s, _r, lease = await sm.acquire_session(theories=["Main"], field="HOL")
@@ -195,7 +227,9 @@ def test_a2_a_put_that_passed_its_check_before_the_fill_post_runs_nothing() -> N
             return plain(text, *a, **k)
 
         def hammer(index: int, subgoal: int, *_a: Any, **_k: Any) -> Any:
-            events.append(("step", index, "on A's text" if "secret_of_A" in doc["text"] else "on B's text"))
+            events.append(
+                ("step", index, "on A's text" if "secret_of_A" in doc["text"] else "on B's text")
+            )
             return {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
 
         sess.load_document = load_document  # type: ignore[method-assign]
@@ -206,12 +240,17 @@ def test_a2_a_put_that_passed_its_check_before_the_fill_post_runs_nothing() -> N
         put_ctx = contextvars.copy_context()
         # the fill POST arrives in its own request: fill_loading, the lock, its load starts
         deps.leased_session(str(sess.session_id), lease, sm)
-        fill = asyncio.create_task(fill_routes.fill_sorries(
-            FillSorriesRequest(text=tir.A_TEXT, try0_s=0, nitpick_s=0, split=False), sess, sm))
+        fill = asyncio.create_task(
+            fill_routes.fill_sorries(
+                FillSorriesRequest(text=tir.A_TEXT, try0_s=0, nitpick_s=0, split=False), sess, sm
+            )
+        )
         await asyncio.sleep(0.05)
         # the PUT's handler runs: run_op waits for the lock behind the fill load
-        put = asyncio.create_task(exec_routes.load_document(
-            DocumentLoadRequest(text=B_FULL, report=True), put_sess, sm), context=put_ctx)
+        put = asyncio.create_task(
+            exec_routes.load_document(DocumentLoadRequest(text=B_FULL, report=True), put_sess, sm),
+            context=put_ctx,
+        )
         await asyncio.sleep(0.05)
         gate.set()
         body = await fill
@@ -245,7 +284,8 @@ GUARDED = [  # every route that changes the document (method, path after the ses
 
 @pytest.mark.parametrize("method,path,body", GUARDED, ids=[p for _m, p, _b in GUARDED])
 def test_a3_every_document_route_is_refused_while_a_fill_job_runs(
-        world: Any, method: str, path: str, body: Any) -> None:
+    world: Any, method: str, path: str, body: Any
+) -> None:
     sm, sess = world
     started = threading.Event()
     release = threading.Event()
@@ -259,8 +299,11 @@ def test_a3_every_document_route_is_refused_while_a_fill_job_runs(
     with TestClient(app, raise_server_exceptions=False) as client:
         a = tir._acquire(client)  # pylint: disable=protected-access
         sid, h = a["session_id"], {"X-Lease-Id": a["lease_id"]}
-        r = client.post(f"/api/v1/sessions/{sid}/fill_sorries",
-                        json={"text": tir.A_TEXT, "try0_s": 0, "nitpick_s": 0, "split": False}, headers=h)
+        r = client.post(
+            f"/api/v1/sessions/{sid}/fill_sorries",
+            json={"text": tir.A_TEXT, "try0_s": 0, "nitpick_s": 0, "split": False},
+            headers=h,
+        )
         assert r.status_code == 202, r.text
         assert started.wait(5)
         try:
@@ -274,6 +317,7 @@ def test_a3_every_document_route_is_refused_while_a_fill_job_runs(
 
 def test_a3_a_put_checked_during_the_fill_load_is_refused() -> None:
     """The reviewer's ISO-3 guard: the fill POST marks ``fill_loading`` before its load."""
+
     async def go() -> Any:
         sm, sess = _manager()
         _s, _r, lease = await sm.acquire_session(theories=["Main"], field="HOL")
@@ -285,8 +329,11 @@ def test_a3_a_put_checked_during_the_fill_load_is_refused() -> None:
             return plain(text, *a, **k)
 
         sess.load_document = load_document  # type: ignore[method-assign]
-        fill = asyncio.create_task(fill_routes.fill_sorries(
-            FillSorriesRequest(text=tir.A_TEXT, try0_s=0, nitpick_s=0, split=False), sess, sm))
+        fill = asyncio.create_task(
+            fill_routes.fill_sorries(
+                FillSorriesRequest(text=tir.A_TEXT, try0_s=0, nitpick_s=0, split=False), sess, sm
+            )
+        )
         await asyncio.sleep(0.05)
         try:
             deps.editing_session(deps.leased_session(str(sess.session_id), lease, sm))
@@ -309,22 +356,34 @@ def test_a3_a_reused_sessions_first_fill_post_resets_once(world: Any) -> None:
 
     def load_document(text: str, *_a: Any, **_k: Any) -> Any:  # the reset path of a real load
         from server.app.strict import strict_steps  # pylint: disable=import-outside-toplevel
+
         loads.append(sess.backend.resets)
         strict_steps.reset_document(sess, "the load's reset", unrun_safe=True)
-        sess.last_chunk_report = {"report": tir.NO_SORRY_REPORT, "execution_time": 0.0, "timestamp": 0.0}
+        sess.last_chunk_report = {
+            "report": tir.NO_SORRY_REPORT,
+            "execution_time": 0.0,
+            "timestamp": 0.0,
+        }
         return type("R", (), {"success": True, "error": None, "output": ""})()
 
     with TestClient(app, raise_server_exceptions=False) as client:
         a = tir._acquire(client)  # pylint: disable=protected-access
         sid = a["session_id"]
         assert tir._put_document(client, sid, a["lease_id"], A_FULL).status_code == 200  # pylint: disable=protected-access
-        assert client.post(f"/api/v1/sessions/{sid}/release",
-                           headers={"X-Lease-Id": a["lease_id"]}).status_code == 200
+        assert (
+            client.post(
+                f"/api/v1/sessions/{sid}/release", headers={"X-Lease-Id": a["lease_id"]}
+            ).status_code
+            == 200
+        )
         b = tir._acquire(client)  # pylint: disable=protected-access
         assert b["session_id"] == sid and b["reused"] is True
         sess.load_document = load_document  # type: ignore[method-assign]
-        r = client.post(f"/api/v1/sessions/{sid}/fill_sorries", headers={"X-Lease-Id": b["lease_id"]},
-                        json={"text": tir.B_TEXT, "try0_s": 0, "nitpick_s": 0})
+        r = client.post(
+            f"/api/v1/sessions/{sid}/fill_sorries",
+            headers={"X-Lease-Id": b["lease_id"]},
+            json={"text": tir.B_TEXT, "try0_s": 0, "nitpick_s": 0},
+        )
         assert r.status_code == 200, r.text
         assert loads == [0] and sess.backend.resets == 1  # the load's own reset, not two
 
@@ -336,6 +395,7 @@ def test_iso2_2_the_old_holders_late_fill_post_marks_nothing_while_b_is_busy() -
     """The fill POST's ``check_request`` in its handler (before ``fill_loading``): A's late POST
     must not mark B's session while it waits behind B's operation, or B's own PUT reads
     ``fill_in_flight`` meanwhile (the reviewer's probe P7)."""
+
     async def go() -> Any:
         sm, sess = _manager()
         sid = str(sess.session_id)
@@ -347,13 +407,17 @@ def test_iso2_2_the_old_holders_late_fill_post_marks_nothing_while_b_is_busy() -
         gate = threading.Event()
         b_ctx = contextvars.Context()
         b_ctx.run(deps.leased_session, sid, lease_b, sm)
-        b_op = asyncio.create_task(session_ops.run_op(sess, lambda: gate.wait(5), 10.0),
-                                   context=b_ctx)
+        b_op = asyncio.create_task(
+            session_ops.run_op(sess, lambda: gate.wait(5), 10.0), context=b_ctx
+        )
         while not session_ops.op_lock(sess).locked():  # B's operation holds the session
             await asyncio.sleep(0.005)
-        a_post = asyncio.create_task(fill_routes.fill_sorries(
-            FillSorriesRequest(text=tir.A_TEXT, try0_s=0, nitpick_s=0, split=False), a_sess, sm),
-            context=a_ctx)
+        a_post = asyncio.create_task(
+            fill_routes.fill_sorries(
+                FillSorriesRequest(text=tir.A_TEXT, try0_s=0, nitpick_s=0, split=False), a_sess, sm
+            ),
+            context=a_ctx,
+        )
         for _ in range(500):  # until A's POST is answered, or waits for the lock having marked B
             if a_post.done() or session_ops.fill_owns_document(sess):
                 break
@@ -361,7 +425,8 @@ def test_iso2_2_the_old_holders_late_fill_post_marks_nothing_while_b_is_busy() -
         marked = session_ops.fill_owns_document(sess)
         try:  # B's PUT dependency, while B's own operation still runs
             contextvars.Context().run(
-                lambda: deps.editing_session(deps.leased_session(sid, lease_b, sm)))
+                lambda: deps.editing_session(deps.leased_session(sid, lease_b, sm))
+            )
             b_put = "passes"
         except Refused as exc:
             b_put = f"{exc.status} {exc.error_word}"

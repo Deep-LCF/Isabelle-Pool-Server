@@ -12,18 +12,17 @@ No Isabelle: the manager is built without a gateway and the monitor is stubbed.
 
 from __future__ import annotations
 
-import functools
-
 import asyncio
+import functools
 import logging
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from server.app.api.v1.deps import get_heap_pool, get_session_manager
 from server.app.core import metrics
 from server.app.core.config import Memory, Server
-from server.app.api.v1.deps import get_heap_pool, get_session_manager
 from server.app.errors import PoolExhausted
 from server.app.main import app
 from server.app.memory import memory_monitor as mm
@@ -133,9 +132,7 @@ def test_build_gate_is_off_when_management_disabled():
 
 def test_bigstep_concurrency_comes_from_its_own_knob():
     sm = SessionManager(pool_size=24)  # pool_size // 2 would be 12
-    assert (
-        sm.build_verifier.max_concurrent_builds == Server.MAX_CONCURRENT_BIGSTEP_BUILDS
-    )
+    assert sm.build_verifier.max_concurrent_builds == Server.MAX_CONCURRENT_BIGSTEP_BUILDS
 
 
 @pytest.fixture()
@@ -161,9 +158,7 @@ def pressured_client():
 def test_heap_build_route_refused_under_pressure(pressured_client):
     # A project under an allowed root (the checkout itself, host-aware default),
     # so the request passes schema validation and reaches the memory gate.
-    project = str(
-        Path(__file__).resolve().parents[2] / "examples" / "heap_demo_project"
-    )
+    project = str(Path(__file__).resolve().parents[2] / "examples" / "heap_demo_project")
     resp = pressured_client.post(
         "/api/v1/heaps/build",
         json={"task_group": "alpha", "project": project},
@@ -203,6 +198,7 @@ from server.app.errors import MemoryPressure  # noqa: E402
 
 class _Row:
     """Minimal session for the facts payload (no backend)."""
+
     prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
 
     def __init__(self, sid, leased=False, in_use=False, rss_mb=None, label=None):
@@ -327,23 +323,15 @@ def test_real_verifier_cache_hit_skips_admit_and_miss_calls_it():
     # miss: admit refuses before any build
     with pytest.raises(MemoryPressure):
         asyncio.run(
-            bv.verify(
-                theory_name="T", theory_text=text, field="HOL", timeout=1.0, admit=admit
-            )
+            bv.verify(theory_name="T", theory_text=text, field="HOL", timeout=1.0, admit=admit)
         )
     assert calls == [1]
     # populate the cache without a gate, then a hit never consults admit
-    ok = asyncio.run(
-        bv.verify(theory_name="T", theory_text=text, field="HOL", timeout=1.0)
-    )
+    ok = asyncio.run(bv.verify(theory_name="T", theory_text=text, field="HOL", timeout=1.0))
     assert ok.success is True
     hit = asyncio.run(
-        bv.verify(
-            theory_name="T", theory_text=text, field="HOL", timeout=1.0, admit=admit
-        )
+        bv.verify(theory_name="T", theory_text=text, field="HOL", timeout=1.0, admit=admit)
     )
     assert hit.success is True
     assert calls == [1]
     assert bv.inflight == 0
-
-

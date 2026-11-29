@@ -1,4 +1,5 @@
 """Request plumbing shared by the client mixins (httpx only; no server imports)."""
+
 from __future__ import annotations
 
 from typing import Any, Optional
@@ -11,16 +12,21 @@ HEAP_GROUPS_URL = "/api/v1/heap_groups"
 
 
 class ClientBase:
-    def __init__(self, base_url: str = "http://localhost:8000", timeout: float = 30.0,
-                 uds: Optional[str] = None):
+    def __init__(
+        self,
+        base_url: str = "http://localhost:8000",
+        timeout: float = 30.0,
+        uds: Optional[str] = None,
+    ):
         # ``uds``: the server's Unix socket (ISABELLE_SERVER_UDS). Requests then go
         # through that socket; ``base_url`` only names the host in their headers.
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.uds = uds or None
         transport = httpx.AsyncHTTPTransport(uds=self.uds) if self.uds else None
-        self.client = httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout,
-                                        transport=transport)
+        self.client = httpx.AsyncClient(
+            base_url=self.base_url, timeout=self.timeout, transport=transport
+        )
         # Memory tier the server reported on the LAST response (``X-Memory-State``:
         # ok / warning / critical; "unknown" before any call). MCP servers read
         # it after each call to remind their agent — no polling needed.

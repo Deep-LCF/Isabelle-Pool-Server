@@ -18,11 +18,9 @@ import pytest
 from server.app.core import process_tree, procfs
 from server.app.memory import prover_records, session_memory
 from server.app.smallstep.internal_models import SmallStepExecuteResult
-
 from tests.fakes import prover_world as W
 from tests.fakes.processes import Proc, install
 from tests.memory.test_memory_api import FACTS, api  # noqa: F401  (fixture)
-
 
 OK = SmallStepExecuteResult(success=True, output="", subgoals=[], execution_time=0.1)
 
@@ -54,8 +52,9 @@ def test_a_kernel_kill_between_calls_is_the_containers_memory(api: Any, monkeypa
     assert nxt["memory_cause"] == "kernel_oom_kill" and "OOM-kill count" in nxt["detail"], nxt
 
 
-def test_a_bare_kill_between_calls_is_a_death_whose_sender_is_unknown(api: Any,
-                                                                     monkeypatch: Any) -> None:
+def test_a_bare_kill_between_calls_is_a_death_whose_sender_is_unknown(
+    api: Any, monkeypatch: Any
+) -> None:
     world, sm, _s = _setup(monkeypatch)
     client = api(sm)
     assert _step(client).json()["success"] is True
@@ -67,7 +66,8 @@ def test_a_bare_kill_between_calls_is_a_death_whose_sender_is_unknown(api: Any,
 
 
 def test_an_oom_kill_of_another_process_while_the_prover_lived_is_not_its_own(
-        api: Any, monkeypatch: Any) -> None:
+    api: Any, monkeypatch: Any
+) -> None:
     """The kernel killed another process during an earlier call while this prover lived; a later
     bare kill of this prover is no memory death: the count of the sighting at that call's end
     already holds the other kill."""
@@ -100,8 +100,9 @@ def test_the_sweep_judges_a_kernel_kill_against_its_last_sighting(monkeypatch: A
     assert gone.extra()["memory_cause"] == "kernel_oom_kill", gone.extra()
 
 
-def test_a_kill_with_no_readable_count_says_the_count_is_not_read(api: Any,
-                                                                monkeypatch: Any) -> None:
+def test_a_kill_with_no_readable_count_says_the_count_is_not_read(
+    api: Any, monkeypatch: Any
+) -> None:
     """Where the cgroup's OOM-kill count cannot be read (cgroup v1, a native host), a kill says so,
     never "the kernel recorded no OOM kill"."""
     world = W.World()
@@ -121,8 +122,9 @@ def test_a_kill_with_no_readable_count_says_the_count_is_not_read(api: Any,
 def test_a_session_is_seen_alive_at_its_start(monkeypatch: Any) -> None:
     """The sighting at the session's start: its count is the baseline of a kill before any call."""
     from server.app.memory import session_memory  # noqa: PLC0415
-    from tests.memory.test_pool_bound import _manager  # noqa: PLC0415
     from tests.memory.test_external_pressure import _FakeRaw  # noqa: PLC0415
+    from tests.memory.test_pool_bound import _manager  # noqa: PLC0415
+
     monkeypatch.setattr(_FakeRaw, "ml_pid", lambda self: "4242", raising=False)
     monkeypatch.setattr(session_memory, "proc_matches", lambda pid, st: True)
     monkeypatch.setattr(session_memory, "proc_running", lambda pid, st: True)
@@ -153,11 +155,13 @@ def test_a_session_is_seen_alive_at_its_start(monkeypatch: Any) -> None:
 #
 # Two fakes: a fake ``/proc`` of real ``stat`` and ``status`` files read by the real
 # ``proc_matches``, ``read_starttime`` and ``proc_running``, with the prover's row in a fake process
-# table (``tests/fakes/processes.py``) where the sweep reads its size; and ``tests/fakes/prover_world.py``,
-# whose ``Prover.kernel_kill`` and ``Prover.reaped`` follow the kernel's order.
+# table (``tests/fakes/processes.py``) where the sweep reads its size; and
+# ``tests/fakes/prover_world.py``, whose ``Prover.kernel_kill`` and ``Prover.reaped`` follow the
+# kernel's order.
 
-GONE = SmallStepExecuteResult(success=False, output="", subgoals=[], execution_time=0.1,
-                              error="the prover has ended")
+GONE = SmallStepExecuteResult(
+    success=False, output="", subgoals=[], execution_time=0.1, error="the prover has ended"
+)
 
 
 NO_KILL = "recorded no OOM kill"
@@ -174,17 +178,30 @@ FLAGS_RUNNING, FLAGS_ZOMBIE = 0x400100, 0x40810C
 SIGKILL, SIGTERM = 1 << 8, 1 << 14
 
 
-def _write(root: Path, pid: int, state: str = "S", flags: int = FLAGS_RUNNING,
-           sigpnd: int = 0, shdpnd: int = 0, start: int = START, comm: str = "poly",
-           status: bool = True) -> None:
+def _write(
+    root: Path,
+    pid: int,
+    state: str = "S",
+    flags: int = FLAGS_RUNNING,
+    sigpnd: int = 0,
+    shdpnd: int = 0,
+    start: int = START,
+    comm: str = "poly",
+    status: bool = True,
+) -> None:
     d = root / str(pid)
     d.mkdir(parents=True, exist_ok=True)
-    rest = [state, "1", str(pid), str(pid), "0", "-1", str(flags)] + ["0"] * 10 + [
-        "9", "0", str(start), "0", "0"]
+    rest = (
+        [state, "1", str(pid), str(pid), "0", "-1", str(flags)]
+        + ["0"] * 10
+        + ["9", "0", str(start), "0", "0"]
+    )
     (d / "stat").write_text(f"{pid} ({comm}) " + " ".join(rest) + "\n")
     if status:
-        (d / "status").write_text(f"Name:\t{comm}\nState:\t{state}\nVmRSS:\t  204800 kB\n"
-                                  f"Threads:\t9\nSigPnd:\t{sigpnd:016x}\nShdPnd:\t{shdpnd:016x}\n")
+        (d / "status").write_text(
+            f"Name:\t{comm}\nState:\t{state}\nVmRSS:\t  204800 kB\n"
+            f"Threads:\t9\nSigPnd:\t{sigpnd:016x}\nShdPnd:\t{shdpnd:016x}\n"
+        )
     elif (d / "status").exists():
         (d / "status").unlink()
 
@@ -201,23 +218,40 @@ def proc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
-@pytest.mark.parametrize("kw, running", [
-    ({}, True),
-    ({"state": "R"}, True),
-    ({"state": "D"}, True),                       # an uninterruptible wait with no kill
-    ({"sigpnd": SIGTERM}, True),                  # another signal pending is no kill
-    ({"state": "Z", "flags": FLAGS_ZOMBIE}, False),
-    ({"state": "X"}, False),
-    ({"state": "R", "flags": FLAGS_RUNNING | 0x4}, False),   # PF_EXITING
-    ({"state": "D", "sigpnd": SIGKILL}, False),   # SIGKILL queued, not yet acted on
-    ({"state": "D", "shdpnd": SIGKILL}, False),   # the OOM killer's kill of the whole process
-    ({"start": START + 1}, False),                # a reused pid
-    ({"status": False}, False),                   # unreadable: no sighting
-    ({"comm": "po ly) (x"}, True),                # the comm may hold spaces and ')'
-], ids=["S", "R", "D", "sigterm", "Z", "X", "exiting", "sigpnd_kill", "shdpnd_kill", "reused",
-        "unreadable", "comm"])
-def test_proc_running_reads_the_kernels_dying_records(proc: Path, kw: Dict[str, Any],
-                                                      running: bool) -> None:
+@pytest.mark.parametrize(
+    "kw, running",
+    [
+        ({}, True),
+        ({"state": "R"}, True),
+        ({"state": "D"}, True),  # an uninterruptible wait with no kill
+        ({"sigpnd": SIGTERM}, True),  # another signal pending is no kill
+        ({"state": "Z", "flags": FLAGS_ZOMBIE}, False),
+        ({"state": "X"}, False),
+        ({"state": "R", "flags": FLAGS_RUNNING | 0x4}, False),  # PF_EXITING
+        ({"state": "D", "sigpnd": SIGKILL}, False),  # SIGKILL queued, not yet acted on
+        ({"state": "D", "shdpnd": SIGKILL}, False),  # the OOM killer's kill of the whole process
+        ({"start": START + 1}, False),  # a reused pid
+        ({"status": False}, False),  # unreadable: no sighting
+        ({"comm": "po ly) (x"}, True),  # the comm may hold spaces and ')'
+    ],
+    ids=[
+        "S",
+        "R",
+        "D",
+        "sigterm",
+        "Z",
+        "X",
+        "exiting",
+        "sigpnd_kill",
+        "shdpnd_kill",
+        "reused",
+        "unreadable",
+        "comm",
+    ],
+)
+def test_proc_running_reads_the_kernels_dying_records(
+    proc: Path, kw: Dict[str, Any], running: bool
+) -> None:
     _write(proc, 4242, **kw)
     assert procfs.proc_running(4242, START) is running
     if kw.get("state") in ("Z", "X") or kw.get("sigpnd") == SIGKILL:
@@ -274,8 +308,9 @@ def _on_proc(proc: Path) -> Any:
 
 
 @pytest.mark.parametrize("phase", ["pending", "exiting", "zombie"])
-def test_a_calls_end_that_sees_the_dying_victim_keeps_the_old_baseline(api: Any, proc: Path,
-                                                                     phase: str) -> None:
+def test_a_calls_end_that_sees_the_dying_victim_keeps_the_old_baseline(
+    api: Any, proc: Path, phase: str
+) -> None:
     """The kernel's kill lands during the call; the call's end sees the victim listed but dying,
     so it is no sighting; the next call tells the kernel's kill."""
     _world, kernel, sm, s = _on_proc(proc)
@@ -287,7 +322,9 @@ def test_a_calls_end_that_sees_the_dying_victim_keeps_the_old_baseline(api: Any,
     s.execute_command = step  # type: ignore[method-assign]
     client = api(sm)
     assert _step(client).json()["success"] is True
-    assert s.prover.prover_end_state.oom_seen == 0  # the call's start: the end saw no running prover
+    assert (
+        s.prover.prover_end_state.oom_seen == 0
+    )  # the call's start: the end saw no running prover
     kernel.reaped()
     s.execute_command = lambda *a, **k: OK  # type: ignore[method-assign]
     body = _step(client).json()
@@ -296,8 +333,9 @@ def test_a_calls_end_that_sees_the_dying_victim_keeps_the_old_baseline(api: Any,
 
 
 @pytest.mark.parametrize("phase", ["pending", "exiting", "zombie"])
-def test_the_sweep_that_sees_the_dying_victim_keeps_the_old_baseline(proc: Path,
-                                                                     phase: str) -> None:
+def test_the_sweep_that_sees_the_dying_victim_keeps_the_old_baseline(
+    proc: Path, phase: str
+) -> None:
     """The same at the sweep: an idle session's only sightings are the sweep's."""
     _world, kernel, sm, s = _on_proc(proc)
     s.release_lease()
@@ -328,7 +366,8 @@ def test_an_operators_kill_is_still_no_memory_death(api: Any, proc: Path) -> Non
 
 
 def test_a_sighting_after_another_processes_oom_kill_still_moves_the_baseline(
-        api: Any, proc: Path) -> None:
+    api: Any, proc: Path
+) -> None:
     """The window still narrows: another process in the container is OOM-killed (the count
     rises) while the prover runs; a call then sees the prover running; a later kill with no rise
     is no memory death."""
@@ -343,8 +382,9 @@ def test_a_sighting_after_another_processes_oom_kill_still_moves_the_baseline(
     assert body.get("error_kind") == "prover_died" and body.get("memory_cause") == "unknown", body
 
 
-def test_the_count_is_read_before_the_proc_check(api: Any, proc: Path,
-                                                monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_count_is_read_before_the_proc_check(
+    api: Any, proc: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The kernel's kill lands just after the call's end has read /proc: the sighting's count is
     older than the rise, so the death is the kernel's kill. A sighting that read the count after
     /proc would take the risen count."""
@@ -375,8 +415,9 @@ def test_the_count_is_read_before_the_proc_check(api: Any, proc: Path,
     assert body.get("memory_cause") == "kernel_oom_kill", body
 
 
-def test_the_known_limit_a_sighting_inside_the_kernels_kill(api: Any, proc: Path,
-                                                           monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_known_limit_a_sighting_inside_the_kernels_kill(
+    api: Any, proc: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The known limit (``docs/MEMORY.md`` §8): the sighting reads the count after the kernel
     raised it and reads /proc before the kernel queued its SIGKILL (two adjacent statements of
     mm/oom_kill.c). That death is told as a kill the kernel did not count; this pins it."""

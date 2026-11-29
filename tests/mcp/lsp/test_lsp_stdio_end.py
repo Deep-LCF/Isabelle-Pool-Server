@@ -14,6 +14,7 @@ verdicts and the not-checked line that replace them.
 The reviewer's scratch test ``r4audit_MCP/tests/test_r4_final_advice.py``, inverted, and
 ``test_r4_stdio_scratch_inflight.py``'s first test (child ``mcp_stdio_child_lsp_slow.py``).
 Fakes only: no server."""
+
 from __future__ import annotations
 
 import asyncio
@@ -24,6 +25,7 @@ from typing import Any, Dict, List
 
 import httpx
 import pytest
+
 from tests.mcp.common.test_connections import DocFake
 from tests.mcp.lsp.test_lsp_connections import _clear, _thy
 
@@ -37,18 +39,32 @@ def test_c4_a_read_refused_during_the_final_check_names_it():
     """Reviewer's test, inverted: the status says ``pass`` 2 and ``final_check.status:
     running``: the refusal names the final check, not the split pass."""
     from mcp_servers.lsp.pool import _not_pass_one, fill_owns_document  # pylint: disable=import-outside-toplevel
-    body = {"status": "running", "pass": 2, "stopping": False, "done": 3, "n": 3,
-            "final_check": {"status": "running", "loads": 0}}
+
+    body = {
+        "status": "running",
+        "pass": 2,
+        "stopping": False,
+        "done": 3,
+        "n": 3,
+        "final_check": {"status": "running", "loads": 0},
+    }
     out = fill_owns_document(body, _not_pass_one(body))
     print("C4 refusal:", out["detail"])
     assert "final check" in out["detail"] and "split pass" not in out["detail"]
-    split = {"status": "running", "pass": 2, "stopping": False, "done": 1, "n": 3,
-             "final_check": None}
+    split = {
+        "status": "running",
+        "pass": 2,
+        "stopping": False,
+        "done": 1,
+        "n": 3,
+        "final_check": None,
+    }
     assert "split pass" in fill_owns_document(split, _not_pass_one(split))["detail"]
 
 
 def test_c4_the_fill_docstring_names_the_final_check_for_pass_2():
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+
     doc = " ".join((fill_tools.isabelle_fill_sorries.__doc__ or "").split())
     assert "in the split pass or the final check (`pass` 2)" in doc
 
@@ -56,15 +72,27 @@ def test_c4_the_fill_docstring_names_the_final_check_for_pass_2():
 # -------------------------------------------------------------- MCP4-5: the scratch wording
 def _http(status: int, body: Dict[str, Any]) -> httpx.HTTPStatusError:
     req = httpx.Request("PUT", "http://t/api/v1/sessions/x/document")
-    return httpx.HTTPStatusError(str(status), request=req,
-                                 response=httpx.Response(status, json=body, request=req))
+    return httpx.HTTPStatusError(
+        str(status), request=req, response=httpx.Response(status, json=body, request=req)
+    )
 
 
-DIED_503 = {"error": "memory_pressure", "detail": "Run out of store", "state": "discarded",
-            "retry": "unknown", "memory_state": "critical", "memory_scope": "prover_cap",
-            "evictable": [], "leased": []}
-GONE_404 = {"error": "session_gone", "detail": "evicted", "state": "discarded",
-            "retry": "new_session"}
+DIED_503 = {
+    "error": "memory_pressure",
+    "detail": "Run out of store",
+    "state": "discarded",
+    "retry": "unknown",
+    "memory_state": "critical",
+    "memory_scope": "prover_cap",
+    "evictable": [],
+    "leased": [],
+}
+GONE_404 = {
+    "error": "session_gone",
+    "detail": "evicted",
+    "state": "discarded",
+    "retry": "new_session",
+}
 
 
 class _ScratchFails(DocFake):
@@ -81,6 +109,7 @@ class _ScratchFails(DocFake):
 @pytest.fixture(name="lsp_with")
 def _lsp_with():
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
+
     pool, saved = lsp_server.pool, lsp_server.pool._client  # pylint: disable=protected-access
 
     def use(fake):
@@ -99,16 +128,19 @@ def _scratch_words(advice: List[str]) -> None:
     assert "scratch session" in text, advice
 
 
-@pytest.mark.parametrize("answer", [_http(503, DIED_503), _http(404, GONE_404)],
-                         ids=["memory_discarded", "session_gone"])
+@pytest.mark.parametrize(
+    "answer", [_http(503, DIED_503), _http(404, GONE_404)], ids=["memory_discarded", "session_gone"]
+)
 def test_c4_a_scratch_call_s_lost_session_names_the_scratch_session(tmp_path, lsp_with, answer):
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     lsp_with(_ScratchFails(answer))
     f = _thy(tmp_path, "S", "lemma a: True\n")
     asyncio.run(lsp_app.isabelle_open(file_path=f))
     code = json.loads(asyncio.run(lsp_app.isabelle_run_code(chunk="lemma x: True by simp")))
-    (cand,) = json.loads(asyncio.run(lsp_app.isabelle_multi_attempt(
-        file_path=f, line=3, candidates=["  by simp"])))
+    (cand,) = json.loads(
+        asyncio.run(lsp_app.isabelle_multi_attempt(file_path=f, line=3, candidates=["  by simp"]))
+    )
     print("C4 scratch:", code.get("advice"), "|", cand.get("advice"))
     assert code.get("state") == "discarded" and cand.get("state") == "discarded"
     _scratch_words(code["advice"])
@@ -129,18 +161,24 @@ async def _run_code_then_end(tmp_path, load_s: float, end_after_s: float):
         StdioServerParameters,
         stdio_client,
     )
+
     log, err = tmp_path / "child.log", tmp_path / "child.err"
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("ISABELLE_MCP_TRANSPORT", "ISABELLE_MCP_LSP_TRANSPORT")}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("ISABELLE_MCP_TRANSPORT", "ISABELLE_MCP_LSP_TRANSPORT")
+    }
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    params = StdioServerParameters(command=sys.executable, env=env,
-                                   args=[CHILD, str(log), str(load_s), "0"])
+    params = StdioServerParameters(
+        command=sys.executable, env=env, args=[CHILD, str(log), str(load_s), "0"]
+    )
     with open(err, "w", encoding="utf-8") as errlog:
         async with stdio_client(params, errlog=errlog) as (read, write):
             async with ClientSession(read, write) as session:
                 await session.initialize()
-                call = asyncio.ensure_future(session.call_tool(
-                    "isabelle_run_code", {"chunk": "lemma x: True by simp"}))
+                call = asyncio.ensure_future(
+                    session.call_tool("isabelle_run_code", {"chunk": "lemma x: True by simp"})
+                )
                 await asyncio.sleep(end_after_s)
                 call.cancel()
                 try:

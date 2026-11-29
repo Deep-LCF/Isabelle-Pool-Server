@@ -21,21 +21,24 @@ A wait that expires answers 409 ``session_busy``: nothing ran, a retry is safe.
 from __future__ import annotations
 
 import asyncio
-import functools
 import contextvars
+import functools
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Optional
 
 from server.app.core.config import Repl, Timeouts
 from server.app.errors import Refused, Retry, SessionBusyError, State
-from server.app.smallstep import clean_start
 from server.app.gateway.backend_waits import probe_wait_s, report_call_wait_s
 from server.app.gateway.threaded_backend import T
+from server.app.smallstep import clean_start
 
-BUSY_TEXT = ("another operation is running on this session; nothing was run, retry when it "
-             "has finished")
-BUSY_FILL_TEXT = ("a fill_sorries job is running on this session; nothing was run: retry when "
-                  "it has finished, or cancel it (DELETE …/fill_sorries)")
+BUSY_TEXT = (
+    "another operation is running on this session; nothing was run, retry when it has finished"
+)
+BUSY_FILL_TEXT = (
+    "a fill_sorries job is running on this session; nothing was run: retry when "
+    "it has finished, or cancel it (DELETE …/fill_sorries)"
+)
 
 
 def busy_text(session: Any) -> str:
@@ -56,15 +59,18 @@ def fill_owns_document(session: Any) -> bool:
     return bool(own.get("fill_loading") or own.get("fill_job_active"))
 
 
-FILL_OWNS_TEXT = ("a fill_sorries job is running on this session and works on its document; "
-                  "nothing was run: poll GET …/fill_sorries until it ends, or cancel it "
-                  "(DELETE …/fill_sorries)")
+FILL_OWNS_TEXT = (
+    "a fill_sorries job is running on this session and works on its document; "
+    "nothing was run: poll GET …/fill_sorries until it ends, or cancel it "
+    "(DELETE …/fill_sorries)"
+)
 
 
 def fill_in_flight() -> Refused:
     """409 ``fill_in_flight``: the call would change the document a fill job works on."""
-    return Refused(409, "fill_in_flight", FILL_OWNS_TEXT, State.UNCHANGED, Retry.AFTER_SECONDS,
-                   retry_after_s=5)
+    return Refused(
+        409, "fill_in_flight", FILL_OWNS_TEXT, State.UNCHANGED, Retry.AFTER_SECONDS, retry_after_s=5
+    )
 
 
 def mark_fill_job(session: Any, task: "asyncio.Task[Any]") -> None:
@@ -110,7 +116,8 @@ class RequestClaim:
 
 
 _REQUEST: "contextvars.ContextVar[Optional[RequestClaim]]" = contextvars.ContextVar(
-    "ips_request_claim", default=None)
+    "ips_request_claim", default=None
+)
 
 
 def claim_request(lease_id: str, recheck: Callable[[], Any]) -> None:
@@ -133,7 +140,8 @@ def current_claim() -> Optional[RequestClaim]:
 
 def no_request() -> None:
     """A task that outlives its request (the fill job) runs as no request: its operations are the
-    job's, on its own sessions and helpers, and its end is tied to the lease (release cancels it)."""
+    job's, on its own sessions and helpers, and its end is tied to the lease (release cancels
+    it)."""
     _REQUEST.set(None)
 
 
@@ -161,10 +169,15 @@ def _claim(session: Any, acquire: bool) -> None:
     session.in_use_changed()  # the pool's session ranks its prover: running 300, idle 500
 
 
-async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
-                   take_slot: Optional[Callable[[], Awaitable[Any]]] = None, *,
-                   resets: bool = False,
-                   check: Optional[Callable[[], None]] = None) -> "asyncio.Future[T]":
+async def start_op(
+    session: Any,
+    fn: Callable[[], T],
+    wait_s: float,
+    take_slot: Optional[Callable[[], Awaitable[Any]]] = None,
+    *,
+    resets: bool = False,
+    check: Optional[Callable[[], None]] = None,
+) -> "asyncio.Future[T]":
     """Take the lock (at most ``wait_s``), then ``take_slot`` if given, claim ``in_use``, start
     ``fn`` in a thread and return its future. The lock and the claim are released when that
     future is done.
@@ -204,7 +217,8 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
                 session.waiting_for_slot = False
         ctx = contextvars.copy_context()  # the request's logging context, as to_thread does
         fut: "asyncio.Future[T]" = asyncio.get_running_loop().run_in_executor(
-            None, ctx.run, clean_start.first(session, fn, resets))
+            None, ctx.run, clean_start.first(session, fn, resets)
+        )
     except BaseException:
         _claim(session, False)
         lock.release()
@@ -218,9 +232,15 @@ async def start_op(session: Any, fn: Callable[[], T], wait_s: float,
     return fut
 
 
-async def run_op(session: Any, fn: Callable[[], T], wait_s: float,
-                 take_slot: Optional[Callable[[], Awaitable[Any]]] = None, *,
-                 resets: bool = False, check: Optional[Callable[[], None]] = None) -> T:
+async def run_op(
+    session: Any,
+    fn: Callable[[], T],
+    wait_s: float,
+    take_slot: Optional[Callable[[], Awaitable[Any]]] = None,
+    *,
+    resets: bool = False,
+    check: Optional[Callable[[], None]] = None,
+) -> T:
     """``start_op`` and wait for the result. Shielded: a cancelled request leaves the thread
     (and so the lock) to finish, like ``asyncio.to_thread``'s thread."""
     fut = await start_op(session, fn, wait_s, take_slot, resets=resets, check=check)

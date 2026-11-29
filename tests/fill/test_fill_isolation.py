@@ -26,9 +26,7 @@ from server.app.memory.prover_records import ProverEndState
 from server.app.sessions.session_class import MemoryAwareSession
 from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep import session_ops  # noqa: E402
-
 from tests.fakes.prover import prover_of
-
 
 A_TEXT = 'lemma secret_of_A: "A" sorry\n'
 
@@ -39,10 +37,20 @@ B_TEXT = 'lemma b: "True" by simp\n'
 SORRY_REPORT = {
     "success": True,
     "commands": [
-        {"i": 2, "kind": "lemma", "line": 1, "node_line": 2,
-         "range": {"start": {"line": 2, "col": 1}, "end": {"line": 2, "col": 22}}},
-        {"i": 4, "kind": "sorry", "line": 1, "node_line": 2,
-         "range": {"start": {"line": 2, "col": 24}, "end": {"line": 2, "col": 29}}},
+        {
+            "i": 2,
+            "kind": "lemma",
+            "line": 1,
+            "node_line": 2,
+            "range": {"start": {"line": 2, "col": 1}, "end": {"line": 2, "col": 22}},
+        },
+        {
+            "i": 4,
+            "kind": "sorry",
+            "line": 1,
+            "node_line": 2,
+            "range": {"start": {"line": 2, "col": 24}, "end": {"line": 2, "col": 29}},
+        },
     ],
 }
 
@@ -55,14 +63,18 @@ class _Backend:
 
     def __init__(self) -> None:
         self.resets = 0
-        self.raw = type("Raw", (), {"reset": lambda _self: self._reset(),
-                                    "current_thy_name_string": lambda _self: "T"})()
+        self.raw = type(
+            "Raw",
+            (),
+            {"reset": lambda _self: self._reset(), "current_thy_name_string": lambda _self: "T"},
+        )()
 
     def _reset(self) -> None:
         self.resets += 1
 
     def submit(self, fn: Any) -> Any:
         import concurrent.futures  # pylint: disable=import-outside-toplevel
+
         fut: Any = concurrent.futures.Future()
         try:
             fut.set_result(fn())
@@ -76,9 +88,16 @@ class _Backend:
 
 def _session(sm: SessionManager) -> MemoryAwareSession:
     key = sm.build_dependency_key(["Main"], "HOL")
-    s = MemoryAwareSession(session_id=uuid.uuid4(), session_theories=["Main"], loaded_theories=["Main"],
-                           dependency_key=key, wrapper_theory=None, session_field="HOL",
-                           backend=_Backend(), task_group="default")
+    s = MemoryAwareSession(
+        session_id=uuid.uuid4(),
+        session_theories=["Main"],
+        loaded_theories=["Main"],
+        dependency_key=key,
+        wrapper_theory=None,
+        session_field="HOL",
+        backend=_Backend(),
+        task_group="default",
+    )
 
     def load_document(text: str, *_a: Any, **_k: Any) -> Any:
         rep = SORRY_REPORT if "sorry" in text else NO_SORRY_REPORT
@@ -88,10 +107,19 @@ def _session(sm: SessionManager) -> MemoryAwareSession:
 
     s.load_document = load_document  # type: ignore[method-assign]
     s.fill_queries.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
-        "found": True, "subgoals": 1, "results": ["Try this: by (simp add: A_private_fact) (1 ms)"]}
+        "found": True,
+        "subgoals": 1,
+        "results": ["Try this: by (simp add: A_private_fact) (1 ms)"],
+    }
     s.prover.check_prover_dead = lambda *a, **k: False  # type: ignore[method-assign]
     s.prover.read_memory = lambda *a, **k: False  # type: ignore[method-assign]
-    s.fill_queries.fill_check_at_command = lambda *a, **k: {"checked": True, "skip_proof": False, "oracles": [], "rests_on": [], "error": None}  # type: ignore[method-assign]  # FILL2-10
+    s.fill_queries.fill_check_at_command = lambda *a, **k: {  # type: ignore[method-assign]
+        "checked": True,
+        "skip_proof": False,
+        "oracles": [],
+        "rests_on": [],
+        "error": None,
+    }  # FILL2-10
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
     return s
@@ -120,7 +148,9 @@ def world() -> Any:
 
 
 def _acquire(client: TestClient, **extra: Any) -> Dict[str, Any]:
-    r = client.post("/api/v1/sessions/acquire", json={"theories": ["Main"], "field": "HOL", **extra})
+    r = client.post(
+        "/api/v1/sessions/acquire", json={"theories": ["Main"], "field": "HOL", **extra}
+    )
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -129,13 +159,25 @@ def _acquire(client: TestClient, **extra: Any) -> Dict[str, Any]:
 
 
 def _put_document(client: TestClient, sid: str, lease: str, text: str) -> Any:
-    return client.put(f"/api/v1/sessions/{sid}/document", json={"text": text, "report": True},
-                      headers={"X-Lease-Id": lease})
+    return client.put(
+        f"/api/v1/sessions/{sid}/document",
+        json={"text": text, "report": True},
+        headers={"X-Lease-Id": lease},
+    )
 
 
 def _cmd(i: int, kind: str, line: int, col: int = 1) -> Dict[str, Any]:
-    return {"i": i, "kind": kind, "line": line, "node_line": line + 1, "status": "ok",
-            "range": {"start": {"line": line + 1, "col": col}, "end": {"line": line + 1, "col": col + 5}}}
+    return {
+        "i": i,
+        "kind": kind,
+        "line": line,
+        "node_line": line + 1,
+        "status": "ok",
+        "range": {
+            "start": {"line": line + 1, "col": col},
+            "end": {"line": line + 1, "col": col + 5},
+        },
+    }
 
 
 ATOM = {"ok": True, "subgoals": 1, "goal": "A", "shape": "atom", "split": 1, "try0": ""}
@@ -147,17 +189,26 @@ CONJ = {"ok": True, "subgoals": 1, "goal": "C & D", "shape": "conj", "split": 2,
 class _FSess:
     prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
     fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
-    def __init__(self, probes: Optional[Dict[Any, Dict[str, Any]]] = None,
-                 hammer: Optional[Callable[["_FSess", int, int, bool], Any]] = None,
-                 reload_report: Optional[Dict[str, Any]] = None) -> None:
+
+    def __init__(
+        self,
+        probes: Optional[Dict[Any, Dict[str, Any]]] = None,
+        hammer: Optional[Callable[["_FSess", int, int, bool], Any]] = None,
+        reload_report: Optional[Dict[str, Any]] = None,
+    ) -> None:
         self.session_id = uuid.uuid4()
         self.theories: List[str] = []
         self.field = "HOL"
         self.active = 0
         self.last_chunk_report: Optional[Dict[str, Any]] = None
         self.probes = probes or {}
-        self.hammer = hammer or (lambda s, i, g, isar: {"found": True, "subgoals": 1,
-                                                         "results": ["Try this: by simp (1 ms)"]})
+        self.hammer = hammer or (
+            lambda s, i, g, isar: {
+                "found": True,
+                "subgoals": 1,
+                "results": ["Try this: by simp (1 ms)"],
+            }
+        )
         self.reload_report = reload_report or {"success": True, "commands": []}
         self.loads: List[float] = []
         self.calls: List[tuple] = []
@@ -184,8 +235,15 @@ class _FSess:
     def fill_probe_at_command(self, index: int, subgoal: int, try0_s: int, nitpick_s: int) -> Any:
         return self.probes.get(("p2", index) if self.pass2 else index, ATOM)
 
-    def sledgehammer_at_command(self, index: int, subgoal: int, timeout_s: int, max_proofs: int,
-                                provers: str, isar: bool = False) -> Any:
+    def sledgehammer_at_command(
+        self,
+        index: int,
+        subgoal: int,
+        timeout_s: int,
+        max_proofs: int,
+        provers: str,
+        isar: bool = False,
+    ) -> Any:
         self.calls.append((time.time(), index, subgoal, self.pass2))
         return self.hammer(self, index, subgoal, isar)
 
@@ -267,9 +325,12 @@ class FakeClock:
         time.time = self._real  # type: ignore[assignment]
 
 
-def _start(mgr: _FMgr, sess: _FSess, text: str, cmds: List[Dict[str, Any]], **kw: Any) -> fs.FillJob:
-    args: Dict[str, Any] = dict(timeout_s=5, max_total_s=60, provers="", try0_s=0, nitpick_s=0,
-                                split=False)
+def _start(
+    mgr: _FMgr, sess: _FSess, text: str, cmds: List[Dict[str, Any]], **kw: Any
+) -> fs.FillJob:
+    args: Dict[str, Any] = dict(
+        timeout_s=5, max_total_s=60, provers="", try0_s=0, nitpick_s=0, split=False
+    )
     args.update(kw)
     return mgr.fill.start_fill(sess, text=text, commands=cmds, **args)
 
@@ -277,8 +338,14 @@ def _start(mgr: _FMgr, sess: _FSess, text: str, cmds: List[Dict[str, Any]], **kw
 THREE = 'lemma a: "A" sorry\nlemma b: "B" sorry\nlemma c: "C" sorry\n'
 
 
-THREE_CMDS = [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14), _cmd(2, "lemma", 2), _cmd(3, "sorry", 2, 14),
-              _cmd(4, "lemma", 3), _cmd(5, "sorry", 3, 14)]
+THREE_CMDS = [
+    _cmd(0, "lemma", 1),
+    _cmd(1, "sorry", 1, 14),
+    _cmd(2, "lemma", 2),
+    _cmd(3, "sorry", 2, 14),
+    _cmd(4, "lemma", 3),
+    _cmd(5, "sorry", 3, 14),
+]
 
 
 def test_b5_j1_a_cancel_gives_every_untried_row_a_reason_and_keeps_the_step_s_proof() -> None:
@@ -306,8 +373,15 @@ def test_b5_j2_a_target_skipped_for_its_budget_is_never_split() -> None:
     async def go() -> Any:
         mgr, sess = _FMgr(n_slots=1), _FSess(probes={0: CONJ})
         mgr.slots.running = 1  # every slot held by others: the step waits until max_total_s
-        job = _start(mgr, sess, 'lemma a: "C & D" sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 18)],
-                     max_total_s=0.5, try0_s=1, split=True)
+        job = _start(
+            mgr,
+            sess,
+            'lemma a: "C & D" sorry\n',
+            [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 18)],
+            max_total_s=0.5,
+            try0_s=1,
+            split=True,
+        )
         while job.status not in ("done", "cancelled", "error"):
             await asyncio.sleep(0.05)
         return job, sess
@@ -322,17 +396,40 @@ def test_b5_j2_a_target_skipped_for_its_budget_is_never_split() -> None:
 TWO = 'lemma a: "C & D"\n  sorry\nlemma b: "B"\n  sorry\n'
 
 
-TWO_CMDS = [_cmd(0, "lemma", 1), _cmd(1, "sorry", 2, 3), _cmd(2, "lemma", 3), _cmd(3, "sorry", 4, 3)]
+TWO_CMDS = [
+    _cmd(0, "lemma", 1),
+    _cmd(1, "sorry", 2, 3),
+    _cmd(2, "lemma", 3),
+    _cmd(3, "sorry", 4, 3),
+]
 
 
-RELOAD = {"success": True, "commands": [
-    _cmd(0, "lemma", 1), _cmd(1, "apply", 2), _cmd(2, "subgoal", 3), _cmd(3, "sorry", 3, 11),
-    _cmd(4, "subgoal", 4), _cmd(5, "sorry", 4, 11), _cmd(6, "done", 5), _cmd(7, "lemma", 6), _cmd(8, "by", 7)]}
+RELOAD = {
+    "success": True,
+    "commands": [
+        _cmd(0, "lemma", 1),
+        _cmd(1, "apply", 2),
+        _cmd(2, "subgoal", 3),
+        _cmd(3, "sorry", 3, 11),
+        _cmd(4, "subgoal", 4),
+        _cmd(5, "sorry", 4, 11),
+        _cmd(6, "done", 5),
+        _cmd(7, "lemma", 6),
+        _cmd(8, "by", 7),
+    ],
+}
 
 
 def test_b5_j3_j4_pass_two_status_text_and_the_leaf_verdicts() -> None:
-    false_leaf = {"ok": True, "subgoals": 1, "goal": "D", "shape": "atom", "split": 1, "try0": "",
-                  "nitpick": "genuine: x = 0"}
+    false_leaf = {
+        "ok": True,
+        "subgoals": 1,
+        "goal": "D",
+        "shape": "atom",
+        "split": 1,
+        "try0": "",
+        "nitpick": "genuine: x = 0",
+    }
 
     def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
         if not s.pass2:
@@ -357,7 +454,9 @@ def test_b5_j3_j4_pass_two_status_text_and_the_leaf_verdicts() -> None:
     final = job.to_dict()
     assert mid is not None
     assert "subgoal by simp" not in mid["patched_text"]  # no other target's proof on a leaf (J3)
-    assert "lemma b: \"B\"\n  by simp" in mid["patched_text"] and "subgoal sorry" in mid["patched_text"]
+    assert (
+        'lemma b: "B"\n  by simp' in mid["patched_text"] and "subgoal sorry" in mid["patched_text"]
+    )
     assert mid["current"] < mid["n"] and mid.get("pass") == 2  # J4
     split_row = final["results"][0]
     assert split_row["outcome"] == "split" and split_row["split"] == {"k": 2, "proved": 1}
@@ -367,11 +466,28 @@ def test_b5_j3_j4_pass_two_status_text_and_the_leaf_verdicts() -> None:
 
 
 def test_b5_j4_current_stays_in_the_target_range_in_pass_two() -> None:
-    conj3 = {"ok": True, "subgoals": 1, "goal": "C & D & E", "shape": "conj", "split": 3, "try0": ""}
-    reload3 = {"success": True, "commands": [
-        _cmd(0, "lemma", 1), _cmd(1, "apply", 2), _cmd(2, "subgoal", 3), _cmd(3, "sorry", 3, 11),
-        _cmd(4, "subgoal", 4), _cmd(5, "sorry", 4, 11), _cmd(6, "subgoal", 5), _cmd(7, "sorry", 5, 11),
-        _cmd(8, "done", 6)]}
+    conj3 = {
+        "ok": True,
+        "subgoals": 1,
+        "goal": "C & D & E",
+        "shape": "conj",
+        "split": 3,
+        "try0": "",
+    }
+    reload3 = {
+        "success": True,
+        "commands": [
+            _cmd(0, "lemma", 1),
+            _cmd(1, "apply", 2),
+            _cmd(2, "subgoal", 3),
+            _cmd(3, "sorry", 3, 11),
+            _cmd(4, "subgoal", 4),
+            _cmd(5, "sorry", 4, 11),
+            _cmd(6, "subgoal", 5),
+            _cmd(7, "sorry", 5, 11),
+            _cmd(8, "done", 6),
+        ],
+    }
 
     def hammer(s: _FSess, i: int, g: int, isar: bool) -> Any:
         if s.pass2:
@@ -381,8 +497,14 @@ def test_b5_j4_current_stays_in_the_target_range_in_pass_two() -> None:
     async def go() -> Any:
         mgr = _FMgr()
         sess = _FSess(probes={0: conj3}, hammer=hammer, reload_report=reload3)
-        job = _start(mgr, sess, 'lemma a: "C & D & E"\n  sorry\n', [_cmd(0, "lemma", 1), _cmd(1, "sorry", 2, 3)],
-                     try0_s=1, split=True)
+        job = _start(
+            mgr,
+            sess,
+            'lemma a: "C & D & E"\n  sorry\n',
+            [_cmd(0, "lemma", 1), _cmd(1, "sorry", 2, 3)],
+            try0_s=1,
+            split=True,
+        )
         seen = set()
         while job.status not in ("done", "cancelled", "error"):
             d = job.to_dict()
@@ -410,8 +532,16 @@ def test_b7_no_step_starts_after_max_total_s() -> None:
 
     async def go() -> Any:
         mgr, sess = _FMgr(), _FSess(probes={0: three}, hammer=hammer)
-        job = clock.sync(_start(mgr, sess, 'lemma a: "A" sorry\n',
-                                [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)], max_total_s=0.4, try0_s=1))
+        job = clock.sync(
+            _start(
+                mgr,
+                sess,
+                'lemma a: "A" sorry\n',
+                [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, 14)],
+                max_total_s=0.4,
+                try0_s=1,
+            )
+        )
         while job.status not in ("done", "cancelled", "error"):
             await asyncio.sleep(0.02)
         return job, sess
@@ -437,9 +567,17 @@ def test_b7_no_split_reload_after_max_total_s() -> None:
 
     async def go() -> Any:
         mgr, sess = _FMgr(), _FSess(probes={0: CONJ}, hammer=hammer)
-        job = clock.sync(_start(mgr, sess, 'lemma a: "C & D"\n  sorry\n',
-                                [_cmd(0, "lemma", 1), _cmd(1, "sorry", 2, 3)],
-                                max_total_s=0.3, try0_s=1, split=True))
+        job = clock.sync(
+            _start(
+                mgr,
+                sess,
+                'lemma a: "C & D"\n  sorry\n',
+                [_cmd(0, "lemma", 1), _cmd(1, "sorry", 2, 3)],
+                max_total_s=0.3,
+                try0_s=1,
+                split=True,
+            )
+        )
         while job.status not in ("done", "cancelled", "error"):
             await asyncio.sleep(0.02)
         return job, sess

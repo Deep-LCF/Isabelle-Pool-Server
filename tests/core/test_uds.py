@@ -68,7 +68,9 @@ def test_a_symlinked_directory_is_refused(sock_dir: Path) -> None:
         uds.bind(str(sock_dir / "link" / "ips.sock"))
 
 
-def test_a_directory_of_another_account_is_refused(sock_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_directory_of_another_account_is_refused(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(uds.os, "geteuid", lambda: os.lstat(sock_dir).st_uid + 1)
     with pytest.raises(uds.UdsError, match="belongs to uid"):
         uds.bind(str(sock_dir / "ips.sock"))
@@ -163,8 +165,9 @@ class _FakeServer:
         _FakeServer.runs.append((self.config, sockets))
 
 
-def test_serve_passes_only_the_unix_socket_and_removes_it_after(sock_dir: Path,
-                                                                monkeypatch: pytest.MonkeyPatch) -> None:
+def test_serve_passes_only_the_unix_socket_and_removes_it_after(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import uvicorn  # pylint: disable=import-outside-toplevel
 
     _FakeServer.runs = []
@@ -172,7 +175,7 @@ def test_serve_passes_only_the_unix_socket_and_removes_it_after(sock_dir: Path,
     monkeypatch.setattr(uvicorn, "run", lambda *a, **k: pytest.fail("uvicorn.run binds TCP"))
     path = sock_dir / "ips.sock"
     uds.serve(object(), str(path), "", "info")
-    (config, sockets), = _FakeServer.runs
+    ((config, sockets),) = _FakeServer.runs
     assert [s.family for s in sockets] == [socket.AF_UNIX]
     assert config.uds == str(path)
     assert not path.exists()
@@ -243,8 +246,9 @@ def test_the_client_talks_over_the_socket(socket_http: str) -> None:
 
 
 @pytest.mark.parametrize("pkg", ["lsp", "stepwise"])
-def test_both_mcps_build_a_socket_client_from_their_setting(socket_http: str, pkg: str,
-                                                            monkeypatch: pytest.MonkeyPatch) -> None:
+def test_both_mcps_build_a_socket_client_from_their_setting(
+    socket_http: str, pkg: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # pylint: disable=import-outside-toplevel
     if pkg == "lsp":
         from mcp_servers.lsp.config import Config
@@ -271,8 +275,16 @@ def test_the_mcp_setting_is_read_from_the_environment(prefix: str) -> None:
     import sys  # pylint: disable=import-outside-toplevel
 
     mod = "mcp_servers.lsp.config" if prefix.endswith("LSP_") else "mcp_servers.stepwise.config"
-    out = subprocess.run([sys.executable, "-c", f"from {mod} import Config; print(Config.SERVER_UDS)"],
-                         env={**os.environ, prefix + "SERVER_UDS": "/run/ips/ips.sock",
-                              "PYTHONPATH": str(Path(__file__).resolve().parents[2])},
-                         capture_output=True, text=True, timeout=60, check=True)
+    out = subprocess.run(
+        [sys.executable, "-c", f"from {mod} import Config; print(Config.SERVER_UDS)"],
+        env={
+            **os.environ,
+            prefix + "SERVER_UDS": "/run/ips/ips.sock",
+            "PYTHONPATH": str(Path(__file__).resolve().parents[2]),
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
     assert out.stdout.strip() == "/run/ips/ips.sock"

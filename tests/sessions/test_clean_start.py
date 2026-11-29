@@ -24,7 +24,6 @@ from server.app.errors import (
 )
 from server.app.main import app
 from server.app.smallstep import kept_runs
-
 from tests.fill.test_fill_isolation import (
     A_TEXT,
     B_TEXT,
@@ -36,19 +35,23 @@ from tests.fill.test_fill_isolation import (
 from tests.memory.test_memory_api import LEASE, SID, _session, api  # noqa: F401  (harness)
 from tests.smallstep.test_kept_runs import _kept_session
 
-
 # The isolation and results round (reviewer's brief 2026-11-20, Parts A and B): one section per
 # item, each test failing before its fix. The fake is the reviewer's (verify J11): the real
 # ``SessionManager``, the real routes through FastAPI's ``TestClient``, a real
 # ``MemoryAwareSession`` whose backend calls are faked. No Isabelle, no server.
 
+
 def _fill_and_wait(client: TestClient, sid: str, lease: str, text: str) -> Dict[str, Any]:
-    r = client.post(f"/api/v1/sessions/{sid}/fill_sorries",
-                    json={"text": text, "try0_s": 0, "nitpick_s": 0, "split": False},
-                    headers={"X-Lease-Id": lease})
+    r = client.post(
+        f"/api/v1/sessions/{sid}/fill_sorries",
+        json={"text": text, "try0_s": 0, "nitpick_s": 0, "split": False},
+        headers={"X-Lease-Id": lease},
+    )
     assert r.status_code == 202, r.text
     for _ in range(100):
-        st = client.get(f"/api/v1/sessions/{sid}/fill_sorries", headers={"X-Lease-Id": lease}).json()
+        st = client.get(
+            f"/api/v1/sessions/{sid}/fill_sorries", headers={"X-Lease-Id": lease}
+        ).json()
         if st["status"] in ("done", "cancelled", "error"):
             return st
         time.sleep(0.05)
@@ -66,8 +69,12 @@ def test_a1_the_next_holder_never_reads_the_previous_holder_s_fill_job(world: An
         assert sid == str(sess.session_id)
         st = _fill_and_wait(client, sid, lease_a, A_TEXT)
         assert st["status"] == "done" and "A_private_fact" in st["patched_text"]
-        assert client.post(f"/api/v1/sessions/{sid}/release",
-                           headers={"X-Lease-Id": lease_a}).status_code == 200
+        assert (
+            client.post(
+                f"/api/v1/sessions/{sid}/release", headers={"X-Lease-Id": lease_a}
+            ).status_code
+            == 200
+        )
         assert sm.fill.fill_job(sid) is None  # forgotten with the lease
 
         b = _acquire(client)  # client B, the default reuse_dirty=True: the same session
@@ -99,7 +106,9 @@ def test_a2_session_gone_gives_the_fill_job_only_to_the_lease_that_held_it(world
     with TestClient(app, raise_server_exceptions=False) as client:
         a = _acquire(client)
         sid, lease_a = a["session_id"], a["lease_id"]
-        assert any(e["session_id"] == sid for e in client.get("/api/v1/sessions").json()["sessions"])
+        assert any(
+            e["session_id"] == sid for e in client.get("/api/v1/sessions").json()["sessions"]
+        )
         _fill_and_wait(client, sid, lease_a, A_TEXT)
         assert sm.discard_dead(sess.session_id, reason="prover_died") is True
         for path in (f"/api/v1/sessions/{sid}/fill_sorries", f"/api/v1/sessions/{sid}"):
@@ -128,8 +137,12 @@ def test_a3_the_next_holder_sees_nothing_of_the_previous_holder(world: Any) -> N
         sid, lease_a = a["session_id"], a["lease_id"]
         _fill_and_wait(client, sid, lease_a, A_TEXT)  # A's load, history, report and fill job
         assert sess.command_history and sess.last_chunk_report
-        assert client.post(f"/api/v1/sessions/{sid}/release",
-                           headers={"X-Lease-Id": lease_a}).status_code == 200
+        assert (
+            client.post(
+                f"/api/v1/sessions/{sid}/release", headers={"X-Lease-Id": lease_a}
+            ).status_code
+            == 200
+        )
 
         b = _acquire(client)  # the default reuse_dirty=True gives B the same session
         hb = {"X-Lease-Id": b["lease_id"]}
@@ -155,17 +168,26 @@ def test_a3_a_load_as_the_first_call_resets_once(world: Any) -> None:
 
     def load_document(text: str, *_a: Any, **_k: Any) -> Any:  # the reset path of a real load
         from server.app.strict import strict_steps  # pylint: disable=import-outside-toplevel
+
         loads.append(sess.backend.resets)
         strict_steps.reset_document(sess, "the load's reset", unrun_safe=True)
-        sess.last_chunk_report = {"report": NO_SORRY_REPORT, "execution_time": 0.0, "timestamp": 0.0}
+        sess.last_chunk_report = {
+            "report": NO_SORRY_REPORT,
+            "execution_time": 0.0,
+            "timestamp": 0.0,
+        }
         return type("R", (), {"success": True, "error": None, "output": ""})()
 
     with TestClient(app, raise_server_exceptions=False) as client:
         a = _acquire(client)
         sid = a["session_id"]
         _fill_and_wait(client, sid, a["lease_id"], A_TEXT)
-        assert client.post(f"/api/v1/sessions/{sid}/release",
-                           headers={"X-Lease-Id": a["lease_id"]}).status_code == 200
+        assert (
+            client.post(
+                f"/api/v1/sessions/{sid}/release", headers={"X-Lease-Id": a["lease_id"]}
+            ).status_code
+            == 200
+        )
         b = _acquire(client)
         sess.load_document = load_document  # type: ignore[method-assign]
         r = _put_document(client, sid, b["lease_id"], "theory T imports Main begin\n" + B_TEXT)
@@ -179,11 +201,19 @@ def test_a3_reuse_dirty_false_still_skips_a_used_session(world: Any) -> None:
         a = _acquire(client)
         sid = a["session_id"]
         client.get(f"/api/v1/sessions/{sid}/history", headers={"X-Lease-Id": a["lease_id"]})
-        assert client.post(f"/api/v1/sessions/{sid}/release",
-                           headers={"X-Lease-Id": a["lease_id"]}).status_code == 200
+        assert (
+            client.post(
+                f"/api/v1/sessions/{sid}/release", headers={"X-Lease-Id": a["lease_id"]}
+            ).status_code
+            == 200
+        )
     with sm._lock:  # pylint: disable=protected-access
-        assert sm._find_and_lease_session_locked(  # pylint: disable=protected-access
-            lease_id="B", theories=["Main"], field="HOL", reuse_dirty=False) is None
+        assert (
+            sm._find_and_lease_session_locked(  # pylint: disable=protected-access
+                lease_id="B", theories=["Main"], field="HOL", reuse_dirty=False
+            )
+            is None
+        )
 
 
 # --- A4 (J-N2): every session end prunes the fill registry ------------------------------------
@@ -212,16 +242,19 @@ def test_a4_an_eviction_prunes_the_fill_registry(world: Any) -> None:
         _fill_and_wait(client, sid, a["lease_id"], A_TEXT)
     sess.release_lease()
     from server.app.memory import memory_plan  # noqa: PLC0415
+
     memory_plan.close_one(sm, sess.session_id, "evicted (test)", "memory")  # the relief's close
     assert sess.session_id not in sm._lru  # pylint: disable=protected-access
     assert sm.fill.fill_job(sid) is None
 
 
 # The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
-# per finding, each failing before its fix. Live counterparts: tests/live/test_full_operation_live.py.
-# The evaluation side (F6, and G5's tests of F6 and F7) is in the evaluation repository.
+# per finding, each failing before its fix. Live counterparts:
+# tests/live/test_full_operation_live.py. The evaluation side (F6, and G5's tests of F6 and F7) is
+# in the evaluation repository.
 
 # ----- F13: a session any holder called is never handed out as clean ----------------------------
+
 
 def test_f13_a_leased_call_marks_the_session_used(api) -> None:  # noqa: F811
     from tests.memory.test_memory_api import _Manager  # pylint: disable=import-outside-toplevel
@@ -236,19 +269,25 @@ def test_f13_a_leased_call_marks_the_session_used(api) -> None:  # noqa: F811
 def test_f13_acquire_with_reuse_dirty_false_skips_a_used_session() -> None:
     import uuid  # pylint: disable=import-outside-toplevel
 
-    from server.app.smallstep.session import _Isabelle_Session  # pylint: disable=import-outside-toplevel
     from server.app.sessions.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
+    from server.app.smallstep.session import _Isabelle_Session  # pylint: disable=import-outside-toplevel
 
     sm = SessionManager()
     key = sm.build_dependency_key(["Main"], "HOL")
-    s = _Isabelle_Session(session_id=uuid.uuid4(), session_theories=["Main"], session_field="HOL",
-                          backend=object(), dependency_key=key)
+    s = _Isabelle_Session(
+        session_id=uuid.uuid4(),
+        session_theories=["Main"],
+        session_field="HOL",
+        backend=object(),
+        dependency_key=key,
+    )
     sm._lru[s.session_id] = s  # pylint: disable=protected-access
 
     def find(reuse_dirty: bool) -> Any:
         with sm._lock:  # pylint: disable=protected-access
             got = sm._find_and_lease_session_locked(  # pylint: disable=protected-access
-                lease_id="B", theories=["Main"], field="HOL", reuse_dirty=reuse_dirty)
+                lease_id="B", theories=["Main"], field="HOL", reuse_dirty=reuse_dirty
+            )
         if got is not None:
             got.release_lease()
         return got
@@ -267,6 +306,7 @@ def test_f13_acquire_with_reuse_dirty_false_skips_a_used_session() -> None:
 # refusals say what helps (CR-5); a load's reset that never ran is the 504 it is (CR-6).
 
 # ----- CR-2: the sweep's reset note ------------------------------------------------------------
+
 
 def _swept(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(Timeouts, "KEEP_MAX_S", 20.0)
@@ -313,6 +353,7 @@ def test_a_lease_that_ended_without_the_release_hands_no_job_to_the_next_holder(
         b = _acquire(client)
         assert b["session_id"] == sid and b["reused"] is True
         assert sm.fill.fill_job(sid) is None  # forgotten at acquire
-        got = client.get(f"/api/v1/sessions/{sid}/fill_sorries",
-                         headers={"X-Lease-Id": b["lease_id"]})
+        got = client.get(
+            f"/api/v1/sessions/{sid}/fill_sorries", headers={"X-Lease-Id": b["lease_id"]}
+        )
         assert got.status_code == 404 and got.json()["error"] == "no_fill_job"

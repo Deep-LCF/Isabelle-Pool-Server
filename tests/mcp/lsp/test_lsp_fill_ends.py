@@ -41,12 +41,11 @@ pytest.importorskip("mcp")
 
 from mcp_servers.lsp import fill_advice, fill_tools  # noqa: E402  (after the mcp check)
 from server.app.fill import fill_ends  # noqa: E402
-
-from tests.fill import test_fill_ends as c1, test_fill_isolation as tir  # noqa: E402
+from tests.fill import test_fill_ends as c1  # noqa: E402
+from tests.fill import test_fill_isolation as tir
 from tests.fill.test_fill_delete_memory_death import _delete_route  # noqa: E402
 from tests.fill.test_fill_final import THREE_PATCHED, _ans, _chain  # noqa: E402
 from tests.fill.test_fill_sorry_check import _run_job  # noqa: E402
-
 
 TERMINAL = ("done", "cancelled", "error")
 
@@ -66,19 +65,51 @@ def _tail(text: str) -> str:
 def _head() -> Dict[str, Any]:
     """A job over whose final load did not run (CONTRACT §2, §3): rows proved at their place
     (``confirmed: null``), one not proved, ``lemmas: null``."""
-    rows = [{"index": i + 10, "line": line, "outcome": outcome, "method": method, "reason": None,
-             "rests_on": [], "tried": True, "cut_by": None, "confirmed": None}
-            for i, (line, outcome, method) in enumerate(
-                [(2, "proved", "by simp"), (4, "proved", "using a by simp"), (6, "none", None)])]
-    return {"status": "done", "n": 3, "done": 3, "filled": 2, "results": rows, "lemmas": None,
-            "patched_text": "theory T imports Main begin end", "error": None, "stopped_by": None,
-            "stopping": False,
-            "final_check": {"status": "not_run", "loads": 0, "reason": "the final load did not run",
-                            "cause": None, "document_holds_patched_text": False, "note": None}}
+    rows = [
+        {
+            "index": i + 10,
+            "line": line,
+            "outcome": outcome,
+            "method": method,
+            "reason": None,
+            "rests_on": [],
+            "tried": True,
+            "cut_by": None,
+            "confirmed": None,
+        }
+        for i, (line, outcome, method) in enumerate(
+            [(2, "proved", "by simp"), (4, "proved", "using a by simp"), (6, "none", None)]
+        )
+    ]
+    return {
+        "status": "done",
+        "n": 3,
+        "done": 3,
+        "filled": 2,
+        "results": rows,
+        "lemmas": None,
+        "patched_text": "theory T imports Main begin end",
+        "error": None,
+        "stopped_by": None,
+        "stopping": False,
+        "final_check": {
+            "status": "not_run",
+            "loads": 0,
+            "reason": "the final load did not run",
+            "cause": None,
+            "document_holds_patched_text": False,
+            "note": None,
+        },
+    }
 
 
-def _fields(body: Dict[str, Any], stopped_by: Optional[str], cause: Optional[str],
-            status: Optional[str] = None, final_status: Optional[str] = None) -> Dict[str, Any]:
+def _fields(
+    body: Dict[str, Any],
+    stopped_by: Optional[str],
+    cause: Optional[str],
+    status: Optional[str] = None,
+    final_status: Optional[str] = None,
+) -> Dict[str, Any]:
     """``body`` with the contract's fields set for one cause (the LSP's reading of each word)."""
     out = copy.deepcopy(body)
     out["stopped_by"] = stopped_by
@@ -105,8 +136,9 @@ def _advice(body: Dict[str, Any]) -> str:
 
 
 def _not_checked_line(body: Dict[str, Any]) -> str:
-    lines = [a for a in fill_tools.shape(body, continuing=False)["advice"]
-             if a.startswith(NOT_CHECKED)]
+    lines = [
+        a for a in fill_tools.shape(body, continuing=False)["advice"] if a.startswith(NOT_CHECKED)
+    ]
     assert len(lines) == 1, fill_tools.shape(body, continuing=False)["advice"]
     return lines[0]
 
@@ -114,11 +146,15 @@ def _not_checked_line(body: Dict[str, Any]) -> str:
 # ------------------------------------------------------------------ the not-checked line
 
 
-@pytest.mark.parametrize("stopped_by,cause,status,final_status", [
-    ("memory_error", "memory_error", "error", "not_run"),   # a memory error stopped the job
-    (None, "memory_error", "done", "not_confirmed"),       # the final load ran out of memory
-    ("memory_error", None, "error", "not_run"),             # either field says it
-], ids=["both", "cause_only", "stopped_by_only"])
+@pytest.mark.parametrize(
+    "stopped_by,cause,status,final_status",
+    [
+        ("memory_error", "memory_error", "error", "not_run"),  # a memory error stopped the job
+        (None, "memory_error", "done", "not_confirmed"),  # the final load ran out of memory
+        ("memory_error", None, "error", "not_run"),  # either field says it
+    ],
+    ids=["both", "cause_only", "stopped_by_only"],
+)
 def test_c1_a_memory_stop_gets_no_call_again(head, stopped_by, cause, status, final_status):
     body = _fields(head, stopped_by, cause, status, final_status)
     line = _not_checked_line(body)
@@ -136,11 +172,17 @@ def test_c1_max_total_s_is_worded_as_the_budget(head):
     assert CALL_AGAIN in line and "memory" not in line
 
 
-@pytest.mark.parametrize("stopped_by,cause,status", [
-    ("release", "release", "cancelled"), ("close", "close", "cancelled"),
-    ("reap", "reap", "cancelled"), (None, "job_error", "error"), (None, "load_failed", "done"),
-    ("cancel", "load_failed", "cancelled"),
-])
+@pytest.mark.parametrize(
+    "stopped_by,cause,status",
+    [
+        ("release", "release", "cancelled"),
+        ("close", "close", "cancelled"),
+        ("reap", "reap", "cancelled"),
+        (None, "job_error", "error"),
+        (None, "load_failed", "done"),
+        ("cancel", "load_failed", "cancelled"),
+    ],
+)
 def test_c1_every_other_cause_gets_the_plain_line(head, stopped_by, cause, status):
     body = _fields(head, stopped_by, cause, status, "not_run")
     line = _not_checked_line(body)
@@ -154,10 +196,13 @@ def test_c1_the_phrase_list_is_gone():
     assert not hasattr(fill_tools, "MEMORY_WORDS")
 
 
-@pytest.mark.parametrize("error,reason", [
-    ("stopped by a memory error (a step ran out of memory)", "memory is critical"),
-    (None, "the load ran out of memory (Out of memory); the document was reset"),
-])
+@pytest.mark.parametrize(
+    "error,reason",
+    [
+        ("stopped by a memory error (a step ran out of memory)", "memory is critical"),
+        (None, "the load ran out of memory (Out of memory); the document was reset"),
+    ],
+)
 def test_c1_a_memory_phrase_with_a_field_that_says_otherwise_changes_nothing(head, error, reason):
     """The fields say a release ended the job; a memory phrase in ``error`` or ``reason``
     (a goal can quote one) does not make it a memory stop."""
@@ -180,9 +225,14 @@ def _untried(body: Dict[str, Any], why: str) -> Dict[str, Any]:
     """``body`` with its third row never tried: the server stopped the job before it (its C3
     fields: ``tried: false``, ``cut_by`` the stop's word, ``job_error`` for the job's own)."""
     out = copy.deepcopy(body)
-    out["results"][2].update(outcome="skipped", method=None, reason=f"not tried: {why}",
-                             confirmed=None, tried=False,
-                             cut_by=out.get("stopped_by") or "job_error")
+    out["results"][2].update(
+        outcome="skipped",
+        method=None,
+        reason=f"not tried: {why}",
+        confirmed=None,
+        tried=False,
+        cut_by=out.get("stopped_by") or "job_error",
+    )
     out["status"] = "error"
     return out
 
@@ -195,8 +245,10 @@ def _stopped_line(body: Dict[str, Any]) -> str:
 
 
 def test_c1_untried_rows_of_a_memory_stop_read_the_field(head):
-    body = _untried(_fields(head, "memory_error", "memory_error", "error", "not_run"),
-                    "the job stopped (a step of another session failed)")  # no memory phrase
+    body = _untried(
+        _fields(head, "memory_error", "memory_error", "error", "not_run"),
+        "the job stopped (a step of another session failed)",
+    )  # no memory phrase
     line = _stopped_line(body)
     print("C1 untried, memory:", line)
     assert "unknown" in line and "isabelle_memory_status()" in line
@@ -205,15 +257,20 @@ def test_c1_untried_rows_of_a_memory_stop_read_the_field(head):
 
 @pytest.mark.parametrize("stopped_by", ["release", "close", "reap", "session_lost"])
 def test_c1_untried_rows_of_another_stop_name_it(head, stopped_by):
-    body = _untried(_fields(head, stopped_by, stopped_by, "error", "not_run"),
-                    "stopped by a memory error")  # a phrase, not the field: not a memory stop
+    body = _untried(
+        _fields(head, stopped_by, stopped_by, "error", "not_run"), "stopped by a memory error"
+    )  # a phrase, not the field: not a memory stop
     line = _stopped_line(body)
     assert stopped_by in line and "memory" not in line
 
 
 def test_c1_untried_rows_of_an_older_server_get_the_neutral_wording(head):
-    body = _older(_untried(_fields(head, None, None, "error", "not_run"),
-                           "the job stopped (stopped by a memory error)"))
+    body = _older(
+        _untried(
+            _fields(head, None, None, "error", "not_run"),
+            "the job stopped (stopped by a memory error)",
+        )
+    )
     body["error"] = "stopped by a memory error (a step ran out of memory)"
     line = _stopped_line(body)
     print("C1 untried, older:", line)
@@ -236,27 +293,40 @@ def test_c1_the_tool_result_carries_stopped_by(head):
 # null`` as the contract states it for a job whose final load gave no record; the server's own
 # ``stopped_by`` and ``cause`` words are still checked as it wrote them.
 
+
 def _ended(body: Dict[str, Any], stopped_by: Any, cause: str) -> Dict[str, Any]:
     assert (body["stopped_by"], body["final_check"]["cause"]) == (stopped_by, cause), (
-        body["stopped_by"], body["final_check"])
+        body["stopped_by"],
+        body["final_check"],
+    )
     body.setdefault("lemmas", None)  # no lemma record: the final load did not run or failed
     return body
 
 
 def test_join_a_final_load_that_timed_out_reads_the_plain_not_checked_line():
-    body = _ended(_run_job(_chain(report=dict(THREE_PATCHED, timed_out=True)), tir.THREE,
-                           tir.THREE_CMDS, try0_s=1).to_dict(), None, "load_failed")
-    (line,) = [a for a in fill_tools.shape(body, continuing=False)["advice"]
-               if a.startswith(NOT_CHECKED)]
+    body = _ended(
+        _run_job(
+            _chain(report=dict(THREE_PATCHED, timed_out=True)), tir.THREE, tir.THREE_CMDS, try0_s=1
+        ).to_dict(),
+        None,
+        "load_failed",
+    )
+    (line,) = [
+        a for a in fill_tools.shape(body, continuing=False)["advice"] if a.startswith(NOT_CHECKED)
+    ]
     assert line.endswith(fill_advice.NOT_CHECKED.split("own place. ", 1)[1]), line
     assert "memory" not in line
 
 
 def test_join_a_memory_error_at_critical_reads_no_call_again():
-    sess = c1._OomSess({(0, "by simp"): c1._ans(),  # pylint: disable=protected-access
-                        (2, "using a by simp"): c1._ans()},
-                       probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
-                       hammer=c1._hammer({2: "using a by simp"}))
+    sess = c1._OomSess(  # pylint: disable=protected-access
+        {
+            (0, "by simp"): c1._ans(),  # pylint: disable=protected-access
+            (2, "using a by simp"): c1._ans(),
+        },
+        probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
+        hammer=c1._hammer({2: "using a by simp"}),
+    )
 
     async def go() -> Any:
         mgr = c1._CriticalMgr()  # pylint: disable=protected-access
@@ -269,8 +339,11 @@ def test_join_a_memory_error_at_critical_reads_no_call_again():
     assert CALL_AGAIN not in text and "unknown" in text and "isabelle_memory_status()" in text, text
 
 
-@pytest.mark.parametrize("by", [fill_ends.StoppedBy.RELEASE, fill_ends.StoppedBy.CLOSE,
-                                fill_ends.StoppedBy.REAP], ids=lambda b: b.value)
+@pytest.mark.parametrize(
+    "by",
+    [fill_ends.StoppedBy.RELEASE, fill_ends.StoppedBy.CLOSE, fill_ends.StoppedBy.REAP],
+    ids=lambda b: b.value,
+)
 def test_join_a_release_a_close_and_the_reap_read_as_themselves(by):
     body = _ended(c1._stopped(False, stopped_by=by), by.value, by.value)  # pylint: disable=protected-access
     text = _advice(body)
@@ -290,8 +363,16 @@ def test_join_max_total_s_reads_as_the_budget():
 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
-        job = clock.sync(tir._start(mgr, sess, tir.THREE, tir.THREE_CMDS, try0_s=1,  # pylint: disable=protected-access
-                                    max_total_s=0.5))
+        job = clock.sync(
+            tir._start(  # pylint: disable=protected-access
+                mgr,
+                sess,
+                tir.THREE,
+                tir.THREE_CMDS,
+                try0_s=1,
+                max_total_s=0.5,
+            )
+        )
         await c1._until(lambda: job.status in c1.TERMINAL)  # pylint: disable=protected-access
         return job.to_dict()
 
@@ -322,9 +403,11 @@ def test_join_max_total_s_reads_as_the_budget():
 AGAIN = "if you call it again for the rest"
 
 
-RECORD_ERROR = ("the job stopped: its prover process died (error_kind prover_died), so the server "
-                "discarded it; the job's prover ran out of memory and died (Run out of store - "
-                "interrupting threads)")
+RECORD_ERROR = (
+    "the job stopped: its prover process died (error_kind prover_died), so the server "
+    "discarded it; the job's prover ran out of memory and died (Run out of store - "
+    "interrupting threads)"
+)
 
 
 def _record(stopped_by: str, cause: str, error: str = RECORD_ERROR) -> Dict[str, Any]:
@@ -333,24 +416,65 @@ def _record(stopped_by: str, cause: str, error: str = RECORD_ERROR) -> Dict[str,
     null``), a row never tried, ``lemmas: null``, and the end's fields. (It was built from a
     running body with an ``awaiting_check`` row, an outcome the contract removed; the real
     DELETE route's record is read in ``tests/test_round2_fixes5_join_mcp.py``.)"""
-    rows = [{"index": 3, "line": 2, "outcome": "proved", "method": "by simp", "reason": None,
-             "rests_on": [], "tried": True, "cut_by": None, "confirmed": None},
-            {"index": 5, "line": 4, "outcome": "skipped", "method": None,
-             "reason": f"not tried: {error}", "rests_on": [], "tried": False,
-             "cut_by": stopped_by, "confirmed": None}]
-    return {"status": "error", "n": 2, "done": 2, "filled": 1, "results": rows, "lemmas": None,
-            "patched_text": "theory T imports Main begin end", "error": error,
-            "stopped_by": stopped_by, "stopping": False,
-            "final_check": {"status": "not_run", "loads": 0, "reason": error, "cause": cause,
-                            "document_holds_patched_text": False, "note": None}}
+    rows = [
+        {
+            "index": 3,
+            "line": 2,
+            "outcome": "proved",
+            "method": "by simp",
+            "reason": None,
+            "rests_on": [],
+            "tried": True,
+            "cut_by": None,
+            "confirmed": None,
+        },
+        {
+            "index": 5,
+            "line": 4,
+            "outcome": "skipped",
+            "method": None,
+            "reason": f"not tried: {error}",
+            "rests_on": [],
+            "tried": False,
+            "cut_by": stopped_by,
+            "confirmed": None,
+        },
+    ]
+    return {
+        "status": "error",
+        "n": 2,
+        "done": 2,
+        "filled": 1,
+        "results": rows,
+        "lemmas": None,
+        "patched_text": "theory T imports Main begin end",
+        "error": error,
+        "stopped_by": stopped_by,
+        "stopping": False,
+        "final_check": {
+            "status": "not_run",
+            "loads": 0,
+            "reason": error,
+            "cause": cause,
+            "document_holds_patched_text": False,
+            "note": None,
+        },
+    }
 
 
 def _gone(record: Dict[str, Any], method: str) -> httpx.HTTPStatusError:
     req = httpx.Request(method, "http://t/api/v1/sessions/s1/fill_sorries")
-    resp = httpx.Response(404, json={"error": "session_gone", "state": "discarded",
-                                     "retry": "new_session", "fill_job": record,
-                                     "detail": "session s1 ended 0 s ago: its prover died"},
-                          request=req)
+    resp = httpx.Response(
+        404,
+        json={
+            "error": "session_gone",
+            "state": "discarded",
+            "retry": "new_session",
+            "fill_job": record,
+            "detail": "session s1 ended 0 s ago: its prover died",
+        },
+        request=req,
+    )
     return httpx.HTTPStatusError("404", request=req, response=resp)
 
 
@@ -358,6 +482,7 @@ def _gone(record: Dict[str, Any], method: str) -> httpx.HTTPStatusError:
 def _lsp():
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
     from tests.mcp.lsp.test_lsp_connections import LspFake, _clear  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp_server.pool, LspFake()
     saved = pool._client  # pylint: disable=protected-access
     pool._client = fake  # pylint: disable=protected-access
@@ -369,8 +494,9 @@ def _lsp():
 
 def _through(lsp, tmp_path, tool: str, record: Dict[str, Any]) -> Dict[str, Any]:
     """Open the file, start a job, then let ``tool`` meet the 404 with ``record``."""
-    from tests.mcp.lsp.test_lsp_connections import _thy  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    from tests.mcp.lsp.test_lsp_connections import _thy  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp
     f = _thy(tmp_path, "CG")
     json.loads(asyncio.run(lsp_app.isabelle_open(file_path=f)))
@@ -404,8 +530,14 @@ def test_c2_a_delete_then_a_memory_death_advises_no_new_job(lsp, tmp_path, tool)
 def test_c2_a_memory_cut_row_alone_also_says_unknown(lsp, tmp_path):
     """A record whose only memory word is a row's ``cut_by`` (C3): no new job advised either."""
     record = _record("cancel", "session_lost", "the job stopped: its session was lost")
-    record["results"][-1].update(outcome="skipped", method=None, confirmed=None,
-                                 reason="not tried", tried=False, cut_by="memory_error")
+    record["results"][-1].update(
+        outcome="skipped",
+        method=None,
+        confirmed=None,
+        reason="not tried",
+        tried=False,
+        cut_by="memory_error",
+    )
     text = " ".join(_through(lsp, tmp_path, "isabelle_fill_cancel", record)["advice"])
     assert AGAIN not in text and "unknown" in text
     assert CALL_AGAIN not in text.replace("whether and when to call", "")
@@ -414,8 +546,12 @@ def test_c2_a_memory_cut_row_alone_also_says_unknown(lsp, tmp_path):
 def test_c2_control_a_lost_session_without_a_memory_error_offers_a_new_session(lsp, tmp_path):
     """No memory word in the record: the lost-session line still says that a new
     isabelle_fill_sorries opens the file on a new session."""
-    out = _through(lsp, tmp_path, "isabelle_fill_cancel",
-                   _record("session_lost", "session_lost", "the job stopped: its prover died"))
+    out = _through(
+        lsp,
+        tmp_path,
+        "isabelle_fill_cancel",
+        _record("session_lost", "session_lost", "the job stopped: its prover died"),
+    )
     text = " ".join(out["advice"])
     assert out["error"] == "session_gone" and out["_lost"] is True
     assert AGAIN in text and "memory" not in text
@@ -424,12 +560,14 @@ def test_c2_control_a_lost_session_without_a_memory_error_offers_a_new_session(l
 # Fifth fix round, the C2 join (FILLEND6-1): the LSP reads the 404 record the server's own DELETE
 # route answers when the job's session dies of memory under the DELETE (the FILL helper's route
 # scenario), not a record set by hand. The record says ``stopped_by: cancel`` and
-# ``final_check.cause: memory_error``; the LSP's cancel and status tools show it, drop the session and
-# advise no new job (whether one helps is unknown).
+# ``final_check.cause: memory_error``; the LSP's cancel and status tools show it, drop the session
+# and advise no new job (whether one helps is unknown).
+
 
 @pytest.mark.parametrize("tool", ["isabelle_fill_cancel", "isabelle_fill_status"])
-def test_join_the_lsp_reads_the_real_delete_404_after_a_memory_death(monkeypatch: Any, lsp: Any,
-                                                                     tmp_path: Any, tool: str) -> None:
+def test_join_the_lsp_reads_the_real_delete_404_after_a_memory_death(
+    monkeypatch: Any, lsp: Any, tmp_path: Any, tool: str
+) -> None:
     _sess, deleted, _other = _delete_route(monkeypatch)
     assert deleted.status_code == 404, deleted.text
     record = deleted.json()["fill_job"]

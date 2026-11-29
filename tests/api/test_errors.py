@@ -1,10 +1,10 @@
-"""The HTTP answers of the server's errors (``server/app/main.py``'s handlers, ``api/v1/answers.py``)."""
+"""The HTTP answers of the server's errors (``server/app/main.py``'s handlers,
+``api/v1/answers.py``)."""
 
 from __future__ import annotations
 
 from server.app.errors import SessionError, SessionNotFound
 from server.app.gateway.backend_waits import java_error_line
-
 
 # Tests for the Phase 2/3 audit fixes (server code audit, internal working notes).
 #
@@ -40,8 +40,12 @@ def test_session_error_handler_returns_detail():
 # (G36), a Java error keeps only Isabelle's line (G25), and every step, chunk and document outcome
 # has its state and retry (outcomes.py).
 
+
 def test_g25_a_java_error_keeps_isabelle_s_line() -> None:
-    text = ("An error occurred while calling o12.step.\n: \n*** Timeout waiting for query (budget 20 ms)\n"
-            "\tat isabelle.Exn$ERROR$.apply(exn.scala:27)")
+    text = (
+        "An error occurred while calling o12.step.\n: \n"
+        "*** Timeout waiting for query (budget 20 ms)\n"
+        "\tat isabelle.Exn$ERROR$.apply(exn.scala:27)"
+    )
     assert java_error_line(text) == "Timeout waiting for query (budget 20 ms)"
     assert java_error_line(RuntimeError("one line")) == "one line"

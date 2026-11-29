@@ -8,6 +8,7 @@ session still holds the lease it judged idle, or is still unleased and idle; oth
 session this sweep. The close's record is then bound to the judged lease only. In both, the session
 must not have been used since the judgment (its activity time): a holder who came back keeps its
 session and its new job, and the reason "idle for over N s" stays true."""
+
 from __future__ import annotations
 
 from typing import Any, Dict, Optional
@@ -35,7 +36,9 @@ def still_judged(manager: Any, sid: Any, lease: Optional[str], bound: float, see
         return session is not None and judged(session, lease, bound, seen)
 
 
-def ended_job(manager: Any, sid: Any, why: str, verdict: Optional[Verdict] = None) -> Dict[str, Any]:
+def ended_job(
+    manager: Any, sid: Any, why: str, verdict: Optional[Verdict] = None
+) -> Dict[str, Any]:
     """The ``extra`` of an end that leaves no job to read (a discard, a gateway restart, the
     reaper): the session's fill job's last state as ``fill_job``, as ``fill_rows.ended_record``
     gives it, or nothing without a job. Read before the end forgets the job;

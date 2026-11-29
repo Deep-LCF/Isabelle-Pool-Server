@@ -27,16 +27,16 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
 
   private val session_cache: Synchronized[mutable.Map[List[String], mutable.Queue[Session_Data]]] =
     Synchronized(mutable.Map.empty)
-  
-  private val lru_order: Synchronized[mutable.LinkedHashMap[List[String], Long]] = 
+
+  private val lru_order: Synchronized[mutable.LinkedHashMap[List[String], Long]] =
     Synchronized(mutable.LinkedHashMap.empty)
-  
+
   private val cache_stats: Synchronized[mutable.Map[String, Int]] =
     Synchronized(mutable.Map("hits" -> 0, "misses" -> 0, "creates" -> 0, "evictions" -> 0))
-  
+
   private val session_refs: Synchronized[mutable.Map[UUID.T, Int]] =
     Synchronized(mutable.Map.empty)
-  
+
   private val evicted_sessions: Synchronized[mutable.Set[UUID.T]] =
     Synchronized(mutable.Set.empty)
 
@@ -52,7 +52,7 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
       refs
     })
   }
-  
+
   private def decrement_session_ref(session_id: UUID.T): Unit = {
     session_refs.change(refs => {
       val current_refs = refs.getOrElse(session_id, 0)
@@ -64,11 +64,11 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
       refs
     })
   }
-  
+
   def is_session_evicted(session_id: UUID.T): Boolean = {
     evicted_sessions.value.contains(session_id)
   }
-  
+
   private def mark_session_evicted(session_id: UUID.T): Unit = {
     evicted_sessions.change(evicted => {
       evicted += session_id
@@ -78,15 +78,15 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
 
 
   private def get_cache_key(initial_thys: List[String]): List[String] = {
-    initial_thys.sorted 
+    initial_thys.sorted
   }
-  
+
   // ISSUE
   private def try_get_from_cache(key: List[String]): Option[Session_Data] = {
     if (!enable_cache) return None
-    
+
     var session_data: Option[Session_Data] = None
-    
+
     session_cache.change { cache =>
       cache.get(key) match {
         case Some(queue) if queue.nonEmpty =>
@@ -100,44 +100,44 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
           cache
       }
     }
-    
+
     if (session_data.isDefined) {
       cache_stats.change(stats => { stats.update("hits", stats("hits") + 1); stats })
       session_data.foreach(sd => increment_session_ref(sd.id))
     } else {
       cache_stats.change(stats => { stats.update("misses", stats("misses") + 1); stats })
     }
-    
+
     session_data
   }
-  
+
   private def put_to_cache(key: List[String], session_data: Session_Data): Unit = {
     if (!enable_cache) return
-    
+
     session_cache.change { cache =>
       val queue = cache.getOrElseUpdate(key, mutable.Queue.empty)
-      
+
       if (!queue.exists(_.id == session_data.id)) {
         queue.enqueue(session_data)
         lru_order.change(lru => { lru.put(key, System.currentTimeMillis()); lru })
-        
+
         evict_if_needed()
       }
       cache
     }
   }
 
-  // ISSUE 
+  // ISSUE
   private def evict_if_needed(): Unit = {
     if (!enable_cache) return
-    
+
     val total_sessions = session_cache.value.values.map(_.size).sum
     if (total_sessions > max_cache_size) {
 
       lru_order.change { lru =>
-        val sorted_keys = lru.toSeq.sortBy(_._2) 
+        val sorted_keys = lru.toSeq.sortBy(_._2)
         val keys_to_remove = sorted_keys.take(total_sessions - max_cache_size).map(_._1)
-        
+
         keys_to_remove.foreach { key =>
           session_cache.change { cache =>
             cache.get(key) match {
@@ -147,7 +147,7 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
                 remove_session_async(session_to_evict.id)
                 cache_stats.change(stats => { stats.update("evictions", stats("evictions") + 1); stats })
                 println(s"Evicted session for theories: ${key.mkString(", ")}")
-                
+
                 if (queue.isEmpty) {
                   cache.remove(key)
                 }
@@ -156,7 +156,7 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
             }
           }
         }
-        
+
         keys_to_remove.foreach(key => lru.remove(key))
         lru
       }
@@ -166,14 +166,14 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
 
   def release_session(session_data: Session_Data, theories: List[String]): Unit = {
     decrement_session_ref(session_data.id)
-    
+
     val current_refs = session_refs.value.getOrElse(session_data.id, 0)
-    
+
     if (current_refs > 0) {
       println(s"Session ${session_data.id} still has ${current_refs} references, keeping alive")
       return
     }
-    
+
     if (!enable_cache || is_session_evicted(session_data.id)) {
       remove_session_async(session_data.id)
       println(s"Session ${session_data.id} destroyed (cache disabled or evicted)")
@@ -181,21 +181,21 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
       println(s"Session ${session_data.id} released but kept in cache for theories: ${theories.mkString(", ")}")
     }
   }
-  
+
   def release_session_to_cache(session_data: Session_Data, theories: List[String]): Unit = {
     release_session(session_data, theories)
   }
   def get_session_with_cache(initial_thys: List[String], field: String = "HOL"): Session_Data = {
     val key = get_cache_key(initial_thys)
-    
+
     try_get_from_cache(key) match {
       case Some(session_data) =>
         println(s"Cache hit for theories: ${key.mkString(", ")} - sharing session ${session_data.id}")
-        session_data 
+        session_data
       case None =>
         println(s"Cache miss for theories: ${key.mkString(", ")}. Creating new session.")
         val session_data = create_new_session_internal(initial_thys, field)
-        put_to_cache(key, session_data) 
+        put_to_cache(key, session_data)
         session_data
     }
   }
@@ -254,7 +254,7 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
     increment_session_ref(session_id)
     Session_Data(session_id, session)
   }
-  
+
   def get_new_session(initial_thys: List[String], field: String = "HOL", dirs: List[String] = Nil): Session_Data = {
     // dirs (heap sessions) bypass the cache: the cache key is theories-only,
     // and heap sessions are identified by their field+dirs (heap name + ROOT dir).
@@ -353,7 +353,7 @@ class Session_Manager(show_states: Boolean, enable_cache: Boolean = false, max_c
     // Every cached session is also in running_sessions, so it was stopped above
     // (or is retried below): only forget the cache, start no second removal.
     session_cache.change { cache => cache.clear(); cache }
-    
+
     lru_order.change(lru => { lru.clear(); lru })
 
     // Retry the sessions whose stop failed (they are still in the map).
@@ -401,4 +401,3 @@ object Session_Manager {
     }
   }
 }
-

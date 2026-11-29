@@ -5,6 +5,7 @@ called self.submit(self._backend.exit) — which the guard itself rejected, so t
 exit job never reached the JVM and every closed session leaked its poly process
 and in-JVM Isabelle server (session memory-release research, internal working notes).
 """
+
 from __future__ import annotations
 
 import threading

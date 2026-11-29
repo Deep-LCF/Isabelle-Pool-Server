@@ -43,8 +43,10 @@ EXIT_LINE_WAIT_S = 0.5
 
 #: What an answer says when Poly/ML's record could not be read: no memory word, and no "not
 #: memory" either.
-UNREAD_STORE = ("the server could not read the prover's memory record (Poly/ML's out-of-store "
-                "lines), so it cannot tell whether this call ran out of memory")
+UNREAD_STORE = (
+    "the server could not read the prover's memory record (Poly/ML's out-of-store "
+    "lines), so it cannot tell whether this call ran out of memory"
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -93,8 +95,11 @@ class Record:  # pylint: disable=too-many-instance-attributes
     def oom_rose(self) -> bool:
         """The cgroup's OOM-kill count rose since the prover was last seen alive (container-wide:
         a process in this container, not necessarily this prover)."""
-        return (self.oom_before is not None and self.oom_after is not None
-                and self.oom_after > self.oom_before)
+        return (
+            self.oom_before is not None
+            and self.oom_after is not None
+            and self.oom_after > self.oom_before
+        )
 
 
 @dataclasses.dataclass
@@ -105,7 +110,9 @@ class ProverEndState:
     record: Optional[Record] = None  # the first record read of its death: every answer's source
     verdict: Optional["Verdict"] = None  # the judge's answer from it, for the call that found it
     call_began: Optional[float] = None  # the hooked call's start: the window of its own lines
-    oom_seen: Optional[int] = None  # the cgroup's OOM-kill count when the prover was last seen alive
+    oom_seen: Optional[int] = (
+        None  # the cgroup's OOM-kill count when the prover was last seen alive
+    )
 
     def new_prover(self) -> None:
         """A reset replaced the prover: its own start, and no record or verdict yet. The last
@@ -164,8 +171,12 @@ def _record_line(session: Any, line: PolyLine) -> None:
     if (line.at, line.text) in seen:
         return
     seen.add((line.at, line.text))
-    safety_net.record("out_of_store", session_id=str(getattr(session, "session_id", "")),
-                      line=line.text[:300], line_at=line.at)
+    safety_net.record(
+        "out_of_store",
+        session_id=str(getattr(session, "session_id", "")),
+        line=line.text[:300],
+        line_at=line.at,
+    )
 
 
 def oom_count(manager: Optional["MonitorHost"]) -> Optional[int]:
@@ -180,8 +191,12 @@ def oom_count(manager: Optional["MonitorHost"]) -> Optional[int]:
     return got if isinstance(got, int) else None
 
 
-def read(session: Any, state: ProverEndState, manager: Optional["MonitorHost"] = None,
-         window: Optional[float] = None) -> Record:
+def read(
+    session: Any,
+    state: ProverEndState,
+    manager: Optional["MonitorHost"] = None,
+    window: Optional[float] = None,
+) -> Record:
     """The records of a prover found dead, read once: Isabelle's return code and its words first
     (the JVM waits up to ``session_memory.END_WAIT_MS`` for them), then Poly/ML's lines since the
     prover started (``state.started_at``), read once more after ``EXIT_LINE_WAIT_S`` when the
@@ -197,5 +212,12 @@ def read(session: Any, state: ProverEndState, manager: Optional["MonitorHost"] =
         lines = _lines(session, state.started_at) or lines
     for line in lines or []:
         _record_line(session, line)
-    return Record(rc=rc, rc_text=text, lines=tuple(lines or ()), readable=lines is not None,
-                  oom_before=state.oom_seen, oom_after=oom_count(manager), window=window)
+    return Record(
+        rc=rc,
+        rc_text=text,
+        lines=tuple(lines or ()),
+        readable=lines is not None,
+        oom_before=state.oom_seen,
+        oom_after=oom_count(manager),
+        window=window,
+    )

@@ -24,7 +24,11 @@ def _gateway_pid() -> int:
                 argv = fh.read().split(b"\0")
         except OSError:
             continue
-        if argv and argv[0].endswith(b"java") and any(b"repl_backend_gateway.scala" in a for a in argv):
+        if (
+            argv
+            and argv[0].endswith(b"java")
+            and any(b"repl_backend_gateway.scala" in a for a in argv)
+        ):
             return int(entry)
     raise AssertionError("no gateway JVM found in this container")
 

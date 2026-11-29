@@ -83,8 +83,12 @@ def _supported() -> bool:
     ok = procfs.oom_score_adj_supported()
     _state["supported"] = ok
     if not ok:
-        _log_once("unsupported", "oom_score_adj is not available here (no %s/self/oom_score_adj): "
-                  "the kernel ranking is off, nothing else changes", procfs.PROC_ROOT)
+        _log_once(
+            "unsupported",
+            "oom_score_adj is not available here (no %s/self/oom_score_adj): "
+            "the kernel ranking is off, nothing else changes",
+            procfs.PROC_ROOT,
+        )
     return ok
 
 
@@ -97,17 +101,29 @@ def _refused(pid: int, cls: str, value: int, start: int) -> None:
     """A denied write: a lowering the kernel refuses switches to raise-only; anything else logs."""
     current = procfs.read_oom_score_adj(pid)
     if current is None or current <= value:
-        _log_once("denied", "oom_score_adj of pid %s could not be set to %s (permission denied); "
-                  "the kernel ranking goes on without it", pid, value)
+        _log_once(
+            "denied",
+            "oom_score_adj of pid %s could not be set to %s (permission denied); "
+            "the kernel ranking goes on without it",
+            pid,
+            value,
+        )
         return
     _written[pid] = (cls, current, start)  # it keeps its higher value
     if _state["mode"] != MODE_RAISE_ONLY:
         _state["mode"] = MODE_RAISE_ONLY
-        safety_net.record("oom_score_adj_refused", cls=cls, value=value, current=current,
-                          mode=MODE_RAISE_ONLY)  # no pid: an internal handle
-        _log_once("raise_only", "the kernel refused to lower oom_score_adj of pid %s from %s to %s "
-                  "(below oom_score_adj_min, set by a privileged writer): from now on values "
-                  "are only raised", pid, current, value)
+        safety_net.record(
+            "oom_score_adj_refused", cls=cls, value=value, current=current, mode=MODE_RAISE_ONLY
+        )  # no pid: an internal handle
+        _log_once(
+            "raise_only",
+            "the kernel refused to lower oom_score_adj of pid %s from %s to %s "
+            "(below oom_score_adj_min, set by a privileged writer): from now on values "
+            "are only raised",
+            pid,
+            current,
+            value,
+        )
 
 
 def _apply(pid: int, cls: str) -> bool:
@@ -142,8 +158,13 @@ def _apply(pid: int, cls: str) -> bool:
         elif failure == "denied":
             _refused(pid, cls, value, start)
         else:
-            _log_once(failure, "oom_score_adj of pid %s could not be set (%s); the kernel ranking goes on "
-                      "without it", pid, failure)
+            _log_once(
+                failure,
+                "oom_score_adj of pid %s could not be set (%s); the kernel ranking goes on "
+                "without it",
+                pid,
+                failure,
+            )
         return False
 
 
@@ -230,8 +251,12 @@ def table() -> Dict[str, Any]:
         counts: Dict[str, int] = {cls: 0 for cls in VALUES}
         for cls, _value, _start in _written.values():
             counts[cls] = counts.get(cls, 0) + 1
-    return {"values": dict(VALUES), "supported": _state["supported"], "mode": _state["mode"],
-            "processes": counts}
+    return {
+        "values": dict(VALUES),
+        "supported": _state["supported"],
+        "mode": _state["mode"],
+        "processes": counts,
+    }
 
 
 def reset() -> None:

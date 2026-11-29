@@ -67,8 +67,9 @@ def make_guard(  # pylint: disable=too-many-arguments
 ) -> Callable[[Callable[..., Awaitable[Any]]], Callable[..., Awaitable[Any]]]:
     """Build the decorator for one server (its registry, tool names, client)."""
 
-    async def answer(fn: Callable[..., Awaitable[Any]], owner: Any, args: Tuple[Any, ...],
-                     kwargs: Dict[str, Any]) -> Any:
+    async def answer(
+        fn: Callable[..., Awaitable[Any]], owner: Any, args: Tuple[Any, ...], kwargs: Dict[str, Any]
+    ) -> Any:
         streak = registry.memory_failures(owner)
         try:
             out = await fn(*args, **kwargs)

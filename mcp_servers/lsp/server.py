@@ -37,8 +37,10 @@ TOOLS = ToolNames(
 # the same, for a scratch call (isabelle_run_code, isabelle_multi_attempt): a lost scratch session
 # is replaced by the next scratch call, not reopened by a file call
 SCRATCH_TOOLS = dataclasses.replace(
-    TOOLS, reopen="your next isabelle_run_code or isabelle_multi_attempt call takes a fresh "
-                  "scratch session")
+    TOOLS,
+    reopen="your next isabelle_run_code or isabelle_multi_attempt call takes a fresh "
+    "scratch session",
+)
 
 
 def _owner_of(args: tuple, kwargs: Dict[str, Any]) -> Any:

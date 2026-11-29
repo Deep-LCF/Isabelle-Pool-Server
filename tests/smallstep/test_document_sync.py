@@ -22,9 +22,7 @@ import pytest
 
 from server.app.errors import HeaderUnreadable
 from server.app.smallstep.session import _Isabelle_Session
-
 from tests.fakes.header import gateway_json
-
 
 _DOC_V1 = "theory Foo imports Main begin\nlemma True by simp\nend"
 
@@ -69,8 +67,9 @@ _SYNC_FALLBACK_REPORT = (
 )
 
 
-_CLEAN = SimpleNamespace(messages_json=lambda: "[]", statuses_json=lambda: '["ok"]',
-                         total_output=lambda: "")
+_CLEAN = SimpleNamespace(
+    messages_json=lambda: "[]", statuses_json=lambda: '["ok"]', total_output=lambda: ""
+)
 
 
 class _EmptySource:
@@ -200,7 +199,7 @@ def test_backend_fallback_marker_falls_back_to_reset():
     result = session.load_document(_DOC_V2, report=True)
     assert result.success
     assert len(session.backend.raw.sync_calls) == 1  # attempted ...
-    assert session.backend.raw.reset_calls == 1      # ... then reset anyway
+    assert session.backend.raw.reset_calls == 1  # ... then reset anyway
     assert session.command_history[-1]["type"] == "document_load"
     assert session._loaded_text == _DOC_V2
 
@@ -220,8 +219,7 @@ def test_report_false_never_syncs():
 def test_imports_mode_never_syncs():
     session = _make_session()
     session.load_document(_DOC_V1, report=True)
-    session.load_document("lemma True by simp", thy_name="Foo",
-                          imports=["Main"], report=True)
+    session.load_document("lemma True by simp", thy_name="Foo", imports=["Main"], report=True)
     assert session.backend.raw.sync_calls == []
     assert session.backend.raw.reset_calls == 1
 
@@ -243,7 +241,8 @@ def test_sync_keeps_command_history_and_theory():
     session.load_document(_DOC_V2, report=True)
     # unlike the reset path, sync does NOT clear history or re-enter the theory
     assert [h["type"] for h in session.command_history] == [
-        "document_load", "document_sync",
+        "document_load",
+        "document_sync",
     ]
     assert session.backend.raw.entered == ["Foo"]
     assert session.entered_thy == "Foo"
@@ -295,6 +294,7 @@ def test_unparseable_sync_reply_is_a_failure_not_a_fallback():
 # Isabelle's read of the header (the gateway's stateless call, sheet 2.8): a header Isabelle cannot
 # read answers 422 ``header_unreadable`` with Isabelle's error, nothing ran.
 
+
 def test_a_nameless_text_fails_without_a_reset_and_keeps_the_document() -> None:
     session = _make_session()
     session.load_document(_DOC_V1)
@@ -302,7 +302,10 @@ def test_a_nameless_text_fails_without_a_reset_and_keeps_the_document() -> None:
     with pytest.raises(HeaderUnreadable, match="Isabelle could not read the theory header") as e:
         session.load_document('lemma x: "True" by simp')
     assert (e.value.status, e.value.state.value, e.value.retry.value) == (
-        422, "unchanged", "change_input")
+        422,
+        "unchanged",
+        "change_input",
+    )
     assert session.backend.raw.reset_calls == resets  # reset never ran
     assert session._loaded_text == _DOC_V1  # pylint: disable=protected-access
     assert session.entered_thy  # the previous theory is still entered

@@ -17,6 +17,7 @@ included); Scala defaults never reach Py4J, so Python must pass every argument.
 (Not handled, on purpose: a ``def`` after ``private val …;`` on the same line is
 read as private; the codebase never writes members that way.)
 """
+
 from __future__ import annotations
 
 import ast
@@ -338,7 +339,9 @@ def protocol_shape_problems(src: str, cls: str = "ReplBackend") -> List[str]:
                     continue
                 a = f.args
                 if a.defaults or any(d is not None for d in a.kw_defaults):
-                    problems.append(f"{f.name}: a default in the Protocol (Py4J ignores Scala defaults)")
+                    problems.append(
+                        f"{f.name}: a default in the Protocol (Py4J ignores Scala defaults)"
+                    )
                 if a.kwonlyargs:
                     problems.append(f"{f.name}: a keyword-only argument in the Protocol")
                 if a.vararg is not None or a.kwarg is not None:
@@ -368,8 +371,12 @@ def scala_to_py(t: str) -> str:
 
 def compare(scala: Dict[str, Sig], py: Dict[str, Sig]) -> List[str]:
     """Every disagreement between the Scala surface and the Protocol."""
-    problems = [f"{n}: public in Scala, no Protocol entry" for n in sorted(scala.keys() - py.keys())]
-    problems += [f"{n}: Protocol entry, no public Scala method" for n in sorted(py.keys() - scala.keys())]
+    problems = [
+        f"{n}: public in Scala, no Protocol entry" for n in sorted(scala.keys() - py.keys())
+    ]
+    problems += [
+        f"{n}: Protocol entry, no public Scala method" for n in sorted(py.keys() - scala.keys())
+    ]
     for name in sorted(scala.keys() & py.keys()):
         s, p = scala[name], py[name]
         if s.ret is None:
@@ -377,7 +384,8 @@ def compare(scala: Dict[str, Sig], py: Dict[str, Sig]) -> List[str]:
             continue
         if len(s.params) != len(p.params):
             problems.append(
-                f"{name}: {len(s.params)} Scala parameter(s), {len(p.params)} in the Protocol")
+                f"{name}: {len(s.params)} Scala parameter(s), {len(p.params)} in the Protocol"
+            )
             continue
         try:
             want = [scala_to_py(t) for t in s.params]
@@ -391,7 +399,9 @@ def compare(scala: Dict[str, Sig], py: Dict[str, Sig]) -> List[str]:
         if s.names is not None and p.names is not None:
             for k, (sn, pn) in enumerate(zip(s.names, p.names), start=1):
                 if sn != pn:
-                    problems.append(f"{name}: parameter {k} is named {pn} in the Protocol, Scala says {sn}")
+                    problems.append(
+                        f"{name}: parameter {k} is named {pn} in the Protocol, Scala says {sn}"
+                    )
         if _canon(want_ret) != _canon(p.ret or "?"):
             problems.append(f"{name}: returns {p.ret} in the Protocol, Scala says {want_ret}")
     return problems
@@ -401,7 +411,9 @@ def _scala_surface() -> Tuple[Dict[str, Sig], List[str]]:
     members: Dict[str, Sig] = {}
     duplicates: List[str] = []
     for file, kind, name in SCALA_SOURCES:
-        for member, sig in scala_members((SCALA_DIR / file).read_text(encoding="utf-8"), kind, name):
+        for member, sig in scala_members(
+            (SCALA_DIR / file).read_text(encoding="utf-8"), kind, name
+        ):
             if member in EXCLUDED:
                 continue
             if member in members:
@@ -417,10 +429,14 @@ def test_protocol_matches_scala() -> None:
     """The real check: the Protocol mirrors the Scala surface exactly."""
     scala, duplicates = _scala_surface()
     py = protocol_methods(PROTOCOL_FILE.read_text(encoding="utf-8"))
-    assert not duplicates, f"overloaded/duplicated Scala members (Py4J picks by arity): {duplicates}"
+    assert not duplicates, (
+        f"overloaded/duplicated Scala members (Py4J picks by arity): {duplicates}"
+    )
     # guard against a parser that silently finds nothing
     assert len(scala) >= 30, sorted(scala)
-    problems = compare(scala, py) + protocol_shape_problems(PROTOCOL_FILE.read_text(encoding="utf-8"))
+    problems = compare(scala, py) + protocol_shape_problems(
+        PROTOCOL_FILE.read_text(encoding="utf-8")
+    )
     assert not problems, "Protocol drift:\n  " + "\n  ".join(problems)
 
 
@@ -431,7 +447,7 @@ def test_class_mixes_in_exactly_the_scanned_traits() -> None:
     assert set(class_mixins(src, "ReplBackend")) == scanned
 
 
-_FIXTURE_SCALA = '''
+_FIXTURE_SCALA = """
 object Probe_Things {
   def companion_only(x: Int): Int = x   // companion object: not on the backend
 }
@@ -453,7 +469,7 @@ trait Probe_Things { this: ReplBackend =>
   def by_name[A](body: => A, flag: Boolean = false): Repl_Result = build_result(body)
   def maps(): java.util.Map[String, Int] = new java.util.HashMap()
 }
-'''
+"""
 
 
 def test_scala_parser_handles_the_pitfalls() -> None:
@@ -461,21 +477,24 @@ def test_scala_parser_handles_the_pitfalls() -> None:
     got = dict(scala_members(_FIXTURE_SCALA, "trait", "Probe_Things"))
     assert set(got) == {"parameterless", "multi_line", "by_name", "maps"}
     assert got["parameterless"] == Sig([], "String", [])
-    assert got["multi_line"] == Sig(["Int", "String"], "java.util.List[String]", ["index", "provers"])
+    assert got["multi_line"] == Sig(
+        ["Int", "String"], "java.util.List[String]", ["index", "provers"]
+    )
     assert got["by_name"] == Sig(["=> A", "Boolean"], "Repl_Result", ["body", "flag"])
     assert got["maps"] == Sig([], "java.util.Map[String, Int]", [])
 
 
 def test_python_parser_reads_through_pragmas() -> None:
     """A pylint pragma between ( and self must not hide a method."""
-    src = '''
+    src = """
 class ReplBackend(Protocol):
     def a(  # pylint: disable=too-many-arguments
         self, index: int, provers: str
     ) -> py4j.java_collections.JavaList[str]: ...
-'''
+"""
     assert protocol_methods(src) == {
-        "a": Sig(["int", "str"], "py4j.java_collections.JavaList[str]", ["index", "provers"])}
+        "a": Sig(["int", "str"], "py4j.java_collections.JavaList[str]", ["index", "provers"])
+    }
 
 
 def test_compare_reports_a_missing_entry_and_a_wrong_count() -> None:
@@ -512,8 +531,10 @@ def test_compare_reports_wrong_types_and_unmapped_types() -> None:
 
 def test_compare_reports_swapped_parameter_names() -> None:
     """Negative check (P1): two same-typed parameters swapped pass the types, not the names."""
-    problems = compare({"f": Sig(["Int", "Int"], "Unit", ["line", "subgoal"])},
-                       {"f": Sig(["int", "int"], "None", ["subgoal", "line"])})
+    problems = compare(
+        {"f": Sig(["Int", "Int"], "Unit", ["line", "subgoal"])},
+        {"f": Sig(["int", "int"], "None", ["subgoal", "line"])},
+    )
     assert problems == [
         "f: parameter 1 is named subgoal in the Protocol, Scala says line",
         "f: parameter 2 is named line in the Protocol, Scala says subgoal",
@@ -543,8 +564,11 @@ class ReplBackend(Protocol):
 
 def _gateway_surface() -> Dict[str, Sig]:
     src = (SCALA_DIR / "gateway" / "repl_backend_gateway.scala").read_text(encoding="utf-8")
-    return {n: sig for n, sig in scala_members(src, "object", "ReplBackendGateway")
-            if n not in GATEWAY_EXCLUDED}
+    return {
+        n: sig
+        for n, sig in scala_members(src, "object", "ReplBackendGateway")
+        if n not in GATEWAY_EXCLUDED
+    }
 
 
 def test_gateway_object_protocol_matches_scala() -> None:
@@ -590,8 +614,9 @@ RESULT_EXCLUDED = {
 
 def _result_surface() -> Dict[str, Sig]:
     src = (SCALA_DIR / "gateway" / "repl_output.scala").read_text(encoding="utf-8")
-    return {n: sig for n, sig in scala_members(src, "class", "Repl_Result")
-            if n not in RESULT_EXCLUDED}
+    return {
+        n: sig for n, sig in scala_members(src, "class", "Repl_Result") if n not in RESULT_EXCLUDED
+    }
 
 
 def _outputs_fields() -> Dict[str, Sig]:

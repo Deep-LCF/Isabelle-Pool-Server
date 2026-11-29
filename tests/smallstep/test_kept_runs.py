@@ -5,6 +5,7 @@ A sync that times out keeps its run (Bug 15's named exception). The session reco
 is older than ``Timeouts.KEEP_MAX_S`` and has no call in flight; the next load says why it
 starts fresh. No Isabelle: the fake Py4J proxy of test_document_sync.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -18,11 +19,10 @@ from pathlib import Path
 import pytest
 
 from server.app.core.config import Timeouts
-from server.app.smallstep import kept_runs, session_ops
 from server.app.memory.memory_policy import MemoryPolicy, session_facts_row
-from tests.fakes.prover import prover_of
 from server.app.sessions.session_manager import SessionManager
-
+from server.app.smallstep import kept_runs, session_ops
+from tests.fakes.prover import prover_of
 from tests.smallstep.test_document_sync import _DOC_V1, _DOC_V2, _SYNC_OK_REPORT, _make_session
 
 _SYNC_TIMED_OUT = (
@@ -180,13 +180,22 @@ def test_background_since_shows_in_the_listing_and_the_facts():
 
 def test_the_bound_defaults_to_the_request_cap():
     """In a child process: reloading config here would leave other modules on the old class."""
+
     def bound(**env: str) -> str:
         child = {k: v for k, v in os.environ.items() if not k.startswith("ISABELLE_")}
         out = subprocess.run(
-            [sys.executable, "-c", "from server.app.core.config import Timeouts as T; "
-             "print(T.KEEP_MAX_S, T.REQUEST_CAP_S)"],
-            cwd=Path(__file__).resolve().parents[2], env={**child, **env},
-            capture_output=True, text=True, check=True)
+            [
+                sys.executable,
+                "-c",
+                "from server.app.core.config import Timeouts as T; "
+                "print(T.KEEP_MAX_S, T.REQUEST_CAP_S)",
+            ],
+            cwd=Path(__file__).resolve().parents[2],
+            env={**child, **env},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
         return out.stdout.split()[-2:]
 
     assert bound() == ["3600.0", "3600.0"]

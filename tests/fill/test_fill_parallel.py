@@ -12,13 +12,12 @@ import pytest
 
 from server.app.errors import Retry, SessionBusyError, State
 from server.app.fill import fill_stages
-
+from tests.fill.test_fill_job import _cmd, _JobMgr, _Session
 from tests.fill.test_fill_splits import _ProbeSession
-from tests.fill.test_fill_job import _JobMgr, _Session, _cmd
-
 
 # FILL-1 (decision D5, B-23 C3): chunk mode is gone; a timed-out document load starts no
 # job; the job reports the parallelism that actually ran.
+
 
 def test_the_job_reports_the_parallelism_that_ran(monkeypatch: pytest.MonkeyPatch) -> None:
     async def no_siblings(*a, **k):
@@ -28,8 +27,15 @@ def test_the_job_reports_the_parallelism_that_ran(monkeypatch: pytest.MonkeyPatc
     s, mgr = _Session({}, delay=0.0), _JobMgr()
 
     async def go() -> None:
-        job = mgr.fill.start_fill(s, text="lemma a: A sorry\n", commands=[_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=12)],
-                             timeout_s=5, max_total_s=1.0, provers="", parallel=3)
+        job = mgr.fill.start_fill(
+            s,
+            text="lemma a: A sorry\n",
+            commands=[_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=12)],
+            timeout_s=5,
+            max_total_s=1.0,
+            provers="",
+            parallel=3,
+        )
         t = time.time()
         while job.status not in ("done", "cancelled", "error") and time.time() - t < 5:
             await asyncio.sleep(0.05)
@@ -39,21 +45,25 @@ def test_the_job_reports_the_parallelism_that_ran(monkeypatch: pytest.MonkeyPatc
 
 
 # The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
-# per finding, each failing before its fix. Live counterparts: tests/live/test_full_operation_live.py.
-# The evaluation side (F6, and G5's tests of F6 and F7) is in the evaluation repository.
+# per finding, each failing before its fix. Live counterparts:
+# tests/live/test_full_operation_live.py. The evaluation side (F6, and G5's tests of F6 and F7) is
+# in the evaluation repository.
 
 # ----- F5: a parallel job's helper sessions are released, and an error stops every worker -------
 
+
 class _Helper(_ProbeSession):
     """A fill fake whose sledgehammer step takes ``delay`` s (or raises), with ``in_use``."""
+
     fill_queries = property(lambda self: self)  # the session and its fill queries, in one fake
 
     def __init__(self, delay: float = 0.0, fail: bool = False) -> None:
         super().__init__(_PAR_REPLIES, 0.0)
         self.delay, self.fail = delay, fail
 
-    def sledgehammer_at_command(self, index: int, subgoal: int, timeout_s: int, max_proofs: int,
-                                provers: str) -> Any:
+    def sledgehammer_at_command(
+        self, index: int, subgoal: int, timeout_s: int, max_proofs: int, provers: str
+    ) -> Any:
         if self.fail:
             time.sleep(0.05)
             raise RuntimeError("Python wait expired while the backend ran (stand-in)")
@@ -98,8 +108,18 @@ def _parallel_job(monkeypatch: Any, primary: Any, helper: Any) -> Any:
 
     monkeypatch.setattr(fill_stages, "acquire_siblings", one_helper)
     mgr = _ParMgr(helper)
-    job = mgr.fill.start_fill(primary, text=_PAR_TEXT, commands=_PAR_CMDS, timeout_s=20, max_total_s=600,
-                         provers="", try0_s=0, nitpick_s=0, split=False, parallel=2)
+    job = mgr.fill.start_fill(
+        primary,
+        text=_PAR_TEXT,
+        commands=_PAR_CMDS,
+        timeout_s=20,
+        max_total_s=600,
+        provers="",
+        try0_s=0,
+        nitpick_s=0,
+        split=False,
+        parallel=2,
+    )
     return mgr, job
 
 
@@ -149,9 +169,19 @@ def test_f5_a_cancel_while_helpers_are_acquired_releases_them() -> None:
     async def go() -> Any:
         helper = _Slow({}, 0.0)
         mgr = _Acq(helper)
-        job = FillJob(session_id="p", text="x", timeout_s=5, max_total_s=60, provers="", targets=[],
-                      parallel=2, load_timeout=5)
-        task = asyncio.ensure_future(fill_stages.acquire_siblings(mgr.fill, job, _ProbeSession({}, 0.0), 1))
+        job = FillJob(
+            session_id="p",
+            text="x",
+            timeout_s=5,
+            max_total_s=60,
+            provers="",
+            targets=[],
+            parallel=2,
+            load_timeout=5,
+        )
+        task = asyncio.ensure_future(
+            fill_stages.acquire_siblings(mgr.fill, job, _ProbeSession({}, 0.0), 1)
+        )
         await asyncio.sleep(0.1)  # the helper is acquired and loading
         task.cancel()
         try:
@@ -167,6 +197,7 @@ def test_f5_a_cancel_while_helpers_are_acquired_releases_them() -> None:
 
 def test_g5_f5_after_an_error_the_helper_takes_no_new_target(monkeypatch) -> None:
     """Agent F (mutation M5a: an error waits for the other workers instead of cancelling them)."""
+
     async def go() -> Any:
         helper = _Helper()
         plain = helper.fill_queries.sledgehammer_at_command
@@ -182,7 +213,9 @@ def test_g5_f5_after_an_error_the_helper_takes_no_new_target(monkeypatch) -> Non
 
     job, helper = asyncio.run(go())
     assert job.status == "error"
-    assert len(helper.calls) <= 1, f"the helper ran {len(helper.calls)} steps after the primary's error"
+    assert len(helper.calls) <= 1, (
+        f"the helper ran {len(helper.calls)} steps after the primary's error"
+    )
 
 
 def test_g5_f5_a_helper_whose_load_failed_is_released() -> None:
@@ -203,8 +236,16 @@ def test_g5_f5_a_helper_whose_load_failed_is_released() -> None:
 
     helper = _Mismatch({}, 0.0)
     mgr = _Acq(helper)
-    job = FillJob(session_id="p", text="x", timeout_s=5, max_total_s=60, provers="", targets=[],
-                  parallel=2, load_timeout=5)
+    job = FillJob(
+        session_id="p",
+        text="x",
+        timeout_s=5,
+        max_total_s=60,
+        provers="",
+        targets=[],
+        parallel=2,
+        load_timeout=5,
+    )
     got = asyncio.run(fill_stages.acquire_siblings(mgr.fill, job, _ProbeSession({}, 0.0), 1))
     assert got == [] and mgr.released == [helper.session_id], (got, mgr.released, mgr.closed)
 
@@ -216,9 +257,11 @@ def test_g5_f5_a_helper_whose_load_failed_is_released() -> None:
 
 # ----- G3: the cancel's bound covers the probe and a first load; past it, say so and release later
 
+
 class _Backend:
     def submit(self, fn: Any) -> Any:
         import concurrent.futures  # pylint: disable=import-outside-toplevel
+
         fut: Any = concurrent.futures.Future()
         try:
             fut.set_result(fn())
@@ -237,14 +280,33 @@ def _real(sm: Any, lease: str) -> Any:
 
     from server.app.sessions.session_class import MemoryAwareSession  # pylint: disable=import-outside-toplevel
 
-    s = MemoryAwareSession(session_id=uuid.uuid4(), session_theories=[], loaded_theories=["x"],
-                           dependency_key="k", wrapper_theory=None, session_field="HOL",
-                           backend=_Backend(), task_group="default")
+    s = MemoryAwareSession(
+        session_id=uuid.uuid4(),
+        session_theories=[],
+        loaded_theories=["x"],
+        dependency_key="k",
+        wrapper_theory=None,
+        session_field="HOL",
+        backend=_Backend(),
+        task_group="default",
+    )
     s.acquire_lease(lease)
-    s.fill_queries.fill_probe_at_command = lambda *a, **k: (time.sleep(1.0) or {  # type: ignore[method-assign]
-        "ok": True, "subgoals": 1, "goal": "A", "shape": "atom", "split": 1, "try0": ""})
+    s.fill_queries.fill_probe_at_command = lambda *a, **k: (  # type: ignore[method-assign]
+        time.sleep(1.0)
+        or {
+            "ok": True,
+            "subgoals": 1,
+            "goal": "A",
+            "shape": "atom",
+            "split": 1,
+            "try0": "",
+        }
+    )
     s.fill_queries.sledgehammer_at_command = lambda *a, **k: {  # type: ignore[method-assign]
-        "found": True, "subgoals": 1, "results": ["No proof found"]}
+        "found": True,
+        "subgoals": 1,
+        "results": ["No proof found"],
+    }
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
     return s
@@ -256,14 +318,16 @@ def test_g3_a_probe_past_the_cancel_wait_is_said_and_its_helper_released_later(m
     from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
 
     from server.app.api.v1.routes.fill import fill_cancel  # pylint: disable=import-outside-toplevel
+    from server.app.core.budgets import fill_probe_wait_s  # pylint: disable=import-outside-toplevel
     from server.app.fill import fill_stages  # pylint: disable=import-outside-toplevel
     from server.app.gateway.backend_waits import report_call_wait_s, reset_wait_s  # pylint: disable=import-outside-toplevel
     from server.app.sessions.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
-    from server.app.core.budgets import fill_probe_wait_s  # pylint: disable=import-outside-toplevel
     from tests.fill.test_fill_job import _cmd  # pylint: disable=import-outside-toplevel
 
     problems = []
-    bound = fill_stages.job_wait_s(SimpleNamespace(timeout_s=30, try0_s=30, nitpick_s=60, load_timeout=120.0))
+    bound = fill_stages.job_wait_s(
+        SimpleNamespace(timeout_s=30, try0_s=30, nitpick_s=60, load_timeout=120.0)
+    )
     if bound < fill_probe_wait_s(30, 60):
         problems.append(f"the bound {bound} s is below the probe's {fill_probe_wait_s(30, 60)} s")
     if bound < reset_wait_s() + report_call_wait_s(120.0):
@@ -280,9 +344,23 @@ def test_g3_a_probe_past_the_cancel_wait_is_said_and_its_helper_released_later(m
             return [(helper, "lease-h")]
 
         monkeypatch.setattr(fill_stages, "acquire_siblings", one_helper)
-        cmds = [_cmd(0, "lemma", 1), _cmd(1, "sorry", 1, col=12), _cmd(2, "lemma", 2), _cmd(3, "sorry", 2, col=12)]
-        sm.fill.start_fill(primary, text="lemma a: A sorry\nlemma b: B sorry\n", commands=cmds, timeout_s=30,
-                      max_total_s=600, provers="", try0_s=30, nitpick_s=60, parallel=2)
+        cmds = [
+            _cmd(0, "lemma", 1),
+            _cmd(1, "sorry", 1, col=12),
+            _cmd(2, "lemma", 2),
+            _cmd(3, "sorry", 2, col=12),
+        ]
+        sm.fill.start_fill(
+            primary,
+            text="lemma a: A sorry\nlemma b: B sorry\n",
+            commands=cmds,
+            timeout_s=30,
+            max_total_s=600,
+            provers="",
+            try0_s=30,
+            nitpick_s=60,
+            parallel=2,
+        )
         await asyncio.sleep(0.2)
         assert primary.in_use and helper.in_use  # both probes run
         answer = await fill_cancel(session=primary, session_manager=sm)
@@ -291,7 +369,9 @@ def test_g3_a_probe_past_the_cancel_wait_is_said_and_its_helper_released_later(m
 
     answer, leased, in_use = asyncio.run(go())
     said = {k: answer.get(k) for k in ("cancelled", "status", "state", "retry")}
-    if (said["state"], said["retry"]) != ("unknown", "check_state") or "still" not in str(answer.get("note")):
+    if (said["state"], said["retry"]) != ("unknown", "check_state") or "still" not in str(
+        answer.get("note")
+    ):
         problems.append(f"the cancel answered as if the session were free: {said}")
     if leased or in_use:
         problems.append(f"the helper stayed leased (leased={leased}, in_use={in_use})")

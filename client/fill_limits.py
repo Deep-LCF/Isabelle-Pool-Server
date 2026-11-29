@@ -15,7 +15,7 @@ from typing import Tuple
 
 FILL_CHECK_LIMITS: Tuple[str, ...] = (
     "A proof that failed cannot be read: a found proof that uses a fact whose own proof failed is "
-    "not proved (its row reads `error`, \"could not be read: …\" with Isabelle's line; an "
+    'not proved (its row reads `error`, "could not be read: …" with Isabelle\'s line; an '
     "interactive suggestion is listed in `rests_on_sorry` as unchecked), and a lemma that holds a "
     "failed proof reads `cannot_be_read`.",
     "A `sorry` that an `obtain`, `consider`, case-premise or `subgoal`-premise assumption carries "
@@ -31,6 +31,8 @@ FILL_CHECK_LIMITS: Tuple[str, ...] = (
 
 def limits_text() -> str:
     """The list as one numbered paragraph, the form a tool description carries."""
-    return ("Known limits of the check (Isabelle's own blind spots; the one list is "
-            "client/fill_limits.py): "
-            + " ".join(f"({i}) {item}" for i, item in enumerate(FILL_CHECK_LIMITS, 1)))
+    return (
+        "Known limits of the check (Isabelle's own blind spots; the one list is "
+        "client/fill_limits.py): "
+        + " ".join(f"({i}) {item}" for i, item in enumerate(FILL_CHECK_LIMITS, 1))
+    )

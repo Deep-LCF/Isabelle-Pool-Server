@@ -45,8 +45,17 @@ LINES = [
     "end",
 ]
 TEXT = "\n".join(LINES)
-FILL = {"text": TEXT, "mode": "document", "timeout_s": 2, "max_total_s": 120, "try0_s": 2,
-        "nitpick_s": 0, "isar": False, "split": False, "provers": "simp"}
+FILL = {
+    "text": TEXT,
+    "mode": "document",
+    "timeout_s": 2,
+    "max_total_s": 120,
+    "try0_s": 2,
+    "nitpick_s": 0,
+    "isar": False,
+    "split": False,
+    "provers": "simp",
+}
 
 
 def _wait(s: LiveSession, deadline_s: float = 240.0) -> Dict[str, Any]:
@@ -79,6 +88,8 @@ def test_each_lemma_reads_isabelles_record_after_the_final_load(api: Api) -> Non
         assert set(lemmas) == {"ob", "clean", "unused", "failed"}, body["lemmas"]
         ob, clean, unused, failed = (lemmas[n] for n in ("ob", "clean", "unused", "failed"))
         assert (ob["verdict"], ob["line"]) == ("rests_on_sorry", 2) and 4 in ob["sorry_lines"], ob
-        assert (clean["verdict"], clean["sorry_lines"], clean["error"]) == ("proved", [], None), clean
+        assert (clean["verdict"], clean["sorry_lines"], clean["error"]) == ("proved", [], None), (
+            clean
+        )
         assert (unused["verdict"], unused["sorry_lines"]) == ("rests_on_sorry", [10]), unused
         assert failed["verdict"] == "cannot_be_read" and failed["error"], failed

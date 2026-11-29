@@ -5,11 +5,11 @@ local container recreated with a lowered memory limit (about 4–5 GB). Its driv
 ``tests/live/pressure.sh``, beside this module: it recreates the container with
 ``tests/live/compose_pressure.yml``, runs this module, and restores the normal container on every
 exit. At that limit the override also lowers ``ISABELLE_MEMORY_PRESSURE_THRESHOLD`` (70 %) and the
-driver caps the gateway JVM's heap (1 GB) for the test only: at 85 % of 5 GB the room above the threshold is
-less than one session's start, and the launcher's 4 GB JVM heap alone fills the container, so the
-kernel, not the server, would decide (runs 1–3, 2026-11-25; ``docs/MEMORY.md`` §4, §13). One server,
-HOL sessions only, no build, no solver; permissive (it grows memory with ML in the text). It checks
-the design's claims on a real Isabelle2026 prover and a real cgroup:
+driver caps the gateway JVM's heap (1 GB) for the test only: at 85 % of 5 GB the room above the
+threshold is less than one session's start, and the launcher's 4 GB JVM heap alone fills the
+container, so the kernel, not the server, would decide (runs 1–3, 2026-11-25; ``docs/MEMORY.md`` §4,
+§13). One server, HOL sessions only, no build, no solver; permissive (it grows memory with ML in the
+text). It checks the design's claims on a real Isabelle2026 prover and a real cgroup:
 
 - P1, P2: a create is refused on the reading alone (503 ``memory_pressure``, no prover started),
   and creates run one at a time, so of two creates at once near the threshold the second's reading
@@ -39,21 +39,29 @@ import pytest
 
 from .support import Api, LiveSession, poly_pids
 
-pytestmark = [pytest.mark.permissive,
-              pytest.mark.skipif(os.environ.get("ISABELLE_LIVE_PRESSURE") != "1",
-                                 reason="the pressure test: ISABELLE_LIVE_PRESSURE=1 with the "
-                                        "container at a lowered memory limit "
-                                        "(tests/live/pressure.sh)")]
+pytestmark = [
+    pytest.mark.permissive,
+    pytest.mark.skipif(
+        os.environ.get("ISABELLE_LIVE_PRESSURE") != "1",
+        reason="the pressure test: ISABELLE_LIVE_PRESSURE=1 with the "
+        "container at a lowered memory limit "
+        "(tests/live/pressure.sh)",
+    ),
+]
 
 OUT = Path(os.environ.get("ISABELLE_PRESSURE_OUT", "/app/logs/memory_pressure.json"))
 THRESHOLD = float(os.environ.get("ISABELLE_MEMORY_PRESSURE_THRESHOLD", "85"))
 MAX_PCT = 95.0  # never push the container past this: the kernel's OOM killer is not the test
 WORD_BYTES = 4  # Poly/ML's x86_64_32 mode (Isabelle2026's default): one array slot is 4 bytes
-GROW = ("ML ‹val ips_garbage = length (List.tabulate (3000000, fn i => Int.toString i))›")
-WAIT = ("let val t0 = Time.now () fun loop () = if Time.< (Time.- (Time.now (), t0), "
-        "Time.fromMilliseconds 500) then loop () else () in loop () end")
-FORGE = ("ML ‹(TextIO.output (TextIO.stdErr, \"Run out of store - interrupting threads\\n\"); "
-         f"TextIO.flushOut TextIO.stdErr; {WAIT}; error \"a step that fails after the line\")›")
+GROW = "ML ‹val ips_garbage = length (List.tabulate (3000000, fn i => Int.toString i))›"
+WAIT = (
+    "let val t0 = Time.now () fun loop () = if Time.< (Time.- (Time.now (), t0), "
+    "Time.fromMilliseconds 500) then loop () else () in loop () end"
+)
+FORGE = (
+    'ML ‹(TextIO.output (TextIO.stdErr, "Run out of store - interrupting threads\\n"); '
+    f'TextIO.flushOut TextIO.stdErr; {WAIT}; error "a step that fails after the line")›'
+)
 
 _results: Dict[str, Any] = {}
 
@@ -152,8 +160,12 @@ def test_p6_a_held_idle_session_keeps_its_heap_without_a_gc_request(api: Api) ->
         row = lambda: next(r for r in _pool(api) if r["session_id"] == s.sid)  # noqa: E731
         fresh = row()
         for i in range(3):
-            assert s.command(GROW.replace("ips_garbage", f"ips_garbage_{i}"), timeout=120).get("success")
-        lemmas = "\n".join(f'lemma p6_{i}: "rev (rev (xs :: nat list)) = xs" by simp' for i in range(5))
+            assert s.command(GROW.replace("ips_garbage", f"ips_garbage_{i}"), timeout=120).get(
+                "success"
+            )
+        lemmas = "\n".join(
+            f'lemma p6_{i}: "rev (rev (xs :: nat list)) = xs" by simp' for i in range(5)
+        )
         assert s.verify_chunk(lemmas, timeout=120).status_code == 200
         after = row()
         series: List[Tuple[float, Any, Any]] = []
@@ -162,14 +174,18 @@ def test_p6_a_held_idle_session_keeps_its_heap_without_a_gc_request(api: Api) ->
             r = row()
             series.append((round(time.time() - t0), r["heap_mb"], r["rss_mb"]))
             time.sleep(15)
-        _save("p6_held_idle_heap", {
-            "fresh": {"heap_mb": fresh["heap_mb"], "rss_mb": fresh["rss_mb"]},
-            "after_work": {"heap_mb": after["heap_mb"], "rss_mb": after["rss_mb"]},
-            "idle_series_s_heap_rss": series})
+        _save(
+            "p6_held_idle_heap",
+            {
+                "fresh": {"heap_mb": fresh["heap_mb"], "rss_mb": fresh["rss_mb"]},
+                "after_work": {"heap_mb": after["heap_mb"], "rss_mb": after["rss_mb"]},
+                "idle_series_s_heap_rss": series,
+            },
+        )
         assert fresh["heap_mb"] is not None and after["heap_mb"] is not None  # heap from the start
 
 
-# --- P5: the kernel ranking ------------------------------------------------------------------------
+# --- P5: the kernel ranking -----------------------------------------------------------------------
 
 
 def _adj(pid: int) -> Optional[int]:
@@ -181,7 +197,12 @@ def _adj(pid: int) -> Optional[int]:
 
 def _cmd(pid: int) -> str:
     try:
-        return Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+        return (
+            Path(f"/proc/{pid}/cmdline")
+            .read_bytes()
+            .replace(b"\0", b" ")
+            .decode("utf-8", "replace")
+        )
     except OSError:
         return ""
 
@@ -199,13 +220,26 @@ def test_p5_the_kernel_ranking_holds(api: Api) -> None:
         time.sleep(2.0)  # the release ranks the session at once (800)
         provers = _provers()
         values = sorted(v for v in (_adj(p) for p in provers) if v is not None)
-        jvm = [int(x) for x in os.listdir("/proc") if x.isdigit()
-               and "repl_backend_gateway" in _cmd(int(x)) and "java" in _cmd(int(x)).split(" ")[0]]
-        server = [int(x) for x in os.listdir("/proc") if x.isdigit()
-                  and "server.app.main" in _cmd(int(x))]
+        jvm = [
+            int(x)
+            for x in os.listdir("/proc")
+            if x.isdigit()
+            and "repl_backend_gateway" in _cmd(int(x))
+            and "java" in _cmd(int(x)).split(" ")[0]
+        ]
+        server = [
+            int(x) for x in os.listdir("/proc") if x.isdigit() and "server.app.main" in _cmd(int(x))
+        ]
         table = _facts(api)["safety_net"]["oom_score_adj"]
-        _save("p5_oom_ranking", {"prover_values": values, "jvm": [_adj(p) for p in jvm],
-                                 "server": [_adj(p) for p in server], "table": table})
+        _save(
+            "p5_oom_ranking",
+            {
+                "prover_values": values,
+                "jvm": [_adj(p) for p in jvm],
+                "server": [_adj(p) for p in server],
+                "table": table,
+            },
+        )
         assert table["supported"] is True
         assert values == [500, 800], values
         assert all(_adj(p) not in (300, 500, 800, 900, 1000) for p in jvm + server)
@@ -226,11 +260,18 @@ def test_p1_a_create_is_refused_on_the_reading_and_starts_no_prover(api: Api) ->
         r = api.create(label="pressure-p1-refused")
         body = r.json()
         time.sleep(1.0)
-        _save("p1_refused_create", {"pressure_pct": pct, "status": r.status_code,
-                                    "error": body.get("error"), "state": body.get("state"),
-                                    "retry": body.get("retry"),
-                                    "memory_state": body.get("memory_state"),
-                                    "new_polys": len(poly_pids() - before)})
+        _save(
+            "p1_refused_create",
+            {
+                "pressure_pct": pct,
+                "status": r.status_code,
+                "error": body.get("error"),
+                "state": body.get("state"),
+                "retry": body.get("retry"),
+                "memory_state": body.get("memory_state"),
+                "new_polys": len(poly_pids() - before),
+            },
+        )
         assert r.status_code == 503 and body["error"] == "memory_pressure", body
         assert body["state"] == "unchanged" and body["retry"] == "unknown", body
         assert poly_pids() - before == set() and len(_pool(api)) == sessions_before
@@ -267,16 +308,22 @@ def test_p2_creates_run_one_at_a_time_so_the_second_reads_the_first(api: Api) ->
         for code, body, _t in answers:
             if code == 200:
                 opened.append(LiveSession(api, body["session_id"], body.get("lease_id")))
-        _save("p2_two_creates", {"one_session_pct": round(delta_pct, 2), "start_pct": pct,
-                                 "threshold": THRESHOLD,
-                                 "answers": [(c, b.get("error"), t) for c, b, t in answers]})
+        _save(
+            "p2_two_creates",
+            {
+                "one_session_pct": round(delta_pct, 2),
+                "start_pct": pct,
+                "threshold": THRESHOLD,
+                "answers": [(c, b.get("error"), t) for c, b, t in answers],
+            },
+        )
         codes = sorted(c for c, _b, _t in answers)
         assert codes == [200, 503], answers
     finally:
         _close_all(api, opened)
 
 
-# --- P3: the sweep's relief at critical ------------------------------------------------------------
+# --- P3: the sweep's relief at critical -----------------------------------------------------------
 
 
 def test_p3_the_sweep_closes_idle_sessions_one_at_a_time_while_critical(api: Api) -> None:
@@ -306,14 +353,26 @@ def test_p3_the_sweep_closes_idle_sessions_one_at_a_time_while_critical(api: Api
             time.sleep(5)
         time.sleep(15)  # one more sweep: nothing more closes once the reading admits
         facts = _facts(api)
-        acts = sorted((a for a in facts["safety_net"]["actions"]
-                       if a["kind"] == "relief" and a["at"] >= t_start and a.get("purpose") == "sweep"),
-                      key=lambda a: a["at"])
+        acts = sorted(
+            (
+                a
+                for a in facts["safety_net"]["actions"]
+                if a["kind"] == "relief" and a["at"] >= t_start and a.get("purpose") == "sweep"
+            ),
+            key=lambda a: a["at"],
+        )
         left = {r["session_id"] for r in facts.get("sessions") or []}
-        _save("p3_sweep_relief", {"start_pct": pct, "threshold": THRESHOLD, "closes": acts,
-                                  "idle_left": [s.sid for s in idle if s.sid in left],
-                                  "holder_left": holder.sid in left,
-                                  "end_pct": facts["memory"]["pressure_pct"]})
+        _save(
+            "p3_sweep_relief",
+            {
+                "start_pct": pct,
+                "threshold": THRESHOLD,
+                "closes": acts,
+                "idle_left": [s.sid for s in idle if s.sid in left],
+                "holder_left": holder.sid in left,
+                "end_pct": facts["memory"]["pressure_pct"],
+            },
+        )
         assert acts, "the sweep closed nothing at critical"
         assert holder.sid in left  # a leased session is never closed
         for a in acts[:-1]:
@@ -337,8 +396,9 @@ def _cleanup_unleased(api: Api) -> None:
         if got.status_code != 200:
             return
         b = got.json()
-        api.http.delete(f"{Api.S}/{b['session_id']}", headers={"X-Lease-Id": b["lease_id"]},
-                        timeout=180)
+        api.http.delete(
+            f"{Api.S}/{b['session_id']}", headers={"X-Lease-Id": b["lease_id"]}, timeout=180
+        )
 
 
 # --- P4: a memory error at critical answers its own call only ------------------------------------
@@ -353,11 +413,19 @@ def test_p4_a_memory_error_at_critical_answers_its_own_call_only(api: Api) -> No
         body = r.json()
         nxt = other.command('lemma p4: "x = x" by simp', timeout=60)
         again = failing.command('lemma p4b: "y = y" by simp', timeout=60)
-        _save("p4_memory_error_at_critical", {
-            "pressure_pct": pct, "status": r.status_code, "error": body.get("error"),
-            "state": body.get("state"), "memory_scope": body.get("memory_scope"),
-            "suspension_key": "suspension" in body,
-            "other_next_call": nxt.get("success"), "same_session_next_call": again.get("success")})
+        _save(
+            "p4_memory_error_at_critical",
+            {
+                "pressure_pct": pct,
+                "status": r.status_code,
+                "error": body.get("error"),
+                "state": body.get("state"),
+                "memory_scope": body.get("memory_scope"),
+                "suspension_key": "suspension" in body,
+                "other_next_call": nxt.get("success"),
+                "same_session_next_call": again.get("success"),
+            },
+        )
         assert r.status_code == 503 and body["error"] == "memory_pressure", body
         assert body["memory_scope"] == "container" and "suspension" not in body, body
         assert nxt.get("success") is True and again.get("success") is True
@@ -369,6 +437,5 @@ def test_p9_nothing_is_left(api: Api) -> None:
     _cleanup_unleased(api)
     time.sleep(5.0)
     left = _pool(api)
-    _save("p9_left", {"sessions": len(left), "provers": len(_provers()),
-                      "pressure_pct": _pct(api)})
+    _save("p9_left", {"sessions": len(left), "provers": len(_provers()), "pressure_pct": _pct(api)})
     assert not left and not _provers()

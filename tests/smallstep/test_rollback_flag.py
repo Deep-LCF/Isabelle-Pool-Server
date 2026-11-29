@@ -27,12 +27,15 @@ class _Raw(_FakeRaw):
 def _session() -> _Isabelle_Session:
     backend = _FakeBackend()
     backend.raw = _Raw()
-    return _Isabelle_Session(session_id=uuid.uuid4(), session_theories=[],
-                             session_field="HOL", backend=backend)
+    return _Isabelle_Session(
+        session_id=uuid.uuid4(), session_theories=[], session_field="HOL", backend=backend
+    )
 
 
 @pytest.mark.parametrize("strict", [True, False])
-def test_the_rollback_flag_goes_to_steps_only(monkeypatch: pytest.MonkeyPatch, strict: bool) -> None:
+def test_the_rollback_flag_goes_to_steps_only(
+    monkeypatch: pytest.MonkeyPatch, strict: bool
+) -> None:
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", not strict)
     s = _session()
     s.load_document("lemma True by simp", thy_name="Scratch", imports=["Main"], report=False)

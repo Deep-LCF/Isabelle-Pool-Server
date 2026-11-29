@@ -10,6 +10,7 @@ Admin gating and path-segment validation live here too so the three
 destructive heap endpoints and the admin listing share one implementation, and
 so do the app's session manager and heap pool, read from the application state.
 """
+
 import asyncio
 import functools
 import time
@@ -18,20 +19,29 @@ from typing import Annotated, AsyncIterator, Awaitable, Callable, List, Optional
 
 from fastapi import Depends, Header, Request, concurrency
 
-from server.app.errors import SessionPoisoned
-from server.app.gateway.backend_waits import POISONED_TEXT
-
+from server.app.automation.sledgehammer_slots import SlotWaitExpired
 from server.app.core import metrics
 from server.app.core.config import Server
-from server.app.core.validate import validate_safe_name
 from server.app.core.logging import get_logger, set_logging_context
-from server.app.errors import Refused, Retry, SessionLeaseError, SlotsBusyError, State
+from server.app.core.validate import validate_safe_name
+from server.app.errors import (
+    Refused,
+    Retry,
+    SessionLeaseError,
+    SessionPoisoned,
+    SlotsBusyError,
+    State,
+)
+from server.app.gateway.backend_waits import POISONED_TEXT
 from server.app.heaps.heap_pool import HeapPool
-from server.app.smallstep.session import _Isabelle_Session
 from server.app.sessions.session_manager import SessionManager
+from server.app.smallstep.session import _Isabelle_Session
 from server.app.smallstep.session_ops import (
-    claim_edits, claim_request, fill_in_flight, fill_owns_document)
-from server.app.automation.sledgehammer_slots import SlotWaitExpired
+    claim_edits,
+    claim_request,
+    fill_in_flight,
+    fill_owns_document,
+)
 
 logger = get_logger(__name__)
 
@@ -62,8 +72,10 @@ HeapPoolDep = Annotated[HeapPool, Depends(get_heap_pool)]
 
 def require_lease_id(x_lease_id: Optional[str]) -> str:
     if not x_lease_id:
-        raise SessionLeaseError("Missing X-Lease-Id header: send the lease id the session was "
-                                "created or acquired with", retry=Retry.CHANGE_INPUT)
+        raise SessionLeaseError(
+            "Missing X-Lease-Id header: send the lease id the session was created or acquired with",
+            retry=Retry.CHANGE_INPUT,
+        )
     return x_lease_id
 
 
@@ -72,13 +84,23 @@ def require_admin_token(x_admin_token: Optional[str]) -> None:
     Mismatches are logged (brute-force visibility)."""
     if not Server.ADMIN_TOKEN:
         logger.warning("admin token not configured")
-        raise Refused(403, "admin_token_required", "this server has no admin token configured "
-                      "(ISABELLE_ADMIN_TOKEN), so no admin call can succeed; nothing was done",
-                      State.UNCHANGED, Retry.NEVER)
+        raise Refused(
+            403,
+            "admin_token_required",
+            "this server has no admin token configured "
+            "(ISABELLE_ADMIN_TOKEN), so no admin call can succeed; nothing was done",
+            State.UNCHANGED,
+            Retry.NEVER,
+        )
     if x_admin_token != Server.ADMIN_TOKEN:
         logger.warning("admin token mismatch")
-        raise Refused(403, "admin_token_required", "the X-Admin-Token header is missing or "
-                      "wrong; nothing was done", State.UNCHANGED, Retry.CHANGE_INPUT)
+        raise Refused(
+            403,
+            "admin_token_required",
+            "the X-Admin-Token header is missing or wrong; nothing was done",
+            State.UNCHANGED,
+            Retry.CHANGE_INPUT,
+        )
 
 
 def safe_segment(value: str, what: str) -> str:
@@ -86,8 +108,9 @@ def safe_segment(value: str, what: str) -> str:
     try:
         return validate_safe_name(value, what)
     except ValueError as e:
-        raise Refused(422, "invalid_name", f"{e}; nothing was done", State.UNCHANGED,
-                      Retry.CHANGE_INPUT) from None
+        raise Refused(
+            422, "invalid_name", f"{e}; nothing was done", State.UNCHANGED, Retry.CHANGE_INPUT
+        ) from None
 
 
 def leased_session(
@@ -122,8 +145,12 @@ def leased_session(
 def _claim(session_id: str, lease_id: str, session_manager: SessionManager) -> None:
     """The request's operations check this lease again once they hold the session's lock: the old
     holder's late request runs nothing on the next holder's session."""
-    claim_request(lease_id, functools.partial(session_manager.get_session, session_id,
-                                              lease_id=lease_id, require_lease=True))
+    claim_request(
+        lease_id,
+        functools.partial(
+            session_manager.get_session, session_id, lease_id=lease_id, require_lease=True
+        ),
+    )
 
 
 async def leased_in_request(
@@ -135,7 +162,8 @@ async def leased_in_request(
     tag in the request's own context: FastAPI runs a sync dependency in a copy of the context,
     which the handler never sees, so both are set again here, where the handler sees them."""
     session: _Isabelle_Session = await concurrency.run_in_threadpool(  # FastAPI's own pool
-        leased_session, session_id, x_lease_id, session_manager)
+        leased_session, session_id, x_lease_id, session_manager
+    )
     set_logging_context(session_id=session_id)
     _claim(session_id, require_lease_id(x_lease_id), session_manager)
     return session
@@ -156,8 +184,9 @@ def editing_session(session: _Isabelle_Session = Depends(leased_in_request)) -> 
     return session
 
 
-async def editing_in_request(session: _Isabelle_Session = Depends(leased_in_request)
-                             ) -> _Isabelle_Session:
+async def editing_in_request(
+    session: _Isabelle_Session = Depends(leased_in_request),
+) -> _Isabelle_Session:
     """``editing_session`` in the request's own context, where the handler sees its claim."""
     editing_session(session)  # flags only: no I/O, so on the event loop
     claim_edits()
@@ -168,8 +197,9 @@ EditingSession = Annotated[_Isabelle_Session, Depends(editing_in_request)]
 
 
 @asynccontextmanager
-async def sledgehammer_slot(session_manager: SessionManager, wait_s: Optional[float] = None
-                            ) -> AsyncIterator[Callable[[], Awaitable[None]]]:
+async def sledgehammer_slot(
+    session_manager: SessionManager, wait_s: Optional[float] = None
+) -> AsyncIterator[Callable[[], Awaitable[None]]]:
     """Bound concurrent sledgehammers so a burst cannot OOM-kill the gateway.
 
     Yields ``take``: the caller passes it to ``run_op(take_slot=take)``, so the slot is taken
@@ -192,7 +222,8 @@ async def sledgehammer_slot(session_manager: SessionManager, wait_s: Optional[fl
             except SlotWaitExpired:
                 raise SlotsBusyError(
                     f"every sledgehammer slot stayed in use until this request's wait "
-                    f"({wait_s:.0f} s) ran out; nothing was run, retry later") from None
+                    f"({wait_s:.0f} s) ran out; nothing was run, retry later"
+                ) from None
             taken.append("slots")
 
     metrics.sledgehammer_inflight.inc()

@@ -1,16 +1,16 @@
 """Health: human summary, liveness, readiness."""
+
 import asyncio
 from datetime import datetime
 
 from fastapi import APIRouter, Request
 
 from server.app.core.config import API
-from server.app.strict.input_guards import ml_mode
 from server.app.core.logging import get_logger
 from server.app.errors import Retry, State
+from server.app.strict.input_guards import ml_mode
 
 from ..answers import failure_response
-
 from ..deps import SessionManagerDep
 
 router = APIRouter(tags=["health"])
@@ -21,8 +21,11 @@ logger = get_logger(__name__)
 async def root(session_manager: SessionManagerDep):
     # get_lru_info runs the (cached, up to 5 s) gateway liveness probe — a Py4J
     # round-trip — so it goes to a worker thread, never the event loop.
-    lru = (await asyncio.to_thread(session_manager.get_lru_info)
-           if hasattr(session_manager, "get_lru_info") else {})
+    lru = (
+        await asyncio.to_thread(session_manager.get_lru_info)
+        if hasattr(session_manager, "get_lru_info")
+        else {}
+    )
     logger.debug("root health endpoint requested")
     gateway_alive = lru.get("gateway_alive", True)
     return {
@@ -69,7 +72,13 @@ async def readyz(request: Request):
     alive = bool(sm is not None and await asyncio.to_thread(sm.gateway_life.alive))
     if alive:
         return {"status": "ready", "gateway_alive": True}
-    return failure_response(503, "not_ready", "the REPL gateway is not alive (it is starting, "
-                            "which takes 1-2 min, or restarting)", State.UNCHANGED,
-                            Retry.AFTER_SECONDS, retry_after_s=10, status="not_ready",
-                            gateway_alive=alive)
+    return failure_response(
+        503,
+        "not_ready",
+        "the REPL gateway is not alive (it is starting, which takes 1-2 min, or restarting)",
+        State.UNCHANGED,
+        Retry.AFTER_SECONDS,
+        retry_after_s=10,
+        status="not_ready",
+        gateway_alive=alive,
+    )

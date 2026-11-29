@@ -1,7 +1,8 @@
-# The unit suite and the import rules on every push and pull request (CLAUDE.md, "Building &
-# Testing"). No Isabelle, no Docker, no secrets: the unit suite fakes the backend, and the tests
-# that read /proc run natively on the Linux runner. The live layer (tests/live/) stays local.
-# The same fast checks run before a commit through .pre-commit-config.yaml.
+# The unit suite, the import rules, the format check and the lint on every push and pull request
+# (CLAUDE.md, "Building & Testing"). No Isabelle, no Docker, no secrets: the unit suite fakes the
+# backend, and the tests that read /proc run natively on the Linux runner. The live layer
+# (tests/live/) stays local. The same fast checks run before a commit through
+# .pre-commit-config.yaml.
 name: CI
 
 on:
@@ -38,4 +39,9 @@ jobs:
         run: python -m pytest -q -p no:cacheprovider --ignore=tests/live
       - name: Import rules
         run: lint-imports
-      # The format check and the type check come here, each a step of its own, when they exist.
+      # ruff, the version the dev extra pins; what it checks is [tool.ruff] in pyproject.toml.
+      - name: Format check
+        run: ruff format --check
+      - name: Lint
+        run: ruff check
+      # The type check comes here, a step of its own, when it exists.

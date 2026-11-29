@@ -11,6 +11,7 @@ until the server's lease reaper (7200 s).
 The reviewer's scratch test ``r4audit_MCP/tests/test_r4_stdio_batch.py`` (child ``r4_child.py``,
 here ``mcp_stdio_child_stepwise.py``), inverted, plus unit tests of the records. Real stdio child
 processes under mcp's own stdio client; fakes only, no server."""
+
 from __future__ import annotations
 
 import asyncio
@@ -20,6 +21,7 @@ import sys
 
 import httpx
 import pytest
+
 from tests.mcp.common.test_connections import _StepwiseFake
 from tests.mcp.common.test_stdio_end import _Ctx, _Sess
 
@@ -29,8 +31,11 @@ needs_posix = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals"
 
 
 def _env() -> dict:
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("ISABELLE_MCP_TRANSPORT", "ISABELLE_MCP_LSP_TRANSPORT")}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("ISABELLE_MCP_TRANSPORT", "ISABELLE_MCP_LSP_TRANSPORT")
+    }
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     return env
 
@@ -50,9 +55,11 @@ async def _call_then_end(tmp_path, tool: str, args: dict, argv: list, end_after_
         StdioServerParameters,
         stdio_client,
     )
+
     log, err = tmp_path / "child.log", tmp_path / "child.err"
-    params = StdioServerParameters(command=sys.executable, env=_env(),
-                                   args=[CHILD, str(log), *[str(a) for a in argv]])
+    params = StdioServerParameters(
+        command=sys.executable, env=_env(), args=[CHILD, str(log), *[str(a) for a in argv]]
+    )
     with open(err, "w", encoding="utf-8") as errlog:
         async with stdio_client(params, errlog=errlog) as (read, write):
             async with ClientSession(read, write) as session:
@@ -126,14 +133,21 @@ class _Fake(_StepwiseFake):
         if self.refuse:
             self.refuse -= 1
             req = httpx.Request("DELETE", "http://t")
-            raise httpx.HTTPStatusError("409", request=req, response=httpx.Response(
-                409, json={"error": "session_busy", "state": "unchanged",
-                           "retry": "after_seconds"}, request=req))
+            raise httpx.HTTPStatusError(
+                "409",
+                request=req,
+                response=httpx.Response(
+                    409,
+                    json={"error": "session_busy", "state": "unchanged", "retry": "after_seconds"},
+                    request=req,
+                ),
+            )
         return await super().close_session(sid, lease_id)
 
 
 def _with_fake(fake, body):
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
+
     saved = sw.pool._client  # pylint: disable=protected-access
     sw.pool._client = fake  # pylint: disable=protected-access
     try:

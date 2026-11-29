@@ -14,7 +14,9 @@ SECRET = "ir26-secret-token-0123456789abcdef"
 
 
 @pytest.mark.parametrize("token", [SECRET, ""], ids=["token set", "no token"])
-def test_the_admin_page_never_carries_the_token(token: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_admin_page_never_carries_the_token(
+    token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(Server, "ADMIN_TOKEN", token, raising=False)
     r = TestClient(app).get("/admin")
     assert r.status_code == 200
@@ -33,9 +35,16 @@ def test_ir59_esc_escapes_single_quotes() -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
-    page = (Path(__file__).resolve().parents[2] / "server/app/static/admin.html").read_text(encoding="utf-8")
+    page = (Path(__file__).resolve().parents[2] / "server/app/static/admin.html").read_text(
+        encoding="utf-8"
+    )
     line = re.search(r"^const esc = .*$", page, re.M)
     assert line, "esc not found"
-    out = subprocess.run([node, "-e", line.group(0) + "\nprocess.stdout.write(esc(`a'b\"<&>`))"],
-                         capture_output=True, text=True, timeout=30, check=True).stdout
+    out = subprocess.run(
+        [node, "-e", line.group(0) + "\nprocess.stdout.write(esc(`a'b\"<&>`))"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    ).stdout
     assert out == "a&#39;b&quot;&lt;&amp;&gt;"

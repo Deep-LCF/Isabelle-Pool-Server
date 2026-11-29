@@ -39,9 +39,13 @@ from tests.memory.test_memory_api import FACTS, LEASE, SID, _Backend, api  # noq
 
 ROS = "Run out of store - interrupting threads"
 FTR = "Failed to recover - exiting"
-RC = {137: "Return code: 137 (KILL SIGNAL)", 1: "Return code: 1 (ERROR)",
-      2: "Return code: 2 (FAILURE)", 130: "Return code: 130 (INTERRUPT SIGNAL)",
-      143: "Return code: 143 (TERMINATION SIGNAL)"}
+RC = {
+    137: "Return code: 137 (KILL SIGNAL)",
+    1: "Return code: 1 (ERROR)",
+    2: "Return code: 2 (FAILURE)",
+    130: "Return code: 130 (INTERRUPT SIGNAL)",
+    143: "Return code: 143 (TERMINATION SIGNAL)",
+}
 QUERY_TIMEOUT = "Timeout waiting for isabelle_pool_server_goals_query result (budget 20000 ms)"
 
 
@@ -107,14 +111,16 @@ class Prover:
     def store_lines_since(self, since: float) -> Optional[List[str]]:
         if not self.ev.readable:
             return None
-        return [StoreLine.parse(f"{int(t * 1000)}\t{x}") for t, x in self.lines
-                if int(t * 1000) >= int(since * 1000)]
+        return [
+            StoreLine.parse(f"{int(t * 1000)}\t{x}")
+            for t, x in self.lines
+            if int(t * 1000) >= int(since * 1000)
+        ]
 
     def prover_end(self) -> Optional[Tuple[int, str]]:
         if self.alive or self.ev.rc is None:
             return None
         return self.ev.rc, RC[self.ev.rc]
-
 
 
 class _Source:
@@ -131,9 +137,16 @@ class _Rolled:
 
 
 def _session(sm: SessionManager, p: Prover) -> MemoryAwareSession:
-    s = MemoryAwareSession(session_id=uuid.UUID(SID), session_theories=[], loaded_theories=["x"],
-                           dependency_key="k", wrapper_theory=None, session_field="HOL",
-                           backend=_Backend(), task_group="default")
+    s = MemoryAwareSession(
+        session_id=uuid.UUID(SID),
+        session_theories=[],
+        loaded_theories=["x"],
+        dependency_key="k",
+        wrapper_theory=None,
+        session_field="HOL",
+        backend=_Backend(),
+        task_group="default",
+    )
     s.acquire_lease("lease-1")
     s.prover.ml_pid = 999  # the pid is known: /proc is the liveness read (here: the fake's)
     s.prover.prover_alive = lambda: p.alive  # type: ignore[method-assign]
@@ -144,13 +157,31 @@ def _session(sm: SessionManager, p: Prover) -> MemoryAwareSession:
     raw = s.backend.raw
     raw.current_thy_name_string = lambda: "T"
     ev = p.ev
-    step = SmallStepExecuteResult(success=ev.success, output="", subgoals=[], execution_time=0.1,
-                                  error=None if ev.success else "Failed to finish proof",
-                                  in_node=not ev.success, inserted=True)
-    chunk = {"report": {"success": ev.success, "timed_out": False, "commands": [
-        {"i": 0, "line": 1, "kind": "by", "status": "ok" if ev.success else "failed",
-         "messages": [] if ev.success else [{"sev": "error", "text": "Failed"}]}]},
-        "execution_time": 0.1}
+    step = SmallStepExecuteResult(
+        success=ev.success,
+        output="",
+        subgoals=[],
+        execution_time=0.1,
+        error=None if ev.success else "Failed to finish proof",
+        in_node=not ev.success,
+        inserted=True,
+    )
+    chunk = {
+        "report": {
+            "success": ev.success,
+            "timed_out": False,
+            "commands": [
+                {
+                    "i": 0,
+                    "line": 1,
+                    "kind": "by",
+                    "status": "ok" if ev.success else "failed",
+                    "messages": [] if ev.success else [{"sev": "error", "text": "Failed"}],
+                }
+            ],
+        },
+        "execution_time": 0.1,
+    }
 
     def hooked(value: Any) -> Any:
         def fn(*_a: Any, **_k: Any) -> Any:
@@ -158,6 +189,7 @@ def _session(sm: SessionManager, p: Prover) -> MemoryAwareSession:
             if ev.raises:
                 raise RuntimeError(QUERY_TIMEOUT)
             return value() if callable(value) else value
+
         return fn
 
     def query(value: Any) -> Any:  # an overlay query: on a corpse Scala's wait ends at once
@@ -166,12 +198,14 @@ def _session(sm: SessionManager, p: Prover) -> MemoryAwareSession:
             if not p.alive:
                 raise BackendError(QUERY_TIMEOUT)
             return value() if callable(value) else value
+
         return fn
 
     def snapshot(alive: Any, dead: Any) -> Any:  # a snapshot read, a dropped edit: no error
         def fn(*_a: Any, **_k: Any) -> Any:
             p.during()
             return alive if p.alive else dead
+
         return fn
 
     def load() -> Any:
@@ -183,8 +217,12 @@ def _session(sm: SessionManager, p: Prover) -> MemoryAwareSession:
     s.load_document = hooked(load)  # type: ignore[method-assign]
     s.enter_thy = hooked(None)  # type: ignore[method-assign]
     s.sledgehammer = hooked(  # type: ignore[method-assign]
-        lambda: ["No proof found"] if p.alive else
-        ["outcome=timeout", "reason=sledgehammer did not answer within its budget"])
+        lambda: (
+            ["No proof found"]
+            if p.alive
+            else ["outcome=timeout", "reason=sledgehammer did not answer within its budget"]
+        )
+    )
     proof = ProofState(subgoals=["True"], proof_finished=False, current_theory="T")
     s.get_proof_state = query(proof)  # type: ignore[method-assign]
     s.local_facts = query(["x: True"])  # type: ignore[method-assign]
@@ -195,7 +233,8 @@ def _session(sm: SessionManager, p: Prover) -> MemoryAwareSession:
         setattr(s, name, snapshot(found, found))
     s.sledgehammer_at = snapshot(  # type: ignore[method-assign]
         {"found": False, "results": ["No proof found"]},
-        {"found": False, "error": "sledgehammer timed out (budget 5s + grace)"})
+        {"found": False, "error": "sledgehammer timed out (budget 5s + grace)"},
+    )
     diag = SmallStepExecuteResult(success=True, output="conjI: ?P", subgoals=[], execution_time=0.1)
     s.run_diagnostic = snapshot(diag, diag.model_copy(update={"output": ""}))  # type: ignore[method-assign]
     cp = CheckPointInfo(checkpoint_id=1, timestamp=time.time())
@@ -214,19 +253,21 @@ def _manager(p: Optional[Prover] = None) -> SessionManager:
     sm = SessionManager()
     sm.memory_management_enabled = False
     sm.memory_policy.memory_facts = lambda *a, **k: dict(FACTS)  # type: ignore[method-assign]  # tier warning
-    sm.memory.oom_kills = (lambda: p.oom_count) if p is not None and p.ev.oom else (  # type: ignore[method-assign]
-        lambda: None)
+    sm.memory.oom_kills = (  # type: ignore[method-assign]
+        (lambda: p.oom_count) if p is not None and p.ev.oom else (lambda: None)
+    )
     return sm
 
 
 U = f"/api/v1/sessions/{SID}"
-FILL_TEXT = "theory T imports Main begin\nlemma \"True\" sorry\nend\n"
+FILL_TEXT = 'theory T imports Main begin\nlemma "True" sorry\nend\n'
 ROUTES = {
     # the three routes that report a failed run in a 200 result
     "step": lambda c: c.post(f"{U}/commands", json={"command": "by auto"}, headers=LEASE),
     "chunk": lambda c: c.post(f"{U}/verify_chunk", json={"chunk": "by auto"}, headers=LEASE),
-    "load": lambda c: c.put(f"{U}/document", json={"text": "theory T imports Main begin\nend\n"},
-                            headers=LEASE),
+    "load": lambda c: c.put(
+        f"{U}/document", json={"text": "theory T imports Main begin\nend\n"}, headers=LEASE
+    ),
     # the other hooked routes
     "enter": lambda c: c.post(f"{U}/enter_theory/T", headers=LEASE),
     "tip_sh": lambda c: c.post(f"{U}/sledgehammer", json={"timeout_s": 5}, headers=LEASE),
@@ -241,8 +282,9 @@ ROUTES = {
     "goals": lambda c: c.get(f"{U}/goals?line=1", headers=LEASE),
     "hover": lambda c: c.get(f"{U}/hover?line=1&col=1", headers=LEASE),
     "definition": lambda c: c.get(f"{U}/definition?line=1&col=1", headers=LEASE),
-    "sledgehammer_at": lambda c: c.post(f"{U}/sledgehammer_at", json={"line": 1, "timeout_s": 5},
-                                        headers=LEASE),
+    "sledgehammer_at": lambda c: c.post(
+        f"{U}/sledgehammer_at", json={"line": 1, "timeout_s": 5}, headers=LEASE
+    ),
     "diagnostic": lambda c: c.post(f"{U}/diagnostic", json={"command": "thm conjI"}, headers=LEASE),
     "checkpoint": lambda c: c.post(f"{U}/checkpoints", headers=LEASE),
     "restore": lambda c: c.post(f"{U}/checkpoints/1/restore", headers=LEASE),
@@ -254,30 +296,42 @@ REPORTS = {"step", "chunk", "load"}
 #: reason. Keys: (route, event) of this matrix (event "*": every death event), or (test file,
 #: test) of a cell elsewhere.
 KNOWN_LIMITS: Dict[Tuple[str, str], Tuple[str, str]] = {
-    ("source", "*"): ("200 with the server's own record of the text; the session stays until "
-                      "the next call that reaches the prover, or the sweep",
-                      "a route that reads only IPS's own records: the text of a dead session "
-                      "is not lost"),
-    ("test_prover_death_sweep.py",
-     "test_known_limit_the_sweep_misses_a_pid_unknown_death_its_next_call_tells_it"):
-        ("the sweep leaves the session; its next call answers the judged death",
-         "a session whose pid is unknown (rare: the pid is asked at the start)"),
-    ("test_prover_death_gateway.py",
-     "test_known_limit_a_call_in_flight_on_a_running_gateway_out_of_memory_is_poisoned"):
-        ("200 session_poisoned (state unknown); the next 404 says the state became unknown",
-         "a gateway JVM out of memory but still running: only its replacement names it"),
-    ("test_prover_death_answers.py", "test_a_chunk_whose_rollback_failed_says_session_poisoned"):
-        ("200 session_poisoned, as at base; the memory line is not named",
-         "a chunk whose prover printed Poly/ML's line, lived, and whose rollback then failed"),
-    ("test_prover_judge.py", "test_row"):
-        ("a bare signal 9 is a death with killed_by signal_9 and memory_cause unknown",
-         "who sent a signal 9 without a kernel record: the container cannot tell"),
+    ("source", "*"): (
+        "200 with the server's own record of the text; the session stays until "
+        "the next call that reaches the prover, or the sweep",
+        "a route that reads only IPS's own records: the text of a dead session is not lost",
+    ),
+    (
+        "test_prover_death_sweep.py",
+        "test_known_limit_the_sweep_misses_a_pid_unknown_death_its_next_call_tells_it",
+    ): (
+        "the sweep leaves the session; its next call answers the judged death",
+        "a session whose pid is unknown (rare: the pid is asked at the start)",
+    ),
+    (
+        "test_prover_death_gateway.py",
+        "test_known_limit_a_call_in_flight_on_a_running_gateway_out_of_memory_is_poisoned",
+    ): (
+        "200 session_poisoned (state unknown); the next 404 says the state became unknown",
+        "a gateway JVM out of memory but still running: only its replacement names it",
+    ),
+    ("test_prover_death_answers.py", "test_a_chunk_whose_rollback_failed_says_session_poisoned"): (
+        "200 session_poisoned, as at base; the memory line is not named",
+        "a chunk whose prover printed Poly/ML's line, lived, and whose rollback then failed",
+    ),
+    ("test_prover_judge.py", "test_row"): (
+        "a bare signal 9 is a death with killed_by signal_9 and memory_cause unknown",
+        "who sent a signal 9 without a kernel record: the container cannot tell",
+    ),
 }
 
 
 def _limit(route: str, event: str) -> Optional[Tuple[str, str]]:
     return KNOWN_LIMITS.get((route, event)) or (
-        KNOWN_LIMITS.get((route, "*")) if EVENTS[event].when != "alive" else None)
+        KNOWN_LIMITS.get((route, "*")) if EVENTS[event].when != "alive" else None
+    )
+
+
 HOOKED = REPORTS | {"enter", "tip_sh", "fill_post"}
 
 
@@ -287,7 +341,10 @@ def _cells() -> List[Tuple[str, str]]:
         for name, ev in EVENTS.items():
             if ev.raises and route not in HOOKED:
                 continue  # an unhooked route's backend call does as Scala does on a corpse
-            if name in ("E8a_alive_line_failed", "E8c_alive_unreadable_failed") and route not in REPORTS:
+            if (
+                name in ("E8a_alive_line_failed", "E8c_alive_unreadable_failed")
+                and route not in REPORTS
+            ):
                 continue  # the living memory error of a failed call: the three report routes
             cells.append((route, name))
     return cells
@@ -315,6 +372,7 @@ def _short_second_read(monkeypatch: Any) -> None:
     """A code-1 death reads Poly/ML's lines once more after a bound (``tests/
     test_prover_records.py``); here the bound is short, so the matrix runs fast."""
     from server.app.memory import prover_records  # noqa: PLC0415
+
     monkeypatch.setattr(prover_records, "EXIT_LINE_WAIT_S", 0.001)
 
 
@@ -357,13 +415,26 @@ def test_cell(api, route: str, event: str) -> None:
     for word in _cause_words(ev):
         assert word in _text(body), (word, body)
     if ev.when == "between":  # nothing of the call ran: its text is not blamed
-        assert "ran out of memory" not in str(body.get("detail") or body.get("error")).split(";")[0], body
+        assert (
+            "ran out of memory" not in str(body.get("detail") or body.get("error")).split(";")[0]
+        ), body
     killed = ev.rc == 137 and ev.lines_at is None
-    cause = ("poly_ml_out_of_store" if ev.lines_at is not None and ev.readable else
-             "kernel_oom_kill" if killed and ev.oom else "unknown" if killed else None)
-    fields = {"call_ran": ev.when != "between", "killed_by": "signal_9" if killed else None,
-              "memory_cause": cause, "memory_record": None if ev.readable else "unreadable",
-              "gateway_killed_by": None}  # the prover's own end, never the gateway's
+    cause = (
+        "poly_ml_out_of_store"
+        if ev.lines_at is not None and ev.readable
+        else "kernel_oom_kill"
+        if killed and ev.oom
+        else "unknown"
+        if killed
+        else None
+    )
+    fields = {
+        "call_ran": ev.when != "between",
+        "killed_by": "signal_9" if killed else None,
+        "memory_cause": cause,
+        "memory_record": None if ev.readable else "unreadable",
+        "gateway_killed_by": None,
+    }  # the prover's own end, never the gateway's
     for key, want in fields.items():  # the judge's fields, on every shape
         assert body.get(key) == want, (key, body)
     assert uuid.UUID(SID) not in sm._lru, "the session is discarded"  # pylint: disable=protected-access

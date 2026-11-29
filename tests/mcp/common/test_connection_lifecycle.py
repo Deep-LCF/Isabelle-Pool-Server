@@ -29,6 +29,7 @@ import weakref
 
 import httpx
 import pytest
+
 from tests.mcp.common.test_connections import SKELETON, DocFake, _start_job, _StepwiseFake, _until
 from tests.mcp.lsp.test_lsp_connections import LspFake, _clear, _thy
 
@@ -54,6 +55,7 @@ class _Ctx:  # pylint: disable=too-few-public-methods
 def _lsp():
     """The LSP process's own pool with a fresh LspFake; emptied again after the test."""
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp_server.pool, LspFake()
     saved = pool._client  # pylint: disable=protected-access
     pool._client = fake  # pylint: disable=protected-access
@@ -70,6 +72,7 @@ def _lsp():
 def _stepwise():
     """The stepwise process's own pool with a fake client; emptied again after the test."""
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
+
     fake, saved = _StepwiseFake(), sw.pool._client  # pylint: disable=protected-access
     sw.pool._client = fake  # pylint: disable=protected-access
     yield sw, fake
@@ -85,6 +88,7 @@ def test_m7_lsp_a_collected_session_object_leaves_no_record(tmp_path, lsp):
     runs, and on_end never ran. Nothing of the pool kept the object alive, and the file's
     session is released through the same path as on_end: no binding, no registry entry."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp
     path = _thy(tmp_path, "Gone")
 
@@ -100,11 +104,21 @@ def test_m7_lsp_a_collected_session_object_leaves_no_record(tmp_path, lsp):
         return opened, sid, collected, released
 
     opened, sid, collected, released = asyncio.run(run())
-    print("M7 lsp:", sid, "collected", collected, "released", fake.released,
-          "bindings", len(pool._bindings), "registry", pool.registry.all())  # pylint: disable=protected-access
+    print(
+        "M7 lsp:",
+        sid,
+        "collected",
+        collected,
+        "released",
+        fake.released,
+        "bindings",
+        len(pool._bindings),  # pylint: disable=protected-access
+        "registry",
+        pool.registry.all(),
+    )
     assert opened["synced"] is True
-    assert collected is True     # no structure of the pool kept the session object alive
-    assert released is True      # released as on_end would
+    assert collected is True  # no structure of the pool kept the session object alive
+    assert released is True  # released as on_end would
     assert pool._bindings == {} and pool.registry.all() == []  # pylint: disable=protected-access
 
 
@@ -135,6 +149,7 @@ def test_m7_collected_with_no_loop_of_its_own_is_dropped_and_left_as_residue(tmp
     can run there (the client belongs to that loop), so the next access of the pool drops the
     records without a server call and records the held session as residue."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp
     path = _thy(tmp_path, "Orphan")
     sess = _Sess()
@@ -144,7 +159,7 @@ def test_m7_collected_with_no_loop_of_its_own_is_dropped_and_left_as_residue(tmp
     del sess
     gc.collect()
     print("M7 no loop:", sid, "collected", ref() is None)
-    assert ref() is None         # no structure of the pool kept the session object alive
+    assert ref() is None  # no structure of the pool kept the session object alive
     pool.conn_key(None)  # the pool's next access, outside any loop
     residue = [r["session_id"] for r in pool.connections.residue]
     print("M7 no loop: residue", pool.connections.residue)
@@ -161,21 +176,27 @@ def _fake_clock(monkeypatch, connections):
     return now
 
 
-def test_m8_lsp_an_idle_connection_is_released_and_its_next_call_is_told(tmp_path, lsp,
-                                                                         monkeypatch):
+def test_m8_lsp_an_idle_connection_is_released_and_its_next_call_is_told(
+    tmp_path, lsp, monkeypatch
+):
     """Connection A opens a file and starts a fill job, then makes no call for 1900 s; B called
     900 s ago. The idle release lets A's file session go (the server ends the job with the
     lease) and keeps B's. A's next call starts fresh on a new session, and its answer says why;
     the call after it says nothing more."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp
     now = _fake_clock(monkeypatch, pool.connections)
     a, b = _Ctx(_Sess()), _Ctx(_Sess())
     a_file, b_file = _thy(tmp_path, "IdleA"), _thy(tmp_path, "BusyB")
     _call(lsp_app.isabelle_open(file_path=a_file, ctx=a))
-    assert _call(fill_tools.isabelle_fill_sorries(file_path=a_file, patience_s=0.0,
-                                                  ctx=a))["continuing"] is True
+    assert (
+        _call(fill_tools.isabelle_fill_sorries(file_path=a_file, patience_s=0.0, ctx=a))[
+            "continuing"
+        ]
+        is True
+    )
     a_sid = pool.peek_binding(a_file, ctx=a).session_id
     now[0] += 1000
     _call(lsp_app.isabelle_open(file_path=b_file, ctx=b))
@@ -224,6 +245,7 @@ def test_m8_the_mcp_process_s_own_timer_releases_an_idle_connection(tmp_path, ls
     """Nobody calls release_idle: the timer the first call started finds the idle connection
     (its period shortened for the test; the clock is the fake one)."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp
     now = _fake_clock(monkeypatch, pool.connections)
     monkeypatch.setattr(pool.connections, "every_s", 0.01)
@@ -245,6 +267,7 @@ def test_m8_a_call_in_flight_is_never_idle_and_zero_disables(tmp_path, lsp, monk
     """A call that runs long (a fill job waiting its patience, a load) keeps its connection
     from being idle; ``0`` disables the idle release."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp
     conns = pool.connections
     now = _fake_clock(monkeypatch, conns)
@@ -264,29 +287,63 @@ def test_m8_a_call_in_flight_is_never_idle_and_zero_disables(tmp_path, lsp, monk
 
 
 # ---------------------------------------------------------------------------------- M3
-FACTS = {"memory_state": "critical",
-         "memory": {"used_mb": 13900.0, "limit_mb": 14336.0, "available_mb": 436.0,
-                    "pressure_pct": 97.0, "source": "cgroup"},
-         "evictable": [], "leased": [], "builds_in_flight": {"bigstep": 0, "heap": 0},
-         "external_pressure": False}
+FACTS = {
+    "memory_state": "critical",
+    "memory": {
+        "used_mb": 13900.0,
+        "limit_mb": 14336.0,
+        "available_mb": 436.0,
+        "pressure_pct": 97.0,
+        "source": "cgroup",
+    },
+    "evictable": [],
+    "leased": [],
+    "builds_in_flight": {"bigstep": 0, "heap": 0},
+    "external_pressure": False,
+}
 
 
 def _oom(state: str) -> dict:
     """The server's answer to a step (``rolled_back``) or a document load (``reset``) whose
     prover ran out of memory (owner decision M3)."""
-    return {"error": "memory_pressure", "state": state, "retry": "unknown",
-            "detail": "Isabelle: Out of memory (the call was undone)", **FACTS}
+    return {
+        "error": "memory_pressure",
+        "state": state,
+        "retry": "unknown",
+        "detail": "Isabelle: Out of memory (the call was undone)",
+        **FACTS,
+    }
 
 
-REFUSED = {"error": "memory_pressure", "state": "unchanged", "retry": "unknown",
-           "detail": "cannot start sledgehammer: memory is critical; nothing ran", **FACTS}
-ADMISSION = {"error": "memory_pressure", "state": "unchanged", "retry": "unknown",
-             "detail": "cannot create session: memory pressure too high", **FACTS}
-POOL_FULL = {"error": "pool_full", "state": "unchanged", "retry": "unknown",
-             "detail": "every session is busy"}
-TIME_CUT = {"error": "bigstep_time_cut", "state": "unchanged", "retry": "unknown",
-            "detail": "the build did not have its full time", "build_s": 3.0,
-            "waited_s": 40.0, "timeout_s": 30.0}
+REFUSED = {
+    "error": "memory_pressure",
+    "state": "unchanged",
+    "retry": "unknown",
+    "detail": "cannot start sledgehammer: memory is critical; nothing ran",
+    **FACTS,
+}
+ADMISSION = {
+    "error": "memory_pressure",
+    "state": "unchanged",
+    "retry": "unknown",
+    "detail": "cannot create session: memory pressure too high",
+    **FACTS,
+}
+POOL_FULL = {
+    "error": "pool_full",
+    "state": "unchanged",
+    "retry": "unknown",
+    "detail": "every session is busy",
+}
+TIME_CUT = {
+    "error": "bigstep_time_cut",
+    "state": "unchanged",
+    "retry": "unknown",
+    "detail": "the build did not have its full time",
+    "build_s": 3.0,
+    "waited_s": 40.0,
+    "timeout_s": 30.0,
+}
 WAIT_TIME = re.compile(r"\b(retry|repeat|again)\b[^.;]*\b\d+(\.\d+)? s\b", re.I)
 
 
@@ -298,6 +355,7 @@ def _err(status: int, body: dict, headers=None) -> httpx.HTTPStatusError:
 
 def _tools():
     from mcp_servers.lsp.server import TOOLS  # pylint: disable=import-outside-toplevel
+
     return TOOLS
 
 
@@ -306,12 +364,17 @@ def _translate(status: int, body: dict, headers=None) -> dict:
     from mcp_servers.common.memory_advice import (  # pylint: disable=import-outside-toplevel
         translate_http_error,
     )
-    return translate_http_error(_err(status, body, headers), SessionRegistry(), "conn",
-                                tools=_tools())
+
+    return translate_http_error(
+        _err(status, body, headers), SessionRegistry(), "conn", tools=_tools()
+    )
 
 
-@pytest.mark.parametrize("body", [ADMISSION, REFUSED, POOL_FULL, TIME_CUT],
-                         ids=["admission", "refused", "pool_full", "bigstep_time_cut"])
+@pytest.mark.parametrize(
+    "body",
+    [ADMISSION, REFUSED, POOL_FULL, TIME_CUT],
+    ids=["admission", "refused", "pool_full", "bigstep_time_cut"],
+)
 def test_m3_retry_unknown_names_no_time_and_leaves_the_choice_to_the_caller(body):
     """A 503 that says ``retry: unknown`` (no Retry-After) gets no "retry in N s" and no
     invented number: the facts and "you decide". bigstep_time_cut keeps its own word."""
@@ -339,18 +402,71 @@ def test_m3_a_step_that_ran_out_of_memory_is_said_to_be_undone(state, said):
     assert out.get("retry_after_s") is None and not WAIT_TIME.search(text)
 
 
-@pytest.mark.parametrize("status, body, headers, said", [
-    (409, {"error": "session_busy", "detail": "busy", "state": "unchanged",
-           "retry": "after_seconds", "retry_after_s": 5}, None, "after 5 s"),
-    (409, {"error": "snapshot_outdated", "detail": "updating", "state": "unchanged",
-           "retry": "after_seconds", "retry_after_s": 1}, None, "after 1 s"),
-    (409, {"error": "sledgehammer_slots_busy", "detail": "slots", "state": "unchanged",
-           "retry": "after_seconds", "retry_after_s": 5}, None, "after 5 s"),
-    (409, {"error": "bigstep_busy", "detail": "a build runs", "state": "unchanged",
-           "retry": "after_seconds", "retry_after_s": 7}, None, "after 7 s"),
-    (503, {"error": "gateway_unavailable", "detail": "restarting", "state": "unchanged",
-           "retry": "after_seconds", "retry_after_s": 10}, {"Retry-After": "10"}, "in 10 s"),
-])
+@pytest.mark.parametrize(
+    "status, body, headers, said",
+    [
+        (
+            409,
+            {
+                "error": "session_busy",
+                "detail": "busy",
+                "state": "unchanged",
+                "retry": "after_seconds",
+                "retry_after_s": 5,
+            },
+            None,
+            "after 5 s",
+        ),
+        (
+            409,
+            {
+                "error": "snapshot_outdated",
+                "detail": "updating",
+                "state": "unchanged",
+                "retry": "after_seconds",
+                "retry_after_s": 1,
+            },
+            None,
+            "after 1 s",
+        ),
+        (
+            409,
+            {
+                "error": "sledgehammer_slots_busy",
+                "detail": "slots",
+                "state": "unchanged",
+                "retry": "after_seconds",
+                "retry_after_s": 5,
+            },
+            None,
+            "after 5 s",
+        ),
+        (
+            409,
+            {
+                "error": "bigstep_busy",
+                "detail": "a build runs",
+                "state": "unchanged",
+                "retry": "after_seconds",
+                "retry_after_s": 7,
+            },
+            None,
+            "after 7 s",
+        ),
+        (
+            503,
+            {
+                "error": "gateway_unavailable",
+                "detail": "restarting",
+                "state": "unchanged",
+                "retry": "after_seconds",
+                "retry_after_s": 10,
+            },
+            {"Retry-After": "10"},
+            "in 10 s",
+        ),
+    ],
+)
 def test_m3_answers_that_still_wait_keep_their_advice(status, body, headers, said):
     """Not memory: these still say after_seconds with the server's time (a guard; also true
     on cbc5d67)."""
@@ -383,15 +499,21 @@ class _M3Step(_StepwiseFake):
 
 
 def _is_passed_through(out: dict, state: str) -> bool:
-    return (out.get("error") == "memory_pressure" and out.get("state") == state
-            and out.get("retry") == "unknown" and out.get("memory_state") == "critical"
-            and out.get("retry_after_s") is None and bool(out.get("detail")))
+    return (
+        out.get("error") == "memory_pressure"
+        and out.get("state") == state
+        and out.get("retry") == "unknown"
+        and out.get("memory_state") == "critical"
+        and out.get("retry_after_s") is None
+        and bool(out.get("detail"))
+    )
 
 
 def test_m3_stepwise_tools_that_add_text_pass_the_memory_503_through():
     """verify_chunk (a step that ran out of memory), diagnostic and enter_theory (a refused
     call), and a verify_batch item: each answer carries the server's state, retry and facts."""
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
+
     fake, saved = _M3Step(), sw.pool._client  # pylint: disable=protected-access
     sw.pool._client = fake  # pylint: disable=protected-access
     try:
@@ -404,8 +526,13 @@ def test_m3_stepwise_tools_that_add_text_pass_the_memory_503_through():
         fake.errors["enter_theory"] = _err(503, REFUSED)
         enter = json.loads(asyncio.run(sw.enter_theory(name="U", ctx=_Ctx(_Sess()))))
         fake.errors["verify_chunk"] = _err(503, _oom("rolled_back"))
-        (item,) = json.loads(asyncio.run(sw.verify_batch(
-            items=[{"name": "B", "chunk": "lemma b: True by simp"}], ctx=_Ctx(_Sess()))))
+        (item,) = json.loads(
+            asyncio.run(
+                sw.verify_batch(
+                    items=[{"name": "B", "chunk": "lemma b: True by simp"}], ctx=_Ctx(_Sess())
+                )
+            )
+        )
         print("M3 stepwise:", chunk, diag, enter, item, sep="\n")
         assert _is_passed_through(chunk, "rolled_back") and "suspension" not in chunk
         assert _is_passed_through(diag, "unchanged") and "suspension" not in diag
@@ -456,6 +583,7 @@ class _M3Lsp(LspFake):
 @pytest.fixture(name="m3lsp")
 def _m3lsp():
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp_server.pool, _M3Lsp()
     saved = pool._client  # pylint: disable=protected-access
     pool._client = fake  # pylint: disable=protected-access
@@ -471,6 +599,7 @@ def test_m3_lsp_tools_that_add_text_pass_the_memory_503_through(tmp_path, m3lsp)
     the server's state, retry and facts, with no time of the MCP's own."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+
     _, fake = m3lsp
     path = _thy(tmp_path, "Oom")
     fake.errors["load"] = _err(503, _oom("reset"))
@@ -481,8 +610,9 @@ def test_m3_lsp_tools_that_add_text_pass_the_memory_503_through(tmp_path, m3lsp)
     fill = _call(fill_tools.isabelle_fill_sorries(file_path=path, patience_s=0.0))
     _call(lsp_app.isabelle_sync(file_path=path))  # the file's own load, before the scratch one
     fake.errors["load"] = _err(503, _oom("reset"))
-    (cand,) = _call(lsp_app.isabelle_multi_attempt(file_path=path, line=2,
-                                                   candidates=["lemma b: True by simp"]))
+    (cand,) = _call(
+        lsp_app.isabelle_multi_attempt(file_path=path, line=2, candidates=["lemma b: True by simp"])
+    )
     fake.errors["heap"] = _err(503, ADMISSION)
     heap = _call(lsp_app.isabelle_build_heap(task_group="g", project="/p"))
     print("M3 lsp:", sync, query, fill, cand, heap, sep="\n")
@@ -499,6 +629,7 @@ def test_m3_a_memory_503_a_tool_answers_itself_keeps_the_failure_streak(tmp_path
     used to end the streak after it, so failures never counted up and the advice never told
     the agent to stop. Now the second refusal in a row is the second."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     _, fake = lsp
     fake.fail_create_503 = True
     first = _call(lsp_app.isabelle_run_code(chunk="lemma c: True by simp"))
@@ -513,6 +644,7 @@ def test_m3_a_lost_scratch_session_is_not_repeated(lsp):
     a fresh session. Now the caller gets session_gone (nothing ran), the gone session is
     dropped, and nothing was loaded."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp
     fake.fail_load_404_times = 1
     out = _call(lsp_app.isabelle_run_code(chunk="lemma c: True by simp"))
@@ -528,13 +660,21 @@ def test_m3_a_lost_file_session_is_not_repeated(tmp_path, m3lsp):
     and load again within the call. Now the call answers session_gone; the caller's next call
     opens the file on a fresh session with the task group it chose."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = m3lsp
     path = _thy(tmp_path, "Lost")
     _call(lsp_app.isabelle_open(file_path=path, task_group="g1"))
     with open(path, "a", encoding="utf-8") as fh:
         fh.write("(* edited *)\n")
-    fake.errors["load"] = _err(404, {"error": "session_gone", "detail": "its prover died",
-                                     "state": "discarded", "retry": "new_session"})
+    fake.errors["load"] = _err(
+        404,
+        {
+            "error": "session_gone",
+            "detail": "its prover died",
+            "state": "discarded",
+            "retry": "new_session",
+        },
+    )
     out = _call(lsp_app.isabelle_sync(file_path=path))
     acquired_in_the_call = len(fake.acquired)
     again = _call(lsp_app.isabelle_sync(file_path=path))
@@ -550,11 +690,14 @@ def test_m3_a_404_in_a_session_call_is_not_repeated(tmp_path, m3lsp):
     """isabelle_restore's call answers 404: it used to rebind, reload the file and restore
     again. Now it runs once and the caller gets session_gone."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     _, fake = m3lsp
     path = _thy(tmp_path, "Restore")
     _call(lsp_app.isabelle_open(file_path=path))
-    fake.errors["restore"] = _err(404, {"error": "session_gone", "detail": "reaped",
-                                        "state": "discarded", "retry": "new_session"})
+    fake.errors["restore"] = _err(
+        404,
+        {"error": "session_gone", "detail": "reaped", "state": "discarded", "retry": "new_session"},
+    )
     out = _call(lsp_app.isabelle_restore(file_path=path, checkpoint_id=1))
     print("M3 restore 404:", out, "restores", fake.restores, "acquired", len(fake.acquired))
     assert out["error"] == "session_gone" and fake.restores == 1 and len(fake.acquired) == 1
@@ -563,6 +706,7 @@ def test_m3_a_404_in_a_session_call_is_not_repeated(tmp_path, m3lsp):
 @pytest.fixture(name="doc")
 def _doc():
     from mcp_servers.lsp import server as lsp_server  # pylint: disable=import-outside-toplevel
+
     pool, fake = lsp_server.pool, DocFake()
     saved = pool._client  # pylint: disable=protected-access
     pool._client = fake  # pylint: disable=protected-access
@@ -577,12 +721,14 @@ def test_m3_a_read_during_which_the_fill_job_ends_is_not_repeated(tmp_path, doc)
     job's text): the read used to load the file and read once more. Now nothing is shown and
     nothing repeated; the answer says why and the next call reads the file."""
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+
     pool, fake = doc
     path = _thy(tmp_path, "EndsM3")
     _start_job(pool, fake, path)
 
     def job_ends(s):
         fake.fill_state[s], fake.doc[s] = "done", SKELETON
+
     fake.on_read = job_ends
     loads = len(fake.loads)
     out = _call(lsp_app.isabelle_source(file_path=path))
@@ -591,8 +737,10 @@ def test_m3_a_read_during_which_the_fill_job_ends_is_not_repeated(tmp_path, doc)
     assert out.get("error") == "fill_ended_during_call" and "subgoal sorry" not in json.dumps(out)
 
 
-STOPPED = ("a memory error stopped the job (Run out of store - interrupting threads); the "
-           "results so far are kept")
+STOPPED = (
+    "a memory error stopped the job (Run out of store - interrupting threads); the "
+    "results so far are kept"
+)
 
 
 @pytest.mark.parametrize("filled", [1, 0])
@@ -602,18 +750,42 @@ def test_m3_a_fill_job_a_memory_error_stopped_is_not_resubmitted_at_once(filled)
     isabelle_fill_sorries again"; now it says they were not tried and that whether a new job
     helps is unknown: the caller decides from the memory facts."""
     from mcp_servers.lsp import fill_tools  # pylint: disable=import-outside-toplevel
+
     not_tried = f"not tried: the job stopped ({STOPPED})"
 
     def untried(index, line):  # the fifth fix round's C3 fields: never tried, cut by the stop
-        return {"index": index, "line": line, "outcome": "skipped", "method": None,
-                "reason": not_tried, "tried": False, "cut_by": "memory_error"}
-    first = ({"index": 3, "line": 2, "outcome": "proved", "method": "by simp", "tried": True,
-              "cut_by": None} if filled
-             else untried(3, 2))
-    body = {"status": "error", "n": 3, "done": filled, "filled": filled, "error": STOPPED,
-            "stopped_by": "memory_error",  # the server's field, read since C1 of the fourth round
-            "patched_text": "theory T ...",
-            "results": [first, untried(5, 4), untried(7, 6)]}
+        return {
+            "index": index,
+            "line": line,
+            "outcome": "skipped",
+            "method": None,
+            "reason": not_tried,
+            "tried": False,
+            "cut_by": "memory_error",
+        }
+
+    first = (
+        {
+            "index": 3,
+            "line": 2,
+            "outcome": "proved",
+            "method": "by simp",
+            "tried": True,
+            "cut_by": None,
+        }
+        if filled
+        else untried(3, 2)
+    )
+    body = {
+        "status": "error",
+        "n": 3,
+        "done": filled,
+        "filled": filled,
+        "error": STOPPED,
+        "stopped_by": "memory_error",  # the server's field, read since C1 of the fourth round
+        "patched_text": "theory T ...",
+        "results": [first, untried(5, 4), untried(7, 6)],
+    }
     out = fill_tools.shape(body, continuing=False)
     text = " ".join(out["advice"])
     print("M3 fill stopped:", out["advice"])

@@ -10,11 +10,11 @@ import uuid
 
 import pytest
 
-from server.app.memory.atp_attribution import AtpAttribution
-from server.app.sessions.session_manager import SessionManager
 from server.app.core import process_tree
 from server.app.memory import memory_monitor as mm
+from server.app.memory.atp_attribution import AtpAttribution
 from server.app.sessions.session_class import MemoryAwareSession
+from server.app.sessions.session_manager import SessionManager
 from tests.fakes.processes import Proc, install
 
 
@@ -62,7 +62,9 @@ def test_scan_and_gateway_children(monkeypatch):
 class _Backend:
     def __init__(self):
         self.raw = type(
-            "R", (), {"ml_heap": lambda self: "", "ml_pid": lambda self: "", "exit": lambda self: None}
+            "R",
+            (),
+            {"ml_heap": lambda self: "", "ml_pid": lambda self: "", "exit": lambda self: None},
         )()
 
     def submit(self, fn):
@@ -196,15 +198,12 @@ def test_cancelled_step_keeps_attribution_until_the_solvers_end(monkeypatch):
     executor future (the solvers) still runs; the attribution stays on the
     session until that future completes, then it is cleared and the slot
     released."""
-    from tests.fill.test_fill_job import _cmd, _JobMgr, _Session
-
     from server.app.core.config import Memory
+    from tests.fill.test_fill_job import _cmd, _JobMgr, _Session
 
     monkeypatch.setattr(Memory, "FILL_SAMPLE_S", 0.01)
     cmds = [_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=12)]
-    replies = {
-        (2, 1): {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
-    }
+    replies = {(2, 1): {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}}
     s = _Session(replies, delay=0.3)
     mgr = _JobMgr()
     mgr.atp.sample_sledgehammer_rss = lambda: 50 * 1024**2

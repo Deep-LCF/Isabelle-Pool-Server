@@ -48,8 +48,16 @@ from typing import Any, Callable, Dict, List, NoReturn, Optional, Tuple
 
 from server.app.core.config import Server
 from server.app.core.logging import get_logger
-from server.app.errors import (BackendError, BackendRunningTimeout, BackendTimeout, ResetStartFailed,
-                               SessionPoisoned, State, StrictRefused)
+from server.app.errors import (
+    ERROR_KIND_PROBE_FAILED,
+    BackendError,
+    BackendRunningTimeout,
+    BackendTimeout,
+    ResetStartFailed,
+    SessionPoisoned,
+    State,
+    StrictRefused,
+)
 from server.app.gateway.backend_waits import (
     POISONED_TEXT,
     probe_budget_ms,
@@ -57,7 +65,6 @@ from server.app.gateway.backend_waits import (
     reraise_poisoned,
     reset_wait_s,
 )
-from server.app.errors import ERROR_KIND_PROBE_FAILED
 
 logger = get_logger(__name__)
 
@@ -74,6 +81,7 @@ def strict() -> bool:
 class Before:
     """What ``strict_before`` saw on the command before the step; ``token`` names the fact
     names the prover kept for the query after it ("": none, every fact counts as new)."""
+
     findings: List[str] = field(default_factory=list)
     token: str = ""
     failed: bool = False  # the query failed: old facts would count as new
@@ -82,6 +90,7 @@ class Before:
 @dataclass
 class Verdict:
     """The walk's report on one step, chunk or document."""
+
     used_sorry: bool = False
     oracles: Optional[List[Dict[str, Any]]] = field(default_factory=list)  # None: no walk
     failing: List[Dict[str, Any]] = field(default_factory=list)
@@ -95,9 +104,12 @@ class Verdict:
 def unverified(why: str) -> "Verdict":
     """No walk: nothing vouches for the text, so ``used_sorry`` is assumed and ``oracles`` is
     unknown; ``note`` says so, so a flag is never read as a finding."""
-    return Verdict(used_sorry=True, oracles=None,
-                   note=f"the oracle walk could not run ({why}): used_sorry is assumed, not found, "
-                        "and oracles are unknown")
+    return Verdict(
+        used_sorry=True,
+        oracles=None,
+        note=f"the oracle walk could not run ({why}): used_sorry is assumed, not found, "
+        "and oracles are unknown",
+    )
 
 
 def _first_line(exc: BaseException) -> str:
@@ -110,7 +122,9 @@ def _call(sess: Any, fn: Callable[[], Any]) -> str:
 
 
 def _rows(raw: str) -> List[Tuple[str, str]]:
-    return [(tag, rest) for tag, _, rest in (line.partition("\t") for line in raw.split("\n")) if tag]
+    return [
+        (tag, rest) for tag, _, rest in (line.partition("\t") for line in raw.split("\n")) if tag
+    ]
 
 
 def before(sess: Any, text: str) -> Before:
@@ -118,8 +132,9 @@ def before(sess: Any, text: str) -> Before:
     leaves the door to the query after the step, and every fact counts as new."""
     token = secrets.token_hex(8)
     try:
-        raw = _call(sess, lambda: sess.backend.raw.strict_before(
-            text, strict(), token, probe_budget_ms()))
+        raw = _call(
+            sess, lambda: sess.backend.raw.strict_before(text, strict(), token, probe_budget_ms())
+        )
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
         logger.warning("strict_before failed (%s); checking after the step", exc)
@@ -138,6 +153,7 @@ def _short(name: str) -> str:
 @dataclass
 class After:
     """What ``strict_after`` saw on the step's last command."""
+
     findings: List[str] = field(default_factory=list)
     unnamed: bool = False
     sorry: bool = False
@@ -150,8 +166,9 @@ def after(sess: Any, b: Before, door: str) -> After:
     """The post-step query; ``door``: "step" (the kept step's own commands), "document" (the
     whole node) or "" (nothing kept to read). Raises when the query itself fails (budget, an
     ML error outside the walk); the caller decides what that means."""
-    raw = _call(sess, lambda: sess.backend.raw.strict_after(
-        strict(), door, b.token, probe_budget_ms()))
+    raw = _call(
+        sess, lambda: sess.backend.raw.strict_after(strict(), door, b.token, probe_budget_ms())
+    )
     a = After()
     for tag, rest in _rows(raw):
         if tag == "finding":
@@ -162,9 +179,14 @@ def after(sess: Any, b: Before, door: str) -> After:
             a.sorry = rest == "1"
         elif tag == "oracle":
             name, _, oracles = rest.partition("\t")
-            a.rows.append({"fact": _short(name),
-                           "oracles": sorted({o.strip().rsplit(".", 1)[-1]
-                                              for o in oracles.split(",") if o.strip()})})
+            a.rows.append(
+                {
+                    "fact": _short(name),
+                    "oracles": sorted(
+                        {o.strip().rsplit(".", 1)[-1] for o in oracles.split(",") if o.strip()}
+                    ),
+                }
+            )
         elif tag == "failed":
             name, _, why = rest.partition("\t")
             a.failed.append({"fact": _short(name), "error": why.replace("\u2302", "")})  # no ⌂
@@ -184,20 +206,28 @@ def judge(a: After, own_sorry: bool = False, step_ok: bool = True) -> Verdict:
     rows = a.rows
     v = Verdict(oracles=rows, failed=a.failed)
     on_failed = step_ok and bool(a.failed)  # new facts resting on an earlier failed proof
-    v.used_sorry = (own_sorry or a.sorry or any(SORRY_ORACLE in r["oracles"] for r in rows)
-                    or (a.unnamed and not strict() and bool(a.theory_sorry))
-                    or (on_failed and not strict()))
+    v.used_sorry = (
+        own_sorry
+        or a.sorry
+        or any(SORRY_ORACLE in r["oracles"] for r in rows)
+        or (a.unnamed and not strict() and bool(a.theory_sorry))
+        or (on_failed and not strict())
+    )
     if strict():
         v.failing = [r for r in rows if any(o != SORRY_ORACLE for o in r["oracles"])]
         reasons = [f"fact `{r['fact']}` rests on {', '.join(r['oracles'])}" for r in v.failing]
         if on_failed:
-            reasons += [f"fact `{r['fact']}` rests on a proof that failed ({r['error']})"
-                        for r in a.failed]
+            reasons += [
+                f"fact `{r['fact']}` rests on a proof that failed ({r['error']})" for r in a.failed
+            ]
         if v.failing:
             v.error_kind = ERROR_KIND_ORACLE
         if reasons:
-            v.error = ("IPS strict check: " + "; ".join(reasons)
-                       + " (the strict mode accepts no oracle but sorry's, and no failed proof)")
+            v.error = (
+                "IPS strict check: "
+                + "; ".join(reasons)
+                + " (the strict mode accepts no oracle but sorry's, and no failed proof)"
+            )
     return v
 
 
@@ -220,16 +250,24 @@ def ran_unchecked(sess: Any, exc: BaseException) -> NoReturn:
     if strict() and isinstance(exc, BackendRunningTimeout):
         logger.error("strict: a wait expired while the backend ran; the session is discarded")
         sess.poisoned = True
-        raise SessionPoisoned(f"{POISONED_TEXT} (strict mode: the wait expired while the text "
-                              "ran, so it could not be checked)") from None
+        raise SessionPoisoned(
+            f"{POISONED_TEXT} (strict mode: the wait expired while the text "
+            "ran, so it could not be checked)"
+        ) from None
     raise exc
 
 
-def guarded(sess: Any, text: str, run: Callable[[], Any], *,
-            kept: Callable[[Any], bool], own_sorry: Callable[[Any], bool] = lambda _o: False,
-            ran: Callable[[Any], bool] = lambda _o: True,
-            ok: Callable[[Any], bool] = lambda _o: True,
-            in_node: Callable[[Any], bool] = lambda _o: False) -> Tuple[Any, Verdict]:
+def guarded(
+    sess: Any,
+    text: str,
+    run: Callable[[], Any],
+    *,
+    kept: Callable[[Any], bool],
+    own_sorry: Callable[[Any], bool] = lambda _o: False,
+    ran: Callable[[Any], bool] = lambda _o: True,
+    ok: Callable[[Any], bool] = lambda _o: True,
+    in_node: Callable[[Any], bool] = lambda _o: False,
+) -> Tuple[Any, Verdict]:
     """``run`` (a step or a chunk) between the two queries; inside the session's operation.
     ``kept(out)``: the text stayed in the document: a step or chunk that succeeded (a failed
     chunk, a timed-out step and, in the strict mode, a failed step are rolled back by the
@@ -255,8 +293,10 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
         v = unverified(_first_line(exc))  # cannot vouch for it
         if strict() and is_kept:
             _rolled_back(sess, "a check that could not run")
-            v.error = (f"the strict check could not run ({_first_line(exc)}); the step was rolled back: "
-                       "retry it")
+            v.error = (
+                f"the strict check could not run ({_first_line(exc)}); the step was rolled back: "
+                "retry it"
+            )
             v.rolled_back = True
             v.error_kind = ERROR_KIND_PROBE_FAILED
         return out, v
@@ -268,8 +308,10 @@ def guarded(sess: Any, text: str, run: Callable[[], Any], *,
         v = unverified("the query before the step failed")  # cannot vouch for it
         if strict() and is_kept:
             _rolled_back(sess, "a check that could not run")
-            v.error = ("the strict check could not run (the query before the step failed); "
-                       "the step was rolled back: retry it")
+            v.error = (
+                "the strict check could not run (the query before the step failed); "
+                "the step was rolled back: retry it"
+            )
             v.error_kind, v.rolled_back = ERROR_KIND_PROBE_FAILED, True
         return out, v
     v = judge(a, own_sorry(out), ok(out))
@@ -291,13 +333,18 @@ def _reset_document(sess: Any, what: str = "the strict reset", unrun_safe: bool 
         sess._call_backend(lambda: sess.backend.raw.reset(), timeout=reset_wait_s())  # pylint: disable=protected-access
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
-        if unrun_safe and isinstance(exc, BackendTimeout) and not isinstance(exc, BackendRunningTimeout):
+        if (
+            unrun_safe
+            and isinstance(exc, BackendTimeout)
+            and not isinstance(exc, BackendRunningTimeout)
+        ):
             raise
         logger.error("strict reset failed: %s; the session is discarded", exc)
         sess.poisoned = True
         if isinstance(exc, BackendError):  # the JVM answered: its new prover did not start
-            raise ResetStartFailed(f"{POISONED_TEXT} ({what} failed: {_first_line(exc)})",
-                                   _first_line(exc)) from None
+            raise ResetStartFailed(
+                f"{POISONED_TEXT} ({what} failed: {_first_line(exc)})", _first_line(exc)
+            ) from None
         raise SessionPoisoned(f"{POISONED_TEXT} ({what} failed: {_first_line(exc)})") from None
     sess._reset_bookkeeping()  # pylint: disable=protected-access  # settles a new lease's owed reset
     if getattr(sess, "background_since", None) is not None:
@@ -307,8 +354,14 @@ def _reset_document(sess: Any, what: str = "the strict reset", unrun_safe: bool 
 reset_document = _reset_document  # the document load's reset (session.load_document)
 
 
-def check_document(sess: Any, *, refuse_oracles: bool = False, own_sorry: bool = False,
-                   ok: bool = True, timed_out: bool = False) -> Verdict:
+def check_document(
+    sess: Any,
+    *,
+    refuse_oracles: bool = False,
+    own_sorry: bool = False,
+    ok: bool = True,
+    timed_out: bool = False,
+) -> Verdict:
     """After a document load: the door over the whole node as PIDE parsed it (strict), and the
     walk over every fact the theory stores; the module docstring states what resets it.
     ``refuse_oracles`` (the fill input): every strict refusal raises StrictRefused, except a
@@ -318,8 +371,10 @@ def check_document(sess: Any, *, refuse_oracles: bool = False, own_sorry: bool =
         v = unverified("the load did not finish")  # nothing vouches for an unfinished load
         if strict():
             _reset_document(sess)
-            v.error = ("strict mode: the load did not finish within its timeout, so it could "
-                       "not be checked and the document was reset; retry with a larger timeout")
+            v.error = (
+                "strict mode: the load did not finish within its timeout, so it could "
+                "not be checked and the document was reset; retry with a larger timeout"
+            )
         return v
     try:
         a = after(sess, Before(), "document")

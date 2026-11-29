@@ -7,24 +7,36 @@ from pydantic import BaseModel, Field
 
 from server.app.core.config import Timeouts
 
-from .answer_fields import (ANSWER_ERROR, ANSWER_RETRY, ANSWER_STATE, TIMEOUT_HEAP_MB,
-                            TIMEOUT_MEMORY_STATE, TIMEOUT_PROBE_AGE)
+from .answer_fields import (
+    ANSWER_ERROR,
+    ANSWER_RETRY,
+    ANSWER_STATE,
+    TIMEOUT_HEAP_MB,
+    TIMEOUT_MEMORY_STATE,
+    TIMEOUT_PROBE_AGE,
+)
 
-FOUND = ("True only when a proof was found (a 'Try this:' line) whose own closed theorem holds no "
-         "sorry (Isabelle's oracles of the theorem the proof closes at its subgoal; one "
-         "whose theorem holds the `skip_proof` oracle is listed in `rests_on_sorry` instead).")
-OUTCOMES = ("proved | rests_on_sorry (every proof found rests on a theorem that still contains "
-            "sorry) | none | timeout | error")
+FOUND = (
+    "True only when a proof was found (a 'Try this:' line) whose own closed theorem holds no "
+    "sorry (Isabelle's oracles of the theorem the proof closes at its subgoal; one "
+    "whose theorem holds the `skip_proof` oracle is listed in `rests_on_sorry` instead)."
+)
+OUTCOMES = (
+    "proved | rests_on_sorry (every proof found rests on a theorem that still contains "
+    "sorry) | none | timeout | error"
+)
 METHOD = "The first 'Try this:' method text whose own theorem holds no sorry, timing cut."
-RESTS = ("The proofs found that are not offered, each {method: str, "
-         "lemmas: [str], reason: str | null}: a proof whose own closed theorem holds the "
-         "`skip_proof` oracle (a sorry) has `reason` null and `lemmas` the sorried theorems the walk "
-         "of that theorem names (possibly none: a sorry the walk cannot name); a proof that could "
-         "not be checked (it did not close its subgoal, or a fact it uses has a proof that failed) "
-         "has `lemmas` [] and a `reason`. An `apply` or `prefer i apply` suggestion (a goal with two "
-         "or more subgoals) is checked on its subgoal as a `by` is. An assumption (an obtained or "
-         "case fact) is no theorem: a proof that uses one is offered, and the lemma around it still "
-         "rests on that assumption's sorry; a step reports that as `used_sorry`.")
+RESTS = (
+    "The proofs found that are not offered, each {method: str, "
+    "lemmas: [str], reason: str | null}: a proof whose own closed theorem holds the "
+    "`skip_proof` oracle (a sorry) has `reason` null and `lemmas` the sorried theorems the walk "
+    "of that theorem names (possibly none: a sorry the walk cannot name); a proof that could "
+    "not be checked (it did not close its subgoal, or a fact it uses has a proof that failed) "
+    "has `lemmas` [] and a `reason`. An `apply` or `prefer i apply` suggestion (a goal with two "
+    "or more subgoals) is checked on its subgoal as a `by` is. An assumption (an obtained or "
+    "case fact) is no theorem: a proof that uses one is offered, and the lemma around it still "
+    "rests on that assumption's sorry; a step reports that as `used_sorry`."
+)
 
 
 class SledgehammerRequest(BaseModel):
@@ -42,8 +54,9 @@ class SledgehammerResponse(BaseModel):
     raw_output: str
     execution_time: float
     outcome: Optional[str] = Field(
-        default=None, description=OUTCOMES + " | not_run (no open goal: sledgehammer did not "
-                                             "run; `error` says why)"
+        default=None,
+        description=OUTCOMES + " | not_run (no open goal: sledgehammer did not "
+        "run; `error` says why)",
     )
     preplay: Optional[str] = None  # "timed_out": found, but its preplay timed out
     method: Optional[str] = Field(default=None, description=METHOD)
@@ -58,11 +71,18 @@ class SledgehammerResponse(BaseModel):
 
 
 class SledgehammerAtRequest(BaseModel):
-    line: int = Field(ge=1, description="1-based line whose open goal to attack "
-                                        "(jEdit cursor semantics: the command containing the line).")
+    line: int = Field(
+        ge=1,
+        description="1-based line whose open goal to attack "
+        "(jEdit cursor semantics: the command containing the line).",
+    )
     subgoal: int = Field(default=1, ge=1, description="1-based subgoal index.")
-    timeout_s: int = Field(default=30, ge=1, le=Timeouts.SLEDGEHAMMER_MAX_S,
-                           description="Isabelle sledgehammer timeout in seconds (1–300).")
+    timeout_s: int = Field(
+        default=30,
+        ge=1,
+        le=Timeouts.SLEDGEHAMMER_MAX_S,
+        description="Isabelle sledgehammer timeout in seconds (1–300).",
+    )
 
 
 class SledgehammerAtResponse(BaseModel):

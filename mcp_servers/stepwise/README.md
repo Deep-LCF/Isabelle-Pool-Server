@@ -121,4 +121,3 @@ harness in the evaluation repository's `evaluation/MCP-comparison/`.
 - Host deps: the model SDK, `mcp`, plus the repo's client deps (`httpx`).
 - `PYTHONPATH` set to the repo root so `mcp_servers` / `client` import (forward it to the spawned
   MCP server as the subprocess's `PYTHONPATH`).
-

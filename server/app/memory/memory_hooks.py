@@ -19,16 +19,17 @@ reads the count first and counts only a prover the kernel does not record as dyi
 
 A prover found dead is judged once (``ended``): its records are read and kept on the session
 (``prover_records``, the first read wins), the judge (``prover_judge``) gives the answer, kept
-beside the record for the discard to reuse, the session is discarded, and the answer is raised: ``ProverDiedOfMemory`` (503) or ``ProverEnded``
-(404, or the 200 a report route builds from it). The gateway is asked first: when its JVM process
-has exited, every session on it ended with it, and the record is the gateway's end
-(``gateway_ended``), not the prover's own. A Py4J network error on a living gateway leaves the
-session's state unknown: it is discarded at once and the call answers ``session_poisoned``. A
-reset whose new prover did not start (``ResetStartFailed``: the reset stopped the old prover and
-the JVM failed to start the new one) is that prover's death: its record is Isabelle's line and the
-OOM-kill count against the last sighting, read with no wire call (the wire still names the old
-prover), and the one judge answers it. A call whose session the server had already ended (the gateway's replacement, or a discard by
-another path) answers that end, on every branch (``ended``).
+beside the record for the discard to reuse, the session is discarded, and the answer is raised:
+``ProverDiedOfMemory`` (503) or ``ProverEnded`` (404, or the 200 a report route builds from it). The
+gateway is asked first: when its JVM process has exited, every session on it ended with it, and the
+record is the gateway's end (``gateway_ended``), not the prover's own. A Py4J network error on a
+living gateway leaves the session's state unknown: it is discarded at once and the call answers
+``session_poisoned``. A reset whose new prover did not start (``ResetStartFailed``: the reset
+stopped the old prover and the JVM failed to start the new one) is that prover's death: its record
+is Isabelle's line and the OOM-kill count against the last sighting, read with no wire call (the
+wire still names the old prover), and the one judge answers it. A call whose session the server had
+already ended (the gateway's replacement, or a discard by another path) answers that end, on every
+branch (``ended``).
 
 The routes that only read the prover (the proof state, the facts, the positional reads, the
 diagnostic, ``sledgehammer_at``, the checkpoints) use the same checks with no heap read and no JVM
@@ -42,8 +43,14 @@ import time
 from typing import Any, Callable, Optional, Tuple, TypeVar
 
 from server.app.core.logging import get_logger
-from server.app.errors import (ERROR_KIND_SESSION_POISONED, ProverDiedOfMemory, ProverEnded,
-                               ResetStartFailed, SessionError, SessionPoisoned)
+from server.app.errors import (
+    ERROR_KIND_SESSION_POISONED,
+    ProverDiedOfMemory,
+    ProverEnded,
+    ResetStartFailed,
+    SessionError,
+    SessionPoisoned,
+)
 from server.app.gateway.backend_waits import POISONED_TEXT, discard_state_unknown
 from server.app.gateway.repl_backend_gateway import exit_cause
 from server.app.memory import prover_records
@@ -61,6 +68,7 @@ from server.app.memory.session_memory import (
 logger = get_logger(__name__)
 
 T = TypeVar("T")
+
 
 @dataclasses.dataclass(frozen=True)
 class Call:
@@ -108,10 +116,13 @@ def gateway_ended(session: Any, manager: HookHost) -> Optional[Record]:
     if gw is None or not gw.has_terminated():
         return None
     rc = gw.process.returncode
-    return Record(gateway_end="exited", gateway_cause=exit_cause(rc),
-                  gateway_killed=rc in GATEWAY_KILLED_CODES,
-                  oom_before=session.prover.prover_end_state.oom_seen,
-                  oom_after=prover_records.oom_count(manager))
+    return Record(
+        gateway_end="exited",
+        gateway_cause=exit_cause(rc),
+        gateway_killed=rc in GATEWAY_KILLED_CODES,
+        oom_before=session.prover.prover_end_state.oom_seen,
+        oom_after=prover_records.oom_count(manager),
+    )
 
 
 def record_of(session: Any, manager: HookHost, window: Optional[float] = None) -> Record:
@@ -122,7 +133,8 @@ def record_of(session: Any, manager: HookHost, window: Optional[float] = None) -
     if state.record is None:
         try:
             state.record = gateway_ended(session, manager) or prover_records.read(
-                session, state, manager, window)
+                session, state, manager, window
+            )
         except Exception:  # pylint: disable=broad-exception-caught
             logger.exception("reading the dead prover's records failed for %s", session.session_id)
             state.record = Record(readable=False, window=window)
@@ -137,8 +149,9 @@ def judged(session: Any, manager: HookHost, trigger: Trigger) -> Verdict:
     except Exception:  # pylint: disable=broad-exception-caught
         logger.debug("heap read after a prover's end failed", exc_info=True)
     memory = facts_now(manager)
-    verdict = judge(record, trigger, Facts(tier=memory.get("state"), memory=memory,
-                                           probe=probe_facts(session)))
+    verdict = judge(
+        record, trigger, Facts(tier=memory.get("state"), memory=memory, probe=probe_facts(session))
+    )
     session.prover.prover_end_state.verdict = verdict  # the discard tells the same end
     return verdict
 
@@ -156,8 +169,7 @@ def ended(session: Any, manager: HookHost, trigger: Trigger) -> SessionError:
         logger.exception("discard_dead failed for %s", session.session_id)
         discarded = True
     if discarded is False:  # it had left the pool already: the server's end answers
-        gone: SessionError = manager.missing(session.session_id, session.lease_id,
-                                             ran=trigger.ran)
+        gone: SessionError = manager.missing(session.session_id, session.lease_id, ran=trigger.ran)
         return gone
     return answer(verdict)
 
@@ -181,8 +193,11 @@ def run_with_memory_hooks(
     except ResetStartFailed as exc:  # the reset stopped the old prover; the new one did not start
         if state.record is None:  # the gateway first; the wire still names the old prover
             state.record = gateway_ended(session, session_manager) or Record(
-                start_failed=exc.line, oom_before=state.oom_seen,
-                oom_after=prover_records.oom_count(session_manager), window=began)
+                start_failed=exc.line,
+                oom_before=state.oom_seen,
+                oom_after=prover_records.oom_count(session_manager),
+                window=began,
+            )
         raise ended(session, session_manager, trigger) from None
     except SessionPoisoned:  # a Py4J network error
         if gateway_ended(session, session_manager) is None:  # a living gateway: state unknown
@@ -208,13 +223,17 @@ def run_with_memory_hooks(
     return result, None
 
 
-def checked(fn: Callable[[], T], session: Any, session_manager: HookHost,
-            what: str) -> Callable[[], T]:
+def checked(
+    fn: Callable[[], T], session: Any, session_manager: HookHost, what: str
+) -> Callable[[], T]:
     """``fn`` (a read of the prover) under the death check only, for ``session_ops.run_op``."""
+
     def run() -> T:
-        result, _override = run_with_memory_hooks(fn, session, session_manager,
-                                                  Call(what=what, read_only=True))
+        result, _override = run_with_memory_hooks(
+            fn, session, session_manager, Call(what=what, read_only=True)
+        )
         return result  # type: ignore[return-value]  # a read-only call has no override
+
     return run
 
 

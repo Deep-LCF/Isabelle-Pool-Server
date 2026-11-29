@@ -30,22 +30,25 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Protocol, TypeVar
 
-from server.app.gateway.backend_waits import java_error_line, reraise_poisoned
-from server.app.core.budgets import fill_check_s
-from server.app.strict.strict_steps import SORRY_ORACLE  # Isabelle's oracle of `sorry`
 from server.app.automation.sledgehammer_results import SH_PROVED, SH_RESTS_ON_SORRY
+from server.app.core.budgets import fill_check_s
+from server.app.gateway.backend_waits import java_error_line, reraise_poisoned
+from server.app.strict.strict_steps import SORRY_ORACLE  # Isabelle's oracle of `sorry`
 
 OUTCOME_RESTS_ON_SORRY = SH_RESTS_ON_SORRY  # the interactive answers' outcome too
 OUTCOME_ERROR = "error"
-UNNAMED_SORRY = "a sorry that Isabelle's record cannot name (for example `f.simps` after `termination sorry`)"
+UNNAMED_SORRY = (
+    "a sorry that Isabelle's record cannot name (for example `f.simps` after `termination sorry`)"
+)
 S = TypeVar("S")  # fill_model.StepResult (the fill job is a layer above the sorry check)
 
 
 class _CheckQuery(Protocol):  # pylint: disable=too-few-public-methods
     """The session's check of a found proof (``fill.fill_queries.FillQueries``, a layer above)."""
 
-    def fill_check_at_command(self, index: int, text: str, check_s: int = 10,
-                              http_timeout: Optional[float] = None) -> Dict[str, Any]: ...
+    def fill_check_at_command(
+        self, index: int, text: str, check_s: int = 10, http_timeout: Optional[float] = None
+    ) -> Dict[str, Any]: ...
 
 
 # --------------------------------------------------------- in the operation's thread
@@ -57,14 +60,17 @@ def run_check(session: Any, host_index: int, text: str, timeout_s: float) -> Dic
     other failure is a check that could not run."""
     try:
         queries: _CheckQuery = session.fill_queries
-        return dict(queries.fill_check_at_command(int(host_index), str(text), fill_check_s(timeout_s)))
+        return dict(
+            queries.fill_check_at_command(int(host_index), str(text), fill_check_s(timeout_s))
+        )
     except Exception as exc:  # pylint: disable=broad-exception-caught
         reraise_poisoned(exc)
         return {"checked": False, "error": java_error_line(exc)}
 
 
-def with_try0_check(session: Any, host_index: int, reply: Any, timeout_s: float,
-                    text_of: Callable[[str], str]) -> Any:
+def with_try0_check(
+    session: Any, host_index: int, reply: Any, timeout_s: float, text_of: Callable[[str], str]
+) -> Any:
     """A probe's reply with the check of its try0 command (``check``, ``check_text``)."""
     if isinstance(reply, dict) and reply.get("ok") and reply.get("try0"):
         text = text_of(str(reply["try0"]))
@@ -72,9 +78,15 @@ def with_try0_check(session: Any, host_index: int, reply: Any, timeout_s: float,
     return reply
 
 
-def with_step_check(session: Any, job: Any, target: Any, subgoal: int, reply: Any,
-                    compose: Callable[[int, List[str]], Optional[str]],
-                    classify: Callable[[Dict[str, Any]], Any]) -> Any:
+def with_step_check(
+    session: Any,
+    job: Any,
+    target: Any,
+    subgoal: int,
+    reply: Any,
+    compose: Callable[[int, List[str]], Optional[str]],
+    classify: Callable[[Dict[str, Any]], Any],
+) -> Any:
     """A hammer step's reply with the check of the target's whole replacement, when this step
     proved its last subgoal: ``compose`` builds the text from the earlier subgoals' methods
     (``replacement_for``), as ``run_target`` will."""
@@ -90,7 +102,10 @@ def with_step_check(session: Any, job: Any, target: Any, subgoal: int, reply: An
     earlier = [str(s.method or "") for s in (row.per_subgoal if row is not None else [])][: n - 1]
     text = compose(n, earlier + [str(step.method or "")])
     if text is not None:
-        reply["check"], reply["check_text"] = run_check(session, target.host_index, text, job.timeout_s), text
+        reply["check"], reply["check_text"] = (
+            run_check(session, target.host_index, text, job.timeout_s),
+            text,
+        )
     return reply
 
 
@@ -113,15 +128,31 @@ def step_verdict(check: Any) -> StepVerdict:
     """The one parse of the check's answer. An answer that does not carry the
     reading's fields (``checked``, ``skip_proof``, ``oracles``) is no verdict: not proved."""
     if not isinstance(check, dict):
-        return StepVerdict(False, OUTCOME_ERROR, [], "could not be checked for sorry (no check ran)")
+        return StepVerdict(
+            False, OUTCOME_ERROR, [], "could not be checked for sorry (no check ran)"
+        )
     if check.get("error"):
         err = str(check["error"])  # fill_check's "could not be read: …" says it already
-        return StepVerdict(False, OUTCOME_ERROR, [], err if err.startswith("could not be read")
-                           else f"could not be checked for sorry ({err})")
+        return StepVerdict(
+            False,
+            OUTCOME_ERROR,
+            [],
+            err
+            if err.startswith("could not be read")
+            else f"could not be checked for sorry ({err})",
+        )
     skip, oracles = check.get("skip_proof"), check.get("oracles")
-    if check.get("checked") is not True or not isinstance(skip, bool) or not isinstance(oracles, list):
-        return StepVerdict(False, OUTCOME_ERROR, [],
-                           "could not be checked for sorry (the check's answer holds no reading)")
+    if (
+        check.get("checked") is not True
+        or not isinstance(skip, bool)
+        or not isinstance(oracles, list)
+    ):
+        return StepVerdict(
+            False,
+            OUTCOME_ERROR,
+            [],
+            "could not be checked for sorry (the check's answer holds no reading)",
+        )
     names = sorted({str(n) for n in check.get("rests_on") or [] if n})
     other = sorted({str(o) for o in oracles if str(o).rsplit(".", 1)[-1] != SORRY_ORACLE})
     also = f"; it also rests on the oracle {', '.join(other)}" if other else ""
@@ -193,8 +224,13 @@ def accept(row: Any, text: str, checked: Optional[str], who: str) -> bool:
     if checked is not None and checked == text:
         mark_proved(row)
         return True
-    row.outcome, row.reason = OUTCOME_ERROR, (f"{who} found a proof ({brief(text)}) that could not be "
-                                              "checked for sorry; it is not used")
+    row.outcome, row.reason = (
+        OUTCOME_ERROR,
+        (
+            f"{who} found a proof ({brief(text)}) that could not be "
+            "checked for sorry; it is not used"
+        ),
+    )
     return False
 
 
@@ -203,8 +239,9 @@ def keep_rests_note(row: Any) -> None:
     later stage wrote."""
     missing = [n for n in row.rests_on if n not in str(row.reason or "")]
     if missing:
-        row.reason = ((f"{row.reason}; " if row.reason else "") + "a proof found earlier rests on "
-                      f"{', '.join(missing)}, which still contains sorry")
+        row.reason = (
+            f"{row.reason}; " if row.reason else ""
+        ) + f"a proof found earlier rests on {', '.join(missing)}, which still contains sorry"
 
 
 def mark_proved(row: Any) -> None:
@@ -216,5 +253,8 @@ def row_fields(row: Any) -> Dict[str, Any]:
     """The row's check fields for the status body: ``rests_on``, the sorried
     theorems its refused proofs used; ``confirmed``, the final load's word on its proof;
     ``oracles``, another oracle than skip_proof its used proof rests on."""
-    return {"rests_on": list(row.rests_on), "confirmed": getattr(row, "confirmed", None),
-            "oracles": list(getattr(row, "oracles", []) or [])}
+    return {
+        "rests_on": list(row.rests_on),
+        "confirmed": getattr(row, "confirmed", None),
+        "oracles": list(getattr(row, "oracles", []) or []),
+    }

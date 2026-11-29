@@ -17,12 +17,15 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # the repository root
+ROOT = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+)  # the repository root
 # The root, not the script's own folder (Python puts it first): a folder of tests/ named like a
 # library (tests/mcp) would hide the library.
 sys.path[:] = [ROOT] + [p for p in sys.path if os.path.abspath(p or os.curdir) != HERE]
 
 import httpx  # noqa: E402  pylint: disable=wrong-import-position
+
 from tests.mcp.common.test_connections import _StepwiseFake  # noqa: E402  pylint: disable=wrong-import-position
 from tests.mcp.lsp.test_lsp_connections import LspFake  # noqa: E402  pylint: disable=wrong-import-position
 
@@ -58,9 +61,17 @@ BUSY = _Busy()
 
 def _busy_error() -> httpx.HTTPStatusError:
     req = httpx.Request("POST", "http://t/api/v1/sessions/x/release")
-    resp = httpx.Response(409, json={"error": "session_busy", "detail": "busy",
-                                     "state": "unchanged", "retry": "after_seconds",
-                                     "retry_after_s": 5}, request=req)
+    resp = httpx.Response(
+        409,
+        json={
+            "error": "session_busy",
+            "detail": "busy",
+            "state": "unchanged",
+            "retry": "after_seconds",
+            "retry_after_s": 5,
+        },
+        request=req,
+    )
     return httpx.HTTPStatusError("409", request=req, response=resp)
 
 
@@ -93,11 +104,12 @@ class _Stepwise(_StepwiseFake):
 
 def main() -> None:
     if SERVER == "lsp":
-        from mcp_servers.lsp import app  # pylint: disable=import-outside-toplevel
-        from mcp_servers.lsp import server  # pylint: disable=import-outside-toplevel
+        from mcp_servers.lsp import app, server  # pylint: disable=import-outside-toplevel
+
         server.pool._client = _Lsp()  # pylint: disable=protected-access
     else:
         from mcp_servers.stepwise import app  # type: ignore[no-redef]  # pylint: disable=import-outside-toplevel
+
         app.pool._client = _Stepwise()  # pylint: disable=protected-access
     log("child start")
     try:

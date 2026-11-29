@@ -23,24 +23,36 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Protocol, Tuple, Union, runtime_checkable
 
-from server.app.core import metrics
-from server.app.core.logging import get_logger
-from server.app.errors import (ERROR_KIND_SESSION_POISONED, PROVER_ENDED, ProverDiedOfMemory,
-                               ProverEnded, SessionBusyError)
-from server.app.memory.prover_judge import Verdict
-from server.app.smallstep import session_ops
-from server.app.gateway import backend_waits
-from server.app.fill import fill_ends, fill_final, fill_memory, fill_results, fill_splits, fill_stages
-from server.app.sorry_check import fill_checks
-from server.app.fill.fill_ends import CheckCause, StoppedBy
-from server.app.core.budgets import http_wait_at_s
-from server.app.memory.memory_hooks import run_with_memory_hooks, track_atps
-from server.app.memory.memory_host import HookHost
-from server.app.automation.sledgehammer_slots import SledgehammerSlots, SlotWaitExpired
 from server.app.automation.sledgehammer_results import SH_ERROR, SH_PROVED
+from server.app.automation.sledgehammer_slots import SledgehammerSlots, SlotWaitExpired
+from server.app.core import metrics
+from server.app.core.budgets import http_wait_at_s
+from server.app.core.logging import get_logger
+from server.app.errors import (
+    ERROR_KIND_SESSION_POISONED,
+    PROVER_ENDED,
+    ProverDiedOfMemory,
+    ProverEnded,
+    SessionBusyError,
+)
+from server.app.fill import (
+    fill_ends,
+    fill_final,
+    fill_memory,
+    fill_results,
+    fill_splits,
+    fill_stages,
+)
 from server.app.fill.fill_cuts import close_rows, past_deadline
+from server.app.fill.fill_ends import CheckCause, StoppedBy
 from server.app.fill.fill_model import OUTCOME_SKIPPED, StepResult, _classify_step
 from server.app.fill.fill_patch import SorryTarget, build_patch, extract_targets, replacement_for
+from server.app.gateway import backend_waits
+from server.app.memory.memory_hooks import run_with_memory_hooks, track_atps
+from server.app.memory.memory_host import HookHost
+from server.app.memory.prover_judge import Verdict
+from server.app.smallstep import session_ops
+from server.app.sorry_check import fill_checks
 
 logger = get_logger(__name__)
 
@@ -61,17 +73,19 @@ class TargetResult:
     replacement: Optional[str] = None
     reason: Optional[str] = None
     # the staged fill: which stage settled it and what the probe saw
-    stage: Optional[str] = None       # try0 | sledgehammer | isar | split | nitpick
-    goal: str = ""                    # the subgoal, one line, for the model's verdict
+    stage: Optional[str] = None  # try0 | sledgehammer | isar | split | nitpick
+    goal: str = ""  # the subgoal, one line, for the model's verdict
     shape: str = "atom"
     split_k: int = 1
     split_proved: int = 0
-    nitpick: str = ""                 # genuine | quasi_genuine | potential | none | unknown | error
+    nitpick: str = ""  # genuine | quasi_genuine | potential | none | unknown | error
     nitpick_text: str = ""
     probe_ms: int = 0
     rests_on: List[str] = field(default_factory=list)  # sorried theorems its refused proofs used
     oracles: List[str] = field(default_factory=list)  # another oracle its used proof rests on
-    confirmed: Optional[bool] = None  # the final load accepted its proof (fill_final; null: no load)
+    confirmed: Optional[bool] = (
+        None  # the final load accepted its proof (fill_final; null: no load)
+    )
     untried_why: Optional[str] = None  # a split: why some of its leaves were not tried
     cut_by: Any = None  # the end that cut some of its work (a fill_ends word)
     probe_store_line: Optional[str] = None  # Poly/ML's line in its probe, its prover alive
@@ -91,15 +105,17 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     max_total_s: float
     provers: str
     targets: List[SorryTarget]
-    try0_s: int = 5            # the staged fill: cheap closers before the hammer; 0 = off
-    nitpick_s: int = 10        # counterexample search when try0 fails; 0 = off
-    isar: bool = True          # structured retry when a found proof did not reconstruct
-    split: bool = True         # intro-split a failed splittable goal; second pass on the leaves
-    parallel: int = 1          # sessions working the targets (bounded by the sledgehammer slots)
+    try0_s: int = 5  # the staged fill: cheap closers before the hammer; 0 = off
+    nitpick_s: int = 10  # counterexample search when try0 fails; 0 = off
+    isar: bool = True  # structured retry when a found proof did not reconstruct
+    split: bool = True  # intro-split a failed splittable goal; second pass on the leaves
+    parallel: int = 1  # sessions working the targets (bounded by the sledgehammer slots)
     load_timeout: float = 120.0
     n_commands: int = -1  # the first load's command count (a helper's load must match it)
-    leaf_results: List["TargetResult"] = field(default_factory=list)   # the split pass's targets
-    leaves_by_split: Dict[int, List["TargetResult"]] = field(default_factory=dict)  # each split's leaves
+    leaf_results: List["TargetResult"] = field(default_factory=list)  # the split pass's targets
+    leaves_by_split: Dict[int, List["TargetResult"]] = field(
+        default_factory=dict
+    )  # each split's leaves
     pass2_text: Optional[str] = None  # the split pass's text; ``text`` stays the submitted
     splits_closed: bool = False  # the split pass closed its rows; else the job's end does
     split_started: bool = False  # the split pass's reload began: the document is not the text
@@ -123,7 +139,9 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
     final_phase: bool = False  # the final load runs (fill_final)
     final_loaded: bool = False  # its load began: the document is not the text (pass 2)
     final_loads: int = 0  # the final loads whose operation began (final_check.loads)
-    lemmas: Optional[List[Dict[str, Any]]] = None  # the lemma verdicts of the final load (fill_lemmas)
+    lemmas: Optional[List[Dict[str, Any]]] = (
+        None  # the lemma verdicts of the final load (fill_lemmas)
+    )
     ending: bool = False  # someone closes the job (its own end, or a cancel): others wait
     ended: Optional["asyncio.Event"] = None  # set once the status is terminal
     document_text: Optional[str] = None  # what the session's document holds (None: reset, unknown)
@@ -157,7 +175,9 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
             return None
         rem, (check_worst, check_typical) = self.remaining_steps(), fill_final.eta_s(self)
         return {
-            "worst": round(rem * (self.timeout_s + STEP_OVERHEAD_S) + queue_wait_s + check_worst, 1),
+            "worst": round(
+                rem * (self.timeout_s + STEP_OVERHEAD_S) + queue_wait_s + check_worst, 1
+            ),
             "typical": round(rem * TYPICAL_STEP_S + queue_wait_s + check_typical, 1),
         }
 
@@ -178,8 +198,11 @@ class FillJob:  # pylint: disable=too-many-instance-attributes
         """The split pass's text: the submitted text with only the split skeletons in. Every other
         target keeps its `sorry`, as in pass 1, so a leaf is checked where no other row's proof
         stands in: no row depends on another row's proof."""
-        reps = {r.target.index: r.replacement for r in self.results
-                if r.replacement and r.stage == fill_splits.STAGE_SPLIT}
+        reps = {
+            r.target.index: r.replacement
+            for r in self.results
+            if r.replacement and r.stage == fill_splits.STAGE_SPLIT
+        }
         return build_patch(self.text, self.targets, reps)
 
     def to_dict(
@@ -229,11 +252,15 @@ class FillHost(HookHost, Protocol):
     @property
     def slots(self) -> SledgehammerSlots: ...
 
-    async def acquire_session(self, theories: Optional[List[str]] = None,
-                              field: Optional[str] = None, reuse_dirty: bool = True,
-                              task_group: Optional[str] = None,
-                              session_dirs: Optional[List[str]] = None,
-                              dependency_extra: Optional[str] = None) -> Tuple[Any, bool, str]: ...
+    async def acquire_session(
+        self,
+        theories: Optional[List[str]] = None,
+        field: Optional[str] = None,
+        reuse_dirty: bool = True,
+        task_group: Optional[str] = None,
+        session_dirs: Optional[List[str]] = None,
+        dependency_extra: Optional[str] = None,
+    ) -> Tuple[Any, bool, str]: ...
 
     def release_session(self, session_id: Any, lease_id: str) -> bool: ...
 
@@ -273,14 +300,19 @@ class FillJobs:
         if old is not None and old.status in ("queued", "running"):
             raise ValueError("fill_in_flight")
         job = FillJob(
-            session_id=sid, session=session,
+            session_id=sid,
+            session=session,
             text=text,
             timeout_s=int(timeout_s),
             max_total_s=float(max_total_s),
             provers=provers,
             targets=extract_targets(commands),
-            try0_s=int(try0_s), nitpick_s=int(nitpick_s), isar=bool(isar), split=bool(split),
-            parallel=max(1, int(parallel)), load_timeout=float(load_timeout),
+            try0_s=int(try0_s),
+            nitpick_s=int(nitpick_s),
+            isar=bool(isar),
+            split=bool(split),
+            parallel=max(1, int(parallel)),
+            load_timeout=float(load_timeout),
             first_load_s=float(first_load_s),
         )
         job.n_commands, job.document_text = len(commands or []), text
@@ -290,8 +322,13 @@ class FillJobs:
         session_ops.mark_fill_job(session, job.task)  # a 409 on the session names it
         return job
 
-    async def cancel_job(self, session_id: Any, session: Any = None, final: bool = False,
-                         stopped_by: Optional[StoppedBy] = None) -> bool:
+    async def cancel_job(
+        self,
+        session_id: Any,
+        session: Any = None,
+        final: bool = False,
+        stopped_by: Optional[StoppedBy] = None,
+    ) -> bool:
         """Cancel (and await) the session's job, if any (before the backend is stopped), then
         wait until its last step has left the session, so every caller (the cancel, release and
         both closes) may release or close it at once. A step runs in a worker thread and cannot
@@ -309,7 +346,9 @@ class FillJobs:
             await wait_ended(job)
             return True
         job.ending = True  # this call closes it (set before any await)
-        fill_ends.mark_stopped(job, stopped_by or (StoppedBy.CANCEL if final else StoppedBy.RELEASE))
+        fill_ends.mark_stopped(
+            job, stopped_by or (StoppedBy.CANCEL if final else StoppedBy.RELEASE)
+        )
         job.cancelled, job.stopping = True, True  # terminal only once its steps left
         if job.task is not None and not job.task.done():
             job.task.cancel()
@@ -327,10 +366,13 @@ class FillJobs:
         by = job.stopped_by or StoppedBy.CANCEL
         if final and (by is StoppedBy.CANCEL or job.helper_lost):  # a DELETE: the final check
             await fill_final.run(self, job, sess)  # of patched_text, as the job's own end runs it
-        else:  # the server's stop, a release, a close, the reap: no load now (fill_final's docstring)
-            fill_final.skip(job, (f"the job stopped ({job.error})" if job.error
-                                  else fill_ends.STOP_REASONS[by]),
-                            fill_ends.check_cause(by) or CheckCause.SESSION_LOST)
+        else:
+            # the server's stop, a release, a close, the reap: no load now (fill_final's docstring)
+            fill_final.skip(
+                job,
+                (f"the job stopped ({job.error})" if job.error else fill_ends.STOP_REASONS[by]),
+                fill_ends.check_cause(by) or CheckCause.SESSION_LOST,
+            )
         job.stopping = False  # every row's reason, then the status: one that never ran too
         close_rows(job)
         _ended(job)
@@ -376,6 +418,7 @@ class FillJobs:
         if job is None:
             return None
         return job.to_dict(self.queue_wait_s(job), self.host.slots.snapshot())
+
     # --------------------------------------------------------------- runner
     async def _run_fill(self, job: FillJob, session: Any) -> None:
         session_ops.no_request()  # the job's operations are its own, helpers included
@@ -386,8 +429,7 @@ class FillJobs:
         mine = outside = False
         try:
             if job.parallel > 1:
-                siblings = await fill_stages.acquire_siblings(
-                    self, job, session, job.n_commands)
+                siblings = await fill_stages.acquire_siblings(self, job, session, job.n_commands)
             sessions = [session] + [s for s, _ in siblings]
             job.parallel = len(sessions)  # report the parallelism that actually ran
             await fill_stages.run_pass(self, job, job.results, sessions, slots, allow_split=True)
@@ -399,8 +441,9 @@ class FillJobs:
         except Exception as exc:  # pylint: disable=broad-exception-caught
             logger.exception("fill job failed session=%s", job.session_id)
             try:
-                await asyncio.to_thread(backend_waits.discard_if_poisoned, exc, session, self.host,
-                                        "fill job")
+                await asyncio.to_thread(
+                    backend_waits.discard_if_poisoned, exc, session, self.host, "fill job"
+                )
             except asyncio.CancelledError:  # its own discard cancelled it on this await
                 outside = _cancelled(job)
                 raise
@@ -443,9 +486,13 @@ class FillJobs:
         if failed is not None:
             job.error = failed
         if job.final_check is None:  # no check ran: say which end and why
-            fill_final.skip(job, end.format(failed or job.error or "cancelled"),
-                            CheckCause.JOB_ERROR if failed is not None else
-                            fill_ends.check_cause(job.stopped_by) or CheckCause.SESSION_LOST)
+            fill_final.skip(
+                job,
+                end.format(failed or job.error or "cancelled"),
+                CheckCause.JOB_ERROR
+                if failed is not None
+                else fill_ends.check_cause(job.stopped_by) or CheckCause.SESSION_LOST,
+            )
         job.stopping = False
         if failed is not None:
             job.status = "error"
@@ -476,13 +523,18 @@ class FillJobs:
 
         took: List[bool] = []
         if past_deadline(job):  # no step starts after max_total_s
-            return StepResult(subgoal, OUTCOME_SKIPPED, reason="max_total_s ran out before this step",
-                              cut_by=CheckCause.MAX_TOTAL_S)
+            return StepResult(
+                subgoal,
+                OUTCOME_SKIPPED,
+                reason="max_total_s ran out before this step",
+                cut_by=CheckCause.MAX_TOTAL_S,
+            )
 
         async def take_slot() -> None:  # only once the session's lock is ours
             if slots is not None:
-                await slots.acquire(parkable=True, on_wait=on_wait,
-                                    deadline=job.created_at + job.max_total_s)
+                await slots.acquire(
+                    parkable=True, on_wait=on_wait, deadline=job.created_at + job.max_total_s
+                )
                 took.append(True)
                 if past_deadline(job):  # the lock wait used the rest
                     took.clear()
@@ -491,26 +543,44 @@ class FillJobs:
 
         def call() -> Any:  # a proof it finds is checked in the same operation
             queries = session.fill_queries
-            reply = (queries.sledgehammer_at_command(target.host_index, subgoal, job.timeout_s, 1,
-                                                     job.provers, isar=True) if isar else
-                     queries.sledgehammer_at_command(target.host_index, subgoal, job.timeout_s, 1, job.provers))
-            return fill_checks.with_step_check(session, job, target, subgoal, reply, replacement_for, _classify_step)
+            reply = (
+                queries.sledgehammer_at_command(
+                    target.host_index, subgoal, job.timeout_s, 1, job.provers, isar=True
+                )
+                if isar
+                else queries.sledgehammer_at_command(
+                    target.host_index, subgoal, job.timeout_s, 1, job.provers
+                )
+            )
+            return fill_checks.with_step_check(
+                session, job, target, subgoal, reply, replacement_for, _classify_step
+            )
 
         t0 = time.time()
         watch = fill_memory.Watch(session)
         try:  # the lock, then the slot; both held until the thread ends
             fut: "asyncio.Future[Any]" = await session_ops.start_op(
-                session, watch.op(lambda: run_with_memory_hooks(call, session, self.host), living=True),
-                http_wait_at_s(job.timeout_s), take_slot)
+                session,
+                watch.op(lambda: run_with_memory_hooks(call, session, self.host), living=True),
+                http_wait_at_s(job.timeout_s),
+                take_slot,
+            )
         except (SlotWaitExpired, SessionBusyError) as exc:
             # nothing ran and no slot is held: only this step is skipped
             job.parked_reason, job.queue_position = None, -1
             parked = getattr(exc, "parked_reason", None)
             where = f"parked ({parked})" if parked else "queued"
             busy = isinstance(exc, SessionBusyError)
-            return StepResult(subgoal, OUTCOME_SKIPPED, reason=(
-                "session busy: another operation held it" if busy else f"max_total_s while {where}"),
-                cut_by=None if busy else CheckCause.MAX_TOTAL_S)
+            return StepResult(
+                subgoal,
+                OUTCOME_SKIPPED,
+                reason=(
+                    "session busy: another operation held it"
+                    if busy
+                    else f"max_total_s while {where}"
+                ),
+                cut_by=None if busy else CheckCause.MAX_TOTAL_S,
+            )
         except BaseException:  # the slot was taken but nothing started (executor shut down)
             if took and slots is not None:
                 await slots.release()
@@ -528,8 +598,9 @@ class FillJobs:
                 except PROVER_ENDED as exc:  # judged by the hooks: the session is gone
                     lost = exc
             reply, override = fut.result() if lost is None else (None, None)
-            job.peak_rss_bytes = max(job.peak_rss_bytes,
-                                     int(session.prover.sledgehammer_peak_bytes or 0))
+            job.peak_rss_bytes = max(
+                job.peak_rss_bytes, int(session.prover.sledgehammer_peak_bytes or 0)
+            )
         finally:
             if fut is not None and not fut.done():
                 # cancelled while the worker still runs the overlay: the slot
@@ -551,14 +622,27 @@ class FillJobs:
             job.helper_lost = not own and (not job.cancelled or job.helper_lost)  # only a helper
             memory = lost is not None and fill_memory.met_end(job, session, lost)
             verdict = lost.verdict if lost is not None else None
-            what = (verdict.why if verdict is not None
-                    else "its state became unknown (session_poisoned)")
+            what = (
+                verdict.why
+                if verdict is not None
+                else "its state became unknown (session_poisoned)"
+            )
             job.cancelled = True
-            job.error = job.error if memory and own else fill_stages.lost_session_text(
-                job, session, what, gateway_end=verdict is not None and verdict.gateway_end)
-            fill_ends.mark_stopped(job, StoppedBy.MEMORY_ERROR if memory else StoppedBy.SESSION_LOST)
-            said = ("session poisoned (state unknown; discarded)"
-                    if override == ERROR_KIND_SESSION_POISONED else f"the session ended: {what}")
+            job.error = (
+                job.error
+                if memory and own
+                else fill_stages.lost_session_text(
+                    job, session, what, gateway_end=verdict is not None and verdict.gateway_end
+                )
+            )
+            fill_ends.mark_stopped(
+                job, StoppedBy.MEMORY_ERROR if memory else StoppedBy.SESSION_LOST
+            )
+            said = (
+                "session poisoned (state unknown; discarded)"
+                if override == ERROR_KIND_SESSION_POISONED
+                else f"the session ended: {what}"
+            )
             return StepResult(subgoal, SH_ERROR, lines=[said], ms=ms)
         if (reply or {}).get("outdated"):  # not tried: no verdict, no goal count
             return StepResult(subgoal, OUTCOME_SKIPPED, ms=ms, reason=fill_stages.OUTDATED_REASON)

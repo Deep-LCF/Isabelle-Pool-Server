@@ -14,8 +14,9 @@ from .support import Api
 
 
 def _alive(port: int, token: Any) -> Any:
-    client = JavaGateway(gateway_parameters=GatewayParameters(port=port, auth_token=token,
-                                                              read_timeout=20))
+    client = JavaGateway(
+        gateway_parameters=GatewayParameters(port=port, auth_token=token, read_timeout=20)
+    )
     try:
         return client.jvm.repl.ReplBackendGateway.alive()
     finally:
@@ -32,9 +33,11 @@ def test_only_the_token_opens_the_gateway(own_gateway: Callable[..., Any]) -> No
         _alive(port, None)
     with pytest.raises(Exception) as wrong:
         _alive(port, "not-the-token")
-    print(f"\nno token -> {type(no_token.value).__name__}; wrong token -> {type(wrong.value).__name__}")
-    args = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True,
-                          check=True).stdout
+    print(
+        f"\nno token -> {type(no_token.value).__name__}; "
+        f"wrong token -> {type(wrong.value).__name__}"
+    )
+    args = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True, check=True).stdout
     assert token not in args
     assert gw.gateway.jvm.repl.ReplBackendGateway.alive() is True  # still serves its owner
 
@@ -42,15 +45,26 @@ def test_only_the_token_opens_the_gateway(own_gateway: Callable[..., Any]) -> No
 def _start_bare(stdin_text: str) -> "subprocess.CompletedProcess[str]":
     from server.app.core.isabelle_env import child_env  # pylint: disable=import-outside-toplevel
     from server.app.gateway.repl_backend_gateway import (  # pylint: disable=import-outside-toplevel
-        isabelle_executable, repl_gateway_path)
+        isabelle_executable,
+        repl_gateway_path,
+    )
 
-    return subprocess.run([str(isabelle_executable), "scala", str(repl_gateway_path)],
-                          env=child_env(), input=stdin_text, capture_output=True, text=True,
-                          timeout=300, check=False)
+    return subprocess.run(
+        [str(isabelle_executable), "scala", str(repl_gateway_path)],
+        env=child_env(),
+        input=stdin_text,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
 
 
-@pytest.mark.parametrize("stdin_text", ["", "not json\n", '{"settings": {}}\n'],
-                         ids=["no message", "malformed", "no token"])
+@pytest.mark.parametrize(
+    "stdin_text",
+    ["", "not json\n", '{"settings": {}}\n'],
+    ids=["no message", "malformed", "no token"],
+)
 def test_the_jvm_refuses_to_start_without_a_token(stdin_text: str) -> None:
     """REPL-34: the token arrives on stdin; with none, or a bad message, the JVM refuses."""
     proc = _start_bare(stdin_text)

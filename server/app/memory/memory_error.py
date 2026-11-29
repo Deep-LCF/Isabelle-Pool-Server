@@ -19,8 +19,8 @@ other session is marked, and the same session's next call runs as any call does.
 from __future__ import annotations
 
 import asyncio
-import time
 import dataclasses
+import time
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from server.app.core.logging import get_logger
@@ -70,8 +70,9 @@ def step_undone(session: Any, out: Any, verdict: Any, since: Optional[float] = N
     return Reading(got.line, State.ROLLED_BACK if gone else State.UNCHANGED)
 
 
-def load_undone(session: Any, out: Any, report: Optional[Dict[str, Any]],
-                since: Optional[float] = None) -> Reading:
+def load_undone(
+    session: Any, out: Any, report: Optional[Dict[str, Any]], since: Optional[float] = None
+) -> Reading:
     """In a document load's operation: a failed load whose prover printed Poly/ML's out-of-store
     line since ``since`` resets the document (a load cannot be rolled back); returns the line,
     else no line (``unread`` when the record could not be read)."""
@@ -115,15 +116,25 @@ def probe_facts(session: Any) -> Dict[str, Any]:
     # each reading's own time
     heap_age = age(prover.heap_sampled_at) if prover is not None else None
     rss_age = age(prover.rss_sampled_at) if prover is not None else None
-    return {"heap_mb": prover.heap_mb if prover is not None and heap_age is not None else None,
-            "probe_age_s": heap_age,
-            "rss_mb": prover.rss_mb if prover is not None and rss_age is not None else None,
-            "rss_age_s": rss_age, "check": MEMORY_CHECK}
+    return {
+        "heap_mb": prover.heap_mb if prover is not None and heap_age is not None else None,
+        "probe_age_s": heap_age,
+        "rss_mb": prover.rss_mb if prover is not None and rss_age is not None else None,
+        "rss_age_s": rss_age,
+        "check": MEMORY_CHECK,
+    }
 
 
-async def failed(manager: "HookHost", *, what: str, state: State, error_text: Optional[str],
-                 scope_hint: Optional[str] = None, session: Any = None,
-                 retry: Optional[Retry] = None) -> MemoryPressure:
+async def failed(
+    manager: "HookHost",
+    *,
+    what: str,
+    state: State,
+    error_text: Optional[str],
+    scope_hint: Optional[str] = None,
+    session: Any = None,
+    retry: Optional[Retry] = None,
+) -> MemoryPressure:
     """The 503 for a call whose own work ran out of memory (its text already undone, as
     ``state`` says), with the memory facts read now and which memory ran out
     (``memory_scope``, ``prover_judge.scope_of``). Only this call is affected."""
@@ -135,9 +146,17 @@ async def failed(manager: "HookHost", *, what: str, state: State, error_text: Op
         await asyncio.to_thread(refresh_memory, session)
     facts.update(held or probe_facts(session))
     line = ((error_text or "").strip().splitlines() or ["out of store"])[0][:300]
-    logger.warning("memory error: %s ran out of memory (%s); scope=%s tier=%s", what,
-                   line, facts["memory_scope"], facts.get("state"))
+    logger.warning(
+        "memory error: %s ran out of memory (%s); scope=%s tier=%s",
+        what,
+        line,
+        facts["memory_scope"],
+        facts.get("state"),
+    )
     head = f"{what} ran out of memory: {line}"
     return MemoryPressure(
         f"{head}; {UNDONE[state]}; this is no verdict on the text. {LOCAL_TEXT}. {UNKNOWN_TEXT}",
-        facts=facts, state=state, retry=retry)
+        facts=facts,
+        state=state,
+        retry=retry,
+    )

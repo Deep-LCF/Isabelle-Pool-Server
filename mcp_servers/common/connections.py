@@ -61,8 +61,8 @@ of the pool may change); the drop runs at the next safe point: a loop callback, 
 Idle release: a connection with no tool call for ``idle_s``
 seconds (``ISABELLE_MCP_IDLE_RELEASE_S`` / ``ISABELLE_MCP_LSP_IDLE_RELEASE_S``; default 0, off,
 until a soft release with resume replaces it) is released through the
-same path as ``on_end``, by a timer task of the MCP process itself (``Connections._tick``, started by the
-first call; no FastMCP attribute). The tool guard counts the calls in flight (``begin`` /
+same path as ``on_end``, by a timer task of the MCP process itself (``Connections._tick``, started
+by the first call; no FastMCP attribute). The tool guard counts the calls in flight (``begin`` /
 ``end``), so a connection is idle only while none runs. Its handle stays: the next call it makes
 gets the notice (``end`` returns it) that its sessions were released and that the call started
 fresh.
@@ -103,7 +103,8 @@ _RUN: ContextVar[Optional[Set[Any]]] = ContextVar("ips_mcp_session_run", default
 # set while ``run_stdio`` serves: the end of the run is the end of the process, which then also
 # releases what it holds for every connection (``Connections.end_shared``)
 _PROCESS_END: ContextVar[Optional[Callable[[], Awaitable[Any]]]] = ContextVar(
-    "ips_mcp_process_end", default=None)
+    "ips_mcp_process_end", default=None
+)
 # the end releases running now (``_end``): a SIGTERM waits for them within its budget
 _ENDING: Set["asyncio.Future[None]"] = set()
 # the sessions whose close ``close_when_free`` is offering again (session id -> loop time)
@@ -122,8 +123,18 @@ class Conn:  # pylint: disable=too-few-public-methods
     connection (bindings or current theory, registry entries, the memory-failure streak) is
     keyed by it. It refers to the MCP session object only weakly."""
 
-    __slots__ = ("label", "loop", "ended", "finalizer", "session_ref", "last_call", "active",
-                 "idle_done", "notice", "__weakref__")
+    __slots__ = (
+        "label",
+        "loop",
+        "ended",
+        "finalizer",
+        "session_ref",
+        "last_call",
+        "active",
+        "idle_done",
+        "notice",
+        "__weakref__",
+    )
 
     def __init__(self, label: str, now: float) -> None:
         self.label = label
@@ -153,9 +164,16 @@ class Connections:
     process holds for every connection (the LSP's warm scratch pool): only when the process
     ends (under stdio; at a streamable-HTTP app's shutdown)."""
 
-    def __init__(self, release: Release, forget: Forget, *, idle_s: float = 0.0,
-                 setting: str = "", hint: str = "",
-                 release_shared: Optional[Callable[[], Awaitable[Any]]] = None) -> None:
+    def __init__(
+        self,
+        release: Release,
+        forget: Forget,
+        *,
+        idle_s: float = 0.0,
+        setting: str = "",
+        hint: str = "",
+        release_shared: Optional[Callable[[], Awaitable[Any]]] = None,
+    ) -> None:
         self._release = release
         self._forget = forget
         self._release_shared = release_shared
@@ -286,8 +304,9 @@ class Connections:
                 self._tasks.add(task)
                 task.add_done_callback(self._tasks.discard)
             else:
-                self._drop(conn, "its MCP session object was collected while no event loop "
-                                 "of its own ran")
+                self._drop(
+                    conn, "its MCP session object was collected while no event loop of its own ran"
+                )
 
     async def _release_orphan(self, conn: Conn) -> None:
         done = False
@@ -324,8 +343,11 @@ class Connections:
         if self.idle_s <= 0:
             return []
         now = self.clock() if now is None else now
-        return [c for c in self.all() if c.active == 0 and not c.idle_done
-                and now - c.last_call >= self.idle_s]
+        return [
+            c
+            for c in self.all()
+            if c.active == 0 and not c.idle_done and now - c.last_call >= self.idle_s
+        ]
 
     async def release_idle(self, now: Optional[float] = None) -> List[Conn]:
         """Release what each idle connection holds (the ``on_end`` path, its handle kept) and
@@ -344,16 +366,22 @@ class Connections:
             if what:
                 conn.notice = self.notice(idle_for, list(what))
                 released.append(conn)
-                log.info("MCP connection %s made no call for %d s: released %s", conn.label,
-                         round(idle_for), what)
+                log.info(
+                    "MCP connection %s made no call for %d s: released %s",
+                    conn.label,
+                    round(idle_for),
+                    what,
+                )
         return released
 
     def notice(self, idle_for: float, what: List[str]) -> str:
         """What the caller is told on its next call after an idle release."""
         setting = f" ({self.setting} = {self.idle_s:g} s)" if self.setting else ""
-        return (f"This connection made no call for {round(idle_for)} s{setting}, so the MCP "
-                f"released what it held on the prover server: {'; '.join(what)}. This call "
-                f"started fresh." + (f" {self.hint}" if self.hint else ""))
+        return (
+            f"This connection made no call for {round(idle_for)} s{setting}, so the MCP "
+            f"released what it held on the prover server: {'; '.join(what)}. This call "
+            f"started fresh." + (f" {self.hint}" if self.hint else "")
+        )
 
     def period(self) -> float:
         """How often the timer looks for idle connections."""
@@ -383,9 +411,14 @@ class Connections:
         for row in rows:
             row.setdefault("why", why)
         if rows:
-            log.warning("MCP connection %s ended without on_end (%s): %d session(s) left to "
-                        "the server's lease reaper: %s", conn.label, why, len(rows),
-                        [r.get("session_id") for r in rows])
+            log.warning(
+                "MCP connection %s ended without on_end (%s): %d session(s) left to "
+                "the server's lease reaper: %s",
+                conn.label,
+                why,
+                len(rows),
+                [r.get("session_id") for r in rows],
+            )
         self.residue.extend(rows)
         self.forget_key(conn)
 
@@ -398,8 +431,9 @@ def note_connection(key: Any) -> None:
         keys.add(key)
 
 
-def release_on_end(server: Any, on_end: Callable[[Any], Awaitable[Any]],
-                   budget_s: Optional[float] = None) -> None:
+def release_on_end(
+    server: Any, on_end: Callable[[Any], Awaitable[Any]], budget_s: Optional[float] = None
+) -> None:
     """Wrap ``server.run`` (the low-level server of a FastMCP) so that each MCP session's keys
     are handed to ``on_end`` once the session ends; installed once per server object."""
     run = server.run
@@ -414,15 +448,20 @@ def release_on_end(server: Any, on_end: Callable[[Any], Awaitable[Any]],
             return await run(*args, **kwargs)
         finally:
             _RUN.reset(token)
-            await _end(keys, on_end, END_BUDGET_S if budget_s is None else budget_s,
-                       _PROCESS_END.get())
+            await _end(
+                keys, on_end, END_BUDGET_S if budget_s is None else budget_s, _PROCESS_END.get()
+            )
 
     wrapped.releases_on_end = True  # type: ignore[attr-defined]
     server.run = wrapped
 
 
-async def _end(keys: Set[Any], on_end: Callable[[Any], Awaitable[Any]], budget_s: float,
-               process_end: Optional[Callable[[], Awaitable[Any]]] = None) -> None:
+async def _end(
+    keys: Set[Any],
+    on_end: Callable[[Any], Awaitable[Any]],
+    budget_s: float,
+    process_end: Optional[Callable[[], Awaitable[Any]]] = None,
+) -> None:
     """Release each key of the ended run and, when the run was the process's own (stdio),
     what the process holds for every connection: all at once."""
     if not keys and process_end is None:
@@ -441,20 +480,24 @@ async def _end(keys: Set[Any], on_end: Callable[[Any], Awaitable[Any]], budget_s
         # runs
         with anyio.CancelScope(shield=True):
             with anyio.move_on_after(budget_s):
-                await asyncio.gather(*(one(key) for key in list(keys)),
-                                     *([process_end()] if process_end is not None else []))
+                await asyncio.gather(
+                    *(one(key) for key in list(keys)),
+                    *([process_end()] if process_end is not None else []),
+                )
     finally:
         _ENDING.discard(done)
         done.set_result(None)
     keys.clear()
 
 
-LEFT_TO_REAPER = ("stays leased until the server's lease reaper (ISABELLE_MAX_LEASE_AGE after "
-                  "its last use)")
+LEFT_TO_REAPER = (
+    "stays leased until the server's lease reaper (ISABELLE_MAX_LEASE_AGE after its last use)"
+)
 
 
-async def close_when_free(client: Any, session_id: str, lease_id: Optional[str],
-                          budget_s: float = END_BUDGET_S) -> bool:
+async def close_when_free(
+    client: Any, session_id: str, lease_id: Optional[str], budget_s: float = END_BUDGET_S
+) -> bool:
     """Close a session the server refused to release because an operation still runs on it
     (409): offer the close again, every ``CLOSE_SOON_S`` for the first ``CLOSE_SOON_FOR_S``
     (a stdio client ends the process seconds after it closes stdin), then every
@@ -468,8 +511,12 @@ async def close_when_free(client: Any, session_id: str, lease_id: Optional[str],
         while True:
             now = loop.time()
             if now >= end:
-                log.warning("session %s is still busy after %g s: it %s", session_id, budget_s,
-                            LEFT_TO_REAPER)
+                log.warning(
+                    "session %s is still busy after %g s: it %s",
+                    session_id,
+                    budget_s,
+                    LEFT_TO_REAPER,
+                )
                 return False
             every = CLOSE_SOON_S if now - start < CLOSE_SOON_FOR_S else RETRY_EVERY_S
             await asyncio.sleep(min(every, RETRY_EVERY_S, end - now))
@@ -484,8 +531,11 @@ async def close_when_free(client: Any, session_id: str, lease_id: Optional[str],
             except Exception:  # pylint: disable=broad-exception-caught  # the server is away
                 return False
     except asyncio.CancelledError:
-        log.warning("the close of busy session %s was cut (the MCP process ends): it %s",
-                    session_id, LEFT_TO_REAPER)
+        log.warning(
+            "the close of busy session %s was cut (the MCP process ends): it %s",
+            session_id,
+            LEFT_TO_REAPER,
+        )
         raise
     finally:
         BUSY_CLOSING.pop(session_id, None)
@@ -522,8 +572,12 @@ def run_http(mcp: Any, connections: Connections) -> None:
 async def _serve_http(mcp: Any, connections: Connections) -> None:
     import uvicorn  # pylint: disable=import-outside-toplevel
 
-    config = uvicorn.Config(http_app(mcp, connections), host=mcp.settings.host,
-                            port=mcp.settings.port, log_level=mcp.settings.log_level.lower())
+    config = uvicorn.Config(
+        http_app(mcp, connections),
+        host=mcp.settings.host,
+        port=mcp.settings.port,
+        log_level=mcp.settings.log_level.lower(),
+    )
     await uvicorn.Server(config).serve()
 
 
@@ -551,8 +605,11 @@ async def _serve_stdio(mcp: Any, connections: Connections) -> None:
                 pass
 
 
-def on_sigterm(loop: asyncio.AbstractEventLoop, release_all: Callable[[], Awaitable[Any]],
-               exit_now: Callable[[], None]) -> bool:
+def on_sigterm(
+    loop: asyncio.AbstractEventLoop,
+    release_all: Callable[[], Awaitable[Any]],
+    exit_now: Callable[[], None],
+) -> bool:
     """Install the SIGTERM handler: release (``terminate``), then ``exit_now``. False where the
     platform offers none (Windows): a SIGTERM then ends the process at once, as before."""
     started: List["asyncio.Task[Any]"] = []
@@ -569,8 +626,11 @@ def on_sigterm(loop: asyncio.AbstractEventLoop, release_all: Callable[[], Awaita
     return True
 
 
-async def terminate(release_all: Callable[[], Awaitable[Any]], exit_now: Callable[[], None],
-                    budget_s: Optional[float] = None) -> None:
+async def terminate(
+    release_all: Callable[[], Awaitable[Any]],
+    exit_now: Callable[[], None],
+    budget_s: Optional[float] = None,
+) -> None:
     """A SIGTERM came: release what no end has released yet, and give the end releases already
     running (a closed stdin) the rest of the budget (``TERM_BUDGET_S``); then name each session
     still busy, which stays leased until the server's lease reaper, and end the process."""
@@ -583,13 +643,17 @@ async def terminate(release_all: Callable[[], Awaitable[Any]], exit_now: Callabl
         if pending:
             await asyncio.wait(pending)
     for session_id in sorted(BUSY_CLOSING):  # an end release's close, not yet accepted
-        log.warning("the MCP ends on SIGTERM while session %s is still busy: it %s", session_id,
-                    LEFT_TO_REAPER)
+        log.warning(
+            "the MCP ends on SIGTERM while session %s is still busy: it %s",
+            session_id,
+            LEFT_TO_REAPER,
+        )
     exit_now()
 
 
 def _exit_by_sigterm(loop: asyncio.AbstractEventLoop) -> Callable[[], None]:
     """End the process as the SIGTERM would have without the handler."""
+
     def exit_now() -> None:
         try:
             loop.remove_signal_handler(signal.SIGTERM)
@@ -597,4 +661,5 @@ def _exit_by_sigterm(loop: asyncio.AbstractEventLoop) -> Callable[[], None]:
             pass
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
         os.kill(os.getpid(), signal.SIGTERM)
+
     return exit_now

@@ -24,6 +24,7 @@ Scratch sessions (for multi_attempt / run_code) are leased sessions keyed by
 context (task_group, heap_session, imports, field), kept warm and reused — each
 use is a load_document reset, so candidates never pollute each other (scratch.py).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -67,11 +68,17 @@ def _busy_refusal(exc: httpx.HTTPStatusError) -> Optional[Dict[str, Any]]:
         body = exc.response.json()
     except Exception:  # pylint: disable=broad-exception-caught
         body = {}
-    return {"error": body.get("error", "session_busy"),
-            "detail": body.get("detail", "the session is busy"), "state": "unchanged",
-            "retry": "after_seconds", "retry_after_s": body.get("retry_after_s", 5),
-            "advice": ["The session is still running an operation; nothing was closed: call "
-                       "isabelle_close again in a few seconds."]}
+    return {
+        "error": body.get("error", "session_busy"),
+        "detail": body.get("detail", "the session is busy"),
+        "state": "unchanged",
+        "retry": "after_seconds",
+        "retry_after_s": body.get("retry_after_s", 5),
+        "advice": [
+            "The session is still running an operation; nothing was closed: call "
+            "isabelle_close again in a few seconds."
+        ],
+    }
 
 
 FILL_TERMINAL = ("done", "cancelled", "error")  # a fill job in these states runs no more steps
@@ -100,23 +107,39 @@ def fill_owns_document(body: Dict[str, Any], why: str) -> Dict[str, Any]:
     """The answer of a read the fill job refused: the session holds the job's
     text, not the file, so nothing was read; the caller contract's fields, with the job's pass.
     A job that is stopping is ending: no "stop it" advice."""
-    poll = ("The job is ending (it is being stopped): poll isabelle_fill_status(file_path) until "
-            "it is over" if body.get("stopping") else
-            "Poll isabelle_fill_status(file_path) until the job ends (or stop it with "
-            "isabelle_fill_cancel(file_path))")
-    return {"error": "fill_in_flight", "detail": f"{why}; this call shows nothing of it",
-            "state": "unchanged", "retry": "after_seconds", "retry_after_s": 5,
-            "fill": {k: body.get(k) for k in ("status", "pass", "done", "n", "stopping")},
-            "advice": [f"{poll}, then repeat this call; isabelle_diagnostic_messages(file_path) "
-                       "still shows the file's own diagnostics."]}
+    poll = (
+        "The job is ending (it is being stopped): poll isabelle_fill_status(file_path) until "
+        "it is over"
+        if body.get("stopping")
+        else "Poll isabelle_fill_status(file_path) until the job ends (or stop it with "
+        "isabelle_fill_cancel(file_path))"
+    )
+    return {
+        "error": "fill_in_flight",
+        "detail": f"{why}; this call shows nothing of it",
+        "state": "unchanged",
+        "retry": "after_seconds",
+        "retry_after_s": 5,
+        "fill": {k: body.get(k) for k in ("status", "pass", "done", "n", "stopping")},
+        "advice": [
+            f"{poll}, then repeat this call; isabelle_diagnostic_messages(file_path) "
+            "still shows the file's own diagnostics."
+        ],
+    }
 
 
-SPLIT_PASS = ("the file's fill job runs its split pass (pass 2): the file's session holds the "
-              "job's own text (its pass-1 patch with the split skeletons), not the file")
-FINAL_PASS = ("the file's fill job runs its final check of patched_text (pass 2): the file's "
-              "session holds patched_text, the job's own text, not the file")
-NO_PASS = ("the file's fill job runs, and its status does not say which pass: the file's session "
-           "may hold the job's own text (its split pass or its final check), not the file")
+SPLIT_PASS = (
+    "the file's fill job runs its split pass (pass 2): the file's session holds the "
+    "job's own text (its pass-1 patch with the split skeletons), not the file"
+)
+FINAL_PASS = (
+    "the file's fill job runs its final check of patched_text (pass 2): the file's "
+    "session holds patched_text, the job's own text, not the file"
+)
+NO_PASS = (
+    "the file's fill job runs, and its status does not say which pass: the file's session "
+    "may hold the job's own text (its split pass or its final check), not the file"
+)
 
 
 def _not_pass_one(body: Dict[str, Any]) -> str:
@@ -131,15 +154,22 @@ def fill_ended_during_read(body: Dict[str, Any]) -> Dict[str, Any]:
     """The answer of a read during which the file's fill job ended: the session may then
     have held the job's own text, so nothing is shown, and the read is not repeated for the
     caller; the binding forgot the document, so the caller's next call loads the file first."""
-    return {"error": "fill_ended_during_call",
-            "detail": ("the file's fill job ended while this call read the file's session, which "
-                       "may then have held the job's own text, not the file; this call shows "
-                       "nothing of it"),
-            "state": "unchanged", "retry": "safe",
-            "fill": {k: body.get(k) for k in ("status", "pass", "done", "n")},
-            "advice": ["The MCP does not repeat the read for you. Your next call on the file "
-                       "loads the file first and reads it; isabelle_fill_status(file_path) "
-                       "shows the job's results."]}
+    return {
+        "error": "fill_ended_during_call",
+        "detail": (
+            "the file's fill job ended while this call read the file's session, which "
+            "may then have held the job's own text, not the file; this call shows "
+            "nothing of it"
+        ),
+        "state": "unchanged",
+        "retry": "safe",
+        "fill": {k: body.get(k) for k in ("status", "pass", "done", "n")},
+        "advice": [
+            "The MCP does not repeat the read for you. Your next call on the file "
+            "loads the file first and reads it; isabelle_fill_status(file_path) "
+            "shows the job's results."
+        ],
+    }
 
 
 def _released_text(binding: "FileBinding") -> str:
@@ -181,17 +211,24 @@ class LspPool(GymPool):
         self._init_client(Config.GYM_URL, Config.HTTP_TIMEOUT, Config.SERVER_UDS)
         self._bindings: Dict[Tuple[Any, str], FileBinding] = {}  # (connection, canonical path)
         self._bindings_lock = asyncio.Lock()
-        self._creating: Dict[Tuple[Any, str], asyncio.Future] = {}  # in-flight creations (single-flight)
+        self._creating: Dict[
+            Tuple[Any, str], asyncio.Future
+        ] = {}  # in-flight creations (single-flight)
         self.scratch = ScratchPool(self)  # the warm scratch pool (scratch.py)
         # The callers' connections, each a handle that holds its MCP session object only weakly:
         # no record here keeps a session object alive; one collected without on_end is
         # released (or, without its loop, dropped and recorded as residue).
         self.connections = Connections(
-            self.release_connection, self.forget_connection, idle_s=Config.IDLE_RELEASE_S,
+            self.release_connection,
+            self.forget_connection,
+            idle_s=Config.IDLE_RELEASE_S,
             setting="ISABELLE_MCP_LSP_IDLE_RELEASE_S",
-            hint=("A file call opens its file again on a new session; call isabelle_open first "
-                  "to choose its task_group or heap_session again."),
-            release_shared=self.scratch.end_scratch)  # the warm scratch pool, at a stdio end
+            hint=(
+                "A file call opens its file again on a new session; call isabelle_open first "
+                "to choose its task_group or heap_session again."
+            ),
+            release_shared=self.scratch.end_scratch,
+        )  # the warm scratch pool, at a stdio end
         self._default_conn = self.connections.default  # a call without ctx (direct calls, tests)
         # What this process holds on the server (bindings + scratch; session and
         # lease kept here, never shown to the agent).
@@ -232,8 +269,9 @@ class LspPool(GymPool):
 
     async def _end_binding(self, binding: FileBinding) -> None:
         """Release (or destroy) one ended connection's file session; busy: close it when free."""
-        refused = await (self._safe_destroy(binding) if Config.CLOSE_DESTROYS
-                         else self._safe_release(binding))
+        refused = await (
+            self._safe_destroy(binding) if Config.CLOSE_DESTROYS else self._safe_release(binding)
+        )
         if refused is not None:  # busy: an operation it started still runs server-side
             self.registry.unregister(binding.session_id)
             await close_when_free(await self.client(), binding.session_id, binding.lease_id)
@@ -245,16 +283,26 @@ class LspPool(GymPool):
         held = [self._bindings.pop(k) for k in keys]
         for key in [k for k in self._creating if k[0] is conn]:
             self._creating.pop(key, None)
-        rows = [{"session_id": b.session_id, "kind": KIND_BINDING, "for": b.file_path}
-                for b in held if not b.lost]
+        rows = [
+            {"session_id": b.session_id, "kind": KIND_BINDING, "for": b.file_path}
+            for b in held
+            if not b.lost
+        ]
         seen = {b.session_id for b in held}
-        rows += [{"session_id": e.session_id, "kind": e.kind, "for": e.label}
-                 for e in self.registry.drop_owner(conn) if e.session_id not in seen]
+        rows += [
+            {"session_id": e.session_id, "kind": e.kind, "for": e.label}
+            for e in self.registry.drop_owner(conn)
+            if e.session_id not in seen
+        ]
         return rows
 
     async def _create_binding(
-        self, canon: str, task_group: Optional[str], heap_session: Optional[str],
-        label: Optional[str], conn: Any,
+        self,
+        canon: str,
+        task_group: Optional[str],
+        heap_session: Optional[str],
+        label: Optional[str],
+        conn: Any,
     ) -> FileBinding:
         # Check the path BEFORE acquiring anything: without it only the later sync() would notice a
         # missing file, so a binding created for any path would pin a leased session
@@ -296,8 +344,12 @@ class LspPool(GymPool):
         # The field: the server's suggestion for the dotted imports when
         # Config.FIELD_FROM_IMPORTS is on, else the LSP's default (field_for).
         resp = await c.acquire_session(
-            theories=imports, field=field_for(suggested), reuse_dirty=False,
-            task_group=group, heap_session=heap_session, label=label or canon,
+            theories=imports,
+            field=field_for(suggested),
+            reuse_dirty=False,
+            task_group=group,
+            heap_session=heap_session,
+            label=label or canon,
         )
         binding = FileBinding(
             file_path=canon,
@@ -334,8 +386,12 @@ class LspPool(GymPool):
         return binding
 
     async def get_binding(
-        self, file_path: str, task_group: Optional[str] = None,
-        heap_session: Optional[str] = None, label: Optional[str] = None, ctx: Any = None,
+        self,
+        file_path: str,
+        task_group: Optional[str] = None,
+        heap_session: Optional[str] = None,
+        label: Optional[str] = None,
+        ctx: Any = None,
     ) -> FileBinding:
         """The caller's binding for a file; AUTO-OPENS with defaults on first use.
 
@@ -403,8 +459,11 @@ class LspPool(GymPool):
             c = await self.client()
             try:
                 result = await c.load_document(
-                    binding.session_id, text, report=True,
-                    timeout=Config.LOAD_TIMEOUT, lease_id=binding.lease_id,
+                    binding.session_id,
+                    text,
+                    report=True,
+                    timeout=Config.LOAD_TIMEOUT,
+                    lease_id=binding.lease_id,
                 )
             except BaseException as e:
                 if is_lost(e):  # gone, or discarded with its prover
@@ -438,7 +497,8 @@ class LspPool(GymPool):
         job, or no session, which the next load reports as ``session_gone``)."""
         try:
             return await (await self.client()).fill_status(
-                binding.session_id, lease_id=binding.lease_id)
+                binding.session_id, lease_id=binding.lease_id
+            )
         except httpx.HTTPStatusError as e:
             if e.response is None or e.response.status_code not in (404, 410):
                 raise
@@ -469,7 +529,9 @@ class LspPool(GymPool):
             return out
         after = await self._job_status(binding)
         if not _job_over(after):
-            return out if after.get("pass") == 1 else fill_owns_document(after, _not_pass_one(after))
+            return (
+                out if after.get("pass") == 1 else fill_owns_document(after, _not_pass_one(after))
+            )
         binding.forget_document()  # it ended during the read: the next call loads the file
         return fill_ended_during_read(after)
 
@@ -499,8 +561,9 @@ class LspPool(GymPool):
     async def close_binding(self, file_path: str, destroy: bool = False, ctx: Any = None) -> bool:
         return bool((await self.close_binding_reported(file_path, destroy, ctx))["closed"])
 
-    async def close_binding_reported(self, file_path: str, destroy: bool = False,
-                                     ctx: Any = None) -> Dict[str, Any]:
+    async def close_binding_reported(
+        self, file_path: str, destroy: bool = False, ctx: Any = None
+    ) -> Dict[str, Any]:
         """Close or release the caller's session for the file and say what happened: a session
         still busy is not closed and stays bound (it would stay leased until the reaper)."""
         key = (self.conn_key(ctx), canonical_path(file_path))
@@ -523,9 +586,15 @@ class LspPool(GymPool):
         connection's files are never touched (releasing them would end its session and fill
         job)."""
         conn = self.conn_key(ctx)
-        idle = {e.session_id for e in self.registry.idle(
-            conn, min_idle_s=max_idle_s, now=time.time(), kinds=(KIND_BINDING,))}
-        paths = [p for (c, p), b in list(self._bindings.items()) if c is conn and b.session_id in idle]
+        idle = {
+            e.session_id
+            for e in self.registry.idle(
+                conn, min_idle_s=max_idle_s, now=time.time(), kinds=(KIND_BINDING,)
+            )
+        }
+        paths = [
+            p for (c, p), b in list(self._bindings.items()) if c is conn and b.session_id in idle
+        ]
         released = []
         for path in paths:
             if await self.close_binding(path, destroy=False, ctx=ctx):

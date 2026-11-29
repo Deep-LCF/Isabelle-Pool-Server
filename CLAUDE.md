@@ -185,27 +185,34 @@ export PYTHONPATH="$PWD:${PYTHONPATH:-}"
 isabelle scala_build        # after changes under server/repl/src/, then restart the server
 ```
 
-**Python linting & formatting (dev dependencies):**
+**Python linting & formatting (dev dependencies):** ruff formats and lints the Python files
+(`[tool.ruff]` in `pyproject.toml`: 100 columns; what the lint checks is its `select`); it replaces
+black and isort.
 ```bash
+ruff format                       # Format (line-length=100); `ruff format --check` only reports
+ruff check                        # Lint (the import order, the line length, ...); --fix sorts imports
 pylint server client mcp_servers  # Lint (ignores venv, import-error, line-too-long)
-black server client mcp_servers   # Format (line-length=88)
-isort server client mcp_servers   # Sort imports (profile=black)
 mypy server client mcp_servers    # Type check (strict=true, disable import-untyped)
 ```
+`git blame` on GitHub skips the reformatting commits listed in `.git-blame-ignore-revs`; locally,
+once per clone: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
 **CI and pre-commit:** `.github/workflows/ci.yml` runs on every push and pull request, on
 `ubuntu-latest` with Python 3.11 and 3.12: the dev install (`pip install -e ".[mcp,dev]" -e ./client`),
-the unit suite (`python -m pytest -q -p no:cacheprovider --ignore=tests/live`) and `lint-imports`. No
-Isabelle, no Docker, no secrets: the unit suite fakes the backend, and the `/proc` tests run natively
-on the Linux runner; the live layer stays local. `.pre-commit-config.yaml` holds the fast checks:
-`lint-imports`, the repository gates (`tests/repo/`, a few seconds) and the YAML, TOML, merge-conflict
-and large-file checks of `pre-commit-hooks`; no hook rewrites a file. Its local hooks run in the
-environment pre-commit is started from (the dev install; on the host, `IsabelleGym`):
+the unit suite (`python -m pytest -q -p no:cacheprovider --ignore=tests/live`), `lint-imports`,
+`ruff format --check` and `ruff check`. No Isabelle, no Docker, no secrets: the unit suite fakes the
+backend, and the `/proc` tests run natively on the Linux runner; the live layer stays local.
+`.pre-commit-config.yaml` holds the fast checks: `lint-imports`, the repository gates (`tests/repo/`,
+a few seconds), ruff's `ruff-check` and `ruff-format` (the dev pin's version) and the YAML, TOML,
+merge-conflict, large-file, trailing-whitespace and end-of-file checks of `pre-commit-hooks`.
+`ruff-format`, `trailing-whitespace` and `end-of-file-fixer` rewrite a file they find wrong: commit
+again after they did. Its local hooks run in the environment pre-commit is started from (the dev
+install; on the host, `IsabelleGym`):
 ```bash
 pre-commit install            # once per clone: the checks run on every git commit
 pre-commit run --all-files    # the whole tree
 ```
-The format and type checks join both as steps and hooks of their own when they exist.
+The type check joins both as a step and a hook of its own when it exists.
 
 **Tests** (`tests/`, about 2800 unit tests, no Isabelle needed — they stub the backend/HTTP layer).
 They are organised by component (round 8, 2026-11-28): `tests/<component>/` holds the tests of
@@ -540,7 +547,7 @@ Session caching can be enabled to reuse initialized sessions for the same import
 **pip install -e . fails with dependency issues**
 - Ensure pip is upgraded: pip install --upgrade pip.
 - Runtime deps (pyproject.toml): fastapi[standard] (brings uvicorn, httpx, watchfiles), py4j, prometheus-client, prometheus-fastapi-instrumentator, psutil (>=7.2.2,<8; the process trees), pydantic-settings (>=2.14,<3).
-- Extras: `mcp` (`mcp>=1.14.1,<2` — mcp 2.0 removed `mcp.server.fastmcp`; older versions do not pass `Optional[Context]` to a tool, MCP-2), `dev` (pytest, black, isort, pylint, mypy, pre-commit).
+- Extras: `mcp` (`mcp>=1.14.1,<2` — mcp 2.0 removed `mcp.server.fastmcp`; older versions do not pass `Optional[Context]` to a tool, MCP-2), `dev` (pytest, ruff, pylint, mypy, pre-commit).
 
 ## File Structure Summary
 

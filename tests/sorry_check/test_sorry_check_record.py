@@ -48,9 +48,13 @@ def all_ml() -> str:
     """The text of every ML file a session loads (init.thy's list)."""
     return "\n".join(f.read_text(encoding="utf-8") for f in ml_files())
 
+
 PLAIN, PARALLEL, WORKER = "plain", "parallel", "parallel, check in a worker"
 MODES = (PLAIN, PARALLEL, WORKER)
-_LINE = re.compile(r"^CASE (mode|row|wrap checked|wrap|lemma|checked|hammer|del|statement) (.*) \[([^\]]*)\] => (.*)$")
+_LINE = re.compile(
+    r"^CASE (mode|row|wrap checked|wrap|lemma|checked|hammer|del|statement) "
+    r"(.*) \[([^\]]*)\] => (.*)$"
+)
 
 
 def record() -> Dict[Tuple[str, str], Dict[str, str]]:
@@ -75,14 +79,20 @@ CLEAN = "checked=1 | skip_proof=0"
 
 
 def rests(*names: str) -> str:
-    return " | ".join(["checked=1 | skip_proof=1 | oracle=skip_proof"] + [f"rests_on={n}" for n in names])
+    return " | ".join(
+        ["checked=1 | skip_proof=1 | oracle=skip_proof"] + [f"rests_on={n}" for n in names]
+    )
 
 
 #: the failed-proof cases: no document without parallel proofs (it stops at the failed proof)
 FAILED_AT = {
     "a found proof that does not close its goal": None,  # the row's own text fails, not the host
-    "the found proof uses a fact whose proof failed": "Failed to apply initial proof method (line 8):",
-    "a failed case beside a sorry rule (SORRY6-1)": "Failed to apply initial proof method (line 9):",
+    "the found proof uses a fact whose proof failed": (
+        "Failed to apply initial proof method (line 8):"
+    ),
+    "a failed case beside a sorry rule (SORRY6-1)": (
+        "Failed to apply initial proof method (line 9):"
+    ),
 }
 
 ROWS = {
@@ -133,8 +143,10 @@ ROWS = {
     "a have host with if and for (ROW8-6)": CLEAN,
     "an obtain statement as the host (ROW8-7)": CLEAN,
     "a found proof that does not close its goal": "checked=0 | error=Failed to finish proof:",
-    "the found proof uses a fact whose proof failed":
-        "checked=1 | skip_proof=0 | error=could not be read: Failed to apply initial proof method (line 8):",
+    "the found proof uses a fact whose proof failed": (
+        "checked=1 | skip_proof=0 | error=could not be read: "
+        "Failed to apply initial proof method (line 8):"
+    ),
     "a failed case beside a sorry rule (SORRY6-1)": CLEAN,
 }
 
@@ -161,9 +173,15 @@ LEMMAS = {
     "a have sorry fact used (ISA-1)": sorried("h1", 6),
     # Isabelle records a sorry only where a result uses it: the record is clean, the text is not
     "a have sorry fact not used (ISA-1c)": fact("h2", 6),
-    "a lemma that keeps a sorry, used (SORRY3-1a)": sorried("ha", 6) + " | " + sorried("hc", 10, "ha"),
-    "control: that lemma with both subgoals proved (SORRY3-1a)": fact("ha0", 6) + " | " + fact("hc0", 10),
-    "instance sorry, by (rule add.commute) (SORRY3-4)": sorried("ti", 13, "arity_ab_semigroup_add_foo"),
+    "a lemma that keeps a sorry, used (SORRY3-1a)": sorried("ha", 6)
+    + " | "
+    + sorried("hc", 10, "ha"),
+    "control: that lemma with both subgoals proved (SORRY3-1a)": fact("ha0", 6)
+    + " | "
+    + fact("hc0", 10),
+    "instance sorry, by (rule add.commute) (SORRY3-4)": sorried(
+        "ti", 13, "arity_ab_semigroup_add_foo"
+    ),
     "instance sorry, by simp (SORRY3-4)": sorried("ti2", 13, "arity_ab_semigroup_add_foo"),
     "f.simps after termination sorry": sorried("i3", 9),
     # the assumption's rule enters at the export or the enclosing goal, used or not
@@ -177,10 +195,12 @@ LEMMAS = {
     "consider sorry, a case fact used (decision 4, ISA-4)": sorried("q1", 6),
     "consider sorry, a case fact not used (ISA-4c)": sorried("q2", 6),
     "a closed case premise used through metis (SORRY7-2)": sorried("q3", 7),
-    "a sorry induction rule, the step uses its hypothesis (decision 4, ISA-5)":
-        sorried("my_ind", 6) + " | " + sorried("i1", 7, "my_ind"),
-    "termination sorry, f.induct's hypothesis (ISA-6)":
-        sorried("g.induct", 8) + " | " + sorried("i2", 9, "g.induct"),
+    "a sorry induction rule, the step uses its hypothesis (decision 4, ISA-5)": sorried("my_ind", 6)
+    + " | "
+    + sorried("i1", 7, "my_ind"),
+    "termination sorry, f.induct's hypothesis (ISA-6)": sorried("g.induct", 8)
+    + " | "
+    + sorried("i2", 9, "g.induct"),
     "apply style, subgoal premises after a sorry rule (ISA-7)": sorried("i4", 7, "my_ind"),
     "a sorry in another case (ISA-8)": sorried("i5", 6),
     "apply-style host: the host's sorry lemma used again (SORRY3-1b)": sorried("a", 8, "b"),
@@ -191,59 +211,80 @@ LEMMAS = {
     "a schematic host goal, the proof uses a sorry lemma": sorried("s2", 6, "m2_false"),
     # a theorem with no name is not stored (specification.ML:409-410): nothing to read
     "an unnamed lemma": "stored: none",
-    "a found proof using a lemma proved by eval (ROW8-2)":
-        fact("ev", 6, "holds_by_evaluation") + " | " + fact("e1", 7, "holds_by_evaluation"),
+    "a found proof using a lemma proved by eval (ROW8-2)": fact("ev", 6, "holds_by_evaluation")
+    + " | "
+    + fact("e1", 7, "holds_by_evaluation"),
     "a chained sorry fact the proof does not need (ROW8-5)": sorried("r8c", 6),
     "a have host with if and for (ROW8-6)": fact("r8i", 6),
     "an obtain statement as the host (ROW8-7)": fact("r8o", 6),
-    "a found proof that does not close its goal": "n1 line:6: failed=Failed to finish proof (line 7):",
-    "the found proof uses a fact whose proof failed":
-        "fp line:6: failed=Failed to apply initial proof method (line 8):",
-    "a failed case beside a sorry rule (SORRY6-1)":
-        "lf line:7: failed=Failed to apply initial proof method (line 9):",
+    "a found proof that does not close its goal": (
+        "n1 line:6: failed=Failed to finish proof (line 7):"
+    ),
+    "the found proof uses a fact whose proof failed": (
+        "fp line:6: failed=Failed to apply initial proof method (line 8):"
+    ),
+    "a failed case beside a sorry rule (SORRY6-1)": (
+        "lf line:7: failed=Failed to apply initial proof method (line 9):"
+    ),
 }
 LEMMA_FAILED_AT = {
     "a found proof that does not close its goal": "Failed to finish proof (line 7):",
-    "the found proof uses a fact whose proof failed": "Failed to apply initial proof method (line 8):",
-    "a failed case beside a sorry rule (SORRY6-1)": "Failed to apply initial proof method (line 9):",
+    "the found proof uses a fact whose proof failed": (
+        "Failed to apply initial proof method (line 8):"
+    ),
+    "a failed case beside a sorry rule (SORRY6-1)": (
+        "Failed to apply initial proof method (line 9):"
+    ),
 }
 
 CHECKED = {
-    "two subgoals: apply, prefer 2 apply, a method that fails":
+    "two subgoals: apply, prefer 2 apply, a method that fails": (
         "rests_on_sorry=bad\tapply simp | clean=\tprefer 2 apply simp"
-        " | unchecked=Failed to apply proof method:\tapply (rule TrueI)",
-    "a last qed with a method": "unchecked=Illegal application of proof command in \"prove\" mode\tqed simp",
+        " | unchecked=Failed to apply proof method:\tapply (rule TrueI)"
+    ),
+    "a last qed with a method": (
+        'unchecked=Illegal application of proof command in "prove" mode\tqed simp'
+    ),
     "an obtained fact used": "clean=\tusing hk by blast | clean=\tby blast",
     "a have sorry fact used": "rests_on_sorry=h\tusing h by simp | clean=\tby simp",
     "an instance arity": "rests_on_sorry=arity_ab_semigroup_add_foo\tby (rule add.commute)",
     "a sorry rule's hypothesis used directly": "clean=\tusing 2 by simp",
-    "a fact whose proof failed":
-        "unchecked=could not be read: Failed to apply initial proof method (line 8):\tusing h by simp",
+    "a fact whose proof failed": (
+        "unchecked=could not be read: Failed to apply initial proof method (line 8):"
+        "\tusing h by simp"
+    ),
     # SORRY5-1's shape: the later case's proof does not use the failed one, so it reads clean
     "a failed earlier case, the later case's clean proof": "clean=\tby simp",
     # ROW8-1 (seventh round): Sledgehammer's `using <facts> prefer i apply <method>` line; its
     # leading `using` and `prefer` run at the host, so each closes subgoal 2 and reads clean
-    "subgoal 2, using before prefer":
+    "subgoal 2, using before prefer": (
         "clean=\tusing h prefer 2 apply blast | clean=\tusing h prefer 2 apply metis"
-        " | clean=\tprefer 2 apply (simp add: h)",
-    "subgoal 1, a using clause, no prefer": "clean=\tapply (rule TrueI) | clean=\tusing h apply simp",
+        " | clean=\tprefer 2 apply (simp add: h)"
+    ),
+    "subgoal 1, a using clause, no prefer": (
+        "clean=\tapply (rule TrueI) | clean=\tusing h apply simp"
+    ),
 }
 
 #: the fill hammer's `del:` (sorry_fact_override): every fact whose record holds skip_proof
 DEL = {
     "the sorried facts of the theory and the host": "del=Scratch.bad,Scratch.m2_false,local.h",
 }
-CHECKED_FAILED_AT = {"a fact whose proof failed": "Failed to apply initial proof method (line 8):",
-                     "a failed earlier case, the later case's clean proof":
-                         "Failed to apply initial proof method (line 9):"}
+CHECKED_FAILED_AT = {
+    "a fact whose proof failed": "Failed to apply initial proof method (line 8):",
+    "a failed earlier case, the later case's clean proof": (
+        "Failed to apply initial proof method (line 9):"
+    ),
+}
 
 HAMMER = {
     "simp only, two subgoals": "outcome=some | method=apply simp",
     "simp only, two subgoals, a simp sorry lemma": "outcome=some | rests_on_sorry=bad\tapply simp",
     # Isabelle's tactic prover prints try0's own line, found on the state's first subgoal
     # (sledgehammer_prover_tactic.ML:119-121): on subgoal 2 alone it fails, as Isabelle says
-    "blast only, subgoal 2, try0's line names no subgoal":
-        "outcome=some | unchecked=Failed to apply proof method:\tapply blast",
+    "blast only, subgoal 2, try0's line names no subgoal": (
+        "outcome=some | unchecked=Failed to apply proof method:\tapply blast"
+    ),
     "simp only, an unrelated have chained beside an obtain sorry": "outcome=some | method=by simp",
     "simp only, Rv63Over, host show ?case": "outcome=some | method=by simp",
     "simp only, Rv63Over, host using hk k_def": "outcome=some | method=by simp",
@@ -279,10 +320,12 @@ def test_the_record_is_of_the_current_ml_files() -> None:
     head = RECORD.read_text(encoding="utf-8").splitlines()[0]
     assert head == pin(), (
         "init.thy or an ML file changed since tests/fixtures/sorry_check_record.txt was recorded: "
-        "rerun tests/ml_harness/run_in_container.sh --record in the local container")
+        "rerun tests/ml_harness/run_in_container.sh --record in the local container"
+    )
     files = ml_files()
     assert head.split(" ")[3:] == [
-        f"{f.name}={hashlib.sha256(f.read_bytes()).hexdigest()}" for f in files]
+        f"{f.name}={hashlib.sha256(f.read_bytes()).hexdigest()}" for f in files
+    ]
     assert head.split(" ")[2].startswith("IsabelleREPL.thy=")
     assert files[0].name == "IPS_Strict.ML" and SORRY_ML in files
 
@@ -292,9 +335,14 @@ def test_the_modes_are_what_they_say() -> None:
     runs where a PIDE query runs, an interactive worker that would fork a `by` (the check turns
     that off for its own replay, interactive.ML:36-37)."""
     got = answers("mode")
-    assert "fork_by=false" in got["document"][PLAIN] and "parallel_proofs()=0" in got["document"][PLAIN]
+    assert (
+        "fork_by=false" in got["document"][PLAIN]
+        and "parallel_proofs()=0" in got["document"][PLAIN]
+    )
     for mode in (PARALLEL, WORKER):
-        assert "interactive=true" in got["document"][mode] and "fork_by=true" in got["document"][mode]
+        assert (
+            "interactive=true" in got["document"][mode] and "fork_by=true" in got["document"][mode]
+        )
     assert "interactive=true" in got["check"][WORKER] and "fork_by=true" in got["check"][WORKER]
     assert all("proofs_level=0" in a for modes in got.values() for a in modes.values())
 
@@ -318,30 +366,55 @@ def test_the_check_s_own_goal_changes_no_found_proof() -> None:
             if wrap.startswith("document stops:"):
                 assert row == wrap
                 continue
-            assert wrap.startswith("direct=ok") == row.startswith("checked=1"), (label, mode, wrap, row)
+            assert wrap.startswith("direct=ok") == row.startswith("checked=1"), (
+                label,
+                mode,
+                wrap,
+                row,
+            )
             if " | this=" in wrap:
                 this = wrap.split(" | this=", 1)[1]
                 if this.startswith("RAISED "):
-                    assert "error=could not be read: " + this[len("RAISED "):] in row, (label, row)
+                    assert "error=could not be read: " + this[len("RAISED ") :] in row, (label, row)
                 else:
-                    oracles = ",".join(p[len("oracle="):] for p in row.split(" | ") if p.startswith("oracle="))
+                    oracles = ",".join(
+                        p[len("oracle=") :] for p in row.split(" | ") if p.startswith("oracle=")
+                    )
                     assert this == oracles, (label, mode, this, row)
 
 
 def test_the_lines_ml_writes_are_the_lines_scala_reads() -> None:
-    """IPS_Sorry_Check.fill_check writes one line per field; Document_Utils.fill_check_at_command_json
-    reads exactly those and makes CONTRACT §1's five keys of them (a check that did not run too)."""
+    """IPS_Sorry_Check.fill_check writes one line per field;
+    Document_Utils.fill_check_at_command_json reads exactly those and makes CONTRACT §1's five keys
+    of them (a check that did not run too)."""
     ml = SORRY_ML.read_text(encoding="utf-8")
-    scala = (ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala").read_text(encoding="utf-8")
-    fill_check = ml[ml.index("fun fill_check timeout_s text st ="):]
-    fill_check = fill_check[:fill_check.index("\n\n")]
-    for line in ('"checked=1"', '"checked=0"', '"skip_proof=" ^', 'prefix "oracle="',
-                 'prefix "rests_on="', '"error=" ^', '"error=could not be read: " ^'):
+    scala = (ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala").read_text(
+        encoding="utf-8"
+    )
+    fill_check = ml[ml.index("fun fill_check timeout_s text st =") :]
+    fill_check = fill_check[: fill_check.index("\n\n")]
+    for line in (
+        '"checked=1"',
+        '"checked=0"',
+        '"skip_proof=" ^',
+        'prefix "oracle="',
+        'prefix "rests_on="',
+        '"error=" ^',
+        '"error=could not be read: " ^',
+    ):
         assert line in fill_check, line
-    json = scala[scala.index("def fill_check_at_command_json("):
-                 scala.index("\n\n", scala.index("def fill_check_not_run("))]
-    for key in ('values("checked")', 'values("skip_proof")', 'values("oracle")', 'values("rests_on")',
-                'values("error")'):
+    json = scala[
+        scala.index("def fill_check_at_command_json(") : scala.index(
+            "\n\n", scala.index("def fill_check_not_run(")
+        )
+    ]
+    for key in (
+        'values("checked")',
+        'values("skip_proof")',
+        'values("oracle")',
+        'values("rests_on")',
+        'values("error")',
+    ):
         assert key in json, key
     for key in ("checked", "skip_proof", "oracles", "rests_on", "error"):
         assert json.count(f'"{key}" ->') == 2, key  # the answer, and the answer of a check not run
@@ -354,11 +427,15 @@ def _json_of(answer: str) -> Dict[str, object]:
     parts = answer.split(" | ")
 
     def values(key: str) -> List[str]:
-        return [p[len(key) + 1:] for p in parts if p.startswith(key + "=")]
+        return [p[len(key) + 1 :] for p in parts if p.startswith(key + "=")]
 
-    return {"checked": values("checked") == ["1"], "skip_proof": values("skip_proof") == ["1"],
-            "oracles": values("oracle"), "rests_on": values("rests_on"),
-            "error": (values("error") or [None])[0]}
+    return {
+        "checked": values("checked") == ["1"],
+        "skip_proof": values("skip_proof") == ["1"],
+        "oracles": values("oracle"),
+        "rests_on": values("rests_on"),
+        "error": (values("error") or [None])[0],
+    }
 
 
 def test_the_real_answers_fixture_is_the_record_s_server_mode() -> None:
@@ -368,7 +445,10 @@ def test_the_real_answers_fixture_is_the_record_s_server_mode() -> None:
     fixture = json.loads(ANSWERS.read_text(encoding="utf-8"))
     rows = answers("row")
     assert fixture == {label: _json_of(modes[WORKER]) for label, modes in sorted(rows.items())}
-    assert all(set(a) == {"checked", "skip_proof", "oracles", "rests_on", "error"} for a in fixture.values())
+    assert all(
+        set(a) == {"checked", "skip_proof", "oracles", "rests_on", "error"}
+        for a in fixture.values()
+    )
 
 
 # --- A2: the lemmas (Q3) --------------------------------------------------------------------------
@@ -393,23 +473,37 @@ def test_the_fact_records_lines_ml_writes_are_the_lines_scala_reads() -> None:
     Isabelle's keyword kinds (no hand-kept list), {index, line, kind, names} (seventh round D4).
     The fields no caller read (a fact's line, command, kind) are gone (RMV8-2)."""
     ml = SORRY_ML.read_text(encoding="utf-8")
-    fn = ml[ml.index("fun fact_records st ="):]
-    fn = fn[:fn.index("\n\n")]
+    fn = ml[ml.index("fun fact_records st =") :]
+    fn = fn[: fn.index("\n\n")]
     assert '["fact", name, where_ name,' in fn and '["failed", name, where_ name,' in fn
     assert 'name = "isabelle_pool_server_fact_records"' in ml
-    scala = (ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala").read_text(encoding="utf-8")
-    json_ = scala[scala.index("def fact_records_json("):scala.index("def fill_check_budget_ms(")]
+    scala = (ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala").read_text(
+        encoding="utf-8"
+    )
+    json_ = scala[scala.index("def fact_records_json(") : scala.index("def fill_check_budget_ms(")]
     assert '"isabelle_pool_server_fact_records_query"' in json_
     assert 'case List("fact", name, where, oracles, rests_on) =>' in json_
     assert 'case List("failed", name, where, error) =>' in json_
-    for key in ("fact", "name", "line", "kind", "names", "oracles", "rests_on", "error",
-                "statements", "ok", "index", "complete"):
+    for key in (
+        "fact",
+        "name",
+        "line",
+        "kind",
+        "names",
+        "oracles",
+        "rests_on",
+        "error",
+        "statements",
+        "ok",
+        "index",
+        "complete",
+    ):
         assert f'"{key}" ->' in json_, key
     assert '"command" ->' not in json_
     assert "goals.map(_._1.source)" in json_ and 'case List("statement", k, ns) =>' in json_
     assert "IPS_Sorry_Check.fact_records st @ IPS_Sorry_Check.goal_names st args" in ml
-    names = ml[ml.index("fun goal_names st srcs ="):]
-    assert '"statement\\t" ^ string_of_int k ^ "\\t"' in names[:names.index("\n\n")]
+    names = ml[ml.index("fun goal_names st srcs =") :]
+    assert '"statement\\t" ^ string_of_int k ^ "\\t"' in names[: names.index("\n\n")]
     assert "Keyword.THY_GOAL_STMT" in json_ and "skip_end = true" in json_
     # the FILL helper's request (2): every fact, clean ones too, placed by the report index of the
     # command that bound it (the chunk report's `i`: command_iterator order), and a flag that the
@@ -420,7 +514,8 @@ def test_the_fact_records_lines_ml_writes_are_the_lines_scala_reads() -> None:
 
 
 def test_every_lemma_record_list_is_complete() -> None:
-    """The harness checks ML's "complete" line against the facts it listed (INCOMPLETE otherwise)."""
+    """The harness checks ML's "complete" line against the facts it listed (INCOMPLETE
+    otherwise)."""
     got = answers("lemma")
     assert got and not [a for modes in got.values() for a in modes.values() if "INCOMPLETE" in a]
 
@@ -429,12 +524,18 @@ def test_the_chunk_report_gives_each_command_its_keyword_kind() -> None:
     """The FILL helper's request (3): `keyword_kind` on every command of the chunk report
     (Document_Utils.node_status_report), Isabelle's own keyword table of the node (Outer_Syntax,
     or the session's for a node not yet parsed: Session.recent_syntax), never a hand-kept list."""
-    scala = (ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala").read_text(encoding="utf-8")
-    report = scala[scala.index("def node_status_report("):scala.index("Chunk_Report(success, fields, timed_out)")]
+    scala = (ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala").read_text(
+        encoding="utf-8"
+    )
+    report = scala[
+        scala.index("def node_status_report(") : scala.index(
+            "Chunk_Report(success, fields, timed_out)"
+        )
+    ]
     assert '"keyword_kind" -> kinds.get(command.span.name).orNull' in report
     assert "keyword_kinds(session, node_name, snapshot)" in report
-    helper = scala[scala.index("def keyword_kinds("):]
-    helper = helper[:helper.index("\n\n")]
+    helper = scala[scala.index("def keyword_kinds(") :]
+    helper = helper[: helper.index("\n\n")]
     assert "node.syntax.getOrElse(session.recent_syntax(node_name)).keywords.kinds" in helper
 
 
@@ -450,6 +551,7 @@ class _RecordsRaw:
 def _records_session(reply: str):  # type: ignore[no-untyped-def]
     import concurrent.futures  # pylint: disable=import-outside-toplevel
     import uuid  # pylint: disable=import-outside-toplevel
+
     from server.app.sessions.session_class import MemoryAwareSession  # pylint: disable=import-outside-toplevel
 
     class _Backend:
@@ -465,17 +567,38 @@ def _records_session(reply: str):  # type: ignore[no-untyped-def]
             return None
 
     return MemoryAwareSession(
-        session_id=uuid.uuid4(), session_theories=[], loaded_theories=["x"], dependency_key="k",
-        wrapper_theory=None, session_field="HOL", backend=_Backend(), task_group="default")
+        session_id=uuid.uuid4(),
+        session_theories=[],
+        loaded_theories=["x"],
+        dependency_key="k",
+        wrapper_theory=None,
+        session_field="HOL",
+        backend=_Backend(),
+        task_group="default",
+    )
 
 
 def test_the_session_reads_the_fact_records_with_its_budget() -> None:
-    reply = {"ok": True, "facts": [{"fact": "Scratch.hc", "name": "hc", "index": 3,
-                                    "oracles": ["skip_proof"], "rests_on": ["ha"], "error": None}],
-             "statements": [{"index": 3, "line": 10, "kind": "thy_goal_stmt", "names": ["hc"]}]}
+    reply = {
+        "ok": True,
+        "facts": [
+            {
+                "fact": "Scratch.hc",
+                "name": "hc",
+                "index": 3,
+                "oracles": ["skip_proof"],
+                "rests_on": ["ha"],
+                "error": None,
+            }
+        ],
+        "statements": [{"index": 3, "line": 10, "kind": "thy_goal_stmt", "names": ["hc"]}],
+    }
     s = _records_session(json.dumps(reply))
     assert s.fill_queries.fact_records(2.5) == reply and s.backend.raw.calls == [2500]
-    assert _records_session("not json").fill_queries.fact_records(1.0) == {"ok": False, "error": "unparseable backend reply"}
+    assert _records_session("not json").fill_queries.fact_records(1.0) == {
+        "ok": False,
+        "error": "unparseable backend reply",
+    }
 
 
 # --- A4: the interactive check --------------------------------------------------------------------
@@ -488,7 +611,9 @@ def test_every_interactive_check_answers_as_specified_in_every_mode() -> None:
 
 def test_no_interactive_answer_names_an_assumption_or_may_rest_on() -> None:
     got = list(answers("checked").values()) + list(answers("hammer").values())
-    assert got and not [a for modes in got for a in modes.values() if "may_rest_on" in a or "assumption " in a]
+    assert got and not [
+        a for modes in got for a in modes.values() if "may_rest_on" in a or "assumption " in a
+    ]
 
 
 def test_the_fill_hammer_leaves_out_the_sorried_facts() -> None:
@@ -504,14 +629,18 @@ def test_keep_is_gone() -> None:
     wrapper."""
     ml = all_ml()
     assert not re.search(r"\bkeep\b|\bkept\b", ml), "the ML files"
-    for rel in ("server/repl/src/main/scala/repl/document/document_utils.scala",
-                "server/repl/src/main/scala/repl/document/repl_session.scala",
-                "server/repl/src/main/scala/repl/document/backend_file_ops.scala",
-                "server/app/gateway/repl_backend_gateway.py"):
+    for rel in (
+        "server/repl/src/main/scala/repl/document/document_utils.scala",
+        "server/repl/src/main/scala/repl/document/repl_session.scala",
+        "server/repl/src/main/scala/repl/document/backend_file_ops.scala",
+        "server/app/gateway/repl_backend_gateway.py",
+    ):
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert not re.search(r"\bkeep: |, keep\)|`keep`", text), rel
     import inspect  # pylint: disable=import-outside-toplevel
+
     from server.app.fill.fill_queries import FillQueries  # pylint: disable=import-outside-toplevel
+
     assert "keep" not in inspect.signature(FillQueries.sledgehammer_at_command).parameters
 
 
@@ -532,11 +661,20 @@ def test_the_interactive_wrap_follows_the_check() -> None:
             for verdict, direct in zip(verdicts, directs):
                 kind, _, why = verdict.partition("=")
                 if direct.startswith("ok "):
-                    assert kind in ("clean", "rests_on_sorry") or why.startswith("could not be read: "), (
-                        label, verdict)
+                    assert kind in ("clean", "rests_on_sorry") or why.startswith(
+                        "could not be read: "
+                    ), (label, verdict)
                 else:
-                    assert kind == "unchecked" and direct.startswith("failed: "), (label, verdict, direct)
-                    assert why.split(" ")[0] == direct[len("failed: "):].split(" ")[0], (label, verdict, direct)
+                    assert kind == "unchecked" and direct.startswith("failed: "), (
+                        label,
+                        verdict,
+                        direct,
+                    )
+                    assert why.split(" ")[0] == direct[len("failed: ") :].split(" ")[0], (
+                        label,
+                        verdict,
+                        direct,
+                    )
 
 
 # --- A6: the old detection is gone ----------------------------------------------------------------
@@ -544,28 +682,89 @@ def test_the_interactive_wrap_follows_the_check() -> None:
 #: every function and value of the fifth round's detection the new design does not use, in the ML
 #: files (A6, owner: "all the code for old unused detections are all removed")
 REMOVED_ML = (
-    "enclosing_goals", "climb_step", "close_with_probe", "probe_name", "goal_nodes",
-    "case_instance", "states_case_premise", "shown_premises", "subgoal_hyps", "rulified",
-    "block_levels", "block_contexts", "assumption_fact", "parallel_node", "node_holds",
-    "node_statement", "link_of", "join_link", "Parallel", "no_rests", "no_rests_in", "merge_rests",
-    "may_line", "may_kind", "prior_line", "hyp_line", "hyp_mark", "is_assumption", "assm_mark",
-    "mark_locals", "local_mark", "culprit_line", "culprit_name", "culprit_names", "sorry_culprits",
-    "statement_names", "check_proof", "fill_check_v5", "checked_methods_v5", "failed_mark",
-    "not_failed", "sorry_parts", "sorry_walker", "walker_of", "walk_of", "body_parts",
-    "generator_node", "generator_heads", "is_sorry_oracle", "eq_lhs_head", "local_key", "closing",
-    "finished", "goal_of", "Known limits: the ONE list")
+    "enclosing_goals",
+    "climb_step",
+    "close_with_probe",
+    "probe_name",
+    "goal_nodes",
+    "case_instance",
+    "states_case_premise",
+    "shown_premises",
+    "subgoal_hyps",
+    "rulified",
+    "block_levels",
+    "block_contexts",
+    "assumption_fact",
+    "parallel_node",
+    "node_holds",
+    "node_statement",
+    "link_of",
+    "join_link",
+    "Parallel",
+    "no_rests",
+    "no_rests_in",
+    "merge_rests",
+    "may_line",
+    "may_kind",
+    "prior_line",
+    "hyp_line",
+    "hyp_mark",
+    "is_assumption",
+    "assm_mark",
+    "mark_locals",
+    "local_mark",
+    "culprit_line",
+    "culprit_name",
+    "culprit_names",
+    "sorry_culprits",
+    "statement_names",
+    "check_proof",
+    "fill_check_v5",
+    "checked_methods_v5",
+    "failed_mark",
+    "not_failed",
+    "sorry_parts",
+    "sorry_walker",
+    "walker_of",
+    "walk_of",
+    "body_parts",
+    "generator_node",
+    "generator_heads",
+    "is_sorry_oracle",
+    "eq_lhs_head",
+    "local_key",
+    "closing",
+    "finished",
+    "goal_of",
+    "Known limits: the ONE list",
+)
 #: the old answers' words, in every file of the SORRY helper (the others are the FILL and MCP
 #: helpers')
-REMOVED_WORDS = ("may_rest_on", "sorry_hyp", "sorry_local", "sorry_unnamed", "proves_local", "prior=",
-                 "ips_assm", "ips_local", "ips_hyp", "ips_probe", "assumptions")
-MINE = (*(str(f.relative_to(ROOT)) for f in ml_files()),
-        "server/repl/src/main/scala/repl/document/document_utils.scala",
-        "server/repl/src/main/scala/repl/document/repl_session.scala",
-        "server/repl/src/main/scala/repl/document/backend_file_ops.scala",
-        "server/repl/src/main/scala/repl/queries/backend_probes.scala",
-        "server/app/api/v1/routes/automation.py", "server/app/api/v1/routes/positional.py",
-        "server/app/api/v1/schemas/automation_models.py", "server/app/smallstep/success_checker.py",
-        "server/app/automation/sledgehammer_results.py")
+REMOVED_WORDS = (
+    "may_rest_on",
+    "sorry_hyp",
+    "sorry_local",
+    "sorry_unnamed",
+    "proves_local",
+    "prior=",
+    "ips_assm",
+    "ips_local",
+    "ips_hyp",
+    "ips_probe",
+    "assumptions",
+)
+MINE = (
+    *(str(f.relative_to(ROOT)) for f in ml_files()),
+    "server/repl/src/main/scala/repl/document/document_utils.scala",
+    "server/repl/src/main/scala/repl/document/repl_session.scala",
+    "server/repl/src/main/scala/repl/document/backend_file_ops.scala",
+    "server/repl/src/main/scala/repl/queries/backend_probes.scala",
+    "server/app/api/v1/routes/automation.py",
+    "server/app/api/v1/routes/positional.py",
+    "server/app/api/v1/schemas/automation_models.py",
+    "server/app/smallstep/success_checker.py",
+    "server/app/automation/sledgehammer_results.py",
+)
 
 
 def _left(text: str, names: Tuple[str, ...]) -> List[str]:
@@ -575,19 +774,26 @@ def _left(text: str, names: Tuple[str, ...]) -> List[str]:
 def test_the_old_detection_is_gone() -> None:
     # every ML file but the strict mode's own checks (IPS_Strict.ML keeps its own
     # `generator_heads`, quickcheck's generator equations; it never held the sorry check)
-    assert not _left("\n".join(f.read_text(encoding="utf-8") for f in ml_files()
-                               if f.name != "IPS_Strict.ML"), REMOVED_ML)
+    assert not _left(
+        "\n".join(f.read_text(encoding="utf-8") for f in ml_files() if f.name != "IPS_Strict.ML"),
+        REMOVED_ML,
+    )
     for rel in MINE:
         assert not _left((ROOT / rel).read_text(encoding="utf-8"), REMOVED_WORDS), rel
     # the FILL helper's request (5): the fifth round's interactive names are gone with their users
     # (success_checker's sledgehammer half is automation/sledgehammer_results.py since step 5)
     from server.app.automation import sledgehammer_results  # pylint: disable=import-outside-toplevel
     from server.app.smallstep import success_checker  # pylint: disable=import-outside-toplevel
+
     for module in (success_checker, sledgehammer_results):
         for name in ("UNNAMED_ASSUMPTION", "may_reason", "sledgehammer_may_rest_on"):
             assert not hasattr(module, name), (module.__name__, name)
-    for rel in ("tests/fixtures/fill_check_walk.txt", "tests/ml_harness/fill_check_harness.ML",
-                "tests/ml_harness/Fill_Check_Harness.thy", "tests/test_fill_check_walk.py"):
+    for rel in (
+        "tests/fixtures/fill_check_walk.txt",
+        "tests/ml_harness/fill_check_harness.ML",
+        "tests/ml_harness/Fill_Check_Harness.thy",
+        "tests/test_fill_check_walk.py",
+    ):
         assert not (ROOT / rel).exists(), rel
     runner = (ROOT / "tests/ml_harness/run_in_container.sh").read_text(encoding="utf-8")
     assert "Fill_Check_Harness" not in runner and "fill_check_walk" not in runner
@@ -596,13 +802,15 @@ def test_the_old_detection_is_gone() -> None:
 def test_the_sorry_check_points_to_the_one_known_limits_list() -> None:
     """CONTRACT §5: the known limits are one list, client/fill_limits.py; the ML files only
     point."""
-    assert "Known limits: one list, client/fill_limits.py (FILL_CHECK_LIMITS)." in SORRY_ML.read_text(
-        encoding="utf-8")
+    assert (
+        "Known limits: one list, client/fill_limits.py (FILL_CHECK_LIMITS)."
+        in SORRY_ML.read_text(encoding="utf-8")
+    )
     ml = all_ml()
     assert "(11)" not in ml and "Not seen (a proof that rests on sorry may read proved)" not in ml
 
 
-# --- seventh round D4: the names a statement binds, Isabelle's own grammar -------------------------
+# --- seventh round D4: the names a statement binds, Isabelle's own grammar ------------------------
 
 #: IPS_Strict.goal_names on each source (sorry_check_lemmas.ML `statement_sources`): a head
 #: binding, a `shows` conclusion's bindings, none for an unnamed statement (`lemma "": …` too) or a

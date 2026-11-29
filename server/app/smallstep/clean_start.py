@@ -73,6 +73,7 @@ def first(session: Any, fn: Callable[[], T], resets: bool) -> Callable[[], T]:
     def run() -> T:
         if owed(session):
             from server.app.strict import strict_steps  # pylint: disable=import-outside-toplevel
+
             strict_steps.reset_document(session, "the new lease's reset", unrun_safe=True)
         return fn()
 

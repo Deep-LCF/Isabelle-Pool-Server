@@ -4,11 +4,17 @@ state, the facts, a diagnostic command)."""
 from typing import List, Optional
 
 from pydantic import BaseModel, Field, field_validator
+
 from server.app.core.config import Timeouts
 from server.app.strict.diagnostic_guard import validate_diagnostic_command
 
-from .answer_fields import (ANSWER_RETRY, ANSWER_STATE, TIMEOUT_HEAP_MB, TIMEOUT_MEMORY_STATE,
-                            TIMEOUT_PROBE_AGE)
+from .answer_fields import (
+    ANSWER_RETRY,
+    ANSWER_STATE,
+    TIMEOUT_HEAP_MB,
+    TIMEOUT_MEMORY_STATE,
+    TIMEOUT_PROBE_AGE,
+)
 
 
 class ProofStateResponse(BaseModel):
@@ -30,7 +36,9 @@ class DiagnosticRequest(BaseModel):
         "transiently (it does NOT alter the proof script). Code-executing / IO commands (ML, "
         "setup, *_file, ...) are rejected with HTTP 422.",
     )
-    timeout: Optional[float] = Field(default=Timeouts.COMMAND_DEFAULT, gt=0, le=Timeouts.REQUEST_CAP_S)
+    timeout: Optional[float] = Field(
+        default=Timeouts.COMMAND_DEFAULT, gt=0, le=Timeouts.REQUEST_CAP_S
+    )
 
     @field_validator("command")
     @classmethod
@@ -42,8 +50,11 @@ class DiagnosticRequest(BaseModel):
 
 class DiagnosticResponse(BaseModel):
     success: bool = Field(description="False if the command produced an error message.")
-    output: str | None = Field(default=None, description="The diagnostic's writeln/state output: "
-                               "the theorem for `thm`, the matches for `find_theorems`, the term for `term`.")
+    output: str | None = Field(
+        default=None,
+        description="The diagnostic's writeln/state output: "
+        "the theorem for `thm`, the matches for `find_theorems`, the term for `term`.",
+    )
     error: str | None = None
     state: Optional[str] = Field(default=None, description=ANSWER_STATE)  # a failure: unchanged
     retry: Optional[str] = Field(default=None, description=ANSWER_RETRY)

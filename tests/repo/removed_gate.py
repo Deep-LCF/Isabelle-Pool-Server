@@ -23,6 +23,7 @@ tests hold the behaviours.
 
 usage: python -I tests/repo/removed_gate.py derive <base>..<head> [<base>..<head> ...] > <out.json>
 """
+
 from __future__ import annotations
 
 import ast
@@ -34,8 +35,16 @@ from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 PKGS = ("server", "mcp_servers", "client")
-DOCS = ("docs/MEMORY.md", "CLAUDE.md", "AGENTS.md", "README.md", "mcp_servers/README.md",
-        "mcp_servers/lsp/README.md", "mcp_servers/stepwise/README.md", "client/README.md")
+DOCS = (
+    "docs/MEMORY.md",
+    "CLAUDE.md",
+    "AGENTS.md",
+    "README.md",
+    "mcp_servers/README.md",
+    "mcp_servers/lsp/README.md",
+    "mcp_servers/stepwise/README.md",
+    "client/README.md",
+)
 WORKTREE = "WORKTREE"
 Entry = Dict[str, Optional[str]]  # {"module", "class", "name", "gone"}
 
@@ -73,8 +82,9 @@ def _module(path: str) -> str:
 
 
 def _git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                          check=True).stdout
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=True
+    ).stdout
 
 
 def _source(repo: Path, rev: str, path: str) -> Optional[str]:
@@ -122,9 +132,10 @@ def derive(repo: Path, ranges: List[str]) -> Dict[str, object]:
             gone_here = _defs(ast.parse(old)) - (_defs(ast.parse(new)) if new else set())
             removed.update((_module(path), c, x) for c, x in gone_here)
     used = _identifiers(repo)
-    names: List[Entry] = [{"module": m, "class": c, "name": x,
-                           "gone": "yes" if x not in used else None}
-                          for m, c, x in sorted(removed, key=lambda e: (e[0], e[1] or "", e[2]))]
+    names: List[Entry] = [
+        {"module": m, "class": c, "name": x, "gone": "yes" if x not in used else None}
+        for m, c, x in sorted(removed, key=lambda e: (e[0], e[1] or "", e[2]))
+    ]
     return {"ranges": ranges, "names": names}
 
 
@@ -168,10 +179,16 @@ def check(root: Path, derived: Dict[str, object]) -> List[Tuple[str, int, str]]:
             tree = ast.parse(path.read_text(encoding="utf-8"))
             aliases = _aliases(tree)
             for n in tree.body:  # a removed top-level name defined again in its old module
-                defined = ([n.name] if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef,
-                                                      ast.ClassDef)) else list(_targets(n)))
-                hits += [(rel, n.lineno, f"{mod}.{t} defined again") for t in defined
-                         if t in top.get(mod, ())]
+                defined = (
+                    [n.name]
+                    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                    else list(_targets(n))
+                )
+                hits += [
+                    (rel, n.lineno, f"{mod}.{t} defined again")
+                    for t in defined
+                    if t in top.get(mod, ())
+                ]
             for n in ast.walk(tree):
                 if isinstance(n, ast.ClassDef):  # a removed member in its old class or a subclass
                     owners = {(mod, n.name)}
@@ -179,13 +196,23 @@ def check(root: Path, derived: Dict[str, object]) -> List[Tuple[str, int, str]]:
                         if isinstance(b, ast.Name):
                             owners.add(_class_of(aliases.get(b.id, f"{mod}.{b.id}")))
                     for m in n.body:
-                        defined = ([m.name] if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
-                                   else list(_targets(m)))
-                        hits += [(rel, m.lineno, f"{o[0]}.{o[1]}.{t} defined again")
-                                 for o in owners for t in defined if t in members.get(o, ())]
+                        defined = (
+                            [m.name]
+                            if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
+                            else list(_targets(m))
+                        )
+                        hits += [
+                            (rel, m.lineno, f"{o[0]}.{o[1]}.{t} defined again")
+                            for o in owners
+                            for t in defined
+                            if t in members.get(o, ())
+                        ]
                 elif isinstance(n, ast.ImportFrom) and n.module:
-                    hits += [(rel, n.lineno, f"from {n.module} import {a.name}") for a in n.names
-                             if a.name in top.get(n.module, ())]
+                    hits += [
+                        (rel, n.lineno, f"from {n.module} import {a.name}")
+                        for a in n.names
+                        if a.name in top.get(n.module, ())
+                    ]
                 elif isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name):
                     target = aliases.get(n.value.id, n.value.id if n.value.id in top else "")
                     if n.attr in top.get(target, ()):  # <alias of the old module>.<name>
@@ -196,15 +223,22 @@ def check(root: Path, derived: Dict[str, object]) -> List[Tuple[str, int, str]]:
             here = gone.get(mod, set())
             if here:  # a gone name, anywhere in its old module
                 for n in ast.walk(tree):
-                    word = (n.name if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef,
-                                                     ast.ClassDef)) else
-                            n.id if isinstance(n, ast.Name) else
-                            n.attr if isinstance(n, ast.Attribute) else
-                            n.arg if isinstance(n, ast.arg) else None)
+                    word = (
+                        n.name
+                        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                        else n.id
+                        if isinstance(n, ast.Name)
+                        else n.attr
+                        if isinstance(n, ast.Attribute)
+                        else n.arg
+                        if isinstance(n, ast.arg)
+                        else None
+                    )
                     if word in here:
                         hits.append((rel, getattr(n, "lineno", 0), f"{word} (gone from {mod})"))
-    spans = {f"{str(e['module']).rsplit('.', 1)[-1]}.{e['name']}" for e in names
-             if e["class"] is None}
+    spans = {
+        f"{str(e['module']).rsplit('.', 1)[-1]}.{e['name']}" for e in names if e["class"] is None
+    }
     spans |= {f"{e['class']}.{e['name']}" for e in names if e["class"] is not None}
     gone_words = {str(e["name"]) for e in names if e.get("gone")}
     for f in DOCS:

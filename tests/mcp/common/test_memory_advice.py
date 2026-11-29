@@ -1,6 +1,6 @@
-"""The MCP servers' advice from the server's memory facts (``mcp_servers/common/memory_advice.py``) and
-the tool guard: what to release, what the server can reclaim, what to tell the user, and the words
-for a killed build."""
+"""The MCP servers' advice from the server's memory facts (``mcp_servers/common/memory_advice.py``)
+and the tool guard: what to release, what the server can reclaim, what to tell the user, and the
+words for a killed build."""
 
 from __future__ import annotations
 
@@ -26,9 +26,7 @@ from mcp_servers.common.memory_facts import BUILD_KILLED_TEXT
 from mcp_servers.common.registry import KIND_BINDING, KIND_SCRATCH, KIND_THEORY, SessionRegistry
 from mcp_servers.lsp.server import TOOLS as LSP_TOOLS
 from mcp_servers.stepwise.config import TOOLS as STEPWISE_TOOLS
-
 from tests.bigstep.test_bigstep_answers import _BigStepManager, _post, api, fake_build  # noqa: F401
-
 
 # MCP-side advice from server facts (plan §2.C, D4) and the tool guard.
 
@@ -95,16 +93,11 @@ def test_parse_http_error_reads_body_and_retry_header():
 
 def test_rule1_release_what_you_hold_idle():
     reg = SessionRegistry()
-    s = reg.register(
-        "s", "L", KIND_SCRATCH, "scratch:default:plain", label="scratch default/plain"
-    )
+    s = reg.register("s", "L", KIND_SCRATCH, "scratch:default:plain", label="scratch default/plain")
     b = reg.register("b", "L", KIND_BINDING, "/f/Foo.thy", label="file Foo.thy")
     now = s.last_used_at + 1  # binding fresh, scratch always releasable
     adv = advise(_facts(), [s, b], tools=TOOLS, idle_s=120, now=now)
-    assert (
-        adv[0].startswith("Release the 1 session(s)")
-        and "isabelle_release_idle()" in adv[0]
-    )
+    assert adv[0].startswith("Release the 1 session(s)") and "isabelle_release_idle()" in adv[0]
     assert "retry in 7 s" in adv[0]
     assert len(adv) == 1  # nothing to escalate yet
 
@@ -112,9 +105,7 @@ def test_rule1_release_what_you_hold_idle():
 def test_rule2_nothing_idle_but_server_can_reclaim_others():
     reg = SessionRegistry()
     b = reg.register("b", "L", KIND_BINDING, "/f/Foo.thy", label="file Foo.thy")
-    facts = _facts(
-        evictable=[{"session_id": "o1", "rss_mb": 900.0, "task_group": "default"}]
-    )
+    facts = _facts(evictable=[{"session_id": "o1", "rss_mb": 900.0, "task_group": "default"}])
     adv = advise(facts, [b], tools=TOOLS, idle_s=120, now=b.last_used_at)
     assert "reclaim 1 idle session(s) of other clients" in adv[0]
 
@@ -133,9 +124,7 @@ def test_rule3_escalate_to_the_user():
     adv = advise(facts, [b], tools=TOOLS, idle_s=120, now=b.last_used_at)
     text = " ".join(adv)
     assert "stop and tell the user" in text
-    assert (
-        "2 session(s) of other clients in task group(s) teamB hold ~5500.0 MB" in text
-    )
+    assert "2 session(s) of other clients in task group(s) teamB hold ~5500.0 MB" in text
     assert "1 theory build(s) are running" in text
     assert "cannot free that memory" in text
     # repeated failures escalate even with nothing else going on
@@ -175,9 +164,7 @@ def test_translate_memory_pressure_payload():
     reg = SessionRegistry()
     t = reg.register("t", "LEASE", KIND_THEORY, "conn", label="theory Foo")
     facts = _facts(
-        leased=[
-            {"session_id": "t", "rss_mb": 777.0, "idle_s": 3.0, "task_group": "default"}
-        ]
+        leased=[{"session_id": "t", "rss_mb": 777.0, "idle_s": 3.0, "task_group": "default"}]
     )
     out = translate_http_error(_err(503, facts), reg, "conn", tools=TOOLS)
     # the tier is memory_state; state is what the call left (M3: an older server's body,
@@ -191,9 +178,7 @@ def test_translate_memory_pressure_payload():
         "limit_mb": 14336.0,
     }
     assert out["your_sessions"][0]["rss_mb"] == 777.0  # merged from the facts
-    assert "LEASE" not in json.dumps(out) and "session_id" not in json.dumps(
-        out["your_sessions"]
-    )
+    assert "LEASE" not in json.dumps(out) and "session_id" not in json.dumps(out["your_sessions"])
     assert out["retry_after_s"] == 7 and out["failures_in_a_row"] == 1
     assert isinstance(out["advice"], list) and out["advice"]
 
@@ -210,15 +195,11 @@ def test_translate_other_statuses():
         == "server_recovering"
     )
     assert (
-        translate_http_error(_err(503, {"error": "pool_full"}), reg, None, tools=TOOLS)[
-            "error"
-        ]
+        translate_http_error(_err(503, {"error": "pool_full"}), reg, None, tools=TOOLS)["error"]
         == "pool_full"
     )
     assert (
-        translate_http_error(_err(409, {"detail": "busy"}), reg, None, tools=TOOLS)[
-            "error"
-        ]
+        translate_http_error(_err(409, {"detail": "busy"}), reg, None, tools=TOOLS)["error"]
         == "busy"
     )
     gone = translate_http_error(
@@ -226,9 +207,7 @@ def test_translate_other_statuses():
     )
     assert gone["error"] == "session_gone" and "reopen it" in gone["advice"][0]
     assert (
-        translate_http_error(_err(422, {"detail": "bad"}), reg, None, tools=TOOLS)[
-            "error"
-        ]
+        translate_http_error(_err(422, {"detail": "bad"}), reg, None, tools=TOOLS)["error"]
         == "http_422"
     )
 
@@ -242,9 +221,7 @@ def test_reminder_only_at_warning_or_critical():
     assert reminder("ok", [s], tools=TOOLS) is None
     assert reminder("unknown", [s], tools=TOOLS) is None
     note = reminder("warning", [s], tools=TOOLS, pressure_pct=74.0)
-    assert note.startswith(
-        "MEMORY REMINDER (warning, 74.0% used): you hold 1 idle session(s)"
-    )
+    assert note.startswith("MEMORY REMINDER (warning, 74.0% used): you hold 1 idle session(s)")
     assert "isabelle_release_idle()" in note and "expect memory failures" not in note
     crit = reminder("critical", [], tools=TOOLS)
     assert "you hold no sessions" in crit and "expect memory failures" in crit
@@ -306,14 +283,10 @@ def test_guard_attaches_reminder_and_runs_hook_only_when_tight():
     async def tool() -> str:
         return json.dumps({"ok": True})
 
-    assert json.loads(asyncio.run(tool())) == {
-        "ok": True
-    }  # state ok: untouched, no hook
+    assert json.loads(asyncio.run(tool())) == {"ok": True}  # state ok: untouched, no hook
     client.last_memory_state = "critical"
     out = json.loads(asyncio.run(tool()))
-    assert out["ok"] is True and out["memory_reminder"].startswith(
-        "MEMORY REMINDER (critical"
-    )
+    assert out["ok"] is True and out["memory_reminder"].startswith("MEMORY REMINDER (critical")
     assert hooks == ["critical"]
 
 
@@ -389,12 +362,18 @@ def test_others_summary_counts_running_sledgehammers():
 
 
 # Both MCP servers word the server's 503 ``build_killed`` (a theory build killed by signal 9 whose
-# sender the server cannot tell, ``docs/MEMORY.md`` §7): the fields pass through, and the advice says
-# it of the build (no session, no session's prover), claims no memory, and leaves the retry to the
-# caller (``retry: unknown``).
+# sender the server cannot tell, ``docs/MEMORY.md`` §7): the fields pass through, and the advice
+# says it of the build (no session, no session's prover), claims no memory, and leaves the retry to
+# the caller (``retry: unknown``).
 
-CLAIMS = ("ran out of memory", "OOM killer does", "The session's prover", "the session is as it was",
-          "Nothing ran", "This call's prover")
+CLAIMS = (
+    "ran out of memory",
+    "OOM killer does",
+    "The session's prover",
+    "the session is as it was",
+    "Nothing ran",
+    "This call's prover",
+)
 
 
 def _killed_body(api: Any, fake_build: Any, tmp_path: Any) -> Any:  # noqa: F811
@@ -408,14 +387,22 @@ def _killed_body(api: Any, fake_build: Any, tmp_path: Any) -> Any:  # noqa: F811
 
 
 def _as_error(r: Any) -> httpx.HTTPStatusError:
-    resp = httpx.Response(r.status_code, json=r.json(), headers=dict(r.headers),
-                          request=httpx.Request("POST", "http://ips/api/v1/sessions/bigstep"))
+    resp = httpx.Response(
+        r.status_code,
+        json=r.json(),
+        headers=dict(r.headers),
+        request=httpx.Request("POST", "http://ips/api/v1/sessions/bigstep"),
+    )
     return httpx.HTTPStatusError("503", request=resp.request, response=resp)
 
 
 @pytest.mark.parametrize("tools", [STEPWISE_TOOLS, LSP_TOOLS], ids=["stepwise", "lsp"])
-def test_both_mcp_servers_advise_a_killed_build(api: Any, fake_build: Any, tmp_path: Any,  # noqa: F811
-                                                tools: ToolNames) -> None:
+def test_both_mcp_servers_advise_a_killed_build(
+    api: Any,  # noqa: F811
+    fake_build: Any,  # noqa: F811
+    tmp_path: Any,
+    tools: ToolNames,
+) -> None:
     r = _killed_body(api, fake_build, tmp_path)
     out = translate_http_error(_as_error(r), SessionRegistry(), "owner", tools=tools)
     assert out["error"] == "build_killed", out
@@ -433,9 +420,11 @@ def test_both_mcp_servers_advise_a_killed_build(api: Any, fake_build: Any, tmp_p
     assert "/api/v1" not in said, said
 
 
-def test_a_build_killed_while_the_count_rose_keeps_the_memory_advice(api: Any,  # noqa: F811
-                                                                     fake_build: Any,
-                                                                     tmp_path: Any) -> None:
+def test_a_build_killed_while_the_count_rose_keeps_the_memory_advice(
+    api: Any,
+    fake_build: Any,  # noqa: F811
+    tmp_path: Any,
+) -> None:
     """The memory 503 of a build killed while the count rose is worded as before: the container's
     memory, no build_killed words."""
     fake_build["rc"] = 137

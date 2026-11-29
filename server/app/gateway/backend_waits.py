@@ -23,8 +23,14 @@ from server.app.core import budgets
 from server.app.core.config import Repl, Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import (
-    ERROR_KIND_SESSION_POISONED, BackendError, BackendRunningTimeout, BackendTimeout, SessionGone,
-    SessionPoisoned, SnapshotOutdated)
+    ERROR_KIND_SESSION_POISONED,
+    BackendError,
+    BackendRunningTimeout,
+    BackendTimeout,
+    SessionGone,
+    SessionPoisoned,
+    SnapshotOutdated,
+)
 from server.app.gateway.threaded_backend import T, ThreadedBackend
 
 logger = get_logger(__name__)
@@ -51,8 +57,11 @@ def probe_budget_ms() -> int:
 def report_call_wait_s(timeout: float) -> float:
     """The wait for a report call: its budget, two probes with their snapshot waits (as for
     the reads), the grace."""
-    return (max(0.0, timeout) + 2 * (probe_budget_s() + SNAPSHOT_WAITS_PER_READ * SNAPSHOT_WAIT_S)
-            + Timeouts.BACKEND_GRACE_S)
+    return (
+        max(0.0, timeout)
+        + 2 * (probe_budget_s() + SNAPSHOT_WAITS_PER_READ * SNAPSHOT_WAIT_S)
+        + Timeouts.BACKEND_GRACE_S
+    )
 
 
 def reset_wait_s() -> float:
@@ -70,8 +79,11 @@ SNAPSHOT_WAITS_PER_READ = 2
 def fill_check_wait_s(check_s: float) -> float:
     """The wait for one fill check: its JVM budget (the replay's timeout and the
     margin, ``budgets.fill_check_budget_s``), the snapshot waits, the grace."""
-    return (budgets.fill_check_budget_s(check_s) + SNAPSHOT_WAITS_PER_READ * SNAPSHOT_WAIT_S
-            + Timeouts.BACKEND_GRACE_S)
+    return (
+        budgets.fill_check_budget_s(check_s)
+        + SNAPSHOT_WAITS_PER_READ * SNAPSHOT_WAIT_S
+        + Timeouts.BACKEND_GRACE_S
+    )
 
 
 def probe_wait_s() -> float:
@@ -97,7 +109,9 @@ WAITS: Dict[str, str] = {
     "save_state": "Timeouts.CHECKPOINT_SAVE (a checkpoint)",
     "restore_state": "Timeouts.CHECKPOINT_RESTORE (a checkpoint)",
     "command_default": "Timeouts.COMMAND_DEFAULT (a request with no timeout; clamped to the cap)",
-    "memory_read": "none: a read in the JVM (Heap_Watch), off the worker, bounded as the phase read",
+    "memory_read": (
+        "none: a read in the JVM (Heap_Watch), off the worker, bounded as the phase read"
+    ),
     "sledgehammer": "budgets.py (timeout_s <= 300, under the request cap)",
     "fill": "budgets.py, session_memory.py (under the request cap)",
     "subgoals": "Repl.SUBGOALS_TIMEOUT_S (GET probe; the JVM budget bounds it)",
@@ -111,28 +125,50 @@ WAITS: Dict[str, str] = {
     "fill_probe_at_command": "budgets.fill_probe_wait_s at the request maxima",
     "fill_check_at_command": "budgets.fill_check_wait_s at the step maximum",
     "enter_thy": "none: bookkeeping and a perspective edit, no wait in the JVM",
-    "header_read": ("none: Isabelle's read of a header in the JVM, no session (the first "
-                    "call also reads the distribution's ROOT files)"),
+    "header_read": (
+        "none: Isabelle's read of a header in the JVM, no session (the first "
+        "call also reads the distribution's ROOT files)"
+    ),
     "store_lines_since": "none: a list read in the JVM, off the worker, bounded as the phase read",
-    "prover_end": ("session_memory.END_WAIT_MS in the JVM (the wait for Isabelle's Terminated "
-                   "phase), off the worker, bounded as the phase read (END_READ_S)"),
+    "prover_end": (
+        "session_memory.END_WAIT_MS in the JVM (the wait for Isabelle's Terminated "
+        "phase), off the worker, bounded as the phase read (END_READ_S)"
+    ),
 }
 
 # Which budget of `jvm_budgets_s` covers each row of WAITS: the invariant test
 # checks that every row has one, so the table and the budgets cannot drift apart.
 BUDGET_OF: Dict[str, str] = {
-    "verify_chunk": "report_call", "step_chunk_report": "report_call",
-    "sync_document": "report_call", "step": "report_call", "probe_transient": "report_call",
-    "reset": "reset_allowance", "open_subgoals_after_step": "subgoals",
-    "uncovered_imports": "uncovered_imports", "session_phase": "session_phase",
-    "exit": "exit", "get_proof_state": "proof_state", "save_state": "checkpoint_save",
-    "restore_state": "checkpoint_restore", "command_default": "command_default",
-    "memory_read": "session_phase", "sledgehammer": "sledgehammer", "fill": "fill_probe",
-    "subgoals": "subgoals", "local_facts": "local_facts", "global_facts": "global_facts",
-    "header_imports": "header_imports", "rollback": "rollback", "strict_walk": "subgoals",
-    "node_settled": "node_settled", "sledgehammer_at_command": "sledgehammer",
-    "fill_probe_at_command": "fill_probe", "enter_thy": "enter_thy", "header_read": "enter_thy",
-    "store_lines_since": "session_phase", "prover_end": "session_phase",
+    "verify_chunk": "report_call",
+    "step_chunk_report": "report_call",
+    "sync_document": "report_call",
+    "step": "report_call",
+    "probe_transient": "report_call",
+    "reset": "reset_allowance",
+    "open_subgoals_after_step": "subgoals",
+    "uncovered_imports": "uncovered_imports",
+    "session_phase": "session_phase",
+    "exit": "exit",
+    "get_proof_state": "proof_state",
+    "save_state": "checkpoint_save",
+    "restore_state": "checkpoint_restore",
+    "command_default": "command_default",
+    "memory_read": "session_phase",
+    "sledgehammer": "sledgehammer",
+    "fill": "fill_probe",
+    "subgoals": "subgoals",
+    "local_facts": "local_facts",
+    "global_facts": "global_facts",
+    "header_imports": "header_imports",
+    "rollback": "rollback",
+    "strict_walk": "subgoals",
+    "node_settled": "node_settled",
+    "sledgehammer_at_command": "sledgehammer",
+    "fill_probe_at_command": "fill_probe",
+    "enter_thy": "enter_thy",
+    "header_read": "enter_thy",
+    "store_lines_since": "session_phase",
+    "prover_end": "session_phase",
     "fill_check_at_command": "fill_check",
 }
 
@@ -141,27 +177,47 @@ BUDGET_OF: Dict[str, str] = {
 # the called methods from the source and the Protocol's methods from the gateway file, so a
 # new call without a row, or a row naming no Protocol method, fails it.
 ROW_OF_METHOD: Dict[str, str] = {
-    "verify_chunk": "verify_chunk", "step_chunk_report": "step_chunk_report",
-    "sync_document": "sync_document", "step": "step", "probe_transient": "probe_transient",
+    "verify_chunk": "verify_chunk",
+    "step_chunk_report": "step_chunk_report",
+    "sync_document": "sync_document",
+    "step": "step",
+    "probe_transient": "probe_transient",
     "find_query": "probe_transient",  # the diagnostic's other path, the same request budget
-    "reset": "reset", "open_subgoals": "subgoals", "in_proof": "subgoals",
-    "get_source": "subgoals", "command_at_line": "subgoals", "goals_at_line": "subgoals",
-    "hover_at": "subgoals", "definition_at": "subgoals", "current_thy_name_string": "subgoals",
-    "local_facts": "local_facts", "global_facts": "global_facts",
-    "session_phase": "session_phase", "ml_heap": "memory_read", "ml_pid": "memory_read",
+    "reset": "reset",
+    "open_subgoals": "subgoals",
+    "in_proof": "subgoals",
+    "get_source": "subgoals",
+    "command_at_line": "subgoals",
+    "goals_at_line": "subgoals",
+    "hover_at": "subgoals",
+    "definition_at": "subgoals",
+    "current_thy_name_string": "subgoals",
+    "local_facts": "local_facts",
+    "global_facts": "global_facts",
+    "session_phase": "session_phase",
+    "ml_heap": "memory_read",
+    "ml_pid": "memory_read",
     "save_state": "save_state",
-    "restore_state": "restore_state", "rollback": "rollback", "uncovered_imports": "uncovered_imports",
-    "sledgehammer": "sledgehammer", "sledgehammer_at": "sledgehammer",
+    "restore_state": "restore_state",
+    "rollback": "rollback",
+    "uncovered_imports": "uncovered_imports",
+    "sledgehammer": "sledgehammer",
+    "sledgehammer_at": "sledgehammer",
     "sledgehammer_at_command": "sledgehammer_at_command",
     "sledgehammer_at_command_isar": "sledgehammer_at_command",
-    "fill_probe_at_command": "fill_probe_at_command", "node_settled": "node_settled",
+    "fill_probe_at_command": "fill_probe_at_command",
+    "node_settled": "node_settled",
     "fill_check_at_command": "fill_check_at_command",
-    "enter_thy": "enter_thy", "seal_document_load": "enter_thy",
+    "enter_thy": "enter_thy",
+    "seal_document_load": "enter_thy",
     "read_theory_header": "header_read",
-    "strict_before": "strict_walk", "strict_after": "strict_walk",
+    "strict_before": "strict_walk",
+    "strict_after": "strict_walk",
     "fact_records": "strict_walk",  # a walk of the theory on its last command
-    "exit": "exit", "store_lines_since": "store_lines_since",
-    "prover_return_code": "prover_end", "return_code_text": "prover_end",
+    "exit": "exit",
+    "store_lines_since": "store_lines_since",
+    "prover_return_code": "prover_end",
+    "return_code_text": "prover_end",
 }
 
 # The Protocol's methods the server never calls, each with why: with
@@ -192,7 +248,9 @@ def jvm_budgets_s() -> Dict[str, Optional[float]]:
         "local_facts": float(Repl.LOCAL_FACTS_TIMEOUT_S),
         "global_facts": float(Repl.GLOBAL_FACTS_TIMEOUT_MIN) * 60.0,
         "sledgehammer": Timeouts.SLEDGEHAMMER_MAX_S + budgets.grace_s(Timeouts.SLEDGEHAMMER_MAX_S),
-        "fill_probe": budgets.fill_probe_wait_s(Timeouts.FILL_TRY0_MAX_S, Timeouts.FILL_NITPICK_MAX_S),
+        "fill_probe": budgets.fill_probe_wait_s(
+            Timeouts.FILL_TRY0_MAX_S, Timeouts.FILL_NITPICK_MAX_S
+        ),
         "fill_check": budgets.fill_check_budget_s(Timeouts.SLEDGEHAMMER_MAX_S),
         "node_settled": budgets.SETTLED_CHECK_MS / 1000.0,
         "enter_thy": None,
@@ -207,8 +265,11 @@ def budget_wait_s(name: str) -> float:
     before that budget starts and the grace, so no getter waits on the backend without a
     bound and none gives up while the JVM is still within its own."""
     budget = jvm_budgets_s()[name]
-    return ((budget if budget is not None else probe_budget_s())
-            + SNAPSHOT_WAITS_PER_READ * SNAPSHOT_WAIT_S + Timeouts.BACKEND_GRACE_S)
+    return (
+        (budget if budget is not None else probe_budget_s())
+        + SNAPSHOT_WAITS_PER_READ * SNAPSHOT_WAIT_S
+        + Timeouts.BACKEND_GRACE_S
+    )
 
 
 def read_wait_s(timeout: Optional[float], name: str) -> float:
@@ -228,26 +289,41 @@ def derived_read_timeout_s() -> float:
 def effective_read_timeout_s() -> float:
     """``ISABELLE_PY4J_READ_TIMEOUT``, raised to the derived value with a warning."""
     if Timeouts.COMMAND_DEFAULT_CONFIGURED > Timeouts.REQUEST_CAP_S:
-        logger.warning("ISABELLE_TIMEOUT_COMMAND=%.0f is above ISABELLE_REQUEST_TIMEOUT_CAP=%.0f; "
-                       "using %.0f", Timeouts.COMMAND_DEFAULT_CONFIGURED,
-                       Timeouts.REQUEST_CAP_S, Timeouts.COMMAND_DEFAULT)
+        logger.warning(
+            "ISABELLE_TIMEOUT_COMMAND=%.0f is above ISABELLE_REQUEST_TIMEOUT_CAP=%.0f; using %.0f",
+            Timeouts.COMMAND_DEFAULT_CONFIGURED,
+            Timeouts.REQUEST_CAP_S,
+            Timeouts.COMMAND_DEFAULT,
+        )
     configured, derived = float(Repl.PY4J_READ_TIMEOUT), derived_read_timeout_s()
     if configured < derived:
-        logger.warning("ISABELLE_PY4J_READ_TIMEOUT=%.0f is below the derived %.0f s; "
-                       "using %.0f", configured, derived, derived)
+        logger.warning(
+            "ISABELLE_PY4J_READ_TIMEOUT=%.0f is below the derived %.0f s; using %.0f",
+            configured,
+            derived,
+            derived,
+        )
         return derived
     return configured
 
 
-#: A phrase of Scala's ``Document_Utils.OUTDATED_SNAPSHOT`` (tests/gateway/test_backend_waits.py ties them).
+#: A phrase of Scala's ``Document_Utils.OUTDATED_SNAPSHOT`` (tests/gateway/test_backend_waits.py
+#: ties them).
 OUTDATED_MARKER = "snapshot stayed outdated"
-OUTDATED_TEXT = ("the document is still being updated, so nothing was read; retry (the answer "
-                 "would have come from the previous version)")
+OUTDATED_TEXT = (
+    "the document is still being updated, so nothing was read; retry (the answer "
+    "would have come from the previous version)"
+)
 
 
-def call_backend(backend: ThreadedBackend, session_id: Any, fn: Callable[[], T],
-                 timeout: Optional[float] = None, session: Any = None,
-                 reads: bool = False) -> T:
+def call_backend(
+    backend: ThreadedBackend,
+    session_id: Any,
+    fn: Callable[[], T],
+    timeout: Optional[float] = None,
+    session: Any = None,
+    reads: bool = False,
+) -> T:
     """Run ``fn`` on the session's worker and wait at most ``timeout`` (s). A Py4J network
     error poisons ``session``: this and every later call is refused.
 
@@ -279,19 +355,22 @@ def call_backend(backend: ThreadedBackend, session_id: Any, fn: Callable[[], T],
         if fut.cancel():
             raise BackendTimeout(
                 f"Backend call timed out after {timeout:.1f}s before it started; "
-                "it was not run, so a retry is safe") from None
+                "it was not run, so a retry is safe"
+            ) from None
         raise BackendRunningTimeout(
             f"Backend call timed out after {timeout:.1f}s while running; it may still "
             "finish in the backend, so the session state is unknown. The session stays open "
             "and queues the next call behind this one: read GET …/source or …/state before "
-            "repeating a call that changes the document") from None
+            "repeating a call that changes the document"
+        ) from None
     except RuntimeError as e:
         # A session looked up via get_session can be closed/evicted before the
         # operation reaches the worker; report that truthfully as a retryable 404.
         if "shutting down" in str(e) or "shut down before job executed" in str(e):
             raise SessionGone(
                 f"Session {session_id} was closed while the request was in flight; nothing "
-                "ran: open a new session") from None
+                "ran: open a new session"
+            ) from None
         raise
 
 
@@ -330,8 +409,10 @@ def discard_state_unknown(session: Any, session_manager: Any, why: str) -> bool:
     it first: its ended record says why)."""
     logger.error("session state unknown session_id=%s (%s); discarding", session.session_id, why)
     try:
-        return session_manager.discard_dead(session.session_id,
-                                            reason=ERROR_KIND_SESSION_POISONED) is not False
+        return (
+            session_manager.discard_dead(session.session_id, reason=ERROR_KIND_SESSION_POISONED)
+            is not False
+        )
     except Exception:  # pylint: disable=broad-exception-caught
         logger.exception("discard of session %s failed", session.session_id)
         return True

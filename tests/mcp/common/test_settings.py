@@ -12,13 +12,16 @@ from mcp_servers.lsp.config import LspSettings
 from mcp_servers.stepwise.config import StepwiseSettings
 
 
-@pytest.mark.parametrize("model,name,value", [
-    (LspSettings, "ISABELLE_MCP_LSP_FIELD_FROM_IMPORTS", "ture"),
-    (LspSettings, "ISABELLE_MCP_LSP_PORT", "88x"),
-    (LspSettings, "ISABELLE_MCP_LSP_FILL_PATIENCE_S", "4m"),
-    (StepwiseSettings, "ISABELLE_MCP_MAX_PARALLEL", "four"),
-    (StepwiseSettings, "ISABELLE_MCP_CHUNK_TIMEOUT", ""),
-])
+@pytest.mark.parametrize(
+    "model,name,value",
+    [
+        (LspSettings, "ISABELLE_MCP_LSP_FIELD_FROM_IMPORTS", "ture"),
+        (LspSettings, "ISABELLE_MCP_LSP_PORT", "88x"),
+        (LspSettings, "ISABELLE_MCP_LSP_FILL_PATIENCE_S", "4m"),
+        (StepwiseSettings, "ISABELLE_MCP_MAX_PARALLEL", "four"),
+        (StepwiseSettings, "ISABELLE_MCP_CHUNK_TIMEOUT", ""),
+    ],
+)
 def test_a_bad_value_names_the_variable_and_the_value(monkeypatch, model, name, value):
     monkeypatch.setenv(name, value)
     with pytest.raises(ValidationError) as caught:
@@ -27,15 +30,18 @@ def test_a_bad_value_names_the_variable_and_the_value(monkeypatch, model, name, 
     assert name in text and f"input_value={value!r}" in text, text
 
 
-@pytest.mark.parametrize("word,value", [("t", True), ("Y", True), ("on", True), ("0", False),
-                                        ("n", False), ("off", False)])
+@pytest.mark.parametrize(
+    "word,value",
+    [("t", True), ("Y", True), ("on", True), ("0", False), ("n", False), ("off", False)],
+)
 def test_the_bool_rule_is_pydantics(monkeypatch, word, value):
     monkeypatch.setenv("ISABELLE_MCP_LSP_CLOSE_DESTROYS", word)
     assert LspSettings().CLOSE_DESTROYS is value
 
 
-@pytest.mark.parametrize("model,prefix", [(LspSettings, "ISABELLE_MCP_LSP_"),
-                                          (StepwiseSettings, "ISABELLE_MCP_")])
+@pytest.mark.parametrize(
+    "model,prefix", [(LspSettings, "ISABELLE_MCP_LSP_"), (StepwiseSettings, "ISABELLE_MCP_")]
+)
 def test_the_earlier_url_name_is_read_when_the_new_one_is_unset(monkeypatch, model, prefix):
     monkeypatch.delenv(prefix + "SERVER_URL", raising=False)
     monkeypatch.setenv(prefix + "GYM_URL", "http://old:1")
@@ -58,12 +64,28 @@ def test_the_two_servers_read_their_own_prefix(monkeypatch):
 
 
 def test_the_defaults_are_unchanged(monkeypatch):
-    for name in ("SERVER_URL", "GYM_URL", "PORT", "SCRATCH_WAIT_TIMEOUT", "ATTEMPT_TIMEOUT",
-                 "FIELD_FROM_IMPORTS", "CHUNK_TIMEOUT", "MAX_PARALLEL"):
+    for name in (
+        "SERVER_URL",
+        "GYM_URL",
+        "PORT",
+        "SCRATCH_WAIT_TIMEOUT",
+        "ATTEMPT_TIMEOUT",
+        "FIELD_FROM_IMPORTS",
+        "CHUNK_TIMEOUT",
+        "MAX_PARALLEL",
+    ):
         monkeypatch.delenv("ISABELLE_MCP_LSP_" + name, raising=False)
         monkeypatch.delenv("ISABELLE_MCP_" + name, raising=False)
     lsp, step = LspSettings(), StepwiseSettings()
     assert (lsp.SERVER_URL, lsp.PORT, lsp.SCRATCH_WAIT_TIMEOUT, lsp.FIELD_FROM_IMPORTS) == (
-        "http://localhost:8000", 8849, 240.0, False)
+        "http://localhost:8000",
+        8849,
+        240.0,
+        False,
+    )
     assert (step.SERVER_URL, step.PORT, step.CHUNK_TIMEOUT, step.MAX_PARALLEL) == (
-        "http://localhost:8000", 8848, 180.0, 4)
+        "http://localhost:8000",
+        8848,
+        180.0,
+        4,
+    )

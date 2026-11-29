@@ -1,4 +1,4 @@
-"""Normalise Isabelle/HOL theory text: convert Unicode mathematical symbols to
+r"""Normalise Isabelle/HOL theory text: convert Unicode mathematical symbols to
 their Isabelle \<name> escape notation using Isabelle's own canonical symbol table
 ($ISABELLE_HOME/etc/symbols).
 
@@ -7,6 +7,7 @@ Isabelle/jEdit transparently converts between Unicode codepoints and the
 theory files submitted to the bigstep endpoint (`isabelle build`) are always in
 canonical Isabelle-ASCII format.
 """
+
 from __future__ import annotations
 
 import re
@@ -91,7 +92,7 @@ def ascii_output(text: Optional[str]) -> Optional[str]:
 
 
 def normalise_for_isabelle(text: str) -> str:
-    """Replace Unicode mathematical symbols with Isabelle \<name> escapes using
+    r"""Replace Unicode mathematical symbols with Isabelle \<name> escapes using
     Isabelle's canonical symbol table, and strip any lone surrogate characters
     (U+D800–U+DFFF) that would cause a UTF-8 encoding error.
 

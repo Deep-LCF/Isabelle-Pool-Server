@@ -16,15 +16,14 @@ import pytest
 
 from server.app.core.config import Server
 from server.app.sessions.session_manager import SessionManager
-
 from tests.fakes.prover import prover_of
-
 
 # ----------------------------------------------------------------- fixtures
 
 
 class _FakeSession:
     prover = functools.cached_property(prover_of)  # its prover's memory (tests/fakes/prover.py)
+
     def __init__(self, lease_id="lease-abc"):
         self.created_at = 0.0
         self.last_activity = 0.0
@@ -98,9 +97,7 @@ def test_admin_endpoint_refuses_wrong_token(monkeypatch):
 def test_admin_endpoint_serves_with_token(monkeypatch):
     endpoint = _admin_endpoint()
     monkeypatch.setattr(Server, "ADMIN_TOKEN", "secret-token")
-    out = asyncio.run(
-        endpoint(x_admin_token="secret-token", session_manager=_bare_manager())
-    )
+    out = asyncio.run(endpoint(x_admin_token="secret-token", session_manager=_bare_manager()))
     assert out["sessions"][0]["lease_id"] == "lease-abc"
 
 
@@ -126,15 +123,17 @@ def _recording_manager():
 
 def test_delete_unleased_requires_admin_token(monkeypatch):
     pytest.importorskip("fastapi")
-    from server.app.errors import Refused as HTTPException  # the typed refusal (caller contract)
     from server.app.api.v1.routes.sessions import close_session as endpoint
+    from server.app.errors import Refused as HTTPException  # the typed refusal (caller contract)
 
     monkeypatch.setattr(Server, "ADMIN_TOKEN", "secret-token")
     mgr = _recording_manager()
     with pytest.raises(HTTPException) as exc:
         asyncio.run(
             endpoint(
-                "sid-1", x_lease_id=None, x_admin_token="wrong",
+                "sid-1",
+                x_lease_id=None,
+                x_admin_token="wrong",
                 session_manager=mgr,
             )
         )
@@ -150,7 +149,9 @@ def test_delete_unleased_with_admin_token(monkeypatch):
     mgr = _recording_manager()
     out = asyncio.run(
         endpoint(
-            "sid-1", x_lease_id=None, x_admin_token="secret-token",
+            "sid-1",
+            x_lease_id=None,
+            x_admin_token="secret-token",
             session_manager=mgr,
         )
     )

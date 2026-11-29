@@ -7,19 +7,19 @@ theory checked without its imports. The coverage answer comes from the backend
 
 from __future__ import annotations
 
+import concurrent.futures
 import functools
 
-import concurrent.futures
-
 import pytest
+
 from tests.fakes.prover import prover_of
 
 pytest.importorskip("fastapi", reason="fastapi not installed (container-only test)")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from server.app.api.v1.routes import execution  # noqa: E402
 from server.app.api.v1.deps import get_session_manager  # noqa: E402
+from server.app.api.v1.routes import execution  # noqa: E402
 from server.app.errors import HeaderFailed, SessionError, SessionNotFound  # noqa: E402
 from server.app.main import app  # noqa: E402
 from server.app.memory.prover_records import ProverEndState  # noqa: E402
@@ -186,10 +186,7 @@ def test_enter_theory_answers_422_for_a_header_isabelle_rejects(route):
     )
     assert r.status_code == 422
     body = r.json()
-    assert (
-        body["error"] == "header_failed"
-        and "Cannot load theory file" in body["message"]
-    )
+    assert body["error"] == "header_failed" and "Cannot load theory file" in body["message"]
     flagged = SessionError(error="theory header failed: timed out")
     flagged.timed_out = True  # the header step's own budget expired
     timed = _Session(["Main"], "", fail=flagged)

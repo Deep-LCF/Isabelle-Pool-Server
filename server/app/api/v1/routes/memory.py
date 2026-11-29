@@ -49,7 +49,8 @@ async def memory_status(session_manager: SessionManagerDep, field: Optional[str]
     build, now). Facts only: the check under the lock decides a call; the safety net is shown
     here only."""
     facts = await asyncio.to_thread(  # any field
-        session_manager.memory_policy.memory_facts, None, True, field)
+        session_manager.memory_policy.memory_facts, None, True, field
+    )
     listing = await asyncio.to_thread(session_manager.list_sessions)
     facts["sessions"] = [{k: e.get(k) for k in _SESSION_FIELDS} for e in listing]
     facts["safety_net"] = safety_net.snapshot()
