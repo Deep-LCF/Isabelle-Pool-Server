@@ -267,6 +267,13 @@ mypy server client mcp_servers
 pylint server client mcp_servers
 ```
 
+CI (`.github/workflows/ci.yml`, every push and pull request, Python 3.10, 3.11 and 3.12 on `ubuntu-latest`) runs the dev install, `python -m pytest -q -p no:cacheprovider --ignore=tests/live` and `lint-imports`; no Isabelle, no Docker, no secrets. `.pre-commit-config.yaml` holds the fast checks (`lint-imports`, `tests/repo/`, the YAML, TOML, merge-conflict and large-file checks of `pre-commit-hooks`; none rewrites a file), run in the dev install:
+
+```bash
+pre-commit install            # once per clone
+pre-commit run --all-files    # the whole tree
+```
+
 ## Evaluation / benchmarking workflow
 
 In the evaluation repository (its `README.md`: the setup with this repository's client, the

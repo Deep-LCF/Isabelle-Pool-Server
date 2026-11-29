@@ -193,6 +193,20 @@ isort server client mcp_servers   # Sort imports (profile=black)
 mypy server client mcp_servers    # Type check (strict=true, disable import-untyped)
 ```
 
+**CI and pre-commit:** `.github/workflows/ci.yml` runs on every push and pull request, on
+`ubuntu-latest` with Python 3.10, 3.11 and 3.12: the dev install (`pip install -e ".[mcp,dev]" -e ./client`),
+the unit suite (`python -m pytest -q -p no:cacheprovider --ignore=tests/live`) and `lint-imports`. No
+Isabelle, no Docker, no secrets: the unit suite fakes the backend, and the `/proc` tests run natively
+on the Linux runner; the live layer stays local. `.pre-commit-config.yaml` holds the fast checks:
+`lint-imports`, the repository gates (`tests/repo/`, a few seconds) and the YAML, TOML, merge-conflict
+and large-file checks of `pre-commit-hooks`; no hook rewrites a file. Its local hooks run in the
+environment pre-commit is started from (the dev install; on the host, `IsabelleGym`):
+```bash
+pre-commit install            # once per clone: the checks run on every git commit
+pre-commit run --all-files    # the whole tree
+```
+The format and type checks join both as steps and hooks of their own when they exist.
+
 **Tests** (`tests/`, about 2800 unit tests, no Isabelle needed — they stub the backend/HTTP layer).
 They are organised by component (round 8, 2026-11-28): `tests/<component>/` holds the tests of
 `server/app/<component>/` (`api`, `automation`, `bigstep`, `core`, `fill`, `gateway`, `heaps`,
