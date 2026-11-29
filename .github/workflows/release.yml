@@ -1,0 +1,35 @@
+# The GitHub Release of a pushed version tag (CLAUDE.md, "Releases"): its notes are the release's
+# section of CHANGELOG.md. deploy/release_notes.py refuses a tag that is not `v` + the version of
+# pyproject.toml, a section still dated YYYY-MM-DD, and a CHANGELOG.md that breaks its form; then
+# no Release is made. The Release is made with GitHub's own gh CLI and the job's token.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  release:
+    name: GitHub Release from CHANGELOG.md
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: The release's notes (the tag must be the version of pyproject.toml)
+        run: python -m deploy.release_notes "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME"
+          --notes-file "$RUNNER_TEMP/notes.md"
