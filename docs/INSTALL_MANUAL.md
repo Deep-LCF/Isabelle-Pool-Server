@@ -53,6 +53,21 @@ python3 -c 'import secrets; print("ISABELLE_ADMIN_TOKEN=" + secrets.token_hex(16
 ```
 
 `.env` is loaded into the container via `env_file`; `.env.example` documents every setting (it is generated from the settings models, `python -m deploy.env_example`). A value a setting does not accept stops the server's start with an error that names it; a misspelt name is ignored.
+
+Every setting is declared once, in a settings model (`server/app/core/config.py`, and each MCP
+server's `config.py`), with its type, default and description; `.env.example` lists every one,
+generated from the models (`python -m deploy.env_example`). The rules of the values, checked at the
+start: a boolean is pydantic's (`1`, `true`, `yes`, `on`, `t`, `y` or `0`, `false`, `no`, `off`,
+`f`, `n`, any case; anything else, the empty value included, is refused); a number is pydantic's
+(`30.0` is a whole number, a blank-padded value is not); a setting the Scala gateway also reads
+takes the gateway's spelling (digits for a whole number); a path setting is not empty; a heap root
+is absolute. A value a setting does not accept stops the server's start with one error that names
+every such setting, its value and what it accepts (`SettingsError`); an MCP server's start stops
+with pydantic's error, which names the variable and its value. Known limit: a name no model declares
+is not read, so a misspelt setting name is ignored. The old heap-pool names
+(`ISABELLE_HEAP_BUILD_TIMEOUT_S`, `_GC_IMAGES`, `_ALLOWED_ROOTS`) are no longer read: use
+`ISABELLE_HEAP_POOL_*`.
+
 The ones to check first:
 
 ```bash
@@ -75,6 +90,43 @@ curl http://localhost:8000/healthz           # {"status":"alive"}  (allow 1-2 mi
 curl http://localhost:8000/                  # full health: version, gateway_alive, pool, memory
 ```
 
+Everyday commands, once it runs:
+
+```bash
+curl http://localhost:8000/readyz      # 200 once the gateway JVM is up (1–2 min), else 503
+docker compose exec isabelle-pool-server bash  # shell for pytest / isabelle build / debugging
+docker compose logs -f isabelle-pool-server    # live server log (also logs/server.log, rotating)
+docker compose up -d prometheus grafana cadvisor   # Grafana :3000 (admin/admin), Prometheus :9090, cAdvisor :8080
+```
+
+`GET /` returns `service`, `version` (the release: `pyproject.toml`'s `version`, read at the start
+as `server/app/core/config.py::API.VERSION`), `status` (`healthy`/`degraded`), `gateway_alive`,
+`active_sessions`, `busy_sessions`, `max_pool_size`, `max_concurrent_sledgehammer`, memory fields,
+`timestamp`. The admin console is `GET /admin`; the OpenAPI spec is `/openapi.json` (Swagger UI
+`/docs`).
+
+Expected `GET /` response:
+```json
+{
+  "service": "Isabelle Pool Server",
+  "version": "...",
+  "status": "healthy",
+  "gateway_alive": true,
+  "active_sessions": 0,
+  "busy_sessions": 0,
+  "max_pool_size": 3,
+  "max_concurrent_sledgehammer": 1,
+  "memory_management_enabled": true,
+  "ml_mode": "permissive",
+  "memory_used_mb": 0, "memory_limit_mb": 0, "memory_pressure_pct": 0,
+  "memory_state": "ok", "memory_source": "cgroup_v2", "external_pressure": false,
+  "host_available_mb": 0, "host_others_used_mb": 0, "sessions_rss_mb": 0,
+  "timestamp": "..."
+}
+```
+(`version` is the release, `pyproject.toml`'s `version`; `max_pool_size` echoes `ISABELLE_POOL_SIZE`;
+`.env.example` sets 3, the code default is 24.)
+
 What the image build does (`deploy/Dockerfile`): `python:3.12-slim` + the packages in
 `deploy/apt_packages.txt` (fontconfig is required by the Isabelle JVM even headless) →
 Isabelle tarball (`ISABELLE_VERSION` from `.env`) for the build architecture, trying the
@@ -85,7 +137,7 @@ backend into `server/repl/lib/repl.jar`; Isabelle does this itself, no Gradle/JD
 
 What the container entrypoint does on every start (`server/repl/Admin/container_entrypoint.sh`):
 re-runs `init` (a no-op when the `isabelle_user_data` volume is already registered —
-[ISSUES.md](ISSUES.md) Bug 7), runs `ensure_settings.sh` (ML heap cap + JVM GC logging in
+[ISSUES_ARCHIVE.md](ISSUES_ARCHIVE.md) Bug 7), runs `ensure_settings.sh` (ML heap cap + JVM GC logging in
 the Isabelle user settings), then `exec python -m server.app.main`.
 
 The version comes from `ISABELLE_VERSION` in `.env` (else `.env.example`); `./deploy/setup.sh
@@ -516,3 +568,21 @@ The start refuses a socket directory that is a symlink, that belongs to another 
 that its group can write or others can enter (`mode & 0o027`), or a socket path longer than
 107 bytes. It also refuses a socket on which a server already answers, and it replaces one
 that no server answers on (`server/app/core/uds.py`).
+
+---
+
+## C. Isabelle 2026 environment gotchas (both paths)
+
+These cost real time and still apply.
+
+1. **Never export a system `JAVA_HOME` for Isabelle 2026** — it resolves its own bundled JDK and a
+   foreign `JAVA_HOME` fails with `Unknown JAVA_HOME`. There is no system JDK any more (Gradle left
+   the install path 2026-10-07; `isabelle scala_build` compiles the backend).
+2. **Pin `HOME=/root` in container builds** — Docker Desktop's BuildKit may run steps with the host
+   user's `HOME`, which makes Isabelle resolve an empty `ISABELLE_HOME_USER`.
+3. **Build heavy heaps (e.g. HOL-Analysis) in a dedicated idle container** (`docker run -v
+   isabelle_user_data:/root/.isabelle ... isabelle build -b -j 2 HOL-Analysis`), not inside the
+   serving container — the 14 GB cgroup cap is shared with the running sessions. `./deploy/setup.sh
+   --build-heaps "..."` wraps the common case.
+4. **fontconfig + one font family are required** in the image even though the JVM is headless (RC2
+   image, 2026-09-30; internal working notes).
