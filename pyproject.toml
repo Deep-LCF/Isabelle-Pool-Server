@@ -112,6 +112,9 @@ source = ["server", "client"]
 # longer import.
 testpaths = ["tests"]
 addopts = ""
+# A test that runs past 5 minutes prints every thread's stack (pytest's own faulthandler), so a
+# hang in CI shows where it waits; the slowest test takes about 4 s.
+faulthandler_timeout = 300
 
 # The import gates (tests/repo/test_import_layers.py runs them; Import Linter, pinned above).
 # The package boundaries of tests/repo/test_dependency_rules.py, and the server's layers: a module
