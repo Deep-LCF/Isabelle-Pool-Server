@@ -333,7 +333,7 @@ class ExecutionMixin(ClientBase):
         split: bool | None = None,
         parallel: int | None = None,
     ) -> dict[str, Any]:
-        """Start the server-side sledgehammer job on every ``sorry`` of ``text``
+        r"""Start the server-side sledgehammer job on every ``sorry`` of ``text``
         (``POST …/fill_sorries``, 202). Returns the initial job state: ``status``,
         ``n``, ``eta_s``, ``queue_position``; poll with :meth:`fill_status`.
         409 ``fill_in_flight`` while a job runs on the session.
