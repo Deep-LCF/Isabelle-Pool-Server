@@ -21,13 +21,6 @@ Examples:
 - "How does X work?" → research and explain.
 - "Implement X" → proceed directly to implementation.
 
-For bug reports specifically: analyze first, present the list of bugs found with affected files
-and root causes, and ask the user explicitly whether to fix them now or later. Do not edit code
-until the user confirms. Bugs are tracked in `docs/ISSUES.md` (numbered `Bug N` sections + the
-Open Findings Tracker; the resolved bugs, the closed rows and the dated work log are in
-`docs/ISSUES_ARCHIVE.md`); a fix is not done until its ISSUES.md row is updated and a regression
-test exists.
-
 ### Rule 2: Ask before choosing among options
 If you present multiple approaches or options to the user, **always ask which one they want before
 implementing**. Do not proceed with one option on your own just because you prefer it. Wait for the
@@ -37,6 +30,15 @@ user's explicit choice.
 End every response with the exact string:
 
 喵(ゝ∀･)⌒☆
+
+## Bug reports (moved from AGENTS.md)
+
+For bug reports specifically: analyze first, present the list of bugs found with affected files
+and root causes, and ask the user explicitly whether to fix them now or later. Do not edit code
+until the user confirms. Bugs are tracked in `docs/ISSUES.md` (numbered `Bug N` sections + the
+Open Findings Tracker; the resolved bugs, the closed rows and the dated work log are in
+`docs/ISSUES_ARCHIVE.md`); a fix is not done until its ISSUES.md row is updated and a regression
+test exists.
 
 ## Claude Work Artifacts (read first)
 
@@ -190,7 +192,9 @@ change, by any agent:
   distributed and never patched; a caller-visible change is a cost to state, not a reason to keep
   IPS's copy.
 
-Where the history goes (the tracker split, 2026-11-29): new findings and bug write-ups go into
+## Where the history goes (the tracker split, 2026-11-29)
+
+New findings and bug write-ups go into
 `docs/ISSUES.md`, which keeps what is open; a row moves to `docs/ISSUES_ARCHIVE.md`, unchanged, in
 the commit that closes it (its Status `fixed`, `verified` or `superseded`), a bug write-up when the
 bug is resolved, and the dated work log's rows are added there. The finding-ID guard

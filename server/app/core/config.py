@@ -667,8 +667,9 @@ class GatewaySettings(_Settings):
     PARALLEL_PROOFS: GatewayWhole = Field(
         2,
         validation_alias="ISABELLE_PARALLEL_PROOFS",
-        description="Isabelle's parallel_proofs of each session: 0 sequential, 1 forks "
-        "top-level proofs, 2 also forks nested have/show proofs.",
+        description="Isabelle's parallel_proofs of each session: 0 checks proofs sequentially; any "
+        "value above 0 forks proofs at every level, nested have/show bodies included (Isabelle "
+        "maps 1 and 2 alike to its interactive level 3).",
     )
     SESSION_THREADS: GatewayWhole = Field(
         4,

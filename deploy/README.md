@@ -201,6 +201,6 @@ report OOM events.
 | First `acquire` takes many minutes | A heap for a heavy import set is being built: prebuild it (`setup.sh --build-heaps` / `isabelle build -b`) |
 | `verify_chunk` returns `success=false, timed_out=true` | The budget expired; `stuck_line` names the looping command; it was rolled back. Retry with a larger `timeout` or a different proof |
 | HTTP 504 `BackendTimeout` on `sledgehammer` | The run outlived its budget (ATP timeout plus a grace of half the timeout, 30 s at least): the goal is too hard as stated; split it rather than raising `timeout_s` |
-| A stray `poly` process after a bigstep build timed out | Known: the build wrapper is killed but the ML process keeps the pipes open; kill it by hand |
+| A stray `poly` process after a bigstep build timed out | At its deadline the server kills the build's whole process group and every process carrying the build's marker, its Poly/ML process included, then reaps it. A `poly` that survives means the server itself stopped mid-build: kill it by hand (`pgrep -a poly`) |
 | `success=True` but the agent is not done | Working as intended: check `proof_open` / `used_sorry` |
 | MCP subprocess dies at once, `enter_theory` hangs | See [mcp_servers/README.md](../mcp_servers/README.md), "Smoke test" |

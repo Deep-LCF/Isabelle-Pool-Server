@@ -1,5 +1,5 @@
 """The Python ``ReplBackend`` Protocol must mirror the Scala ``ReplBackend``
-(docs/ISSUES.md REPL-12, owner decision D3 of 2026-11-13).
+(docs/ISSUES_ARCHIVE.md REPL-12, owner decision D3 of 2026-11-13).
 
 Py4J dispatches by name at run time, so a Scala method missing from the
 Protocol, or a Protocol entry whose signature drifted, fails nowhere until a

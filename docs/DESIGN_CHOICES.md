@@ -289,9 +289,13 @@ cores (`threads=8`) — which is why it's config, not a constant.
 option to the ML scheduler (`isabelle_process.ML:190-199`, `future.ML:314-321`). Measured
 2026-11-15 in one HOL session each (M2, the live layer's own gateways): `threads=2` gives
 4 scheduler workers and 9 ML threads; `threads=8` gives 16 workers and 21 ML threads.
-The levels of `ISABELLE_PARALLEL_PROOFS` (default 2): 0 sequential, 1 forks top-level proofs, 2
-also forks nested have/show bodies; verified effective, about 8x on independent structured proofs
-(as CLAUDE.md recorded it until 2026-11-29).
+The levels of `ISABELLE_PARALLEL_PROOFS` (default 2), as Isabelle reads them in an interactive
+session, which every IPS session is (a `Headless.Session`): 0 checks proofs sequentially, and any
+value above 0 gives Isabelle's interactive level 3, which forks proofs at every level, nested
+`have`/`show` bodies included (Isabelle2026 `Pure/PIDE/interactive.ML`, `parallel_proofs`), so 1
+and 2 act the same. The batch levels (1 top-level proofs only, 2 also nested ones) apply to an
+`isabelle build`; big-step's builds do not read this setting. Measured against 0: about 8x on
+independent structured proofs.
 
 ### 1.12 Container is the unit of deployment — and must be native-arch
 
@@ -919,8 +923,9 @@ how PIDE is driven.
 **Pool, leases, admission.** Sessions are keyed by sorted imports, base heap and heap fingerprint. A lease
 is a token presented on every call; expired and abandoned leases are reaped on a timer, as are idle
 sessions. Admission reads the server's own cgroup memory accounting, since the JVM cannot see the prover
-processes' memory, estimates the next session's size by heap, and evicts least-recently-used idle sessions
-before refusing; a refusal carries the facts (used, limit, available, what is leased) so the client can
+processes' memory; a create is admitted on a fresh reading alone, with no size estimated, and before
+refusing it closes idle unleased sessions the largest first, one at a time, with a fresh reading after
+each (`docs/MEMORY.md`); a refusal carries the facts (used, limit, available, what is leased) so the client can
 decide what to do. A prover death is detected on the next call, reported as such, and the session
 discarded; a gateway crash restarts the gateway. Project heaps are built with Isabelle's `Build.build`
 (1.20); at every session start on one, Isabelle's own `build -n` says whether it is still current, and

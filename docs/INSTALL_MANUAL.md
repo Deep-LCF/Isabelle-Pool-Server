@@ -130,8 +130,8 @@ Expected `GET /` response:
 What the image build does (`deploy/Dockerfile`): `python:3.12-slim` + the packages in
 `deploy/apt_packages.txt` (fontconfig is required by the Isabelle JVM even headless) →
 Isabelle tarball (`ISABELLE_VERSION` from `.env`) for the build architecture, trying the
-mirrors in `deploy/isabelle_mirrors.txt` in order and abandoning any under 1 MB/s → Python deps from
-`pyproject.toml` (runtime + `mcp` extra) → `server/repl/Admin/init` (registers the REPL
+mirrors in `deploy/isabelle_mirrors.txt` in order and abandoning any under 1 MB/s, its checksum checked (`deploy/isabelle_checksums.txt`) → Python deps
+from the lock, `pylock.toml` (runtime + `mcp` extra, hashes checked by pip) → `server/repl/Admin/init` (registers the REPL
 component, fetches the py4j/spliff contribs) → `isabelle scala_build` (compiles the Scala
 backend into `server/repl/lib/repl.jar`; Isabelle does this itself, no Gradle/JDK needed).
 
