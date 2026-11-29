@@ -6,19 +6,16 @@ hide:
 
 # Checkpoints, rollback and restore
 
-Three routes move a session's document back: `POST …/checkpoints` saves a checkpoint,
-`POST …/checkpoints/{checkpoint_id}/restore` returns to one, and `POST …/rollback` removes the last
-step ([the endpoints](../endpoints/small-step.md#control)).
+Three routes move a session's document back ([the endpoints](../endpoints/small-step.md#control)).
 
 ## What it composes
 
-- **The document's edit chain** in the gateway: a checkpoint names a point of it, a restore and a
-  rollback return to an earlier point.
-- **Ids unique for the gateway's life:** a checkpoint id is never reused. A document load drops the
-  session's checkpoints; a restore of a dropped one answers 404 `checkpoint_unknown` and says so.
-- **The limit of a rollback:** it removes steps sent after a document load, never the load itself
-  (409 `nothing_to_roll_back`).
-- **The death check** around each call: a prover found dead ends the session.
+| Route | What it does |
+|---|---|
+| `POST …/checkpoints` | saves a checkpoint of the document; the id is new and never reused |
+| `POST …/checkpoints/{id}/restore` | returns to a checkpoint the session still has; a document load drops them |
+| `POST …/rollback` | removes the last step after the last load, never the load itself |
+| The death check | around each call: a prover found dead ends the session |
 
 ## Workflow
 
@@ -83,5 +80,7 @@ After a new `PUT …/document`, the same restore answers 404:
 
 ## Read more
 
-- [The caller contract](../overview/rules-in-force.md#43-the-caller-contract-owner-2026-11-17): a
-  rollback never removes a document load, checkpoint ids are never reused.
+| About | Where |
+|---|---|
+| The rule in force | [4.3 The caller contract](../overview/rules-in-force.md) |
+| The stepwise and LSP tools | [stepwise](../mcp/stepwise/tools.md), [lsp](../mcp/lsp/tools.md) |

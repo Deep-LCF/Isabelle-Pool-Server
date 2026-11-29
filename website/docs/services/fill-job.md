@@ -6,28 +6,25 @@ hide:
 
 # The fill job
 
-`POST /api/v1/sessions/{id}/fill_sorries` starts a server-side job on every `sorry` of a text:
-it loads the text into the session, attacks each `sorry` in stages, patches the proofs it finds
-into `patched_text`, and loads `patched_text` once at the end to confirm them. `GET` polls the
-job and `DELETE` cancels it ([the endpoints](../endpoints/small-step.md#post-sessions-session_id-fill_sorries)).
-The LSP MCP server wraps it as `isabelle_fill_sorries`, `isabelle_fill_status` and
-`isabelle_fill_cancel`.
+A server-side job on every `sorry` of a text: it attacks each in stages, patches the proofs it
+finds into `patched_text`, and loads that once at the end to confirm them
+([the endpoints](../endpoints/small-step.md#post-sessions-session_id-fill_sorries); the LSP tools
+`isabelle_fill_sorries`, `isabelle_fill_status`, `isabelle_fill_cancel`).
 
 ## What it composes
 
-- **A document load** of the submitted text, then one target per `sorry`. While the job runs, a
-  call that changes the document answers 409 `fill_in_flight`.
-- **Stages per target:** try0 (`try0_s`), nitpick when try0 fails (`nitpick_s`), Sledgehammer per
-  subgoal (`timeout_s`), one Isar retry when a proof did not reconstruct (`isar`), and an intro
-  split into one leaf per subgoal with a second pass on the leaves (`split`).
-- **The sorry check (design A):** a proof found is `proved` only when Isabelle accepts it at its
-  place and its own closed theorem holds no `skip_proof` oracle. A proof that rests on a sorried
-  theorem reads `rests_on_sorry`.
-- **Parallel helper sessions** (`parallel`), bounded by the server-wide Sledgehammer slots; a step
-  parks while memory is critical.
-- **The budget** `max_total_s`, parking included: work it cuts says so (`cut_by`).
-- **The final load** of `patched_text` when the job ends: it confirms the rows and reads
-  Isabelle's record of every stored fact, which gives each lemma its verdict.
+| Part | What it does | Request field |
+|---|---|---|
+| Document load | loads the text; one target per `sorry`; a call that changes the document answers 409 `fill_in_flight` meanwhile | `text` |
+| try0 | Isabelle's own methods on the goal | `try0_s` |
+| nitpick | a counterexample search when try0 fails | `nitpick_s` |
+| Sledgehammer | per subgoal, under the server-wide slots | `timeout_s` |
+| Isar retry | once, when a proof did not reconstruct | `isar` |
+| Intro split | one leaf per subgoal, with a second pass on the leaves | `split` |
+| Helper sessions | siblings with the same imports share the targets | `parallel` |
+| The sorry check | a proof is `proved` only when its own closed theorem holds no `skip_proof` | — |
+| The budget | the job's wall time, parking included; cut work says so (`cut_by`) | `max_total_s` |
+| The final load | loads `patched_text` once; confirms the rows; Isabelle's record gives each lemma its verdict | — |
 
 ## Workflow
 
@@ -132,6 +129,7 @@ out):
 
 ## Read more
 
-- [The fill job and the sorry check](../overview/rules-in-force.md#46-the-fill-job-and-the-sorry-check-design-a),
-  the rules in force.
-- The [LSP MCP server](../mcp/lsp.md), whose advice reads these fields.
+| About | Where |
+|---|---|
+| The rule in force | [4.6 The fill job and the sorry check](../overview/rules-in-force.md) |
+| The LSP server, whose advice reads these fields | [LSP server](../mcp/lsp/overview.md) |

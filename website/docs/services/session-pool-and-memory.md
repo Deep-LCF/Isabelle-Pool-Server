@@ -6,25 +6,20 @@ hide:
 
 # Session pool and memory
 
-The pool keeps warm Isabelle sessions; a caller creates or acquires one, holds it under a lease,
-and releases or closes it ([the endpoints](../endpoints/session-pool.md)). Memory decides whether a
-new session or a build may start. Every memory design, with its rule and its reason, is on the
-[Memory](../memory.md) page; this page shows how the pool's routes use them.
+The pool keeps warm sessions; a caller creates or acquires one, holds it under a lease, and
+releases or closes it ([the endpoints](../endpoints/session-pool.md)). Every memory design is on
+[Memory](../memory.md).
 
 ## What it composes
 
-- **Create, acquire, release, close.** A session has at most one lease (`X-Lease-Id`); a second
-  acquire is refused while it is held. A release keeps the session for reuse; a used session that
-  goes to a new lease starts clean.
-- **One operation per session at a time:** a request waits at most its own budget, then answers
-  409 `session_busy` (nothing ran).
-- **Admission** on a fresh reading alone, one create at a time, the pool by count.
-- **One relief procedure:** idle unleased sessions are closed one at a time, the largest first, a
-  fresh reading after each; leased sessions are never closed for memory.
-- **The sweep:** the idle reaper, the lease reaper (`ISABELLE_MAX_LEASE_AGE` after the last use),
-  the dead-prover discard and the relief at the critical tier.
-- **The facts:** `GET /api/v1/memory` gives the reading, the tier, each session's memory and
-  expiry, and whether a new session or a build would be admitted now (`admission`, with `reason`).
+| Part | What it does |
+|---|---|
+| Leases | one lease per session (`X-Lease-Id`); a used session starts clean for a new lease |
+| One operation per session | a second waits its budget, then 409 `session_busy` |
+| Admission | a fresh reading alone; one create at a time; the pool by count |
+| The relief | idle unleased sessions closed one at a time, the largest first; never a leased one |
+| The sweep | the idle and lease reapers, the dead-prover discard, the relief at critical |
+| The facts | `GET /api/v1/memory`: the reading, each session's memory and expiry, `admission` |
 
 ## Workflow
 
@@ -92,6 +87,7 @@ the row of the field it asked for.
 
 ## Read more
 
-- [Memory](../memory.md): every design, its rule and its reason.
-- [Session management and pooling](../overview/rules-in-force.md#41-session-management-and-pooling)
-  and [leases](../overview/rules-in-force.md#42-leases-and-one-operation-per-session).
+| About | Where |
+|---|---|
+| Every memory design | [Memory](../memory.md) |
+| The rules in force | [4.1 and 4.2](../overview/rules-in-force.md) |

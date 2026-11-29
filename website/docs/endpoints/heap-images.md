@@ -2,7 +2,18 @@
 
 # Heap images
 
-The 8 operations of this category, by tag. Each gives its parameters, its request body, its answer and the failure answers its route declares; the [interactive reference](reference.html) has the same document.
+The 8 operations of this category, by tag; each links to its parameters, request, answer and declared failure answers below. The [interactive reference](reference.html) renders the same document.
+
+| Operation | Tag | What it does |
+|---|---|---|
+| [`POST /api/v1/heaps/build`](#post-heaps-build) | Heap images | Build Heap |
+| [`GET /api/v1/heaps`](#get-heaps) | Heap images | List Heaps |
+| [`GET /api/v1/heaps/available`](#get-heaps-available) | Heap images | List Available Heaps |
+| [`GET /api/v1/heaps/{task_group}/{project}`](#get-heaps-task_group-project) | Heap images | Get Heap Manifest |
+| [`DELETE /api/v1/heaps/{task_group}/{project}`](#delete-heaps-task_group-project) | Heap images | Delete Heap |
+| [`DELETE /api/v1/heaps/images/{session}`](#delete-heaps-images-session) | Heap images | Delete Heap Image |
+| [`GET /api/v1/heap_groups`](#get-heap_groups) | Heap images | List Heap Groups |
+| [`DELETE /api/v1/heap_groups/{group}`](#delete-heap_groups-group) | Heap images | Delete Heap Group |
 
 ## Heap images
 

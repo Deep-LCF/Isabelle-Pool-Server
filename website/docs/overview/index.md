@@ -1,14 +1,14 @@
 ---
 title: System overview
+sources:
+  - docs/DESIGN_CHOICES.md
+  - docs/ARCHITECTURE.md
 ---
 
 # System overview
 
-IPS has three tiers and two agent bridges. A caller (a training loop, an evaluation script, an
-agent through an MCP server) talks HTTP to the FastAPI server. The server keeps a pool of
-sessions; each session holds one Isabelle prover. All provers run under one shared gateway JVM,
-which the server reaches through Py4J. Big-step and heap builds run Isabelle's own build tools as
-separate processes, outside the pool.
+Three tiers and two agent bridges; every prover runs under one shared gateway JVM, and builds run
+as processes of their own.
 
 ```mermaid
 flowchart TB
@@ -25,7 +25,7 @@ flowchart TB
     api["HTTP layer: routes, the caller contract"]
     pool["Session pool: leases, one operation per session"]
     memory["Memory: admission, relief, the facts"]
-    fill["Fill job, sledgehammer slots"]
+    fill["Fill job, Sledgehammer slots"]
     builds["Big-step and heap builds"]
   end
   subgraph jvm["Gateway JVM (server/repl/, Scala)"]
@@ -48,32 +48,25 @@ flowchart TB
   builds --> tools
 ```
 
-- **The HTTP layer** answers every failure with one body: `error`, `detail`, `state` and `retry`
-  ([the caller contract](rules-in-force.md#43-the-caller-contract-owner-2026-11-17)).
-- **The session pool** gives each session to one lease holder at a time, and runs one operation per
-  session at a time ([leases](rules-in-force.md#42-leases-and-one-operation-per-session)).
-- **Memory** is measured, never estimated: a create or a build is admitted on a fresh reading, and
-  one relief procedure closes idle unleased sessions ([Memory](../memory.md)).
-- **The gateway** is one JVM for all sessions. State queries run as PIDE overlay queries, which edit
-  no document.
-- **The provers** are Isabelle's, as distributed. IPS uses Isabelle's own mechanisms (its session
-  start, query operations, header reader and build) and does not rebuild them.
+| Part | Its rule |
+|---|---|
+| HTTP layer | every failure answers one body: `error`, `detail`, `state`, `retry` ([the caller contract](rules-in-force.md)) |
+| Session pool | one lease holder per session; one operation per session at a time |
+| Memory | measured, never estimated; one relief procedure closes idle unleased sessions ([Memory](../memory.md)) |
+| Gateway | one JVM for every session; state queries are PIDE overlay queries, which edit no document |
+| Provers | Isabelle's, as distributed: IPS uses Isabelle's own mechanisms and rebuilds none |
 
 ## Two modes
 
-| Mode | Setting | What a verdict means |
+| Mode | `ISABELLE_ALLOW_ML_COMMANDS` | What a verdict means |
 |---|---|---|
-| permissive (the default) | `ISABELLE_ALLOW_ML_COMMANDS=true` | Isabelle's own verdict. ML is allowed, as in Isabelle, so a theory can change its own verdict, and any caller runs code as the server's account. |
-| strict | `ISABELLE_ALLOW_ML_COMMANDS=false` | Best effort, with known holes: ML, file IO, cheat words and oracles are refused. It is not a guard against an adversarial agent. |
+| permissive (the default) | true | Isabelle's own verdict; ML runs as in Isabelle, so a theory can change its own verdict, and a caller runs code as the server's account |
+| strict | false | best effort, with two known holes: a step read after a document that ends inside an open literal (`SRV-36`), a theory imported by path (`SRV-37`); ML, file IO, cheat words and oracles are refused; not a guard against an adversarial agent |
 
-`GET /` and every step, chunk and big-step answer report the mode (`ml_mode`). The
-[statements page](../statements.md) says more.
+`GET /` and every step, chunk and big-step answer say the mode (`ml_mode`).
 
-## Read on
-
-- [Architecture](architecture.md): the code's layers, files and how they run together
-  (`docs/ARCHITECTURE.md`).
-- [The rules in force](rules-in-force.md): sessions, leases, the caller contract, small-step and
-  big-step, Sledgehammer and the fill job (`docs/DESIGN_CHOICES.md` §4).
-- [Compound services](../services/index.md): the services that compose several steps, each with its
-  workflow and the words its answers carry.
+| Read on | For |
+|---|---|
+| [Architecture](architecture.md) | the code's layers, key files and run-time mechanisms |
+| [The rules in force](rules-in-force.md) | sessions, leases, the caller contract, small-step and big-step, Sledgehammer, the fill job |
+| [Compound services](../services/index.md) | each multi-step service, its workflow and its words |

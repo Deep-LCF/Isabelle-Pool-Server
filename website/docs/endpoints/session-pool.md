@@ -2,7 +2,19 @@
 
 # Session pool
 
-The 9 operations of this category, by tag. Each gives its parameters, its request body, its answer and the failure answers its route declares; the [interactive reference](reference.html) has the same document.
+The 9 operations of this category, by tag; each links to its parameters, request, answer and declared failure answers below. The [interactive reference](reference.html) renders the same document.
+
+| Operation | Tag | What it does |
+|---|---|---|
+| [`GET /api/v1/sessions`](#get-sessions) | Session pool | List Sessions |
+| [`POST /api/v1/sessions`](#post-sessions) | Session pool | Create Session |
+| [`GET /api/v1/admin/sessions`](#get-admin-sessions) | Session pool | List Sessions Admin |
+| [`POST /api/v1/sessions/acquire`](#post-sessions-acquire) | Session pool | Acquire Session |
+| [`POST …/release`](#post-sessions-session_id-release) | Session pool | Release Session |
+| [`GET …`](#get-sessions-session_id) | Session pool | Get Session Info |
+| [`DELETE …`](#delete-sessions-session_id) | Session pool | Close Session |
+| [`GET …/history`](#get-sessions-session_id-history) | Session pool | Get Command History |
+| [`GET …/stats`](#get-sessions-session_id-stats) | Session pool | Get Session Stats |
 
 ## Session pool
 

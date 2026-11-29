@@ -2,7 +2,16 @@
 
 # Operations
 
-The 6 operations of this category, by tag. Each gives its parameters, its request body, its answer and the failure answers its route declares; the [interactive reference](reference.html) has the same document.
+The 6 operations of this category, by tag; each links to its parameters, request, answer and declared failure answers below. The [interactive reference](reference.html) renders the same document.
+
+| Operation | Tag | What it does |
+|---|---|---|
+| [`GET /`](#get-root) | Operations | Root |
+| [`GET /healthz`](#get-healthz) | Operations | Healthz |
+| [`GET /readyz`](#get-readyz) | Operations | Readyz |
+| [`POST /api/v1/parse_theory_header`](#post-parse_theory_header) | Operations | Parse Theory Header Endpoint |
+| [`GET /api/v1/memory`](#get-memory) | Operations | Memory Status |
+| [`GET /api/v1/symbols`](#get-symbols) | Operations | Symbols |
 
 ## Operations
 
@@ -65,15 +74,17 @@ Isabelle's error; while the gateway starts or restarts, 503 `gateway_unavailable
 
 **Memory Status.** [Open in the interactive reference](reference.html#tag/Operations/operation/memory_status_api_v1_memory_get)
 
-Memory facts: ``state`` (ok / warning / critical), ``memory`` (used,
-limit, available, pressure, source), ``builds_in_flight``,
-``sledgehammer_inflight``, ``evictable`` / ``leased`` (capped, by RSS),
-``sessions`` (every pool session: expiry + rss_mb / heap_mb) and
-``safety_net`` (``safety_net.snapshot()``: the ladder's recent actions, newest first, and
-its standing facts). The same facts a memory 503 carries, readable at any time; also
-``admission`` (whether the server's own rule would admit a new session per field, or a
-build, now). Facts only: the check under the lock decides a call; the safety net is shown
-here only.
+??? quote "The route's description"
+
+    Memory facts: ``state`` (ok / warning / critical), ``memory`` (used,
+    limit, available, pressure, source), ``builds_in_flight``,
+    ``sledgehammer_inflight``, ``evictable`` / ``leased`` (capped, by RSS),
+    ``sessions`` (every pool session: expiry + rss_mb / heap_mb) and
+    ``safety_net`` (``safety_net.snapshot()``: the ladder's recent actions, newest first, and
+    its standing facts). The same facts a memory 503 carries, readable at any time; also
+    ``admission`` (whether the server's own rule would admit a new session per field, or a
+    build, now). Facts only: the check under the lock decides a call; the safety net is shown
+    here only.
 
 **Parameters:**
 

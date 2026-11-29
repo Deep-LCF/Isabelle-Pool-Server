@@ -4,41 +4,14 @@ title: Isabelle Pool Server
 
 # Isabelle Pool Server
 
-The Isabelle Pool Server (IPS) runs the [Isabelle](https://isabelle.in.tum.de/) theorem prover as a
-managed, concurrent service: a pool of warm proof sessions behind a REST API, with leases, memory
-admission and Prometheus metrics, and two MCP servers for LLM agents. It is the Isabelle counterpart
-of [Kimina Lean Server](https://github.com/project-numina/kimina-lean-server). It runs Isabelle2026
-as Isabelle distributes it.
+The [Isabelle](https://isabelle.in.tum.de/) theorem prover as a managed, concurrent service: a pool
+of warm proof sessions behind a REST API, and two MCP servers for LLM agents.
 
-## Three uses on one core
-
-<div class="grid cards" markdown>
-
--   **A training and evaluation environment** for LLM provers
-
-    ---
-
-    Small steps with checkpoints and rollback, one proof chunk in one call (`verify_chunk`), and
-    whole theories through Isabelle's own build (big-step).
-    [Small-step endpoints](endpoints/small-step.md) · [Big-step](services/big-step.md)
-
--   **A verification service** for single theories or batch work
-
-    ---
-
-    Result caching, prebuilt heap images and parallel sessions. The batch loop lives in the client
-    or the MCP layer: the server has no job queue.
-    [Heap images](services/heap-images.md) · [The fill job](services/fill-job.md)
-
--   **A platform for many concurrent agents**
-
-    ---
-
-    The MCP servers give each agent its own session on a shared pool. Agents are isolated from each
-    other, not coordinated. The server has no authentication: run it on a trusted network only.
-    [MCP servers](mcp/index.md)
-
-</div>
+| Use | What IPS gives it | Start with |
+|---|---|---|
+| Training and evaluating LLM provers | small steps with checkpoints and rollback, one proof chunk per call, whole theories through Isabelle's build | [Small-step endpoints](endpoints/small-step.md), [Big-step](services/big-step.md) |
+| Verifying single theories or batches | result caching, prebuilt heap images, parallel sessions (the batch loop is the client's) | [Heap images](services/heap-images.md), [The fill job](services/fill-job.md) |
+| Many concurrent agents | each agent its own session on a shared pool; isolated, not coordinated; no authentication, so a trusted network only | [MCP servers](mcp/index.md) |
 
 ## Where to start
 
@@ -53,8 +26,8 @@ as Isabelle distributes it.
 | know what a verdict means, and what is open | [Open issues and statements](statements.md) |
 | change the code | [Development](development.md) |
 
-Every answer that fails or does nothing tells the caller why, what it left (`state`) and whether a
-retry helps (`retry`): see [the failure answer](endpoints/index.md#the-failure-answer).
+Every failure answer says why, what the call left (`state`) and whether a retry helps (`retry`):
+[the failure answer](endpoints/index.md#the-failure-answer).
 
 ## Latest news
 

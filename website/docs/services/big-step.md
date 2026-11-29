@@ -6,26 +6,20 @@ hide:
 
 # Big-step verification
 
-`POST /api/v1/sessions/bigstep` checks a whole theory with Isabelle's own build, in a process of
-its own: no session, no lease ([the endpoint](../endpoints/big-step.md#post-sessions-bigstep)).
-The path sits under `/sessions` for history only.
+`POST /api/v1/sessions/bigstep` checks a whole theory with Isabelle's own build, in a process of its
+own: no session, no lease ([the endpoint](../endpoints/big-step.md#post-sessions-bigstep)).
 
 ## What it composes
 
-- **The name checks:** `field` and `theory_name` are validated; a `theory_name` that Isabelle
-  declares global (`Main`, `Complex_Main`, `Pure`, …) is refused, since the build would check the
-  library's theory, not the text.
-- **The build slots and the same text's earlier build:** a request waits for both, and its
-  `timeout` covers the waits.
-- **Memory admission** on a fresh reading, again once the slot is held.
-- **Isabelle's `process_theories`** (`isabelle ips_process_theories -l <field> -D <dir> <theory>`):
-  the theory built as Isabelle's private `Draft` session on the field's image, with no ROOT written
-  and no build database kept.
-- **The strict check theory** (strict mode): it refuses `sorry`, the cheat words, unnamed goals and
-  any fact resting on an oracle.
-- **The kill at the deadline,** with the build's Poly/ML process. A build killed by signal 9 is no
-  verdict on the text.
-- **A cache** keyed by the text, the name, the field, the dependencies and the mode.
+| Part | What it does |
+|---|---|
+| The name checks | validates `field` and `theory_name`; refuses a name Isabelle declares global (`Main`, `Pure`, …) |
+| The waits | a build slot and the same text's earlier build; `timeout` covers them |
+| Memory admission | a fresh reading, again once the slot is held |
+| The build | Isabelle's `process_theories` as its private `Draft` session; no ROOT, no build database kept |
+| The strict check | strict mode: refuses `sorry`, the cheat words, unnamed goals, facts resting on an oracle |
+| The kill | at the deadline, with its Poly/ML process; a kill by signal 9 is no verdict |
+| A cache | by the text, the name, the field, the dependencies and the mode |
 
 ## Workflow
 
@@ -73,6 +67,7 @@ POST /api/v1/sessions/bigstep
 
 ## Read more
 
-- [Small-step and big-step verification](../overview/rules-in-force.md#44-small-step-and-big-step-verification),
-  with the kill rule and the timeout rule.
-- [Memory](../memory.md), §7: a build's memory error.
+| About | Where |
+|---|---|
+| The rule in force | [4.4 Small-step and big-step](../overview/rules-in-force.md) |
+| A build's memory error | [Memory](../memory.md#the-designs), §7 |

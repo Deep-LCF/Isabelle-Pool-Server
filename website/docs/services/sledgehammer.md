@@ -6,22 +6,17 @@ hide:
 
 # Sledgehammer
 
-`POST /api/v1/sessions/{id}/sledgehammer` runs Isabelle's Sledgehammer on the current proof goal;
-`POST …/sledgehammer_at` runs it on the goal at a line of the document
-([the endpoints](../endpoints/small-step.md#automation)). No text is edited, so nothing leaks into
-the proof script.
+`POST …/sledgehammer` runs Isabelle's Sledgehammer on the current goal, `POST …/sledgehammer_at` on
+the goal at a line ([the endpoints](../endpoints/small-step.md#automation)). No text is edited.
 
 ## What it composes
 
-- **An overlay query** (`isabelle_pool_server_sledgehammer`, a PIDE query operation) on the
-  document's last command, or on the command at the line.
-- **The server-wide slots:** a fixed number of Sledgehammer runs at once
-  (`ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER`), shared with the fill job's steps; no new solver starts
-  while a fresh memory reading says critical.
-- **The solvers' memory:** the solver processes' RSS is attributed to the session whose run
-  started them (`sledgehammer_mb` in `GET /api/v1/memory`).
-- **The check of each proof found:** a proof is offered only when its own closed theorem holds no
-  `skip_proof` oracle; the others are listed in `rests_on_sorry`, never in `suggestions`.
+| Part | What it does |
+|---|---|
+| An overlay query | a PIDE query operation on the last command, or on the command at the line |
+| The slots | a fixed number of runs at once (`ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER`), shared with the fill job; no new solver at critical |
+| The solvers' memory | attributed to the session whose run started them (`sledgehammer_mb`) |
+| The proof check | a proof is offered only when its own theorem holds no `skip_proof`; the others go to `rests_on_sorry` |
 
 ## Workflow
 
@@ -72,5 +67,7 @@ X-Lease-Id: {lease_id}
 
 ## Read more
 
-- [Sledgehammer](../overview/rules-in-force.md#45-sledgehammer), the rules in force.
-- [Memory](../memory.md), §6: the solvers.
+| About | Where |
+|---|---|
+| The rule in force | [4.5 Sledgehammer](../overview/rules-in-force.md) |
+| The solvers' memory | [Memory](../memory.md#the-designs), §6 |

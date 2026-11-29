@@ -6,24 +6,18 @@ hide:
 
 # Document sync
 
-`PUT /api/v1/sessions/{id}/document` loads a whole theory into the session: the file-sync
-primitive of the LSP MCP server and of editors that mirror a file
-([the endpoint](../endpoints/small-step.md#put-sessions-session_id-document)). With
-`report: true` it answers with a per-command report, as `verify_chunk` does.
+`PUT …/document` loads a whole theory into the session: the file-sync primitive of the LSP server
+and of editors that mirror a file ([the endpoint](../endpoints/small-step.md#put-sessions-session_id-document)).
 
 ## What it composes
 
-- **The text diff or the reset path.** A fresh session's first load starts no second prover. A
-  later load of the same theory with `report: true` sends only the edits after the texts' common
-  prefix. A header change (a first change before the end of `begin`) or `report: false` resets the
-  document first: a new prover, then the text.
-- **The report** of every command, as Isabelle read it.
-- **Kept runs.** A timed-out incremental load keeps its command running in the background
-  (`background_since`), bounded by `ISABELLE_KEEP_MAX_S`: past it the sweep resets the document.
-  Permissive mode only.
-- **The strict check** after the load (strict mode): a refusal, an oracle, a check that could not
-  run or a load that timed out resets the document, never keeps it unchecked.
-- **The sorry and oracle flags** of the text (`used_sorry`, `oracles`, `failed_proofs`).
+| Part | What it does |
+|---|---|
+| The diff or the reset | a fresh session's first load starts no second prover; a later load of the same theory (`report: true`) sends only the edits after the common prefix; a header change or `report: false` resets first |
+| The report | each command as Isabelle read it |
+| Kept runs | a timed-out incremental load keeps running (`background_since`) until `ISABELLE_KEEP_MAX_S`; permissive mode only |
+| The strict check | in the strict mode a refusal, an oracle or a timed-out load resets the document |
+| The flags | `used_sorry`, `oracles`, `failed_proofs` |
 
 ## Workflow
 
@@ -99,6 +93,7 @@ Then `POST …/commands` with `lemma b: "True" by simp`, `POST …/rollback` (20
 
 ## Read more
 
-- [Small-step and big-step verification](../overview/rules-in-force.md#44-small-step-and-big-step-verification),
-  the rules in force.
-- The [LSP MCP server](../mcp/lsp.md), which syncs a file this way before every query.
+| About | Where |
+|---|---|
+| The rule in force | [4.4 Small-step and big-step](../overview/rules-in-force.md) |
+| The LSP server, which syncs a file this way | [LSP server](../mcp/lsp/overview.md) |

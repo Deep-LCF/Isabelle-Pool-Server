@@ -6,29 +6,18 @@ hide:
 
 # MCP-side services
 
-Four MCP tools compose several server calls into one service for an agent. They live in the MCP
-servers, not in the HTTP server: the server has no batch queue, and the MCP servers keep no
-prover logic. Each passes the server's words through (`state`, `retry`, `error`, the report's
-command status).
+Four MCP tools compose several server calls into one service for an agent; they pass the server's
+words through.
+
+## What it composes
 
 | Tool | Server | What it does |
 |---|---|---|
-| `verify_batch(items, max_parallel)` | stepwise | many independent chunks at once, each on a session of its own: acquire, enter the theory, `verify_chunk`, close |
-| `isabelle_multi_attempt(file_path, line, candidates)` | lsp | the file's text before `line`, then each candidate, each on a warm scratch session at once; the file's own session is never touched |
-| `isabelle_run_code(chunk, imports)` | lsp | one snippet on a warm scratch session |
-| `isabelle_sync(file_path)` | lsp | the file read from disk, and loaded into its session when it changed (`PUT …/document`, `report: true`) |
-
-## What they compose
-
-- **Sessions the agent never sees:** each MCP connection's sessions and leases are the MCP's. A
-  scratch session is warm and shared by the connections of one LSP MCP process, keyed by its task
-  group, heap, imports and field.
-- **Fan-out over the pool,** bounded: `ISABELLE_MCP_MAX_PARALLEL` (stepwise) and
-  `ISABELLE_MCP_LSP_MAX_PARALLEL` (lsp), never above the server's own admission.
-- **Chunk and document checks:** `verify_chunk` for a batch item, `PUT …/document` for a scratch
-  load or a file sync.
-- **No repeat:** neither MCP server repeats a call by itself; an answer whose `state` is
-  `discarded` drops that session at once, and the next call starts a fresh one.
+| `verify_batch` | stepwise | many independent chunks at once, each on a session of its own |
+| `isabelle_multi_attempt` | lsp | the file's text before a line, then each candidate, each on a warm scratch session |
+| `isabelle_run_code` | lsp | one snippet on a warm scratch session |
+| `isabelle_sync` | lsp | the file read from disk and loaded when it changed |
+| The bounds | both | `ISABELLE_MCP_MAX_PARALLEL`, `ISABELLE_MCP_LSP_MAX_PARALLEL`; no call repeated |
 
 ## Workflow
 
@@ -83,6 +72,8 @@ field the server sent (`state`, `retry`, …). Item B reads `success: false`, `s
 
 ## Read more
 
-- [The MCP servers](../mcp/index.md), and each server's [stepwise](../mcp/stepwise-tools.md) and
-  [lsp](../mcp/lsp-tools.md) tools with the endpoints each calls.
-- [The MCP servers' memory mechanisms](../memory.md#14-the-mcp-servers-memory-mechanisms).
+| About | Where |
+|---|---|
+| The MCP servers | [MCP servers](../mcp/index.md) |
+| Each tool's endpoints | [stepwise](../mcp/stepwise/tools.md), [lsp](../mcp/lsp/tools.md) |
+| Their memory mechanisms | [Memory](../memory.md#the-designs), §14 |

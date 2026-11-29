@@ -2,7 +2,11 @@
 
 # Big-step
 
-The 1 operations of this category, by tag. Each gives its parameters, its request body, its answer and the failure answers its route declares; the [interactive reference](reference.html) has the same document.
+The 1 operations of this category, by tag; each links to its parameters, request, answer and declared failure answers below. The [interactive reference](reference.html) renders the same document.
+
+| Operation | Tag | What it does |
+|---|---|---|
+| [`POST /api/v1/sessions/bigstep`](#post-sessions-bigstep) | Big-step | Execute Big Step |
 
 ## Big-step
 

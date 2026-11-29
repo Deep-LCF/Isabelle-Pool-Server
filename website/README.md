@@ -32,29 +32,29 @@ both.
 | `zensical.toml` | the site's configuration, its navigation and Markdown extensions | by hand |
 | `overrides/main.html` | the theme's main template, with Mermaid pinned | by hand |
 | `docs/index.md`, `docs/overview/index.md`, `docs/services/*.md`, `docs/mcp/showcase.md`, `docs/statements.md`, `docs/blog/` | the home page, the overview's diagram, the compound services, the MCP showcase, the statements, the news | by hand |
+| `docs/overview/architecture.md`, `docs/overview/rules-in-force.md`, `docs/memory.md`, `docs/install/*.md`, `docs/development.md`, `docs/mcp/index.md`, `docs/mcp/{stepwise,lsp}/overview.md` | summaries of the repository docs, in tables and figures, each naming its source and linking its full text on GitHub | by hand, kept to their source by the drift guard |
 | `docs/endpoints/reference.html` | the interactive reference: Redoc on `openapi.json` | by hand |
-| `docs/endpoints/*.md`, `docs/endpoints/openapi.json`, `docs/mcp/*-tools.md`, `includes/states/*.md`, `includes/news.md` | the endpoint pages, the API document, the MCP tools and settings, the state tables, the home page's news list | `python -m deploy.website`, committed; `--check` and `tests/repo/test_website.py` fail when one is stale |
-| `docs/overview/architecture.md`, `docs/overview/rules-in-force.md`, `docs/memory.md`, `docs/install/*.md`, `docs/development.md`, `docs/changelog.md`, `docs/mcp/index.md`, `docs/mcp/stepwise.md`, `docs/mcp/lsp.md` | the repository docs the site shows, rendered | `python -m deploy.website` at every build; git-ignored (`.gitignore`) |
+| `docs/endpoints/*.md`, `docs/endpoints/openapi.json`, `docs/mcp/{stepwise,lsp}/tools.md`, `includes/states/*.md`, `includes/news.md` | the endpoint pages, the API document, the MCP tools and settings, the state tables, the home page's news list | `python -m deploy.website`, committed; `--check` and `tests/repo/test_website.py` fail when one is stale |
+| `docs/changelog.md` | the version history: a table of the releases, each release's section of `CHANGELOG.md` in a collapsed block | `python -m deploy.website` at every build; git-ignored |
 | `site/`, `.cache/` | the built site and Zensical's cache | `zensical build`; git-ignored |
 
 ## One source for every doc
 
-A repository doc the site shows (`docs/ARCHITECTURE.md`, `docs/DESIGN_CHOICES.md` §4,
-`docs/MEMORY.md`, `docs/INSTALL_MANUAL.md`, `deploy/README.md`, `docs/DEVELOPMENT.md`,
-`CHANGELOG.md`, the MCP servers' READMEs; the table `RENDERED` of `deploy/website.py`) is written
-into the site from its one source at every build, never kept as a copy. The generator copies it
-rather than including it with Snippets, because Zensical checks the links of a page's own text,
-not of the text a snippet brings in. On the way it rewrites the doc's relative links:
+The repository docs stay the one source; the site shows them as summaries.
 
-- a link to a doc the site renders becomes a link to its page, with its anchor (an anchor of a
-  part the site does not show, such as `DESIGN_CHOICES.md` §1–3, goes to GitHub);
-- a link to any other file of the repository points to that file on GitHub
-  (`https://github.com/Deep-LCF/Isabelle-Pool-Server/blob/main/…`, a folder `…/tree/main/…`);
-- a link to a file that does not exist stops the generator;
-- a link inside code, and a link with a scheme, are kept.
+| Rule | How it holds |
+|---|---|
+| A summary names its source | its front matter lists `sources:` (repository files), and it links "Full text on GitHub" |
+| A summary states nothing its source lacks | the drift guard: every backticked token of a page with `sources:` is in one of them (whitespace aside), and every link to a source's section names a heading GitHub gives it |
+| No big chunk of text | a test: no paragraph in view over 60 words, at most three paragraphs over 25 words per section; a long generated description goes into a collapsed block |
+| The changelog is rendered, not summarised | `python -m deploy.website` writes the version history from `CHANGELOG.md`; its relative links point to the file on GitHub, and a link to a missing file stops the generator |
+| Snippets carries no link to check | the generated state tables and the news list (`--8<-- "states/fill-job.md"`); Zensical checks the links of a page's own text only |
 
-Snippets is used where its text has no link to check: the generated state tables and the news list
-the hand-written pages include (`--8<-- "states/fill-job.md"`).
+## The sidebar
+
+Every section is a collapsible dropdown, closed until opened (no `navigation.sections`, no
+`navigation.expand`); `navigation.indexes` makes a section's `index.md` its title's page. MCP
+servers holds one nested dropdown per server: Overview, then Tools and settings.
 
 ## The diagram convention
 

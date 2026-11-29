@@ -6,21 +6,19 @@ hide:
 
 # Heap images
 
-A heap image is a saved Isabelle session state: sessions start on it instead of loading its
-theories again. IPS builds verified per-project heaps on request and checks at every session start
-that a project heap is still current ([the endpoints](../endpoints/heap-images.md)).
+A heap image is a saved Isabelle session state that sessions start on. IPS builds verified
+per-project heaps and checks at every session start that one is still current
+([the endpoints](../endpoints/heap-images.md)).
 
 ## What it composes
 
-- **Isabelle's `Build.build`** of one session with its heap stored, through the component's tool
-  `isabelle ips_build_heap`.
-- **The manifest:** the theory files with their hashes, the ROOT text, a fingerprint and the
-  build log's tail (`GET /api/v1/heaps/{task_group}/{project}`).
-- **Task groups:** each heap belongs to one group; a heap of another group is refused
-  (403 `heap_cross_group`). The destructive routes need the admin token.
-- **The staleness check** at every session start on a project heap: Isabelle's own `build -n`
-  (no build) says whether the heap is current; a stale one is refused (422 `heap_not_ready`).
-- **Memory admission** before a build, on a fresh reading.
+| Part | What it does |
+|---|---|
+| The build | Isabelle's `Build.build` of one session, its heap stored (`isabelle ips_build_heap`) |
+| The manifest | theory files with their hashes, the ROOT text, a fingerprint, the log's tail |
+| Task groups | each heap belongs to one group; another group's is refused (403 `heap_cross_group`) |
+| The staleness check | Isabelle's own `build -n` at every session start; a stale heap is refused (422 `heap_not_ready`) |
+| Memory admission | a fresh reading before a build |
 
 ## Workflow
 
@@ -79,6 +77,7 @@ The answer is the heap's record (`HeapEntryResponse`), for example:
 
 ## Read more
 
-- [Install](../install/index.md), A4 and B7: prebuild heaps.
-- The LSP MCP tools `isabelle_build_heap` and `isabelle_heap_status`
-  ([its tools](../mcp/lsp-tools.md)).
+| About | Where |
+|---|---|
+| Prebuild heaps | [Install](../install/index.md), A4 and B7 |
+| The LSP tools `isabelle_build_heap`, `isabelle_heap_status` | [lsp tools](../mcp/lsp/tools.md) |

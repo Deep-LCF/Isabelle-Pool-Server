@@ -1,9 +1,9 @@
-"""Write the website's generated pages from the code, and render the repository's docs for it.
+"""Write the website's generated pages from the code, and render the changelog for it.
 
 Usage, from the repository root (the dev install):
-    python -m deploy.website           write the generated pages and the rendered docs
+    python -m deploy.website           write the generated pages and the version history
     python -m deploy.website --check   exit 1 when a committed generated file differs from what
-                                       the code gives, or a rendered doc links to a missing file
+                                       the code gives, or the changelog links to a missing file
 Then build the site: ``zensical build --strict -f website/zensical.toml`` (website/README.md).
 
 Two kinds of output:
@@ -12,11 +12,12 @@ Two kinds of output:
   from ``app.openapi()`` and its ``x-tagGroups``; ``openapi.json`` for the Redoc page; each MCP
   server's tools (its own ``list_tools``), the endpoints each tool calls (read from the MCP and
   client sources) and its settings (its ``config.py`` model); the compound services' state
-  tables, from the code's enums, ``Literal`` lists and word constants.
-- **Rendered, git-ignored** (``website/.gitignore``): the repository docs the site shows, each
-  written from its one source at every run. A relative link to a doc the site renders becomes a
-  link to its page; any other relative link points to the file on GitHub; a link to a file that
-  does not exist stops the run.
+  tables, from the code's enums, ``Literal`` lists and word constants; the home page's news.
+- **Rendered, git-ignored** (``website/.gitignore``): the version history, a table of the
+  releases and each release's section of ``CHANGELOG.md`` in a collapsed block, written from the
+  changelog at every run. A relative link in it points to the file on GitHub; a link to a file
+  that does not exist stops the run. The site's other pages that draw on a repository doc are
+  hand-written summaries of it (``tests/repo/test_website.py`` keeps them to their source).
 
 The pages show the code's defaults: the run drops every ``ISABELLE_*`` variable of its own
 environment before it imports the server and the MCP servers, whose settings read them. The API
@@ -64,41 +65,20 @@ def generated_note(source: str) -> str:
 
 
 # --------------------------------------------------------------------------------------------
-# The rendered docs
+# The rendered changelog
 # --------------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class RenderedDoc:
-    """A repository doc the site shows: its source, its page and, for a part of a doc, the
-    heading it starts at and the heading it stops before. ``title`` replaces the first
-    heading, at level 1 (the other headings move up with it)."""
+    """A repository doc the site renders: its source and its page."""
 
     source: str
     page: str
-    start: Optional[str] = None
-    stop: Optional[str] = None
-    title: Optional[str] = None
 
 
-RENDERED: Tuple[RenderedDoc, ...] = (
-    RenderedDoc("docs/ARCHITECTURE.md", "overview/architecture.md"),
-    RenderedDoc(
-        "docs/DESIGN_CHOICES.md",
-        "overview/rules-in-force.md",
-        start="## 4. The rules in force",
-        stop="## Cross-cutting lesson",
-        title="The rules in force",
-    ),
-    RenderedDoc("docs/MEMORY.md", "memory.md"),
-    RenderedDoc("docs/INSTALL_MANUAL.md", "install/index.md"),
-    RenderedDoc("deploy/README.md", "install/operate.md", title="Operate and monitor"),
-    RenderedDoc("docs/DEVELOPMENT.md", "development.md"),
-    RenderedDoc("CHANGELOG.md", "changelog.md", title="Version history"),
-    RenderedDoc("mcp_servers/README.md", "mcp/index.md"),
-    RenderedDoc("mcp_servers/stepwise/README.md", "mcp/stepwise.md"),
-    RenderedDoc("mcp_servers/lsp/README.md", "mcp/lsp.md"),
-)
+CHANGELOG = RenderedDoc("CHANGELOG.md", "changelog.md")
+RENDERED: Tuple[RenderedDoc, ...] = (CHANGELOG,)
 
 FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 INLINE_LINK = re.compile(r"\]\(\s*(<[^>]*>|[^)\s]+)((?:\s+\"[^\"]*\")?)\s*\)")
@@ -151,34 +131,6 @@ def _outside_code(line: str) -> Callable[[int], bool]:
     return lambda pos: not any(a <= pos < b for a, b in spans)
 
 
-def _slice(doc: RenderedDoc, text: str) -> str:
-    """The part of the doc the page shows, with its first heading replaced when asked."""
-    lines = text.splitlines()
-    if doc.start is not None:
-        first = next(i for i, line in enumerate(lines) if line.startswith(doc.start))
-        last = len(lines)
-        if doc.stop is not None:
-            last = next(i for i in range(first + 1, len(lines)) if lines[i].startswith(doc.stop))
-        lines = lines[first:last]
-    if doc.title is None:
-        return "\n".join(lines).rstrip("\n") + "\n"
-    head = next(i for i, line in enumerate(lines) if HEADING.match(line))
-    shift = len(HEADING.match(lines[head]).group(1)) - 1  # type: ignore[union-attr]
-    out, fenced = [], False
-    for i, line in enumerate(lines):
-        if FENCE.match(line):
-            fenced = not fenced
-        if i == head:
-            out.append(f"# {doc.title}")
-            continue
-        m = None if fenced else HEADING.match(line)
-        if m and shift:
-            out.append("#" * max(1, len(m.group(1)) - shift) + " " + m.group(2))
-        else:
-            out.append(line)
-    return "\n".join(out).rstrip("\n") + "\n"
-
-
 def _anchors(text: str) -> Set[str]:
     """The anchors of a page's headings (outside fenced code)."""
     found, fenced = set(), False
@@ -199,23 +151,18 @@ class LinkMap:
     def __init__(self, docs: Sequence[RenderedDoc], texts: Dict[str, str]) -> None:
         self.page_of = {d.source: d.page for d in docs}
         self.anchors = {d.source: _anchors(texts[d.source]) for d in docs}
-        self.partial = {d.source for d in docs if d.start is not None}
 
     def target(self, source: str, page: str, link: str) -> str:
         if not link or SCHEME.match(link):
             return link
         path, _, frag = link.partition("#")
         if not path:  # an anchor of the same doc
-            if source in self.partial and frag not in self.anchors[source]:
-                return BLOB + source + "#" + frag
             return link
         repo_path = posixpath.normpath(posixpath.join(posixpath.dirname(source), path))
         if repo_path.startswith("../") or not (ROOT / repo_path).exists():
             raise BrokenLink(f"{source}: a link to {link}, which is not in the repository")
         site_page = self.page_of.get(repo_path)
-        if site_page is not None and (
-            not frag or repo_path not in self.partial or frag in self.anchors[repo_path]
-        ):
+        if site_page is not None and (not frag or frag in self.anchors[repo_path]):
             rel = posixpath.relpath(site_page, posixpath.dirname(page) or ".")
             return rel + ("#" + frag if frag else "")
         base = TREE if (ROOT / repo_path).is_dir() else BLOB
@@ -252,31 +199,114 @@ def rewrite_links(text: str, source: str, page: str, links: LinkMap) -> str:
     return "\n".join(out) + "\n"
 
 
-def _with_origin(text: str, source: str) -> str:
-    """The page, with a note under its title that names its source."""
-    lines = text.splitlines()
-    head = next((i for i, line in enumerate(lines) if line.startswith("# ")), -1)
-    note = [
+VERSION_HEADING = re.compile(r"^## \[([^\]]+)\](?: - (\S+))?\s*$")
+RELEASES = REPO_URL + "/releases/tag/v"
+BREAKING_ENTRY = re.compile(r"^\s*- \*\*BREAKING")
+
+
+@dataclass(frozen=True)
+class Release:
+    """One section of the changelog: its name, its date (None for Unreleased) and its lines."""
+
+    name: str
+    date: Optional[str]
+    lines: Tuple[str, ...]
+
+    def breaking(self) -> int:
+        """The entries marked BREAKING (a list item that starts with the mark)."""
+        return sum(1 for line in self.lines if BREAKING_ENTRY.match(line))
+
+    def headline(self) -> str:
+        """The first sentence of the section's opening paragraph, else its count of entries."""
+        para: List[str] = []
+        for line in self.lines:
+            if line.startswith(("### ", "- ")):
+                break
+            if line.strip():
+                para.append(line.strip())
+            elif para:
+                break
+        text = " ".join(para)
+        if text:
+            m = re.match(r"(.+?\.)(?:\s|$)", text)
+            return m.group(1) if m else text
+        entries = sum(1 for line in self.lines if line.startswith("- "))
+        return f"{entries} entries since the last release."
+
+
+def releases(text: str) -> List[Release]:
+    """The changelog's sections, newest first, up to its link definitions."""
+    out: List[Release] = []
+    name: Optional[str] = None
+    date: Optional[str] = None
+    body: List[str] = []
+    for line in text.splitlines():
+        m = VERSION_HEADING.match(line)
+        if m or REF_DEFINITION.match(line):
+            if name is not None:
+                out.append(Release(name, date, tuple(body)))
+            name, body = None, []
+            if m:
+                name, date = m.group(1), m.group(2)
+            continue
+        if name is not None:
+            body.append(line)
+    if name is not None:
+        out.append(Release(name, date, tuple(body)))
+    return out
+
+
+def changelog_page(text: str, links: LinkMap) -> str:
+    """The version history: a table of the releases, then each release's section of the
+    changelog in a collapsed block (its subheadings as bold lines, its links rewritten)."""
+    source, page = CHANGELOG.source, CHANGELOG.page
+    defs = {
+        m.group(1).strip().lower(): m.group(2)
+        for line in text.splitlines()
+        if (m := re.match(r"^\[([^\]]+)\]:\s*(\S+)", line))
+    }
+    rel = releases(text)
+    out = [
+        generated_note(f"{source}"),
         "",
-        f'!!! abstract "Rendered from [`{source}`]({BLOB}{source})"',
-        "    This page is that file of the repository, written into the site when it is built; "
-        "edit the file, not the page.",
+        "# Version history",
+        "",
+        f"Each release of IPS, newest first; the full text is [{source} on GitHub]"
+        f"({BLOB}{source}). An entry marked BREAKING needs action from a caller, a client or an "
+        "operator.",
         "",
     ]
-    lines[head + 1 : head + 1] = note
-    return "\n".join(lines).rstrip("\n") + "\n"
+    rows = []
+    for r in rel:
+        link = (
+            f"[changes since]({defs[r.name.lower()]})"
+            if r.date is None and r.name.lower() in defs
+            else f"[release v{r.name}]({RELEASES}{r.name})"
+        )
+        rows.append((r.name, r.date or "not released", str(r.breaking()), cell(r.headline()), link))
+    out += table(("Version", "Date", "BREAKING", "In one line", "Link"), rows)
+    out += ["", "## Each version", ""]
+    for r in rel:
+        body = rewrite_links("\n".join(r.lines).strip("\n"), source, page, links)
+        title = f"{r.name} ({r.date})" if r.date else r.name
+        out.append(f'??? note "{title}"')
+        out.append("")
+        fenced = False
+        for line in body.splitlines():
+            if FENCE.match(line):
+                fenced = not fenced
+            m = None if fenced else HEADING.match(line)
+            line = f"**{m.group(2)}**" if m else line
+            out.append(f"    {line}" if line.strip() else "")
+        out.append("")
+    return "\n".join(out).rstrip("\n") + "\n"
 
 
 def rendered_docs() -> Dict[Path, str]:
     """Each rendered page and its text; raises ``BrokenLink`` on a link to a missing file."""
-    texts = {d.source: _slice(d, (ROOT / d.source).read_text(encoding="utf-8")) for d in RENDERED}
+    texts = {d.source: (ROOT / d.source).read_text(encoding="utf-8") for d in RENDERED}
     links = LinkMap(RENDERED, texts)
-    return {
-        PAGES / d.page: _with_origin(
-            rewrite_links(texts[d.source], d.source, d.page, links), d.source
-        )
-        for d in RENDERED
-    }
+    return {PAGES / CHANGELOG.page: changelog_page(texts[CHANGELOG.source], links)}
 
 
 # --------------------------------------------------------------------------------------------
@@ -297,6 +327,22 @@ def prose(text: Optional[str]) -> str:
         return ""
     s = inspect.cleandoc(text)
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+#: A description longer than this goes into a collapsed block: the site keeps no paragraph of
+#: more than about 60 words in view (tests/repo/test_website.py).
+LONG_WORDS = 60
+
+
+def explained(text: Optional[str], title: str) -> List[str]:
+    """A description as Markdown lines: in view when short, else in a collapsed block."""
+    body = prose(text)
+    if not body:
+        return []
+    if len(body.split()) <= LONG_WORDS:
+        return [body, ""]
+    indented = [f"    {line}" if line.strip() else "" for line in body.splitlines()]
+    return [f'??? quote "{title}"', "", *indented, ""]
 
 
 def table(header: Sequence[str], rows: Iterable[Sequence[str]]) -> List[str]:
@@ -580,8 +626,7 @@ def _operation(
         f"(reference.html#tag/{op['tags'][0].replace(' ', '-')}/operation/{op['operationId']})",
         "",
     ]
-    if op.get("description"):
-        out += [prose(op["description"]), ""]
+    out += explained(op.get("description"), "The route's description")
     out += _parameters(op, schemas)
     body = op.get("requestBody")
     if body:
@@ -624,11 +669,24 @@ def category_page(
     ]
     count = sum(1 for tag in group["tags"] for _ in _operations(doc, tag))
     out += [
-        f"The {count} operations of this category, by tag. Each gives its parameters, its request "
-        "body, its answer and the failure answers its route declares; the "
-        "[interactive reference](reference.html) has the same document.",
+        f"The {count} operations of this category, by tag; each links to its parameters, request, "
+        "answer and declared failure answers below. The [interactive reference](reference.html) "
+        "renders the same document.",
         "",
     ]
+    out += table(
+        ("Operation", "Tag", "What it does"),
+        (
+            (
+                f"[`{short_path(method.upper(), path)}`](#{op_anchor(method, path)})",
+                tag,
+                cell(op.get("summary", "")),
+            )
+            for tag in group["tags"]
+            for method, path, op in _operations(doc, tag)
+        ),
+    )
+    out.append("")
     for tag in group["tags"]:
         out += [f"## {tag}", "", cell(descriptions.get(tag, "")), ""]
         for method, path, op in _operations(doc, tag):
@@ -641,8 +699,7 @@ def category_page(
         name = schemas.named[i]
         schema = schemas.components.get(name, {})
         out += [f"### `{name}` {{ #model-{slug(name)} }}", ""]
-        if schema.get("description"):
-            out += [prose(schema["description"]), ""]
+        out += explained(schema.get("description"), "The model's description")
         rows = schemas.fields(schema)
         if rows:
             out += rows + [""]
@@ -1177,7 +1234,7 @@ def short_path(method: str, path: str) -> str:
 def _endpoint_link(method: str, path: str, doc: Dict[str, Any]) -> str:
     tag = doc["paths"][path][method.lower()]["tags"][0]
     group = next(g["name"] for g in doc["x-tagGroups"] if tag in g["tags"])
-    return f"[`{method} {path}`](../endpoints/{slug(group)}.md#{op_anchor(method, path)})"
+    return f"[`{method} {path}`](../../endpoints/{slug(group)}.md#{op_anchor(method, path)})"
 
 
 def _setting_default(field_info: Any) -> str:
@@ -1241,7 +1298,7 @@ def mcp_page(server: McpServer, doc: Dict[str, Any]) -> str:
     out.append("")
     for t in tools:
         out += [f"### `{t.name}` {{ #tool-{t.name.replace('_', '-')} }}", ""]
-        out += [prose(t.description), ""]
+        out += explained(t.description, "What the agent reads: the tool's description")
         props = {k: v for k, v in t.inputSchema.get("properties", {}).items() if k != "ctx"}
         required = set(t.inputSchema.get("required", []))
         if props:
@@ -1316,7 +1373,7 @@ def mcp_pages(doc: Dict[str, Any]) -> Dict[Path, str]:
             "lsp", "The LSP MCP server", "mcp_servers.lsp.app", "lsp", LspSettings, "isabelle_sync"
         ),
     )
-    return {PAGES / "mcp" / f"{s.key}-tools.md": mcp_page(s, doc) for s in servers}
+    return {PAGES / "mcp" / s.key / "tools.md": mcp_page(s, doc) for s in servers}
 
 
 # --------------------------------------------------------------------------------------------

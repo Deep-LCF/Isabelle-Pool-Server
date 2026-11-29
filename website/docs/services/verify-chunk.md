@@ -1,24 +1,23 @@
 ---
-title: verify_chunk
+title: Chunk verification
 hide:
   - toc
 ---
 
-# verify_chunk
+# Chunk verification
 
-`POST /api/v1/sessions/{id}/verify_chunk` checks one or more Isar commands (a whole proof) in one
-call, under one wall budget, and keeps them only when every command succeeds
-([the endpoint](../endpoints/small-step.md#post-sessions-session_id-verify_chunk)). It is the one
-execution tool of the stepwise MCP server.
+`POST …/verify_chunk` checks one or more Isar commands in one call under one wall budget, and keeps
+them only when every command succeeds ([the endpoint](../endpoints/small-step.md#post-sessions-session_id-verify_chunk);
+the stepwise server's one execution tool).
 
 ## What it composes
 
-- **One insert:** the whole chunk as one PIDE edit at the end of the document.
-- **The report:** each command's status, line, range and messages; on a timeout, `stuck_line`
-  names the command still running.
-- **The rollback:** a chunk that fails, times out or whose post-report probe fails is rolled back
-  in the same call, so the document is as before it.
-- **The flags:** `proof_open`, `pending_qed`, `used_sorry`, `oracles`, `failed_proofs`.
+| Part | What it does |
+|---|---|
+| One insert | the whole chunk as one PIDE edit at the document's end |
+| The report | each command's status, line, range and messages; `stuck_line` on a timeout |
+| The rollback | a chunk that fails, times out or whose probe fails is rolled back in the same call |
+| The flags | `proof_open`, `pending_qed`, `used_sorry`, `oracles`, `failed_proofs` |
 
 ## Workflow
 
@@ -78,5 +77,7 @@ X-Lease-Id: {lease_id}
 
 ## Read more
 
-- [Small-step and big-step verification](../overview/rules-in-force.md#44-small-step-and-big-step-verification).
-- The [stepwise MCP server](../mcp/stepwise.md), whose `verify_chunk` tool wraps this route.
+| About | Where |
+|---|---|
+| The rule in force | [4.4 Small-step and big-step](../overview/rules-in-force.md) |
+| The stepwise tool `verify_chunk` | [stepwise tools](../mcp/stepwise/tools.md#tool-verify-chunk) |

@@ -35,21 +35,25 @@ nav = [
     "services/index.md",
     { "The fill job" = "services/fill-job.md" },
     { "Document sync" = "services/document-sync.md" },
-    { "verify_chunk" = "services/verify-chunk.md" },
+    { "Chunk verification" = "services/verify-chunk.md" },
     { "Checkpoints, rollback, restore" = "services/checkpoints.md" },
     { "Big-step verification" = "services/big-step.md" },
     { "Sledgehammer" = "services/sledgehammer.md" },
     { "Heap images" = "services/heap-images.md" },
     { "Session pool and memory" = "services/session-pool-and-memory.md" },
-    { "/diagnostic" = "services/diagnostic.md" },
+    { "Diagnostic" = "services/diagnostic.md" },
     { "MCP-side services" = "services/mcp-side.md" },
   ] },
   { "MCP servers" = [
     "mcp/index.md",
-    { "stepwise" = "mcp/stepwise.md" },
-    { "stepwise: tools and settings" = "mcp/stepwise-tools.md" },
-    { "lsp" = "mcp/lsp.md" },
-    { "lsp: tools and settings" = "mcp/lsp-tools.md" },
+    { "Stepwise server" = [
+      { "Overview" = "mcp/stepwise/overview.md" },
+      { "Tools and settings" = "mcp/stepwise/tools.md" },
+    ] },
+    { "LSP server" = [
+      { "Overview" = "mcp/lsp/overview.md" },
+      { "Tools and settings" = "mcp/lsp/tools.md" },
+    ] },
     { "Showcase" = "mcp/showcase.md" },
   ] },
   { "Memory" = "memory.md" },
@@ -68,13 +72,15 @@ custom_dir = "overrides"
 language = "en"
 # No web fonts: the system's fonts, so a page asks no third party for them.
 font = false
+# The sidebar: without navigation.sections and navigation.expand, every section is a collapsible
+# dropdown, closed until it is opened (and open on its own pages); navigation.indexes makes a
+# section's index.md its title's page.
 features = [
   "content.code.copy",
   "content.tabs.link",
   "navigation.footer",
   "navigation.indexes",
   "navigation.path",
-  "navigation.sections",
   "navigation.top",
   "navigation.tracking",
   "search.highlight",

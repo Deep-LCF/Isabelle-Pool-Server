@@ -1,26 +1,22 @@
 ---
-title: /diagnostic
+title: Diagnostic
 hide:
   - toc
 ---
 
-# /diagnostic
+# Diagnostic
 
-`POST /api/v1/sessions/{id}/diagnostic` runs one read-only command in the session and returns its
-output: `thm`, `term`, `prop`, `typ`, `find_theorems`, any `print_*`
-([the endpoint](../endpoints/small-step.md#post-sessions-session_id-diagnostic)). It never changes
-the proof.
+`POST …/diagnostic` runs one read-only command and returns its output: `thm`, `term`, `prop`,
+`typ`, `find_theorems`, any `print_*` ([the endpoint](../endpoints/small-step.md#post-sessions-session_id-diagnostic)).
+It never changes the proof.
 
 ## What it composes
 
-- **An allowlist** of diagnostic commands (`server/app/strict/diagnostic_guard.py`): the commands
-  named there and any `print_*` or `find_*` inspector; and a denylist of code-execution and IO
-  commands and ML-evaluating antiquotations. Anything else is refused before it reaches the prover
-  (422).
-- **Isabelle's query operations** for `find_theorems` and `find_consts`: an overlay on the current
-  state, no edit, so they also run while a fill job works on the session.
-- **A transient command** for the others: inserted, read and removed again, which a fill job's
-  document does not allow (409 `fill_in_flight`).
+| Part | What it does |
+|---|---|
+| The allowlist | the diagnostic commands and any `print_*` or `find_*`; ML, IO and ML antiquotations refused (422) |
+| Query operations | `find_theorems`, `find_consts`: an overlay, no edit, so they also run during a fill job |
+| A transient command | the others: inserted, read, removed; refused during a fill job (409 `fill_in_flight`) |
 
 ## Workflow
 
@@ -66,5 +62,7 @@ X-Lease-Id: {lease_id}
 
 ## Read more
 
-- The stepwise tool `diagnostic` and the LSP tool `isabelle_query`, which wrap this route
-  ([stepwise](../mcp/stepwise-tools.md), [lsp](../mcp/lsp-tools.md)).
+| About | Where |
+|---|---|
+| The stepwise tool `diagnostic` | [stepwise tools](../mcp/stepwise/tools.md#tool-diagnostic) |
+| The LSP tool `isabelle_query` | [lsp tools](../mcp/lsp/tools.md#tool-isabelle-query) |

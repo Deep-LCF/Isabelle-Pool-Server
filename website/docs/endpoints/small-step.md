@@ -2,7 +2,33 @@
 
 # Small-step
 
-The 23 operations of this category, by tag. Each gives its parameters, its request body, its answer and the failure answers its route declares; the [interactive reference](reference.html) has the same document.
+The 23 operations of this category, by tag; each links to its parameters, request, answer and declared failure answers below. The [interactive reference](reference.html) renders the same document.
+
+| Operation | Tag | What it does |
+|---|---|---|
+| [`POST …/commands`](#post-sessions-session_id-commands) | Execute | Execute Command |
+| [`POST …/verify_chunk`](#post-sessions-session_id-verify_chunk) | Execute | Verify Chunk |
+| [`PUT …/document`](#put-sessions-session_id-document) | Execute | Load Document |
+| [`POST …/enter_theory/{theory_name}`](#post-sessions-session_id-enter_theory-theory_name) | Execute | Enter Theory |
+| [`POST …/checkpoints`](#post-sessions-session_id-checkpoints) | Control | Save Checkpoint |
+| [`POST …/checkpoints/{checkpoint_id}/restore`](#post-sessions-session_id-checkpoints-checkpoint_id-restore) | Control | Restore Checkpoint |
+| [`POST …/rollback`](#post-sessions-session_id-rollback) | Control | Rollback |
+| [`GET …/last_report`](#get-sessions-session_id-last_report) | Inspect | Get Last Report |
+| [`POST …/diagnostic`](#post-sessions-session_id-diagnostic) | Inspect | Run Diagnostic |
+| [`GET …/state`](#get-sessions-session_id-state) | Inspect | Get Proof State |
+| [`GET …/subgoals`](#get-sessions-session_id-subgoals) | Inspect | Get Subgoals |
+| [`GET …/facts/local`](#get-sessions-session_id-facts-local) | Inspect | Get Local Facts |
+| [`GET …/facts/global`](#get-sessions-session_id-facts-global) | Inspect | Get Global Facts |
+| [`GET …/source`](#get-sessions-session_id-source) | Inspect | Get Source |
+| [`GET …/command_at_line`](#get-sessions-session_id-command_at_line) | Position queries | Command At Line |
+| [`GET …/goals`](#get-sessions-session_id-goals) | Position queries | Goals At Line |
+| [`GET …/hover`](#get-sessions-session_id-hover) | Position queries | Hover At |
+| [`GET …/definition`](#get-sessions-session_id-definition) | Position queries | Definition At |
+| [`POST …/sledgehammer_at`](#post-sessions-session_id-sledgehammer_at) | Automation | Sledgehammer At |
+| [`POST …/sledgehammer`](#post-sessions-session_id-sledgehammer) | Automation | Sledgehammer |
+| [`POST …/fill_sorries`](#post-sessions-session_id-fill_sorries) | Automation | Fill Sorries |
+| [`GET …/fill_sorries`](#get-sessions-session_id-fill_sorries) | Automation | Fill Status |
+| [`DELETE …/fill_sorries`](#delete-sessions-session_id-fill_sorries) | Automation | Fill Cancel |
 
 ## Execute
 
@@ -552,12 +578,14 @@ reap a session whose only traffic is the poll.
 
 **Fill Cancel.** [Open in the interactive reference](reference.html#tag/Automation/operation/fill_cancel_api_v1_sessions__session_id__fill_sorries_delete)
 
-Cancel the session's job; answers once its last step has left the session, or says
-that it has not, when that step outlasted the wait. A session discarded meanwhile (its
-prover died) answers the 404 ``session_gone`` a GET answers now, with the job's record
-(``fill_job``) for this lease. The job's body is read before the thread hop that reads the
-session: a release or a close by this lease, which waits for the end the DELETE runs, may
-forget the job meanwhile.
+??? quote "The route's description"
+
+    Cancel the session's job; answers once its last step has left the session, or says
+    that it has not, when that step outlasted the wait. A session discarded meanwhile (its
+    prover died) answers the 404 ``session_gone`` a GET answers now, with the job's record
+    (``fill_job``) for this lease. The job's body is read before the thread hop that reads the
+    session: a release or a close by this lease, which waits for the end the DELETE runs, may
+    forget the job meanwhile.
 
 **Parameters:**
 
