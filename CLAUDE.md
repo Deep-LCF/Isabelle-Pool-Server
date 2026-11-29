@@ -62,7 +62,7 @@ Expected `GET /` response:
 ```json
 {
   "service": "Isabelle Pool Server",
-  "version": "0.1.0",
+  "version": "...",
   "status": "healthy",
   "gateway_alive": true,
   "active_sessions": 0,
@@ -77,7 +77,8 @@ Expected `GET /` response:
   "timestamp": "..."
 }
 ```
-(`max_pool_size` echoes `ISABELLE_POOL_SIZE`; `.env.example` sets 3, the code default is 24.)
+(`version` is the release, `pyproject.toml`'s `version`; `max_pool_size` echoes `ISABELLE_POOL_SIZE`;
+`.env.example` sets 3, the code default is 24.)
 
 ## Architecture & Key Components
 
@@ -164,8 +165,12 @@ Docker container, Python is the image interpreter at `/usr/local/bin/python`
 python -m venv .venv
 source .venv/bin/activate  # or .venv\Scripts\activate on Windows
 
-# Install dependencies — pyproject.toml is the single list (extras: mcp, dev)
-pip install --upgrade pip
+# Install dependencies: the lock (exact versions with their hashes, Linux x86_64/arm64; what CI runs),
+# then the server and the client without dependencies
+pip install pip==26.3
+pip install -r pylock.dev.toml
+pip install --no-deps -e . -e ./client
+# or, on any platform, the ranges of pyproject.toml, the single list (extras: mcp, dev)
 pip install -e ".[mcp,dev]" -e ./client
 
 # Set PYTHONPATH for imports
@@ -204,8 +209,8 @@ it. A new error is fixed, not added to the baseline.
 once per clone: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
 **CI and pre-commit:** `.github/workflows/ci.yml` runs on every push and pull request, on
-`ubuntu-latest` with Python 3.11 and 3.12: the dev install (`pip install -e ".[mcp,dev]" -e ./client`),
-the unit suite (`python -m pytest -q -p no:cacheprovider --ignore=tests/live`), `lint-imports`,
+`ubuntu-latest` with Python 3.11 and 3.12: the install from the lock (`pip install -r pylock.dev.toml`,
+then `pip install --no-deps -e . -e ./client`), the unit suite (`python -m pytest -q -p no:cacheprovider --ignore=tests/live`), `lint-imports`,
 `ruff format --check`, `ruff check` and the type check (`mypy | mypy-baseline filter`). No Isabelle,
 no Docker, no secrets: the unit suite fakes the backend, and the `/proc` tests run natively on the
 Linux runner; the live layer stays local. `.pre-commit-config.yaml` holds the fast checks:
@@ -219,6 +224,30 @@ install; on the host, `IsabelleGym`):
 pre-commit install            # once per clone: the checks run on every git commit
 pre-commit run --all-files    # the whole tree
 ```
+
+**The lock:** `uv.lock` is one resolution of every dependency of `pyproject.toml` (the runtime, the
+`mcp` and `dev` extras), with each wheel's hash, for Linux x86_64 and aarch64 on every supported
+Python (`[tool.uv]`); its two PEP 751 exports are what plain pip installs: `pylock.toml` (the runtime
+and `mcp`: the image) and `pylock.dev.toml` (and `dev`: CI and development). After a change of a
+dependency in `pyproject.toml`, in the dev install (uv is a pinned dev tool; nothing installs with it):
+```bash
+python -m deploy.lock             # uv.lock again (pins that still satisfy are kept), then the exports
+python -m deploy.lock --upgrade   # the same, every package at its newest allowed version
+python -m deploy.lock --check     # what tests/repo/test_lock.py runs: uv's own check, offline
+```
+
+**Releases** (`CHANGELOG.md`, Keep a Changelog 1.1.0, Semantic Versioning): the version has one source,
+`pyproject.toml`'s `[project] version`. The server reads it at its start (`GET /`, the OpenAPI
+document); `python -m deploy.version` copies it into `client/pyproject.toml`; `tests/repo/` fails when
+the copy, or `CHANGELOG.md`'s latest release, is another version. The owner's steps for a release:
+1. `CHANGELOG.md`: move the entries of `[Unreleased]` into a new `## [X.Y.Z] - YYYY-MM-DD` section,
+   with the tag day's date, and add its compare link (`[X.Y.Z]: …/compare/vPREV...vX.Y.Z`; the
+   `[unreleased]` link compares `vX.Y.Z...HEAD`);
+2. set `version = "X.Y.Z"` in `pyproject.toml` and run `python -m deploy.version`;
+3. commit (CI green), then `git tag vX.Y.Z` and `git push origin vX.Y.Z` (and the branch);
+4. `.github/workflows/release.yml` makes the GitHub Release, its notes the section: it fails, and
+   makes none, when the tag is not `v` + the version, the date is still `YYYY-MM-DD` or the file
+   breaks its form (`python -m deploy.release_notes vX.Y.Z` shows the same locally).
 
 **Tests** (`tests/`, about 2800 unit tests, no Isabelle needed — they stub the backend/HTTP layer).
 They are organised by component (round 8, 2026-11-28): `tests/<component>/` holds the tests of
@@ -545,7 +574,7 @@ Session caching can be enabled to reuse initialized sessions for the same import
 - Run `isabelle scala_build` to rebuild the Scala backend (compile errors show there).
 
 **pip install -r requirements.txt fails**
-- There is no requirements file: every dependency lives in pyproject.toml. Use `pip install -e ".[mcp,dev]"` (extras `mcp`, `dev`).
+- There is no requirements file: every dependency lives in pyproject.toml, and the lock pins it (`pip install -r pylock.dev.toml`, pip 26.3 or later, Linux only; or `pip install -e ".[mcp,dev]"`, extras `mcp`, `dev`).
 
 **Docker container is up but API not responding**
 - The entrypoint starts the server automatically; the gateway JVM takes 1-2 min. Check `docker compose logs -f isabelle-pool-server` and `curl localhost:8000/readyz` (503 until the gateway is up). If you overrode `command:` to `bash`, start it yourself: `python -m server.app.main`.
@@ -667,14 +696,18 @@ repo_root/
 │                                  #   apt_packages.txt + isabelle_mirrors.txt (shared by image and host install),
 │                                  #   isabelle-pool-server.service (systemd template), export_turnkey.sh +
 │                                  #   Dockerfile.export (turnkey image), monitoring/ configs, env_example.py
-│                                  #   (writes .env.example from the settings models)
+│                                  #   (writes .env.example from the settings models), isabelle_checksums.txt
+│                                  #   (the Isabelle tarballs' published SHA-256), version.py, lock.py,
+│                                  #   release_notes.py (the release: Releases above)
 ├── docker-compose.yml             # root; build context . with dockerfile deploy/Dockerfile
 ├── examples/                      # demo.ipynb (API walkthrough incl. sledgehammer), figs, heap_demo_project
 ├── docs/                          # MEMORY.md (the memory designs, one source), DESIGN_CHOICES.md, ISSUES.md, devnote.md, INSTALL_MANUAL.md
 ├── archive/                       # frozen material: rc0-image/ (how the RC0 image was built)
 ├── tests/                         # unit tests by component (<component>/, mcp/, client/), repo/ (the gates),
 │                                  #   fakes/ (the shared fakes), live/, ml_harness/, fixtures/
-├── pyproject.toml                 # package + ALL deps (extras mcp/dev), tool config
+├── pyproject.toml                 # package + ALL deps (extras mcp/dev), tool config; the version source
+├── uv.lock, pylock.toml, pylock.dev.toml  # the lock (python -m deploy.lock; never edited by hand)
+├── CHANGELOG.md                   # each release's changes (Keep a Changelog); its GitHub Release notes
 └── README.md                      # User documentation
 ```
 
