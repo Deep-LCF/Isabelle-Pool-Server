@@ -21,6 +21,7 @@ import sys
 
 import httpx
 import pytest
+
 from tests.mcp.common.test_connections import _StepwiseFake
 from tests.mcp.common.test_stdio_end import _Ctx, _Sess
 

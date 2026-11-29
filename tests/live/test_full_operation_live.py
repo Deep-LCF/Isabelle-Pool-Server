@@ -13,7 +13,6 @@ import pytest
 
 from .support import Api, LiveSession
 
-
 H = "theory FullOpF imports Main begin\n"
 FILL_TEXT = H + 'lemma s: "(x::nat) + 0 = x" sorry\nlemma t1: "True" by simp\nend'
 FILL = {

@@ -21,12 +21,11 @@ import pytest
 
 from mcp_servers.lsp import fill_advice, fill_tools
 from mcp_servers.lsp.fill_advice import shape
-
 from tests.fakes import prover_world as W
-from tests.fill import test_fill_memory as tpf, test_fill_routes as tfr
+from tests.fill import test_fill_memory as tpf
+from tests.fill import test_fill_routes as tfr
 from tests.fill.test_fill_routes import api as fill_api  # noqa: F401  (fixture)
 from tests.memory.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
-
 
 JOB_GATEWAY = {
     "status": "error",
@@ -269,8 +268,8 @@ def test_every_field_of_a_server_built_fill_404_reaches_the_agent(
 
 
 def test_every_field_of_a_server_built_timed_out_post_reaches_the_agent(api: Any) -> None:  # noqa: F811
-    from tests.memory.test_prover_death_routes import Event, Prover, _manager, _session  # noqa: PLC0415
     from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: PLC0415
+    from tests.memory.test_prover_death_routes import Event, Prover, _manager, _session  # noqa: PLC0415
 
     p = Prover(Event("alive"))
     sm = _manager(p)

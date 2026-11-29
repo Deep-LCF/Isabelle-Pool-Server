@@ -5,7 +5,6 @@ from __future__ import annotations
 from server.app.errors import SessionError, SessionNotFound
 from server.app.gateway.backend_waits import java_error_line
 
-
 # Tests for the Phase 2/3 audit fixes (server code audit, internal working notes).
 #
 # Covers the pieces testable without a running Isabelle backend:

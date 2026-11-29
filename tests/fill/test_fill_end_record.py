@@ -13,9 +13,8 @@ a release, a close, the reap, a memory stop) leaves each row's verdict as it was
 
 from __future__ import annotations
 
-import collections
-
 import asyncio
+import collections
 import concurrent.futures
 import threading
 import time
@@ -25,8 +24,8 @@ from server.app.fill import fill_final, fill_results, fill_stages
 from server.app.fill import fill_sorries as fs
 from server.app.sessions.session_manager import SessionManager
 from tests.fill import test_fill_isolation as tir
-from tests.fill.test_fill_sorry_check import _CheckSess, _hammer, _run_job
 from tests.fill.test_fill_final import _ans, _chain
+from tests.fill.test_fill_sorry_check import _CheckSess, _hammer, _run_job
 
 C = tir._cmd  # pylint: disable=protected-access
 TERMINAL = ("done", "cancelled", "error")

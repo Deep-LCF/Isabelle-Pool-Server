@@ -12,7 +12,8 @@ from typing import Any, Dict, Optional
 import pytest
 from pydantic import BaseModel
 
-from server.app.api.v1 import outcomes as oc, schemas
+from server.app.api.v1 import outcomes as oc
+from server.app.api.v1 import schemas
 from server.app.api.v1.answers import exception_answer
 from server.app.api.v1.deps import require_lease_id
 from server.app.api.v1.schemas.answer_fields import ANSWER_RETRY
@@ -31,7 +32,6 @@ from server.app.errors import (
 )
 from server.app.smallstep.internal_models import SessionExecutionError, SmallStepExecuteResult
 from server.app.strict import strict_steps
-
 from tests.memory.test_memory_api import (  # noqa: F401  (harness)
     LEASE,
     SID,
@@ -39,7 +39,6 @@ from tests.memory.test_memory_api import (  # noqa: F401  (harness)
     _session,
     api,
 )
-
 
 # The caller-reporting audit's round C2 (AUDIT.md): an ended session says why (G22), a creation
 # failure says nothing was created and whether a retry helps (G23, G24), a bad session id is a 404
@@ -145,9 +144,9 @@ def test_r3_no_memory_answer_text_prescribes_a_wait():
     """The words a memory refusal carries leave the choice to the caller."""
     import inspect  # noqa: PLC0415
 
-    from server.app.memory import memory_policy  # noqa: PLC0415
     from server.app.automation import sledgehammer_slots  # noqa: PLC0415
     from server.app.bigstep import build_verify  # noqa: PLC0415
+    from server.app.memory import memory_policy  # noqa: PLC0415
 
     for mod in (memory_policy, sledgehammer_slots, build_verify):
         src = inspect.getsource(mod).lower()

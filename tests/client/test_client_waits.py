@@ -13,7 +13,6 @@ from client.async_client import PoolAsyncClient
 from client.execution import VERIFY_CHUNK_GRACE_S
 from server.app.core.config import Repl, Timeouts
 
-
 # CLI-2 / REPL-11: the client's verify_chunk wait covers the server's worst case past the
 # request budget. The client imports nothing from the server; this test does, to add up.
 

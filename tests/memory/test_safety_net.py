@@ -9,9 +9,8 @@ files, and the process tree as a fake table (``tests/fakes/processes.py``).
 
 from __future__ import annotations
 
-import functools
-
 import asyncio
+import functools
 import os
 import threading
 from pathlib import Path
@@ -20,17 +19,17 @@ from typing import Any, Dict, List, Tuple
 import pytest
 from fastapi.testclient import TestClient
 
-from server.app.core.config import Memory
 from server.app.api.v1.deps import get_session_manager
-from server.app.main import app
 from server.app.core import procfs
+from server.app.core.config import Memory
+from server.app.main import app
 from server.app.memory import memory_monitor as mm
 from server.app.memory import oom_ranking, safety_net
-from server.app.smallstep import session_ops
 from server.app.sessions.session_manager import SessionManager
-from tests.fill import test_fill_isolation as tir
-from tests.fakes.prover import prover_of
+from server.app.smallstep import session_ops
 from tests.fakes.processes import Proc, install
+from tests.fakes.prover import prover_of
+from tests.fill import test_fill_isolation as tir
 
 
 class _Manager:

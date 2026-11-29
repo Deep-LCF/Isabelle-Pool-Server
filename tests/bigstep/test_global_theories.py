@@ -11,10 +11,10 @@ from typing import Any, List
 
 import pytest
 
-from server.app.core.config import Heap, Server
-from server.app.errors import TheoryNameRefused
 from server.app.bigstep import build_verify
 from server.app.bigstep.build_verify import BuildVerifier
+from server.app.core.config import Heap, Server
+from server.app.errors import TheoryNameRefused
 
 REPO = Path(__file__).resolve().parents[2]
 TEXT = 'theory {n} imports Main begin\nlemma bad: "False" by simp\nend\n'

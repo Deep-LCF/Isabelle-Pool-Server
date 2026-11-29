@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from server.app.core.logging import get_logger
 from server.app.errors import (
+    ERROR_KIND_SESSION_POISONED,
     BackendRunningTimeout,
     Retry,
     SessionGone,
@@ -16,14 +17,12 @@ from server.app.errors import (
     SessionPoisoned,
     State,
 )
-from server.app.gateway.backend_waits import POISONED_TEXT
-from server.app.errors import ERROR_KIND_SESSION_POISONED
-from server.app.memory.memory_hooks import Call, first_error_text, run_with_memory_hooks, window
-from server.app.memory import memory_error
-from server.app.memory.timeout_facts import timeout_facts
 from server.app.fill import fill_rows
-from server.app.strict import strict_steps
 from server.app.fill.fill_ends import StoppedBy
+from server.app.gateway.backend_waits import POISONED_TEXT
+from server.app.memory import memory_error
+from server.app.memory.memory_hooks import Call, first_error_text, run_with_memory_hooks, window
+from server.app.memory.timeout_facts import timeout_facts
 from server.app.smallstep.session_ops import (
     check_request,
     current_claim,
@@ -31,6 +30,7 @@ from server.app.smallstep.session_ops import (
     op_wait_s,
     run_op,
 )
+from server.app.strict import strict_steps
 
 from ..answers import failure_response
 from ..deps import LeasedSession, SessionManagerDep

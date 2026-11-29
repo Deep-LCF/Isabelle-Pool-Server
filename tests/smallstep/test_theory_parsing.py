@@ -19,8 +19,8 @@ from fastapi.testclient import TestClient
 from server.app.errors import GatewayUnavailable, HeaderUnreadable
 from server.app.main import app
 from server.app.smallstep.theory_parsing import build_theory_header, read_header, suggested_field
-
-from tests.fakes.header import GRAPH, sessions as _sessions
+from tests.fakes.header import GRAPH
+from tests.fakes.header import sessions as _sessions
 
 CORPUS = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "header_corpus.json").read_text(encoding="utf-8")

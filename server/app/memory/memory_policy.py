@@ -24,13 +24,13 @@ from server.app.core.logging import get_logger
 from server.app.errors import MemoryPressure
 from server.app.memory import memory_hooks, memory_plan, prover_records, safety_net
 from server.app.memory.memory_host import MemoryHost
-from server.app.smallstep.session_ops import mid_operation
-from server.app.memory.session_memory import refresh_memory
 from server.app.memory.memory_monitor import (
     SOURCE_FALLBACK,
     MemorySnapshot,
     rss_tree,
 )
+from server.app.memory.session_memory import refresh_memory
+from server.app.smallstep.session_ops import mid_operation
 
 logger = get_logger(__name__)
 

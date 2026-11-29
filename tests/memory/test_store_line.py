@@ -17,11 +17,10 @@ from server.app.core import procfs  # noqa: E402
 from server.app.memory import memory_error, oom_ranking, prover_records, safety_net  # noqa: E402
 from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep.internal_models import SmallStepExecuteResult  # noqa: E402
-
 from tests.fill import test_fill_isolation as tir
 from tests.memory.test_memory_api import LEASE, SID, api  # noqa: E402,F401  (fixture)
 from tests.memory.test_memory_error_scope import STORE, _step, _two_clients, _with_store_line
-from tests.memory.test_safety_net import PROVER_A, _Sess, _kernel, client, proc  # noqa: E402,F401
+from tests.memory.test_safety_net import PROVER_A, _kernel, _Sess, client, proc  # noqa: E402,F401
 
 
 def test_b4_n10_the_raise_only_entry_shows_no_pid(proc, monkeypatch):  # noqa: F811

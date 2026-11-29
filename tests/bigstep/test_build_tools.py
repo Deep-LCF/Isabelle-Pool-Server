@@ -13,8 +13,8 @@ from typing import Any, Dict, List
 
 import pytest
 
-from server.app.core.config import Heap, Server
 from server.app.bigstep.build_verify import BuildVerifier
+from server.app.core.config import Heap, Server
 from server.app.heaps.heap_pool import HeapPool
 
 REPO = Path(__file__).resolve().parents[2]

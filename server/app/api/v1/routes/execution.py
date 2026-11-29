@@ -7,9 +7,15 @@ from typing import Any, Optional
 from fastapi import APIRouter, Request
 
 from server.app.core.config import Logging
+from server.app.core.logging import get_logger, logging_context
+from server.app.core.validate import validate_import_name
 from server.app.errors import (
+    ERROR_KIND_MEMORY,
+    ERROR_KIND_PROBE_FAILED,
+    ERROR_KIND_SESSION_POISONED,
     PROVER_ENDED,
     BackendRunningTimeout,
+    GatewayUnavailable,
     HeaderTimedOut,
     ImportsNotCovered,
     ProverEnded,
@@ -19,25 +25,30 @@ from server.app.errors import (
     SessionPoisoned,
     State,
 )
-from server.app.core.validate import validate_import_name
-from server.app.core.logging import get_logger, logging_context
 from server.app.gateway.backend_waits import (
     POISONED_TEXT,
     discard_state_unknown,
     read_wait_s,
 )
-from server.app.errors import ERROR_KIND_PROBE_FAILED, ERROR_KIND_SESSION_POISONED
+from server.app.memory import memory_error, prover_records
+from server.app.memory.memory_hooks import (
+    Call,
+    first_error_text,
+    override_error,
+    run_with_memory_hooks,
+    window,
+)
+from server.app.memory.timeout_facts import timeout_facts
 from server.app.smallstep.import_coverage import (
     as_header_failed,
     is_header_failure,
     uncovered_imports,
 )
-from server.app.memory import memory_error
-from server.app.strict import strict_steps
 from server.app.smallstep.session_ops import op_wait_s, run_op
-from server.app.errors import ERROR_KIND_MEMORY, GatewayUnavailable
 from server.app.smallstep.theory_parsing import read_header
+from server.app.strict import strict_steps
 
+from ..deps import EditingSession, LeasedSession, SessionManagerDep, get_session_manager
 from ..outcomes import (
     KEPT_NOTE,
     KEPT_RUNNING_NOTE,
@@ -53,16 +64,6 @@ from ..outcomes import (
     enter_note,
     session_note,
     step_outcome,
-)
-from ..deps import EditingSession, LeasedSession, SessionManagerDep, get_session_manager
-from server.app.memory import prover_records
-from server.app.memory.timeout_facts import timeout_facts
-from server.app.memory.memory_hooks import (
-    Call,
-    first_error_text,
-    override_error,
-    run_with_memory_hooks,
-    window,
 )
 from ..schemas.execution_models import (
     BigStepTheoryRequest,

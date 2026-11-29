@@ -29,18 +29,18 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any, Dict, List, NamedTuple, Optional, Tuple
 
+from server.app.automation.sledgehammer_results import SH_PROVED
 from server.app.core.logging import get_logger
 from server.app.errors import PROVER_ENDED, StrictRefused
-from server.app.smallstep import session_ops
 from server.app.fill import fill_cuts, fill_ends, fill_memory, fill_patch, fill_splits, fill_stages
-from server.app.sorry_check import fill_checks, fill_lemmas
 from server.app.fill.fill_ends import CheckCause
+from server.app.fill.fill_rows import kept
 from server.app.gateway.backend_waits import discard_if_poisoned, probe_wait_s, report_call_wait_s
 from server.app.memory.memory_error import probe_facts
 from server.app.memory.memory_hooks import run_with_memory_hooks
 from server.app.memory.timeout_facts import tier_now
-from server.app.fill.fill_rows import kept
-from server.app.automation.sledgehammer_results import SH_PROVED
+from server.app.smallstep import session_ops
+from server.app.sorry_check import fill_checks, fill_lemmas
 
 if TYPE_CHECKING:
     from server.app.fill.fill_sorries import FillJobs

@@ -21,9 +21,7 @@ import pytest
 from server.app.gateway import repl_backend_gateway
 from server.app.memory import memory_plan
 from server.app.smallstep.session import SessionStatus
-
 from tests.ml_harness.ml_template import ml_files
-
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -190,8 +188,8 @@ def test_the_relief_sizes_a_session_by_rss_else_its_heap():
 def test_a_create_reads_its_provers_rss_at_once(tmp_path, monkeypatch):
     from server.app.core import procfs  # noqa: PLC0415
     from tests.fakes.processes import Proc, install  # noqa: PLC0415
-    from tests.memory.test_session_memory import _full_stat  # noqa: PLC0415
     from tests.memory.test_memory_plan import _manager  # noqa: PLC0415
+    from tests.memory.test_session_memory import _full_stat  # noqa: PLC0415
 
     root = tmp_path / "proc" / "4242"
     root.mkdir(parents=True)

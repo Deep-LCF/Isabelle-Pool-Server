@@ -11,12 +11,10 @@ from typing import Any
 import pytest
 
 from server.app.fill import fill_final, fill_stages
-
 from tests.fill import test_fill_isolation as tir
-from tests.sorry_check.test_fill_lemmas import GOAL
-from tests.fill.test_fill_sorry_check import _CheckSess
 from tests.fill.test_fill_final import _ans
-
+from tests.fill.test_fill_sorry_check import _CheckSess
+from tests.sorry_check.test_fill_lemmas import GOAL
 
 # The seventh round's closing pass (owner, 2026-11-25: "a"): the four Mediums of the round's own
 # new code that need no new rule (re-audit `claude-work/2026-11-25-review-round2-fixes7/REAUDIT.md`

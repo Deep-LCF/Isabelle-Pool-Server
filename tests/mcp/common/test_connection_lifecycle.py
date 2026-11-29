@@ -29,6 +29,7 @@ import weakref
 
 import httpx
 import pytest
+
 from tests.mcp.common.test_connections import SKELETON, DocFake, _start_job, _StepwiseFake, _until
 from tests.mcp.lsp.test_lsp_connections import LspFake, _clear, _thy
 

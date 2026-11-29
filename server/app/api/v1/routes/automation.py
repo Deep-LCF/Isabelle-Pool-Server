@@ -5,12 +5,6 @@ import time
 
 from fastapi import APIRouter
 
-from server.app.core import metrics
-from server.app.core.logging import get_logger
-from server.app.smallstep.session_ops import run_op
-from server.app.core.budgets import http_wait_tip_s
-from server.app.errors import Retry, State
-from server.app.smallstep.unicode_normaliser import ascii_output
 from server.app.automation.sledgehammer_results import (
     SH_ERROR,
     SH_NOT_RUN,
@@ -22,10 +16,16 @@ from server.app.automation.sledgehammer_results import (
     sledgehammer_fields,
     sledgehammer_resting,
 )
+from server.app.core import metrics
+from server.app.core.budgets import http_wait_tip_s
+from server.app.core.logging import get_logger
+from server.app.errors import Retry, State
+from server.app.memory.memory_hooks import Call, override_error, run_with_memory_hooks, track_atps
+from server.app.memory.timeout_facts import timeout_facts
+from server.app.smallstep.session_ops import run_op
+from server.app.smallstep.unicode_normaliser import ascii_output
 
 from ..deps import LeasedSession, SessionManagerDep, sledgehammer_slot
-from server.app.memory.timeout_facts import timeout_facts
-from server.app.memory.memory_hooks import Call, override_error, run_with_memory_hooks, track_atps
 from ..schemas.automation_models import SledgehammerRequest, SledgehammerResponse
 from ..serializers import to_ascii
 

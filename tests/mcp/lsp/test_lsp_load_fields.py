@@ -21,8 +21,8 @@ import pytest
 
 from server.app.api.v1.schemas.execution_models import DocumentLoadResponse
 from tests.fakes import prover_world as W
-from tests.memory.test_memory_api import FACTS, api  # noqa: F401  (fixture)
 from tests.mcp.lsp.test_lsp_pool import FakeClient
+from tests.memory.test_memory_api import FACTS, api  # noqa: F401  (fixture)
 
 pytest.importorskip("mcp")
 

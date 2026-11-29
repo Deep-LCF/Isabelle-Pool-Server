@@ -14,11 +14,11 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from server.app.automation.sledgehammer_results import SH_PROVED
 from server.app.fill import fill_cuts, fill_ends, fill_final, fill_rows, fill_splits, fill_stages
 from server.app.fill.fill_model import OUTCOME_PENDING, OUTCOME_SKIPPED, _classify_step
 from server.app.fill.fill_patch import build_patch, replacement_for
 from server.app.sorry_check import fill_checks
-from server.app.automation.sledgehammer_results import SH_PROVED
 
 
 def row_body(row: Any, running: bool = False) -> Dict[str, Any]:

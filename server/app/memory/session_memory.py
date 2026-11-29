@@ -28,11 +28,11 @@ from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
 from server.app.core.config import Repl
 from server.app.core.logging import get_logger
 from server.app.core.procfs import proc_matches, proc_running, read_starttime
-from server.app.smallstep.internal_models import SessionStatus
-from server.app.memory.memory_monitor import rss_tree
 from server.app.gateway.threaded_backend import ThreadedBackend
 from server.app.memory import oom_ranking
+from server.app.memory.memory_monitor import rss_tree
 from server.app.memory.prover_records import ProverEndState
+from server.app.smallstep.internal_models import SessionStatus
 
 logger = get_logger(__name__)
 

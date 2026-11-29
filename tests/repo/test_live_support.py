@@ -9,7 +9,6 @@ import pytest
 
 from tests.memory.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
 
-
 # The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
 # per finding, each failing before its fix. Live counterparts: tests/live/test_full_operation_live.py.
 # The evaluation side (F6, and G5's tests of F6 and F7) is in the evaluation repository.
@@ -20,6 +19,7 @@ from tests.memory.test_memory_api import api  # noqa: F401  pylint: disable=unus
 def _closing(statuses: list, monkeypatch: Any) -> Any:
     """A LiveSession whose DELETE answers ``statuses`` in turn (the last one repeats)."""
     import httpx  # pylint: disable=import-outside-toplevel
+
     from tests.live import support  # pylint: disable=import-outside-toplevel
 
     calls: list = []

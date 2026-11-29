@@ -29,7 +29,6 @@ from server.app.main import app
 from server.app.memory import memory_monitor as mm
 from server.app.sessions.session_manager import SessionManager
 
-
 # The pre-merge round after the re-audit (REVIEW_FULL_OPERATION_ROUND2.md §2, G1–G6), host side:
 # one section per item, each failing before its fix. Agent F's scenario tests and the missing
 # tests of G5 are in tests/test_full_operation_fixes.py; the arbiter's tests (G1's other half, G2)
@@ -45,8 +44,8 @@ def test_g6_big_step_s_mode_names_the_server_s_mode(
     mode: str,
 ) -> None:
     """Big-step's `mode` read `build_strict` in both modes (re-audit §3 G6)."""
-    from server.app.core.config import Server  # pylint: disable=import-outside-toplevel
     from server.app.bigstep import build_verify  # pylint: disable=import-outside-toplevel
+    from server.app.core.config import Server  # pylint: disable=import-outside-toplevel
 
     monkeypatch.setattr(Server, "ALLOW_ML_COMMANDS", allow_ml)
     monkeypatch.setattr(build_verify, "_GLOBAL_THEORIES", frozenset({"Main"}))

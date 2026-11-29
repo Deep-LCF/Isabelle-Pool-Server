@@ -18,11 +18,9 @@ import pytest
 from server.app.core import process_tree, procfs
 from server.app.memory import prover_records, session_memory
 from server.app.smallstep.internal_models import SmallStepExecuteResult
-
 from tests.fakes import prover_world as W
 from tests.fakes.processes import Proc, install
 from tests.memory.test_memory_api import FACTS, api  # noqa: F401  (fixture)
-
 
 OK = SmallStepExecuteResult(success=True, output="", subgoals=[], execution_time=0.1)
 
@@ -124,8 +122,8 @@ def test_a_kill_with_no_readable_count_says_the_count_is_not_read(
 def test_a_session_is_seen_alive_at_its_start(monkeypatch: Any) -> None:
     """The sighting at the session's start: its count is the baseline of a kill before any call."""
     from server.app.memory import session_memory  # noqa: PLC0415
-    from tests.memory.test_pool_bound import _manager  # noqa: PLC0415
     from tests.memory.test_external_pressure import _FakeRaw  # noqa: PLC0415
+    from tests.memory.test_pool_bound import _manager  # noqa: PLC0415
 
     monkeypatch.setattr(_FakeRaw, "ml_pid", lambda self: "4242", raising=False)
     monkeypatch.setattr(session_memory, "proc_matches", lambda pid, st: True)

@@ -9,10 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from server.app.sorry_check import fill_checks, fill_lemmas  # noqa: E402
-
-from tests.fill.test_fill_row_model import clean, sorried
 from tests.fill.test_fill_row_model import NONE, Sess, clean, run_job, sorried  # noqa: E402
-
 
 # The seventh round (round 2): the replacement round's re-audit findings, fixed test first
 # (`claude-work/2026-11-24-review-round2-fixes6/REAUDIT.md`; owner, 2026-11-24: "approve and you

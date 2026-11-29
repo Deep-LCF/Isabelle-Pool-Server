@@ -6,7 +6,6 @@ import re
 from pathlib import Path
 from typing import Any, Dict
 
-
 # SRV-32 (round 3, U15, first commit; IR-17, owner O11, O12): before the default becomes
 # permissive, the API is no longer open to a web page, the network or a Docker client's
 # writes to the host checkout. No Isabelle.

@@ -15,18 +15,22 @@ import pytest
 from fastapi.testclient import TestClient
 
 from server.app.api.v1 import deps
-from server.app.api.v1.routes import execution as exec_routes, fill as fill_routes
+from server.app.api.v1.routes import execution as exec_routes
+from server.app.api.v1.routes import fill as fill_routes
 from server.app.api.v1.schemas.execution_models import DocumentLoadRequest
 from server.app.api.v1.schemas.fill_models import FillSorriesRequest
 from server.app.errors import Refused, SessionLeaseError
 from server.app.main import app
 from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep import session_ops
-
 from tests.fill import test_fill_isolation as tir
-from tests.fill.test_fill_isolation import A_TEXT, B_TEXT, _acquire, _put_document, world
-from tests.fill.test_fill_isolation import world  # noqa: F401  pylint: disable=unused-import
-
+from tests.fill.test_fill_isolation import (
+    A_TEXT,
+    B_TEXT,
+    _acquire,
+    _put_document,
+    world,  # noqa: F401  pylint: disable=unused-import
+)
 
 # --- B6 (J10): nothing changes the document under a running fill job --------------------------
 

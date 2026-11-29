@@ -11,9 +11,7 @@ import uuid
 from typing import Any, List
 
 from server.app.sessions.session_class import MemoryAwareSession
-
 from tests.fill import test_fill_routes as tfr
-
 
 # The replacement round C1 (FILLEND7-1; owner, 2026-11-24: the recommendation): in the close, the
 # reaper also checks that the judged lease has not been used since the judgment (the session's

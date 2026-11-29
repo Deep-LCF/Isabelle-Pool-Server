@@ -12,18 +12,17 @@ No Isabelle: the manager is built without a gateway and the monitor is stubbed.
 
 from __future__ import annotations
 
-import functools
-
 import asyncio
+import functools
 import logging
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from server.app.api.v1.deps import get_heap_pool, get_session_manager
 from server.app.core import metrics
 from server.app.core.config import Memory, Server
-from server.app.api.v1.deps import get_heap_pool, get_session_manager
 from server.app.errors import PoolExhausted
 from server.app.main import app
 from server.app.memory import memory_monitor as mm

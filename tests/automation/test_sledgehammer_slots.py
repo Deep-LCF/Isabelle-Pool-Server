@@ -24,11 +24,9 @@ from server.app.fill import fill_sorries as fs
 from server.app.main import app
 from server.app.memory import memory_monitor as mm
 from server.app.smallstep import session_ops
-
 from tests.fakes.hosts import FakePool
 from tests.fakes.prover import prover_of
 from tests.sessions.test_sweep import _idle_pool
-
 
 # Round 3 fix-round review (REVIEW_IMPL_ROUND3_ROUND2.md), waits and snapshots:
 #
@@ -44,8 +42,8 @@ def test_ir55_the_slot_wait_shares_the_requests_deadline() -> None:
     from types import SimpleNamespace
 
     from server.app.api.v1 import deps
-    from server.app.errors import SlotsBusyError
     from server.app.automation.sledgehammer_slots import SledgehammerSlots
+    from server.app.errors import SlotsBusyError
 
     slots = SledgehammerSlots(FakePool(memory_management_enabled=False), max_slots=1)
     slots.running = 1  # every slot taken elsewhere

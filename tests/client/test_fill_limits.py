@@ -12,7 +12,6 @@ import pytest
 
 from client.execution import ExecutionMixin
 
-
 # A7 of the replacement round (``BUILDER_BRIEF_ROUND2_FIXES6.md`` §2; CONTRACT §5; re-audit
 # REC7-1): one known-limits list, generated.
 #

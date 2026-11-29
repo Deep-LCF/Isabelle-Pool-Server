@@ -19,9 +19,7 @@ import uuid
 from typing import Any, Dict, List
 
 from server.app.smallstep import session_ops
-
 from tests.fill import test_fill_isolation as tir
-
 
 _cmd, _FSess, _FMgr, _start = tir._cmd, tir._FSess, tir._FMgr, tir._start  # pylint: disable=protected-access
 

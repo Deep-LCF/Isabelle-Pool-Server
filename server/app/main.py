@@ -13,10 +13,10 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from prometheus_fastapi_instrumentator import Instrumentator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from prometheus_fastapi_instrumentator import Instrumentator
-
+from server.app.api.v1.answers import exception_answer, failure_response
 from server.app.api.v1.router import router as api_router
 from server.app.core import metrics
 from server.app.core.config import API, Logging, Server
@@ -26,13 +26,17 @@ from server.app.core.logging import (
     set_logging_context,
     setup_logging,
 )
-from server.app.api.v1.answers import exception_answer, failure_response
-from server.app.errors import Retry, SessionError, SessionPoisoned, State
+from server.app.errors import (
+    ERROR_KIND_SESSION_POISONED,
+    Retry,
+    SessionError,
+    SessionPoisoned,
+    State,
+)
 from server.app.gateway.backend_waits import POISONED_TEXT
-from server.app.errors import ERROR_KIND_SESSION_POISONED
-from server.app.sessions.session_manager import SessionManager
 from server.app.heaps.heap_errors import HeapPoolError
 from server.app.heaps.heap_pool import HeapPool
+from server.app.sessions.session_manager import SessionManager
 
 setup_logging()
 logger = get_logger(__name__)

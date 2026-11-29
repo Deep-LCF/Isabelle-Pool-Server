@@ -31,12 +31,13 @@ from ..common.connections import run_http, run_stdio
 from ..common.memory_advice import timeout_advice, timeout_line
 from ..common.memory_facts import prover_end_lines
 from ..common.proof_search import sledgehammer_answer
+from . import (
+    fill_tools,  # noqa: F401  (registers the fill_sorries tools on `mcp`)
+    memory_tools,  # noqa: F401  (registers the memory tools on `mcp`)
+)
 from .config import Config
 from .headers import attempt_prefix, field_for, header_fields, header_text
 from .scratch import SCRATCH_DISCARDED, scratch_gone
-
-from . import fill_tools  # noqa: F401  (registers the fill_sorries tools on `mcp`)
-from . import memory_tools  # noqa: F401  (registers the memory tools on `mcp`)
 from .server import (  # noqa: F401
     SCRATCH_TOOLS,
     TOOLS,
@@ -46,7 +47,6 @@ from .server import (  # noqa: F401
     synced_tool,
     tool,
 )
-
 
 # ------------------------------------------------------------------ lifecycle
 

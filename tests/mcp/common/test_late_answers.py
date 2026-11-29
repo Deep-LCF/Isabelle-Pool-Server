@@ -33,7 +33,6 @@ pytest.importorskip("mcp")
 
 from mcp_servers.lsp import fill_advice, fill_tools  # noqa: E402  (after the mcp check)
 
-
 DIED_200 = {
     "success": False,
     "error": "prover process died",

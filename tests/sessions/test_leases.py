@@ -16,9 +16,7 @@ import pytest
 
 from server.app.core.config import Server
 from server.app.sessions.session_manager import SessionManager
-
 from tests.fakes.prover import prover_of
-
 
 # ----------------------------------------------------------------- fixtures
 
@@ -125,8 +123,8 @@ def _recording_manager():
 
 def test_delete_unleased_requires_admin_token(monkeypatch):
     pytest.importorskip("fastapi")
-    from server.app.errors import Refused as HTTPException  # the typed refusal (caller contract)
     from server.app.api.v1.routes.sessions import close_session as endpoint
+    from server.app.errors import Refused as HTTPException  # the typed refusal (caller contract)
 
     monkeypatch.setattr(Server, "ADMIN_TOKEN", "secret-token")
     mgr = _recording_manager()

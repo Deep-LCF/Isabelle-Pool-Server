@@ -17,12 +17,10 @@ from fastapi.testclient import TestClient
 from server.app.api.v1.deps import get_session_manager
 from server.app.main import app
 from server.app.smallstep.internal_models import SmallStepExecuteResult
-
 from tests.fakes.prover import prover_of
 from tests.memory.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
-from tests.memory.test_memory_errors import _Job, _Manager, _other, _step, _undo_session
 from tests.memory.test_memory_error_scope import _big_mgr, _two_clients, _untouched
-
+from tests.memory.test_memory_errors import _Job, _Manager, _other, _step, _undo_session
 
 # The memory round (design (B), sub-decision ①, owner 2026-11-25: "a"): a memory error answers
 # its own call only, at any tier. The failing call is undone as before and answers 503
@@ -85,7 +83,7 @@ def test_the_next_call_on_the_same_session_runs_at_critical(api):
 def test_a_fill_steps_memory_error_at_critical_stops_nothing_else():
     """The job's own step that ran out of memory is that step's error row; the job goes on to its
     next sorry, as below critical, and no other work stops."""
-    from tests.fill.test_fill_job import _JobMgr, _Session, _cmd  # noqa: PLC0415
+    from tests.fill.test_fill_job import _cmd, _JobMgr, _Session  # noqa: PLC0415
 
     cmds = [
         _cmd(2, "lemma", 1),
@@ -356,7 +354,7 @@ def test_b6_a1f_a_fill_steps_memory_error_below_critical_stops_no_other_job():
     import asyncio  # noqa: PLC0415
     import contextlib  # noqa: PLC0415
 
-    from tests.fill.test_fill_job import _JobMgr, _Session, _cmd  # noqa: PLC0415
+    from tests.fill.test_fill_job import _cmd, _JobMgr, _Session  # noqa: PLC0415
     from tests.memory.test_memory_errors import _Job  # noqa: PLC0415
 
     mgr = _JobMgr()  # its memory facts say ok

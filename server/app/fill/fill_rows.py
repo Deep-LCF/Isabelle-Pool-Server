@@ -6,10 +6,10 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from server.app.fill import fill_ends, fill_splits
-from server.app.sorry_check import fill_checks
-from server.app.fill.fill_ends import CheckCause, StoppedBy
 from server.app.automation.sledgehammer_results import SH_PROVED
+from server.app.fill import fill_ends, fill_splits
+from server.app.fill.fill_ends import CheckCause, StoppedBy
+from server.app.sorry_check import fill_checks
 
 RESTS = fill_checks.OUTCOME_RESTS_ON_SORRY
 

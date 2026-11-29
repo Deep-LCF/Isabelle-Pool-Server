@@ -19,11 +19,10 @@ from pathlib import Path
 import pytest
 
 from server.app.core.config import Timeouts
-from server.app.smallstep import kept_runs, session_ops
 from server.app.memory.memory_policy import MemoryPolicy, session_facts_row
-from tests.fakes.prover import prover_of
 from server.app.sessions.session_manager import SessionManager
-
+from server.app.smallstep import kept_runs, session_ops
+from tests.fakes.prover import prover_of
 from tests.smallstep.test_document_sync import _DOC_V1, _DOC_V2, _SYNC_OK_REPORT, _make_session
 
 _SYNC_TIMED_OUT = (

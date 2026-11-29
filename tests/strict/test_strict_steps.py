@@ -11,7 +11,6 @@ from server.app.api.v1.schemas.execution_models import CommandResponse
 from server.app.core.config import Server
 from server.app.errors import BackendRunningTimeout, SessionPoisoned, StrictRefused
 from server.app.strict import strict_steps as ss
-
 from tests.smallstep.test_step_results import NOT_RUN
 
 

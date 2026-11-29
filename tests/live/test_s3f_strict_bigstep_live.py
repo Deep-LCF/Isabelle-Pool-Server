@@ -22,7 +22,8 @@ def api(strict_api: Api) -> Api:
 
 MARK = "IPS strict check (S3f)"
 
-from .verdict_corpus import S3F_CHEATS as CHEATS, S3F_HONEST as HONEST  # one copy
+from .verdict_corpus import S3F_CHEATS as CHEATS  # one copy
+from .verdict_corpus import S3F_HONEST as HONEST
 
 
 def _big(api: Api, name: str, body: str) -> dict:

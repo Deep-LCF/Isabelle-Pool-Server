@@ -12,10 +12,8 @@ import pytest
 
 from server.app.errors import Retry, SessionBusyError, State
 from server.app.fill import fill_stages
-
+from tests.fill.test_fill_job import _cmd, _JobMgr, _Session
 from tests.fill.test_fill_splits import _ProbeSession
-from tests.fill.test_fill_job import _JobMgr, _Session, _cmd
-
 
 # FILL-1 (decision D5, B-23 C3): chunk mode is gone; a timed-out document load starts no
 # job; the job reports the parallelism that actually ran.
@@ -319,10 +317,10 @@ def test_g3_a_probe_past_the_cancel_wait_is_said_and_its_helper_released_later(m
     from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
 
     from server.app.api.v1.routes.fill import fill_cancel  # pylint: disable=import-outside-toplevel
+    from server.app.core.budgets import fill_probe_wait_s  # pylint: disable=import-outside-toplevel
     from server.app.fill import fill_stages  # pylint: disable=import-outside-toplevel
     from server.app.gateway.backend_waits import report_call_wait_s, reset_wait_s  # pylint: disable=import-outside-toplevel
     from server.app.sessions.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
-    from server.app.core.budgets import fill_probe_wait_s  # pylint: disable=import-outside-toplevel
     from tests.fill.test_fill_job import _cmd  # pylint: disable=import-outside-toplevel
 
     problems = []

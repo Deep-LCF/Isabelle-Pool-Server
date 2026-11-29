@@ -14,7 +14,6 @@ import pytest
 
 from server.app.memory.memory_policy import MemoryPolicy
 from server.app.smallstep.internal_models import SmallStepExecuteResult
-
 from tests.memory.test_memory_api import (
     FACTS,
     LEASE,
@@ -25,7 +24,6 @@ from tests.memory.test_memory_api import (
     api,
     poly_line,
 )
-
 
 # Owner's decision 1 on isolation round 2's open items (2026-11-20): a memory error. A step,
 # chunk, load, theory entry, fill load or big-step build that ran out of memory is undone and

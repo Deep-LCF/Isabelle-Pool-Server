@@ -58,8 +58,8 @@ def expected_skeleton(tokens: List[Tuple[str, str]]) -> str:
 
 
 def _texts() -> List[str]:
-    from tests.strict import test_ml_guard as r3  # pylint: disable=import-outside-toplevel
     from tests.strict import test_ml_guard as census  # pylint: disable=import-outside-toplevel
+    from tests.strict import test_ml_guard as r3  # pylint: disable=import-outside-toplevel
 
     table = (
         [t for t, _ in r3.LEXING]

@@ -19,24 +19,29 @@ from typing import Annotated, AsyncIterator, Awaitable, Callable, List, Optional
 
 from fastapi import Depends, Header, Request, concurrency
 
-from server.app.errors import SessionPoisoned
-from server.app.gateway.backend_waits import POISONED_TEXT
-
+from server.app.automation.sledgehammer_slots import SlotWaitExpired
 from server.app.core import metrics
 from server.app.core.config import Server
-from server.app.core.validate import validate_safe_name
 from server.app.core.logging import get_logger, set_logging_context
-from server.app.errors import Refused, Retry, SessionLeaseError, SlotsBusyError, State
+from server.app.core.validate import validate_safe_name
+from server.app.errors import (
+    Refused,
+    Retry,
+    SessionLeaseError,
+    SessionPoisoned,
+    SlotsBusyError,
+    State,
+)
+from server.app.gateway.backend_waits import POISONED_TEXT
 from server.app.heaps.heap_pool import HeapPool
-from server.app.smallstep.session import _Isabelle_Session
 from server.app.sessions.session_manager import SessionManager
+from server.app.smallstep.session import _Isabelle_Session
 from server.app.smallstep.session_ops import (
     claim_edits,
     claim_request,
     fill_in_flight,
     fill_owns_document,
 )
-from server.app.automation.sledgehammer_slots import SlotWaitExpired
 
 logger = get_logger(__name__)
 

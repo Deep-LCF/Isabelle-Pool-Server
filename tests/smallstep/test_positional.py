@@ -18,9 +18,7 @@ from server.app.api.v1.schemas.positional_models import (
     LocatedCommand,
     Position,
 )
-
 from tests.smallstep.test_document_load import _make_session
-
 
 # Tests for the read-only-mode server preparation
 # (LSP read-only mode research, internal working notes; plan: server prep for dual MCP support).

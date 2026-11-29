@@ -25,9 +25,8 @@ from server.app.gateway.backend_reaper import BackendReaper
 from server.app.memory import memory_plan
 from server.app.sessions.session_manager import SessionManager  # noqa: E402
 from server.app.smallstep.session import SessionStatus
-
-from tests.fill import test_fill_isolation as tir  # noqa: E402
 from tests.fakes.processes import install
+from tests.fill import test_fill_isolation as tir  # noqa: E402
 from tests.memory.test_memory_api import api  # noqa: E402,F401  (fixture)
 from tests.memory.test_session_memory import _manager_with, _session, _stats
 
@@ -166,7 +165,7 @@ def test_a_full_pools_close_of_an_idle_session_does_not_block_the_event_loop():
     ``memory_plan``), before its own prover starts. That close waits for the backend's exit (the
     prover's kill), so it must run off the event loop: the loop keeps ticking while the idle
     session's backend takes a second to exit, and the create is then admitted."""
-    from tests.gateway.test_prover_reaping import _SlowExitGateway, _manager  # noqa: PLC0415
+    from tests.gateway.test_prover_reaping import _manager, _SlowExitGateway  # noqa: PLC0415
 
     gw = _SlowExitGateway(delay=0.0)  # every backend's exit takes 1 s
     sm = _manager(gw)

@@ -30,10 +30,10 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Protocol, TypeVar
 
-from server.app.gateway.backend_waits import java_error_line, reraise_poisoned
-from server.app.core.budgets import fill_check_s
-from server.app.strict.strict_steps import SORRY_ORACLE  # Isabelle's oracle of `sorry`
 from server.app.automation.sledgehammer_results import SH_PROVED, SH_RESTS_ON_SORRY
+from server.app.core.budgets import fill_check_s
+from server.app.gateway.backend_waits import java_error_line, reraise_poisoned
+from server.app.strict.strict_steps import SORRY_ORACLE  # Isabelle's oracle of `sorry`
 
 OUTCOME_RESTS_ON_SORRY = SH_RESTS_ON_SORRY  # the interactive answers' outcome too
 OUTCOME_ERROR = "error"

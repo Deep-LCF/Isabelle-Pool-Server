@@ -5,9 +5,8 @@ gateway JVM keeps only its launch-time uncommit delay. ``docs/MEMORY.md``, "No G
 
 from __future__ import annotations
 
-import functools
-
 import asyncio
+import functools
 import importlib
 import inspect
 import threading

@@ -24,7 +24,6 @@ from server.app.errors import (
 )
 from server.app.main import app
 from server.app.smallstep import kept_runs
-
 from tests.fill.test_fill_isolation import (
     A_TEXT,
     B_TEXT,
@@ -35,7 +34,6 @@ from tests.fill.test_fill_isolation import (
 )
 from tests.memory.test_memory_api import LEASE, SID, _session, api  # noqa: F401  (harness)
 from tests.smallstep.test_kept_runs import _kept_session
-
 
 # The isolation and results round (reviewer's brief 2026-11-20, Parts A and B): one section per
 # item, each test failing before its fix. The fake is the reviewer's (verify J11): the real
@@ -270,8 +268,8 @@ def test_f13_a_leased_call_marks_the_session_used(api) -> None:  # noqa: F811
 def test_f13_acquire_with_reuse_dirty_false_skips_a_used_session() -> None:
     import uuid  # pylint: disable=import-outside-toplevel
 
-    from server.app.smallstep.session import _Isabelle_Session  # pylint: disable=import-outside-toplevel
     from server.app.sessions.session_manager import SessionManager  # pylint: disable=import-outside-toplevel
+    from server.app.smallstep.session import _Isabelle_Session  # pylint: disable=import-outside-toplevel
 
     sm = SessionManager()
     key = sm.build_dependency_key(["Main"], "HOL")

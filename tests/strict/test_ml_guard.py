@@ -20,7 +20,6 @@ from server.app.api.v1.schemas.inspection_models import DiagnosticRequest
 from server.app.strict.diagnostic_guard import find_ml_antiquotation, is_ml_antiquotation
 from server.app.strict.input_guards import command_skeleton, find_code_execution
 
-
 # SRV-24: the ML-execution guard after the 2026-11-15 census of Isabelle2026.
 #
 # The census table below is the record of every route from submitted text into ML that

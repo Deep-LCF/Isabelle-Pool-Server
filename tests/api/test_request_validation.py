@@ -12,7 +12,6 @@ from server.app.api.v1.schemas.execution_models import (
     CommandRequest,
 )
 
-
 # Tests for the Phase 2/3 audit fixes (server code audit, internal working notes).
 #
 # Covers the pieces testable without a running Isabelle backend:

@@ -135,8 +135,8 @@ def test_mcp7_5_the_server_s_budget_cut_rows_are_on_the_budget_line():
     max_total_s`` on the two rows it never tried, and the LSP lists exactly those on the budget
     line (not as stopped, not by hand)."""
     from tests.fill import test_fill_isolation as tir  # pylint: disable=import-outside-toplevel
-    from tests.fill.test_fill_sorry_check import _CheckSess  # pylint: disable=import-outside-toplevel
     from tests.fill.test_fill_isolation import FakeClock  # pylint: disable=import-outside-toplevel
+    from tests.fill.test_fill_sorry_check import _CheckSess  # pylint: disable=import-outside-toplevel
 
     clock = FakeClock()
     none = {"found": True, "subgoals": 1, "results": ["No proof found"]}

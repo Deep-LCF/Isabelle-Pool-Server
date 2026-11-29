@@ -10,12 +10,12 @@ import uuid
 
 import pytest
 
+from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.errors import MemoryPressure
 from server.app.fill import fill_sorries as fs
-from server.app.memory.session_memory import ProverMemory
-from server.app.automation.sledgehammer_slots import SledgehammerSlots
 from server.app.memory.atp_attribution import AtpAttribution
 from server.app.memory.memory_policy import MemoryPolicy
+from server.app.memory.session_memory import ProverMemory
 
 
 def _cmd(i, kind, line, node_line=None, col=1, end_col=6):
@@ -470,8 +470,8 @@ def test_job_prover_death_marks_error():
 def test_slot_wait_expires_at_the_deadline(monkeypatch):
     """Review ed2d751 B1: a queued/parked wait past `deadline` raises
     SlotWaitExpired instead of waiting for the tier forever."""
-    from server.app.core.config import Memory
     from server.app.automation.sledgehammer_slots import SlotWaitExpired
+    from server.app.core.config import Memory
 
     monkeypatch.setattr(Memory, "FILL_PARK_POLL_S", 0.05)
     slots = SledgehammerSlots(_Mgr("critical"), 2)

@@ -24,9 +24,9 @@ from server.app.fill import fill_rows, fill_splits
 from server.app.fill import fill_sorries as fs
 from server.app.fill.fill_ends import CheckCause, StoppedBy
 from tests.fill import test_fill_isolation as tir
-from tests.fill.test_fill_sorry_check import _CheckSess, _hammer, _run_job
 from tests.fill.test_fill_final import _chain
 from tests.fill.test_fill_isolation import FakeClock
+from tests.fill.test_fill_sorry_check import _CheckSess, _hammer, _run_job
 
 C = tir._cmd  # pylint: disable=protected-access
 TERMINAL = ("done", "cancelled", "error")

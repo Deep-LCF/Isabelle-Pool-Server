@@ -25,6 +25,7 @@ from typing import Any, Dict, List
 
 import httpx
 import pytest
+
 from tests.mcp.common.test_connections import DocFake
 from tests.mcp.lsp.test_lsp_connections import _clear, _thy
 

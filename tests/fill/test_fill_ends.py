@@ -29,26 +29,28 @@ from server.app.fill import (
     fill_ends,
     fill_final,
     fill_rows,
-    fill_sorries as fs,
     fill_splits,
+)
+from server.app.fill import (
+    fill_sorries as fs,
+)
+from server.app.fill import (
     fill_stages as st,
 )
 from server.app.fill.fill_ends import StoppedBy
 from server.app.main import app
-
-from tests.fill import test_fill_routes as tfr
-from tests.fill import test_fill_isolation as tir
-from tests.fill.test_fill_splits import _ProbeSession
-from tests.memory.test_memory_api import LEASE, SID, _session, api  # noqa: F401  (harness)
-from tests.fill.test_fill_job import _JobMgr, _Session, _cmd
-from tests.fill.test_fill_sorry_check import _CheckSess, _hammer, _run_job
-from tests.fill.test_fill_final import THREE_PATCHED, _ans, _chain, _failed
-from tests.fill.test_fill_stages import _job
-from tests.fill.test_fill_isolation import FakeClock
 from tests.api.test_outcomes import _Releasing
+from tests.fill import test_fill_isolation as tir
+from tests.fill import test_fill_routes as tfr
 from tests.fill.test_fill_end_record import _GoneMgr, _register
+from tests.fill.test_fill_final import THREE_PATCHED, _ans, _chain, _failed
 from tests.fill.test_fill_final_load_rules import _CriticalMgr, _OomSess
-
+from tests.fill.test_fill_isolation import FakeClock
+from tests.fill.test_fill_job import _cmd, _JobMgr, _Session
+from tests.fill.test_fill_sorry_check import _CheckSess, _hammer, _run_job
+from tests.fill.test_fill_splits import _ProbeSession
+from tests.fill.test_fill_stages import _job
+from tests.memory.test_memory_api import LEASE, SID, _session, api  # noqa: F401  (harness)
 
 C = tir._cmd  # pylint: disable=protected-access
 
@@ -486,8 +488,8 @@ def test_fill6_3_a_poisoned_jobs_own_discard_closes_the_job(monkeypatch: Any) ->
     very await. The job is closed as a discard closes it: status ``error``, ``ended`` set, its
     final check settled (nothing to check: ``not_needed``, RV6-2), ``stopped_by: session_lost``."""
     from server.app.errors import SessionPoisoned  # pylint: disable=import-outside-toplevel
-    from server.app.gateway import backend_waits  # pylint: disable=import-outside-toplevel
     from server.app.fill import fill_stages  # pylint: disable=import-outside-toplevel
+    from server.app.gateway import backend_waits  # pylint: disable=import-outside-toplevel
 
     async def boom(*_a: Any, **_k: Any) -> None:
         raise SessionPoisoned("py4j network error")

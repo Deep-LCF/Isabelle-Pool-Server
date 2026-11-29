@@ -13,9 +13,7 @@ import uuid
 from typing import Any, Dict, List
 
 from server.app.smallstep import session_ops
-
 from tests.fill import test_fill_isolation as tir
-
 
 _cmd, _FSess, _FMgr, _start, CONJ, ATOM = (
     tir._cmd,
@@ -618,6 +616,7 @@ def test_c5_the_check_after_the_slot_grant_stops_a_step_that_waited_for_the_lock
 def test_c5_the_probe_check_answers_at_once_past_the_deadline() -> None:
     """A probe asked for after max_total_s does not even wait for the session."""
     import types  # pylint: disable=import-outside-toplevel
+
     from server.app.fill import fill_stages  # pylint: disable=import-outside-toplevel
 
     async def go() -> Any:

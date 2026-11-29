@@ -18,9 +18,10 @@ import json
 
 import httpx
 import pytest
-from tests.mcp.common.test_connections import DocFake, _StepwiseFake, _start_job
-from tests.mcp.lsp.test_lsp_connections import _clear, _thy
+
+from tests.mcp.common.test_connections import DocFake, _start_job, _StepwiseFake
 from tests.mcp.common.test_stdio_end import _Ctx, _Sess
+from tests.mcp.lsp.test_lsp_connections import _clear, _thy
 
 pytest.importorskip("mcp")
 

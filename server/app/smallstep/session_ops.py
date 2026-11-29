@@ -21,16 +21,16 @@ A wait that expires answers 409 ``session_busy``: nothing ran, a retry is safe.
 from __future__ import annotations
 
 import asyncio
-import functools
 import contextvars
+import functools
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Optional
 
 from server.app.core.config import Repl, Timeouts
 from server.app.errors import Refused, Retry, SessionBusyError, State
-from server.app.smallstep import clean_start
 from server.app.gateway.backend_waits import probe_wait_s, report_call_wait_s
 from server.app.gateway.threaded_backend import T
+from server.app.smallstep import clean_start
 
 BUSY_TEXT = (
     "another operation is running on this session; nothing was run, retry when it has finished"

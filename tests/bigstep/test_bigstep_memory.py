@@ -10,13 +10,11 @@ from typing import Any, Dict
 import pytest
 
 from server.app.core.config import Server
-
+from tests.bigstep.test_bigstep_answers import _BigStepManager, fake_build  # noqa: F401  (fixture)
 from tests.memory.test_memory_api import LEASE, SID, api, poly_line  # noqa: F401  (fixture)
 from tests.memory.test_memory_error_own_call import KILL_THEORY, _bigstep
 from tests.memory.test_memory_error_scope import HONEST_FAIL, _big_mgr, _two_clients, _untouched
 from tests.memory.test_memory_errors import _Job, _Manager, _other, _step, _undo_session
-from tests.bigstep.test_bigstep_answers import _BigStepManager, fake_build  # noqa: F401  (fixture)
-
 
 # Second fix round (BUILDER_BRIEF_ROUND2_FIXES2.md, 2026-11-23), Part B and C1: memory. The
 # reviewer's scratch tests (``r3audit_MEM/snap/tests/test_mem3_scratch.py``) assert the behaviour
@@ -77,8 +75,8 @@ def test_b1_a_build_process_killed_by_signal_9_is_still_a_memory_error(fake_buil
 def test_b1_no_log_text_reader_is_left_on_the_big_step_path():
     import inspect  # noqa: PLC0415
 
-    from server.app.memory import build_memory  # noqa: PLC0415
     from server.app.bigstep import build_verify  # noqa: PLC0415
+    from server.app.memory import build_memory  # noqa: PLC0415
 
     for mod in (build_memory, build_verify):
         src = inspect.getsource(mod)
@@ -206,8 +204,8 @@ def test_b5_bigstep_busy_for_the_memory_check_says_unknown(fake_build, tmp_path)
 
 
 def test_b5_the_slot_and_lock_reasons_keep_after_seconds():
-    from server.app.errors import Retry  # noqa: PLC0415
     from server.app.bigstep.build_verify import _busy  # noqa: PLC0415
+    from server.app.errors import Retry  # noqa: PLC0415
 
     for why in ("slot", "lock", "start"):
         exc = _busy(why, 1.0)
@@ -286,6 +284,7 @@ def test_b6_mem4_3_a_build_at_its_own_provers_cap_is_a_failed_build(fake_build, 
 @pytest.mark.skipif(__import__("sys").platform == "win32", reason="POSIX process groups")
 def test_f9_a_killed_build_takes_its_detached_process_with_it() -> None:
     import sys  # pylint: disable=import-outside-toplevel
+
     from server.app.bigstep import build_verify  # pylint: disable=import-outside-toplevel
     from server.app.core import process_tree  # pylint: disable=import-outside-toplevel
 

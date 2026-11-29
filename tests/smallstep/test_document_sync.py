@@ -22,9 +22,7 @@ import pytest
 
 from server.app.errors import HeaderUnreadable
 from server.app.smallstep.session import _Isabelle_Session
-
 from tests.fakes.header import gateway_json
-
 
 _DOC_V1 = "theory Foo imports Main begin\nlemma True by simp\nend"
 

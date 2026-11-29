@@ -4,6 +4,7 @@ state, the facts, a diagnostic command)."""
 from typing import List, Optional
 
 from pydantic import BaseModel, Field, field_validator
+
 from server.app.core.config import Timeouts
 from server.app.strict.diagnostic_guard import validate_diagnostic_command
 

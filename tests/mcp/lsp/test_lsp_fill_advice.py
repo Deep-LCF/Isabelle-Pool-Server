@@ -8,7 +8,6 @@ from typing import Any
 from tests.fill.test_fill_late_proofs import _lsp
 from tests.fill.test_fill_sorry_check import RESTS
 
-
 # FILL2-10 (round 2 fixes E4; owner, 2026-11-21: "a lemma should never be proven by some lemma
 # that contains sorry"): the fill job checks every proof it finds against Isabelle's record of the
 # theorem's dependencies before a row says ``proved``.

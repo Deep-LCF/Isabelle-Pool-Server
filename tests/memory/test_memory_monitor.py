@@ -10,9 +10,7 @@ import pytest
 
 from server.app.core import process_tree, procfs
 from server.app.memory import memory_monitor as mm
-
 from tests.fakes.processes import Proc, install
-
 
 # Tests for the Phase 2/3 audit fixes (server code audit, internal working notes).
 #

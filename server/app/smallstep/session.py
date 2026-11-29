@@ -9,7 +9,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import py4j
 
-from server.app.core.config import Logging, Timeouts, RegularExp, Server
+from server.app.core import budgets
+from server.app.core.config import Logging, RegularExp, Server, Timeouts
 from server.app.core.logging import get_logger, logging_context
 from server.app.errors import (
     HeaderUnreadable,
@@ -30,18 +31,10 @@ from server.app.gateway.backend_waits import (
     report_call_wait_s,
     reraise_poisoned,
 )
-from server.app.smallstep import clean_start, kept_runs
-from server.app.core import budgets
-from server.app.gateway.threaded_backend import T, ThreadedBackend
 from server.app.gateway.repl_backend_gateway import EnvStateID, ReplResult
-from server.app.smallstep.success_checker import (
-    get_error_message,
-    result_messages,
-    step_flags,
-    get_output_message,
-    is_syntax_successful,
-)
-
+from server.app.gateway.threaded_backend import T, ThreadedBackend
+from server.app.smallstep import clean_start, kept_runs
+from server.app.smallstep.import_coverage import begun_with, header_failure
 from server.app.smallstep.internal_models import (
     CheckPointInfo,
     CheckpointUnknown,
@@ -50,11 +43,17 @@ from server.app.smallstep.internal_models import (
     SessionStatus,
     SmallStepExecuteResult,
 )
+from server.app.smallstep.success_checker import (
+    get_error_message,
+    get_output_message,
+    is_syntax_successful,
+    result_messages,
+    step_flags,
+)
 from server.app.smallstep.theory_chunks import preview_text
+from server.app.smallstep.theory_parsing import build_theory_header, read_header
 from server.app.strict import strict_steps
 from server.app.strict.diagnostic_guard import is_query_operation
-from server.app.smallstep.import_coverage import begun_with, header_failure
-from server.app.smallstep.theory_parsing import build_theory_header, read_header
 
 logger = get_logger(__name__)
 

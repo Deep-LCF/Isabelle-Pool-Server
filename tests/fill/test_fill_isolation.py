@@ -26,9 +26,7 @@ from server.app.memory.prover_records import ProverEndState
 from server.app.sessions.session_class import MemoryAwareSession
 from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep import session_ops  # noqa: E402
-
 from tests.fakes.prover import prover_of
-
 
 A_TEXT = 'lemma secret_of_A: "A" sorry\n'
 

@@ -24,9 +24,7 @@ from server.app.memory.memory_policy import MemoryPolicy
 from server.app.memory.prover_records import ProverEndState
 from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep import session_ops
-
 from tests.fakes.prover import prover_of
-
 
 SID = "11111111-1111-1111-1111-111111111111"
 

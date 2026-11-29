@@ -7,14 +7,13 @@ from fastapi.responses import JSONResponse
 from server.app.core.config import Logging, Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import Retry, State
-from server.app.smallstep.internal_models import SessionExecutionError
-from server.app.strict.diagnostic_guard import is_query_operation
-from server.app.smallstep.session_ops import global_facts_wait_s, op_wait_s, read_wait_s, run_op
-
-from ..answers import failure_response
 from server.app.memory.memory_hooks import checked
 from server.app.memory.timeout_facts import timeout_facts
+from server.app.smallstep.internal_models import SessionExecutionError
+from server.app.smallstep.session_ops import global_facts_wait_s, op_wait_s, read_wait_s, run_op
+from server.app.strict.diagnostic_guard import is_query_operation
 
+from ..answers import failure_response
 from ..deps import LeasedSession, SessionManagerDep, editing_session
 from ..schemas.inspection_models import (
     DiagnosticRequest,

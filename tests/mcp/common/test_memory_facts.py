@@ -304,6 +304,7 @@ def test_a_header_timed_out_below_critical_gets_no_critical_line() -> None:
 # --- the LSP's scratch 404 -------------------------------------------------------------------------
 def _scratch_404(body: Dict[str, Any]) -> Dict[str, Any]:
     import httpx  # noqa: PLC0415
+
     from mcp_servers.lsp.scratch import scratch_gone  # noqa: PLC0415
 
     req = httpx.Request("PUT", "http://x/api/v1/sessions/abc/document")
@@ -365,6 +366,7 @@ def test_the_stepwise_lines_of_a_death_200_claim_no_check() -> None:
 # --- the stepwise batch item of a death 200 --------------------------------------------------------
 def test_a_batch_item_of_a_death_200_carries_the_judges_fields_and_words() -> None:
     import asyncio  # noqa: PLC0415
+
     from mcp_servers.stepwise.pool import SessionPool  # noqa: PLC0415
 
     class _Client:

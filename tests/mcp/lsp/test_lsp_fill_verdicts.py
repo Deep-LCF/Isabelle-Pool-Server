@@ -34,7 +34,6 @@ pytest.importorskip("mcp")
 from mcp_servers.common import proof_search  # noqa: E402  (after the mcp check)
 from mcp_servers.lsp import fill_advice, fill_tools  # noqa: E402
 from server.app.automation import sledgehammer_results  # noqa: E402
-
 from tests.fill.test_fill_row_model import REMOVED_ROW_FIELDS  # noqa: E402  (the one list, RMV8-6)
 from tests.sorry_check.test_fill_lemmas import (  # noqa: E402
     FINAL,
@@ -45,7 +44,6 @@ from tests.sorry_check.test_fill_lemmas import (  # noqa: E402
     hammer,
     run_job,
 )
-
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 
@@ -665,9 +663,9 @@ def test_the_mcps_words_are_the_servers_words() -> None:
     """The LSP MCP imports no server code (tests/test_dependency_rules.py), so it keeps copies of
     the server's words; this test holds each copy equal to the server's own."""
     from mcp_servers.lsp import fill_advice as fa  # pylint: disable=import-outside-toplevel
-    from server.app.sorry_check import fill_checks, fill_lemmas  # pylint: disable=import-outside-toplevel
-    from server.app.fill.fill_ends import CheckCause  # pylint: disable=import-outside-toplevel
     from server.app.automation.sledgehammer_results import SH_PROVED  # pylint: disable=import-outside-toplevel
+    from server.app.fill.fill_ends import CheckCause  # pylint: disable=import-outside-toplevel
+    from server.app.sorry_check import fill_checks, fill_lemmas  # pylint: disable=import-outside-toplevel
 
     assert (fa.PROVED, fa.RESTS_ON_SORRY, fa.CANNOT_BE_READ) == (
         fill_lemmas.PROVED,

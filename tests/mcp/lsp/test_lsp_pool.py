@@ -12,7 +12,6 @@ import pytest
 from client._base import ServerError
 from mcp_servers.lsp.pool import LspPool, attempt_prefix, canonical_path, header_imports
 
-
 # Lease-leak fix tests (isabelle-pool-server-lease-leak-issue.md):
 # the public listing must never carry lease ids, the admin listing is
 # token-gated, isabelle_close(destroy=…) is the sanctioned teardown, and the

@@ -22,10 +22,8 @@ from server.app.fill import fill_final  # noqa: E402
 from server.app.fill.fill_ends import StoppedBy
 from server.app.sorry_check import fill_lemmas
 from server.app.sorry_check.fill_lemmas import Fact, Records  # noqa: E402
-
 from tests.fill import test_fill_isolation as tir  # noqa: E402
 from tests.fill.test_fill_row_model import NONE, Sess, clean, hammer, run_job, slow_b, sorried
-
 
 GOAL = "thy_goal_stmt"
 
@@ -375,6 +373,7 @@ def test_a_prover_that_dies_of_memory_while_the_record_is_read_is_a_memory_error
     (FILLEND6-4's rule, now for the record read): a prover that runs out of store and dies there is a
     memory error, read from the load's start."""
     import time  # pylint: disable=import-outside-toplevel
+
     from server.app.memory import memory_hooks  # pylint: disable=import-outside-toplevel
     from tests.fill.test_fill_end_record import _GoneMgr, _register, _until  # pylint: disable=import-outside-toplevel
 

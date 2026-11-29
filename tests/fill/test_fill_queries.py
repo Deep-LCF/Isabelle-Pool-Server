@@ -10,7 +10,6 @@ import uuid
 from server.app.fill.fill_queries import FillQueries
 from server.app.sessions.session_class import MemoryAwareSession
 
-
 # fill_sorries stage 1a (plan 2026-10-18 §1.1 / review S1, B1): the sledgehammer
 # outcome classifier, the session mixin that hosts sledgehammer on a report index,
 # the memory-hooks move, and the `success` semantics of both sledgehammer routes.

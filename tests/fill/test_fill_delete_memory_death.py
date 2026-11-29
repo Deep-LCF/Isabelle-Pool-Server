@@ -16,9 +16,8 @@ Now (owner Q5):
 
 from __future__ import annotations
 
-import collections
-
 import asyncio
+import collections
 import threading
 import time
 import uuid
@@ -29,16 +28,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from server.app.api.v1.deps import get_session_manager
+from server.app.fill.fill_ends import StoppedBy
 from server.app.main import app
 from server.app.memory import memory_hooks
-from server.app.fill.fill_ends import StoppedBy
 from server.app.sessions.session_manager import SessionManager
-from tests.fill import test_fill_routes as tfr
 from tests.fill import test_fill_isolation as tir
-from tests.fill.test_fill_sorry_check import _hammer
-from tests.fill.test_fill_final import _ans
+from tests.fill import test_fill_routes as tfr
 from tests.fill.test_fill_end_record import _GoneMgr, _register
+from tests.fill.test_fill_final import _ans
 from tests.fill.test_fill_final_load_rules import _OomSess
+from tests.fill.test_fill_sorry_check import _hammer
 
 NONE = {"found": True, "subgoals": 1, "results": ["No proof found"]}
 STORE = "Run out of store - interrupting threads"

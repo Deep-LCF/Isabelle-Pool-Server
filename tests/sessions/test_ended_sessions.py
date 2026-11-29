@@ -26,10 +26,8 @@ from server.app.errors import (
 )
 from server.app.memory.prover_records import ProverEndState
 from server.app.sessions.session_manager import SessionManager
-
-from tests.fill import test_fill_routes as tfr
 from tests.fakes.prover import prover_of
-
+from tests.fill import test_fill_routes as tfr
 
 # The caller-reporting audit's round C2 (AUDIT.md): an ended session says why (G22), a creation
 # failure says nothing was created and whether a retry helps (G23, G24), a bad session id is a 404

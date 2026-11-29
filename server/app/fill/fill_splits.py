@@ -7,9 +7,9 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
+from server.app.automation.sledgehammer_results import SH_PROVED
 from server.app.fill.fill_ends import CheckCause
 from server.app.fill.fill_model import OUTCOME_SKIPPED
-from server.app.automation.sledgehammer_results import SH_PROVED
 
 STAGE_TRY0 = "try0"
 STAGE_HAMMER = "sledgehammer"

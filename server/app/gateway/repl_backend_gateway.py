@@ -16,10 +16,9 @@ import py4j
 import py4j.java_collections
 from py4j.java_gateway import GatewayParameters, JavaGateway
 
-from server.app.core import isabelle_env
+from server.app.core import isabelle_env, process_tree
 from server.app.core.config import Logging, Memory, Repl
 from server.app.core.logging import get_logger
-from server.app.core import process_tree
 
 logger = get_logger(__name__)
 

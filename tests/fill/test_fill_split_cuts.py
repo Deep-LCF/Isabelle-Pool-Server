@@ -19,10 +19,10 @@ import asyncio
 import concurrent.futures
 from typing import Any, Dict
 
+from server.app.automation.sledgehammer_slots import SlotWaitExpired
 from server.app.fill import fill_cuts, fill_final, fill_results, fill_rows, fill_splits
 from server.app.fill import fill_sorries as fs
 from server.app.fill.fill_ends import CheckCause, StoppedBy
-from server.app.automation.sledgehammer_slots import SlotWaitExpired
 from tests.fill import test_fill_isolation as tir
 from tests.fill import test_fill_row_model as a3
 from tests.fill.test_fill_isolation import FakeClock
@@ -347,6 +347,7 @@ def test_c2_m8_the_deletes_404_is_read_for_the_requests_lease_not_the_sessions()
     """The session object's lease may be another's by the time ``_gone`` reads it (a release and
     a new acquire in between): the 404's record goes to the request's own lease only (J11b)."""
     import contextvars  # pylint: disable=import-outside-toplevel
+
     from server.app.api.v1.routes import fill as rf  # pylint: disable=import-outside-toplevel
     from server.app.smallstep import session_ops  # pylint: disable=import-outside-toplevel
     from tests.fill.test_fill_end_record import _GoneMgr  # pylint: disable=import-outside-toplevel

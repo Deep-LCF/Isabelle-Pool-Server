@@ -33,19 +33,17 @@ from server.app.memory.prover_records import ProverEndState, read_store
 from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep.internal_models import ProofState, SmallStepExecuteResult
 from server.app.strict import strict_steps
-
-from tests.fill import test_fill_routes as tfr
-from tests.fill import test_fill_isolation as tir
 from tests.fakes import prover_world as W
 from tests.fakes.prover import prover_of
-from tests.fill.test_fill_final import _ans
-from tests.memory.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
-from tests.memory.test_prover_death_routes import Event, Prover, _manager, _session
-from tests.memory.test_memory_errors import _step
+from tests.fill import test_fill_isolation as tir
+from tests.fill import test_fill_routes as tfr
 from tests.fill.test_fill_end_record import _register
+from tests.fill.test_fill_final import _ans
 from tests.fill.test_fill_memory import NONE, STORE, _CriticalGone, _DyingSess, _until
+from tests.memory.test_memory_api import FACTS, LEASE, SID, api  # noqa: F401  (fixture)
 from tests.memory.test_memory_error_scope import _two_clients
-
+from tests.memory.test_memory_errors import _step
+from tests.memory.test_prover_death_routes import Event, Prover, _manager, _session
 
 TEXT = "theory T imports Main begin\nend\n"
 

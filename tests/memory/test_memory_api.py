@@ -13,11 +13,11 @@ No Isabelle: dependency overrides + a fake /proc.
 
 from __future__ import annotations
 
-import contextlib
-from types import SimpleNamespace
 import asyncio
 import concurrent.futures
+import contextlib
 import uuid
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -25,11 +25,11 @@ from fastapi.testclient import TestClient
 
 from client.async_client import PoolAsyncClient
 from server.app.api.v1.deps import get_heap_pool, get_session_manager
-from server.app.main import app
 from server.app.core import procfs
-from server.app.smallstep.internal_models import SmallStepExecuteResult
-from server.app.sessions.session_class import MemoryAwareSession
+from server.app.main import app
 from server.app.memory.memory_policy import MemoryPolicy
+from server.app.sessions.session_class import MemoryAwareSession
+from server.app.smallstep.internal_models import SmallStepExecuteResult
 
 SID = "11111111-1111-1111-1111-111111111111"
 LEASE = {"X-Lease-Id": "lease-1"}

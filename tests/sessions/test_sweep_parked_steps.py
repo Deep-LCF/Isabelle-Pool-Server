@@ -6,9 +6,8 @@ sweep; only the /proc scan is stubbed (the prover's pid is gone)."""
 
 from __future__ import annotations
 
-import functools
-
 import asyncio
+import functools
 import threading
 import time
 from collections import OrderedDict
@@ -17,11 +16,11 @@ from typing import Any, List
 
 import pytest
 
-from server.app.memory import memory_policy
-from server.app.smallstep import session_ops
 from server.app.automation.sledgehammer_slots import SledgehammerSlots
+from server.app.memory import memory_policy
 from server.app.memory.prover_records import ProverEndState
 from server.app.sessions.session_manager import SessionManager
+from server.app.smallstep import session_ops
 from tests.fakes.prover import prover_of
 
 

@@ -29,10 +29,8 @@ from server.app.fill.fill_patch import _split_method
 from server.app.fill.fill_stages import needs_isar_retry
 from server.app.main import app
 from server.app.memory.prover_records import ProverEndState
-
-from tests.fakes.prover import prover_of
 from tests.automation.test_interactive_check import _both_routes
-
+from tests.fakes.prover import prover_of
 
 # REPL-29 (I-4 part b, decision D14; owner O4): sledgehammer answers carry Sledgehammer's own
 # outcome and method (structured lines from IPS_Text.outcome_lines); the text is only a fallback. A proof whose

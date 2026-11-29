@@ -6,9 +6,10 @@ descriptions their answers share: the walk's fields (``used_sorry``, ``oracles``
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+
 from server.app.core.config import Timeouts
-from server.app.strict.input_guards import ml_mode, reject_code_execution
 from server.app.core.validate import validate_session_name, validate_short_theory_name
+from server.app.strict.input_guards import ml_mode, reject_code_execution
 
 from .answer_fields import (
     ANSWER_NOTE,

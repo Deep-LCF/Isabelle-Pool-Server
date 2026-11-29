@@ -24,10 +24,8 @@ from server.app.memory import memory_policy
 from server.app.sessions.session_manager import SessionManager
 from server.app.smallstep import session_ops
 from server.app.smallstep.session import _Isabelle_Session
-
 from tests.fakes.prover import prover_of
 from tests.memory.test_memory_api import LEASE, SID, _Manager, _session, api
-
 
 ROUTES = Path(__file__).resolve().parents[2] / "server/app/api/v1/routes"
 

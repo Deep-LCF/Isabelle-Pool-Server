@@ -25,10 +25,11 @@ from typing import Any, Dict, List
 
 import httpx
 import pytest
-from tests.mcp.common.test_connections import _StepwiseFake, _start_job
-from tests.mcp.lsp.test_lsp_connections import _clear, _thy
+
+from tests.mcp.common.test_connections import _start_job, _StepwiseFake
 from tests.mcp.common.test_lost_sessions import GONE, _Died200, _err
 from tests.mcp.common.test_stdio_end import _Ctx, _Sess
+from tests.mcp.lsp.test_lsp_connections import _clear, _thy
 
 pytest.importorskip("mcp")
 
@@ -225,6 +226,7 @@ def test_c3_m2_the_shared_release_runs_after_the_session_manager_ended_every_run
     manager's own lifespan has exited, i.e. after every run was cancelled and its end ran (a
     scratch session such an end leaves is then closed too), never inside it."""
     from starlette.applications import Starlette  # pylint: disable=import-outside-toplevel
+
     from mcp_servers.common.connections import Connections, http_app  # pylint: disable=import-outside-toplevel
 
     order: List[str] = []

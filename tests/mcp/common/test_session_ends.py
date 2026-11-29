@@ -20,8 +20,8 @@ import sys
 
 import httpx
 import pytest
+
 from tests.mcp.common.test_connections import DocFake, _until
-from tests.mcp.lsp.test_lsp_connections import _clear, _thy
 from tests.mcp.common.test_stdio_end import (
     CHILD,
     _child_env,
@@ -31,6 +31,7 @@ from tests.mcp.common.test_stdio_end import (
     _sdk_session_then_end,
     _Sess,
 )
+from tests.mcp.lsp.test_lsp_connections import _clear, _thy
 
 pytest.importorskip("mcp")
 needs_posix = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")

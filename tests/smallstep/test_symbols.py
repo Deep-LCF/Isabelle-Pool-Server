@@ -9,10 +9,10 @@ from fastapi.testclient import TestClient
 
 from server.app.api.v1.serializers import to_ascii as _ascii
 from server.app.core.config import Server
-from server.app.fill import fill_sorries as fs, fill_stages as st
+from server.app.fill import fill_sorries as fs
+from server.app.fill import fill_stages as st
 from server.app.main import app
 from server.app.smallstep import unicode_normaliser as un
-
 
 # Tests for the read-only-mode server preparation
 # (LSP read-only mode research, internal working notes; plan: server prep for dual MCP support).

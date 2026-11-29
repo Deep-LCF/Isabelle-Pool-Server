@@ -38,7 +38,6 @@ from server.app.errors import (
 from server.app.main import app
 from server.app.smallstep.import_coverage import HEADER_FAILED_PREFIX, as_header_failed
 from server.app.smallstep.session import _Isabelle_Session
-
 from tests.fakes.header import gateway_json
 from tests.memory.test_memory_api import (  # noqa: E402,F401  pylint: disable=unused-import,wrong-import-position
     LEASE,
@@ -47,7 +46,6 @@ from tests.memory.test_memory_api import (  # noqa: E402,F401  pylint: disable=u
     _session,
     api,
 )
-
 
 # SRV-31 (round 3, U12 (a)-(c); IR-13a-c). No Isabelle: fakes only.
 #

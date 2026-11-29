@@ -23,11 +23,11 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, Optional, Union
 
+from server.app.automation.sledgehammer_results import SH_ERROR
 from server.app.errors import ProverDiedOfMemory, ProverEnded
+from server.app.fill.fill_ends import CheckCause, StoppedBy, mark_stopped
 from server.app.memory import prover_records
 from server.app.memory.prover_judge import Verdict
-from server.app.automation.sledgehammer_results import SH_ERROR
-from server.app.fill.fill_ends import CheckCause, StoppedBy, mark_stopped
 
 
 def job_died_of_memory(job: Any, session_id: Any, verdict: Verdict) -> None:

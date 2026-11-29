@@ -18,9 +18,9 @@ from typing import Any, Dict, List
 from server.app.fill import fill_final
 from server.app.fill import fill_sorries as fs
 from tests.fill import test_fill_isolation as tir
-from tests.fill.test_fill_sorry_check import _CheckSess, _hammer
 from tests.fill.test_fill_final import THREE_PATCHED, _ans, _chain, _failed
 from tests.fill.test_fill_isolation import FakeClock
+from tests.fill.test_fill_sorry_check import _CheckSess, _hammer
 
 C = tir._cmd  # pylint: disable=protected-access
 TERMINAL = ("done", "cancelled", "error")

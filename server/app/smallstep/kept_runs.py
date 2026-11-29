@@ -14,8 +14,8 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, Optional
 
-from server.app.core.config import Timeouts
 from server.app.core import budgets
+from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
 from server.app.gateway.backend_waits import reset_wait_s
 

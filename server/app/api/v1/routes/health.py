@@ -6,12 +6,11 @@ from datetime import datetime
 from fastapi import APIRouter, Request
 
 from server.app.core.config import API
-from server.app.strict.input_guards import ml_mode
 from server.app.core.logging import get_logger
 from server.app.errors import Retry, State
+from server.app.strict.input_guards import ml_mode
 
 from ..answers import failure_response
-
 from ..deps import SessionManagerDep
 
 router = APIRouter(tags=["health"])

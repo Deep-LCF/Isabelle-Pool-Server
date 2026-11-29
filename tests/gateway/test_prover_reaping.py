@@ -32,15 +32,15 @@ import uuid
 
 import pytest
 
+from server.app.core import process_tree
 from server.app.core.config import Timeouts
-from server.app.errors import GatewayUnavailable
 from server.app.core.procfs import read_starttime
-from server.app.sessions.session_manager import SessionManager
-from server.app.sessions.session_class import MemoryAwareSession
+from server.app.errors import GatewayUnavailable
+from server.app.gateway import repl_backend_gateway as gw_mod
 from server.app.gateway.backend_reaper import BackendReaper
 from server.app.gateway.threaded_backend import ThreadedBackend
-from server.app.core import process_tree
-from server.app.gateway import repl_backend_gateway as gw_mod
+from server.app.sessions.session_class import MemoryAwareSession
+from server.app.sessions.session_manager import SessionManager
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
 needs_proc = pytest.mark.skipif(

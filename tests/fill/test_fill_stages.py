@@ -16,11 +16,12 @@ import pytest
 
 from server.app.core.config import Server
 from server.app.errors import StrictRefused
-from server.app.fill import fill_sorries as fs, fill_splits, fill_stages as st
+from server.app.fill import fill_sorries as fs
+from server.app.fill import fill_splits
+from server.app.fill import fill_stages as st
 from server.app.memory.prover_records import ProverEndState
 from server.app.smallstep import session_ops
 from server.app.strict import strict_steps
-
 from tests.fakes.hosts import FakePool
 from tests.fakes.prover import prover_of
 

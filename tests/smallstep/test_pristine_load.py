@@ -18,7 +18,6 @@ from typing import Any, Callable, Dict, List
 
 import pytest
 
-from tests.fakes.header import gateway_json
 from server.app.core.config import Server
 from server.app.errors import BackendTimeout
 from server.app.sessions.session_class import MemoryAwareSession
@@ -26,6 +25,7 @@ from server.app.smallstep import clean_start, kept_runs
 from server.app.smallstep.session import _Isabelle_Session
 from server.app.strict import strict_steps
 from tests.fakes import prover_world as W
+from tests.fakes.header import gateway_json
 from tests.memory.test_memory_api import FACTS, api  # noqa: F401  (fixture)
 
 DOC = "theory Foo imports Main begin\nlemma True by simp\nend"

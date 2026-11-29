@@ -22,7 +22,6 @@ from typing import Iterator, List, Tuple
 
 from tests.repo import removed_gate
 
-
 ROOT = Path(__file__).resolve().parents[2]
 
 

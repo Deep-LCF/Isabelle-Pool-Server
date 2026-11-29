@@ -23,6 +23,7 @@ import time
 
 import httpx
 import pytest
+
 from tests.mcp.lsp.test_lsp_connections import LspFake, _clear, _Conn, _fill_body, _thy
 
 pytest.importorskip("mcp")
@@ -369,6 +370,7 @@ def test_r2_a_streamable_http_connection_that_ends_releases_its_files(tmp_path, 
     from mcp.server.streamable_http_manager import (  # pylint: disable=import-outside-toplevel
         StreamableHTTPSessionManager,
     )
+
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
 
     pool, fake = lsp
@@ -433,6 +435,7 @@ def test_r4_connections_that_end_leave_nothing_held(tmp_path, lsp):
     from mcp.shared.memory import (  # pylint: disable=import-outside-toplevel
         create_connected_server_and_client_session,
     )
+
     from mcp_servers.common import KIND_BINDING  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
 
@@ -496,6 +499,7 @@ def test_d2_a_busy_session_of_an_ended_connection_is_closed_once_free(tmp_path, 
     from mcp.shared.memory import (  # pylint: disable=import-outside-toplevel
         create_connected_server_and_client_session,
     )
+
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
 
     pool, _ = lsp
@@ -544,6 +548,7 @@ def test_d2_stepwise_connection_that_ends_closes_its_theory_session():
     from mcp.shared.memory import (  # pylint: disable=import-outside-toplevel
         create_connected_server_and_client_session,
     )
+
     from mcp_servers.stepwise import app as sw  # pylint: disable=import-outside-toplevel
 
     fake, saved = _StepwiseFake(), sw.pool._client  # pylint: disable=protected-access

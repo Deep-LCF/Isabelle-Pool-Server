@@ -7,13 +7,14 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
+from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple, Union
 
-from server.app.gateway.repl_backend_gateway import ReplBackend, ReplBackendGatewayProcess
-from server.app.gateway.thy_init import DEFAULT_THEORY, Failure, ThyInit
+from server.app.automation.sledgehammer_slots import SledgehammerSlots
+from server.app.bigstep.build_verify import BuildVerifier
+from server.app.core import metrics
 from server.app.core.config import Memory, Server, Timeouts
 from server.app.core.logging import get_logger, logging_context
-from server.app.core import metrics
 from server.app.errors import (
     GatewayUnavailable,
     PoolExhausted,
@@ -24,29 +25,27 @@ from server.app.errors import (
     SessionNotFound,
     SessionStartError,
 )
-from server.app.gateway.backend_waits import java_error_line
+from server.app.fill.fill_sorries import FillJobs
 from server.app.gateway.backend_reaper import BackendReaper
+from server.app.gateway.backend_waits import java_error_line
+from server.app.gateway.repl_backend_gateway import ReplBackend, ReplBackendGatewayProcess
+from server.app.gateway.threaded_backend import ThreadedBackend
+from server.app.gateway.thy_init import DEFAULT_THEORY, Failure, ThyInit
 from server.app.memory import memory_hooks, memory_plan, oom_ranking, prover_records
 from server.app.memory.atp_attribution import AtpAttribution
-from server.app.smallstep import clean_start
-from server.app.memory.memory_monitor import MemoryMonitor
-from server.app.fill.fill_sorries import FillJobs
-from server.app.memory.memory_policy import MemoryPolicy
-from server.app.smallstep.internal_models import SessionStatus
-from server.app.smallstep.session import _Isabelle_Session
-from server.app.sessions.session_class import MemoryAwareSession
 from server.app.memory.memory_error import facts_now
+from server.app.memory.memory_monitor import MemoryMonitor
+from server.app.memory.memory_policy import MemoryPolicy
 from server.app.memory.prover_judge import Facts, Trigger, judge
 from server.app.memory.session_memory import expiry_fields, memory_fields, refresh_memory
 from server.app.sessions import reap
-from server.app.smallstep.session_ops import mid_operation
-from server.app.automation.sledgehammer_slots import SledgehammerSlots
-from server.app.gateway.threaded_backend import ThreadedBackend
-
-from pathlib import Path
-from server.app.bigstep.build_verify import BuildVerifier
 from server.app.sessions.gateway_life import GatewayLife
+from server.app.sessions.session_class import MemoryAwareSession
 from server.app.sessions.sweep import Sweep
+from server.app.smallstep import clean_start
+from server.app.smallstep.internal_models import SessionStatus
+from server.app.smallstep.session import _Isabelle_Session
+from server.app.smallstep.session_ops import mid_operation
 
 logger = get_logger(__name__)
 

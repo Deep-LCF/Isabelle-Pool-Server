@@ -44,12 +44,10 @@ import time
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
-from server.app.core.config import Heap, Server
 from server.app.core import isabelle_env, metrics
-from server.app.strict.input_guards import find_code_execution
-from server.app.core.validate import assert_within, validate_project_path, validate_safe_name
+from server.app.core.config import Heap, Server
 from server.app.core.logging import get_logger
-from server.app.memory import oom_ranking
+from server.app.core.validate import assert_within, validate_project_path, validate_safe_name
 from server.app.heaps.heap_errors import (
     HeapBuildFailed,
     HeapBuildInProgress,
@@ -60,6 +58,8 @@ from server.app.heaps.heap_errors import (
     HeapPoolError,
     HeapRejected,
 )
+from server.app.memory import oom_ranking
+from server.app.strict.input_guards import find_code_execution
 
 logger = get_logger(__name__)
 

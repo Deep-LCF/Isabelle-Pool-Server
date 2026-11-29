@@ -21,9 +21,7 @@ from server.app.smallstep.success_checker import (
     is_syntax_successful,
     result_messages,
 )
-
 from tests.memory.test_memory_api import LEASE, SID, _Manager, _session, api  # noqa: F401  (fixture)
-
 
 # REPL-25 (decision D9, D9-empty, I-4 (d)): a step's verdict comes from the severity of its
 # own commands' messages and their PIDE status, not from text heuristics.

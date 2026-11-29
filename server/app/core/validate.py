@@ -27,7 +27,6 @@ from typing import Iterable, Optional
 
 from server.app.core.config import Heap
 
-
 # --------------------------------------------------------------------------
 # 1. Safe identifiers used as path segments / CLI arguments
 

@@ -19,11 +19,10 @@ import time
 import uuid
 from typing import Any, Dict, Optional
 
-from server.app.memory import memory_monitor as mm, memory_plan
-
+from server.app.memory import memory_monitor as mm
+from server.app.memory import memory_plan
 from tests.fakes.prover import prover_of
 from tests.memory.test_external_pressure import _FakeGateway, _FakeRaw, _monitor
-
 
 MB = 1024 * 1024
 

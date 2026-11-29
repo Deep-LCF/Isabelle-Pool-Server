@@ -8,10 +8,8 @@ from __future__ import annotations
 from typing import Any, Dict, List, Tuple
 
 from server.app.automation import sledgehammer_results as sc  # noqa: E402
-
 from tests.fill.test_fill_sorry_check import SLEDGEHAMMER_ML
 from tests.sorry_check.test_sorry_check_record import WORKER, answers
-
 
 # Interactive ``apply`` suggestions are checked like ``by`` (third fix round A2; SORRY4-2; owner,
 # 2026-11-23, Q3 = (a)).
@@ -49,6 +47,7 @@ UNNAMED_LINES = [
 
 def _both_routes(lines: List[str]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     from fastapi.testclient import TestClient  # pylint: disable=import-outside-toplevel
+
     from server.app.api.v1.deps import get_session_manager  # pylint: disable=import-outside-toplevel
     from server.app.main import app  # pylint: disable=import-outside-toplevel
     from tests.automation import test_sledgehammer_results as t1  # pylint: disable=import-outside-toplevel
@@ -224,6 +223,7 @@ def test_found_proofs_that_could_not_be_checked_are_no_success():
 
 def test_the_routes_say_why_a_found_proof_is_no_success():
     from fastapi.testclient import TestClient  # pylint: disable=import-outside-toplevel
+
     from server.app.api.v1.deps import get_session_manager  # pylint: disable=import-outside-toplevel
     from server.app.main import app  # pylint: disable=import-outside-toplevel
     from tests.automation import test_sledgehammer_results as t1  # pylint: disable=import-outside-toplevel

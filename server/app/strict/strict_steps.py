@@ -49,6 +49,7 @@ from typing import Any, Callable, Dict, List, NoReturn, Optional, Tuple
 from server.app.core.config import Server
 from server.app.core.logging import get_logger
 from server.app.errors import (
+    ERROR_KIND_PROBE_FAILED,
     BackendError,
     BackendRunningTimeout,
     BackendTimeout,
@@ -64,7 +65,6 @@ from server.app.gateway.backend_waits import (
     reraise_poisoned,
     reset_wait_s,
 )
-from server.app.errors import ERROR_KIND_PROBE_FAILED
 
 logger = get_logger(__name__)
 

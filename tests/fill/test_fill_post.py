@@ -11,9 +11,8 @@ from pydantic import ValidationError
 
 from server.app.api.v1.routes import fill as fill_route
 from server.app.api.v1.schemas.fill_models import FillSorriesRequest
-
-from tests.fill.test_fill_routes import LEASE, REPORT, SID, TEXT, _Session as _RouteSession, api
-
+from tests.fill.test_fill_routes import LEASE, REPORT, SID, TEXT, api
+from tests.fill.test_fill_routes import _Session as _RouteSession
 
 # FILL-3 (owner: "a guard is good"; R4): a second fill POST on a session is refused with
 # 409 fill_in_flight BEFORE its load, not after it, so it can never replace the document

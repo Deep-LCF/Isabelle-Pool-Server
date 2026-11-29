@@ -36,6 +36,8 @@ import re
 import time
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set, Tuple
 
+from server.app.automation.sledgehammer_results import SH_ERROR, SH_PROVED
+from server.app.core.budgets import fill_check_s, fill_probe_wait_s, http_wait_at_s
 from server.app.core.logging import get_logger
 from server.app.errors import (
     PROVER_ENDED,
@@ -45,22 +47,11 @@ from server.app.errors import (
     State,
     StrictRefused,
 )
-from server.app.memory.timeout_facts import timeout_facts
-from server.app.memory import memory_error, prover_records
-from server.app.smallstep import session_ops
 from server.app.fill import fill_memory
-from server.app.sorry_check import fill_checks
-from server.app.strict import strict_steps
-from server.app.gateway.backend_waits import (
-    POISONED_TEXT,
-    discard_if_poisoned,
-    fill_check_wait_s,
-    probe_wait_s,
-    read_wait_s,
-    report_call_wait_s,
-    reraise_poisoned,
-    reset_wait_s,
-)
+from server.app.fill.fill_cuts import cut_by, cut_why, past_deadline
+from server.app.fill.fill_ends import CheckCause
+from server.app.fill.fill_model import OUTCOME_PARTIAL, OUTCOME_SKIPPED, StepResult
+from server.app.fill.fill_patch import build_patch, extract_targets, replacement_for
 from server.app.fill.fill_splits import (
     OUTCOME_FALSE,
     OUTCOME_SPLIT,
@@ -77,14 +68,23 @@ from server.app.fill.fill_splits import (
     split_leaves,
     unsplit,
 )
-from server.app.fill.fill_cuts import cut_by, cut_why, past_deadline
-from server.app.fill.fill_model import OUTCOME_PARTIAL, OUTCOME_SKIPPED, StepResult
-from server.app.fill.fill_patch import build_patch, extract_targets, replacement_for
-from server.app.fill.fill_ends import CheckCause
+from server.app.gateway.backend_waits import (
+    POISONED_TEXT,
+    discard_if_poisoned,
+    fill_check_wait_s,
+    probe_wait_s,
+    read_wait_s,
+    report_call_wait_s,
+    reraise_poisoned,
+    reset_wait_s,
+)
+from server.app.memory import memory_error, prover_records
 from server.app.memory.memory_hooks import run_with_memory_hooks
-from server.app.core.budgets import fill_check_s, fill_probe_wait_s, http_wait_at_s
-from server.app.automation.sledgehammer_results import SH_ERROR, SH_PROVED
+from server.app.memory.timeout_facts import timeout_facts
+from server.app.smallstep import session_ops
 from server.app.smallstep.unicode_normaliser import ascii_output
+from server.app.sorry_check import fill_checks
+from server.app.strict import strict_steps
 
 if TYPE_CHECKING:
     from server.app.fill.fill_sorries import FillJobs

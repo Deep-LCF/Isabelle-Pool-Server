@@ -41,12 +41,11 @@ pytest.importorskip("mcp")
 
 from mcp_servers.lsp import fill_advice, fill_tools  # noqa: E402  (after the mcp check)
 from server.app.fill import fill_ends  # noqa: E402
-
-from tests.fill import test_fill_ends as c1, test_fill_isolation as tir  # noqa: E402
+from tests.fill import test_fill_ends as c1  # noqa: E402
+from tests.fill import test_fill_isolation as tir
 from tests.fill.test_fill_delete_memory_death import _delete_route  # noqa: E402
 from tests.fill.test_fill_final import THREE_PATCHED, _ans, _chain  # noqa: E402
 from tests.fill.test_fill_sorry_check import _run_job  # noqa: E402
-
 
 TERMINAL = ("done", "cancelled", "error")
 
@@ -495,8 +494,8 @@ def _lsp():
 
 def _through(lsp, tmp_path, tool: str, record: Dict[str, Any]) -> Dict[str, Any]:
     """Open the file, start a job, then let ``tool`` meet the 404 with ``record``."""
-    from tests.mcp.lsp.test_lsp_connections import _thy  # pylint: disable=import-outside-toplevel
     from mcp_servers.lsp import app as lsp_app  # pylint: disable=import-outside-toplevel
+    from tests.mcp.lsp.test_lsp_connections import _thy  # pylint: disable=import-outside-toplevel
 
     pool, fake = lsp
     f = _thy(tmp_path, "CG")

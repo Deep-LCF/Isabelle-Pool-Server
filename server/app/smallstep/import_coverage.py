@@ -12,15 +12,14 @@ without them. The backend answers from Isabelle's own import graph
 from __future__ import annotations
 
 import concurrent.futures
-
 from typing import Any, List, Optional, Protocol, Sequence
 
 from server.app.core import budgets
 from server.app.core.config import Timeouts
 from server.app.core.logging import get_logger
 from server.app.errors import HeaderFailed, HeaderTimedOut, Refused, Retry, SessionError, State
-from server.app.smallstep.success_checker import step_flags
 from server.app.gateway.threaded_backend import ThreadedBackend
+from server.app.smallstep.success_checker import step_flags
 
 logger = get_logger(__name__)
 

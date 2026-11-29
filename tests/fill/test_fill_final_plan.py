@@ -15,11 +15,9 @@ import time
 from typing import Any, List
 
 from server.app.fill import fill_final, fill_memory, fill_stages
-
 from tests.fill import test_fill_isolation as tir
-from tests.fill.test_fill_sorry_check import _CheckSess
 from tests.fill.test_fill_final import THREE_PATCHED, _ans, _chain, _failed
-
+from tests.fill.test_fill_sorry_check import _CheckSess
 
 TERMINAL = ("done", "cancelled", "error")
 

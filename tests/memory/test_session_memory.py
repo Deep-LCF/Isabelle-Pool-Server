@@ -8,28 +8,26 @@ overlay probe's tests went with the probe: the memory round, sub-decision ④;
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import concurrent.futures
 import threading
 import time
 import uuid
+from types import SimpleNamespace
 
 import pytest
 
-from server.app.core import metrics
-from server.app.core import procfs
-from tests.fakes.processes import Proc, install
-from server.app.smallstep.session import SessionStatus
-from server.app.sessions.session_manager import SessionManager
-from server.app.sessions.session_class import MemoryAwareSession
+from server.app.core import metrics, procfs
 from server.app.memory.session_memory import (
     ProverMemory,
     expiry_fields,
     memory_fields,
-    refresh_memory,
     prover_dead,
+    refresh_memory,
 )
+from server.app.sessions.session_class import MemoryAwareSession
+from server.app.sessions.session_manager import SessionManager
+from server.app.smallstep.session import SessionStatus
+from tests.fakes.processes import Proc, install
 
 HEAP = (
     "age_ms=0\nsize_heap=521142272\nsize_heap_free_last_GC=519615088\n"

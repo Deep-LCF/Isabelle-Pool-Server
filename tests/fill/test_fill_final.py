@@ -9,12 +9,11 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from server.app.fill import fill_final
 from server.app.sorry_check import fill_checks
-
 from tests.fill import test_fill_isolation as tir
-from tests.sorry_check.test_fill_lemmas import FINAL, TWO, TWO_CMDS  # noqa: E402
+from tests.fill.test_fill_row_model import NONE, Sess, clean, hammer, run_job, sorried
+from tests.fill.test_fill_row_model import cmd as rcmd
 from tests.fill.test_fill_sorry_check import _CheckSess, _hammer, _run_job
-from tests.fill.test_fill_row_model import NONE, Sess, clean, cmd as rcmd, hammer, run_job, sorried
-
+from tests.sorry_check.test_fill_lemmas import FINAL, TWO, TWO_CMDS  # noqa: E402
 
 # The seventh round, item 10 (END8-5): the reviewer's V2 and V9 (``SP/r8audit_END/test_r8_end.py``),
 # which kill two mutants every earlier test let live: C1-m4 (the reaper's pre-cancel re-check
@@ -366,6 +365,7 @@ def test_a6_m11_a_late_step_whose_check_ran_on_another_text_is_not_used() -> Non
     """J1's late step (``fill_results.late_step``): its proof is the row's only when its check
     ran on that very replacement (kills M11: the ``checked == rep`` guard dropped)."""
     import concurrent.futures  # pylint: disable=import-outside-toplevel
+
     from server.app.fill import fill_results  # pylint: disable=import-outside-toplevel
     from server.app.fill import fill_sorries as fs  # pylint: disable=import-outside-toplevel
 

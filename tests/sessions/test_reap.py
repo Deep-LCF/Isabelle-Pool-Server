@@ -14,9 +14,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from server.app.sessions.session_class import MemoryAwareSession
-
 from tests.fill import test_fill_routes as tfr
-
 
 TERMINAL = ("done", "cancelled", "error")
 

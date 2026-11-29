@@ -29,24 +29,24 @@ import pytest
 from fastapi.testclient import TestClient
 
 from server.app.api.v1.deps import get_session_manager
-from server.app.fill import fill_sorries as fs, fill_splits, fill_stages, fill_stages as st
+from server.app.fill import fill_sorries as fs
+from server.app.fill import fill_splits, fill_stages
+from server.app.fill import fill_stages as st
 from server.app.fill.fill_ends import CheckCause
 from server.app.main import app
 from server.app.memory import memory_error, memory_hooks
 from server.app.smallstep.internal_models import SmallStepExecuteResult
 from server.app.strict import strict_steps
-
-from tests.fill import test_fill_routes as tfr
+from tests.fakes.prover import prover_of
 from tests.fill import test_fill_isolation as tir
+from tests.fill import test_fill_routes as tfr
+from tests.fill.test_fill_end_record import _GoneMgr, _register
+from tests.fill.test_fill_final import _ans
+from tests.fill.test_fill_final_load_rules import _CriticalMgr, _OomSess
+from tests.fill.test_fill_sorry_check import _hammer
+from tests.fill.test_fill_stages import _job, _Manager, _Session, run
 from tests.memory.test_memory_api import LEASE, SID, api  # noqa: F401  (fixture)
 from tests.memory.test_prover_death_routes import EVENTS, Event, Prover, _manager, _session
-from tests.fakes.prover import prover_of
-from tests.fill.test_fill_sorry_check import _hammer
-from tests.fill.test_fill_final import _ans
-from tests.fill.test_fill_stages import _Manager, _Session, _job, run
-from tests.fill.test_fill_end_record import _GoneMgr, _register
-from tests.fill.test_fill_final_load_rules import _CriticalMgr, _OomSess
-
 
 C = tir._cmd  # pylint: disable=protected-access
 
@@ -945,8 +945,8 @@ def test_the_own_and_a_helpers_memory_deaths_together(monkeypatch: Any) -> None:
 def test_a_timed_out_final_load_carries_the_memory_facts_on_final_check() -> None:
     pytest.importorskip("mcp")
     from tests.fill import test_fill_isolation as tir  # noqa: PLC0415
-    from tests.fill.test_fill_sorry_check import _run_job as run_job  # noqa: PLC0415
     from tests.fill.test_fill_final import THREE_PATCHED, _chain  # noqa: PLC0415
+    from tests.fill.test_fill_sorry_check import _run_job as run_job  # noqa: PLC0415
 
     body = run_job(
         _chain(report=dict(THREE_PATCHED, timed_out=True)), tir.THREE, tir.THREE_CMDS, try0_s=1

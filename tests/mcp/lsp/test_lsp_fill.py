@@ -11,6 +11,7 @@ import json
 
 import httpx
 import pytest
+
 from tests.mcp.lsp.test_lsp_pool import FakeClient
 
 pytest.importorskip("mcp")

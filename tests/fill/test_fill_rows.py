@@ -5,12 +5,13 @@ from __future__ import annotations
 
 from types import SimpleNamespace  # noqa: E402
 
-from server.app.fill import fill_final, fill_sorries as fs, fill_stages as st  # noqa: E402
-
+from server.app.fill import fill_final  # noqa: E402
+from server.app.fill import fill_sorries as fs
+from server.app.fill import fill_stages as st
 from tests.fill import test_fill_isolation as tir  # noqa: E402
+from tests.fill.test_fill_row_model import NONE, Sess, clean, run_job, sorried
+from tests.fill.test_fill_row_model import cmd as rcmd
 from tests.sorry_check.test_fill_lemmas import _ended_job
-from tests.fill.test_fill_row_model import NONE, Sess, clean, cmd as rcmd, run_job, sorried
-
 
 # The seventh round (round 2): the replacement round's re-audit findings, fixed test first
 # (`claude-work/2026-11-24-review-round2-fixes6/REAUDIT.md`; owner, 2026-11-24: "approve and you

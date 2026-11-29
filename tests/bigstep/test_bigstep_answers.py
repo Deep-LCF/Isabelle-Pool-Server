@@ -27,7 +27,6 @@ from server.app.memory import memory_monitor as mm
 from server.app.memory.memory_policy import MemoryPolicy
 from server.app.sessions.session_manager import SessionManager
 
-
 # Isolation round 2, the big-step items (reviewer, 2026-11-20; BUILDER_BRIEF_ISOLATION_ROUND2).
 #
 # B2 (P7): a build that ran out of memory is no verdict on the text, so it never answers
@@ -478,8 +477,8 @@ def test_e2_no_memory_room_is_refused_before_it_queues(fake_build, tmp_path, mon
 
 
 def test_r2_the_allowance_is_the_larger_of_one_second_and_five_percent():
-    from server.app.core.config import Timeouts  # noqa: PLC0415
     from server.app.bigstep.build_verify import setup_allowance  # noqa: PLC0415
+    from server.app.core.config import Timeouts  # noqa: PLC0415
 
     assert Timeouts.BIGSTEP_SETUP_ALLOWANCE_S == 1.0
     assert Timeouts.BIGSTEP_SETUP_ALLOWANCE_FRACTION == 0.05

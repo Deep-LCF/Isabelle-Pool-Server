@@ -27,7 +27,6 @@ from server.app.heaps.heap_errors import (
     HeapNotReady,
 )
 from server.app.heaps.heap_pool import HeapPool
-
 from tests.bigstep.test_bigstep_answers import _heap_client, _heap_post
 
 
@@ -337,6 +336,7 @@ def test_schema_defaults_and_validation():
     assert acq.task_group is None and acq.heap_session is None
     # a project under the first allowed root (this checkout by default; /app in the container)
     import os
+
     from server.app.core.config import Heap
 
     project = os.path.join(Heap.ALLOWED_ROOTS[0], "x")

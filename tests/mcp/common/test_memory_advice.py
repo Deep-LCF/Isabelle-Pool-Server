@@ -26,9 +26,7 @@ from mcp_servers.common.memory_facts import BUILD_KILLED_TEXT
 from mcp_servers.common.registry import KIND_BINDING, KIND_SCRATCH, KIND_THEORY, SessionRegistry
 from mcp_servers.lsp.server import TOOLS as LSP_TOOLS
 from mcp_servers.stepwise.config import TOOLS as STEPWISE_TOOLS
-
 from tests.bigstep.test_bigstep_answers import _BigStepManager, _post, api, fake_build  # noqa: F401
-
 
 # MCP-side advice from server facts (plan §2.C, D4) and the tool guard.
 

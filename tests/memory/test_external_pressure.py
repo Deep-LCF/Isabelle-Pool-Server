@@ -15,11 +15,11 @@ import pytest
 
 from server.app.core import procfs
 from server.app.errors import MemoryPressure
-from server.app.memory import memory_monitor as mm, memory_plan, memory_policy as mp
+from server.app.memory import memory_monitor as mm
+from server.app.memory import memory_plan
+from server.app.memory import memory_policy as mp
 from server.app.sessions.session_manager import SessionManager
-
 from tests.fakes.prover import prover_of
-
 
 MB = 1024**2
 

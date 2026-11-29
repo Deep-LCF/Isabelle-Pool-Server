@@ -11,7 +11,6 @@ import httpx
 
 from mcp_servers.stepwise.pool import SessionPool
 
-
 # REPL-11 (decision D1, D1-R2; D12 narrow): a post-report probe failure.
 #
 # verify_chunk rolls the chunk back and fails (error_kind probe_failed); a failed rollback
