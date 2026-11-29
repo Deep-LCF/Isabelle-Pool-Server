@@ -41,11 +41,12 @@ BIGSTEP_TIMEOUT = (
     "bigstep_time_cut, state unchanged, retry unknown (no wait advised); its detail says how "
     "long the build ran and the waits took; nothing was verified, so it is no verdict on the text."
 )
-ANSWER_RETRY = (
+RETRY_WORDS = (
     "Whether a retry can help: safe | after_seconds | larger_timeout | change_input | "
     "new_session | check_state | never | unknown (the server cannot tell; the caller "
-    "decides from the facts); null on success."
+    "decides from the facts)"
 )
+ANSWER_RETRY = RETRY_WORDS + "; null on success."
 
 # A timed-out answer's memory facts (``memory/timeout_facts.py``): the server cannot tell why a run
 # was slow, so it gives what it has and the caller decides.
@@ -76,7 +77,7 @@ class FailureAnswer(BaseModel):
         description="What the call left: unchanged | rolled_back | kept | reset | discarded | "
         "unknown."
     )
-    retry: str = Field(description=ANSWER_RETRY.replace("; null on success", ""))
+    retry: str = Field(description=RETRY_WORDS + ".")
     retry_after_s: Optional[int] = Field(
         default=None,
         description="With retry after_seconds: the seconds to wait (also the Retry-After header).",
