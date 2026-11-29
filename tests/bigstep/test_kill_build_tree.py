@@ -13,6 +13,7 @@ import signal
 import sys
 import time
 
+import psutil
 import pytest
 
 from server.app.bigstep.build_verify import kill_build_tree
@@ -38,10 +39,23 @@ def test_group_kill_reaps_wrapper_and_child_quickly():
         elapsed = time.monotonic() - t0
         assert elapsed < 5.0, f"reap took {elapsed:.1f}s: the child kept the pipe open"
         assert proc.returncode is not None
-        # nothing of the group survives
-        with pytest.raises(ProcessLookupError):
-            os.killpg(pgid, 0)
+        # nothing of the group is alive. A killed member can stay a zombie (dead, but still
+        # answering a signal 0) until its new parent reaps it: init does that on its own
+        # schedule, and a container without an init never does, so a zombie counts as dead.
+        assert _living_members(pgid) == []
     asyncio.run(run())
+
+
+def _living_members(pgid: int) -> list:
+    """The pids of the processes of group ``pgid`` that are not zombies."""
+    living = []
+    for p in psutil.process_iter():
+        try:
+            if os.getpgid(p.pid) == pgid and p.status() != psutil.STATUS_ZOMBIE:
+                living.append(p.pid)
+        except (OSError, psutil.Error):  # gone meanwhile, or not ours to read
+            continue
+    return living
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups")
