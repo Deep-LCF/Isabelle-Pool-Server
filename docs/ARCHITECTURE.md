@@ -460,10 +460,14 @@ repo_root/
 │                                  #   Dockerfile.export (turnkey image), monitoring/ configs, env_example.py
 │                                  #   (writes .env.example from the settings models), isabelle_checksums.txt
 │                                  #   (the Isabelle tarballs' published SHA-256), version.py, lock.py,
-│                                  #   release_notes.py (the release: CLAUDE.md, "Releases")
+│                                  #   release_notes.py (the release: CLAUDE.md, "Releases"), website.py
+│                                  #   (the website's generated pages and rendered docs)
 ├── docker-compose.yml             # root; build context . with dockerfile deploy/Dockerfile
 ├── examples/                      # demo.ipynb (API walkthrough incl. sledgehammer; HTTP client + both MCP servers),
 │                                  #   features.ipynb (+ features_support.py), figs/, heap_demo_project/, demo .thy files
+├── website/                       # the website's sources (Zensical; website/README.md): zensical.toml, the
+│                                  #   hand-written pages, the pages deploy/website.py generates from the code;
+│                                  #   built and published by .github/workflows/website.yml
 ├── docs/                          # MEMORY.md (the memory designs, one source), ARCHITECTURE.md (this page),
 │                                  #   DEVELOPMENT.md, DESIGN_CHOICES.md, INSTALL_MANUAL.md, ISSUES.md (open items),
 │                                  #   ISSUES_ARCHIVE.md (closed items, work log), MOVED_PATHS.md, FEATURE_INVENTORY.md,

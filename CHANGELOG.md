@@ -15,6 +15,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The versi
   have their own schemas, and each word field gives its values: the job's `status`, `stopped_by`,
   a row's or leaf's `outcome`, `stage` and `cut_by`, a step's `outcome`, the final check's
   `status` and `cause`, a lemma's `verdict` and `cause`. The answers are unchanged.
+- For contributors: the website's sources (`website/`), their generator (`python -m deploy.website`:
+  the endpoint pages, the MCP tools and the services' state tables from the code, the repository's
+  docs rendered from their one source) and a workflow that builds the site and, once the
+  repository variable `PAGES_ENABLED` is `true`, publishes it on GitHub Pages. The `dev` extra pins
+  Zensical 0.1.1, pymdown-extensions 12.3 and Markdown 3.11.3.
 
 ### Changed
 
