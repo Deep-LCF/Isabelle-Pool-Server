@@ -263,7 +263,7 @@ Static checks:
 ```bash
 ruff format
 ruff check
-mypy
+mypy | mypy-baseline filter   # mypy against its baseline, mypy-baseline.txt (may only shrink)
 pylint server client mcp_servers
 ```
 

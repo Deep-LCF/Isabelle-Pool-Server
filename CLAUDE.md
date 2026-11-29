@@ -193,7 +193,13 @@ ruff format                       # Format (line-length=100); `ruff format --che
 ruff check                        # Lint (the import order, the line length, ...); --fix sorts imports
 pylint server client mcp_servers  # Lint (ignores venv, import-error, line-too-long)
 mypy                              # Type check ([tool.mypy]: server, client, mcp_servers; strict)
+mypy | mypy-baseline filter       # The type check against its baseline (what CI runs)
+mypy | mypy-baseline sync         # After a fix: drop the fixed errors from the baseline
 ```
+The type check is a ratchet: `mypy-baseline.txt` lists the errors mypy finds today, each as its
+file, message and error code (no line number), and may only shrink. `mypy-baseline filter` fails on
+an error the baseline does not list, and on a listed error mypy no longer finds, until `sync` drops
+it. A new error is fixed, not added to the baseline.
 `git blame` on GitHub skips the reformatting commits listed in `.git-blame-ignore-revs`; locally,
 once per clone: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
