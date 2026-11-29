@@ -86,6 +86,6 @@ async def readyz(request: Request):
         State.UNCHANGED,
         Retry.AFTER_SECONDS,
         retry_after_s=10,
-        status="not_ready",
-        gateway_alive=alive,
+        # through ``extra``: ``status`` is also failure_response's own parameter, the HTTP status
+        extra={"status": "not_ready", "gateway_alive": alive},
     )
