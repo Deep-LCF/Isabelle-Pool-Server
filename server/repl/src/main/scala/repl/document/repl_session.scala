@@ -604,15 +604,15 @@ class Repl_Session(session_manager: Session_Manager, initial_thys: List[String],
 
   def reset_with_cache(): Unit = {
     val new_session_data = session_manager.get_new_session(initial_theories, current_field, session_dirs)
-    
+
     session_thys = Map.empty
     current_thy_info = None
-    
+
     session_data = new_session_data
     watch_store(new_session_data.session)  // the new prover's stderr too
   }
   def stop(): Unit = session_manager.remove_session_async(session_data)
-  
+
 
   def stop_with_cache(): Unit = {
 

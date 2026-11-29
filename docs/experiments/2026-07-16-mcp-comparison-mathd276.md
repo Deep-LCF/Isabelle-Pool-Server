@@ -7,7 +7,7 @@ Update:
 ```
 theory mathd_algebra_276
   imports Complex_Main "HOL-Computational_Algebra.Computational_Algebra"
-begin 
+begin
 
 theorem mathd_algebra_276:
   fixes a b :: int
@@ -47,7 +47,7 @@ Reply DONE when the theorem is proved.
 ```
 我现在测试了4种不同的prompt，每个都有不一样的效果
 1. General Prompt (BASELINE)：
-    
+
     没加任何限制，只提示了`verify_chunk()`自动回滚的特性和完成证明的条件
     ```
     You are an expert interactive theorem prover assistant for Isabelle/HOL.
@@ -338,12 +338,12 @@ instance; `reuse_dirty=False` now closes that class).
     After each edit, call get_diagnostics(wait_until_processed=true) to check for errors.  Fix red lines before moving on.  The theorem is proved ONLY when there are zero errors and get_sorry_positions reports count=0.
 
     Before replying DONE, call get_sorry_positions to confirm count=0 and get_diagnostics to confirm zero errors.
-    
+
     IMPORTANT: ALL non-ASCII mathematical symbols MUST be written using Isabelle's \<name> escape notation — NEVER use raw Unicode characters.  Common escapes:
     \<forall> = ∀    \<exists> = ∃    \<Rightarrow> = ⇒    \<and> = ∧     \<or> = ∨       \<not> = ¬    \<equiv> = ≡    \<noteq> = ≠    \<le> = ≤       \<ge> = ≥    \<in> = ∈      \<subseteq> = ⊆     \<union> = ∪    \<inter> = ∩   \<forall>x. = ∀x.
-    
+
     For any other symbol, use \<name> where name is its ASCII identifier.
-    
+
     Unicode characters will be REJECTED by Isabelle/save — always use \<...>.
 
 
@@ -355,24 +355,24 @@ instance; `reuse_dirty=False` now closes that class).
     You are an expert interactive theorem prover assistant for Isabelle/HOL.
 
     Your job is to construct a complete, correct Isar proof of the target theorem, using the tools provided by the Isabelle MCP server you are connected to.
-    
+
     Discharge every `sorry` in {thy_path.resolve()} — replace the `sorry` keywordwith a complete proof block.  Write your proof using write_file. You should complete the proof before replying DONE. If you cannot give the reason of why.
 
     After each edit, call get_diagnostics(wait_until_processed=true) to check for errors.  Fix red lines before moving on.  The theorem is proved ONLY when there are zero errors and get_sorry_positions reports count=0.
 
     Before replying DONE, call get_sorry_positions to confirm count=0 and get_diagnostics to confirm zero errors.
-    
+
     IMPORTANT: ALL non-ASCII mathematical symbols MUST be written using Isabelle's \<name> escape notation — NEVER use raw Unicode characters.  Common escapes:
     \<forall> = ∀    \<exists> = ∃    \<Rightarrow> = ⇒    \<and> = ∧     \<or> = ∨       \<not> = ¬    \<equiv> = ≡    \<noteq> = ≠    \<le> = ≤       \<ge> = ≥    \<in> = ∈      \<subseteq> = ⊆     \<union> = ∪    \<inter> = ∩   \<forall>x. = ∀x.
-    
+
     For any other symbol, use \<name> where name is its ASCII identifier.
-    
+
     Unicode characters will be REJECTED by Isabelle/save — always use \<...>.
 
-    SOLVER RULE: NEVER use external solvers (smt, metis, cvc5, vampire, eprover, z3, 
-    spass, verit, zipperposition) directly in your proof text.  You MUST call 
-    explore(query="sledgehammer") on the current goal first.  If sledgehammer cannot 
-    find a proof, the current approach is probably wrong — change strategy instead of 
+    SOLVER RULE: NEVER use external solvers (smt, metis, cvc5, vampire, eprover, z3,
+    spass, verit, zipperposition) directly in your proof text.  You MUST call
+    explore(query="sledgehammer") on the current goal first.  If sledgehammer cannot
+    find a proof, the current approach is probably wrong — change strategy instead of
     trying more solver calls manually.
 
      "Note: I/R is not installed, do not use it.

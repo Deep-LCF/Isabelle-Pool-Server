@@ -332,4 +332,3 @@ file, the file its tests went to, and how many when they went to several.
 Renamed (two merged files held the same name):
 
 - `tests/test_guard_round3.py::test_documented_false_positives_are_refused` -> `tests/strict/test_ml_guard.py::test_documented_false_positives_of_strings_and_lemmas_are_refused`
-

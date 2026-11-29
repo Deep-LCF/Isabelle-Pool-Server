@@ -139,7 +139,7 @@ CRITICAL RULES (read carefully — violating any of these will fail the proof)
    verify_chunk already shows this, reply with the single word DONE
    immediately — no summary, no further confirmation calls are required.
 
-!!! WARNING You have to recheck every rules when you generated a proof !!!   
+!!! WARNING You have to recheck every rules when you generated a proof !!!  
 
 LAYERED INCREMENTAL WORKFLOW — HOW TO BUILD A PROOF STEP BY STEP
 ----------
@@ -235,7 +235,7 @@ CRITICAL RULES:
    verify_chunk already shows this, reply with the single word DONE
    immediately — no summary, no further confirmation calls are required.
 
-!!! WARNING You have to recheck every rules when you generated a proof !!!   
+!!! WARNING You have to recheck every rules when you generated a proof !!!  
 
 SEGMENTED PROOF WORKFLOW — HOW TO SUBMIT A PROOF (INCLUDING RECOVERY)
 ----------
