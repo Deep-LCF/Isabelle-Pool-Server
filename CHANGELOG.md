@@ -8,7 +8,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The versi
 
 ## [Unreleased]
 
-## [2.0.0] - YYYY-MM-DD
+## [2.0.0] - 2026-11-29
 
 This release reworks how the server answers its callers, guards its host and manages memory, and
 replaces several of its own mechanisms with Isabelle's. No route was added or removed. Entries
