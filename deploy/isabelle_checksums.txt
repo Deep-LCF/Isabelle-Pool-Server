@@ -1,0 +1,11 @@
+# The SHA-256 of each Isabelle distribution tarball the image may download, as Isabelle publishes
+# them: the "SHA256:" lines of its distribution page (https://isabelle.in.tum.de/dist/, the same
+# page on the mirrors of deploy/isabelle_mirrors.txt). deploy/Dockerfile refuses a tarball whose
+# SHA-256 differs, and a version with no line here. To build another version (a release
+# candidate, a new release), add its two lines from that page:
+#   <sha256>  <ISABELLE_VERSION>_linux.tar.gz        (x86_64)
+#   <sha256>  <ISABELLE_VERSION>_linux_arm.tar.gz    (arm64)
+# Isabelle2026: copied on 2026-11-29 from the page of three mirrors (www.cl.cam.ac.uk,
+# proofcraft.systems, mirror.clarkson.edu), which agree.
+858c995b32216b3876bf395c3be843147d1f1eee404bc6c958d7534ee335e48d  Isabelle2026_linux.tar.gz
+edfb1670d8bdfa42488829ca0379c219b874a1e7548340c9951ffd2250da5a7f  Isabelle2026_linux_arm.tar.gz

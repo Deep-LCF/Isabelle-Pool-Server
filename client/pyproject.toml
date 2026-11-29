@@ -4,7 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "isabelle-pool-server-client"
-version = "0.1.0"
+# The release's version, copied from ../pyproject.toml by `python -m deploy.version`; never edit
+# it here (tests/repo/test_version.py fails when the two differ).
+version = "2.0.0"
 description = "Async HTTP client for the Isabelle Pool Server (httpx only; no server code)."
 requires-python = ">=3.11"
 dependencies = ["httpx"]

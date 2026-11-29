@@ -26,7 +26,8 @@ It is implemented by Xuanwei Ren (University of Edinburgh) and grew out of two e
 unpublished REPL prototypes by Tom Milan (University of Cambridge) and Zijing Li
 (University of Edinburgh). The design rationale is in
 [docs/DESIGN_CHOICES.md](docs/DESIGN_CHOICES.md); the bug log and dated work log in
-[docs/ISSUES.md](docs/ISSUES.md).
+[docs/ISSUES.md](docs/ISSUES.md). What changed in each release, and what to do when you upgrade:
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Repository map
 
@@ -68,6 +69,19 @@ Both create `.env`, start the server, wait for `/healthz`, and with `--verify` p
 `lemma True by simp` through the API. `--build-heaps "HOL-Library HOL-Analysis"` prebuilds
 heaps for heavy imports; without them the first session on such imports builds the heap
 on demand, which takes minutes.
+
+The image installs its Python packages from the lock, [pylock.toml](pylock.toml): each
+package at one version, checked against its hash. To install a server by hand the same way
+(Linux x86_64 or arm64, Python 3.11 or later, pip 26.3 or later):
+
+```bash
+python -m pip install pip==26.3
+python -m pip install -r pylock.toml                   # the runtime and the mcp extra
+python -m pip install --no-deps -e . -e ./client       # the server and the client themselves
+```
+
+`deploy/native_setup.sh` installs from the version ranges of `pyproject.toml` instead
+(`pip install -e ".[mcp]" -e ./client`), which also works on other platforms.
 
 ## Usage
 
@@ -224,9 +238,17 @@ memory protocol and a smoke test without an agent are in
 - Developer reference: [CLAUDE.md](CLAUDE.md) / [AGENTS.md](AGENTS.md) (architecture,
   conventions, environment variables), [docs/FEATURE_INVENTORY.md](docs/FEATURE_INVENTORY.md).
 - Tests: `pytest` from the repo root (about 2800 cases, no Isabelle needed). CI
-  ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the unit suite, the import rules
-  (`lint-imports`) and ruff's format check and lint (`[tool.ruff]` in `pyproject.toml`, 100
-  columns) on every push and pull request, on Python 3.11 and 3.12; the live layer stays local.
+  ([.github/workflows/ci.yml](.github/workflows/ci.yml)) installs the lock
+  ([pylock.dev.toml](pylock.dev.toml): the runtime, the `mcp` and `dev` extras) and runs the unit
+  suite, the import rules (`lint-imports`), ruff's format check and lint (`[tool.ruff]` in
+  `pyproject.toml`, 100 columns) and the type check on every push and pull request, on Python
+  3.11 and 3.12; the live layer stays local.
+- The lock: `python -m deploy.lock` (in the dev install) writes `uv.lock`, `pylock.toml` and
+  `pylock.dev.toml` again from `pyproject.toml`; `tests/repo/test_lock.py` fails when they no
+  longer match it.
+- Releases: the version is `pyproject.toml`'s; each release's notes are its section of
+  [CHANGELOG.md](CHANGELOG.md), which a workflow on its `v*` tag turns into the GitHub Release
+  (the steps: [CLAUDE.md](CLAUDE.md), "Releases").
   `pre-commit install` once per clone runs the fast checks
   ([.pre-commit-config.yaml](.pre-commit-config.yaml)) before each commit, in the dev install.
 

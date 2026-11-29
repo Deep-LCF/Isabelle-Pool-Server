@@ -60,9 +60,11 @@ Design rationale for the architecture lives in `docs/DESIGN_CHOICES.md`; the liv
 
 | File | Purpose |
 |------|---------|
-| `pyproject.toml` | setuptools package `isabelle-pool-server` (packages: `server*` only); the **single dependency list** — runtime deps (`fastapi[standard]`, `py4j`, prometheus, `psutil`, `pydantic-settings`) + extras `mcp`, `dev`; tool config for ruff/mypy/pylint/pytest/coverage. `[tool.pytest.ini_options] addopts = ""` — pytest adds no coverage flags by itself. |
+| `pyproject.toml` | setuptools package `isabelle-pool-server` (packages: `server*` only); its `version` is the release's one source; the **single dependency list** — runtime deps (`fastapi[standard]`, `py4j`, prometheus, `psutil`, `pydantic-settings`) + extras `mcp`, `dev`; tool config for ruff/mypy/pylint/pytest/coverage. `[tool.pytest.ini_options] addopts = ""` — pytest adds no coverage flags by itself. |
+| `uv.lock`, `pylock.toml`, `pylock.dev.toml` | The lock (`python -m deploy.lock`; never by hand): uv's resolution and its PEP 751 exports for pip, `pylock.toml` for the image, `pylock.dev.toml` for CI and development. |
+| `CHANGELOG.md` | Each release's changes (Keep a Changelog 1.1.0, Semantic Versioning); a release's section is its GitHub Release notes (`.github/workflows/release.yml`). |
 | `client/pyproject.toml` | The async client is its own distribution (`pip install -e ./client`), httpx only. |
-| `deploy/Dockerfile` | `python:3.12-slim` + fontconfig (no JDK — Isabelle's bundled one compiles the backend via `isabelle scala_build`) + Isabelle tarball for the build arch (x86-64 or ARM, mirror fallback with a 1 MB/s floor); installs deps, runs `server/repl/Admin/init`, `gradlew build`. `CMD` is `server/repl/Admin/container_entrypoint.sh`, which **starts the server**. |
+| `deploy/Dockerfile` | `python:3.12-slim` pinned by digest + fontconfig (no JDK — Isabelle's bundled one compiles the backend via `isabelle scala_build`) + Isabelle tarball for the build arch (x86-64 or ARM, mirror fallback with a 1 MB/s floor, checked against its published SHA-256 in `deploy/isabelle_checksums.txt`); installs the deps from `pylock.toml`, runs `server/repl/Admin/init`, `isabelle scala_build`. `CMD` is `server/repl/Admin/container_entrypoint.sh`, which **starts the server**. |
 | `docker-compose.yml` | Services `isabelle-pool-server` (builds natively for the host arch — do not pin `platform: linux/amd64`, qemu emulation makes Isabelle 5–20x slower), `prometheus`, `grafana`, `cadvisor`; `env_file: .env`; named volume `isabelle_user_data` → `/root/.isabelle`; `mem_limit: 14g` so the cgroup memory gate bites at a known ceiling. |
 | `.env.example` / `.env` | Every setting with its description and default, generated from the settings models by `python -m deploy.env_example` (never edit it by hand; `tests/repo/test_env_example.py` fails on drift). `.env` is **not** tracked — `./deploy/setup.sh` creates it (with a random `ISABELLE_ADMIN_TOKEN`), or `cp .env.example .env`. Value lines must not carry inline `#` comments: the value would include them, and the start refuses it. |
 | `deploy/setup.sh` | Docker path in one command (`--install-docker`, `--verify`, `--build-heaps "..."`, `--no-build`, `--isabelle-version`; refuses a stale image, checks the container's `isabelle version`); noisy output to `logs/setup.log`. Shares `deploy/lib.sh` (status lines, `run_logged`, `wait_healthz`, `smoke_test`) with `native_setup.sh`. |
@@ -94,7 +96,7 @@ docker compose logs -f isabelle-pool-server    # live server log (also logs/serv
 docker compose up -d prometheus grafana cadvisor   # Grafana :3000 (admin/admin), Prometheus :9090, cAdvisor :8080
 ```
 
-`GET /` returns `service`, `version` (`0.1.0`, `server/app/core/config.py::API.VERSION`), `status` (`healthy`/`degraded`), `gateway_alive`, `active_sessions`, `busy_sessions`, `max_pool_size`, `max_concurrent_sledgehammer`, memory fields, `timestamp`. The admin console is `GET /admin`; the OpenAPI spec is `/openapi.json` (Swagger UI `/docs`).
+`GET /` returns `service`, `version` (the release: `pyproject.toml`'s `version`, read at the start as `server/app/core/config.py::API.VERSION`), `status` (`healthy`/`degraded`), `gateway_alive`, `active_sessions`, `busy_sessions`, `max_pool_size`, `max_concurrent_sledgehammer`, memory fields, `timestamp`. The admin console is `GET /admin`; the OpenAPI spec is `/openapi.json` (Swagger UI `/docs`).
 
 Changing `.env` needs `docker compose up -d --force-recreate isabelle-pool-server`, not a restart.
 
@@ -104,8 +106,9 @@ Prerequisites: Python 3.11+, Isabelle installed and on `PATH` as `isabelle` (no 
 
 ```bash
 python -m venv .venv && source .venv/bin/activate   # or the Isabelle Pool Server conda env
-python -m pip install --upgrade pip
-python -m pip install -e ".[mcp,dev]" -e ./client   # pyproject.toml is the single dependency list
+python -m pip install pip==26.3
+python -m pip install -r pylock.dev.toml            # the lock (Linux x86_64/arm64), as CI installs it
+python -m pip install --no-deps -e . -e ./client    # or, anywhere: pip install -e ".[mcp,dev]" -e ./client
 export PYTHONPATH="$PWD:${PYTHONPATH:-}"
 
 ./server/repl/Admin/init                                   # register the Isabelle component
@@ -267,12 +270,14 @@ mypy | mypy-baseline filter   # mypy against its baseline, mypy-baseline.txt (ma
 pylint server client mcp_servers
 ```
 
-CI (`.github/workflows/ci.yml`, every push and pull request, Python 3.11 and 3.12 on `ubuntu-latest`) runs the dev install, `python -m pytest -q -p no:cacheprovider --ignore=tests/live`, `lint-imports`, `ruff format --check`, `ruff check` and `mypy | mypy-baseline filter`; no Isabelle, no Docker, no secrets. `.pre-commit-config.yaml` holds the fast checks (`lint-imports`, the type check, `tests/repo/`, ruff's `ruff-check` and `ruff-format`, the YAML, TOML, merge-conflict, large-file, trailing-whitespace and end-of-file checks of `pre-commit-hooks`; `ruff-format` and the two whitespace hooks rewrite a file they find wrong), run in the dev install:
+CI (`.github/workflows/ci.yml`, every push and pull request, Python 3.11 and 3.12 on `ubuntu-latest`) installs the lock (`pip install -r pylock.dev.toml`, then `pip install --no-deps -e . -e ./client`) and runs `python -m pytest -q -p no:cacheprovider --ignore=tests/live`, `lint-imports`, `ruff format --check`, `ruff check` and `mypy | mypy-baseline filter`; no Isabelle, no Docker, no secrets. `.pre-commit-config.yaml` holds the fast checks (`lint-imports`, the type check, `tests/repo/`, ruff's `ruff-check` and `ruff-format`, the YAML, TOML, merge-conflict, large-file, trailing-whitespace and end-of-file checks of `pre-commit-hooks`; `ruff-format` and the two whitespace hooks rewrite a file they find wrong), run in the dev install:
 
 ```bash
 pre-commit install            # once per clone
 pre-commit run --all-files    # the whole tree
 ```
+
+**The lock and releases.** `uv.lock` resolves every dependency of `pyproject.toml` (runtime, `mcp`, `dev`) with hashes for Linux x86_64 and aarch64; `pylock.toml` (runtime + `mcp`, the image) and `pylock.dev.toml` (+ `dev`, CI) are its PEP 751 exports, installed by plain pip 26.3. `python -m deploy.lock` regenerates all three from `pyproject.toml` (`--upgrade` for newest versions, `--check` for the test's check); never edit them by hand. The version has one source, `pyproject.toml`'s `version` (`python -m deploy.version` copies it into `client/pyproject.toml`). A release: date its `CHANGELOG.md` section (`## [X.Y.Z] - YYYY-MM-DD`, with its compare link), set the version and run `python -m deploy.version`, commit, `git tag vX.Y.Z`, push the tag; `.github/workflows/release.yml` then creates the GitHub Release with that section as its notes (CLAUDE.md, "Releases").
 
 ## Evaluation / benchmarking workflow
 
@@ -283,7 +288,7 @@ metrics). The experiment write-ups stay here: `docs/experiments/*.md`, indexed b
 ## Deployment notes
 
 - The image is large because it bundles Isabelle (which bundles its own JDK). Keep it lean: no heavy ML frameworks in the runtime deps of `pyproject.toml` unless required (the image installs only those plus the `mcp` extra).
-- The Dockerfile downloads the Isabelle tarball for the build architecture (x86-64 or ARM) and falls back across mirrors, abandoning any mirror under 1 MB/s. Do not pin `platform: linux/amd64` in compose.
+- The Dockerfile builds from `python:3.12-slim` pinned by its digest (the comment says how to update it), installs the Python packages from `pylock.toml`, and downloads the Isabelle tarball for the build architecture (x86-64 or ARM), falling back across mirrors and abandoning any mirror under 1 MB/s; the tarball must have the SHA-256 Isabelle publishes (`deploy/isabelle_checksums.txt`), else the build stops. Do not pin `platform: linux/amd64` in compose.
 - The container entrypoint **starts the server** (`exec python -m server.app.main`) after re-registering components and writing the ML heap cap; `docker compose logs -f isabelle-pool-server` is the live log.
 - `mem_limit: 14g` must stay below the Docker VM's own memory or the cgroup gate goes blind; on smaller machines lower it **and** `ISABELLE_POOL_SIZE`.
 - Logs rotate by size (`ISABELLE_SERVER_MAX_LOG_SIZE_BYTES`, default 10 MB, 5 backups) in `logs/server.log`.
