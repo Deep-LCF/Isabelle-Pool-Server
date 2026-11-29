@@ -169,7 +169,9 @@ proof execution (small-step command execution, big-step theory verification).
   submitted proof); server/app/api/v1/router.py aggregates them; api/v1/deps.py holds the
   `LeasedSession` dependency (lease check + session resolution + log context), the admin-token /
   path-segment guards and the app's session manager and heap pool (`get_session_manager`,
-  `get_heap_pool`); api/v1/serializers.py holds response-shaping helpers. No line cap; files are
+  `get_heap_pool`); api/v1/serializers.py holds response-shaping helpers; api/v1/tags.py the
+  operations' tags (nine, by what a caller does; each route takes its tag where it is declared) and
+  the five categories the API document gives as Redoc's `x-tagGroups`. No line cap; files are
   organised by function (see CLAUDE.md, "Code organisation").
 - server/app/api/v1/schemas/*_models.py - Pydantic models for requests/responses, one module per
   route module (health, session, execution, inspection, positional, checkpoint, automation, fill,
@@ -177,7 +179,9 @@ proof execution (small-step command execution, big-step theory verification).
   shared field descriptions and `FailureAnswer`, the failure body a route's `responses=` names).
   Every route of the API router but `GET /api/v1/memory` declares a `response_model`; one whose
   answers `json.dumps` writes names `answers.JSON_DUMPS` as its `response_class`, so the model does
-  not change a byte of them
+  not change a byte of them. The fill job's models type its words (`fill_models.py`: the rows,
+  leaves, steps, final check and lemma verdicts; `tests/api/test_fill_words.py` ties each list to
+  the fill code)
 - server/app/sessions/session_manager.py - Session pool lifecycle and lease management (the sessions
   in an OrderedDict); which idle sessions a create or the relief closes is the relief's choice
   (`memory/memory_plan.py`, largest RSS first, one at a time; docs/MEMORY.md)
@@ -362,6 +366,7 @@ repo_root/
 │       ├── static/admin.html      # the admin console
 │       ├── api/v1/                # the HTTP layer: router.py (routes/*.py, one module per concern, in order),
 │       │                          #   deps.py (+ the app's manager and heap pool), serializers.py, answers.py, outcomes.py,
+│       │                          #   tags.py (the operations' tags and categories),
 │       │                          #   schemas/ (one *_models.py per route module, field_validators.py, answer_fields.py)
 │       ├── core/
 │       │   ├── config.py          # the settings models (pydantic-settings), read once at the start
