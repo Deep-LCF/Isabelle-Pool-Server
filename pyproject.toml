@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "isabelle-pool-server"
 version = "0.1.0"
 description = "Isabelle as a managed, concurrent service: a pool of warm prover sessions behind a REST API, with leases, memory-aware admission, metrics, and MCP servers for LLM agents."
+requires-python = ">=3.10"
 # Runtime deps of the server — the single source of truth (the Dockerfile
 # installs exactly these plus the `mcp` extra). fastapi[standard] already
 # brings uvicorn, httpx and watchfiles. The async client is a separate

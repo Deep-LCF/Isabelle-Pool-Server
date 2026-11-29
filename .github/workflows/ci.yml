@@ -1,0 +1,41 @@
+# The unit suite and the import rules on every push and pull request (CLAUDE.md, "Building &
+# Testing"). No Isabelle, no Docker, no secrets: the unit suite fakes the backend, and the tests
+# that read /proc run natively on the Linux runner. The live layer (tests/live/) stays local.
+# The same fast checks run before a commit through .pre-commit-config.yaml.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: unit suite and import rules (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Each Python reports its own result: one failure does not cancel the others.
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            client/pyproject.toml
+      - name: Install the server, the MCP and dev extras, and the client
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[mcp,dev]" -e ./client
+      - name: Unit suite
+        run: python -m pytest -q -p no:cacheprovider --ignore=tests/live
+      - name: Import rules
+        run: lint-imports
+      # The format check and the type check come here, each a step of its own, when they exist.
