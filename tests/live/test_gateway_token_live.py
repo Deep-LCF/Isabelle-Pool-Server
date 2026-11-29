@@ -34,7 +34,8 @@ def test_only_the_token_opens_the_gateway(own_gateway: Callable[..., Any]) -> No
     with pytest.raises(Exception) as wrong:
         _alive(port, "not-the-token")
     print(
-        f"\nno token -> {type(no_token.value).__name__}; wrong token -> {type(wrong.value).__name__}"
+        f"\nno token -> {type(no_token.value).__name__}; "
+        f"wrong token -> {type(wrong.value).__name__}"
     )
     args = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True, check=True).stdout
     assert token not in args

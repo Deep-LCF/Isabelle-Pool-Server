@@ -110,8 +110,8 @@ def test_build_patch_ascii_and_indent():
     )
     assert bad == []
     assert (
-        out
-        == 'lemma a1: "rev (rev xs) = xs" by auto\nlemma a4: "P"\n  apply (rule conjI)\n  apply satx\n  apply presburger\n  done\n'
+        out == 'lemma a1: "rev (rev xs) = xs" by auto\nlemma a4: "P"\n'
+        "  apply (rule conjI)\n  apply satx\n  apply presburger\n  done\n"
     )
 
 
@@ -358,8 +358,8 @@ def test_job_fills_one_and_two_subgoals_and_skips_after_failure():
     assert [r["outcome"] for r in body["results"]] == ["proved", "proved", "none"]
     assert body["results"][1]["method"] == "apply satx\napply presburger\ndone"
     assert (
-        body["patched_text"]
-        == 'lemma a1: "A" by auto\nlemma a4: "B"\n  apply (rule conjI)\n  apply satx\n  apply presburger\n  done\nlemma a2: "C" sorry\n'
+        body["patched_text"] == 'lemma a1: "A" by auto\nlemma a4: "B"\n'
+        '  apply (rule conjI)\n  apply satx\n  apply presburger\n  done\nlemma a2: "C" sorry\n'
     )
     assert s.calls[0][3] == 1  # max_proofs=1
     assert mgr.slots.running == 0 and body["eta_s"] == {"worst": 0.0, "typical": 0.0}

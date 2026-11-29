@@ -1,5 +1,5 @@
-"""The request models refuse what they cannot run (``api/v1/schemas``): an empty chunk, a timeout out
-of bounds, a crafted field or theory name."""
+"""The request models refuse what they cannot run (``api/v1/schemas``): an empty chunk, a timeout
+out of bounds, a crafted field or theory name."""
 
 from __future__ import annotations
 
@@ -49,8 +49,8 @@ def test_g36_a_timeout_must_be_positive() -> None:
 
 # SRV-27 (round 3, U3 = S3f's first commit; EVAL_S3F R0): big-step validates `field` and
 # `theory_name` before it writes anything (no ROOT since round 7b: each is one argument of
-# Isabelle's process_theories, tests/test_build_tools.py). Live, before: two crafted `field` values made
-# `ips_build` exit 0 on `lemma "False"` (an injected `quick_and_dirty` with `sorry`, an
+# Isabelle's process_theories, tests/test_build_tools.py). Live, before: two crafted `field` values
+# made `ips_build` exit 0 on `lemma "False"` (an injected `quick_and_dirty` with `sorry`, an
 # injected `skip_proofs` with `by simp`), and `theory_name="../escaped_probe"` wrote outside
 # the temporary directory (EVAL_S3F.md §4.4-4.5).
 

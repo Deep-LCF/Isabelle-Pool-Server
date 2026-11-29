@@ -116,8 +116,8 @@ def test_a_kill_while_the_count_rose_answers_memory_pressure_as_before(
 
 
 def test_a_kill_while_the_count_stayed_answers_build_killed(
-    api: Any,
-    counted_build: Any,  # noqa: F811
+    api: Any,  # noqa: F811
+    counted_build: Any,
     tmp_path: Any,
 ) -> None:
     counted_build["rc"], counted_build["err"] = 137, b"Foo FAILED\n"
@@ -135,8 +135,8 @@ def test_a_kill_while_the_count_stayed_answers_build_killed(
 
 
 def test_a_kill_with_an_unreadable_count_answers_build_killed(
-    api: Any,
-    counted_build: Any,  # noqa: F811
+    api: Any,  # noqa: F811
+    counted_build: Any,
     tmp_path: Any,
 ) -> None:
     counted_build["rc"] = -9
@@ -147,8 +147,8 @@ def test_a_kill_with_an_unreadable_count_answers_build_killed(
 
 
 def test_a_kill_with_no_count_reader_answers_build_killed(
-    api: Any,
-    fake_build: Any,  # noqa: F811
+    api: Any,  # noqa: F811
+    fake_build: Any,
     tmp_path: Any,
 ) -> None:
     fake_build["rc"] = 137
@@ -158,8 +158,8 @@ def test_a_kill_with_no_count_reader_answers_build_killed(
 
 
 def test_a_count_reader_that_raises_is_no_count(
-    api: Any,
-    fake_build: Any,  # noqa: F811
+    api: Any,  # noqa: F811
+    fake_build: Any,
     tmp_path: Any,
 ) -> None:
     fake_build["rc"] = 137
@@ -182,9 +182,9 @@ def test_a_count_reader_that_raises_is_no_count(
     ids=["failed_proof", "own_heap_cap"],
 )
 def test_a_build_not_killed_answers_as_before(
-    api: Any,
+    api: Any,  # noqa: F811
     counted_build: Any,
-    tmp_path: Any,  # noqa: F811
+    tmp_path: Any,
     rc: int,
     err: bytes,
 ) -> None:
@@ -197,8 +197,8 @@ def test_a_build_not_killed_answers_as_before(
 
 
 def test_a_build_that_succeeds_reads_the_count_once(
-    api: Any,
-    counted_build: Any,  # noqa: F811
+    api: Any,  # noqa: F811
+    counted_build: Any,
     tmp_path: Any,
 ) -> None:
     r = _post(api(_with_counts(tmp_path, counted_build, [5])))

@@ -1,6 +1,6 @@
-"""The MCP servers' advice from the server's memory facts (``mcp_servers/common/memory_advice.py``) and
-the tool guard: what to release, what the server can reclaim, what to tell the user, and the words
-for a killed build."""
+"""The MCP servers' advice from the server's memory facts (``mcp_servers/common/memory_advice.py``)
+and the tool guard: what to release, what the server can reclaim, what to tell the user, and the
+words for a killed build."""
 
 from __future__ import annotations
 
@@ -362,9 +362,9 @@ def test_others_summary_counts_running_sledgehammers():
 
 
 # Both MCP servers word the server's 503 ``build_killed`` (a theory build killed by signal 9 whose
-# sender the server cannot tell, ``docs/MEMORY.md`` §7): the fields pass through, and the advice says
-# it of the build (no session, no session's prover), claims no memory, and leaves the retry to the
-# caller (``retry: unknown``).
+# sender the server cannot tell, ``docs/MEMORY.md`` §7): the fields pass through, and the advice
+# says it of the build (no session, no session's prover), claims no memory, and leaves the retry to
+# the caller (``retry: unknown``).
 
 CLAIMS = (
     "ran out of memory",
@@ -398,9 +398,9 @@ def _as_error(r: Any) -> httpx.HTTPStatusError:
 
 @pytest.mark.parametrize("tools", [STEPWISE_TOOLS, LSP_TOOLS], ids=["stepwise", "lsp"])
 def test_both_mcp_servers_advise_a_killed_build(
-    api: Any,
-    fake_build: Any,
-    tmp_path: Any,  # noqa: F811
+    api: Any,  # noqa: F811
+    fake_build: Any,  # noqa: F811
+    tmp_path: Any,
     tools: ToolNames,
 ) -> None:
     r = _killed_body(api, fake_build, tmp_path)
@@ -421,8 +421,8 @@ def test_both_mcp_servers_advise_a_killed_build(
 
 
 def test_a_build_killed_while_the_count_rose_keeps_the_memory_advice(
-    api: Any,  # noqa: F811
-    fake_build: Any,
+    api: Any,
+    fake_build: Any,  # noqa: F811
     tmp_path: Any,
 ) -> None:
     """The memory 503 of a build killed while the count rose is worded as before: the container's

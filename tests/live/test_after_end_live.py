@@ -23,7 +23,8 @@ def test_step_and_verify_chunk_answer_at_once_after_end(api: Api) -> None:
         diag = s.post("diagnostic", {"command": "thm refl"})
         after = s.get("source").text
     print(
-        f"\nstep {step_s:.1f} s: {step.text[:160]}\nverify_chunk {chunk_s:.1f} s: {chunk.text[:160]}"
+        f"\nstep {step_s:.1f} s: {step.text[:160]}"
+        f"\nverify_chunk {chunk_s:.1f} s: {chunk.text[:160]}"
     )
     assert diag.status_code == 200 and before == after
     assert step_s < 3 and "already ended" in step.text, (step_s, step.text[:300])

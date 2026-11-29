@@ -5,11 +5,11 @@ local container recreated with a lowered memory limit (about 4–5 GB). Its driv
 ``tests/live/pressure.sh``, beside this module: it recreates the container with
 ``tests/live/compose_pressure.yml``, runs this module, and restores the normal container on every
 exit. At that limit the override also lowers ``ISABELLE_MEMORY_PRESSURE_THRESHOLD`` (70 %) and the
-driver caps the gateway JVM's heap (1 GB) for the test only: at 85 % of 5 GB the room above the threshold is
-less than one session's start, and the launcher's 4 GB JVM heap alone fills the container, so the
-kernel, not the server, would decide (runs 1–3, 2026-11-25; ``docs/MEMORY.md`` §4, §13). One server,
-HOL sessions only, no build, no solver; permissive (it grows memory with ML in the text). It checks
-the design's claims on a real Isabelle2026 prover and a real cgroup:
+driver caps the gateway JVM's heap (1 GB) for the test only: at 85 % of 5 GB the room above the
+threshold is less than one session's start, and the launcher's 4 GB JVM heap alone fills the
+container, so the kernel, not the server, would decide (runs 1–3, 2026-11-25; ``docs/MEMORY.md`` §4,
+§13). One server, HOL sessions only, no build, no solver; permissive (it grows memory with ML in the
+text). It checks the design's claims on a real Isabelle2026 prover and a real cgroup:
 
 - P1, P2: a create is refused on the reading alone (503 ``memory_pressure``, no prover started),
   and creates run one at a time, so of two creates at once near the threshold the second's reading
@@ -185,7 +185,7 @@ def test_p6_a_held_idle_session_keeps_its_heap_without_a_gc_request(api: Api) ->
         assert fresh["heap_mb"] is not None and after["heap_mb"] is not None  # heap from the start
 
 
-# --- P5: the kernel ranking ------------------------------------------------------------------------
+# --- P5: the kernel ranking -----------------------------------------------------------------------
 
 
 def _adj(pid: int) -> Optional[int]:
@@ -323,7 +323,7 @@ def test_p2_creates_run_one_at_a_time_so_the_second_reads_the_first(api: Api) ->
         _close_all(api, opened)
 
 
-# --- P3: the sweep's relief at critical ------------------------------------------------------------
+# --- P3: the sweep's relief at critical -----------------------------------------------------------
 
 
 def test_p3_the_sweep_closes_idle_sessions_one_at_a_time_while_critical(api: Api) -> None:

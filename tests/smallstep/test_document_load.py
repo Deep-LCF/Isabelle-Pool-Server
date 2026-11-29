@@ -403,8 +403,9 @@ def test_g21_a_load_whose_reset_fails_discards_the_session() -> None:
 
 
 # The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
-# per finding, each failing before its fix. Live counterparts: tests/live/test_full_operation_live.py.
-# The evaluation side (F6, and G5's tests of F6 and F7) is in the evaluation repository.
+# per finding, each failing before its fix. Live counterparts:
+# tests/live/test_full_operation_live.py. The evaluation side (F6, and G5's tests of F6 and F7) is
+# in the evaluation repository.
 
 # ----- F14: enter_theory with imports on a theory that already holds text -------------------------
 

@@ -4,7 +4,8 @@
 lines, in their order, are the ML files every session loads. The sorry check's harness
 (``run_in_container.sh``) stages its base theory from it as the server writes the default theory
 (``ThyInit.generate_thy_file`` with ``DEFAULT_THEORY`` and ``DEFAULT_IMPORTS``), and the record's
-pin (``tests/test_sorry_check_record.py``) covers that theory and the same ML files, in the same order.
+pin (``tests/test_sorry_check_record.py``) covers that theory and the same ML files, in the same
+order.
 
     python3 tests/ml_harness/ml_template.py stage DIR
 

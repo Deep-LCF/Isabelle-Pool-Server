@@ -154,12 +154,12 @@ def test_c1_max_total_s_before_the_load() -> None:
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
         job = clock.sync(
-            tir._start(
+            tir._start(  # pylint: disable=protected-access
                 mgr,
                 sess,
                 tir.THREE,
                 tir.THREE_CMDS,
-                try0_s=1,  # pylint: disable=protected-access
+                try0_s=1,
                 max_total_s=0.5,
             )
         )
@@ -172,7 +172,8 @@ def test_c1_max_total_s_before_the_load() -> None:
 
 
 def test_c1_the_final_load_s_own_memory_error_below_critical() -> None:
-    """A prover at its own cap (the tier ok): the job ended by itself; its check says memory_error."""
+    """A prover at its own cap (the tier ok): the job ended by itself; its check says
+    memory_error."""
     sess = _OomSess(
         {(0, "by simp"): _ans(), (2, "using a by simp"): _ans()},
         probes={0: dict(tir.ATOM, try0="by simp"), 2: tir.ATOM, 4: tir.ATOM},
@@ -431,9 +432,10 @@ def test_c1_the_reaper_says_reap() -> None:
 
 # The fill job's Lows of the fifth fix round (A4): FILL6-2, FILL6-3, FILL6-4, RV6-2
 # (``claude-work/2026-11-24-review-round2-fixes4/FILL.md``; scratch tests
-# ``r6audit_FILL/test_fill_r6.py``, inverted here). The test gaps A2-m3, A2-m5, A5-m3, A6-m1 went with
-# the final re-read and the waiting state (design A of the replacement round, owner 2026-11-24);
-# A2-m5's rule (the load loads the plan's text) is ``tests/test_round2_fixes4_a2.py``'s.
+# ``r6audit_FILL/test_fill_r6.py``, inverted here). The test gaps A2-m3, A2-m5, A5-m3, A6-m1 went
+# with the final re-read and the waiting state (design A of the replacement round, owner
+# 2026-11-24); A2-m5's rule (the load loads the plan's text) is
+# ``tests/test_round2_fixes4_a2.py``'s.
 
 NONE = {"found": True, "subgoals": 1, "results": ["No proof found"]}
 
@@ -479,7 +481,7 @@ def test_fill6_2_control_a_row_not_proved_after_a_proof_was_found_still_masks_it
         )
 
 
-# --- FILL6-3: a poisoned job's own discard closes the job ------------------------------------------
+# --- FILL6-3: a poisoned job's own discard closes the job -----------------------------------------
 
 
 def test_fill6_3_a_poisoned_jobs_own_discard_closes_the_job(monkeypatch: Any) -> None:
@@ -712,8 +714,9 @@ def test_g19_a_cancelled_job_stays_cancelled() -> None:
 
 
 # The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
-# per finding, each failing before its fix. Live counterparts: tests/live/test_full_operation_live.py.
-# The evaluation side (F6, and G5's tests of F6 and F7) is in the evaluation repository.
+# per finding, each failing before its fix. Live counterparts:
+# tests/live/test_full_operation_live.py. The evaluation side (F6, and G5's tests of F6 and F7) is
+# in the evaluation repository.
 
 _CMDS = [_cmd(2, "lemma", 1), _cmd(4, "sorry", 1, col=12)]
 

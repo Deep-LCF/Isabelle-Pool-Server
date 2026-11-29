@@ -253,11 +253,8 @@ def _manager(p: Optional[Prover] = None) -> SessionManager:
     sm = SessionManager()
     sm.memory_management_enabled = False
     sm.memory_policy.memory_facts = lambda *a, **k: dict(FACTS)  # type: ignore[method-assign]  # tier warning
-    sm.memory.oom_kills = (
-        (lambda: p.oom_count)
-        if p is not None and p.ev.oom
-        # type: ignore[method-assign]
-        else (lambda: None)
+    sm.memory.oom_kills = (  # type: ignore[method-assign]
+        (lambda: p.oom_count) if p is not None and p.ev.oom else (lambda: None)
     )
     return sm
 

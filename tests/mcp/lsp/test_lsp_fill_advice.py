@@ -1,5 +1,5 @@
-"""The LSP MCP's fill advice (``mcp_servers/lsp/fill_advice.py``): it reads the server's fields, never
-a phrase of ``reason`` or ``error``, and words each end, cause and verdict."""
+"""The LSP MCP's fill advice (``mcp_servers/lsp/fill_advice.py``): it reads the server's fields,
+never a phrase of ``reason`` or ``error``, and words each end, cause and verdict."""
 
 from __future__ import annotations
 
@@ -35,8 +35,8 @@ def test_the_lsp_advice_names_the_sorry_lemmas():
             "outcome": RESTS,
             "method": None,
             "rests_on": ["m2_false"],
-            "reason": "sledgehammer found a proof (using m2_false by auto) that rests on m2_false, which "
-            "still contains sorry; it is not used",
+            "reason": "sledgehammer found a proof (using m2_false by auto) that rests on "
+            "m2_false, which still contains sorry; it is not used",
         },
         {
             "index": 12,
@@ -67,9 +67,9 @@ def test_the_lsp_advice_names_the_sorry_lemmas():
 # The follow-up round to the isolation and results round (reviewer's brief 2026-11-20,
 # ``BUILDER_BRIEF_ISOLATION_ROUND2.md``), Part C: the fill job's time limit and status. The tests
 # are the reviewer's scratch tests (``reaudit_FILL/test_fill_reaudit.py``) with their assertions
-# inverted, plus the pins of FILL-9; the fakes are the previous round's (``tests/test_isolation_round.py``,
-# B5 section: ``FillJobs`` with the real tier-aware slots, a fake session that answers from
-# tables). No Isabelle, no server.
+# inverted, plus the pins of FILL-9; the fakes are the previous round's
+# (``tests/test_isolation_round.py``, B5 section: ``FillJobs`` with the real tier-aware slots, a
+# fake session that answers from tables). No Isabelle, no server.
 
 
 def test_c2_the_lsp_advises_calling_again_for_work_the_budget_cut() -> None:
@@ -89,7 +89,9 @@ def test_c2_the_lsp_advises_calling_again_for_work_the_budget_cut() -> None:
                 "outcome": "none",
                 "method": None,
                 "stage": "split",
-                "reason": "split into 2 leaves: 1 tried, none proved; 1 not tried (max_total_s ran out)",
+                "reason": (
+                    "split into 2 leaves: 1 tried, none proved; 1 not tried (max_total_s ran out)"
+                ),
                 **tried,
                 "cut_by": "max_total_s",
             },  # the field the LSP reads, not the reason's words
@@ -108,7 +110,7 @@ def test_c2_the_lsp_advises_calling_again_for_work_the_budget_cut() -> None:
 # oracle), RMVREC9-1 / FILL9-3 (D2's advice against a statement's names). Each test failed first;
 # the reviewers' scratch tests (``SP/r9audit_FILL/``, ``SP/r9audit_RMVREC/``) inverted.
 
-# ---- ENDMCP9-1: a lemma proved on another oracle is told so ----------------------------------------
+# ---- ENDMCP9-1: a lemma proved on another oracle is told so --------------------------------------
 
 
 def test_endmcp9_1_a_lemma_proved_on_eval_is_named_with_its_oracle() -> None:
@@ -153,7 +155,7 @@ def test_endmcp9_1_the_fill_tool_text_does_not_say_no_oracle() -> None:
     assert "no sorry and no oracle in its record" not in src, "the description contradicts D3"
 
 
-# ---- RMVREC9-1 / FILL9-3: D2's advice against each name a statement binds ---------------------------
+# ---- RMVREC9-1 / FILL9-3: D2's advice against each name a statement binds ------------------------
 
 
 def test_rmvrec9_1_a_row_resting_on_one_name_of_a_proved_statement_is_told_call_again() -> None:
@@ -177,7 +179,7 @@ def test_fill9_3_a_name_no_lemma_verdict_names_is_not_told_it_still_holds_sorry_
     assert no_lemmas and "submitted text" in no_lemmas[0]
 
 
-# ---- CLOSE-5: D2's advice for a split leaf -----------------------------------------------------------
+# ---- CLOSE-5: D2's advice for a split leaf -------------------------------------------------------
 
 
 def test_close5_a_split_leaf_resting_on_a_target_this_job_proved_gets_the_d2_line() -> None:

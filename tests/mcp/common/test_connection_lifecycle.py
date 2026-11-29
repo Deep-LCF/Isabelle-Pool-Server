@@ -112,10 +112,10 @@ def test_m7_lsp_a_collected_session_object_leaves_no_record(tmp_path, lsp):
         "released",
         fake.released,
         "bindings",
-        len(pool._bindings),
+        len(pool._bindings),  # pylint: disable=protected-access
         "registry",
         pool.registry.all(),
-    )  # pylint: disable=protected-access
+    )
     assert opened["synced"] is True
     assert collected is True  # no structure of the pool kept the session object alive
     assert released is True  # released as on_end would

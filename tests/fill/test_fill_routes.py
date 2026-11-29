@@ -310,10 +310,10 @@ def _real_manager_with_job():
         task_group="default",
     )
     sess.acquire_lease("lease-1")
-    sess.fill_queries.sledgehammer_at_command = lambda *a, **k: (
+    sess.fill_queries.sledgehammer_at_command = lambda *a, **k: (  # type: ignore[method-assign]
         __import__("time").sleep(0.3)
         or {"found": True, "subgoals": 1, "results": ["Try this: by simp (1 ms)"]}
-    )  # type: ignore[method-assign]
+    )
     with sm._lock:
         sm._lru[sess.session_id] = sess
     return sm, sess
@@ -530,8 +530,9 @@ def test_registry_pruned_when_the_session_closes():
 
 
 # The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
-# per finding, each failing before its fix. Live counterparts: tests/live/test_full_operation_live.py.
-# The evaluation side (F6, and G5's tests of F6 and F7) is in the evaluation repository.
+# per finding, each failing before its fix. Live counterparts:
+# tests/live/test_full_operation_live.py. The evaluation side (F6, and G5's tests of F6 and F7) is
+# in the evaluation repository.
 
 # ----- F12: a load's answer says what the load left, also without a report ----------------------
 

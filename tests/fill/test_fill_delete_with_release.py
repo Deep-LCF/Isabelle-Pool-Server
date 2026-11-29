@@ -4,9 +4,9 @@ the fifth re-audit's FILLEND7-2, a regression of the fifth round's C2).
 The owner's Q7 lets a release or a close wait for the end a DELETE runs. The DELETE then hopped to a
 thread (``_gone``) before it read the job, and in that hop the waiting release forgot the job: the
 DELETE answered ``{"cancelled": true, "status": "none"}`` (after a close, a 404 with no record). The
-reviewer's ``test_u4…`` (``r7audit_FILLEND/test_r7_fillend.py``), inverted here. Now the DELETE reads
-the job's body before the hop: a release leaves it the body to answer; a close makes it the 404's
-``fill_job``, whose document no longer holds ``patched_text`` (the session is gone).
+reviewer's ``test_u4…`` (``r7audit_FILLEND/test_r7_fillend.py``), inverted here. Now the DELETE
+reads the job's body before the hop: a release leaves it the body to answer; a close makes it the
+404's ``fill_job``, whose document no longer holds ``patched_text`` (the session is gone).
 """
 
 from __future__ import annotations

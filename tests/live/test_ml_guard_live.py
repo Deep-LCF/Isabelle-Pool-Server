@@ -17,11 +17,21 @@ def api(strict_api: Api) -> Api:
 # The texts that ran ML on 2026-11-15 before the fix (harmless markers; claude-work round-2
 # s3e_census_probe.json), plus the builder's original tactic probe.
 ROUTES = {
-    "tactic": 'lemma t: "True"\n  apply (tactic \\<open>(warning "ips-live"; all_tac)\\<close>)\n  by simp',
-    "raw_tactic": 'lemma c1: "True"\n  apply (raw_tactic \\<open>(warning "ips-live"; all_tac)\\<close>)\n  by simp',
+    "tactic": (
+        'lemma t: "True"\n'
+        '  apply (tactic \\<open>(warning "ips-live"; all_tac)\\<close>)\n  by simp'
+    ),
+    "raw_tactic": (
+        'lemma c1: "True"\n'
+        '  apply (raw_tactic \\<open>(warning "ips-live"; all_tac)\\<close>)\n  by simp'
+    ),
     "antiq_ML": 'text \\<open>@{ML \\<open>()); val _ = warning "ips-live"; (()\\<close>}\\<close>',
-    "antiq_escaped": 'text \\<open>@{"\\077L" \\<open>()); val _ = warning "ips-live"; (()\\<close>}\\<close>',
-    "antiq_string_escape": 'text "\\064{ML \\<open>()); val _ = warning \\"ips-live\\"; (()\\<close>}"',
+    "antiq_escaped": (
+        'text \\<open>@{"\\077L" \\<open>()); val _ = warning "ips-live"; (()\\<close>}\\<close>'
+    ),
+    "antiq_string_escape": (
+        'text "\\064{ML \\<open>()); val _ = warning \\"ips-live\\"; (()\\<close>}"'
+    ),
     "antiq_in_comment": (
         'lemma c2: "True" \\<comment> \\<open>@{ML \\<open>()); val _ = warning "ips-live"; '
         "(()\\<close>}\\<close>\n  by simp"

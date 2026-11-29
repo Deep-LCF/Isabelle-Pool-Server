@@ -29,7 +29,8 @@ TEXT = "\n".join(
         'lemma p2: "rev (rev [a::nat]) = [a] & True"',
         "proof -",
         '  have h2: "rev (rev [a::nat]) = [a]" sorry',  # 9: try0 proves it
-        "  show ?thesis using h2 sorry",  # 10: try0's proof uses the chained h2: the job's own proof
+        "  show ?thesis using h2 sorry",  # 10: try0's proof uses the chained h2: the job's
+        #                                       own proof
         "qed",
         'lemma p3: "g (4::nat) = 0 & True"',
         "proof -",
@@ -126,7 +127,8 @@ INSTANCE_TEXT = "\n".join(
         "end",
         "instance foo :: ab_semigroup_add sorry",  # 7: false: x + y = x is not commutative
         "declare add.commute [simp]",
-        'lemma ti: "(x::foo) + y = y + x" sorry',  # 9: try0's simp proves it, from the instance only
+        'lemma ti: "(x::foo) + y = y + x" sorry',  # 9: try0's simp proves it, from the instance
+        #                                                only
         "end",
     ]
 )

@@ -31,7 +31,9 @@ ROUTES: Dict[str, str] = {
     "antiq_ML_def": f'text {OC}@{{ML_def {OC}0); val _ = warning "ips-r3-live"; (0{CC}}}{CC}',
     "antiq_ML_ref": f'text {OC}@{{ML_ref {OC}0); val _ = warning "ips-r3-live"; (0{CC}}}{CC}',
     "antiq_define_ML_type": f"text {OC}@{{define_ML_type {OC}int{CC}}}{CC}",
-    "antiq_control_ML_def": f'text {OC}\\<^ML_def>{OC}0); val _ = warning "ips-r3-live"; (0{CC}{CC}',
+    "antiq_control_ML_def": (
+        f'text {OC}\\<^ML_def>{OC}0); val _ = warning "ips-r3-live"; (0{CC}{CC}'
+    ),
     # IR-3: an escaped back-quote does not end an alt-string
     "backquote_escape": "lemma `\\`(*` ML " + OC + 'warning "ips-r3-live"' + CC,
     # IR-15: @{lemma} runs its method inside document text

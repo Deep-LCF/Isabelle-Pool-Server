@@ -197,8 +197,10 @@ def test_f6_m2d_a_failed_load_whose_prover_printed_the_line_is_a_memory_error(ap
 
 
 def test_f6_m2e_a_chunk_whose_prover_died_after_the_line_is_a_memory_error(
-    api, tmp_path, monkeypatch
-):  # noqa: F811
+    api,
+    tmp_path,
+    monkeypatch,  # noqa: F811
+):
     s, _other, mgr = _two_clients("ok")
     _dead_prover(s, tmp_path, monkeypatch)
     _with_store_line(s, "Failed to recover - exiting")
@@ -208,8 +210,10 @@ def test_f6_m2e_a_chunk_whose_prover_died_after_the_line_is_a_memory_error(
 
 
 def test_f6_m2f_a_load_whose_prover_died_after_the_line_is_a_memory_error(
-    api, tmp_path, monkeypatch
-):  # noqa: F811
+    api,
+    tmp_path,
+    monkeypatch,  # noqa: F811
+):
     s, _other, mgr = _two_clients("ok")
     _dead_prover(s, tmp_path, monkeypatch)
     _with_store_line(s, "Failed to recover - exiting")

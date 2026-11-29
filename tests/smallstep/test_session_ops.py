@@ -143,8 +143,9 @@ def test_a_failing_operation_releases_the_lock():
 
 
 def test_a_route_answers_409_session_busy_while_another_operation_holds_the_session(
-    api, monkeypatch
-):  # noqa: F811
+    api,
+    monkeypatch,  # noqa: F811
+):
     sess = _session()
     ran: List[str] = []
     sess.execute_command = lambda *a, **k: ran.append("ran")  # type: ignore[method-assign]

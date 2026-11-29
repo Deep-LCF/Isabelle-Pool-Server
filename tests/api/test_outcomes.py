@@ -196,8 +196,8 @@ def test_cr3_a_restore_that_applied_still_answers_success(api) -> None:  # noqa:
 
 @pytest.mark.parametrize("timed_out, retry", [(False, "change_input"), (True, "larger_timeout")])
 def test_cr3_a_failed_diagnostic_says_nothing_changed_and_what_helps(
-    api,
-    timed_out: bool,  # noqa: F811
+    api,  # noqa: F811
+    timed_out: bool,
     retry: str,
 ) -> None:
     sess = _session()

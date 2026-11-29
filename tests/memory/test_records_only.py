@@ -258,10 +258,10 @@ def test_a_steps_memory_error_is_not_split_nor_retried_as_isar():
     async def go() -> Any:
         mgr = _CriticalGone()
         _register(mgr, sess)
-        job = tir._start(
+        job = tir._start(  # pylint: disable=protected-access
             mgr,
             sess,
-            'lemma c: "C & D" sorry\n',  # pylint: disable=protected-access
+            'lemma c: "C & D" sorry\n',
             [tir._cmd(0, "lemma", 1), tir._cmd(1, "sorry", 1, 18)],  # pylint: disable=protected-access
             split=True,
             isar=True,

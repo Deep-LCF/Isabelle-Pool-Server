@@ -140,12 +140,12 @@ def test_r4_no_final_load_starts_after_max_total_s() -> None:
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
         job = clock.sync(
-            tir._start(
+            tir._start(  # pylint: disable=protected-access
                 mgr,
                 sess,
                 tir.THREE,
                 tir.THREE_CMDS,
-                try0_s=1,  # pylint: disable=protected-access
+                try0_s=1,
                 max_total_s=0.5,
             )
         )
@@ -174,12 +174,12 @@ def test_a4_the_eta_counts_the_final_check_and_no_step_during_it() -> None:
 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
-        job = tir._start(
+        job = tir._start(  # pylint: disable=protected-access
             mgr,
             sess,
             tir.THREE,
             tir.THREE_CMDS,
-            try0_s=1,  # pylint: disable=protected-access
+            try0_s=1,
             first_load_s=2.0,
         )
         before = job.eta(0.0)  # nothing ran yet: the steps, and a check of no row yet

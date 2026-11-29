@@ -25,12 +25,12 @@ from server.app.gateway.backend_waits import POISONED_TEXT
 from server.app.sessions import sweep
 from server.app.sessions.session_class import MemoryAwareSession
 from server.app.sessions.session_manager import SessionManager
-from tests.memory.test_memory_api import (
+from tests.memory.test_memory_api import (  # pylint: disable=unused-import
     LEASE,
     SID,
     _Backend,
     _Manager,
-    api,  # noqa: F401  pylint: disable=unused-import
+    api,  # noqa: F401
 )
 
 CLEAN = SimpleNamespace(

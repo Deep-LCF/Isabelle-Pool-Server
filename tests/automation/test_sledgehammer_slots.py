@@ -1,5 +1,5 @@
-"""The server-wide Sledgehammer slots (``automation/sledgehammer_slots.py``): a fixed count, the waits
-and their deadlines."""
+"""The server-wide Sledgehammer slots (``automation/sledgehammer_slots.py``): a fixed count, the
+waits and their deadlines."""
 
 from __future__ import annotations
 

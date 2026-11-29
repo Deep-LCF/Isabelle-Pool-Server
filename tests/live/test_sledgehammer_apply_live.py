@@ -29,7 +29,8 @@ def test_a2_an_apply_suggestion_on_two_subgoals_is_checked(api: Api) -> None:
         assert s.command("apply (rule conjI)").get("success") is True
         clean = s.sledgehammer(timeout_s=10).json()
         print(
-            f"\nclean: outcome={clean.get('outcome')} method={clean.get('method')!r} retry={clean.get('retry')}"
+            f"\nclean: outcome={clean.get('outcome')} method={clean.get('method')!r} "
+            f"retry={clean.get('retry')}"
         )
         assert clean["success"] is True and clean["outcome"] == "proved", clean
         assert str(clean["method"]).startswith("apply"), clean
@@ -43,7 +44,8 @@ def test_a2_an_apply_suggestion_on_two_subgoals_is_checked(api: Api) -> None:
         assert s.command("apply (rule conjI)").get("success") is True
         resting = s.sledgehammer(timeout_s=10).json()
         print(
-            f"resting: outcome={resting.get('outcome')} rests_on_sorry={resting.get('rests_on_sorry')} "
+            f"resting: outcome={resting.get('outcome')} "
+            f"rests_on_sorry={resting.get('rests_on_sorry')} "
             f"retry={resting.get('retry')}"
         )
         assert resting["success"] is False and resting["outcome"] == "rests_on_sorry", resting

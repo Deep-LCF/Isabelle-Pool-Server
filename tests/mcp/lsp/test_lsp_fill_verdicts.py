@@ -544,8 +544,8 @@ def test_a5_the_lsp_tool_returns_the_lemma_verdicts(tmp_path):
 
 
 # The seventh round, MCP side (owner D2, 2026-11-24): a row whose proof rests on a lemma this job
-# proved (its hole filled, its verdict `proved` after the final load) is told so: the next job can use
-# it. A lemma still resting on sorry keeps "prove those first".
+# proved (its hole filled, its verdict `proved` after the final load) is told so: the next job can
+# use it. A lemma still resting on sorry keeps "prove those first".
 
 
 def test_a_row_resting_on_a_lemma_this_job_proved_is_told_to_call_again():
@@ -592,7 +592,7 @@ def test_both_kinds_in_one_job_get_both_lines():
     assert "this job proved x" in text and "bad, which still contain(s) sorry" in text
 
 
-# ---- item 10, MCPREC8-10: two key lines with no test that failed -------------------------------------
+# ---- item 10, MCPREC8-10: two key lines with no test that failed ---------------------------------
 
 
 def test_a_memory_ended_job_with_lemmas_null_has_one_memory_line() -> None:
@@ -624,7 +624,8 @@ def test_a_clean_suggestion_that_begins_as_a_resting_one_stays_offered() -> None
     assert out["results"] == ["Try this: by simp_all (4 ms)"]
 
 
-# ---- item 10, MCPREC8-4 / MCPREC8-5: `lemmas: null` worded by the status; no "call again" after a memory end
+# ---- item 10, MCPREC8-4 / MCPREC8-5: `lemmas: null` worded by the status; no "call again" after a
+# memory end
 
 
 def test_lemmas_null_after_a_load_that_ran_does_not_say_it_did_not_run() -> None:
@@ -656,7 +657,7 @@ def test_no_lemma_or_blocked_row_line_says_call_again_after_a_memory_end() -> No
     assert [a for a in calm if "call isabelle_fill_sorries again" in a]  # no memory end: call again
 
 
-# ---- item 10, MCPREC8-7: the MCP's copies of the server's words are the server's -------------------
+# ---- item 10, MCPREC8-7: the MCP's copies of the server's words are the server's -----------------
 
 
 def test_the_mcps_words_are_the_servers_words() -> None:

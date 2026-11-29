@@ -52,8 +52,10 @@ def test_an_unknown_field_is_refused_by_the_build(api: Api) -> None:
     )
     body = r.json()  # type: ignore[attr-defined]
     print(
-        "\nunknown field ->", r.status_code, (body.get("error") or body.get("detail") or "")[-300:]
-    )  # type: ignore[attr-defined]
+        "\nunknown field ->",
+        r.status_code,  # type: ignore[attr-defined]
+        (body.get("error") or body.get("detail") or "")[-300:],
+    )
     assert body.get("theory_verified") is not True
 
 

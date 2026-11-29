@@ -57,9 +57,9 @@ def test_g22_the_record_is_bounded() -> None:
     ids = [uuid.uuid4() for _ in range(5)]
     for sid in ids:
         m.note_ended(sid, "x")
-    assert type(m.missing(ids[0])) is SessionNotFound and isinstance(
+    assert type(m.missing(ids[0])) is SessionNotFound and isinstance(  # pylint: disable=unidiomatic-typecheck
         m.missing(ids[-1]), SessionGone
-    )  # pylint: disable=unidiomatic-typecheck
+    )
 
 
 def test_g27_a_bad_session_id_is_a_404() -> None:

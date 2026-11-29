@@ -1,4 +1,5 @@
-"""A memory death after a DELETE (fifth fix round C2, server side; FILLEND6-1; owner, 2026-11-24, Q5).
+"""A memory death after a DELETE (fifth fix round C2, server side; FILLEND6-1; owner, 2026-11-24,
+Q5).
 
 The reviewer's scratch tests (``r6audit_FILLEND/test_r6_fillend.py`` T1, T1b) showed that after a
 DELETE (``stopped_by: cancel``), a memory death of the job's prover (its in-flight step, or the
@@ -199,7 +200,7 @@ def test_a_helpers_memory_death_is_not_the_jobs_own(monkeypatch: Any) -> None:
     assert fj2.to_dict()["final_check"]["cause"] == "memory_error"
 
 
-# --- the DELETE route and the client ----------------------------------------------------------------
+# --- the DELETE route and the client --------------------------------------------------------------
 
 
 class _RouteSess(tfr._Session):  # pylint: disable=protected-access

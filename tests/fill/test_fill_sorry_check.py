@@ -189,11 +189,11 @@ def _hammer(table: Dict[int, str]) -> Callable[..., Any]:
 def _two(a: str, b: str) -> Any:
     text = f"{a}\n{b}\n"
     cmds = [
-        tir._cmd(0, "lemma", 1),
+        tir._cmd(0, "lemma", 1),  # pylint: disable=protected-access
         tir._cmd(1, "sorry", 1, a.index("sorry") + 1),  # pylint: disable=protected-access
-        tir._cmd(2, "lemma", 2),
-        tir._cmd(3, "sorry", 2, b.index("sorry") + 1),
-    ]  # pylint: disable=protected-access
+        tir._cmd(2, "lemma", 2),  # pylint: disable=protected-access
+        tir._cmd(3, "sorry", 2, b.index("sorry") + 1),  # pylint: disable=protected-access
+    ]
     return text, cmds
 
 
@@ -318,7 +318,7 @@ def test_a_later_stage_s_own_reason_does_not_hide_the_refused_lemma():
     assert "bad" in row["reason"] and row["rests_on"] == ["bad"] and row["confirmed"] is None
 
 
-# ---- part 3: sledgehammer leaves out every fact that rests on sorry (design A: no `keep`) ---------
+# ---- part 3: sledgehammer leaves out every fact that rests on sorry (design A: no `keep`) --------
 
 
 def test_the_fill_hammer_has_del_and_the_interactive_one_does_not():
@@ -335,7 +335,7 @@ def test_the_fill_hammer_has_del_and_the_interactive_one_does_not():
     assert "Sledgehammer_Fact.no_fact_override" in tip
 
 
-# ---- review fixes: the split pass's own document; the cancel's wait --------------------------------
+# ---- review fixes: the split pass's own document; the cancel's wait ------------------------------
 
 
 def test_a_cancel_waits_for_the_check_in_the_step_s_operation(monkeypatch):

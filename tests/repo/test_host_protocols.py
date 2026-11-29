@@ -2,7 +2,8 @@
 interfaces, fakes that implement them in full): the pool implements each one, the LSP pool its
 scratch pool's, the gateway's life the reaper's factory call. ``runtime_checkable``: the presence of
 every member; mypy checks their types where the host is passed. The shared fakes of
-``tests/fakes/hosts.py`` implement the same Protocols, every member and every method's parameters."""
+``tests/fakes/hosts.py`` implement the same Protocols, every member and every method's
+parameters."""
 
 from __future__ import annotations
 

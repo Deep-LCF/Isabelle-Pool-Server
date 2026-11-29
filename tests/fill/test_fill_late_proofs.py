@@ -43,7 +43,7 @@ def _lsp() -> Any:
     return fill_advice
 
 
-# ---- FILL9-1: a late proof during the final load's lock wait says late_proof -----------------------
+# ---- FILL9-1: a late proof during the final load's lock wait says late_proof ---------------------
 
 
 def test_fill9_1_a_late_proof_during_the_final_loads_lock_wait_says_why(monkeypatch: Any) -> None:
@@ -103,7 +103,7 @@ def test_fill9_1_a_late_proof_during_the_final_loads_lock_wait_says_why(monkeypa
     assert "no reason given" not in said and "line 3" in said
 
 
-# ---- FILL9-2: a late proof after a final check that did not run keeps that check's cause -----------
+# ---- FILL9-2: a late proof after a final check that did not run keeps that check's cause ---------
 
 
 @pytest.mark.parametrize("cause", ["memory_critical", "max_total_s", "release"])
@@ -148,7 +148,7 @@ def test_fill9_2_a_late_proof_after_nothing_was_needed_says_no_load_checked_it()
     assert "that load read" not in got["reason"] and got["document_holds_patched_text"] is False
 
 
-# ---- owner, 2026-11-25 ("a"): one rule for a late proof (CLOSE-1, CLOSE-2) ------------------------
+# ---- owner, 2026-11-25 ("a"): one rule for a late proof (CLOSE-1, CLOSE-2) -----------------------
 # A late proof always clears the lemma verdicts and the document flag; it becomes the cause only
 # when the record had none, and never replaces one.
 

@@ -1,7 +1,7 @@
-"""Every backend call waits as long as its JVM budget and a grace (``gateway/backend_waits.py``): the
-wait table is tied to the backend protocol, each read waits for its budget and the snapshots, a job
-whose wait expired before it started never runs, and the Py4J read timeout covers every configured
-wait."""
+"""Every backend call waits as long as its JVM budget and a grace (``gateway/backend_waits.py``):
+the wait table is tied to the backend protocol, each read waits for its budget and the snapshots, a
+job whose wait expired before it started never runs, and the Py4J read timeout covers every
+configured wait."""
 
 from __future__ import annotations
 

@@ -113,13 +113,13 @@ def _session(sm: SessionManager) -> MemoryAwareSession:
     }
     s.prover.check_prover_dead = lambda *a, **k: False  # type: ignore[method-assign]
     s.prover.read_memory = lambda *a, **k: False  # type: ignore[method-assign]
-    s.fill_queries.fill_check_at_command = lambda *a, **k: {
+    s.fill_queries.fill_check_at_command = lambda *a, **k: {  # type: ignore[method-assign]
         "checked": True,
         "skip_proof": False,
         "oracles": [],
         "rests_on": [],
         "error": None,
-    }  # type: ignore[method-assign]  # FILL2-10
+    }  # FILL2-10
     with sm._lock:  # pylint: disable=protected-access
         sm._lru[s.session_id] = s  # pylint: disable=protected-access
     return s

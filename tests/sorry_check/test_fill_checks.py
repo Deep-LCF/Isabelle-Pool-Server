@@ -1,6 +1,6 @@
-"""A found proof's verdict, design A (``sorry_check/fill_checks.py``): Isabelle accepts it at its place
-and its own closed theorem holds no ``skip_proof`` (proved), else it rests on sorry and names what
-the walk names, or the answer could not be read; another oracle is a proof that names it."""
+"""A found proof's verdict, design A (``sorry_check/fill_checks.py``): Isabelle accepts it at its
+place and its own closed theorem holds no ``skip_proof`` (proved), else it rests on sorry and names
+what the walk names, or the answer could not be read; another oracle is a proof that names it."""
 
 from __future__ import annotations
 
@@ -85,14 +85,14 @@ def test_c2_an_answer_that_says_not_checked_is_no_verdict() -> None:
 #
 # A row's verdict is its step's: the found proof is proved when Isabelle accepts it at its place and
 # its own closed theorem holds no oracle (the check's JSON, CONTRACT §1, parsed once in
-# ``fill_checks.step_verdict``). No row waits on another row: a proof that uses another target of the
-# job reads ``rests_on_sorry`` (that target still has ``sorry`` in the job's document). The final load
-# of ``patched_text`` re-reads no row; it says whether Isabelle accepts each kept proof where it now
-# stands (``confirmed``), and drops one it rejects, with Isabelle's error. Removed from every row:
-# ``depends_on``, ``may_rest_on``, ``lemma_rests_on``, ``final_check_refused``, the ``awaiting_check``
-# outcome and candidates.
+# ``fill_checks.step_verdict``). No row waits on another row: a proof that uses another target of
+# the job reads ``rests_on_sorry`` (that target still has ``sorry`` in the job's document). The
+# final load of ``patched_text`` re-reads no row; it says whether Isabelle accepts each kept proof
+# where it now stands (``confirmed``), and drops one it rejects, with Isabelle's error. Removed from
+# every row: ``depends_on``, ``may_rest_on``, ``lemma_rests_on``, ``final_check_refused``, the
+# ``awaiting_check`` outcome and candidates.
 
-# --- the step verdict: one parse of the check's answer (CONTRACT §1) -------------------------------
+# --- the step verdict: one parse of the check's answer (CONTRACT §1) ------------------------------
 
 
 def test_a_proof_isabelle_accepts_with_no_oracle_is_proved() -> None:
@@ -139,7 +139,8 @@ def test_an_error_is_not_proved_and_keeps_isabelles_line() -> None:
 
 
 def test_an_answer_without_the_q1_fields_is_no_proof() -> None:
-    """Fail closed: an answer that does not say ``skip_proof`` (an older backend) is not a verdict."""
+    """Fail closed: an answer that does not say ``skip_proof`` (an older backend) is not a
+    verdict."""
     for answer in ({"checked": True, "sorry": [], "proves": []}, None, "x", {"checked": True}):
         v = fill_checks.step_verdict(answer)
         assert not v.proved and v.outcome == "error"

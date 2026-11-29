@@ -45,8 +45,9 @@ def test_the_job_reports_the_parallelism_that_ran(monkeypatch: pytest.MonkeyPatc
 
 
 # The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
-# per finding, each failing before its fix. Live counterparts: tests/live/test_full_operation_live.py.
-# The evaluation side (F6, and G5's tests of F6 and F7) is in the evaluation repository.
+# per finding, each failing before its fix. Live counterparts:
+# tests/live/test_full_operation_live.py. The evaluation side (F6, and G5's tests of F6 and F7) is
+# in the evaluation repository.
 
 # ----- F5: a parallel job's helper sessions are released, and an error stops every worker -------
 
@@ -290,9 +291,9 @@ def _real(sm: Any, lease: str) -> Any:
         task_group="default",
     )
     s.acquire_lease(lease)
-    s.fill_queries.fill_probe_at_command = lambda *a, **k: (
+    s.fill_queries.fill_probe_at_command = lambda *a, **k: (  # type: ignore[method-assign]
         time.sleep(1.0)
-        or {  # type: ignore[method-assign]
+        or {
             "ok": True,
             "subgoals": 1,
             "goal": "A",

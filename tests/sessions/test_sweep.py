@@ -294,8 +294,8 @@ def test_shutdown_cancels_the_sweep() -> None:
 # second fix round, 2026-11-23). Unit-level fakes only: no server, no Isabelle.
 #
 # B1's tests (the release ledger's read) went with the ledger (the replacement round, M1), and the
-# GC pass's (B2, B4 N3/N4) with the GC pass (the memory round, sub-decision ②); the sweep's tier read
-# stays.
+# GC pass's (B2, B4 N3/N4) with the GC pass (the memory round, sub-decision ②); the sweep's tier
+# read stays.
 
 
 class _Tier:
@@ -363,7 +363,7 @@ def test_b3_the_sweep_reads_the_tier_whatever_the_flag(monkeypatch, managed):
 # ---- B3 (MEM5-2; owner Q3 (a)): the relief waits for the GC pass at most its budget -------------
 
 
-# ---- B6 (MEM5-7): the named survivors and records --------------------------------------------------
+# ---- B6 (MEM5-7): the named survivors and records ------------------------------------------------
 
 
 def test_b6_r3c_a_tier_read_that_raises_does_not_stop_the_sweep(monkeypatch):

@@ -155,8 +155,9 @@ def test_a_session_is_seen_alive_at_its_start(monkeypatch: Any) -> None:
 #
 # Two fakes: a fake ``/proc`` of real ``stat`` and ``status`` files read by the real
 # ``proc_matches``, ``read_starttime`` and ``proc_running``, with the prover's row in a fake process
-# table (``tests/fakes/processes.py``) where the sweep reads its size; and ``tests/fakes/prover_world.py``,
-# whose ``Prover.kernel_kill`` and ``Prover.reaped`` follow the kernel's order.
+# table (``tests/fakes/processes.py``) where the sweep reads its size; and
+# ``tests/fakes/prover_world.py``, whose ``Prover.kernel_kill`` and ``Prover.reaped`` follow the
+# kernel's order.
 
 GONE = SmallStepExecuteResult(
     success=False, output="", subgoals=[], execution_time=0.1, error="the prover has ended"

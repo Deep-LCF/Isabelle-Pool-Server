@@ -77,7 +77,8 @@ def wait_for_new_polys_to_exit(before: Set[int], secs: float) -> Set[int]:
 
 
 def main_mode() -> Optional[str]:
-    """The main server's ``ml_mode`` (``strict`` | ``permissive``), or None if it does not answer."""
+    """The main server's ``ml_mode`` (``strict`` | ``permissive``), or None if it does not
+    answer."""
     try:
         return str(httpx.get(MAIN_URL + "/", timeout=30).json().get("ml_mode"))
     except Exception:  # pylint: disable=broad-exception-caught

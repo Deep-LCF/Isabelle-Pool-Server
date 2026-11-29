@@ -134,7 +134,7 @@ def test_a2_the_final_load_loads_the_planned_text_and_places_the_planned_proofs(
 # The Lows on the final load (fourth fix round A6: FILL5-5, FILL5-6), kept under design A of the
 # replacement round (owner, 2026-11-24). FILL5-4 (a candidate the chain drops) went with candidates.
 
-# --- FILL5-5: per_subgoal never shows a dropped row's step as proved -------------------------------
+# --- FILL5-5: per_subgoal never shows a dropped row's step as proved ------------------------------
 
 
 def test_fill5_5_per_subgoal_hides_the_method_of_a_dropped_row() -> None:

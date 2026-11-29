@@ -1,6 +1,6 @@
-"""The reaper re-judges a session in its close (``sessions/reap.py``): a lease used after the judgment,
-or a new job of the judged lease, keeps its session; a job started before the reaper's cancel is not
-cancelled."""
+"""The reaper re-judges a session in its close (``sessions/reap.py``): a lease used after the
+judgment, or a new job of the judged lease, keeps its session; a job started before the reaper's
+cancel is not cancelled."""
 
 from __future__ import annotations
 
@@ -41,9 +41,9 @@ def _session(sid: str) -> MemoryAwareSession:
         dependency_key="k",
         wrapper_theory=None,
         session_field="HOL",
-        backend=tfr._Backend(),
+        backend=tfr._Backend(),  # pylint: disable=protected-access
         task_group="default",
-    )  # pylint: disable=protected-access
+    )
 
 
 def test_c1_u1_inverted_a_lease_used_after_the_judgment_keeps_its_session(monkeypatch: Any) -> None:
@@ -207,8 +207,8 @@ def test_v2_a_new_job_started_before_the_reapers_cancel_is_not_cancelled(monkeyp
         new.status,
         new.stopped_by,
         "| its session in the pool:",
-        sess.session_id in sm._lru,
-    )  # pylint: disable=protected-access
+        sess.session_id in sm._lru,  # pylint: disable=protected-access
+    )
     assert closed == [first.session_id]
     assert new.stopped_by is None and new.status == "done"
     assert sess.session_id in sm._lru  # pylint: disable=protected-access

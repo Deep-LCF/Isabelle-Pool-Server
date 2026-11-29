@@ -319,7 +319,7 @@ def test_join_a_final_load_that_timed_out_reads_the_plain_not_checked_line():
 
 
 def test_join_a_memory_error_at_critical_reads_no_call_again():
-    sess = c1._OomSess(
+    sess = c1._OomSess(  # pylint: disable=protected-access
         {
             (0, "by simp"): c1._ans(),  # pylint: disable=protected-access
             (2, "using a by simp"): c1._ans(),
@@ -364,12 +364,12 @@ def test_join_max_total_s_reads_as_the_budget():
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
         job = clock.sync(
-            tir._start(
+            tir._start(  # pylint: disable=protected-access
                 mgr,
                 sess,
                 tir.THREE,
                 tir.THREE_CMDS,
-                try0_s=1,  # pylint: disable=protected-access
+                try0_s=1,
                 max_total_s=0.5,
             )
         )
@@ -560,8 +560,8 @@ def test_c2_control_a_lost_session_without_a_memory_error_offers_a_new_session(l
 # Fifth fix round, the C2 join (FILLEND6-1): the LSP reads the 404 record the server's own DELETE
 # route answers when the job's session dies of memory under the DELETE (the FILL helper's route
 # scenario), not a record set by hand. The record says ``stopped_by: cancel`` and
-# ``final_check.cause: memory_error``; the LSP's cancel and status tools show it, drop the session and
-# advise no new job (whether one helps is unknown).
+# ``final_check.cause: memory_error``; the LSP's cancel and status tools show it, drop the session
+# and advise no new job (whether one helps is unknown).
 
 
 @pytest.mark.parametrize("tool", ["isabelle_fill_cancel", "isabelle_fill_status"])

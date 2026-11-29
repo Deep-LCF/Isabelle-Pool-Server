@@ -1,4 +1,5 @@
-"""kill_build_tree (build_verify, 2026-11-14): a timed-out `isabelle build` must not hang its handler.
+"""kill_build_tree (build_verify, 2026-11-14): a timed-out `isabelle build` must not hang its
+handler.
 
 Reproduces the wenda-Amd-Wrx80 incident in miniature: the build command is a shell wrapper
 that spawns a child holding our stdout pipe (the JVM / Poly/ML role). Killing the wrapper

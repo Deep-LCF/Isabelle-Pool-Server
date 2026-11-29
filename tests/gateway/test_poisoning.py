@@ -97,8 +97,8 @@ def _poisoning_session() -> Any:
 
 @pytest.mark.parametrize("method,tail,body", READ_ROUTES, ids=[r[1] for r in READ_ROUTES])
 def test_every_route_discards_a_session_its_call_poisoned(
-    api,
-    monkeypatch,  # noqa: F811
+    api,  # noqa: F811
+    monkeypatch,
     method: str,
     tail: str,
     body: Any,

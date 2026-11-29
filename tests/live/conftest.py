@@ -47,7 +47,7 @@ Fixtures:
   module. A strict-only module overrides ``api`` with it.
 - ``own_gateway``: a factory for a ``ReplBackendGatewayProcess`` started with environment
   overrides (small budgets), never the main server's; terminated after the test.
-"""
+"""  # noqa: E501  (the docker exec line above is a command to copy whole)
 
 from __future__ import annotations
 

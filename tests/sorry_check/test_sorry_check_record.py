@@ -52,7 +52,8 @@ def all_ml() -> str:
 PLAIN, PARALLEL, WORKER = "plain", "parallel", "parallel, check in a worker"
 MODES = (PLAIN, PARALLEL, WORKER)
 _LINE = re.compile(
-    r"^CASE (mode|row|wrap checked|wrap|lemma|checked|hammer|del|statement) (.*) \[([^\]]*)\] => (.*)$"
+    r"^CASE (mode|row|wrap checked|wrap|lemma|checked|hammer|del|statement) "
+    r"(.*) \[([^\]]*)\] => (.*)$"
 )
 
 
@@ -86,8 +87,12 @@ def rests(*names: str) -> str:
 #: the failed-proof cases: no document without parallel proofs (it stops at the failed proof)
 FAILED_AT = {
     "a found proof that does not close its goal": None,  # the row's own text fails, not the host
-    "the found proof uses a fact whose proof failed": "Failed to apply initial proof method (line 8):",
-    "a failed case beside a sorry rule (SORRY6-1)": "Failed to apply initial proof method (line 9):",
+    "the found proof uses a fact whose proof failed": (
+        "Failed to apply initial proof method (line 8):"
+    ),
+    "a failed case beside a sorry rule (SORRY6-1)": (
+        "Failed to apply initial proof method (line 9):"
+    ),
 }
 
 ROWS = {
@@ -138,7 +143,10 @@ ROWS = {
     "a have host with if and for (ROW8-6)": CLEAN,
     "an obtain statement as the host (ROW8-7)": CLEAN,
     "a found proof that does not close its goal": "checked=0 | error=Failed to finish proof:",
-    "the found proof uses a fact whose proof failed": "checked=1 | skip_proof=0 | error=could not be read: Failed to apply initial proof method (line 8):",
+    "the found proof uses a fact whose proof failed": (
+        "checked=1 | skip_proof=0 | error=could not be read: "
+        "Failed to apply initial proof method (line 8):"
+    ),
     "a failed case beside a sorry rule (SORRY6-1)": CLEAN,
 }
 
@@ -209,32 +217,53 @@ LEMMAS = {
     "a chained sorry fact the proof does not need (ROW8-5)": sorried("r8c", 6),
     "a have host with if and for (ROW8-6)": fact("r8i", 6),
     "an obtain statement as the host (ROW8-7)": fact("r8o", 6),
-    "a found proof that does not close its goal": "n1 line:6: failed=Failed to finish proof (line 7):",
-    "the found proof uses a fact whose proof failed": "fp line:6: failed=Failed to apply initial proof method (line 8):",
-    "a failed case beside a sorry rule (SORRY6-1)": "lf line:7: failed=Failed to apply initial proof method (line 9):",
+    "a found proof that does not close its goal": (
+        "n1 line:6: failed=Failed to finish proof (line 7):"
+    ),
+    "the found proof uses a fact whose proof failed": (
+        "fp line:6: failed=Failed to apply initial proof method (line 8):"
+    ),
+    "a failed case beside a sorry rule (SORRY6-1)": (
+        "lf line:7: failed=Failed to apply initial proof method (line 9):"
+    ),
 }
 LEMMA_FAILED_AT = {
     "a found proof that does not close its goal": "Failed to finish proof (line 7):",
-    "the found proof uses a fact whose proof failed": "Failed to apply initial proof method (line 8):",
-    "a failed case beside a sorry rule (SORRY6-1)": "Failed to apply initial proof method (line 9):",
+    "the found proof uses a fact whose proof failed": (
+        "Failed to apply initial proof method (line 8):"
+    ),
+    "a failed case beside a sorry rule (SORRY6-1)": (
+        "Failed to apply initial proof method (line 9):"
+    ),
 }
 
 CHECKED = {
-    "two subgoals: apply, prefer 2 apply, a method that fails": "rests_on_sorry=bad\tapply simp | clean=\tprefer 2 apply simp"
-    " | unchecked=Failed to apply proof method:\tapply (rule TrueI)",
-    "a last qed with a method": 'unchecked=Illegal application of proof command in "prove" mode\tqed simp',
+    "two subgoals: apply, prefer 2 apply, a method that fails": (
+        "rests_on_sorry=bad\tapply simp | clean=\tprefer 2 apply simp"
+        " | unchecked=Failed to apply proof method:\tapply (rule TrueI)"
+    ),
+    "a last qed with a method": (
+        'unchecked=Illegal application of proof command in "prove" mode\tqed simp'
+    ),
     "an obtained fact used": "clean=\tusing hk by blast | clean=\tby blast",
     "a have sorry fact used": "rests_on_sorry=h\tusing h by simp | clean=\tby simp",
     "an instance arity": "rests_on_sorry=arity_ab_semigroup_add_foo\tby (rule add.commute)",
     "a sorry rule's hypothesis used directly": "clean=\tusing 2 by simp",
-    "a fact whose proof failed": "unchecked=could not be read: Failed to apply initial proof method (line 8):\tusing h by simp",
+    "a fact whose proof failed": (
+        "unchecked=could not be read: Failed to apply initial proof method (line 8):"
+        "\tusing h by simp"
+    ),
     # SORRY5-1's shape: the later case's proof does not use the failed one, so it reads clean
     "a failed earlier case, the later case's clean proof": "clean=\tby simp",
     # ROW8-1 (seventh round): Sledgehammer's `using <facts> prefer i apply <method>` line; its
     # leading `using` and `prefer` run at the host, so each closes subgoal 2 and reads clean
-    "subgoal 2, using before prefer": "clean=\tusing h prefer 2 apply blast | clean=\tusing h prefer 2 apply metis"
-    " | clean=\tprefer 2 apply (simp add: h)",
-    "subgoal 1, a using clause, no prefer": "clean=\tapply (rule TrueI) | clean=\tusing h apply simp",
+    "subgoal 2, using before prefer": (
+        "clean=\tusing h prefer 2 apply blast | clean=\tusing h prefer 2 apply metis"
+        " | clean=\tprefer 2 apply (simp add: h)"
+    ),
+    "subgoal 1, a using clause, no prefer": (
+        "clean=\tapply (rule TrueI) | clean=\tusing h apply simp"
+    ),
 }
 
 #: the fill hammer's `del:` (sorry_fact_override): every fact whose record holds skip_proof
@@ -243,7 +272,9 @@ DEL = {
 }
 CHECKED_FAILED_AT = {
     "a fact whose proof failed": "Failed to apply initial proof method (line 8):",
-    "a failed earlier case, the later case's clean proof": "Failed to apply initial proof method (line 9):",
+    "a failed earlier case, the later case's clean proof": (
+        "Failed to apply initial proof method (line 9):"
+    ),
 }
 
 HAMMER = {
@@ -251,7 +282,9 @@ HAMMER = {
     "simp only, two subgoals, a simp sorry lemma": "outcome=some | rests_on_sorry=bad\tapply simp",
     # Isabelle's tactic prover prints try0's own line, found on the state's first subgoal
     # (sledgehammer_prover_tactic.ML:119-121): on subgoal 2 alone it fails, as Isabelle says
-    "blast only, subgoal 2, try0's line names no subgoal": "outcome=some | unchecked=Failed to apply proof method:\tapply blast",
+    "blast only, subgoal 2, try0's line names no subgoal": (
+        "outcome=some | unchecked=Failed to apply proof method:\tapply blast"
+    ),
     "simp only, an unrelated have chained beside an obtain sorry": "outcome=some | method=by simp",
     "simp only, Rv63Over, host show ?case": "outcome=some | method=by simp",
     "simp only, Rv63Over, host using hk k_def": "outcome=some | method=by simp",
@@ -351,8 +384,9 @@ def test_the_check_s_own_goal_changes_no_found_proof() -> None:
 
 
 def test_the_lines_ml_writes_are_the_lines_scala_reads() -> None:
-    """IPS_Sorry_Check.fill_check writes one line per field; Document_Utils.fill_check_at_command_json
-    reads exactly those and makes CONTRACT §1's five keys of them (a check that did not run too)."""
+    """IPS_Sorry_Check.fill_check writes one line per field;
+    Document_Utils.fill_check_at_command_json reads exactly those and makes CONTRACT §1's five keys
+    of them (a check that did not run too)."""
     ml = SORRY_ML.read_text(encoding="utf-8")
     scala = (ROOT / "server/repl/src/main/scala/repl/document/document_utils.scala").read_text(
         encoding="utf-8"
@@ -480,7 +514,8 @@ def test_the_fact_records_lines_ml_writes_are_the_lines_scala_reads() -> None:
 
 
 def test_every_lemma_record_list_is_complete() -> None:
-    """The harness checks ML's "complete" line against the facts it listed (INCOMPLETE otherwise)."""
+    """The harness checks ML's "complete" line against the facts it listed (INCOMPLETE
+    otherwise)."""
     got = answers("lemma")
     assert got and not [a for modes in got.values() for a in modes.values() if "INCOMPLETE" in a]
 
@@ -775,7 +810,7 @@ def test_the_sorry_check_points_to_the_one_known_limits_list() -> None:
     assert "(11)" not in ml and "Not seen (a proof that rests on sorry may read proved)" not in ml
 
 
-# --- seventh round D4: the names a statement binds, Isabelle's own grammar -------------------------
+# --- seventh round D4: the names a statement binds, Isabelle's own grammar ------------------------
 
 #: IPS_Strict.goal_names on each source (sorry_check_lemmas.ML `statement_sources`): a head
 #: binding, a `shows` conclusion's bindings, none for an unnamed statement (`lemma "": …` too) or a

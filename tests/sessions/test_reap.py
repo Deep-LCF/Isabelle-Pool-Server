@@ -89,9 +89,9 @@ def _session(sid: str) -> MemoryAwareSession:
         dependency_key="k",
         wrapper_theory=None,
         session_field="HOL",
-        backend=tfr._Backend(),
+        backend=tfr._Backend(),  # pylint: disable=protected-access
         task_group="default",
-    )  # pylint: disable=protected-access
+    )
 
 
 def test_c1_an_unleased_session_acquired_before_the_close_is_skipped(monkeypatch: Any) -> None:

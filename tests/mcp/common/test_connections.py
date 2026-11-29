@@ -454,9 +454,9 @@ def test_r4_connections_that_end_leave_nothing_held(tmp_path, lsp):
     asyncio.run(run())
     print(
         "D2 R4: bindings",
-        len(pool._bindings),
+        len(pool._bindings),  # pylint: disable=protected-access
         "registry",
-        len(pool.registry.all()),  # pylint: disable=protected-access
+        len(pool.registry.all()),
         "acquired",
         len(fake.acquired),
         "released",

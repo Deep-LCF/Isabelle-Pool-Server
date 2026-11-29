@@ -1,10 +1,10 @@
-"""The memory round's removal gate (design (B), 2026-11-25): no product file and no current doc names
-a mechanism, setting or field the round removed (the suspension, the GC pass and the JVM step,
+"""The memory round's removal gate (design (B), 2026-11-25): no product file and no current doc
+names a mechanism, setting or field the round removed (the suspension, the GC pass and the JVM step,
 the size estimates and the plan's arithmetic, the slots' tier shrinking and second refusal, the
 overlay heap probe; the fix round: the message classifier for memory; the prover-death round: the
 death answer's many builders, the kill rule that read a bare kill by signal 9 as memory, and the
-prototype's option toggles). History stays where it belongs: docs/ISSUES.md, docs/MOVED_PATHS.md and the
-round's records are not scanned; neither are the tests, which name the removed names to assert
+prototype's option toggles). History stays where it belongs: docs/ISSUES.md, docs/MOVED_PATHS.md and
+the round's records are not scanned; neither are the tests, which name the removed names to assert
 that they are gone.
 
 Two lists: the hand list below (the earlier rounds' names, the prototype's names that never were

@@ -73,7 +73,8 @@ class Answer:
 
 
 class Session:
-    """A leased session; ``s.call("POST", "commands", {...})`` targets ``/sessions/{id}/commands``."""
+    """A leased session; ``s.call("POST", "commands", {...})`` targets
+    ``/sessions/{id}/commands``."""
 
     def __init__(self, server: Server, sid: str, lease: str) -> None:
         self.server, self.sid, self.lease = server, sid, lease

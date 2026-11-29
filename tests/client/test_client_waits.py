@@ -1,5 +1,5 @@
-"""The client waits as long as the server may answer: a verify_chunk for the server's worst case past
-the request timeout, a big-step answer for the request's timeout plus the build's grace."""
+"""The client waits as long as the server may answer: a verify_chunk for the server's worst case
+past the request timeout, a big-step answer for the request's timeout plus the build's grace."""
 
 from __future__ import annotations
 

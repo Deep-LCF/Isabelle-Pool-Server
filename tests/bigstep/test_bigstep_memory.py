@@ -1,6 +1,6 @@
-"""A big-step build and memory (``bigstep/build_verify.py``, ``docs/MEMORY.md`` §7): a kernel kill is
-no verdict on the text (503), a build at its own prover's cap is a failed build (200), and the waits
-before a build count in its time."""
+"""A big-step build and memory (``bigstep/build_verify.py``, ``docs/MEMORY.md`` §7): a kernel kill
+is no verdict on the text (503), a build at its own prover's cap is a failed build (200), and the
+waits before a build count in its time."""
 
 from __future__ import annotations
 
@@ -85,8 +85,8 @@ def test_b1_no_log_text_reader_is_left_on_the_big_step_path():
 
 # Round 2 fixes, Part A (reviewer's brief BUILDER_BRIEF_ROUND2_FIXES.md, 2026-11-21): decision 1
 # revised. The reviewer's scratch tests (``r2audit_MEM/snap/tests/test_mem2_scratch.py`` S1–S3,
-# S9, S9c; ``r2audit_FILL``; ``r2audit_BIG``) assert the behaviour found on ``d727f23``; here each is
-# copied with its assertion inverted.
+# S9, S9c; ``r2audit_FILL``; ``r2audit_BIG``) assert the behaviour found on ``d727f23``; here each
+# is copied with its assertion inverted.
 #
 # A1 (H1): a pattern counts only at the head of an error message, never inside a printed goal;
 # ``Interrupt`` only as the whole message. (The server-wide part of a memory error, the suspension,
@@ -216,8 +216,8 @@ def test_b5_the_slot_and_lock_reasons_keep_after_seconds():
 # second fix round, 2026-11-23). Unit-level fakes only: no server, no Isabelle.
 #
 # B1's tests (the release ledger's read) went with the ledger (the replacement round, M1), and the
-# GC pass's (B2, B4 N3/N4) with the GC pass (the memory round, sub-decision ②); the sweep's tier read
-# stays.
+# GC pass's (B2, B4 N3/N4) with the GC pass (the memory round, sub-decision ②); the sweep's tier
+# read stays.
 
 
 def test_b4_b1d_an_exit_by_signal_minus_9_is_no_verdict(fake_build, tmp_path):  # noqa: F811
@@ -275,8 +275,9 @@ def test_b6_mem4_3_a_build_at_its_own_provers_cap_is_a_failed_build(fake_build, 
 
 
 # The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
-# per finding, each failing before its fix. Live counterparts: tests/live/test_full_operation_live.py.
-# The evaluation side (F6, and G5's tests of F6 and F7) is in the evaluation repository.
+# per finding, each failing before its fix. Live counterparts:
+# tests/live/test_full_operation_live.py. The evaluation side (F6, and G5's tests of F6 and F7) is
+# in the evaluation repository.
 
 # ----- F9: a timed-out build is killed with its prover, which runs in a session of its own --------
 

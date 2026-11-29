@@ -30,11 +30,12 @@ from server.app.sessions.session_manager import SessionManager
 # Isolation round 2, the big-step items (reviewer, 2026-11-20; BUILDER_BRIEF_ISOLATION_ROUND2).
 #
 # B2 (P7): a build that ran out of memory is no verdict on the text, so it never answers
-# ``change_input`` (owner, round 2 decision 1: it answers 503 ``memory_pressure``, ``retry: unknown``). B3 (owner Q2 = (c)): a build that timed out after
-# the request's waits had used more than the setup allowance did not have its full time: a server
-# error (503 ``bigstep_time_cut``), not the 200 timeout. The tests use a faked ``isabelle build``
-# (``asyncio.create_subprocess_exec`` patched) and a real ``BuildVerifier``; Isabelle's global
-# theories come from tests/conftest.py's fixed table.
+# ``change_input`` (owner, round 2 decision 1: it answers 503 ``memory_pressure``, ``retry:
+# unknown``). B3 (owner Q2 = (c)): a build that timed out after the request's waits had used more
+# than the setup allowance did not have its full time: a server error (503 ``bigstep_time_cut``),
+# not the 200 timeout. The tests use a faked ``isabelle build`` (``asyncio.create_subprocess_exec``
+# patched) and a real ``BuildVerifier``; Isabelle's global theories come from tests/conftest.py's
+# fixed table.
 
 GRACE = 0.25  # scheduling slack on a loaded host
 

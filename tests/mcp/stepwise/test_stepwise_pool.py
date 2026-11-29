@@ -1,5 +1,5 @@
-"""The stepwise MCP's pool (``mcp_servers/stepwise/pool.py``): a connection's key, the chunk rendering,
-the verify_batch fan-out."""
+"""The stepwise MCP's pool (``mcp_servers/stepwise/pool.py``): a connection's key, the chunk
+rendering, the verify_batch fan-out."""
 
 from __future__ import annotations
 

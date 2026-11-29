@@ -1,5 +1,5 @@
-"""The live layer's own harness (``tests/live/support.py``): a session's close is waited out, a close
-that fails fails the test, and the test's own error stays the one reported."""
+"""The live layer's own harness (``tests/live/support.py``): a session's close is waited out, a
+close that fails fails the test, and the test's own error stays the one reported."""
 
 from __future__ import annotations
 
@@ -10,8 +10,9 @@ import pytest
 from tests.memory.test_memory_api import api  # noqa: F401  pylint: disable=unused-import
 
 # The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
-# per finding, each failing before its fix. Live counterparts: tests/live/test_full_operation_live.py.
-# The evaluation side (F6, and G5's tests of F6 and F7) is in the evaluation repository.
+# per finding, each failing before its fix. Live counterparts:
+# tests/live/test_full_operation_live.py. The evaluation side (F6, and G5's tests of F6 and F7) is
+# in the evaluation repository.
 
 # ----- F10: the live layer's closing fails its test (TEST_PLAN A1) ------------------------------
 

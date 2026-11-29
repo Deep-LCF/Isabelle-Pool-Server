@@ -21,7 +21,10 @@ BLOCKS: Dict[str, str] = {
         'definition zero_ips_col :: ips_col where "zero_ips_col = IpsRed"\n'
         "instance ..\nend"
     ),
-    "class": 'class ips_c = fixes ips_f :: "\'a \\<Rightarrow> \'a"\nbegin\nlemma in_cls: "ips_f = ips_f" by simp\nend',
+    "class": (
+        "class ips_c = fixes ips_f :: \"'a \\<Rightarrow> 'a\"\nbegin\n"
+        'lemma in_cls: "ips_f = ips_f" by simp\nend'
+    ),
     "bundle": "bundle ips_b begin\ndeclare refl [simp]\nend",
     "notepad": 'notepad begin\nhave "True" by simp\nend',
 }

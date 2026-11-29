@@ -143,8 +143,10 @@ def _stub(s: Any, after: Any) -> List[tuple]:
 
 @pytest.mark.parametrize("after", [ORACLE, NOT_RUN], ids=["oracle_fact", "check_not_run"])
 def test_ir42_the_strict_verdict_wins_over_a_probe_failure(
-    api: Any, strict: None, after: Any
-) -> None:  # noqa: F811
+    api: Any,
+    strict: None,
+    after: Any,  # noqa: F811
+) -> None:
     s = _session()
     calls = _stub(s, after)
     s.last_chunk_report = {
@@ -169,8 +171,9 @@ def test_ir42_the_strict_verdict_wins_over_a_probe_failure(
 
 
 def test_ir50_a_step_rolled_back_after_its_reads_answers_no_subgoals(
-    api: Any, strict: None
-) -> None:  # noqa: F811
+    api: Any,
+    strict: None,  # noqa: F811
+) -> None:
     s = _session()
     s.canned_step = SmallStepExecuteResult(
         success=True, output="ok", subgoals=["1. False"], execution_time=0.1
@@ -187,8 +190,9 @@ def test_ir50_a_step_rolled_back_after_its_reads_answers_no_subgoals(
 
 
 def test_ir50_a_chunk_rolled_back_after_its_report_has_no_open_proof(
-    api: Any, strict: None
-) -> None:  # noqa: F811
+    api: Any,
+    strict: None,  # noqa: F811
+) -> None:
     s = _session()
     s.canned_chunk = {
         "report": {

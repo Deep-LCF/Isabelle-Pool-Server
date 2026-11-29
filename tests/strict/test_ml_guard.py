@@ -171,7 +171,10 @@ FALSE_POSITIVES = [
     '(* tactic, raw_tactic, code_printing *) lemma "True" by simp',
     '(* a quote " inside a comment *) lemma "True" by simp',
     'text \\<open>tactics are applied with apply; see @{thm refl} and @{term "x"}\\<close>',
-    "text \\<open>@{ML_text \\<open>fn x => x\\<close>} and \\<^ML_text>\\<open>y\\<close>\\<close>",
+    (
+        "text \\<open>@{ML_text \\<open>fn x => x\\<close>} and "
+        "\\<^ML_text>\\<open>y\\<close>\\<close>"
+    ),
     "text \\<open>\\<^term>\\<open>x\\<close> and \\<^const>\\<open>True\\<close>\\<close>",
     'lemma "x = x" by (simp add: refl)',
 ]

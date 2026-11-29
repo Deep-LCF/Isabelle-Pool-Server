@@ -1,5 +1,5 @@
-"""The fill job's queries on its session (``fill/fill_queries.py``): Sledgehammer and the check hosted
-on a command by its report index, the replies parsed, a bad reply read as no answer."""
+"""The fill job's queries on its session (``fill/fill_queries.py``): Sledgehammer and the check
+hosted on a command by its report index, the replies parsed, a bad reply read as no answer."""
 
 from __future__ import annotations
 

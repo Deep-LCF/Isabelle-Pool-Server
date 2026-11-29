@@ -104,10 +104,7 @@ class _Stepwise(_StepwiseFake):
 
 def main() -> None:
     if SERVER == "lsp":
-        from mcp_servers.lsp import (
-            app,  # pylint: disable=import-outside-toplevel
-            server,  # pylint: disable=import-outside-toplevel
-        )
+        from mcp_servers.lsp import app, server  # pylint: disable=import-outside-toplevel
 
         server.pool._client = _Lsp()  # pylint: disable=protected-access
     else:

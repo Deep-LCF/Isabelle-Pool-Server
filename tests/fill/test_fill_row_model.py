@@ -126,7 +126,7 @@ TWO = 'lemma a: "A" sorry\nlemma b: "B" sorry\n'
 TWO_CMDS = [cmd(0, "lemma", 1), cmd(1, "sorry", 1, 14), cmd(2, "lemma", 2), cmd(3, "sorry", 2, 14)]
 
 
-# --- a job: rows never wait ------------------------------------------------------------------------
+# --- a job: rows never wait -----------------------------------------------------------------------
 
 
 def test_a_proof_whose_own_theorem_rests_on_sorry_is_not_proved_and_names_it() -> None:
@@ -238,7 +238,7 @@ def test_a_reading_that_raised_is_an_error_row_that_says_so() -> None:
     assert b["outcome"] == "error" and "could not be read: Failed to finish proof" in b["reason"]
 
 
-# --- the final load: confirmed, never a re-read ----------------------------------------------------
+# --- the final load: confirmed, never a re-read ---------------------------------------------------
 
 
 def test_the_final_load_confirms_each_kept_proof_and_rereads_none() -> None:
@@ -327,7 +327,8 @@ def test_a_command_before_the_proof_on_its_line_is_not_the_proofs() -> None:
 
 
 def test_an_end_with_no_final_load_leaves_confirmed_null() -> None:
-    """A release ends the job with no load: the row keeps its step's verdict, ``confirmed: null``."""
+    """A release ends the job with no load: the row keeps its step's verdict, ``confirmed:
+    null``."""
     sess = Sess({(0, "by simp"): clean()}, [], hammer=slow_b)
 
     async def go() -> Any:
@@ -344,7 +345,7 @@ def test_an_end_with_no_final_load_leaves_confirmed_null() -> None:
     assert body["final_check"]["status"] == "not_run" and body["final_check"]["cause"] == "release"
 
 
-# --- a split leaf the final load rejects -----------------------------------------------------------
+# --- a split leaf the final load rejects ----------------------------------------------------------
 
 SPLIT = 'lemma s: "C & D" sorry\n'
 

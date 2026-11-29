@@ -1,6 +1,6 @@
-"""Each interactive Sledgehammer suggestion is checked as a fill row is (design A): only a proof whose
-own theorem holds no ``skip_proof`` is a success; the others are listed apart with the lemmas they
-rest on; an ``apply`` suggestion is checked on its subgoal; a check that could not run is said
+"""Each interactive Sledgehammer suggestion is checked as a fill row is (design A): only a proof
+whose own theorem holds no ``skip_proof`` is a success; the others are listed apart with the lemmas
+they rest on; an ``apply`` suggestion is checked on its subgoal; a check that could not run is said
 apart."""
 
 from __future__ import annotations
@@ -53,8 +53,8 @@ def _both_routes(lines: List[str]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     from tests.automation import test_sledgehammer_results as t1  # pylint: disable=import-outside-toplevel
 
     app.dependency_overrides[get_session_manager] = lambda: t1._Manager(  # pylint: disable=protected-access
-        t1._Session(lines, at={"found": True, "results": list(lines)})
-    )  # pylint: disable=protected-access
+        t1._Session(lines, at={"found": True, "results": list(lines)})  # pylint: disable=protected-access
+    )
     try:
         client = TestClient(app, raise_server_exceptions=False)
         tip = client.post(
@@ -229,8 +229,8 @@ def test_the_routes_say_why_a_found_proof_is_no_success():
     from tests.automation import test_sledgehammer_results as t1  # pylint: disable=import-outside-toplevel
 
     app.dependency_overrides[get_session_manager] = lambda: t1._Manager(  # pylint: disable=protected-access
-        t1._Session(M2_LINES, at={"found": True, "results": list(M2_LINES)})
-    )  # pylint: disable=protected-access
+        t1._Session(M2_LINES, at={"found": True, "results": list(M2_LINES)})  # pylint: disable=protected-access
+    )
     try:
         client = TestClient(app, raise_server_exceptions=False)
         tip = client.post(

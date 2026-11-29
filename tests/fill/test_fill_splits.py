@@ -1,5 +1,5 @@
-"""The intro split (``fill/fill_splits.py``): a goal split into leaves by ``intro``, a second pass on
-the leaves, and every split closed when its pass ends: kept with its proved leaves, reverted, or
+"""The intro split (``fill/fill_splits.py``): a goal split into leaves by ``intro``, a second pass
+on the leaves, and every split closed when its pass ends: kept with its proved leaves, reverted, or
 back to the hammer's verdict."""
 
 from __future__ import annotations
@@ -96,8 +96,9 @@ def test_the_split_pass_reloads_the_submitted_text_with_only_the_split_skeletons
 
 
 # The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
-# per finding, each failing before its fix. Live counterparts: tests/live/test_full_operation_live.py.
-# The evaluation side (F6, and G5's tests of F6 and F7) is in the evaluation repository.
+# per finding, each failing before its fix. Live counterparts:
+# tests/live/test_full_operation_live.py. The evaluation side (F6, and G5's tests of F6 and F7) is
+# in the evaluation repository.
 
 # ----- F11: a cancelled fill job's caller finds the session free --------------------------------
 

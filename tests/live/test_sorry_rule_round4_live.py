@@ -124,15 +124,16 @@ def test_a3_the_interactive_sledgehammer_offers_the_later_case_s_proof(
     b = at.json()
     print(
         f"\n{name}: {at.status_code} found={b.get('found')} outcome={b.get('outcome')} "
-        f"method={b.get('method')!r} rests_on_sorry={b.get('rests_on_sorry')} retry={b.get('retry')}"
+        f"method={b.get('method')!r} rests_on_sorry={b.get('rests_on_sorry')} "
+        f"retry={b.get('retry')}"
     )
     assert at.status_code == 200, at.text[:400]
     assert b["found"] is True and b["outcome"] == "proved" and b["method"] == "by simp", b
     assert b["rests_on_sorry"] == [] and b["retry"] is None and b["error"] is None, b
 
 
-# ---- A4 under design A: a `consider … sorry` case fact used, inside a raw `{ … }` block or not, is a
-# hypothesis of the step: the row is proved; the lemma's record rests on the consider's sorry.
+# ---- A4 under design A: a `consider … sorry` case fact used, inside a raw `{ … }` block or not, is
+# a hypothesis of the step: the row is proved; the lemma's record rests on the consider's sorry.
 
 
 def _consider_text(name: str, raw_block: bool) -> str:
@@ -179,7 +180,8 @@ def test_a4_a_consider_sorry_case_fact_s_row_is_proved_and_its_lemma_rests_on_so
     rows = {row["line"]: row for row in body["results"]}
     consider, use = rows[4], rows[10]
     print(
-        f"\n{name}: consider {consider['outcome']}; use outcome={use['outcome']} method={use['method']!r} "
+        f"\n{name}: consider {consider['outcome']}; use outcome={use['outcome']} "
+        f"method={use['method']!r} "
         f"rests_on={use['rests_on']} confirmed={use['confirmed']} reason={use['reason']!r}"
     )
     assert body["status"] == "done", body

@@ -1,5 +1,5 @@
-"""Isabelle's notation through the server's one symbol table: ASCII output is gated and falls back to
-the raw text, the fill job's method, try0 and goal are ASCII, and the symbols endpoint serves the
+"""Isabelle's notation through the server's one symbol table: ASCII output is gated and falls back
+to the raw text, the fill job's method, try0 and goal are ASCII, and the symbols endpoint serves the
 table."""
 
 from __future__ import annotations

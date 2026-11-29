@@ -13,7 +13,8 @@ def test_sledgehammer_outcome_and_method(api: Api) -> None:
         s.command('lemma ok: "rev (rev xs) = (xs::nat list)"')
         found = s.sledgehammer(timeout_s=10).json()
         print(
-            f"\nfound: outcome={found.get('outcome')} method={found.get('method')!r} preplay={found.get('preplay')}"
+            f"\nfound: outcome={found.get('outcome')} method={found.get('method')!r} "
+            f"preplay={found.get('preplay')}"
         )
         assert found["success"] is True and found["outcome"] == "proved", found
         assert (

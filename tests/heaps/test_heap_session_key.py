@@ -1,5 +1,5 @@
-"""A heap session's pool key holds the heap's build time: after a rebuild, an idle session started on the old
-image (the old code) never matches, so an acquire starts a new one (tracker SRV-129)."""
+"""A heap session's pool key holds the heap's build time: after a rebuild, an idle session started
+on the old image (the old code) never matches, so an acquire starts a new one (tracker SRV-129)."""
 
 from __future__ import annotations
 

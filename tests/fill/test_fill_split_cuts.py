@@ -81,7 +81,7 @@ REJECT_LEAF1 = {
 AGAIN = {"success": True, "commands": [a3.cmd(0, "lemma", 1), a3.cmd(1, "sorry", 1, 18)]}
 
 
-# --- FILL7-2 ----------------------------------------------------------------------------------------
+# --- FILL7-2 --------------------------------------------------------------------------------------
 
 
 def test_fill7_2_a_split_closed_again_names_its_leaves_own_reasons_not_the_load() -> None:
@@ -97,7 +97,7 @@ def test_fill7_2_a_split_closed_again_names_its_leaves_own_reasons_not_the_load(
     assert leaves[1].reason == BUSY and leaves[0].outcome == "error"
 
 
-# --- FILL7-4 (a), (b); FILLEND7-3 -------------------------------------------------------------------
+# --- FILL7-4 (a), (b); FILLEND7-3 -----------------------------------------------------------------
 
 
 def test_fill7_4a_the_discard_record_gives_a_split_the_end_word_of_the_leaf_it_cut() -> None:
@@ -142,7 +142,7 @@ def test_fill7_4b_fillend7_3_the_record_of_a_discard_during_the_final_load_count
     assert fill_final.provisional(job)["loads"] == 2  # type: ignore[index]
 
 
-# --- FILL7-5: the cut_by setters -------------------------------------------------------------------
+# --- FILL7-5: the cut_by setters ------------------------------------------------------------------
 
 
 class _Parked:
@@ -184,11 +184,11 @@ def test_c3_m9_a_split_the_budget_kept_from_its_pass_is_cut_by_max_total_s() -> 
 
     async def go() -> Any:
         job = clock.sync(
-            tir._start(
-                tir._FMgr(),
+            tir._start(  # pylint: disable=protected-access
+                tir._FMgr(),  # pylint: disable=protected-access
                 sess,
                 a3.SPLIT,
-                a3.SPLIT_CMDS,  # pylint: disable=protected-access
+                a3.SPLIT_CMDS,
                 split=True,
                 max_total_s=0.5,
             )
@@ -340,7 +340,7 @@ def test_c3_m21_a_rows_cut_word_is_the_end_that_stopped_the_job() -> None:
     assert fill_cuts.cut_by(job) is CheckCause.JOB_ERROR  # its own error, nobody stopped it
 
 
-# --- FILLEND7-5's C2-m8: the DELETE's 404 is read for the request's lease ---------------------------
+# --- FILLEND7-5's C2-m8: the DELETE's 404 is read for the request's lease -------------------------
 
 
 def test_c2_m8_the_deletes_404_is_read_for_the_requests_lease_not_the_sessions() -> None:

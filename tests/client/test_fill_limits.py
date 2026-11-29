@@ -1,5 +1,5 @@
-"""The fill check's known limits, one list (``client/fill_limits.py``): the client's docs point to it
-and keep no copy, the LSP tool's description is generated from it, and no other copy exists."""
+"""The fill check's known limits, one list (``client/fill_limits.py``): the client's docs point to
+it and keep no copy, the LSP tool's description is generated from it, and no other copy exists."""
 
 from __future__ import annotations
 
@@ -120,10 +120,10 @@ def test_a7_the_lsp_readme_points_to_the_one_list():
 
 
 # Fifth fix round A1 (SORRY6-2), as the replacement round left it: the client's fill docs point to
-# the one known-limits list (``client.fill_limits``, CONTRACT §5) and keep no copy. The fifth round's
-# record tests of SORRY6-1 went with the old harness record (round 2 fixes6 A6): under design A a
-# failed proof reads "could not be read" on a row and ``cannot_be_read`` on a lemma, as Isabelle
-# shows it.
+# the one known-limits list (``client.fill_limits``, CONTRACT §5) and keep no copy. The fifth
+# round's record tests of SORRY6-1 went with the old harness record (round 2 fixes6 A6): under
+# design A a failed proof reads "could not be read" on a row and ``cannot_be_read`` on a lemma, as
+# Isabelle shows it.
 
 
 def test_sorry6_2_the_client_points_to_the_one_list_and_keeps_no_copy() -> None:

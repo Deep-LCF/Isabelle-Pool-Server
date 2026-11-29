@@ -161,8 +161,11 @@ def _killed_load_answer(api: Any, monkeypatch: Any) -> Dict[str, Any]:  # noqa: 
 
 @pytest.mark.parametrize("tool", TOOLS)
 def test_every_field_of_a_server_built_load_answer_reaches_the_agent(
-    api: Any, monkeypatch: Any, tmp_path: Path, tool: str
-) -> None:  # noqa: F811
+    api: Any,
+    monkeypatch: Any,
+    tmp_path: Path,
+    tool: str,  # noqa: F811
+) -> None:
     answer = _killed_load_answer(api, monkeypatch)
     assert answer["error_kind"] == "prover_died" and answer["killed_by"] == "signal_9", answer
     shown = tool_answers(tmp_path, answer)[tool]

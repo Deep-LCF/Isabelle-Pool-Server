@@ -1,7 +1,8 @@
 """IR-20 (round 3 review; SRV-27 reopened): big-step refuses a `theory_name` that Isabelle
 resolves to a global theory, in both modes, before anything is written or built. The names
 come from `isabelle ips_global_theories` (Isabelle's `Sessions.Structure.global_theories`),
-read once. No Isabelle: subprocesses are stubbed. Live: tests/live/test_ir20_global_theory_live.py."""
+read once. No Isabelle: subprocesses are stubbed. Live:
+tests/live/test_ir20_global_theory_live.py."""
 
 from __future__ import annotations
 

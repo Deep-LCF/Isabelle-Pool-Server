@@ -1,9 +1,9 @@
 """The follow-up round to the isolation and results round (reviewer's brief 2026-11-20,
 ``BUILDER_BRIEF_ISOLATION_ROUND2.md``), Part C: the fill job's time limit and status. The tests
 are the reviewer's scratch tests (``reaudit_FILL/test_fill_reaudit.py``) with their assertions
-inverted, plus the pins of FILL-9; the fakes are the previous round's (``tests/test_isolation_round.py``,
-B5 section: ``FillJobs`` with the real tier-aware slots, a fake session that answers from
-tables). No Isabelle, no server."""
+inverted, plus the pins of FILL-9; the fakes are the previous round's
+(``tests/test_isolation_round.py``, B5 section: ``FillJobs`` with the real tier-aware slots, a fake
+session that answers from tables). No Isabelle, no server."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from typing import Any, Dict, List
 from server.app.smallstep import session_ops
 from tests.fill import test_fill_isolation as tir
 
+# pylint: disable=protected-access
 _cmd, _FSess, _FMgr, _start, CONJ, ATOM = (
     tir._cmd,
     tir._FSess,
@@ -22,7 +23,8 @@ _cmd, _FSess, _FMgr, _start, CONJ, ATOM = (
     tir._start,
     tir.CONJ,
     tir.ATOM,
-)  # pylint: disable=protected-access
+)
+# pylint: enable=protected-access
 
 
 FakeClock = tir.FakeClock  # the deadline tests run on it (round 2 fixes E3)
@@ -317,7 +319,8 @@ def test_c3_a_reload_that_waited_for_the_lock_past_the_deadline_does_not_run() -
     On a fake clock (round 2 fixes E3): pass 1's step takes 0.25 s of it, and the clock passes
     the deadline only once the reload waits for the lock, so the check under the lock is the
     one that refuses it (not the check before the wait). The refused reload loaded nothing, so
-    ``pass`` reads 1 again (``split_started`` undone; round 2 fixes E2, the reviewer's mutant P2)."""
+    ``pass`` reads 1 again (``split_started`` undone; round 2 fixes E2, the reviewer's mutant
+    P2)."""
     import threading  # pylint: disable=import-outside-toplevel
 
     clock = FakeClock()

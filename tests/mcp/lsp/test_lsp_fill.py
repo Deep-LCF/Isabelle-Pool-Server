@@ -46,7 +46,9 @@ def _body(status, results=(ROW, UNSOLVED), **kw):
         "elapsed_s": 12.0,
         "eta_s": {"worst": 60.0, "typical": 6.0},
         "results": list(results),
-        "patched_text": "theory T imports Main begin\nlemma a: True by simp\nlemma b: False sorry\nend\n",
+        "patched_text": (
+            "theory T imports Main begin\nlemma a: True by simp\nlemma b: False sorry\nend\n"
+        ),
         "error": None,
         "sledgehammer_peak_mb": 512.0,
     }

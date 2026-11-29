@@ -1,7 +1,7 @@
-"""The admission and the relief (``memory/memory_plan.py``, design (B)): a create or a build admitted
-on a fresh reading alone, no size estimate, one create at a time, the pool by count; the relief
-closes idle unleased sessions one at a time, the largest first, never for memory others hold; a
-cancelled create's prover is closed."""
+"""The admission and the relief (``memory/memory_plan.py``, design (B)): a create or a build
+admitted on a fresh reading alone, no size estimate, one create at a time, the pool by count; the
+relief closes idle unleased sessions one at a time, the largest first, never for memory others hold;
+a cancelled create's prover is closed."""
 
 from __future__ import annotations
 

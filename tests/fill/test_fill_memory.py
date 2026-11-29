@@ -68,7 +68,7 @@ async def _until(pred: Any, limit: float = 10.0) -> None:
         await asyncio.sleep(0.005)
 
 
-# --- FILL5-3: the split pass's reload runs out of memory --------------------------------------------
+# --- FILL5-3: the split pass's reload runs out of memory ------------------------------------------
 
 STEXT = 'lemma c: "C & D" sorry\n'
 
@@ -136,7 +136,7 @@ def test_fill5_3_below_critical_the_split_pass_ends_with_the_reason_and_suspends
     assert STORE in body["error"] and body["stopped_by"] is None  # the job ended by itself
 
 
-# --- FILL5-3b, MCP5-4: the final load's prover dies after Poly/ML's line ----------------------------
+# --- FILL5-3b, MCP5-4: the final load's prover dies after Poly/ML's line --------------------------
 
 
 def _final_load_dies(monkeypatch: Any, via_discard: bool) -> Any:
@@ -203,7 +203,7 @@ def test_mcp5_4_the_line_is_read_before_the_discard_and_the_job_names_it(monkeyp
     assert (body["results"][1]["outcome"], body["results"][1]["confirmed"]) == ("proved", None)
 
 
-# --- a fill step and the probe whose prover dies after Poly/ML's line -------------------------------
+# --- a fill step and the probe whose prover dies after Poly/ML's line -----------------------------
 
 
 class _CriticalGone(_GoneMgr):
@@ -281,13 +281,14 @@ def test_b1_the_probe_whose_prover_dies_after_the_store_line_is_a_memory_error(
     assert getattr(mgr, "memory_suspension", None) is None
 
 
-# --- the fill POST's load ---------------------------------------------------------------------------
+# --- the fill POST's load -------------------------------------------------------------------------
 
 
 def test_b1_the_fill_post_whose_prover_dies_after_the_store_line_answers_503(
     monkeypatch: Any,
 ) -> None:
-    """NET3-7's fill POST: a 503 memory_pressure, ``state: discarded``, Isabelle's own line; no job."""
+    """NET3-7's fill POST: a 503 memory_pressure, ``state: discarded``, Isabelle's own line; no
+    job."""
 
     class _Dying(tfr._Session):  # pylint: disable=protected-access
         dying = False
@@ -764,7 +765,7 @@ def test_a_helpers_memory_death_in_its_load_does_not_say_the_job_was_stopped(
     assert body.get("error") is None, body
 
 
-# --- the job's end words on a death in a step -------------------------------------------------------
+# --- the job's end words on a death in a step -----------------------------------------------------
 def _hosted(sm: Any, world: Any, sid: Any = None, lease: str = "lease-h") -> Any:
     from server.app.sessions.session_class import MemoryAwareSession  # noqa: PLC0415
     from tests.fakes import prover_world as W  # noqa: PLC0415

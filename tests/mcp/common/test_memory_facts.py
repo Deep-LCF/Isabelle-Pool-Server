@@ -262,7 +262,7 @@ def test_the_next_calls_404_after_a_line_then_a_kill_is_not_self_contradictory(
     assert not ("Nothing of this call ran" in said and "during this call" in said), said
 
 
-# --- a start failure: memory_cause unknown with no kill --------------------------------------------
+# --- a start failure: memory_cause unknown with no kill -------------------------------------------
 def test_unknown_with_no_kill_says_the_cause_is_unknown_and_claims_no_kill() -> None:
     """``memory_cause: unknown`` is also a reset's new prover that did not start: the words say the
     server cannot tell whether memory caused the end, and name no kill and no sender."""
@@ -301,7 +301,7 @@ def test_a_header_timed_out_below_critical_gets_no_critical_line() -> None:
     assert "memory_state critical" not in _said(out.get("advice", [])), out
 
 
-# --- the LSP's scratch 404 -------------------------------------------------------------------------
+# --- the LSP's scratch 404 ------------------------------------------------------------------------
 def _scratch_404(body: Dict[str, Any]) -> Dict[str, Any]:
     import httpx  # noqa: PLC0415
 
@@ -342,7 +342,7 @@ def test_a_scratch_404_with_nothing_run_says_so() -> None:
     assert "nothing ran" in _said(out["advice"]), out
 
 
-# --- the stepwise MCP's lines for a death 200 ------------------------------------------------------
+# --- the stepwise MCP's lines for a death 200 -----------------------------------------------------
 def test_the_stepwise_lines_of_a_death_200_claim_no_check() -> None:
     """A death 200 says no walk ran (``used_sorry`` null): the stepwise lines claim no check."""
     from mcp_servers.stepwise import app as sw  # noqa: PLC0415
@@ -363,7 +363,7 @@ def test_the_stepwise_lines_of_a_death_200_claim_no_check() -> None:
     assert "PROVED" not in text.upper().split("NOT PROVED")[0], text
 
 
-# --- the stepwise batch item of a death 200 --------------------------------------------------------
+# --- the stepwise batch item of a death 200 -------------------------------------------------------
 def test_a_batch_item_of_a_death_200_carries_the_judges_fields_and_words() -> None:
     import asyncio  # noqa: PLC0415
 

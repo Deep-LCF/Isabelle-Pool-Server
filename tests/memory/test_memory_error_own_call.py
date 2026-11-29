@@ -1,5 +1,5 @@
-"""A memory error answers its own call only (``docs/MEMORY.md`` §7, sub-decision ①): the next call on
-the same session runs, a fill step's memory error stops no other job, no suspension machinery, a
+"""A memory error answers its own call only (``docs/MEMORY.md`` §7, sub-decision ①): the next call
+on the same session runs, a fill step's memory error stops no other job, no suspension machinery, a
 client's log text is no memory error."""
 
 from __future__ import annotations
@@ -258,7 +258,7 @@ def test_b4_a_prover_that_died_after_the_line_answers_retry_unknown(api, tmp_pat
     assert "retry_after_s" not in body
 
 
-# ---- B5 (Q8): memory management off (no suspension at any setting since the memory round) ---------
+# ---- B5 (Q8): memory management off (no suspension at any setting since the memory round) --------
 
 
 def test_b5_with_management_off_a_memory_error_at_critical_suspends_nothing(api):

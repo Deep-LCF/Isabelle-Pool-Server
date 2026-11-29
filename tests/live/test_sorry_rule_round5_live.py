@@ -72,14 +72,18 @@ def _lemma(body: Dict[str, Any], name: str) -> Dict[str, Any]:
 def _row(body: Dict[str, Any], line: int) -> Dict[str, Any]:
     row = {r["line"]: r for r in body["results"]}[line]
     print(
-        f"\nline {line}: outcome={row['outcome']} method={row['method']!r} rests_on={row['rests_on']} "
+        f"\nline {line}: outcome={row['outcome']} method={row['method']!r} "
+        f"rests_on={row['rests_on']} "
         f"confirmed={row['confirmed']} reason={row['reason']!r}"
     )
     return row
 
 
 OVER = [
-    'lemma bad_ind2: "P (0::nat) \\<Longrightarrow> (\\<And>n. P n \\<Longrightarrow> P (Suc (Suc n))) \\<Longrightarrow> P m" sorry',  # 2
+    (
+        'lemma bad_ind2: "P (0::nat) \\<Longrightarrow> '
+        '(\\<And>n. P n \\<Longrightarrow> P (Suc (Suc n))) \\<Longrightarrow> P m" sorry'
+    ),  # 2
     'lemma t: "(m::nat) + 0 = m"',  # 3
     "proof (induct m rule: bad_ind2)",  # 4
     "  case 1",  # 5

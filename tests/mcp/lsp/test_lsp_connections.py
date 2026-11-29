@@ -110,14 +110,15 @@ class LspFake(FakeClient):
 
 
 def _clear(pool):
+    # pylint: disable=protected-access
     for part in (
         pool._bindings,
         pool._creating,
         pool.scratch._scratch,
-        pool.scratch._scratch_counts,  # pylint: disable=protected-access
+        pool.scratch._scratch_counts,
         pool.registry._entries,
         pool.registry._memory_failures,
-    ):  # pylint: disable=protected-access
+    ):
         part.clear()
 
 

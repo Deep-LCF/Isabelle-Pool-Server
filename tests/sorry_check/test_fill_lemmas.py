@@ -71,7 +71,8 @@ REPORT = [
 ]
 
 
-#: each goal statement's names as Isabelle's grammar reads them (Scala's `statements`), by report index
+#: each goal statement's names as Isabelle's grammar reads them (Scala's `statements`), by report
+#: index
 NAMES = {0: ["a"], 2: ["b"], 10: [], 12: ["d"]}
 
 
@@ -223,7 +224,7 @@ def test_join_the_records_come_from_isabelles_fact_records_placed_by_index() -> 
     )
 
 
-# --- the job's body ---------------------------------------------------------------------------------
+# --- the job's body -------------------------------------------------------------------------------
 
 TWO = 'lemma a: "A" sorry\nlemma b: "B" sorry\n'
 
@@ -370,8 +371,8 @@ def test_a_prover_that_dies_of_memory_while_the_record_is_read_is_a_memory_error
     monkeypatch: Any,
 ) -> None:
     """The record is read in the load's own operation, under the memory hooks with the load's watch
-    (FILLEND6-4's rule, now for the record read): a prover that runs out of store and dies there is a
-    memory error, read from the load's start."""
+    (FILLEND6-4's rule, now for the record read): a prover that runs out of store and dies there is
+    a memory error, read from the load's start."""
     import time  # pylint: disable=import-outside-toplevel
 
     from server.app.memory import memory_hooks  # pylint: disable=import-outside-toplevel
@@ -498,8 +499,8 @@ PROOF_SYMBOL = [
 
 def test_an_unused_proof_symbol_leaves_its_lemma_resting_on_sorry() -> None:
     """`\\<proof>` is the same skip-proof command as `sorry` (Pure.thy); the report names it
-    `\\<proof>` (live, 2026-11-24). An Isabelle build rejects it (method.ML:155-158), so the lemma is
-    not proved although its record is clean."""
+    `\\<proof>` (live, 2026-11-24). An Isabelle build rejects it (method.ML:155-158), so the lemma
+    is not proved although its record is clean."""
     got = by_name(
         fill_lemmas.verdicts(PROOF_SYMBOL, _recs(Fact("p", 0, [], [], None), names={0: ["p"]}))
     )
@@ -559,8 +560,8 @@ def test_a_late_proof_nulls_the_lemmas_with_a_cause_the_lsp_words() -> None:
     assert job.lemmas is None and fc["document_holds_patched_text"] is False
     assert fc["cause"] == "late_proof" and "line 2" in fc["reason"]
     said = " ".join(
-        fill_advice._lemma_advice(
-            {"status": "done", "lemmas": None, "final_check": fc},  # pylint: disable=protected-access
+        fill_advice._lemma_advice(  # pylint: disable=protected-access
+            {"status": "done", "lemmas": None, "final_check": fc},
             fc,
         )[0]
     )

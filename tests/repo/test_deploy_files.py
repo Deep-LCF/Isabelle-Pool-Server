@@ -1,4 +1,5 @@
-"""The deploy files publish the API on this host only: compose's ports and its read-only checkout, the turnkey image's documented run lines."""
+"""The deploy files publish the API on this host only: compose's ports and its read-only checkout,
+the turnkey image's documented run lines."""
 
 from __future__ import annotations
 
@@ -48,8 +49,9 @@ def test_f5_the_turnkey_image_keeps_the_code_defaults_lease_age():
 
 
 # The full-operation audit's merge gate (REVIEW_FULL_OPERATION.md §3), host side: one section
-# per finding, each failing before its fix. Live counterparts: tests/live/test_full_operation_live.py.
-# The evaluation side (F6, and G5's tests of F6 and F7) is in the evaluation repository.
+# per finding, each failing before its fix. Live counterparts:
+# tests/live/test_full_operation_live.py. The evaluation side (F6, and G5's tests of F6 and F7) is
+# in the evaluation repository.
 
 # ----- F8: every documented `docker run` of the server is reachable, and on this host only -------
 

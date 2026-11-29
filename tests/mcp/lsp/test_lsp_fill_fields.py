@@ -304,7 +304,8 @@ def test_the_fill_result_shows_no_session_or_lease_id(fill_api: Any) -> None:  #
     assert tfr.SID not in dumped and "lease-1" not in dumped, dumped
 
 
-# The LSP fill tools word a job's ``memory_scope`` as the job's own (``fill_advice.JOB_SCOPE_TEXT``).
+# The LSP fill tools word a job's ``memory_scope`` as the job's own
+# (``fill_advice.JOB_SCOPE_TEXT``).
 #
 # A fill job's ``memory_scope`` (``prover_cap``, ``container``; ``gateway`` has words of its own)
 # reaches the agent through ``isabelle_fill_status`` and a status poll's or a cancel's 404. The
@@ -470,8 +471,10 @@ def _own_death_404(api: Any, monkeypatch: Any, how: str) -> httpx.Response:  # n
 
 @pytest.mark.parametrize("how", ["prover_cap", "container"])
 def test_a_server_built_404_of_the_jobs_own_memory_death_words_its_scope(
-    api: Any, monkeypatch: Any, how: str
-) -> None:  # noqa: F811
+    api: Any,
+    monkeypatch: Any,
+    how: str,  # noqa: F811
+) -> None:
     resp = _own_death_404(api, monkeypatch, how)
     body = resp.json()
     assert resp.status_code == 404 and body["fill_job"]["memory_scope"] == how, body

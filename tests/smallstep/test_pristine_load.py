@@ -305,7 +305,7 @@ def test_a_reset_that_never_ran_leaves_the_backend_used(monkeypatch: pytest.Monk
     assert s.backend.raw.resets == 1
 
 
-# ---- the other resets stay -------------------------------------------------------------------------
+# ---- the other resets stay -----------------------------------------------------------------------
 
 
 def test_an_owed_clean_start_still_resets_a_pristine_backend() -> None:
@@ -332,7 +332,7 @@ def test_the_session_cache_keeps_every_reset(monkeypatch: pytest.MonkeyPatch) ->
     assert s.backend.raw.resets == 1
 
 
-# ---- the prover's memory facts ----------------------------------------------------------------------
+# ---- the prover's memory facts -------------------------------------------------------------------
 
 
 def test_the_skip_keeps_the_provers_pid_and_a_reset_forgets_it() -> None:
@@ -344,7 +344,7 @@ def test_the_skip_keeps_the_provers_pid_and_a_reset_forgets_it() -> None:
     assert s.backend.raw.resets == 1 and s.prover.ml_pid is None  # a new prover: asked again
 
 
-# ---- a dead prover -----------------------------------------------------------------------------------
+# ---- a dead prover -------------------------------------------------------------------------------
 
 
 class _World(W.World):

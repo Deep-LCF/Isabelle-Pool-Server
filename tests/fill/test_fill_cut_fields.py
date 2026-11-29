@@ -5,7 +5,8 @@ tried" prefix); the reviewer's scratch tests (``r6audit_MCP/tests/test_r6_c5_can
 ``test_r6_c1_budget_rows.py``) showed the paths that inference misses. The server states them:
 every row, and every split leaf, carries
 
-- ``tried`` (bool): a stage settled it, or a sledgehammer step answered on it (``fill_splits.tried``);
+- ``tried`` (bool): a stage settled it, or a sledgehammer step answered on it
+  (``fill_splits.tried``);
 - ``cut_by``: null, or the end word (``fill_ends``) that cut some of its work: the row itself
   untried, an untried leaf, or a skipped isar retry; a final load that did not run is no cut
   (``final_check.cause`` says that).
@@ -46,7 +47,7 @@ def _f(row: Dict[str, Any]) -> Any:
     return tuple(row[k] for k in FIELDS)
 
 
-# --- MCP6-3: which rows were tried, and which end cut their work ------------------------------------
+# --- MCP6-3: which rows were tried, and which end cut their work ----------------------------------
 
 
 def test_mcp6_3a_a_cancelled_job_tells_tried_rows_from_untried_ones() -> None:
@@ -96,12 +97,12 @@ def test_mcp6_3b_rows_the_budget_left_unconfirmed_were_tried_and_not_cut() -> No
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
         job = clock.sync(
-            tir._start(
+            tir._start(  # pylint: disable=protected-access
                 mgr,
                 sess,
                 tir.THREE,
                 tir.THREE_CMDS,
-                try0_s=1,  # pylint: disable=protected-access
+                try0_s=1,
                 max_total_s=0.5,
             )
         )
@@ -159,12 +160,12 @@ def test_mcp6_3_a_step_the_budget_skipped_after_its_probe_says_max_total_s() -> 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
         job = clock.sync(
-            tir._start(
+            tir._start(  # pylint: disable=protected-access
                 mgr,
                 sess,
                 tir.THREE,
                 tir.THREE_CMDS,
-                try0_s=1,  # pylint: disable=protected-access
+                try0_s=1,
                 max_total_s=0.5,
             )
         )
@@ -198,12 +199,12 @@ def test_mcp6_3_a_step_and_an_isar_retry_cut_by_the_budget_say_max_total_s() -> 
     async def go() -> Any:
         mgr = tir._FMgr()  # pylint: disable=protected-access
         job = clock.sync(
-            tir._start(
+            tir._start(  # pylint: disable=protected-access
                 mgr,
                 sess,
                 tir.THREE,
                 tir.THREE_CMDS,
-                max_total_s=0.5,  # pylint: disable=protected-access
+                max_total_s=0.5,
                 isar=True,
             )
         )
@@ -292,7 +293,7 @@ def test_mcp6_3_the_jobs_own_exception_cuts_the_untried_rows_with_job_error() ->
     assert _f(c) == (False, CheckCause.JOB_ERROR.value)
 
 
-# --- the contract: every row and every leaf carries the two fields ----------------------------------
+# --- the contract: every row and every leaf carries the two fields --------------------------------
 
 
 def test_every_row_and_every_leaf_carries_the_two_fields() -> None:

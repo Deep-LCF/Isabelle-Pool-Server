@@ -30,7 +30,7 @@ C = tir._cmd  # pylint: disable=protected-access
 TERMINAL = ("done", "cancelled", "error")
 
 
-# --- F12: a split leaf the final load drops closes its split again ---------------------------------
+# --- F12: a split leaf the final load drops closes its split again --------------------------------
 
 SPLIT_TEXT = 'lemma a: "A & B" sorry\nlemma d: "D" sorry\n'
 
@@ -125,7 +125,7 @@ def test_f12_a_split_leaf_dropped_by_the_final_load_closes_its_split_again() -> 
     assert (d.outcome, d.confirmed) == ("proved", True)
 
 
-# --- F13: the final load poisons the session -------------------------------------------------------
+# --- F13: the final load poisons the session ------------------------------------------------------
 
 
 def test_f13_a_load_that_poisons_the_session_discards_it_and_confirms_nothing() -> None:
@@ -158,7 +158,7 @@ def test_f13_a_load_that_poisons_the_session_discards_it_and_confirms_nothing() 
     assert job.ended.is_set() and job.status == "error"
 
 
-# --- the words the LSP MCP reads (the main builder's contract note) ---------------------------------
+# --- the words the LSP MCP reads (the main builder's contract note) -------------------------------
 
 
 def test_a_final_load_out_of_memory_says_ran_out_of_memory() -> None:
@@ -187,7 +187,7 @@ def test_a_final_load_out_of_memory_says_ran_out_of_memory() -> None:
 #   A3-2; ``r5audit_SORRY/mutants_gap.txt``). A3-7 (the second load's re-read) went with the re-read
 #   (design A of the replacement round, owner 2026-11-24).
 
-# --- A3-2: a split row is not checked as a whole in the final check ---------------------------------
+# --- A3-2: a split row is not checked as a whole in the final check -------------------------------
 
 
 def test_gap_a3_2_a_split_row_with_an_unproved_leaf_keeps_its_proved_leaf() -> None:

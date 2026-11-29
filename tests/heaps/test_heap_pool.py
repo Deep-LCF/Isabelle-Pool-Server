@@ -246,7 +246,8 @@ def test_staleness_gate(tmp_path, monkeypatch):
     assert entry["status"] == "ready"
 
     (proj / "Bar.thy").write_text(
-        "theory Bar imports Main begin\nlemma bar_lemma: True by simp\nlemma b2: True by simp\nend\n"
+        "theory Bar imports Main begin\n"
+        "lemma bar_lemma: True by simp\nlemma b2: True by simp\nend\n"
     )
     check["rc"] = 1  # Isabelle: not current
     with pytest.raises(HeapNotReady) as exc_info:

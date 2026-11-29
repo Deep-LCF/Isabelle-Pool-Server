@@ -1,5 +1,5 @@
-"""The fill job's final load (``fill/fill_final.py``): ``patched_text`` loaded once when the job ends;
-its rows confirmed or dropped."""
+"""The fill job's final load (``fill/fill_final.py``): ``patched_text`` loaded once when the job
+ends; its rows confirmed or dropped."""
 
 from __future__ import annotations
 
@@ -21,9 +21,9 @@ from tests.sorry_check.test_fill_lemmas import FINAL, TWO, TWO_CMDS  # noqa: E40
 
 
 def test_v9_a_final_load_that_raises_counts_its_load() -> None:
-    """``job.final_loads`` feeds the discard record's ``loads`` (FILLEND7-3, via ``provisional``) and
-    the generic error path's ``loads``. The builder's FILLEND7-3 test sets ``final_loads`` by hand,
-    so a mutant that never counts (C3-m5) passes every test. Here a real final load raises."""
+    """``job.final_loads`` feeds the discard record's ``loads`` (FILLEND7-3, via ``provisional``)
+    and the generic error path's ``loads``. The builder's FILLEND7-3 test sets ``final_loads`` by
+    hand, so a mutant that never counts (C3-m5) passes every test. Here a real final load raises."""
     from tests.fill import test_fill_isolation as tir  # pylint: disable=import-outside-toplevel
     from tests.fill import test_fill_row_model as a3  # pylint: disable=import-outside-toplevel
     from tests.fill import test_fill_split_cuts as c3  # pylint: disable=import-outside-toplevel
@@ -42,7 +42,8 @@ def test_v9_a_final_load_that_raises_counts_its_load() -> None:
 # (`claude-work/2026-11-24-review-round2-fixes6/REAUDIT.md`; owner, 2026-11-24: "approve and you
 # build these"; plan `claude-work/2026-11-24-impl-round2-fixes7/PLAN.md`).
 
-# ---- item 10, END8-4: a close's own answer says the closed session's document holds no patched_text --
+# ---- item 10, END8-4: a close's own answer says the closed session's document holds no
+# patched_text
 
 
 def test_a_closes_answer_says_its_document_holds_no_patched_text() -> None:
@@ -81,12 +82,12 @@ def test_f9_a_kept_proof_the_report_does_not_cover_is_kept_not_confirmed() -> No
 # The fill job's final load and its shared fakes (the second fix round's A2, kept under design A of
 # the replacement round; owner, 2026-11-24, "Adapte A").
 #
-# The fakes answer each check as CONTRACT §1 says the backend does (``_ans``): ``skip_proof`` when the
-# found proof's own theorem rests on a sorried theorem (``rests_on`` names them). A row's verdict is
-# its step's; the final load of ``patched_text`` only says whether Isabelle accepts each kept proof
-# where it now stands (``confirmed``). The second fix round's tests of the rules design A removed
-# (credit by name, candidates, ``lemma_rests_on``, the final re-read, the obtain refusal by row) went
-# with those rules.
+# The fakes answer each check as CONTRACT §1 says the backend does (``_ans``): ``skip_proof`` when
+# the found proof's own theorem rests on a sorried theorem (``rests_on`` names them). A row's
+# verdict is its step's; the final load of ``patched_text`` only says whether Isabelle accepts each
+# kept proof where it now stands (``confirmed``). The second fix round's tests of the rules design A
+# removed (credit by name, candidates, ``lemma_rests_on``, the final re-read, the obtain refusal by
+# row) went with those rules.
 
 C = tir._cmd  # pylint: disable=protected-access
 
@@ -119,7 +120,7 @@ def test_an_instance_sorry_named_by_its_arity_blocks_the_proof() -> None:
     assert 'lemma ti: "(x::foo) + y = y + x" sorry' in body["patched_text"]
 
 
-# --- the final load of patched_text ----------------------------------------------------------------
+# --- the final load of patched_text ---------------------------------------------------------------
 
 THREE_PATCHED = {
     "success": True,
@@ -334,7 +335,7 @@ def test_a2_where_each_proof_stands_in_the_patched_text() -> None:
     assert [r for r, _s in plan.rows] == [split, d, leaves[0], leaves[2]]
 
 
-# --- the re-audit's surviving mutants M6, M11 ------------------------------------------------------
+# --- the re-audit's surviving mutants M6, M11 -----------------------------------------------------
 
 
 def test_a6_m6_a_replacement_other_than_the_text_its_check_accepted_is_not_used() -> None:

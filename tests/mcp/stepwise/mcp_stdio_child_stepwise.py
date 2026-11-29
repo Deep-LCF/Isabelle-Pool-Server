@@ -1,6 +1,7 @@
-"""A child process for tests/mcp/stepwise/test_stepwise_stdio_end.py (C2, re-audit MCP4-2): the stepwise
-MCP under its own ``main()`` over stdio, with a fake prover-server client (no IPS server). Not a
-test module (pytest collects ``test_*.py`` only). The reviewer's ``r4audit_MCP/tests/r4_child.py``.
+"""A child process for tests/mcp/stepwise/test_stepwise_stdio_end.py (C2, re-audit MCP4-2): the
+stepwise MCP under its own ``main()`` over stdio, with a fake prover-server client (no IPS server).
+Not a test module (pytest collects ``test_*.py`` only). The reviewer's
+``r4audit_MCP/tests/r4_child.py``.
 
 argv: <log file> <chunk_s> [<enter_s>]
 
