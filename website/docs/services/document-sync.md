@@ -13,7 +13,7 @@ and of editors that mirror a file ([the endpoint](../endpoints/small-step.md#put
 
 | Part | What it does |
 |---|---|
-| The diff or the reset | a fresh session's first load starts no second prover; a later load of the same theory (`report: true`) sends only the edits after the common prefix; a header change or `report: false` resets first |
+| The diff or the reset | a pristine backend (a fresh session, or no edit since its last reset) is loaded with no reset; a later load of the same theory (`report: true`, full-file mode) sends only the edits after the common prefix; a header change, `report: false`, the `imports` mode or another theory name resets first |
 | The report | each command as Isabelle read it |
 | Kept runs | a timed-out incremental load keeps running (`background_since`) until `ISABELLE_KEEP_MAX_S`; permissive mode only |
 | The strict check | in the strict mode a refusal, an oracle or a timed-out load resets the document |
@@ -37,9 +37,9 @@ Which path the load takes:
 ```mermaid
 flowchart LR
   put["PUT …/document"] --> how{"which path?"}
-  how -->|"a fresh session's<br/>first load"| load["load the text<br/>on its prover"]
+  how -->|"a pristine backend: a fresh session,<br/>or no edit since its last reset"| load["load the text<br/>on its prover"]
   how -->|"report: true, the same<br/>theory, the header unchanged"| diff["send the edits after<br/>the common prefix"]
-  how -->|"a header change,<br/>or report: false"| reset["reset: a new prover,<br/>then the text"]
+  how -->|"a header change, report: false,<br/>the imports mode, another theory"| reset["reset: a new prover,<br/>then the text"]
 ```
 
 What the load leaves:
@@ -47,7 +47,7 @@ What the load leaves:
 ```mermaid
 flowchart LR
   res{"the load's<br/>result"} -->|"every command accepted"| ok["success:<br/>no state, no retry"]
-  res -->|"permissive: a command failed;<br/>the text stays as Isabelle read it"| k1["state=kept<br/>retry=change_input"]
+  res -->|"a command failed (either mode);<br/>the text stays as Isabelle read it"| k1["state=kept<br/>retry=change_input"]
   res -->|"the report's probe failed:<br/>error_kind=probe_failed"| k1
   res -->|"timed out, incremental:<br/>it still runs (background_since)"| k2["state=kept<br/>retry=larger_timeout"]
   res -->|"timed out on the reset path,<br/>or in the strict mode"| s1["state=reset<br/>retry=larger_timeout"]

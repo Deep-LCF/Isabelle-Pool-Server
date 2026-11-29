@@ -1373,7 +1373,30 @@ def mcp_pages(doc: Dict[str, Any]) -> Dict[Path, str]:
             "lsp", "The LSP MCP server", "mcp_servers.lsp.app", "lsp", LspSettings, "isabelle_sync"
         ),
     )
-    return {PAGES / "mcp" / s.key / "tools.md": mcp_page(s, doc) for s in servers}
+    out = {PAGES / "mcp" / s.key / "tools.md": mcp_page(s, doc) for s in servers}
+    out.update({INCLUDES / "mcp" / f"{s.key}-tools.md": tool_list(s) for s in servers})
+    return out
+
+
+def first_sentence(text: Optional[str]) -> str:
+    """A description's first sentence (its first paragraph up to the first full stop)."""
+    para = inspect.cleandoc(text or "").split("\n\n", 1)[0]
+    flat = " ".join(para.split())
+    m = re.match(r"(.+?\.)(?:\s|$)", flat)
+    return m.group(1) if m else flat
+
+
+def tool_list(server: McpServer) -> str:
+    """Every tool of an MCP server, from its own ``list_tools``, with its description's first
+    sentence: the include its overview page shows (no hand-kept list of tools)."""
+    module = importlib.import_module(server.module)
+    tools = asyncio.run(module.mcp.list_tools())
+    out = [generated_note(f"the {server.key} MCP server's own tool list"), ""]
+    out += table(
+        ("Tool", "What it does (the first sentence of its description)"),
+        ((f"`{t.name}`", cell(first_sentence(t.description))) for t in tools),
+    )
+    return "\n".join(out) + "\n"
 
 
 # --------------------------------------------------------------------------------------------

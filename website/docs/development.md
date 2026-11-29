@@ -12,10 +12,16 @@ The code's layout is on [Architecture](overview/architecture.md).
 
 ## From a checkout to a running server
 
+| Platform | The dependencies |
+|---|---|
+| Linux (x86_64, arm64): the lock, as CI installs it | `python -m pip install pip==26.3`, then `python -m pip install -r pylock.dev.toml` and `python -m pip install --no-deps -e . -e ./client` |
+| a Mac, or any other platform: the ranges of `pyproject.toml` | `pip install -e ".[mcp,dev]" -e ./client` |
+
+In a venv (`python -m venv .venv && source .venv/bin/activate`), install the dependencies as the
+table says, then:
+
 ```bash
-python -m venv .venv && source .venv/bin/activate
-python -m pip install -r pylock.dev.toml
-python -m pip install --no-deps -e . -e ./client
+export PYTHONPATH="$PWD:${PYTHONPATH:-}"
 ./server/repl/Admin/init
 isabelle scala_build
 python -m server.app.main
@@ -32,7 +38,7 @@ python -m server.app.main
 | Check | Command | Where it runs |
 |---|---|---|
 | Unit suite | `python -m pytest -q -p no:cacheprovider --ignore=tests/live` | CI, pre-commit (`tests/repo/` only) |
-| Format | `ruff format --check` | CI, pre-commit |
+| Format | `ruff format --check` in CI; pre-commit's `ruff-format` rewrites a file it finds wrong (commit again) | CI, pre-commit |
 | Lint | `ruff check` | CI, pre-commit |
 | Types | `mypy | mypy-baseline filter` | CI, pre-commit |
 | Import rules | `lint-imports` | CI, pre-commit |

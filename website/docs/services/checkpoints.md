@@ -43,7 +43,8 @@ flowchart LR
   restore -->|"the restore failed:<br/>502 backend_error"| be["state=unknown<br/>retry=check_state"]
   rollback["rollback"] -->|"a step after<br/>the last load"| rolled["success: the last<br/>step removed"]
   rollback -->|"only the load is left:<br/>409 nothing_to_roll_back"| nr["state=unchanged<br/>retry=never"]
-  dead["any of the three:<br/>the prover found dead"] -->|"404 session_gone,<br/>or 503 memory_pressure"| died["state=discarded<br/>retry=unknown"]
+  dead["any of the three:<br/>the prover found dead"] -->|"404 session_gone"| died["state=discarded<br/>retry=new_session"]
+  dead -->|"Poly/ML's memory exit, or a kill<br/>while the OOM-kill count rose:<br/>503 memory_pressure"| dm["state=discarded<br/>retry=unknown"]
 ```
 
 ## States

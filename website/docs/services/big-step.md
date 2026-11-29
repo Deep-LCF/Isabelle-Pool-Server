@@ -17,7 +17,7 @@ own: no session, no lease ([the endpoint](../endpoints/big-step.md#post-sessions
 | The waits | a build slot and the same text's earlier build; `timeout` covers them |
 | Memory admission | a fresh reading, again once the slot is held |
 | The build | Isabelle's `process_theories` as its private `Draft` session; no ROOT, no build database kept |
-| The strict check | strict mode: refuses `sorry`, the cheat words, unnamed goals, facts resting on an oracle |
+| The strict check | strict mode: refuses `sorry`, the cheat words, unnamed goals, facts resting on an oracle (quickcheck's generator equations excepted) |
 | The kill | at the deadline, with its Poly/ML process; a kill by signal 9 is no verdict |
 | A cache | by the text, the name, the field, the dependencies and the mode |
 

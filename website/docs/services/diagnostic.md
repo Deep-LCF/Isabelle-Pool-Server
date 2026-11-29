@@ -33,7 +33,8 @@ flowchart LR
   run -->|"output"| ok["success:<br/>no state, no retry"]
   run -->|"Isabelle's error"| e1["state=unchanged<br/>retry=change_input"]
   run -->|"its timeout expired"| e2["state=unchanged<br/>retry=larger_timeout"]
-  run -->|"the prover found dead:<br/>404 session_gone or<br/>503 memory_pressure"| e3["state=discarded<br/>retry=unknown"]
+  run -->|"the prover found dead:<br/>404 session_gone"| e3["state=discarded<br/>retry=new_session"]
+  run -->|"the prover died of memory:<br/>503 memory_pressure"| e5["state=discarded<br/>retry=unknown"]
   run -->|"504: the wait expired<br/>while it ran"| e4["state=unknown<br/>retry=check_state"]
 ```
 

@@ -28,15 +28,16 @@ A new session: a fresh reading, then admission or the relief.
 ```mermaid
 flowchart TD
   create["POST /api/v1/sessions, or POST …/acquire<br/>with no session to reuse"] --> pre{"refused?"}
-  pre -->|"422 invalid_request<br/>422 heap_not_ready"| p1["state=unchanged<br/>retry=change_input"]
-  pre -->|"503 gateway_unavailable<br/>(the gateway starts)"| p2["state=unchanged<br/>retry=after_seconds"]
-  pre -->|no| read["a fresh reading:<br/>memory_state=ok · memory_state=warning<br/>memory_state=critical · memory_state=unknown"]
+  pre -->|"422 invalid_request<br/>422 heap_not_ready (a stale heap)"| p1["state=unchanged<br/>retry=change_input"]
+  pre -->|"503 gateway_unavailable (the gateway starts);<br/>422 heap_not_ready (the heap builds)"| p2["state=unchanged<br/>retry=after_seconds"]
+  pre -->|no| pool{"the pool, by count: room now,<br/>or after closing idle<br/>unleased sessions?"}
+  pool -->|"no, reason=pool_full:<br/>503 pool_full, nothing closed"| f1["state=unchanged<br/>retry=unknown"]
+  pool -->|yes| read["a fresh reading:<br/>memory_state=ok · memory_state=warning<br/>memory_state=critical · memory_state=unknown"]
   read --> admit{"admitted?"}
   admit -->|no| relief["the relief: close idle unleased sessions,<br/>the largest first, a reading after each"]
-  relief -->|"reason=pool_full:<br/>503 pool_full"| f1["state=unchanged<br/>retry=unknown"]
   relief -->|"reason=host_floor · reason=memory:<br/>503 memory_pressure"| f2["state=unchanged<br/>retry=unknown"]
   relief -->|"room now"| start
-  admit -->|yes| start["start a prover: session_id, lease_id"]
+  admit -->|yes| start["close the idle sessions the count needs,<br/>the largest first; start a prover:<br/>session_id, lease_id"]
   start -->|"it failed to start:<br/>500 session_start_failed"| s1["state=unchanged<br/>retry=safe"]
 ```
 

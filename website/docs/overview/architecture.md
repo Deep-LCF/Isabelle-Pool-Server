@@ -2,6 +2,7 @@
 title: Architecture
 sources:
   - docs/ARCHITECTURE.md
+  - docs/DESIGN_CHOICES.md
 ---
 
 # Architecture
@@ -68,7 +69,7 @@ flowchart LR
 | Gateway recovery | a dead or wedged JVM is rebuilt on the next request; `GET /readyz` answers 503 meanwhile |
 | Leases | one lease per session (`X-Lease-Id`); an abandoned one is closed after `ISABELLE_MAX_LEASE_AGE` |
 | Memory gate | every design is in [Memory](../memory.md) |
-| Wall budgets | a request `timeout` is a JVM wall budget: an expired command is rolled back; Python waits that budget plus `ISABELLE_TIMEOUT_BACKEND_GRACE` |
+| Wall budgets | a request `timeout` is a JVM wall budget: an expired command is rolled back (a timed-out incremental `PUT …/document` is kept in the permissive mode, until `ISABELLE_KEEP_MAX_S`); Python waits that budget plus `ISABELLE_TIMEOUT_BACKEND_GRACE` |
 | Sledgehammer | a PIDE overlay on the current goal, bounded by `ISABELLE_MAX_CONCURRENT_SLEDGEHAMMER` |
 | Big-step | `BuildVerifier` and Isabelle's `process_theories`; results cached |
 | Heap pool | per-project heaps through `isabelle ips_build_heap`, stale when Isabelle's `build -n` says so |

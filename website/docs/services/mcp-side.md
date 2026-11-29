@@ -17,11 +17,11 @@ words through.
 | `isabelle_multi_attempt` | lsp | the file's text before a line, then each candidate, each on a warm scratch session |
 | `isabelle_run_code` | lsp | one snippet on a warm scratch session |
 | `isabelle_sync` | lsp | the file read from disk and loaded when it changed |
-| The bounds | both | `ISABELLE_MCP_MAX_PARALLEL`, `ISABELLE_MCP_LSP_MAX_PARALLEL`; no call repeated |
+| The bounds | both | `ISABELLE_MCP_MAX_PARALLEL`, `ISABELLE_MCP_LSP_MAX_PARALLEL`; the scratch tools also `ISABELLE_MCP_LSP_SCRATCH_POOL_SIZE` (warm sessions per context, 4) and `ISABELLE_MCP_LSP_SCRATCH_WAIT_TIMEOUT` (the longest wait for a scratch slot; past it a clear error); no call repeated |
 
 ## Workflow
 
-Each tool runs its items at once, up to the MCP's parallel bound, each on a session of its own:
+Each tool runs its items at once, up to the MCP's parallel bound (the scratch tools also up to the scratch pool), each on a session of its own:
 
 ```mermaid
 flowchart LR
@@ -39,7 +39,7 @@ flowchart LR
   chunk["verify_chunk: per command<br/>status=ok · status=failed<br/>status=running · status=unprocessed"] -->|"failed or timed out:<br/>rolled back"| rb["state=rolled_back<br/>retry=change_input or<br/>retry=larger_timeout"]
   chunk -->|"a probe after<br/>the report failed"| rbs["state=rolled_back<br/>retry=safe"]
   doc["PUT …/document"] -->|"a failed command stays<br/>as Isabelle read it"| kept["state=kept"]
-  doc -->|"a header change, a strict refusal,<br/>a timed-out reset load"| reset["state=reset"]
+  doc -->|"a load that inserted nothing,<br/>a strict refusal, a timed-out reset load"| reset["state=reset"]
   doc -->|"504: the wait expired<br/>while it ran"| unk["state=unknown<br/>retry=check_state"]
   chunk & doc -->|"success"| ok["the item's answer,<br/>with the server's fields"]
 ```

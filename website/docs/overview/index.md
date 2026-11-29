@@ -50,7 +50,7 @@ flowchart TB
 
 | Part | Its rule |
 |---|---|
-| HTTP layer | every failure answers one body: `error`, `detail`, `state`, `retry` ([the caller contract](rules-in-force.md)) |
+| HTTP layer | every non-2xx answer has one body: `error`, `detail`, `state`, `retry`; a failed step, chunk, document or big-step is a 200 with `state`, `retry` and `note` ([the caller contract](rules-in-force.md)) |
 | Session pool | one lease holder per session; one operation per session at a time |
 | Memory | measured, never estimated; one relief procedure closes idle unleased sessions ([Memory](../memory.md)) |
 | Gateway | one JVM for every session; state queries are PIDE overlay queries, which edit no document |
@@ -61,7 +61,7 @@ flowchart TB
 | Mode | `ISABELLE_ALLOW_ML_COMMANDS` | What a verdict means |
 |---|---|---|
 | permissive (the default) | true | Isabelle's own verdict; ML runs as in Isabelle, so a theory can change its own verdict, and a caller runs code as the server's account |
-| strict | false | best effort, with two known holes: a step read after a document that ends inside an open literal (`SRV-36`), a theory imported by path (`SRV-37`); ML, file IO, cheat words and oracles are refused; not a guard against an adversarial agent |
+| strict | false | ML, file IO, `axiomatization`, the cheat words and unnamed goals are refused; in a step `sorry` stays a flagged placeholder and a fact resting on another oracle fails the step; big-step also refuses `sorry`. Best effort, with two known holes: a step read after a document that ends inside an open literal (`SRV-36`), a theory imported by path (`SRV-37`); not a guard against an adversarial agent |
 
 `GET /` and every step, chunk and big-step answer say the mode (`ml_mode`).
 

@@ -21,14 +21,15 @@ flowchart LR
 | [Stepwise](stepwise/overview.md) | `python -m mcp_servers.stepwise.app` | chunk-centric: the agent submits Isar text; `verify_chunk` is the one execution tool, and failed text rolls back | `ISABELLE_MCP_`, 8848 |
 | [LSP](lsp/overview.md) | `python -m mcp_servers.lsp.app` | file sync: tools take a `file_path`, the file is read from disk before every query; scratch runs, positional Sledgehammer, the fill job | `ISABELLE_MCP_LSP_`, 8849 |
 
-Each MCP connection gets an isolated session; the agent never sees a `session_id` or a lease.
+Each MCP connection gets isolated sessions; the agent never sees a `session_id` or a lease. The LSP
+server's warm scratch sessions are the exception: every connection shares them.
 
 ## Connect an agent
 
 | Option | For | How |
 |---|---|---|
-| A. stdio | local agents (Claude Code, Claude Desktop, Cursor) | the client starts the server, one process per connection, with `PYTHONPATH` at the repository root and `ISABELLE_MCP_SERVER_URL` |
-| B. streamable HTTP | a remote server, several agents | `ISABELLE_MCP_TRANSPORT=streamable-http`; clients point at `http://<server>:8848/mcp`; no authentication, so firewall or tunnel the port |
+| A. stdio | local agents (Claude Code, Claude Desktop, Cursor) | the client starts the server, one process per connection, with `PYTHONPATH` at the repository root and the server's URL: `ISABELLE_MCP_SERVER_URL` (stepwise) or `ISABELLE_MCP_LSP_SERVER_URL` (LSP) |
+| B. streamable HTTP | a remote server, several agents | `ISABELLE_MCP_TRANSPORT=streamable-http`, and `ISABELLE_MCP_HOST=0.0.0.0` for a remote client (the bind is `127.0.0.1` by default; LSP: `ISABELLE_MCP_LSP_` names); clients point at `http://<server>:8848/mcp`; no authentication, so firewall or tunnel the port |
 
 ```bash
 claude mcp add isabelle-pool-server \

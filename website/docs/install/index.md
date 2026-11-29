@@ -12,7 +12,7 @@ Two paths, each one command; the manual gives every step the scripts take.
 | Path | One command | Where it runs |
 |---|---|---|
 | [A. Docker](https://github.com/Deep-LCF/Isabelle-Pool-Server/blob/main/docs/INSTALL_MANUAL.md#a-docker-path-deploysetupsh) | `deploy/setup.sh` | x86-64 and ARM64 Linux; Docker Desktop for development |
-| [B. Native Linux](https://github.com/Deep-LCF/Isabelle-Pool-Server/blob/main/docs/INSTALL_MANUAL.md#b-native-linux-path-deploynative_setupsh) | `deploy/native_setup.sh` | Ubuntu 22.04/24.04, a user with `sudo`, Isabelle at `/opt/isabelle` |
+| [B. Native Linux](https://github.com/Deep-LCF/Isabelle-Pool-Server/blob/main/docs/INSTALL_MANUAL.md#b-native-linux-path-deploynative_setupsh) | `deploy/native_setup.sh` | Ubuntu 22.04/24.04 (22.04 needs a Python 3.11+: it ships 3.10, too old), a user with `sudo`, Isabelle at `/opt/isabelle` |
 
 ## Sizing
 
@@ -30,7 +30,7 @@ Two paths, each one command; the manual gives every step the scripts take.
 | A1 | install Docker (`--install-docker`) | `docker --version && docker compose version` |
 | A2 | configure `.env` and an admin token | `cp .env.example .env` |
 | A3 | build and start; the gateway JVM takes 1–2 min | `docker compose up -d isabelle-pool-server` |
-| A4 | prebuild heavy heaps (`--build-heaps "..."`) | `isabelle build -b HOL-Library` |
+| A4 | prebuild heavy heaps (`--build-heaps "..."`) | `docker compose exec isabelle-pool-server isabelle build -b HOL-Library` |
 | A5 | operating notes: logs, the memory limit, the ML heap cap, upgrades | `docker compose logs -f isabelle-pool-server` |
 | A6 | a turnkey image with the heaps baked in | `./deploy/export_turnkey.sh` |
 
@@ -46,10 +46,10 @@ curl http://localhost:8000/healthz
 | Step | What it does | The command, in short |
 |---|---|---|
 | B1 | system packages (`--system`) | `deploy/apt_packages.txt` |
-| B2 | Isabelle under `/opt/<version>`, `/opt/isabelle` a symlink (`--isabelle-version`) | `isabelle version` |
+| B2 | Isabelle under `/opt/<version>`, `/opt/isabelle` a symlink (`--system`; with it, `--isabelle-version` picks the version) | `isabelle version` |
 | B3 | the venv, the component, the Scala backend, the ML heap cap | `./server/repl/Admin/init`, `isabelle scala_build`, `./server/repl/Admin/ensure_settings.sh` |
 | B4 | `.env` | `cp .env.example .env` |
-| B5 | run in the foreground | `python -m server.app.main` |
+| B5 | run in the foreground; nothing loads `.env` natively, so source it first | `set -a; source .env; set +a`, then `python -m server.app.main` |
 | B6 | a systemd service (`--systemd`) | `sudo systemctl enable --now isabelle-pool-server` |
 | B7 | prebuild heaps, with the server idle | `isabelle build -b HOL-Library` |
 | B8 | operating notes: logs, upgrades, stuck processes | `journalctl -u isabelle-pool-server -f` |
@@ -62,11 +62,12 @@ curl http://localhost:8000/healthz
 | `ISABELLE_POOL_SIZE` | 3 | the most sessions at once |
 | `ISABELLE_INITIAL_SESSIONS` | 0 | sessions warmed at the start |
 | `ISABELLE_MEMORY_PRESSURE_THRESHOLD` | 80.0 | refuse new sessions above this used percentage |
-| `ISABELLE_ML_MAXHEAP_MB` | 9216 | each Poly/ML process's heap cap |
+| `ISABELLE_ML_MAXHEAP_MB` | 9216 | each Poly/ML process's heap cap, written once into the Isabelle user settings ([to change it](operate.md#the-ml-heap-cap)) |
 | `ISABELLE_ADMIN_TOKEN` | a fresh value | the admin console's and admin endpoints' credential |
 
-A value a setting does not accept stops the start with an error that names it; `.env.example`
-lists every setting with its default. A change of `.env` needs the container recreated.
+A value a setting does not accept stops the start with an error that names it. `.env.example`
+lists every setting with its description; its active lines are example values, not the defaults. A
+change of `.env` needs the container recreated, except the ML heap cap, which stays as first written.
 
 ## Isabelle 2026 gotchas
 

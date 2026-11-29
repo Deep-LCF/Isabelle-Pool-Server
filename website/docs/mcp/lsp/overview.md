@@ -24,17 +24,11 @@ flowchart LR
 The MCP never writes the file and never repeats a call by itself. Positions are 1-based line and
 column, UTF-16 columns.
 
-## The tools, by group
+## The tools
 
-| Group | Tools |
-|---|---|
-| Lifecycle | `isabelle_open`, `isabelle_close`, `isabelle_sync` |
-| Memory | `isabelle_list_sessions`, `isabelle_memory_status`, `isabelle_release_idle` |
-| Read-only (each syncs first) | `isabelle_diagnostic_messages`, `isabelle_goal`, `isabelle_command_at_line`, `isabelle_proof_state`, `isabelle_source`, `isabelle_query`, `isabelle_hover_info`, `isabelle_definition`, `isabelle_sledgehammer` |
-| The fill job | `isabelle_fill_sorries`, `isabelle_fill_status`, `isabelle_fill_cancel` |
-| Snapshots | `isabelle_checkpoint`, `isabelle_restore`, `isabelle_rollback`, `isabelle_history`, `isabelle_last_report` |
-| Scratch runs | `isabelle_multi_attempt`, `isabelle_run_code` |
-| Heaps | `isabelle_build_heap`, `isabelle_heap_status` |
+The list is generated from the server's own tool list; every parameter is on [Tools and settings](tools.md).
+
+--8<-- "mcp/lsp-tools.md"
 
 ## When a connection ends
 
@@ -42,7 +36,9 @@ column, UTF-16 columns.
 |---|---|
 | the MCP session ends | releases every file session the connection held; a running fill job ends with its lease |
 | stdin EOF or SIGTERM (stdio) | also closes its warm scratch sessions |
-| a reconnect | starts with new sessions; an earlier connection's files and fill job are out of reach |
+| a session still busy past that grace (SIGTERM, then at most 1.5 s) | stays leased until the server's lease reaper (`ISABELLE_MAX_LEASE_AGE`, 7200 s after its last use); the MCP's log names it |
+| a client that stops without ending its MCP session, idle release off (`ISABELLE_MCP_LSP_IDLE_RELEASE_S`, the default `0`) | holds its leases until the same lease reaper |
+| a reconnect | starts with new sessions; an earlier connection's files and fill job are out of reach: collect a job's `patched_text` before you disconnect |
 
 ## Run
 
@@ -51,4 +47,4 @@ PYTHONPATH=. python -m mcp_servers.lsp.app
 ```
 
 The defaults that matter most: `..._LOAD_TIMEOUT` 120 s, `..._SCRATCH_POOL_SIZE` 4,
-`..._FILL_PATIENCE_S` 240 s, port 8849. Every setting is on [Tools and settings](tools.md#settings).
+`..._FILL_PATIENCE_S` 240 s, port 8849 on `127.0.0.1` (set `..._HOST` for a remote client). Every setting is on [Tools and settings](tools.md#settings).
